@@ -53,6 +53,7 @@ try {
     '/api/bootstrap':{inventory,initialDocument:doc,recoveries:[]},
     '/api/library/open':inventory,
     '/api/render':{ok:true,html:'',tree,diagnostics:[],sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]},dependencies:[],fontFamilies:[],compilerVersion:'injected outline browser fixture',serial:body.serial,source:body.source,headingStructure:{coverage:'complete',truncated:false,items:[heading]}},
+    '/api/editor/preview':{ok:true,source:body.proposalSource,serial:body.serial,tree},
     '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
     '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
     '/api/editor-map':{...map,sourceHash:currentHash,serial:body.serial},
@@ -238,6 +239,28 @@ try {
  await knowledge.getByRole('button',{name:'取当前选区',exact:true}).click();
  assert.equal(await knowledge.locator('.knowledge-excerpt').count(),0);
  assert.ok((await knowledge.locator('.knowledge-help').allTextContents()).some(label=>label.includes(`[${position.from}, ${position.to})`)));
+ // Preview and commit in the final paragraph, not at the end of the note.
+ await editor.press('ControlOrMeta+End');
+ await editor.press('ArrowLeft');
+ await editor.press('ArrowLeft');
+ const caret=await sourcePosition();
+ assert.equal(caret.from,caret.to);
+ const formulaSource=await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString());
+ await ribbon.locator('[data-tab="insert"][role="tab"]').click();
+ await ribbon.locator('[data-tab="insert"][role="tabpanel"]').getByRole('button',{name:'LaTeX 公式',exact:true}).click();
+ const formula=page.locator('dialog.latex-insertion[open]');
+ await formula.locator('textarea').fill('x');
+ const [proposal]=await Promise.all([
+   page.waitForRequest(request=>new URL(request.url()).pathname==='/api/editor/preview'),
+   formula.getByRole('button',{name:'转换并预览',exact:true}).click(),
+ ]);
+ const expectedFormula=formulaSource.slice(0,caret.from)+'$x$'+formulaSource.slice(caret.to);
+ assert.equal(proposal.postDataJSON().proposalSource,expectedFormula,'LaTeX preview must use the live source caret, not the end of the note');
+ await formula.getByRole('button',{name:'确认插入原生公式',exact:true}).click();
+ await formula.waitFor({state:'detached'});
+ assert.equal(await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString()),expectedFormula);
+ await editor.press('ControlOrMeta+z');
+ assert.equal(await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString()),formulaSource);
  await page.setViewportSize({width:740,height:640});
  assert.equal(await edit.isVisible(),true);
  assert.equal(await edit.evaluate(e=>e.getBoundingClientRect().right<=window.innerWidth),true);
