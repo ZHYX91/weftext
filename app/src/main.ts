@@ -687,7 +687,8 @@ const workspaceTools = new WorkspaceTools({
     selection: () => {
         if (!current)
             return undefined;
-        if (readingSelection?.sessionId === current.session.opened.sessionId && readingSelection.serial === current.session.serial)
+        // A rendered selection must not override the range in an explicit source editor.
+        if (current.mode !== "source" && current.mode !== "styled" && readingSelection?.sessionId === current.session.opened.sessionId && readingSelection.serial === current.session.serial)
             return readingSelection.selection;
         const range = current.editor.selection;
         return range.from === range.to ? undefined : range;

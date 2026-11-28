@@ -23,8 +23,8 @@ try {
  const source=`${filler}\n\n= ${title}\n\nThe end.\n`;
  const sourceHash=createHash('sha256').update(source).digest('hex');
  const from=source.indexOf(title),to=from+title.length;
- const doc={sessionId:'reading-fixture',viewInputId:'input-one',path:'/tmp/synthetic/reading.typ',root:'/tmp/synthetic',kind:'ordinary',source,baseId:sourceHash};
- const inventory={root:doc.root,status:'ordinary',entries:[],warnings:[],complete:true};
+ const doc={sessionId:'reading-fixture',viewInputId:'input-one',path:'/tmp/synthetic/reading.typ',root:'/tmp/synthetic',workspaceId:'synthetic-workspace',nodeId:'synthetic-node',kind:'managed',source,baseId:sourceHash};
+ const inventory={root:doc.root,status:'ready',workspaceId:doc.workspaceId,entries:[],warnings:[],complete:true};
  const text=(currentSource,key,str)=>{
    const start=currentSource.indexOf(str),end=start+str.length;
    assert.ok(start>=0 && currentSource.lastIndexOf(str)===start,'rendered fixture text must have one exact source origin');
@@ -52,7 +52,9 @@ try {
    const fixtures={
     '/api/bootstrap':{inventory,initialDocument:doc,recoveries:[]},
     '/api/library/open':inventory,
-    '/api/render':{ok:true,html:'',tree,diagnostics:[],sourceInfo:{syntaxValid:true,identityStatus:'ordinary',types:[],headings:[],links:[],syntaxTokens:[]},dependencies:[],fontFamilies:[],compilerVersion:'injected outline browser fixture',serial:body.serial,source:body.source,headingStructure:{coverage:'complete',truncated:false,items:[heading]}},
+    '/api/render':{ok:true,html:'',tree,diagnostics:[],sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]},dependencies:[],fontFamilies:[],compilerVersion:'injected outline browser fixture',serial:body.serial,source:body.source,headingStructure:{coverage:'complete',truncated:false,items:[heading]}},
+    '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
+    '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
     '/api/editor-map':{...map,sourceHash:currentHash,serial:body.serial},
     '/api/query/embedded/discover':{serial:body.serial,source:body.source,sourceHash:currentHash,syntaxValid:true,occurrences:[]},
    };
@@ -210,6 +212,32 @@ try {
  await reader.getByText('An extra paragraph for the delayed render.',{exact:true}).waitFor({state:'attached'});
  await reader.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  assert.ok(Math.abs(await reader.evaluate(e=>e.scrollTop)-userScroll)<3,'a delayed accepted render reset an explicit wheel scroll');
+ // Capture a reading selection, enter the editor, and replace it with a
+ // different editing selection before opening the annotation controls.
+ await target.evaluate(e=>{
+   window.getSelection().setBaseAndExtent(e.firstChild,0,e.firstChild,7);
+   e.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+ });
+ await edit.click();
+ await page.locator('.mode-source .cm-content').waitFor();
+ const finalFrom=(extra+afterDeletion).indexOf(title);
+ position=await sourcePosition();
+ assert.deepEqual([position.from,position.to],[finalFrom,finalFrom+7]);
+ const editor=page.locator('.mode-source .cm-content');
+ await editor.press('ArrowRight');
+ assert.equal((await sourcePosition()).from,(await sourcePosition()).to);
+ await ribbon.locator('[data-tab="review"][role="tab"]').click();
+ await ribbon.locator('[data-tab="review"][role="tabpanel"]').getByRole('button',{name:'批注',exact:true}).click();
+ const knowledge=page.locator('.knowledge-tabs:visible').locator('..');
+ await knowledge.locator('select:has(option[value="source_range"])').selectOption('source_range');
+ assert.equal(await knowledge.locator('.knowledge-excerpt').count(),0,'a collapsed source caret must not capture the old reading selection');
+
+ await editor.press('Shift+ArrowRight');
+ position=await sourcePosition();
+ assert.deepEqual([position.from,position.to],[finalFrom+7,finalFrom+8]);
+ await knowledge.getByRole('button',{name:'取当前选区',exact:true}).click();
+ assert.equal(await knowledge.locator('.knowledge-excerpt').count(),0);
+ assert.ok((await knowledge.locator('.knowledge-help').allTextContents()).some(label=>label.includes(`[${position.from}, ${position.to})`)));
  await page.setViewportSize({width:740,height:640});
  assert.equal(await edit.isVisible(),true);
  assert.equal(await edit.evaluate(e=>e.getBoundingClientRect().right<=window.innerWidth),true);
