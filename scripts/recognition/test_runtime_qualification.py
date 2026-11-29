@@ -49,7 +49,7 @@ class QualificationTests(unittest.TestCase):
                     'pdfium': {'version': 'TEST'}, 'pillow': {'version': 'TEST'}}
         (self.root / 'installation.json').write_text(json.dumps(manifest), encoding='utf-8')
 
-    def test_same_native_inputs_reuse_proof_without_reading_contents_again(self):
+    def test_native_metadata_reuses_only_unchanged_versioned_inputs(self):
         with patch.object(worker.hashlib, 'file_digest', wraps=hashlib.file_digest) as hashed:
             with worker.RuntimeQualification(self.root, ['eng']) as selected:
                 self.assertEqual(hashed.call_count, 3)
@@ -57,11 +57,57 @@ class QualificationTests(unittest.TestCase):
                 selected.check()
                 self.assertEqual(hashed.call_count, 3)
                 proof = selected.proof
+            self.assertEqual(hashed.call_count, 3)
             hashed.reset_mock()
             with worker.RuntimeQualification(self.root, ['eng'], proof) as selected:
+                actual = selected.proof
+                for key in ('rootIdentity', 'manifestSha256', 'runtimeLockSha256'):
+                    self.assertEqual(actual[key], proof[key])
+                self.assertEqual(set(actual['files']), set(self.contents))
+                self.assertEqual(set(proof['files']), set(self.contents))
+                observations = []
+                for name, contents in self.contents.items():
+                    prior, current = proof['files'][name], actual['files'][name]
+                    wanted = hashlib.sha256(contents).hexdigest()
+                    self.assertEqual(prior['sha256'], wanted)
+                    self.assertEqual(current['sha256'], wanted)
+                    before, after = prior['stamp'], current['stamp']
+                    reusable = after['nativeChangeVersion'] is not None and before == after
+                    observations.append({
+                        'nativeVersionAvailable': after['nativeChangeVersion'] is not None,
+                        'changedFields': sorted(key for key in set(before) | set(after)
+                                                if before.get(key) != after.get(key)),
+                        'reused': reusable,
+                    })
+                requalified = sum(not item['reused'] for item in observations)
+                print(json.dumps({'nativeQualification': observations,
+                                  'reusedFiles': len(observations) - requalified,
+                                  'requalifiedFiles': requalified}), flush=True)
+                self.assertEqual(hashed.call_count, requalified)
+                selected.check()
+                self.assertEqual(hashed.call_count, requalified)
+            self.assertEqual(hashed.call_count, requalified)
+
+    def test_stable_native_version_policy_reuses_qualified_content(self):
+        # This narrow policy test injects stable metadata; it is not a claim
+        # that the host filesystem supplies a usable native change version.
+        original_stamp = worker.RuntimeQualification.stamp
+        snapshots = {}
+        def stable_metadata(selected, stream):
+            actual = original_stamp(selected, stream)
+            identity = (actual['volume'], actual['fileId'])
+            return snapshots.setdefault(identity, {**actual, 'nativeChangeVersion': 'fixture-version'})
+        with patch.object(worker.RuntimeQualification, 'stamp', stable_metadata):
+            with patch.object(worker.hashlib, 'file_digest', wraps=hashlib.file_digest) as hashed:
+                with worker.RuntimeQualification(self.root, ['eng']) as selected:
+                    self.assertEqual(hashed.call_count, 3)
+                    proof = selected.proof
+                self.assertEqual(hashed.call_count, 3)
+                hashed.reset_mock()
+                with worker.RuntimeQualification(self.root, ['eng'], proof) as selected:
+                    self.assertEqual(hashed.call_count, 0)
+                    self.assertEqual(selected.proof, proof)
                 self.assertEqual(hashed.call_count, 0)
-                self.assertEqual(selected.proof, proof)
-            self.assertEqual(hashed.call_count, 0)
 
     def test_same_size_rewrite_with_restored_mtime_invalidates_the_native_proof(self):
         with worker.RuntimeQualification(self.root, ['eng']) as selected:

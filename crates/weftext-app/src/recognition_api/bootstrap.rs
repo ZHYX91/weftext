@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn junction_cannot_redirect_the_selected_python_tool() {
         let (temporary, root) = fixture();
-        let original = root.join("venv/Scripts");
+        let original = root.join("venv").join("Scripts");
         let outside = temporary.path().join("outside-scripts");
         fs::rename(&original, &outside).unwrap();
         let status = std::process::Command::new("cmd.exe")
@@ -192,7 +192,11 @@ mod tests {
             .arg(&outside)
             .output()
             .unwrap();
-        assert!(status.status.success());
+        assert!(
+            status.status.success(),
+            "mklink /J: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
         assert!(Bootstrap::select(&root).is_err());
         assert_eq!(
             fs::read(outside.join("python.exe")).unwrap(),
@@ -211,7 +215,11 @@ mod tests {
             .arg(&base)
             .output()
             .unwrap();
-        assert!(status.status.success());
+        assert!(
+            status.status.success(),
+            "mklink /J: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
         fs::write(
             root.join("venv/pyvenv.cfg"),
             format!(

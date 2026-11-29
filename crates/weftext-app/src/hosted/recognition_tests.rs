@@ -118,9 +118,11 @@ async fn dropped_start_waiter_keeps_one_owned_execution_and_finishes_original_jo
             1
         );
     }
-    start(State(state.clone()), Extension(auth), RequestJson(request))
+    let Json(replayed) = start(State(state.clone()), Extension(auth), RequestJson(request))
         .await
         .unwrap();
+    assert_eq!(replayed["jobId"], id);
+    assert_eq!(replayed["status"], "complete");
     tokio::time::timeout(Duration::from_secs(5), crate::work::registry().drain())
         .await
         .unwrap()
