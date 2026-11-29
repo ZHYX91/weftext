@@ -32,6 +32,7 @@ function responseError(data: unknown, status: number): ApiError {
 }
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
+  if (arguments.length > 2) throw new TypeError("api accepts only path and body; use queryApi for Query cancellation");
   return apiRequest<T>(path, body);
 }
 

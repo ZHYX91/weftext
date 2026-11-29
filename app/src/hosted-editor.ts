@@ -8,6 +8,7 @@ import { everydayWritingCommands } from "./everyday-writing";
 import type { EverydayCommand } from "./everyday-navigation";
 import { EmbeddedQueryController, sameQueryBasis, queryBasisWire, type EmbeddedQueryBasis } from "./embedded-query";
 import type { QueryResult, QueryRow } from "./query-panel";
+import type { HostedRequests } from "./hosted-query";
 import type { QueryPlan } from "./query-plan";
 import type { FrozenQuery } from "./export-state";
 import type { AuthorInputFactory } from "./author-input";
@@ -43,7 +44,6 @@ interface Projection {
         notes?: import("./document-notes").NotesSourceMap;
     };
 }
-type Request = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
 export interface HostedEditorQueryHost {
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
     canOpenRow(row: QueryRow, plan: QueryPlan | null): boolean;
@@ -127,10 +127,10 @@ export class HostedEditor {
         text: string;
         revision: number;
     }>();
-    constructor(private container: HTMLElement, private request: Request, private changed: () => void, private save: () => void, private error: (e: Error) => void, private queryHost?: HostedEditorQueryHost) {
+    constructor(private container: HTMLElement, private requests: HostedRequests, private changed: () => void, private save: () => void, private error: (e: Error) => void, private queryHost?: HostedEditorQueryHost) {
         this.scrollHost = container;
-        this.fonts = new OfflineFontLoader({ fonts: document.fonts, readManifest: () => request("fonts") });
-        this.authoringAssets = new AuthoringAssetsAdapter({ request, prefix: "editor/endnotes-module", context: () => this.sessionId && !this.paused && !this.blocked && this.mode !== "read" && this.personalAudience ? { sessionId: this.sessionId, audience: this.personalAudience } : null, changed: async () => { this.projection = undefined; this.queries?.invalidate(); this.generation++; await this.compile(); } });
+        this.fonts = new OfflineFontLoader({ fonts: document.fonts, readManifest: () => requests.request("fonts") });
+        this.authoringAssets = new AuthoringAssetsAdapter({ request: requests.request, prefix: "editor/endnotes-module", context: () => this.sessionId && !this.paused && !this.blocked && this.mode !== "read" && this.personalAudience ? { sessionId: this.sessionId, audience: this.personalAudience } : null, changed: async () => { this.projection = undefined; this.queries?.invalidate(); this.generation++; await this.compile(); } });
         container.classList.add("hosted-editor");
         this.message.setAttribute("role", "status");
         container.addEventListener("keydown", event => {
@@ -323,7 +323,7 @@ export class HostedEditor {
         const basis = { sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId };
         if (!this.editor || !basis.sessionId)
             throw new UiError(uiMessage("hostedEditor.bodySessionChangedNoRegistration"));
-        await this.request("editor/map", { sessionId: basis.sessionId, source: basis.source, serial: basis.serial });
+        await this.requests.request("editor/map", { sessionId: basis.sessionId, source: basis.source, serial: basis.serial });
         if (!this.editor || basis.inputId !== this.authorInputId || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
             throw new UiError(uiMessage("hostedEditor.draftChangedDuringRead"));
         return basis;
@@ -360,7 +360,7 @@ export class HostedEditor {
         const basis = { sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId };
         if (!this.editor || this.blocked || this.mode === "read" || this.writing?.state.composing)
             throw new UiError(uiMessage("hostedEditor.savedDefinitionRequiresWritableBody"));
-        await this.request("editor/map", queryBasisWire(basis));
+        await this.requests.request("editor/map", queryBasisWire(basis));
         if (!sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis) || this.blocked || this.viewMode === "read")
             throw new UiError(uiMessage("hostedEditor.registrationBasisChangedCheckPlan"));
         return basis;
@@ -411,7 +411,7 @@ export class HostedEditor {
                         const sessionId = this.sessionId, resource = identity.resource;
                         return this.queryHost?.authorInputs?.({ kind: "body", resource, reference: this.personalReferences.get(resource) }, () => this.editor === editor && this.sessionId === sessionId && this.resource === resource && identity.resource === resource && !this.paused, undefined, () => editor.generation);
                     },
-                    refreshMap: basis => this.request<unknown>("editor/map", basis).then(value => decodeEditorMapResponse(value, basis.serial)),
+                    refreshMap: basis => this.requests.request<unknown>("editor/map", basis).then(value => decodeEditorMapResponse(value, basis.serial)),
                     basis: () => ({ sessionId: this.sessionId, source: editor.source, serial: editor.generation }),
                     editable: () => this.editor === editor && !this.blocked && this.mode !== "read",
                     request: request => this.requestEdit(request), onError: this.error,
@@ -441,17 +441,20 @@ export class HostedEditor {
                         const sessionId = this.sessionId, resource = identity.resource;
                         return this.queryHost?.authorInputs?.({ kind: "body", resource, reference: this.personalReferences.get(resource) }, () => this.editor === editor && this.sessionId === sessionId && this.resource === resource && identity.resource === resource && !this.paused, undefined, () => editor.generation);
                     },
-                        catalog: async () => (await this.request<{
+                        catalog: async () => (await this.requests.request<{
                             formSchema?: import("./data-panel").DataSchema;
                         }>("query/catalog")).formSchema ?? null,
                         basis: () => ({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }), mode: () => this.mode,
                         editable: () => this.editor === editor && !this.blocked && this.mode !== "read" && !this.writing?.state.composing,
-                        request: (path, body, signal) => {
-                            const routes: Record<string, string> = { "/api/query/embedded/discover": "query/embedded/discover", "/api/query/embedded/run": "query/embedded/run", "/api/query/embedded/edit": "query/embedded/edit" };
+                        request: (path, body) => {
+                            const routes: Record<string, string> = { "/api/query/embedded/discover": "query/embedded/discover", "/api/query/embedded/edit": "query/embedded/edit" };
                             if (!routes[path])
                                 throw new UiError(uiMessage("hostedEditor.queryReadEndpointUnavailable"));
-                            const dependencies = path === "/api/query/embedded/run" ? this.queryHost?.dependencies?.() ?? { providers: {}, seriesPolicies: {} } : undefined;
-                            return this.request(routes[path], dependencies ? { ...(body as object), ...dependencies } : body, signal);
+                            return this.requests.request(routes[path], body);
+                        },
+                        runQuery: (_path, body, signal) => {
+                            const dependencies = this.queryHost?.dependencies?.() ?? { providers: {}, seriesPolicies: {} };
+                            return this.requests.runQuery("query/embedded/run", { ...(body as object), ...dependencies }, signal);
                         },
                         prepareEdit: () => this.flush(), apply: async (patches, basis, event) => this.applyQueryPatches(patches, basis, event),
                         reveal: (item, host) => {
@@ -548,10 +551,10 @@ export class HostedEditor {
         const sessionId = this.sessionId, editor = this.editor, resource = this.resource;
         if (!sessionId || !editor || this.paused)
             throw new UiError(uiMessage("hostedEditor.stableSessionMissingPersonalNumbering"));
-        const [identity, reference] = await Promise.all([this.request<{
+        const [identity, reference] = await Promise.all([this.requests.request<{
                 actor: string;
                 deployment: string;
-            }>("me"), this.request<{
+            }>("me"), this.requests.request<{
                 nodeRef: {
                     workspaceId: string;
                     nodeId: string;
@@ -572,7 +575,7 @@ export class HostedEditor {
         return {
             controller: writing, readable, editable: () => readable() && !this.blocked && this.mode !== "read",
             projection: () => readable() && this.current() ? this.projection ?? null : null, selection: () => editor.selection,
-            requestEdit: request => this.requestEdit(request), previewProposal: request => this.request("editor/preview", request),
+            requestEdit: request => this.requestEdit(request), previewProposal: request => this.requests.request("editor/preview", request),
             revealSource: range => this.selectSourceRange(range.utf16From, range.utf16To), revealRendered: key => {
                 if (!readable() || !this.flow.isConnected || !this.flow.getClientRects().length)
                     return false;
@@ -616,10 +619,10 @@ export class HostedEditor {
         // A previous native result installs its map immediately. Register that exact
         // new Draft before the next proposal instead of waiting for a debounced
         // preview to advance the server's observed serial.
-        await this.request("editor/map", { sessionId: request.sessionId, source: request.source, serial: request.serial, sourceHash: request.sourceHash });
+        await this.requests.request("editor/map", { sessionId: request.sessionId, source: request.source, serial: request.serial, sourceHash: request.sourceHash });
         if (!current())
             throw new UiError(uiMessage("hostedEditor.registrationBasisChangedNoSend"));
-        return this.request("editor/edit", request);
+        return this.requests.request("editor/edit", request);
     }
     async applyQueryPatches(patches: SourcePatch[], basis: EmbeddedQueryBasis, event = "input.query.proposal"): Promise<void> {
         if (!this.editor || this.blocked || this.mode === "read" || this.writing?.state.composing || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
@@ -634,7 +637,7 @@ export class HostedEditor {
         const basis = { sessionId: this.sessionId, source: editor.source, serial: editor.generation, inputId: this.authorInputId }, generation = this.generation, syntaxBasis = editor.syntaxBasis();
         setUiText(this.message, uiMessage("hostedEditor.updatingDraftPreview"));
         try {
-            const [map, projection] = await Promise.all([this.request<unknown>("editor/map", queryBasisWire(basis)).then(value => decodeEditorMapResponse(value, basis.serial)), this.request<Projection>("editor/render", queryBasisWire(basis)), this.fonts.ensureDefaults()]);
+            const [map, projection] = await Promise.all([this.requests.request<unknown>("editor/map", queryBasisWire(basis)).then(value => decodeEditorMapResponse(value, basis.serial)), this.requests.request<Projection>("editor/render", queryBasisWire(basis)), this.fonts.ensureDefaults()]);
             if (this.editor !== editor || this.generation !== generation || this.sessionId !== basis.sessionId || editor.source !== basis.source || editor.generation !== basis.serial || this.authorInputId !== basis.inputId)
                 return;
             const failure = projection.failure === null ? null : decodeErrorDescription(projection.failure);

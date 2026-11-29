@@ -71,7 +71,10 @@ type Draft = HostedQueryDependencies & {
         mode: TagMatchMode;
     };
 };
-type Request = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
+export interface HostedRequests {
+    request<T>(path: string, body?: unknown): Promise<T>;
+    runQuery<T>(path: "query" | "query/embedded/run", body: unknown, signal: AbortSignal): Promise<T>;
+}
 const productNames: Record<Product, UiText> = { title: message("queryColumn.title"), body: message("hostedQuery.productBody"), headings: message("hostedQuery.productHeadings"), types: message("queryPlan.noteTypes"), self: message("hostedQuery.productSelf") };
 const basePlan = (): QueryPlan => ({ scope: { descendants: true, lifecycle: "live" }, types: [], select: [], order: [] });
 const initial = (): Draft => ({ resources: [], fields: [], products: [], relations: [], providers: {}, seriesPolicies: {}, plan: JSON.stringify(basePlan(), null, 2), parameters: "{}", owner: "", definition: "", selection: "current", revision: "" });
@@ -125,7 +128,7 @@ export class HostedQuery {
     private tagTree?: TagTree;
     private tagReadSerial = 0;
     private definitions?: HostedQueryDefinitions;
-    constructor(private host: HTMLElement, private request: Request, private open: (resource: string) => Promise<void>, private output: (queryId: string, metadata: {
+    constructor(private host: HTMLElement, private requests: HostedRequests, private open: (resource: string) => Promise<void>, private output: (queryId: string, metadata: {
         columns: string[];
         rowCount: number;
         coverage: string;
@@ -134,7 +137,7 @@ export class HostedQuery {
         open(resource: string, fieldId: string): Promise<void>;
     }) {
         if (author)
-            this.definitions = new HostedQueryDefinitions(request, author, () => this.draft.plan, resource => this.catalog.resources.some(item => item.resource === resource && item.definitions));
+            this.definitions = new HostedQueryDefinitions(requests.request, author, () => this.draft.plan, resource => this.catalog.resources.some(item => item.resource === resource && item.definitions));
         this.clear(false);
     }
     dependencies(): HostedQueryDependencies { return exactHostedDependencies(this.draft, this.catalog); }
@@ -155,7 +158,7 @@ export class HostedQuery {
     async refreshCatalog(): Promise<void> {
         const epoch = this.epoch;
         try {
-            const catalog = await this.request<Catalog>("query/catalog");
+            const catalog = await this.requests.request<Catalog>("query/catalog");
             if (epoch !== this.epoch)
                 return;
             const previous = this.dependencyBasis(), previousScope = JSON.stringify([this.catalog.directories, this.catalog.trash]);
@@ -221,7 +224,7 @@ export class HostedQuery {
         this.host.replaceChildren(ui("h2", "", message("hostedQuery.title")), ui("p", "hint", message("hostedQuery.authorizationHelp")), this.message, this.controls, this.results);
         this.renderControls();
         try {
-            const catalog = await this.request<Catalog>("query/catalog");
+            const catalog = await this.requests.request<Catalog>("query/catalog");
             if (epoch !== this.epoch)
                 return;
             this.catalog = catalog;
@@ -497,7 +500,7 @@ export class HostedQuery {
             const epoch = this.epoch, serial = ++this.tagReadSerial;
             this.tagTree = undefined;
             try {
-                const registry = await this.request<RegistryCatalog>("navigation/registry");
+                const registry = await this.requests.request<RegistryCatalog>("navigation/registry");
                 if (epoch !== this.epoch || serial !== this.tagReadSerial)
                     return;
                 this.tagTree = new TagTree(registry.tags.items, registry.tags.read && registry.tags.coverage === "complete");
@@ -585,7 +588,7 @@ export class HostedQuery {
         try {
             if (draft.selection === "pinned" && (!draft.definition || !draft.revision || !this.catalog.resources.find(item => item.resource === draft.owner)?.definitionHistory))
                 throw new UiError(message("hostedQuery.pinnedDefinitionUnavailable"));
-            const result = await this.request<{
+            const result = await this.requests.request<{
                 resource: string;
                 ownerRevision: string | null;
                 definitions: Definition[];
@@ -641,7 +644,7 @@ export class HostedQuery {
             const dependencies = exactHostedDependencies(draft, this.catalog);
             const plan = parseQueryPlan(draft.plan);
             exactHostedScope(plan.scope, this.catalog);
-            const response = await this.request<HostedQueryResponse>("query", { resources: draft.resources, fields: draft.fields, products: draft.products, relations: draft.relations, ...dependencies, parameters: parseQueryParameters(draft.parameters), plan }, controller.signal);
+            const response = await this.requests.runQuery<HostedQueryResponse>("query", { resources: draft.resources, fields: draft.fields, products: draft.products, relations: draft.relations, ...dependencies, parameters: parseQueryParameters(draft.parameters), plan }, controller.signal);
             if (!this.gate.current(token, this.fingerprint()))
                 return;
             this.result = decodeHostedQuery(response);

@@ -11,7 +11,7 @@ import { committedDeliveryComplete, deliverCommitted, originalCommitted, origina
 import "./data-view.css";
 import "./style-panel.css";
 import "./export-panel.css";
-import { api, apiBlob, operationId } from "./api";
+import { api, apiBlob, queryApi, operationId } from "./api";
 import { openSyncPanel } from "./sync-panel";
 import { createLibraryTrashController } from "./library-trash";
 import { mountMediaViewer, mountResourceViewer } from "./media-viewer";
@@ -19,7 +19,7 @@ import { decodeResourceList } from "./media-wire";
 import type { ResourceOpenTarget } from "./media-selection";
 import "./media-viewer.css";
 import { DataPanel, type DocumentBasis, type PanelHost, type SourcePatch } from "./data-panel";
-import { QueryPanel } from "./query-panel";
+import { QueryPanel, type QueryPanelHost } from "./query-panel";
 import { OutputPanel } from "./export-panel";
 import { mountKnowledgePanel, type KnowledgeContext, type KnowledgePlan, type KnowledgeReceipt, type KnowledgeTextMapping } from "./knowledge-panel";
 import { decodeKnowledgeDelivery, sameKnowledgeBasis, type KnowledgeNodeRef } from "./knowledge-state";
@@ -119,9 +119,9 @@ export class WorkspaceTools {
     } | null = null;
     constructor(private readonly host: WorkspaceToolsHost) {
         this.libraryTrash = createLibraryTrashController({ request: api, created: host.created, notify: host.notify, environmentChanged: root => this.invalidateLibraryEnvironment(root) });
-        const dataHost: PanelHost = {
+        const dataHost: QueryPanelHost = {
             canEdit: host.canEditSource,
-            request: api, requestBlob: apiBlob, getDocument: host.getDocument, applyPatch: host.applyPatch,
+            request: api, runQuery: queryApi, requestBlob: apiBlob, getDocument: host.getDocument, applyPatch: host.applyPatch,
             openDocument: host.openDocument, openResolved: host.openResolved, openResolvedConfirmed: host.openResolvedConfirmed, releaseOpenedSession: host.releaseOpenedSession, notify: host.notify,
             environmentChanged: root => this.invalidateLibraryEnvironment(root),
             savedDefinition: host.savedDefinition,

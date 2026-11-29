@@ -4,18 +4,25 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import { createRequire } from 'node:module';
+import { chromium } from './_browser_runtime.mjs';
+import { createServer } from '../app/node_modules/vite/dist/node/index.js';
 import path from 'node:path';
-const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright');
-assert.equal(process.argv.length, 4, 'Usage: node scripts/test_ui_locale_components_browser.mjs OWNED_VITE_URL NEW_EVIDENCE_DIRECTORY');
-const base = new URL(process.argv[2]); assert.equal(base.hostname, '127.0.0.1'); assert.equal(base.protocol, 'http:');
-const out = path.resolve(process.argv[3]); await mkdir(out, { recursive: false });
+assert.equal(process.argv.length, 3, 'Usage: node scripts/test_ui_locale_components_browser.mjs ABSOLUTE_NEW_OUTPUT');
+assert.ok(path.isAbsolute(process.argv[2]), 'Output must be absolute');
+const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process.argv[2]), relativeOutput = path.relative(repo, out);
+assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
+await mkdir(out, { recursive: false });
 const sourceRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../app/src');
 async function sourceManifest(directory=sourceRoot) {const files={};for(const entry of await readdir(directory,{withFileTypes:true})){const target=path.join(directory,entry.name);if(entry.isDirectory())Object.assign(files,await sourceManifest(target));else if(/\.(?:ts|css)$/.test(entry.name))files[path.relative(sourceRoot,target).replaceAll('\\','/')]=createHash('sha256').update(await readFile(target)).digest('hex');}return files;}
 const testedSources=await sourceManifest();
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const result = { scope: 'actual shared bindings and navigation components in a real DOM; no Core/platform acceptance', browser: browser.version(), cases: [], pageErrors: [], apiRequests: [], sources:testedSources, harnessSha256:createHash('sha256').update(await readFile(fileURLToPath(import.meta.url))).digest('hex') };
+let browser, vite;
+const result = { scope: 'actual shared bindings and navigation components in a real DOM; no Core/platform acceptance', cases: [], pageErrors: [], apiRequests: [], sources:testedSources, harnessSha256:createHash('sha256').update(await readFile(fileURLToPath(import.meta.url))).digest('hex') };
 try {
+  vite = await createServer({ root: path.join(repo, 'app'), configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] } } });
+  await vite.listen();
+  const base = new URL('http://127.0.0.1:' + vite.httpServer.address().port);
+  browser = await chromium.launch({ ...(process.env.WEFTEXT_BROWSER_EXECUTABLE ? { executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE } : { channel: 'chrome' }), headless: true });
+  result.browser = browser.version();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', error => result.pageErrors.push(String(error)));
   page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) result.apiRequests.push(request.url()); });
@@ -72,6 +79,10 @@ try {
     locale.set('zh-CN'); check(document.querySelector('dialog') === dialog && dialog.open && dialog.querySelector('input') === search && document.activeElement === search && search.value === '原始组合输入' && search.selectionStart === 1 && search.selectionEnd === 3, 'an open menu retains its existing input and composition session during translation');
     check(dialog.getAttribute('aria-label') === '打开', 'already-open dialog labels update in place');
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    check(dialog.open && document.activeElement === search, 'menu cancellation does not interrupt its active composition');
+    search.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    check(!dialog.open && !dialog.isConnected, 'the completed menu composition closes before another component receives focus');
     const originalRaw = input.value, quoted = ui('p', '', displayMessage('common.operation', { operationId: originalRaw })); host.append(quoted); locale.set('en-US');
     check(quoted.textContent.endsWith(originalRaw) && input.value === before.value && edits === 0, 'local composed labels preserve lone surrogates, NUL and RTL author text without author events');
     const declared = document.createElement('div'); declared.innerHTML = '<label><span data-ui-message="common.save"></span><input value="unchanged author"></label>'; host.append(declared); bindDeclaredUi(declared);
@@ -102,7 +113,10 @@ try {
     const cmState = sourceEditor.view.state, cmQuery = getSearchQuery(cmState), history = [undoDepth(cmState), redoDepth(cmState)], changeCount = editorChanges.length;
     locale.set('en-US');
     check(sourceEditor.view.dom === cmDom && sourceEditor.view.contentDOM === contentDom && sourceEditor.view.state === cmState && cmDom.querySelector('.cm-search') === cmSearch, 'CodeMirror locale change retains its actual view, content DOM, complete state and open search panel');
-    check(cmSearch.querySelector('input[name=search]') === cmFind && document.activeElement === cmFind && cmFind.value === '作者' && cmFind.selectionStart === 0 && cmFind.selectionEnd === 1 && cmReplace.value === 'raw replacement\ud800' && cmCase.checked && getSearchQuery(sourceEditor.view.state) === cmQuery, 'search translation retains original query, replacement, flags, focused input and composition selection');
+    const retainedSearch = { sameInput: cmSearch.querySelector('input[name=search]') === cmFind, focused: document.activeElement === cmFind,
+      value: cmFind.value === '作者', selectionStart: cmFind.selectionStart === 0, selectionEnd: cmFind.selectionEnd === 1,
+      replacement: cmReplace.value === 'raw replacement\ud800', caseSensitive: cmCase.checked, sameQuery: getSearchQuery(sourceEditor.view.state) === cmQuery };
+    check(Object.values(retainedSearch).every(Boolean), 'search translation retains original query, replacement, flags, focused input and composition selection: ' + JSON.stringify(retainedSearch));
     check(cmFind.getAttribute('aria-label') === 'Find' && cmSearch.querySelector('[name=next]').textContent === 'next' && contentDom.getAttribute('aria-label') === 'Typst source editor' && cmState.phrase('current match') === 'current match', 'existing search, source ARIA and later library announcements resolve the current catalog');
     cmFind.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
     localizedGotoLine(sourceEditor.view); await tick();
@@ -125,27 +139,38 @@ try {
     const editorRequest=async(route,body)=>{
       if(route==='fonts') throw new Error('Font delivery is outside this isolated input-lifetime component fixture');
       if(route==='me')return {actor:'component',deployment:'component'};
-      if(route==='navigation/ref')return {nodeRef:{workspaceId:'workspace',nodeId:'node'}};
+      if(route==='navigation/ref'){const resource=body.sessionId.startsWith('B')?'B':body.sessionId==='A3'?'A-new':'A';return {resource,reference:resource==='B'?'weftext-node://workspace/node-B':'weftext-node://workspace/node-A'};}
       if(route==='query/catalog')return {formSchema:{definitions:{},fields:[],types:[],aliases:{}}};
       if(route==='query/embedded/discover')return {serial:body.serial,source:body.source,sourceHash:'component-proof',syntaxValid:true,occurrences:[structuredClone(item)]};
       if(route==='query/embedded/run')return {serial:body.serial,sourceHash:'component-proof',occurrenceId:'q',draftPreview:true,result:{...queryDataResult(),queryId:'frozen-q',columns:[]}};
       if(route==='query/embedded/edit'){editRequests++;if(heldEdit)await heldEdit;return {serial:body.serial,sourceHash:'component-proof',patchUnit:'utf16',source:body.source,patches:[]};}
-      if(route==='editor/map')return {sourceHash:'component-proof',syntaxValid:true,literalRegions:[],structures:[],title:{status:'absent',text:null,range:null,construct:null,encoding:null},subtitle:{status:'absent',text:null,range:null,construct:null,encoding:null},bodyInsertion:null,unavailableReason:null,notes:{sourceHash:'component-proof',syntaxValid:true,entries:[]},headingNumbering:{sourceHash:'component-proof',settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]};
+      if(route==='editor/map')return {serial:body.serial,sourceHash:'component-proof',syntaxValid:true,literalRegions:[],structures:[],title:{status:'absent',text:null,range:null,construct:null,encoding:null},subtitle:{status:'absent',text:null,range:null,construct:null,encoding:null},bodyInsertion:null,unavailableReason:null,notes:{sourceHash:'component-proof',syntaxValid:true,entries:[]},headingNumbering:{sourceHash:'component-proof',settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]};
       if(route==='editor/render')return {ok:true,source:body.source,serial:body.serial,tree:null,failure:null,sourceInfo:{syntaxTokens:[]}};
       throw new Error('Unexpected component route '+route);
     };
-    const hosted=new HostedEditor(editorHost,editorRequest,()=>{},()=>{},error=>{throw error;},{openRow:async()=>{},canOpenRow:()=>false,openOwner:async()=>{},output:()=>{},authorInputs:(owner,current,sink,revision)=>{inputOwners.push(owner);return controls.session('component',1,owner,current,sink,revision);}});
+    const hosted=new HostedEditor(editorHost,{request:editorRequest,runQuery:async()=>{throw Error("This locale fixture must not execute a Query");}},()=>{},()=>{},error=>{throw error;},{openRow:async()=>{},canOpenRow:()=>false,openOwner:async()=>{},output:()=>{},authorInputs:(owner,current,sink,revision)=>{inputOwners.push(owner);return controls.session('component',1,owner,current,sink,revision);}});
+    hosted.personalInputReference('A','weftext-node://workspace/node-A');
+    hosted.personalInputReference('B','weftext-node://workspace/node-B');
+    hosted.personalInputReference('A-new','weftext-node://workspace/node-A');
+    // Font delivery is outside this component fixture; editor and Query owners,
+    // their actual requests, retained inputs and disposal paths remain real.
+    hosted.fonts = { ensureDefaults: async () => {} };
     const mountQuery=async()=>{
-      const query=hosted.queries,basis={sessionId:hosted.sessionId,source:hosted.value,serial:hosted.serial};
+      const query=hosted.queries,basis={sessionId:hosted.sessionId,source:hosted.value,serial:hosted.serial,inputId:hosted.authorInputId};
       await query.discover(basis);query.beginProjection(queryNode,basis);const mount=query.forNode(queryNode);queryHost.replaceChildren(mount);await tick();
       if(!mount.querySelector('.embedded-query-builder')){mount.querySelector('[data-query-edit=builder]').click();await tick();}
       return {query,mount};
     };
-    const where=mount=>[...mount.querySelectorAll('[data-control-key]')].find(node=>node.dataset.controlKey===JSON.stringify(['embedded-query-builder','q','where']));
+    const where=mount=>{
+      const input=[...mount.querySelectorAll('textarea')].find(node=>node.getAttribute('aria-label')===`${item.label} ${uiTextValue(message('embeddedQuery.conditionLabel'))}`);
+      if(!input)throw new Error('The actual shared Query CEL proposal control is unavailable');
+      const details=input.closest('details');if(details && !details.open)details.querySelector('summary').click();return input;
+    };
     const type=(input,text)=>{input.focus();input.setSelectionRange(input.value.length,input.value.length);input.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,inputType:'insertText',data:text}));input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));};
     const queryButton=(mount,key)=>[...mount.querySelectorAll('button')].find(node=>node.textContent===uiTextValue(message(key)));
     hosted.open('A1','A',source);hosted.disabled=false;await hosted.changeMode('write');
     const first=await mountQuery(), oldInput=where(first.mount);type(oldInput,'true');
+    queryButton(first.mount,'queryPlan.adoptCondition').click();
     const originalRecord=recovered.at(-1);oldInput.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
     hosted.open('B1','B','other source');hosted.disabled=false;
     hosted.open('A2','A',source);hosted.disabled=false;await hosted.changeMode('write');
@@ -257,5 +282,5 @@ try {
   assert.deepEqual(await sourceManifest(),testedSources,'Source files changed while the component check was running');
   result.completed = true;
   await page.screenshot({ path: path.join(out, 'components.png'), fullPage: true });
-} finally { await browser.close(); await writeFile(path.join(out, 'result.json'), JSON.stringify(result, null, 2)); }
+} finally { await browser?.close(); await vite?.close(); await writeFile(path.join(out, 'result.json'), JSON.stringify(result, null, 2)); }
 console.log(JSON.stringify({...result,sources:undefined,sourceCount:Object.keys(testedSources).length}, null, 2));

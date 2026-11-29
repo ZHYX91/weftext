@@ -67,6 +67,8 @@ test("the native Draft branch uses the same strict typed error decoder without H
     try {
         const {api} = await import("./api"), {bindNativeDraftSurface} = await import("./native-draft");
         bindNativeDraftSurface({surfaceId: "owned-surface", surfaceEpoch: "owned-epoch"});
+        await assert.rejects((api as (...args: unknown[]) => Promise<unknown>)("/api/draft", {}, new AbortController().signal), TypeError);
+        assert.equal(sent.length, 0, "an invalid third argument cannot enter the bound native Draft port");
         const body = {sessionId: "7b67f37a-5c73-4a41-9951-798e67c639d5", source: "本人原文😀\r\n"};
         reply = {error: {code: "draftChanged", explanation: {key: "common.operation", params: {operationId: "original-id"}}, diagnostics: [{origin: "typst", text: "原诊断\ud800"}], causes: []}};
         await assert.rejects(api("/api/draft", body), (error: unknown) => error instanceof ApiError && error.code === "draftChanged" && error.diagnostics[0].text === "原诊断\ud800" && renderUiMessage("en-US", error.explanation).endsWith("original-id"));
@@ -117,5 +119,17 @@ test("Query cancellation dispatches the original execution once and waits for th
         assert.equal(new Headers(requests[1].init?.headers).get("X-Weftext-Query-Run"), "original-ticket");
         assert.deepEqual(JSON.parse(String(requests[2].init?.body)), { runId: "original-ticket" });
         assert.equal(requests[1].init?.signal, undefined, "business cancellation must retain the execution response");
+    });
+});
+
+
+test("an ordinary request rejects an extra signal before HTTP or native dispatch", async () => {
+    let calls = 0;
+    await withTransport(async () => { calls++; return Response.json({}); }, async ({ api }) => {
+        const invalid = api as (...args: unknown[]) => Promise<unknown>;
+        for (const path of ["/api/query/run", "/api/draft"])
+            await assert.rejects(invalid(path, {}, new AbortController().signal),
+                (error: unknown) => error instanceof TypeError && error.message.includes("queryApi"));
+        assert.equal(calls, 0);
     });
 });

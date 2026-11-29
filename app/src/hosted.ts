@@ -442,11 +442,7 @@ async function showCapturePicker(): Promise<void> {
     capturePanel.replaceChildren(captureUi("h2", "", uiMessage("capture.title")), captureUi("p", "", uiMessage("capture.restoreDraft")), existing, restore, captureUi("p", "", uiMessage("capture.target")), slots, create, diagnostic);
 }
 const fields = new HostedFields(el("fields"), requestJson, (id, metadata) => showOfficeQuery(id, metadata), () => queries.environmentChanged(uiMessage("hostedShell.fieldsChangedQueryMustRerun")), authorInputs);
-function requestEditorData<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    return signal && (path === "query" || path === "query/embedded/run")
-        ? runHostedQuery<T>(path, body, signal) : requestJson<T>(path, body, { signal });
-}
-const source: HostedEditor = new HostedEditor(el("source"), requestEditorData, sourceChanged, () => { void run(save); }, error => status(errorUiText(error)), {
+const source: HostedEditor = new HostedEditor(el("source"), { request: requestJson, runQuery: runHostedQuery }, sourceChanged, () => { void run(save); }, error => status(errorUiText(error)), {
     canOpenRow: row => (row as HostedQueryRow).canOpen === true && !!(row as HostedQueryRow).resource,
     openRow: row => {
         const target = row as HostedQueryRow;
@@ -633,7 +629,7 @@ const office: HostedOffice = new HostedOffice(el("office"), requestJson, () => d
 } : null, () => source.flush(), () => { void list().catch(e => status(e instanceof Error ? errorUiText(e) : uiMessage("hostedShell.refreshDocumentListFailed"))); }, {
     identity: hostedIdentity, basis: () => source.historyBasis(true), embeddedQueries: () => source.outputSelections(), authorizationChanged: authorizationsChanged,
 });
-const queries = new HostedQuery(el("query"), requestEditorData, openQueryResource, (id, metadata) => showOfficeQuery(id, metadata), {
+const queries = new HostedQuery(el("query"), { request: requestJson, runQuery: runHostedQuery }, openQueryResource, (id, metadata) => showOfficeQuery(id, metadata), {
     context: () => doc ? { resource: doc.resource, sessionId: doc.sessionId, baseId: doc.baseId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending, compare: compareRequired, definitionReservations: draft?.definitionReservations } : null,
     prepareBasis: () => source.prepareQueryBasis(),
     apply: (patches, basis) => source.applyQueryPatches(patches, basis, "input.query.definition.proposal"),

@@ -22,6 +22,9 @@ import { updateQueryChoices, type QueryChoice } from "./query-control-state";
 import { andPredicates, parseQueryPlan, parseQueryParameters, type QueryPlan } from "./query-plan";
 import { queryPlanControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
+export interface QueryPanelHost extends PanelHost {
+    runQuery<T>(path: "/api/query/run" | "/api/query/definition/run", body: unknown, signal: AbortSignal): Promise<T>;
+}
 interface PeriodLookup {
     period: NativeValue;
     bounds: NativeValue;
@@ -1144,7 +1147,7 @@ export class QueryPanel {
     private readonly resultsHost = ui("div", "query-results");
     private readonly controlsHost = ui("div", "query-controls");
     private readonly navigationHost = ui("nav", "query-facets");
-    constructor(private readonly host: PanelHost, private readonly exportResult?: (query: FrozenQuery) => void | Promise<void>) { this.closeGuard.bind(this.element); setUiAttr(this.element, "aria-label", message("queryPanel.title")); setUiAttr(this.navigationHost, "aria-label", message("queryPanel.valueNavigationTitle")); this.element.append(this.controlsHost, this.navigationHost, this.resultsHost); this.renderControls(); this.renderResults(); }
+    constructor(private readonly host: QueryPanelHost, private readonly exportResult?: (query: FrozenQuery) => void | Promise<void>) { this.closeGuard.bind(this.element); setUiAttr(this.element, "aria-label", message("queryPanel.title")); setUiAttr(this.navigationHost, "aria-label", message("queryPanel.valueNavigationTitle")); this.element.append(this.controlsHost, this.navigationHost, this.resultsHost); this.renderControls(); this.renderResults(); }
     /** New-library creation must settle proposals before opening its original-operation dialog. */
     assertLibraryDeparture(): void {
         this.closeGuard.assertMutable();
@@ -1427,7 +1430,7 @@ export class QueryPanel {
                             return;
                         this.savedPlan = definitions.definitions.find(item => item.key === selection.key)?.plan ?? null;
                     }
-                    const response = await this.host.request<QueryResult & {
+                    const response = await this.host.runQuery<QueryResult & {
                         result?: QueryResult;
                         definitionRevision?: string;
                         definition?: SavedQuery;
@@ -1465,7 +1468,7 @@ export class QueryPanel {
                     const errors = intent.inputs.exactPlan ? [] : preferenceFieldErrors(intent.inputs.preference, schema);
                     if (errors.length)
                         throw new UiError(joinUiText(errors, "；"));
-                    const plan = planForInputs(intent.inputs, schema), result = await this.host.request<QueryResult>("/api/query/run", { root: intent.root, plan, parameters: intent.parameters }, controller.signal);
+                    const plan = planForInputs(intent.inputs, schema), result = await this.host.runQuery<QueryResult>("/api/query/run", { root: intent.root, plan, parameters: intent.parameters }, controller.signal);
                     if (!current())
                         return;
                     this.result = decodeLocalQueryResult(result);
