@@ -372,7 +372,7 @@ async function showCapturePicker(): Promise<void> {
     }
     const captured = { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, epoch: authorizationEpoch, credential: token }, version = ++captureVersion;
     const current = () => version === captureVersion && captureAudienceCurrent(captured);
-    const [catalog, views] = await Promise.all([request<StructureCatalog>("structure").then(decodeStructureCatalog), request<{
+    const [catalog, views] = await Promise.all([requestJson<StructureCatalog>("structure").then(decodeStructureCatalog), requestJson<{
             recovery: {
                 draftId: string;
             };
@@ -399,7 +399,7 @@ async function showCapturePicker(): Promise<void> {
     }) => {
         if (!current())
             return;
-        const mounted = await mountHostedCapture(capturePanel, { request, inputs: personalControls, authorInputs, catalog,
+        const mounted = await mountHostedCapture(capturePanel, { request: requestJson, inputs: personalControls, authorInputs, catalog,
             options: { deployment: captured.deployment, actor: captured.actor, ...choice, recovery: personalInputs, current },
             deliverCommitted: async (resource) => {
                 if (!current())
@@ -441,11 +441,8 @@ async function showCapturePicker(): Promise<void> {
     create.disabled = slots.options.length === 0;
     capturePanel.replaceChildren(captureUi("h2", "", uiMessage("capture.title")), captureUi("p", "", uiMessage("capture.restoreDraft")), existing, restore, captureUi("p", "", uiMessage("capture.target")), slots, create, diagnostic);
 }
-const fields = new HostedFields(el("fields"), request, (id, metadata) => showOfficeQuery(id, metadata), () => queries.environmentChanged(uiMessage("hostedShell.fieldsChangedQueryMustRerun")), authorInputs);
-function queryPanelRequest<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    return request<T>(path, body, false, 0, signal);
-}
-const source: HostedEditor = new HostedEditor(el("source"), queryPanelRequest, sourceChanged, () => { void run(save); }, error => status(errorUiText(error)), {
+const fields = new HostedFields(el("fields"), requestJson, (id, metadata) => showOfficeQuery(id, metadata), () => queries.environmentChanged(uiMessage("hostedShell.fieldsChangedQueryMustRerun")), authorInputs);
+const source: HostedEditor = new HostedEditor(el("source"), { request: requestJson, runQuery: runHostedQuery }, sourceChanged, () => { void run(save); }, error => status(errorUiText(error)), {
     canOpenRow: row => (row as HostedQueryRow).canOpen === true && !!(row as HostedQueryRow).resource,
     openRow: row => {
         const target = row as HostedQueryRow;
@@ -471,7 +468,7 @@ const source: HostedEditor = new HostedEditor(el("source"), queryPanelRequest, s
     },
     authorInputs,
 });
-const review: HostedReview = new HostedReview(el("review"), request, () => doc ? {
+const review: HostedReview = new HostedReview(el("review"), requestJson, () => doc ? {
     resource: doc.resource, sessionId: doc.sessionId, path: doc.resource, root: "", source: source.value,
     serial: source.serial, inputId: source.authorInputId, baseId: doc.baseId, dirty: source.value !== doc.source || compareRequired,
     pending: !!draft?.pending, selection: source.selection,
@@ -504,7 +501,7 @@ const authoringHost: PanelHost = {
     request: <T>(path: string, body?: unknown): Promise<T> => {
         if (path !== "/api/editor/preview")
             return Promise.reject(new UiError(uiMessage("hostedShell.writingControlReadEndpointUnavailable")));
-        return request<T>("editor/preview", body);
+        return requestJson<T>("editor/preview", body);
     },
     getDocument: () => doc && identity && !source.pausedSession ? { sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, baseId: doc.baseId, path: `resource:${doc.resource}`, root: "", dirty: source.value !== doc.source } : null,
     applyPatch: async (patch, basis) => {
@@ -605,7 +602,7 @@ async function refreshOpenSession() {
     if (!selected || !identity || selected.sessionId === expiredSessionId)
         return;
     try {
-        await request("session/keepalive", { sessionId: selected.sessionId }, false, 0, AbortSignal.timeout(10000));
+        await requestJson("session/keepalive", { sessionId: selected.sessionId }, { signal: AbortSignal.timeout(10000) });
     }
     catch (error) {
         const current = sessionAudience();
@@ -627,12 +624,12 @@ async function refreshOpenSession() {
     }
 }
 const status = (text: UiText) => { setUiText(el("status"), text); };
-const office: HostedOffice = new HostedOffice(el("office"), request, () => doc ? {
+const office: HostedOffice = new HostedOffice(el("office"), requestJson, () => doc ? {
     resource: doc.resource, source: source.value, sessionId: doc.sessionId, baseId: doc.baseId, serial: source.serial, paused: source.pausedSession, dirty: source.value !== doc.source || compareRequired, pending: !!draft?.pending || history.hasPending(doc.resource),
 } : null, () => source.flush(), () => { void list().catch(e => status(e instanceof Error ? errorUiText(e) : uiMessage("hostedShell.refreshDocumentListFailed"))); }, {
     identity: hostedIdentity, basis: () => source.historyBasis(true), embeddedQueries: () => source.outputSelections(), authorizationChanged: authorizationsChanged,
 });
-const queries = new HostedQuery(el("query"), queryPanelRequest, openQueryResource, (id, metadata) => showOfficeQuery(id, metadata), {
+const queries = new HostedQuery(el("query"), { request: requestJson, runQuery: runHostedQuery }, openQueryResource, (id, metadata) => showOfficeQuery(id, metadata), {
     context: () => doc ? { resource: doc.resource, sessionId: doc.sessionId, baseId: doc.baseId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending, compare: compareRequired, definitionReservations: draft?.definitionReservations } : null,
     prepareBasis: () => source.prepareQueryBasis(),
     apply: (patches, basis) => source.applyQueryPatches(patches, basis, "input.query.definition.proposal"),
@@ -644,7 +641,7 @@ const queries = new HostedQuery(el("query"), queryPanelRequest, openQueryResourc
         retain();
     },
 }, () => source.queryInputsChanged(), navigateResource, { canEdit: (resource, fieldId) => fields.canEdit(resource, fieldId), open: async (resource, fieldId) => { await fields.openGranted(resource, fieldId); selectHostedPanel("fields"); } });
-const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), (path, body, signal) => request(path, body, false, 0, signal), {
+const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), (path, body, signal) => requestJson(path, body, { signal }), {
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
     flush: async () => { await source.historyBasis(true); },
@@ -657,7 +654,7 @@ const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), (path, bo
 function hostedIdentity() { return identity ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, authorization: authorizationEpoch } : null; }
 async function readSharedProcessingDefaults() {
     const original = sessionAudience();
-    const profile = await request<{
+    const profile = await requestJson<{
         source: string;
         basis: string;
     }>("library/read", { role: "settings" });
@@ -681,17 +678,17 @@ function authorizationsChanged(message: UiText, current: {
     if (identity)
         void confirmIdentity({ ...identity, ...current }).catch(error => status(errorUiText(error)));
 }
-const citations = new HostedCitations(el("citations"), request, {
+const citations = new HostedCitations(el("citations"), requestJson, {
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
     basis: () => source.historyBasis(true), apply: async (patches, basis) => { retain(); await source.applyQueryPatches(patches, basis, "input.citation.proposal"); },
     authorInputs, selection: () => source.selection, select: (from, to) => source.selectSourceRange(from, to), navigate: navigateReference, authorizationChanged: authorizationsChanged,
 });
 function knowledgeAuthorChanged() { knowledgeLinks.documentChanged(); citations.documentChanged(); }
-const navigationRegistry = new HostedNavigationRegistry(el("navigation-registry"), request, { authorInputs, identity: hostedIdentity, authorizationChanged: authorizationsChanged, registryChanged: () => queries.environmentChanged(uiMessage("hostedShell.tagStructureChangedQueryMustRerun")) });
-const contentImport = new HostedContentImport(el("content-import"), request, { identity: hostedIdentity, authorizationChanged: authorizationsChanged, open: openQueryResource });
+const navigationRegistry = new HostedNavigationRegistry(el("navigation-registry"), requestJson, { authorInputs, identity: hostedIdentity, authorizationChanged: authorizationsChanged, registryChanged: () => queries.environmentChanged(uiMessage("hostedShell.tagStructureChangedQueryMustRerun")) });
+const contentImport = new HostedContentImport(el("content-import"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged, open: openQueryResource });
 const recognitionPanel = new RecognitionPanel({
-    request: (path, body) => request(`recognition${path}`, body),
+    request: (path, body) => requestJson(`recognition${path}`, body),
     identity: () => identity ? JSON.stringify([identity.deployment, identity.actor, identity.generation]) : null,
     target: () => null,
     notify: message => status(message),
@@ -707,12 +704,12 @@ recognitionButton.type = "button";
 setUiText(recognitionButton, uiMessage("shell.importRecognition"));
 recognitionButton.onclick = () => { void recognitionPanel.open().catch(error => status(error instanceof Error ? errorUiText(error) : uiMessage("hostedShell.recognitionUnavailable"))); };
 el("workspace").querySelector("article > .actions")!.append(recognitionButton);
-const ownerBackup = new HostedOwnerBackup(el("owner-backup"), request, { identity: hostedIdentity, authorizationChanged: authorizationsChanged });
-const history = new HostedHistory(el("history-list"), request, {
+const ownerBackup = new HostedOwnerBackup(el("owner-backup"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged });
+const history = new HostedHistory(el("history-list"), requestJson, {
     context: () => doc && draft ? { resource: doc.resource, sessionId: doc.sessionId, path: `resource:${doc.resource}`, root: "", baseId: doc.baseId, baseSource: doc.source, source: source.value, serial: source.serial, inputId: source.authorInputId, inputRevision: draftOrder(doc).acknowledged(hostedInput(doc)), dirty: source.value !== doc.source, readOnly: !doc.rights.write || source.viewMode === "read", savePending: !!draft.pending, unresolvedSave: compareRequired } : null,
     basis: hostedHistoryBasis, pendingChanged: () => { controls(); queries.authorChanged(); knowledgeAuthorChanged(); scheduleCurrentDraft(); }, restored: acknowledgeHistory, finishUnavailable: finishUnavailableHistory,
 });
-const library = new HostedLibrary(el("library"), request, async (role) => {
+const library = new HostedLibrary(el("library"), requestJson, async (role) => {
     const epoch = requestEpoch;
     await source.flush();
     if (epoch !== requestEpoch)
@@ -727,12 +724,12 @@ const library = new HostedLibrary(el("library"), request, async (role) => {
     if (epoch === requestEpoch)
         status(uiMessage("hostedShell.libraryConfigurationCommitted"));
 }, authorInputs);
-const media: HostedMedia = new HostedMedia(el("media"), (path, body, signal) => request(path, body, false, 0, signal), context => review.mediaChanged(context), context => review.openMedia(context));
+const media: HostedMedia = new HostedMedia(el("media"), (path, body, signal) => requestJson(path, body, { signal }), context => review.mediaChanged(context), context => review.openMedia(context));
 let structureDocuments: {
     resource: string;
     title: string;
 }[] = [];
-const structures = new HostedStructure(el("structure"), request, {
+const structures = new HostedStructure(el("structure"), requestJson, {
     protect: async (intent, phase) => {
         const epoch = requestEpoch, selected = doc;
         await source.flush();
@@ -747,7 +744,7 @@ const structures = new HostedStructure(el("structure"), request, {
                     return;
                 throw new UiError(uiMessage("hostedShell.structureSessionPaused"));
             }
-            const ref = await request<{
+            const ref = await requestJson<{
                 resource: string;
                 reference: string;
             }>("navigation/ref", { sessionId: selected.sessionId });
@@ -809,7 +806,7 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
     retain();
     const expected = `weftext-node://${result.nodeRef.workspaceId}/${result.nodeRef.nodeId}`;
     const original = selected?.resource === intent.source && draft ? { ...draft, source: source.value } : intent.source ? cached(intent.source) : undefined;
-    const fresh = await request<Doc>("open", { resource: result.resource });
+    const fresh = await requestJson<Doc>("open", { resource: result.resource });
     let adopted = false;
     try {
         if (epoch !== requestEpoch || doc !== selected)
@@ -895,7 +892,7 @@ async function navigateReference(reference: string) {
     let staged: Doc | undefined, adopted = false, adoptedAudience: ReturnType<typeof nodeAudience> | undefined;
     nodeNavigationMessage(reference, uiMessage("hostedShell.resolvingAuthorizedLink"));
     try {
-        const parts = nodeReferenceParts(reference), resolved = await request<HostedNodeResolution>("navigation/resolve", { reference });
+        const parts = nodeReferenceParts(reference), resolved = await requestJson<HostedNodeResolution>("navigation/resolve", { reference });
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
         if (!resolved.resource || resolved.reference !== reference)
@@ -918,7 +915,7 @@ async function navigateReference(reference: string) {
             targetDraft = draft!;
         }
         else {
-            staged = await request<Doc>("open", { resource: resolved.resource });
+            staged = await requestJson<Doc>("open", { resource: resolved.resource });
             target = staged;
             if (!sameHostedNodeAudience(captured, nodeAudience()))
                 return;
@@ -948,10 +945,10 @@ async function navigateReference(reference: string) {
         const basis: HostedNodeBasis = { sessionId: target.sessionId, source: currentTarget ? source.value : targetDraft.source, serial: currentTarget || retainedAlias ? source.serial : source.retainedSourceSerial(target.resource, targetDraft.source), sourceHash: await nodeSourceHash(currentTarget ? source.value : targetDraft.source) };
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
-        await request("editor/map", basis);
+        await requestJson("editor/map", basis);
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
-        const result = await request<HostedNodeFragmentResult>("navigation/fragment", { ...basis, reference });
+        const result = await requestJson<HostedNodeFragmentResult>("navigation/fragment", { ...basis, reference });
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
         const origin = nodeFragmentOrigin(result, target.resource, reference, basis);
@@ -994,7 +991,7 @@ async function navigateReference(reference: string) {
 }
 /** Read only the staged session. No producer, draft or visible owner is changed. */
 async function readDocumentReference(selected: Doc): Promise<string> {
-    const result = await request<{ resource: string; reference: string }>("navigation/ref", { sessionId: selected.sessionId }, false, 0, AbortSignal.timeout(10000), "stagedTarget");
+    const result = await requestJson<{ resource: string; reference: string }>("navigation/ref", { sessionId: selected.sessionId }, { signal: AbortSignal.timeout(10000), failureScope: "stagedTarget" });
     if (result.resource !== selected.resource || typeof result.reference !== "string" || !/^weftext-node:\/\//.test(result.reference))
         throw new UiError(uiMessage("hostedShell.noteAuthorizedStableIdentityMissing"));
     return result.reference;
@@ -1012,7 +1009,7 @@ async function acknowledgeHistory(record: HostedHistoryRecord): Promise<"applied
     await source.flush();
     if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
         throw new UiError(uiMessage("hostedShell.objectChangedRestoreReceiptRetained"));
-    const fresh = await request<Doc>("open", { resource: selected.resource, sessionId: selected.sessionId });
+    const fresh = await requestJson<Doc>("open", { resource: selected.resource, sessionId: selected.sessionId });
     let adopted = false;
     try {
         if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
@@ -1021,7 +1018,7 @@ async function acknowledgeHistory(record: HostedHistoryRecord): Promise<"applied
         const reference = await readDocumentReference(target);
         if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
             throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        const confirmed = await request<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId });
+        const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId });
         if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
             throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
         const accepted = history.installStatus(record, confirmed);
@@ -1075,7 +1072,7 @@ async function finishUnavailableHistory(record: HostedHistoryRecord): Promise<vo
     await source.flush();
     if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
         throw new UiError(uiMessage("hostedShell.objectChangedOriginalFactRetained"));
-    const fresh = await request<Doc>("open", { resource: selected.resource });
+    const fresh = await requestJson<Doc>("open", { resource: selected.resource });
     let adopted = false;
     try {
         if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
@@ -1083,7 +1080,7 @@ async function finishUnavailableHistory(record: HostedHistoryRecord): Promise<vo
         const reference = await readDocumentReference(fresh);
         if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
             throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        const confirmed = await request<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId });
+        const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId });
         if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
             throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
         history.installStatus(record, confirmed);
@@ -1241,24 +1238,43 @@ function clearDisplay(message: UiText, clearToken = false) {
     mountInterfaceLocale();
     status(() => uiTextValue(clearErrors.length ? displayMessage("hostedShell.protectedDisplayClearStorageFailure", { p0: uiDisplayParameter(message) }) : message) + uiTextValue(personalFailure ? uiMessage("hostedShell.personalInputMemoryAfterClearSuffix") : ""));
 }
-async function request<T>(path: string, data?: unknown, bytes = false, attempt = 0, signal?: AbortSignal, failureScope?: "stagedTarget", queryRunId?: string): Promise<T> {
+interface HostedRequestOptions {
+    signal?: AbortSignal;
+    failureScope?: "stagedTarget";
+}
+interface HostedDeliveryOptions extends HostedRequestOptions {
+    responseKind: "json" | "bytes";
+    queryRunId?: string;
+    previewAttempt?: number;
+}
+function requestJson<T>(path: string, data?: unknown, options: HostedRequestOptions = {}): Promise<T> {
+    return sendHostedRequest<T>(path, data, { ...options, responseKind: "json" });
+}
+function requestBytes(path: string, data?: unknown, options: HostedRequestOptions = {}): Promise<ArrayBuffer> {
+    return sendHostedRequest<ArrayBuffer>(path, data, { ...options, responseKind: "bytes" });
+}
+async function runHostedQuery<T>(path: string, data: unknown, signal: AbortSignal): Promise<T> {
+    if (path !== "query" && path !== "query/embedded/run")
+        throw new TypeError("A cancellable query requires a hosted Query execution route");
     const epoch = requestEpoch, credential = token;
-    if (signal && (path === "query" || path === "query/embedded/run")) {
-        const original = <V>(route: string, payload: unknown, id?: string): Promise<V> => {
-            if (epoch !== requestEpoch || credential !== token)
-                return Promise.reject(new UiError(uiMessage("hostedShell.authorizationChangedRefreshDocuments")));
-            return request<V>(route, payload, false, 0, undefined, undefined, id);
-        };
-        return cancellableQuery(signal, () => original("query/prepare", {}),
-            id => original<T>(path, data, id), runId => original("query/cancel", { runId }));
-    }
+    const original = <V>(route: string, payload: unknown, queryRunId?: string): Promise<V> => {
+        if (epoch !== requestEpoch || credential !== token)
+            return Promise.reject(new UiError(uiMessage("hostedShell.authorizationChangedRefreshDocuments")));
+        return sendHostedRequest<V>(route, payload, { responseKind: "json", queryRunId });
+    };
+    return cancellableQuery(signal, () => original<{ runId: string }>("query/prepare", {}),
+        id => original<T>(path, data, id), runId => original("query/cancel", { runId }));
+}
+async function sendHostedRequest<T>(path: string, data: unknown, options: HostedDeliveryOptions): Promise<T> {
+    const { signal, failureScope, queryRunId, responseKind, previewAttempt = 0 } = options;
+    const epoch = requestEpoch, credential = token;
     const target = data as {
         sessionId?: string;
     } | undefined, installed = doc;
     if (path === "draft" && installed && installed.sessionId === target?.sessionId && recoveryContinuations.has(installed)) {
         let pending = recoveryContinuations.get(installed);
         if (!pending) {
-            pending = request("draft/resume", { sessionId: installed.sessionId, recordWitness: installed.recoveredDraftWitness, recoveredSource: installed.recoveredDraft }).then(() => undefined).catch(error => {
+            pending = requestJson("draft/resume", { sessionId: installed.sessionId, recordWitness: installed.recoveredDraftWitness, recoveredSource: installed.recoveredDraft }).then(() => undefined).catch(error => {
                 if (!(error instanceof HostedError) || !["draftChanged", "draftProducerActive", "draftProducerUnavailable"].includes(error.code))
                     throw error;
             });
@@ -1290,16 +1306,16 @@ async function request<T>(path: string, data?: unknown, bytes = false, attempt =
         } | undefined, retired = !!requestTarget && (typeof requestTarget.sessionId === "string" && retiredStructureSessions.has(requestTarget.sessionId) || typeof requestTarget.resource === "string" && retiredStructureSources.has(requestTarget.resource));
         // Only a read-only preview can wait for the shared compiler. Author save
         // requests keep their explicit original-operation recovery path.
-        if (path === "preview" && response.status === 429 && attempt < 5) {
+        if (path === "preview" && response.status === 429 && previewAttempt < 5) {
             await new Promise(resolve => setTimeout(resolve, 500));
             if (epoch === requestEpoch && credential === token)
-                return request(path, data, bytes, attempt + 1, signal);
+                return sendHostedRequest<T>(path, data, { ...options, previewAttempt: previewAttempt + 1 });
         }
         if (response.status === 401 && sameHostedQueryIdentity(captured, audience()))
             clearDisplay(uiMessage("hostedShell.credentialsInvalidCacheCleared"), true);
         if ([404, 409, 410].includes(response.status) && retired && sameHostedQueryIdentity(captured, audience())) {
             try {
-                const current = await request<Me>("me");
+                const current = await requestJson<Me>("me");
                 if (sameHostedQueryIdentity(captured, audience()) && (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation)) {
                     clearDisplay(uiMessage("hostedShell.authorizationChangedViewsCacheCleared"));
                     await confirmIdentity(current);
@@ -1309,7 +1325,7 @@ async function request<T>(path: string, data?: unknown, bytes = false, attempt =
         }
         else if (response.status === 404 && path === "query" && sameHostedQueryIdentity(captured, audience())) {
             try {
-                const current = await request<Me>("me");
+                const current = await requestJson<Me>("me");
                 if (sameHostedQueryIdentity(captured, audience())) {
                     if (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation) {
                         clearDisplay(uiMessage("hostedShell.authorizationChangedRefreshDocuments"));
@@ -1328,7 +1344,7 @@ async function request<T>(path: string, data?: unknown, bytes = false, attempt =
             // A hidden/unknown asset is not a revocation of the independently open
             // note. Only a current identity's changed actor epoch clears all views.
             try {
-                const current = await request<Me>("me");
+                const current = await requestJson<Me>("me");
                 if (sameHostedQueryIdentity(captured, audience()) && (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation)) {
                     clearDisplay(uiMessage("hostedShell.authorizationChangedRefreshMedia"));
                     await confirmIdentity(current);
@@ -1338,7 +1354,7 @@ async function request<T>(path: string, data?: unknown, bytes = false, attempt =
         }
         else if ([404, 409, 410].includes(response.status) && (failureScope === "stagedTarget" || path === "office/legacy-capabilities" || path === "open" || path.startsWith("navigation/") || path.startsWith("structure/") || path.startsWith("knowledge-links/") || path.startsWith("citations/") || path.startsWith("export/") || path.startsWith("import/") || path.startsWith("owner-backup/") || path.startsWith("recognition/")) && sameHostedQueryIdentity(captured, audience())) {
             try {
-                const current = await request<Me>("me");
+                const current = await requestJson<Me>("me");
                 if (sameHostedQueryIdentity(captured, audience()) && (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation)) {
                     clearDisplay(uiMessage("hostedShell.authorizationChangedRefreshLinks"));
                     await confirmIdentity(current);
@@ -1350,7 +1366,7 @@ async function request<T>(path: string, data?: unknown, bytes = false, attempt =
             clearDisplay(uiMessage("hostedShell.objectAuthorizationChangedRefreshDocuments"));
         throw new HostedError(decodeApiError(result.error) ?? new ApiError("invalidResponse", uiMessage("error.invalidResponse")), response.status);
     }
-    return (bytes ? response.arrayBuffer() : readStrictJsonResponse(response)) as Promise<T>;
+    return (responseKind === "bytes" ? response.arrayBuffer() : readStrictJsonResponse(response)) as Promise<T>;
 }
 function controls() {
     renderEverydayBar();
@@ -1614,7 +1630,7 @@ async function discardRetiredPersonalProducer(producer: AuthorProducerState, aud
         throw new Error("原退休表单已变化，未采用较早的处置。");
 }
 async function verifyPersonalIdentity(audience: string, epoch: number): Promise<void> {
-    const next = await request<Me>("me");
+    const next = await requestJson<Me>("me");
     if (authorizationEpoch !== epoch || personalAudience() !== audience)
         throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
     if (!identity || next.actor !== identity.actor || next.deployment !== identity.deployment || next.generation !== identity.generation) {
@@ -1631,12 +1647,12 @@ async function recoverPersonalOperation(record: PersonalInputRecord, audience: s
     if (record.pending.route !== "known")
         throw new UiError(uiMessage("personalInput.unknownOriginalRoute"));
     const resource = record.pending.resource;
-    let outcome = await request<SaveStatus>("operation", { resource, operationId: record.pending.operationId });
+    let outcome = await requestJson<SaveStatus>("operation", { resource, operationId: record.pending.operationId });
     if (authorizationEpoch !== epoch || personalAudience() !== audience)
         return;
     checkedSaveStatus(outcome, record.pending.operationId, resource);
     if (["notRegistered", "notCommitted"].includes(outcome.status))
-        outcome = await request<SaveStatus>("operation/settle", { resource, operationId: record.pending.operationId });
+        outcome = await requestJson<SaveStatus>("operation/settle", { resource, operationId: record.pending.operationId });
     if (authorizationEpoch !== epoch || personalAudience() !== audience)
         return;
     personalInputs.current(audience, record);
@@ -1665,7 +1681,7 @@ async function restorePersonalInput(record: PersonalInputRecord, audience: strin
     if (personalInputs.list(audience).some(other => other.pending?.status === "unresolved" && other.owner.kind === "body" && (other.owner.reference && other.owner.reference === owner.reference || other.owner.resource === owner.resource)))
         throw new UiError(uiMessage("hostedShell.originalSaveCheckSameId"));
     const basis = { sessionId: selected.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId };
-    const reference = await request<{
+    const reference = await requestJson<{
         resource: string;
         reference: string;
     }>("navigation/ref", { sessionId: selected.sessionId });
@@ -1686,7 +1702,7 @@ function cached(resource: string): HostedDraft | undefined {
 async function connect() {
     const epoch = requestEpoch, credential = token;
     const previous = identity ?? JSON.parse(sessionStorage.getItem("weftext-hosted-identity") ?? "null") as Me | undefined;
-    const next = await request<Me>("me");
+    const next = await requestJson<Me>("me");
     if (epoch !== requestEpoch || credential !== token)
         return;
     if (previous && (next.actor !== previous.actor || next.deployment !== previous.deployment || next.generation !== previous.generation))
@@ -1729,14 +1745,14 @@ async function connectPanels(selected: Me, epoch: number, credential: string): P
 }
 async function list(term?: string) {
     const epoch = requestEpoch;
-    const rows = term ? (await request<{
+    const rows = term ? (await requestJson<{
         rows: {
             resource: string;
             title: string;
         }[];
         complete: boolean;
     }>("search", { text: term })) : undefined;
-    const items = rows?.rows ?? (await request<{
+    const items = rows?.rows ?? (await requestJson<{
         documents: {
             resource: string;
             title: string;
@@ -1770,7 +1786,7 @@ async function open(resource: string) {
     const authority = async () => {
         if (!sameIdentity())
             return false;
-        const next = await request<Me>("me");
+        const next = await requestJson<Me>("me");
         if (!sameIdentity())
             return false;
         if (next.actor !== captured.actor || next.deployment !== captured.deployment || next.generation !== captured.generation) {
@@ -1784,7 +1800,7 @@ async function open(resource: string) {
         return;
     retain();
     status(uiMessage("hostedShell.verifyingTargetKeepDraftUndo"));
-    const currentIdentity = await request<Me>("me");
+    const currentIdentity = await requestJson<Me>("me");
     if (!sameIdentity())
         return;
     if (identity && (currentIdentity.generation !== identity.generation || currentIdentity.actor !== identity.actor || currentIdentity.deployment !== identity.deployment)) {
@@ -1796,7 +1812,7 @@ async function open(resource: string) {
         return;
     let opened: Doc | undefined, adopted = false;
     try {
-        opened = await request<Doc>("open", { resource });
+        opened = await requestJson<Doc>("open", { resource });
         if (!await authority() || !current())
             return;
         if (opened.resource !== resource)
@@ -1820,12 +1836,12 @@ async function open(resource: string) {
                 if (!current())
                     return;
             }
-            let outcome = await request<SaveStatus>("operation", { resource: originalResource, operationId: targetDraft.pending.operationId }, false, 0, undefined, "stagedTarget");
+            let outcome = await requestJson<SaveStatus>("operation", { resource: originalResource, operationId: targetDraft.pending.operationId }, { failureScope: "stagedTarget" });
             if (!current())
                 return;
             checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
             if (["notRegistered", "notCommitted"].includes(outcome.status))
-                outcome = await request<SaveStatus>("operation/settle", { resource: originalResource, operationId: targetDraft.pending.operationId }, false, 0, undefined, "stagedTarget");
+                outcome = await requestJson<SaveStatus>("operation/settle", { resource: originalResource, operationId: targetDraft.pending.operationId }, { failureScope: "stagedTarget" });
             if (!current())
                 return;
             checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
@@ -1961,7 +1977,7 @@ function issueHostedInput(selected: Doc, input: ReturnType<typeof hostedInput>, 
 }
 async function persistHostedDraft(selected: Doc, value = source.value): Promise<number> {
     const issued = issueHostedInput(selected,hostedInput(selected,value),async wire=>{
-        const ack = await request<{status:string;inputRevision:number;evidence:"authorDraft"|"savedView"}>("draft",wire);
+        const ack = await requestJson<{status:string;inputRevision:number;evidence:"authorDraft"|"savedView"}>("draft",wire);
         if (ack.status !== "inputAcknowledged" || !["authorDraft","savedView"].includes(ack.evidence)) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
         return ack;
     });
@@ -2021,7 +2037,7 @@ async function save() {
     queries.authorChanged();
     knowledgeAuthorChanged();
     try {
-        const result = await request<SaveStatus>("save", exactRequest);
+        const result = await requestJson<SaveStatus>("save", exactRequest);
         if (epoch !== requestEpoch || doc !== selected || !draft)
             return;
         checkedSaveStatus(result, op, selected.resource);
@@ -2048,12 +2064,12 @@ async function save() {
             throw error;
         // Network/unknown failure keeps the exact original ID until status lookup.
         if (error instanceof HostedError && error.http === 409) {
-            let result = await request<SaveStatus>("operation", { resource: selected.resource, operationId: op });
+            let result = await requestJson<SaveStatus>("operation", { resource: selected.resource, operationId: op });
             if (epoch !== requestEpoch || doc !== selected || !draft)
                 throw error;
             checkedSaveStatus(result, op, selected.resource);
             if (["notRegistered", "notCommitted"].includes(result.status))
-                result = await request<SaveStatus>("operation/settle", { resource: selected.resource, operationId: op });
+                result = await requestJson<SaveStatus>("operation/settle", { resource: selected.resource, operationId: op });
             if (epoch !== requestEpoch || doc !== selected || !draft)
                 throw error;
             checkedSaveStatus(result, op, selected.resource);
@@ -2120,7 +2136,7 @@ function scheduleCurrentDraft() {
 el<HTMLFormElement>("login").onsubmit = e => { e.preventDefault(); token = el<HTMLInputElement>("token").value.trim(); void run(connect); };
 el("logout").onclick = () => { clearDisplay(uiMessage("hostedShell.signedOut"), true); el<HTMLInputElement>("token").value = ""; };
 el("refresh").onclick = () => void run(async () => {
-    const epoch = requestEpoch, current = await request<Me>("me");
+    const epoch = requestEpoch, current = await requestJson<Me>("me");
     if (epoch !== requestEpoch)
         return;
     if (!identity || current.generation !== identity.generation || current.actor !== identity.actor || current.deployment !== identity.deployment)
@@ -2144,7 +2160,7 @@ async function confirmDraftBasis(): Promise<void> {
     if (doc !== selected || draft !== retained || requestEpoch !== epoch)
         throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     const basis = { sessionId: selected.sessionId, baseId: selected.baseId, source: source.value, inputId: source.authorInputId };
-    const resolved = await request<{ status: string }>("draft/resolve", { sessionId: basis.sessionId, source: basis.source });
+    const resolved = await requestJson<{ status: string }>("draft/resolve", { sessionId: basis.sessionId, source: basis.source });
     if (resolved.status !== "draftRebased" || doc !== selected || draft !== retained || requestEpoch !== epoch || selected.baseId !== basis.baseId || source.value !== basis.source || source.authorInputId !== basis.inputId)
         throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     retained.baseSource = selected.source;
@@ -2159,7 +2175,7 @@ el("preview").onclick = () => void run(async () => {
     const epoch = requestEpoch;
     await source.flush();
     const renderedSource = source.value;
-    const rendered = await request<{
+    const rendered = await requestJson<{
         ok: boolean;
         html: string | null;
         explanation: unknown;
@@ -2192,7 +2208,7 @@ el("preview").onclick = () => void run(async () => {
 el("download").onclick = () => void run(async () => {
     const epoch = requestEpoch;
     const resource = doc!.resource;
-    const prepared = await request<{
+    const prepared = await requestJson<{
         ticket: string;
         length: number;
         sha256: string;
@@ -2200,7 +2216,7 @@ el("download").onclick = () => void run(async () => {
     }>("download/prepare", { resource });
     const chunks: ArrayBuffer[] = [];
     for (let offset = 0; offset < prepared.length; offset += prepared.chunkSize) {
-        chunks.push(await request<ArrayBuffer>("download/chunk", { ticket: prepared.ticket, offset }, true));
+        chunks.push(await requestBytes("download/chunk", { ticket: prepared.ticket, offset }));
         if (epoch !== requestEpoch)
             return;
     }
@@ -2231,7 +2247,7 @@ el("copy-reference").onclick = () => void run(async () => {
     const selected = stableReference, epoch = requestEpoch;
     if (!selected || selected.sessionId !== doc?.sessionId)
         return;
-    const latest = await request<{
+    const latest = await requestJson<{
         resource: string;
         reference: string;
     }>("navigation/ref", { sessionId: selected.sessionId });
@@ -2260,7 +2276,7 @@ setInterval(() => {
     if (!identity || busy)
         return;
     const old = identity, epoch = requestEpoch, credential = token;
-    void request<Me>("me").then(async (next) => {
+    void requestJson<Me>("me").then(async (next) => {
         if (epoch !== requestEpoch || credential !== token || identity !== old)
             return;
         if (next.generation !== old.generation || next.actor !== old.actor || next.deployment !== old.deployment) {

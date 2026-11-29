@@ -13,7 +13,7 @@ import { UiError, message as uiMessage, locale, uiTextValue, setUiText, displayM
 
 const sourcePath = new URL("./hosted.ts", import.meta.url);
 const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(sourcePath, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["acknowledgeHistory", "finishUnavailableHistory", "readDocumentReference", "request", "clearDisplay", "retirePersonalCopy", "sessionAudience", "closeOwnedSession", "releaseViewSessions", "confirmHostedRetirementCuts", "retryHostedRetirements", "capturedDraftAck", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "retireHostedWriters"]);
+const names = new Set(["acknowledgeHistory", "finishUnavailableHistory", "readDocumentReference", "requestJson", "sendHostedRequest", "clearDisplay", "retirePersonalCopy", "sessionAudience", "closeOwnedSession", "releaseViewSessions", "confirmHostedRetirementCuts", "retryHostedRetirements", "capturedDraftAck", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "retireHostedWriters"]);
 const functions = sourceFile.statements.filter(node => ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text) || ts.isClassDeclaration(node) && node.name?.text === "HostedError");
 assert.equal(functions.length, names.size + 1, "exercise every production request/error/cleanup consumer");
 const compiled = ts.transpileModule(functions.map(node => node.getText(sourceFile)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
@@ -86,7 +86,7 @@ for (const entry of ["acknowledgeHistory", "finishUnavailableHistory"] as const)
     await f.openStarted.promise;
     c.clearDisplay(uiMessage("common.close"), true); await c.retryHostedRetirements();
     c.identity = { actor: "bob", deployment: "space", generation: 1 }; c.token = "bob-credential";
-    const bob = await c.request("open", { resource: f.bob.resource });
+    const bob = await c.requestJson("open", { resource: f.bob.resource });
     c.doc = bob; c.draft = { source: "unsaved Bob", baseSource: bob.source }; c.source.value = "unsaved Bob";
     const bobDraft = c.draft, clearCount = f.cleared.length;
     f.opened.resolve(json(f.fresh)); await rejected; await c.retryHostedRetirements();

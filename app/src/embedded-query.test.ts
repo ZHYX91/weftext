@@ -115,7 +115,7 @@ test("late Q1 result cannot replace Q2, changed parameters or a newer same-defin
 
 test("discovery installs only its actual draft; invalid intermediate source remains unchanged", async () => {
   let current = { ...basis }, finish!: (value: unknown) => void;
-  const controller = new EmbeddedQueryController({ queryResultScope:"local", basis: () => current, mode: () => "write", editable: () => true, request: async <T>() => await new Promise<unknown>(resolve => { finish = resolve; }) as T, prepareEdit: async () => {}, apply: async () => { throw new Error("no edits expected"); }, reveal: () => false, closeReveal: () => {}, openRow: async () => {}, openOwner: async () => {}, notify: () => {} });
+  const controller = new EmbeddedQueryController({ runQuery: async () => { throw new Error("This discovery/edit fixture must not execute a Query"); }, queryResultScope:"local", basis: () => current, mode: () => "write", editable: () => true, request: async <T>() => await new Promise<unknown>(resolve => { finish = resolve; }) as T, prepareEdit: async () => {}, apply: async () => { throw new Error("no edits expected"); }, reveal: () => false, closeReveal: () => {}, openRow: async () => {}, openOwner: async () => {}, notify: () => {} });
   const pending = controller.discover(basis); current = { ...basis, source: source + "#(", serial: 8 }; controller.invalidate();
   finish({ serial: 7, sourceHash: "old", syntaxValid: true, occurrences: [occurrence()] });
   assert.equal(await pending, false); assert.equal(controller.hasQueries, false); assert.equal(current.source, source + "#(");
@@ -124,7 +124,7 @@ test("discovery installs only its actual draft; invalid intermediate source rema
 
 test("disposing an actor/query session clears discovered writers and rejects late rediscovery", async () => {
   let finish!: (value: unknown) => void;
-  const controller = new EmbeddedQueryController({ queryResultScope:"local", basis: () => basis, mode: () => "write", editable: () => true, request: async <T>() => await new Promise<unknown>(resolve => { finish = resolve; }) as T, prepareEdit: async () => {}, apply: async () => { throw new Error("no edits expected"); }, reveal: () => false, closeReveal: () => {}, openRow: async () => {}, openOwner: async () => {}, notify: () => {} });
+  const controller = new EmbeddedQueryController({ runQuery: async () => { throw new Error("This discovery/edit fixture must not execute a Query"); }, queryResultScope:"local", basis: () => basis, mode: () => "write", editable: () => true, request: async <T>() => await new Promise<unknown>(resolve => { finish = resolve; }) as T, prepareEdit: async () => {}, apply: async () => { throw new Error("no edits expected"); }, reveal: () => false, closeReveal: () => {}, openRow: async () => {}, openOwner: async () => {}, notify: () => {} });
   const initial = controller.discover(basis); finish({ serial: basis.serial, source: basis.source, sourceHash: "original", syntaxValid: true, occurrences: [occurrence()] }); assert.equal(await initial, true); assert.equal(controller.hasQueries, true);
   const late = controller.discover(basis); controller.dispose(); assert.equal(controller.hasQueries, false); assert.deepEqual(controller.outputSelections(), []);
   finish({ serial: basis.serial, source: basis.source, sourceHash: "original", syntaxValid: true, occurrences: [occurrence()] }); assert.equal(await late, false); assert.equal(controller.hasQueries, false);
@@ -132,7 +132,7 @@ test("disposing an actor/query session clears discovered writers and rejects lat
 
 test("native close cannot retire an embedded arrangement waiting for its author preparation", async () => {
   let rejectPreparation!: (error: Error) => void;
-  const controller = new EmbeddedQueryController({ queryResultScope: "local", basis: () => basis, mode: () => "write", editable: () => true,
+  const controller = new EmbeddedQueryController({ runQuery: async () => { throw new Error("This discovery/edit fixture must not execute a Query"); }, queryResultScope: "local", basis: () => basis, mode: () => "write", editable: () => true,
     request: async <T>() => ({ serial: basis.serial, source: basis.source, sourceHash: "original", syntaxValid: true, occurrences: [occurrence()] }) as T,
     prepareEdit: () => new Promise<void>((_resolve, reject) => { rejectPreparation = reject; }),
     apply: async () => { throw new Error("unqualified write must not run"); }, reveal: () => false, closeReveal() {}, openRow: async () => {}, openOwner: async () => {}, notify() {},

@@ -73,7 +73,7 @@ async function fixture(run: (f: Awaited<ReturnType<typeof setup>>) => Promise<vo
             structures: { hasPending: false }, media: { hasPending: false }, library: { hasPending: false }, history: { hasPending: () => false }, draft: undefined,
             authorizationsChanged() { throw new Error("unexpected authorization change branch"); },
         };
-        context.request = async (path: string, body?: unknown) => { requests.push({ path, body }); assert.equal(path, "me", "copy editing does not call an author effect API"); return { ...context.identity }; };
+        context.requestJson = async (path: string, body?: unknown) => { requests.push({ path, body }); assert.equal(path, "me", "copy editing does not call an author effect API"); return { ...context.identity }; };
         const collector = new PersonalControlInput(document as unknown as Document, value => value.audience === context.personalAudience() && value.epoch === context.authorizationEpoch, () => { throw new Error("copy must use its explicit sink"); });
         context.personalControls = collector;
         vm.createContext(context); vm.runInContext(compiled, context);

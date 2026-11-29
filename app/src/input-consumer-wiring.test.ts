@@ -35,7 +35,7 @@ function mountedHostedNavigation() {
   retained:new Map([["B",{editor:second,writing:secondWriting,mode:"styled",scroll:70,sourceScroll:60,surfaceScrollTop:600}]]),
   fonts:{ensureDefaults:async()=>{}},paint(){},schedule(){},checkNavigationCapacity(){},preparePersonalNumbering:async()=>{},
   clear(clearRetained:boolean){assert.equal(clearRetained,false);this.editor=undefined;this.writing=undefined;this.queries=undefined;this.resource="";this.sessionId="";this.restoredView=undefined;},
-  request:async(path:string,wire:any)=>path==="editor/map"?{sourceHash:"hash"}:{...wire,ok:true,failure:null,sourceInfo:{notes:null,syntaxTokens:[]}},
+  requests:{request:async(path:string,wire:any)=>path==="editor/map"?{sourceHash:"hash"}:{...wire,ok:true,failure:null,sourceInfo:{notes:null,syntaxTokens:[]}}},
   error(error:Error){throw error;}};
  prototype.attachScrollHost.call(owner,canvas);
  prototype.personalInputReference.call(owner,"A","weftext-node://workspace/node-A");
@@ -102,7 +102,7 @@ test("actual local and hosted compile producers install embedded discovery with 
    if(path.endsWith("map"))return {sourceHash:"hash"};
    return {...queryBasisWire(basis),ok:true,failure:null,sourceInfo:{notes:null,syntaxTokens:[]},diagnostics:[]};
   };
-  const queries=new EmbeddedQueryController({queryResultScope:kind,basis:()=>basis,request} as any);
+  const queries=new EmbeddedQueryController({queryResultScope:kind,basis:()=>basis,request,runQuery:async()=>{throw new Error("A compile/discovery check cannot execute a Query");}} as any);
   const editor={source,generation:0,syntaxBasis:()=>({}),tokens(){}};
   const session={source,serial:0,inputId,opened:{sessionId:basis.sessionId},acceptProjection:()=>false};
   const doc={editor,session,queries,renderGeneration:0,rendering:0};
@@ -112,7 +112,7 @@ test("actual local and hosted compile producers install embedded discovery with 
   vm.runInContext(kind==="local"?local:hosted,context);
   if(kind==="local")await vm.runInContext("compile",context)(doc);
   else await vm.runInContext("Producer.prototype.compile",context).call({editor,writing:{installMap(){}},resource:"note",sessionId:basis.sessionId,authorInputId:inputId,
-   generation:0,queries,request,fonts:{ensureDefaults:async()=>{}},paint(){},error(error:Error){throw error;}});
+   generation:0,queries,requests:{request},fonts:{ensureDefaults:async()=>{}},paint(){},error(error:Error){throw error;}});
   assert.equal(queries.occurrences.length,1);assert.ok(paths.some(path=>path.endsWith("discover")));
  }
 });

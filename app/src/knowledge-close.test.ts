@@ -52,7 +52,7 @@ function fixture() {
     const loads: ({ context: any } & ReturnType<typeof deferred<any>>)[] = [], notices: unknown[] = [];
     const physical = { active: 0, maximum: 0 };
     const host = {
-        context: () => context, notify: (...args: unknown[]) => notices.push(args), load: (basis: any) => {
+        context: () => context, sourceInsertionRange: () => undefined, notify: (...args: unknown[]) => notices.push(args), load: (basis: any) => {
             const response = loads.length === 0 ? load : deferred<any>();
             loads.push({ context: structuredClone(basis), ...response });
             physical.active++; physical.maximum = Math.max(physical.maximum, physical.active);

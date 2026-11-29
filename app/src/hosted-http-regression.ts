@@ -54,7 +54,7 @@ async function fixture() {
   c.history.documentChanged = () => {};
   // Establish the initial editor identity through the same real qualified read.
   // No fixture-created stable reference can stand in for this HTTP receipt.
-  c.request = (path: string, body?: unknown) => api(path, body);
+  c.requestJson = (path: string, body?: unknown) => api(path, body);
   const reference = await c.readDocumentReference(target);
   c.source.personalInputReference(target.resource, reference);
   c.draft = bindHostedDraftReference(c.draft, reference);
@@ -94,7 +94,7 @@ async function navigationRetry() {
     return { ok: true, status: 200, json: async () => ack, arrayBuffer: async () => new ArrayBuffer(0) };
   };
   const ySeen = deferred<void>(), yAck = deferred<any>(), installed = deferred<void>();
-  c.request = async (path: string, body?: any) => {
+  c.requestJson = async (path: string, body?: any) => {
     effects.push({ path, body });
     const result = await api(path, body);
     if (path === "draft") {
@@ -133,7 +133,7 @@ async function repeatedSave() {
   const sources = ["S", "Y", "Z"].map(letter => initialSource + "\nSAVE " + letter), late = initialSource + "\nLATE INPUT AFTER Z";
   const effects: { path: string; body: any; baseId?: string; status?: string }[] = [];
   let saves = 0;
-  c.request = async (path: string, body: any) => {
+  c.requestJson = async (path: string, body: any) => {
     const result = await api(path, body);
     effects.push({ path, body, baseId: result.baseId, status: result.status });
     if (path === "save") {
@@ -171,7 +171,7 @@ async function consumedCut() {
   input(c, submitted); c.draft.source = submitted;
   let original: any;
   const effects: { path: string; body: any; status: number }[] = [];
-  c.request = async (path: string, body?: any) => {
+  c.requestJson = async (path: string, body?: any) => {
     const result = await api(path, body);
     if (path === "draft") { original = body; throw new Error("deliberately discarded consumed cut ACK"); }
     return result;

@@ -35,6 +35,8 @@ BROWSER_CHECK_SCRIPTS = (
     'test_work_panel_browser.mjs',
     'test_narrow_inspector_reader_browser.mjs',
     'test_source_search_pattern_browser.mjs',
+    'test_query_controls_browser.mjs',
+    'test_ui_locale_components_browser.mjs',
 )
 CHECK_SCRIPTS = [
     'test_mvp.py', 'test_commit_delivery.py', 'test_local_features.py', 'test_outputs.py',
@@ -217,7 +219,10 @@ def browser_report_directory(root, environment):
 
 def run_browser_checks(node, root, environment, report):
     for script in BROWSER_CHECK_SCRIPTS:
-        output = [report / 'work-panel'] if script == 'test_work_panel_browser.mjs' else []
+        component_reports = {'test_work_panel_browser.mjs': 'work-panel',
+                             'test_query_controls_browser.mjs': 'query-controls',
+                             'test_ui_locale_components_browser.mjs': 'locale-components'}
+        output = [report / component_reports[script]] if script in component_reports else []
         command = [str(value) for value in (node, 'scripts/' + script, *output)]
         stem = Path(script).stem
         stdout, stderr = report / (stem + '.stdout.log'), report / (stem + '.stderr.log')

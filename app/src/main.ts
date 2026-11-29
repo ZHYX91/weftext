@@ -18,7 +18,7 @@ import "./style.css";
 import { originalCommitted, submitOriginal, TerminatedAttempt, type OriginalFact } from "./original-operation";
 import { fileSaveReceipt, fileSaveFailure } from "./file-save-result";
 import { RecognitionPanel } from "./recognition-panel";
-import { api, apiBlob, ApiError, operationId } from "./api";
+import { api, apiBlob, queryApi, ApiError, operationId } from "./api";
 import { mountNodeContents } from "./node-contents";
 import { SourceEditor, applySourcePatches, sourceBoundary, type SourceSelection } from "./editor";
 import { countSourceCodePoints } from "./source-statistics";
@@ -693,7 +693,7 @@ const workspaceTools = new WorkspaceTools({
         const range = current.editor.selection;
         return range.from === range.to ? undefined : range;
     },
-    sourceInsertionSelection: () => current && (current.mode === "source" || current.mode === "styled") ? current.editor.selection : undefined,
+    sourceInsertionRange: () => current && (current.mode === "source" || current.mode === "styled") ? current.editor.selection : undefined,
     beforeAction: prepareSwitch, notify: toast, openDocument, openResolved: acceptResolvedDocument, releaseOpenedSession,
     openResolvedConfirmed: async opened => { let accepted = false; await acceptResolvedDocument(opened, value => { accepted = value; }); return accepted; },
     refreshLibrary: async (root) => libraryCloseActivity.run(async () => {
@@ -2916,10 +2916,14 @@ function addDocument(opened: OpenedDocument): void {
         }),
         basis: () => ({ sessionId: session.opened.sessionId, source: session.source, serial: session.serial, inputId: session.inputId }), mode: () => doc.mode,
         editable: () => !bodyCloseFrozen && sourceConsumersAvailable(doc) && current === doc && doc.mode !== "read" && !readOnlySource(doc) && !doc.sourceTrashed && !writing.state.composing,
-        request: (path, basis, signal) => {
+        request: (path, basis) => {
             if (!sourceConsumersAvailable(doc))
                 return Promise.reject(new UiError(uiMessage("shell.queryNoteLocationNeedsComparison")));
-            return api(path, basis, signal);
+            return api(path, basis);
+        }, runQuery: (path, basis, signal) => {
+            if (!sourceConsumersAvailable(doc))
+                return Promise.reject(new UiError(uiMessage("shell.queryNoteLocationNeedsComparison")));
+            return queryApi(path, basis, signal);
         }, prepareEdit: () => writing.flush(), notify: toast, output: query => workspaceTools.openQueryOutput(query),
         apply: async (patches, basis, event) => libraryCloseActivity.run(async () => {
 

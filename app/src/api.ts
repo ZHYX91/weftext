@@ -31,12 +31,18 @@ function responseError(data: unknown, status: number): ApiError {
   return decoded ?? new ApiError("invalidResponse", message("error.invalidResponse"), [], undefined, [], status);
 }
 
-export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  if (signal) {
-    return cancellableQuery(signal, () => api("/api/query/prepare", {}),
-      id => apiRequest<T>(path, body, id), runId => api("/api/query/cancel", { runId }));
-  }
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  if (arguments.length > 2) throw new TypeError("api accepts only path and body; use queryApi for Query cancellation");
   return apiRequest<T>(path, body);
+}
+
+/** Query cancellation retires the original server ticket and waits for its ACK.
+ * It is separate from aborting an HTTP transport or cancelling an author effect. */
+export async function queryApi<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
+  if (!["/api/query/run", "/api/query/definition/run", "/api/query/embedded/run"].includes(path))
+    throw new TypeError("A cancellable query requires a Query execution route");
+  return cancellableQuery(signal, () => api<{ runId: string }>("/api/query/prepare", {}),
+    id => apiRequest<T>(path, body, id), runId => api("/api/query/cancel", { runId }));
 }
 
 async function apiRequest<T>(path: string, body?: unknown, runId?: string): Promise<T> {

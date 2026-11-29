@@ -222,7 +222,8 @@ export interface EmbeddedQueryHost {
     basis(): EmbeddedQueryBasis;
     mode(): ViewMode;
     editable(): boolean;
-    request<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T>;
+    request<T>(path: string, body: unknown): Promise<T>;
+    runQuery<T>(path: "/api/query/embedded/run", body: unknown, signal: AbortSignal): Promise<T>;
     prepareEdit(): Promise<void>;
     apply(patches: SourcePatch[], basis: EmbeddedQueryBasis, event: string): Promise<void>;
     reveal(occurrence: EmbeddedQueryOccurrence, host: HTMLElement): boolean;
@@ -620,7 +621,7 @@ export class EmbeddedQueryController {
         state.error = undefined;
         this.refreshResult(item);
         try {
-            const result = await this.host.request<EmbeddedQueryRun>("/api/query/embedded/run", { ...queryBasisWire(basis), occurrenceId: item.id, parameters }, controller.signal);
+            const result = await this.host.runQuery<EmbeddedQueryRun>("/api/query/embedded/run", { ...queryBasisWire(basis), occurrenceId: item.id, parameters }, controller.signal);
             if (!state.gate.accepts(token, this.host.basis(), result))
                 return;
             state.result = this.host.queryResultScope === "hosted" ? decodeHostedQueryResult(result.result,true) : decodeLocalQueryResult(result.result);

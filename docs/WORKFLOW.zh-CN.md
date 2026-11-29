@@ -29,7 +29,11 @@ translation_status: source
 
 `python scripts/mvp.py check` 运行全部检查，也可用重复的 `--group` 选择 `source`、`scripts`、`frontend`、`browser`、`cli`、`rust`、`http`。分组不推断改动影响，也不授予未运行组通过。`source` 不要求 Cargo 或 Node；`scripts` 运行脚本合同；`frontend` 安装锁定依赖、测试并构建；`browser` 用已安装的 Chrome／Chromium 运行明确登记的开发前端回归，无需构建 Rust 程序。后三组消费同批冻结产品角色。默认完整入口包括 `browser`，保留原 CLI 在较长 Rust 检查之前的次序，以及全部 HTTP 脚本。真实容量测试集中于 `reminder_device_state::integration_tests::capacity`，仍由完整 Rust 组逐项执行；64／65 成员、1024／1025 输入、合法 ledger 容量和真实 5 秒 permit 均不缩减。
 
-Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser`，共用一次依赖安装。浏览器组覆盖链接诊断迟到、标题组合输入、当前选区插入、完整字符跳转、表格边界与工作面板焦点、窄窗布局和源码搜索。它们注入 Core 夹具，不能证明安装版、真实系统 IME、辅助技术或原生桌面验收。需要明确选择已安装浏览器时，设置 `WEFTEXT_BROWSER_EXECUTABLE`；浏览器模块始终从 `app` 锁定的公开 `playwright-core` 开发依赖加载。`WEFTEXT_BROWSER_REPORT` 可指定源码树外的新绝对证据目录，默认使用独立临时目录。每个脚本的原始 stdout、stderr 和退出事实都保存在同一报告根，失败停止后续脚本并保留原输出；CI 在失败时上传该目录。入口拒绝覆盖已有目录，不下载浏览器。Windows `package` 只运行 `PACKAGE_CHECK_GROUPS` 定义的交付检查，避免重复执行这组开发浏览器夹具；它仍须完成同批 GUI／CLI 的全部交付检查和后续原生验收。
+Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser`，共用一次依赖安装。浏览器组覆盖链接诊断迟到、标题组合输入、当前选区插入、完整字符跳转、表格边界与工作面板焦点、窄窗布局、源码搜索、Query 参数与同票据取消、组件语言切换。它们注入 Core 夹具，不能证明安装版、真实系统 IME、辅助技术或原生桌面验收。需要明确选择已安装浏览器时，设置 `WEFTEXT_BROWSER_EXECUTABLE`；浏览器模块始终从 `app` 锁定的公开 `playwright-core` 开发依赖加载。`WEFTEXT_BROWSER_REPORT` 可指定源码树外的新绝对证据目录，默认使用独立临时目录。每个脚本的原始 stdout、stderr 和退出事实都保存在同一报告根，失败停止后续脚本并保留原输出；CI 在失败时上传该目录。入口拒绝覆盖已有目录，不下载浏览器。Windows `package` 只运行 `PACKAGE_CHECK_GROUPS` 定义的交付检查，避免重复执行这组开发浏览器夹具；它仍须完成同批 GUI／CLI 的全部交付检查和后续原生验收。
+
+前端普通 JSON 与二进制交付分别使用本地 `api`／`apiBlob` 和托管 `requestJson`／`requestBytes`。Query 业务取消单独使用 `queryApi`／`runHostedQuery`，保留同一票据的准备、单次执行及取消确认；面板与内嵌 Query 的 host 分别暴露普通 `request` 与执行 `runQuery`；普通本地请求遇到第三参数直接拒绝，不静默忽略或转为 Query。托管请求的传输期限与失败作用域使用具名选项，预览重试计数由传输内部维护。终止 HTTP 传输不证明业务已取消或作者效果没有发生。
+
+源码插入范围与批注选区分别传递。引用、普通笔记链接与 LaTeX 使用按钮操作时的实时 UTF-16 编辑范围，折叠光标也是有效插入点；提交给原生引用 API 前才转换成 UTF-8 字节位置。没有编辑光标时保留获权阅读选区或文末插入策略，移动光标与取消预览不产生 Draft 编辑或保存。业务准备仍经既有 Core 确认；浏览器夹具中的 ACK 请求计数不证明物理 Draft 写入。
 
 PR 的检查范围由 `scripts/ci_product_scope.py` 保守选择。明确的前端 TypeScript／CSS、已登记浏览器夹具或 Markdown 文档改动运行 Frontend／browser 和 Design 门，Windows job 记为跳过，不代表原生验收通过。共享类型、Rust／Core、依赖、打包、CI 自身和未知路径仍运行完整 Windows 门。选择器不可用、取差异失败或结果缺失时也运行完整门；文件改名同时核删除和新增路径。`main` 推送与手动任务始终生成并检查完整 Windows 候选，并发设置继续取消过时的同分支运行。最终主线完整包及原生验收各自保留真实结论。
 

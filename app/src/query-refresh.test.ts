@@ -16,7 +16,9 @@ function panelHarness(request: (path: string, body: unknown) => Promise<unknown>
     descendants: true, lifecycle: "live", types: [], search: "", includeBody: false, conditions: [], expression: "", exactPlan: null,
     group: undefined, take: 200, preference: defaultPreference(), schema: null, result: null as QueryResult | null, savedSelection: null, savedPlan: null,
     definitionRevision: null, selected: null, savedPending: null as unknown, parameterDraft: "{}", loading: false, error: null, previewCache: new Map(),
-    host: { request, notify() {} }, renderControls() {}, renderResults() {}, renderNavigation() {}, loadPreferences() {},
+    // Both ports return bounded fixture decisions; the mounted browser test
+    // separately verifies real ticket preparation and cancellation transport.
+    host: { request, runQuery: request, notify() {} }, renderControls() {}, renderResults() {}, renderNavigation() {}, loadPreferences() {},
     refreshQueue: undefined as QueryRefreshQueue<unknown> | undefined };
   Object.setPrototypeOf(state, QueryPanel.prototype);
   const panel = state as unknown as QueryPanel, internals = state as unknown as { executeRefresh(input: unknown, current: () => boolean): Promise<void>; savePreferences(bindFields: boolean): void; saveDefinition(label: string): Promise<void>; tagRegistryChanged(): void; runSaved(selection: { owner: string; key: string; label: string; mode: "current" | "pinned"; revision?: string }): Promise<void> };

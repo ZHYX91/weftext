@@ -235,6 +235,25 @@ class EntrySelection(unittest.TestCase):
         self.assertIn('browser', mvp.selected_groups())
         self.assertNotIn('browser', PACKAGE_CHECK_GROUPS)
 
+    def test_browser_components_receive_their_own_report_directory(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'source'
+            report = Path(directory) / 'reports'
+            root.mkdir()
+            report.mkdir()
+            scripts = ('test_query_controls_browser.mjs', 'test_ui_locale_components_browser.mjs')
+            def completed(command, **options):
+                return subprocess.CompletedProcess(command, 0)
+            with patch.object(mvp, 'BROWSER_CHECK_SCRIPTS', scripts), \
+                    patch.object(mvp.subprocess, 'run', side_effect=completed) as runner, \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                mvp.run_browser_checks(Path('selected-node'), root, {}, report)
+            self.assertEqual([call.args[0] for call in runner.call_args_list], [
+                ['selected-node', 'scripts/test_query_controls_browser.mjs', str(report / 'query-controls')],
+                ['selected-node', 'scripts/test_ui_locale_components_browser.mjs', str(report / 'locale-components')],
+            ])
+
     def test_browser_report_rejects_source_or_existing_output_without_overwriting(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'source'
