@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 
 MAX_INPUT = 16 * 1024 * 1024
 MAX_OUTPUT = 32 * 1024 * 1024
@@ -67,58 +68,190 @@ def read_file(path: Path, limit: int) -> bytes:
         raise Refusal("input-unavailable") from exc
 
 
-def runtime_manifest(root: Path, languages: list[str]) -> dict:
-    try:
+class RuntimeQualification:
+    """One private native execution lease, reused only for unchanged file IDs.
+
+    The App supplies previous evidence through its private frame, never HTTP.
+    Windows handles deny writes/deletion throughout all page descendants. The
+    post-execution check observes these same handles; it does not hash again.
+    """
+    def __init__(self, root, languages, previous=None):
+        self.root, self.languages = Path(root), languages
+        if previous is not None and (not isinstance(previous, dict) or set(previous) != {
+                'rootIdentity', 'manifestSha256', 'runtimeLockSha256', 'files'}):
+            raise Refusal('invalid-runtime-qualification')
+        self.previous = previous or {}
+        self.stack, self.directories, self.files = ExitStack(), set(), []
+
+    def _directory(self, path):
+        if path in self.directories:
+            return
+        self.directories.add(path)
+        if os.name == 'nt':
+            handle = self._native_open(path, directory=True)
+            self.stack.callback(self.kernel.CloseHandle, handle)
+        else:
+            if path.is_symlink() or not path.is_dir():
+                raise Refusal('runtime-path')
+
+    def _native_open(self, path, *, directory=False):
+        from ctypes import wintypes
+        if not hasattr(self, 'kernel'):
+            self.kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x800)
+            self.kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                               ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+            self.kernel.CreateFileW.restype = wintypes.HANDLE
+            self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            self.kernel.GetFileInformationByHandleEx.argtypes = [wintypes.HANDLE, ctypes.c_int,
+                                                                ctypes.c_void_p, wintypes.DWORD]
+            self.kernel.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        access, share = (0x80, 3) if directory else (0x80000000, 1)
+        handle = self.kernel.CreateFileW(str(path), access, share, None, 3,
+                                        0x00200000 | (0x02000000 if directory else 0), None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise Refusal('runtime-unavailable')
+        attributes = (wintypes.DWORD * 2)()
+        if (not self.kernel.GetFileInformationByHandleEx(handle, 9, ctypes.byref(attributes), ctypes.sizeof(attributes))
+                or attributes[0] & 0x400 or bool(attributes[0] & 0x10) != directory):
+            self.kernel.CloseHandle(handle)
+            raise Refusal('runtime-path')
+        return handle
+
+    def _open(self, path):
+        if not path.is_absolute() or '..' in path.parts:
+            raise Refusal('runtime-path')
+        for parent in reversed(path.parents):
+            self._directory(parent)
+        if os.name == 'nt':
+            import msvcrt
+            handle = self._native_open(path)
+            try:
+                descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+            except BaseException:
+                self.kernel.CloseHandle(handle)
+                raise
+            stream = self.stack.enter_context(os.fdopen(descriptor, 'rb'))
+        else:
+            if path.is_symlink():
+                raise Refusal('runtime-path')
+            stream = self.stack.enter_context(path.open('rb'))
+        return stream
+
+    def stamp(self, stream):
+        value = os.fstat(stream.fileno())
+        changed = 0
+        native_version = str(value.st_ctime_ns) if os.name != 'nt' else None
+        if os.name == 'nt':
+            import msvcrt
+            from ctypes import wintypes
+            class BasicInformation(ctypes.Structure):
+                _fields_ = [('creation', ctypes.c_longlong), ('access', ctypes.c_longlong),
+                            ('write', ctypes.c_longlong), ('change', ctypes.c_longlong),
+                            ('attributes', wintypes.DWORD)]
+            information = BasicInformation()
+            if not value.st_ino or not self.kernel.GetFileInformationByHandleEx(
+                    msvcrt.get_osfhandle(stream.fileno()), 0, ctypes.byref(information), ctypes.sizeof(information)):
+                raise Refusal('runtime-identity-unavailable')
+            changed = information.change
+            # The native USN distinguishes adjacent same-size writes even when
+            # ordinary timestamps have been restored/coalesced. Unsupported
+            # journals do not establish reusable content evidence.
+            # https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_file_usn_data
+            buffer, count = ctypes.create_string_buffer(4096), wintypes.DWORD()
+            if self.kernel.DeviceIoControl(msvcrt.get_osfhandle(stream.fileno()), 0x900EB,
+                    None, 0, buffer, len(buffer), ctypes.byref(count), None) and count.value >= 32:
+                major = int.from_bytes(buffer.raw[4:6], 'little')
+                offset = {2: 24, 3: 40}.get(major)
+                if offset is not None and count.value >= offset + 8:
+                    usn = int.from_bytes(buffer.raw[offset:offset + 8], 'little', signed=True)
+                    if usn > 0:
+                        native_version = str(usn)
+        # Native ChangeTime also invalidates a cache after a same-size rewrite
+        # followed by restoration of its ordinary last-write timestamp.
+        return {'volume': str(value.st_dev), 'fileId': str(value.st_ino), 'bytes': value.st_size,
+                'lastWriteNs': str(value.st_mtime_ns), 'statCtimeNs': str(value.st_ctime_ns),
+                'changeTime100ns': str(changed), 'nativeChangeVersion': native_version}
+
+    def __enter__(self):
         try:
-            manifest = checked_json(read_file(root / "installation.json", 256 * 1024))
-        except Refusal as exc:
-            raise Refusal("runtime-unavailable") from exc
-        if manifest["version"] != 1:
-            raise Refusal("runtime-version")
-        if Path(manifest["python"]["path"]).resolve() != Path(sys.executable).resolve():
-            raise Refusal("runtime-python-mismatch")
-        lock_path = Path(__file__).resolve().parents[2] / "resources" / "recognition" / "runtime-lock.json"
+            self._qualify()
+            return self
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            self.stack.close()
+            raise Refusal('runtime-unavailable') from error
+        except BaseException:
+            self.stack.close()
+            raise
+
+    def _qualify(self):
+        manifest_stream = self._open(self.root / 'installation.json')
+        manifest_bytes = manifest_stream.read(256 * 1024 + 1)
+        if len(manifest_bytes) > 256 * 1024:
+            raise Refusal('runtime-unavailable')
+        manifest = checked_json(manifest_bytes)
+        if manifest['version'] != 1 or Path(manifest['python']['path']).resolve() != Path(sys.executable).resolve():
+            raise Refusal('runtime-python-mismatch')
+        lock_path = Path(__file__).resolve().parents[2] / 'resources/recognition/runtime-lock.json'
         lock_bytes = read_file(lock_path, 256 * 1024)
         lock = checked_json(lock_bytes)
-        if digest(lock_bytes) != manifest["runtimeLockSha256"]:
-            raise Refusal("runtime-lock-mismatch")
-        site_packages = root / "venv" / "Lib" / "site-packages"
-        for package in lock["packages"]:
-            for filename, expected in package["runtimeFiles"].items():
-                installed = site_packages / filename
-                if not installed.resolve().is_relative_to(site_packages.resolve()) or digest(read_file(installed, 64 * 1024 * 1024)) != expected["sha256"]:
-                    raise Refusal("runtime-package-changed")
-        binary = Path(manifest["tesseract"]["path"])
-        if binary.resolve() != (root / "tesseract" / "tesseract.exe").resolve():
-            raise Refusal("runtime-path")
-        if manifest["tesseract"]["sha256"] != lock["tesseract"]["binarySha256"] or digest(read_file(binary, 64 * 1024 * 1024)) != lock["tesseract"]["binarySha256"]:
-            raise Refusal("runtime-binary-changed")
-        for filename, expected in lock["tesseract"]["files"].items():
-            if digest(read_file(root / "tesseract" / filename, 64 * 1024 * 1024)) != expected["sha256"]:
-                raise Refusal("runtime-dependency-changed")
+        if digest(lock_bytes) != manifest['runtimeLockSha256']:
+            raise Refusal('runtime-lock-mismatch')
+        root_stat = self.root.stat()
+        selection = {'rootIdentity': {'volume': str(root_stat.st_dev), 'fileId': str(root_stat.st_ino)},
+                     'manifestSha256': digest(manifest_bytes), 'runtimeLockSha256': digest(lock_bytes)}
+        cached = self.previous.get('files', {}) if all(self.previous.get(k) == v for k, v in selection.items()) else {}
+        expected = {'venv/Lib/site-packages/' + name: entry['sha256']
+                    for package in lock['packages'] for name, entry in package['runtimeFiles'].items()}
+        expected.update({'tesseract/' + name: entry['sha256'] for name, entry in lock['tesseract']['files'].items()})
+        expected['tesseract/tesseract.exe'] = lock['tesseract']['binarySha256']
+        if (Path(manifest['tesseract']['path']).resolve() != (self.root / 'tesseract/tesseract.exe').resolve()
+                or manifest['tesseract']['sha256'] != lock['tesseract']['binarySha256']):
+            raise Refusal('runtime-path')
         models = {}
-        for language in languages:
-            model = manifest["models"].get(language)
-            if not model:
-                raise Refusal("model-unavailable")
-            model_path = Path(model["path"])
-            if model_path.resolve() != (root / "tessdata" / f"{language}.traineddata").resolve():
-                raise Refusal("runtime-path")
-            expected_model = lock["models"]["files"][language]
-            try:
-                actual_model_hash = digest(read_file(model_path, 64 * 1024 * 1024))
-            except Refusal as exc:
-                raise Refusal("model-unavailable") from exc
-            if model["sha256"] != expected_model["sha256"] or actual_model_hash != expected_model["sha256"]:
-                raise Refusal("model-changed")
-            models[language] = {key: value for key, value in model.items() if key != "path"}
-        # Do not disclose operator paths in job evidence or Server responses.
-        return {"version": 1, "python": manifest["python"]["version"],
-                "tesseract": {"version": manifest["tesseract"]["version"], "sha256": manifest["tesseract"]["sha256"]},
-                "pdfium": manifest["pdfium"], "pillow": manifest.get("pillow"),
-                "models": models, "runtimeLockSha256": manifest["runtimeLockSha256"]}
-    except (KeyError, TypeError, ValueError) as exc:
-        raise Refusal("runtime-unavailable") from exc
+        for language in self.languages:
+            model, wanted = manifest['models'].get(language), lock['models']['files'].get(language)
+            if not model or not wanted:
+                raise Refusal('model-unavailable')
+            relative = f'tessdata/{language}.traineddata'
+            if Path(model['path']).resolve() != (self.root / relative).resolve() or model['sha256'] != wanted['sha256']:
+                raise Refusal('model-changed')
+            expected[relative] = wanted['sha256']
+            models[language] = {key: value for key, value in model.items() if key != 'path'}
+        verified = {}
+        for name, wanted in expected.items():
+            relative = Path(name)
+            if relative.is_absolute() or '..' in relative.parts:
+                raise Refusal('runtime-path')
+            stream = self._open(self.root / relative)
+            stamp = self.stamp(stream)
+            if stamp['bytes'] > 64 * 1024 * 1024:
+                raise Refusal('runtime-file-budget')
+            prior = cached.get(name)
+            if (stamp['nativeChangeVersion'] is None or not isinstance(prior, dict)
+                    or prior.get('stamp') != stamp or prior.get('sha256') != wanted):
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != wanted:
+                    raise Refusal('runtime-file-changed')
+            self.files.append((stream, stamp))
+            verified[name] = {'stamp': stamp, 'sha256': wanted}
+        self.proof = {**selection, 'files': verified}
+        self.versions = {'version': 1, 'python': manifest['python']['version'],
+                         'tesseract': {'version': manifest['tesseract']['version'], 'sha256': manifest['tesseract']['sha256']},
+                         'pdfium': manifest['pdfium'], 'pillow': manifest.get('pillow'),
+                         'models': models, 'runtimeLockSha256': manifest['runtimeLockSha256']}
+        self.check()
+
+    def check(self):
+        if any(self.stamp(stream) != original for stream, original in self.files):
+            raise Refusal('runtime-changed-during-job')
+
+    def __exit__(self, *error):
+        try:
+            if error[0] is None:
+                self.check()
+        finally:
+            self.stack.close()
 
 
 def validate_request(request: dict) -> dict:
@@ -233,10 +366,20 @@ class ChildJob:
         self.process.wait()
 
 
-def execute(request: dict, runtime: Path, progress=None) -> dict:
+def execute(request: dict, runtime: Path, progress=None, *, qualification=None) -> dict:
     request = validate_request(request)
     active_languages = request["languages"] if request["operation"] == "recognize" else []
-    versions = runtime_manifest(runtime, active_languages)
+    if qualification is None:
+        with RuntimeQualification(runtime, active_languages) as selected:
+            return _execute_qualified(request, runtime, selected, progress)
+    qualification.check()
+    if qualification.root != runtime or qualification.languages != active_languages:
+        raise Refusal('runtime-selection-changed')
+    return _execute_qualified(request, runtime, qualification, progress)
+
+
+def _execute_qualified(request, runtime, qualification, progress):
+    versions = qualification.versions
     original = read_file(Path(request["inputPath"]), MAX_INPUT)
     if digest(original) != request["inputSha256"]:
         raise Refusal("input-changed")
@@ -282,7 +425,7 @@ def execute(request: dict, runtime: Path, progress=None) -> dict:
             config.write_text(json.dumps({"operation": request["operation"], "input": str(input_file), "mediaType": sniff, "selection": selection, "dpi": request["dpi"], "languages": request["languages"], "runtime": str(runtime), "versions": versions}), encoding="utf-8")
             output, diagnostics = work / "page.json", work / "diagnostics"
             with output.open("wb") as out, diagnostics.open("wb") as err:
-                process = subprocess.Popen([sys.executable, "-I", str(work / "worker.py"), "--page-job", str(config)], stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env, creationflags=0x08000004 if os.name == "nt" else 0)
+                process = subprocess.Popen([sys.executable, "-I", "-S", "-B", "-X", 'pycache_prefix=' + str(work / 'bytecode'), str(work / "worker.py"), "--page-job", str(config)], stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env, creationflags=0x08000004 if os.name == "nt" else 0)
                 job = ChildJob(process, suspended=os.name == "nt")
                 started, failure = time.monotonic(), None
                 try:
@@ -318,8 +461,7 @@ def execute(request: dict, runtime: Path, progress=None) -> dict:
                     report_progress()
                 break
             report_progress()
-    if runtime_manifest(runtime, active_languages) != versions:
-        raise Refusal("runtime-changed-during-job")
+    qualification.check()
     counts = {page["pageCount"] for page in result["pages"] if "pageCount" in page}
     result["pageCount"] = next(iter(counts)) if len(counts) == 1 else None
     statuses = [p["status"] for p in result["pages"]]
@@ -334,10 +476,13 @@ def main():
     args = parser.parse_args()
     try:
         if args.page_job:
-            # -I isolates ambient Python paths; only this product directory is added.
+            # Only the private parent supplied this page configuration and holds
+            # the qualified runtime handles until this descendant is terminal.
+            page = checked_json(read_file(args.page_job, MAX_REQUEST))
             sys.path.insert(0, str(Path(__file__).resolve().parent))
+            sys.path.append(str(Path(page['runtime']) / 'venv/Lib/site-packages'))
             from engine import recognize_page
-            result = recognize_page(checked_json(read_file(args.page_job, MAX_REQUEST)))
+            result = recognize_page(page)
         else:
             if args.runtime is None or not args.runtime.is_absolute():
                 raise Refusal("runtime-path")

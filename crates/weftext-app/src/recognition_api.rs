@@ -19,6 +19,8 @@ use weftext_core::{ActorFeatureStatus, ConfigRole, OperationIntent, OperationReq
 use weftext_export::recognition::RecognitionReview;
 
 #[cfg(windows)]
+mod bootstrap;
+#[cfg(windows)]
 mod host_temp;
 
 pub(crate) const MAX_INPUT: usize = 16 * 1024 * 1024;
@@ -183,15 +185,38 @@ pub(crate) struct Claim {
     pub(crate) input_sha256: String,
     pub(crate) options_digest: String,
     implementation_digest: String,
-    runtime_digest: Option<String>,
+    runtime_selection_digest: Option<String>,
     pub(crate) born: u64,
 }
 #[derive(Default)]
 pub(crate) struct Store {
     pub(crate) root: Option<PathBuf>,
-    runtime: Option<PathBuf>,
+    runtime: Option<Runtime>,
     active: BTreeMap<String, Arc<AtomicBool>>,
     closing: Arc<AtomicBool>,
+    #[cfg(test)]
+    pub(crate) execution_starts: Arc<std::sync::atomic::AtomicUsize>,
+}
+/// A host-selected execution runtime. Only the private native worker can publish
+/// reusable qualification evidence; HTTP requests cannot supply it.
+#[derive(Clone)]
+pub(crate) struct Runtime {
+    root: PathBuf,
+    qualification: Arc<std::sync::Mutex<Value>>,
+    #[cfg(windows)]
+    bootstrap: Option<Arc<bootstrap::Bootstrap>>,
+}
+impl Runtime {
+    fn new(root: PathBuf) -> Self {
+        #[cfg(windows)]
+        let bootstrap = bootstrap::Bootstrap::select(&root).ok().map(Arc::new);
+        Self {
+            root,
+            qualification: Arc::new(std::sync::Mutex::new(Value::Null)),
+            #[cfg(windows)]
+            bootstrap,
+        }
+    }
 }
 impl Store {
     pub(crate) fn close(&mut self) {
@@ -206,15 +231,25 @@ impl Store {
     pub(crate) fn new(root: PathBuf) -> Self {
         Self {
             root: Some(root),
-            runtime: std::env::var_os("WEFTEXT_RECOGNITION_RUNTIME").map(PathBuf::from),
+            runtime: std::env::var_os("WEFTEXT_RECOGNITION_RUNTIME")
+                .map(PathBuf::from)
+                .map(Runtime::new),
             ..Default::default()
         }
     }
-    pub(crate) fn runtime(&self) -> Option<PathBuf> {
+    pub(crate) fn runtime(&self) -> Option<Runtime> {
         self.runtime.clone().filter(|p| {
-            p.is_absolute()
-                && p.join("venv/Scripts/python.exe").is_file()
-                && p.join("installation.json").is_file()
+            #[cfg(windows)]
+            if !p
+                .bootstrap
+                .as_ref()
+                .is_some_and(|identity| identity.check().is_ok())
+            {
+                return false;
+            }
+            p.root.is_absolute()
+                && p.root.join("venv/Scripts/python.exe").is_file()
+                && p.root.join("installation.json").is_file()
         })
     }
     fn key(scope: &str, id: &str) -> String {
@@ -315,14 +350,30 @@ impl Store {
         let options_digest = hash(&serde_json::to_vec(&req.options).map_err(|_| changed())?);
         let mut frozen = req.clone();
         frozen.bytes_base64 = String::new();
-        let runtime_digest = if req.options["purpose"] == "resource" {
-            None
-        } else {
-            Some(runtime_fingerprint(
-                self.runtime().as_deref().ok_or_else(unavailable)?,
-                &job_languages(&req.options),
-            )?)
-        };
+        if dir.join("claim.json").exists() {
+            let old = self.claim(&context.scope, &req.job_id)?;
+            if old.input_sha256 != input_sha256
+                || old.options_digest != options_digest
+                || old.request.format != req.format
+                || old.context.binding != context.binding
+                || !same_target(&old.request.target, &req.target)
+                || old.context.epoch != context.epoch
+            {
+                return Err(changed());
+            }
+            check_claim(&old, &context)?;
+            check_live(&old)?;
+            return Ok((old, None));
+        }
+        let runtime_selection_digest =
+            if req.options["purpose"] == "resource" || req.format == "docx" {
+                None
+            } else {
+                Some(runtime_selection_digest(
+                    &self.runtime().ok_or_else(unavailable)?.root,
+                    &job_languages(&req.options),
+                )?)
+            };
         let claim = Claim {
             version: 1,
             request: frozen,
@@ -330,24 +381,9 @@ impl Store {
             input_sha256,
             options_digest,
             implementation_digest: implementation,
-            runtime_digest,
+            runtime_selection_digest,
             born: now(),
         };
-        if dir.join("claim.json").exists() {
-            let old = self.claim(&claim.context.scope, &req.job_id)?;
-            if old.input_sha256 != claim.input_sha256
-                || old.options_digest != claim.options_digest
-                || old.request.format != claim.request.format
-                || old.context.binding != claim.context.binding
-                || !same_target(&old.request.target, &claim.request.target)
-                || old.context.epoch != claim.context.epoch
-            {
-                return Err(changed());
-            }
-            check_claim(&old, &claim.context)?;
-            check_live(&old)?;
-            return Ok((old, None));
-        }
         if self.active.len() >= 2 {
             return Err(ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -357,7 +393,7 @@ impl Store {
         }
         check_store_budget(self.root.as_ref().ok_or_else(unavailable)?)?;
         let runtime = self.runtime();
-        if runtime.is_none() && req.options["purpose"] != "resource" && req.format != "docx" {
+        if runtime.is_none() && req.options["purpose"] != "resource" {
             return Err(unavailable());
         }
         fs::create_dir_all(&dir).map_err(io_error)?;
@@ -365,7 +401,6 @@ impl Store {
         let claim_bytes = serde_json::to_vec(&claim).map_err(|_| changed())?;
         immutable(&dir.join("claim.json"), &claim_bytes)?;
         let implementation = materialize(self.root.as_ref().unwrap())?;
-        let python = runtime.as_ref().map(|r| r.join("venv/Scripts/python.exe"));
         let cancel = Arc::new(AtomicBool::new(false));
         self.active
             .insert(Self::key(&claim.context.scope, &req.job_id), cancel.clone());
@@ -376,8 +411,9 @@ impl Store {
                 dir,
                 implementation,
                 runtime,
-                python,
                 cancel,
+                #[cfg(test)]
+                execution_starts: self.execution_starts.clone(),
             }),
         ))
     }
@@ -385,14 +421,19 @@ impl Store {
         self.active
             .remove(&Self::key(&claim.context.scope, &claim.request.job_id));
     }
+    #[cfg(all(test, windows))]
+    pub(crate) fn active_execution_count(&self) -> usize {
+        self.active.len()
+    }
 }
 pub(crate) struct Run {
     claim: Claim,
     dir: PathBuf,
     implementation: PathBuf,
-    runtime: Option<PathBuf>,
-    python: Option<PathBuf>,
+    runtime: Option<Runtime>,
     cancel: Arc<AtomicBool>,
+    #[cfg(test)]
+    execution_starts: Arc<std::sync::atomic::AtomicUsize>,
 }
 pub(crate) fn upload(value: &str) -> Result<Vec<u8>, ApiError> {
     if value.len() > MAX_INPUT.div_ceil(3) * 4 {
@@ -495,14 +536,19 @@ const SCRIPTS: [(&str, &str); 8] = [
     ),
 ];
 pub(crate) fn implementation_digest() -> String {
-    let mut data = vec![];
-    for (name, source) in SCRIPTS {
-        data.extend_from_slice(name.as_bytes());
-        data.push(0);
-        data.extend_from_slice(source.as_bytes());
-        data.push(0);
-    }
-    hash(&data)
+    static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIGEST
+        .get_or_init(|| {
+            let mut data = vec![];
+            for (name, source) in SCRIPTS {
+                data.extend_from_slice(name.as_bytes());
+                data.push(0);
+                data.extend_from_slice(source.as_bytes());
+                data.push(0);
+            }
+            hash(&data)
+        })
+        .clone()
 }
 fn materialize(root: &Path) -> Result<PathBuf, ApiError> {
     let dir = root.join("implementations").join(implementation_digest());
@@ -535,12 +581,8 @@ fn job_languages(options: &Value) -> Vec<String> {
             .unwrap_or_else(|| vec!["eng".into()])
     }
 }
-fn runtime_fingerprint(root: &Path, languages: &[String]) -> Result<String, ApiError> {
+fn runtime_manifest(root: &Path) -> Result<Value, ApiError> {
     let manifest = read_json(&root.join("installation.json"), 256 * 1024)?;
-    let lock: Value = serde_json::from_str(include_str!(
-        "../../../resources/recognition/runtime-lock.json"
-    ))
-    .map_err(|_| unavailable())?;
     if manifest["version"] != 1
         || manifest["runtimeLockSha256"]
             != hash(include_bytes!(
@@ -549,67 +591,43 @@ fn runtime_fingerprint(root: &Path, languages: &[String]) -> Result<String, ApiE
     {
         return Err(unavailable());
     }
+    Ok(manifest)
+}
+/// The claim declares the selected locked inputs; actual content qualification
+/// belongs to the native execution, outside HTTP and shared author locks.
+fn runtime_selection_digest(root: &Path, languages: &[String]) -> Result<String, ApiError> {
+    let manifest = runtime_manifest(root)?;
+    let lock: Value = serde_json::from_str(include_str!(
+        "../../../resources/recognition/runtime-lock.json"
+    ))
+    .map_err(|_| unavailable())?;
     let mut proofs = vec![];
-    let mut check = |path: PathBuf, expected: &Value| -> Result<(), ApiError> {
-        let mut file = fs::File::open(&path).map_err(|_| unavailable())?;
-        if file.metadata().map_err(|_| unavailable())?.len() > 64 * 1024 * 1024 {
-            return Err(unavailable());
-        }
-        let mut h = Sha256::new();
-        let mut buffer = [0u8; 65536];
-        loop {
-            let n = file.read(&mut buffer).map_err(|_| unavailable())?;
-            if n == 0 {
-                break;
-            }
-            h.update(&buffer[..n]);
-        }
-        let value = format!("{:x}", h.finalize());
-        if expected.as_str() != Some(&value) {
-            return Err(unavailable());
-        }
-        proofs.push(value);
-        Ok(())
-    };
     for p in lock["packages"].as_array().ok_or_else(unavailable)? {
-        for (name, entry) in p["runtimeFiles"].as_object().ok_or_else(unavailable)? {
-            check(
-                root.join("venv/Lib/site-packages").join(name),
-                &entry["sha256"],
-            )?;
+        for entry in p["runtimeFiles"]
+            .as_object()
+            .ok_or_else(unavailable)?
+            .values()
+        {
+            proofs.push(entry["sha256"].as_str().ok_or_else(unavailable)?);
         }
     }
-    for (name, entry) in lock["tesseract"]["files"]
+    for entry in lock["tesseract"]["files"]
         .as_object()
         .ok_or_else(unavailable)?
+        .values()
     {
-        check(root.join("tesseract").join(name), &entry["sha256"])?;
+        proofs.push(entry["sha256"].as_str().ok_or_else(unavailable)?);
     }
     for language in languages {
         let entry = &lock["models"]["files"][language];
-        if entry.is_null() {
+        if entry.is_null() || manifest["models"][language]["sha256"] != entry["sha256"] {
             return Err(unavailable());
         }
-        check(
-            root.join("tessdata")
-                .join(format!("{language}.traineddata")),
-            &entry["sha256"],
-        )?;
+        proofs.push(entry["sha256"].as_str().ok_or_else(unavailable)?);
     }
     Ok(hash(
         &serde_json::to_vec(&proofs).map_err(|_| unavailable())?,
     ))
-}
-fn current_runtime(claim: &Claim) -> Result<(), ApiError> {
-    if let Some(expected) = &claim.runtime_digest {
-        let root = std::env::var_os("WEFTEXT_RECOGNITION_RUNTIME")
-            .map(PathBuf::from)
-            .ok_or_else(unavailable)?;
-        if runtime_fingerprint(&root, &job_languages(&claim.request.options))? != *expected {
-            return Err(changed());
-        }
-    }
-    Ok(())
 }
 fn check_store_budget(root: &Path) -> Result<(), ApiError> {
     fn walk(path: &Path, depth: u8, count: &mut usize, bytes: &mut u64) -> Result<(), ApiError> {
@@ -672,7 +690,12 @@ fn envelope(run: &Run, operation: Option<(&str, u64)>) -> Value {
     } else {
         o.get("dpi").cloned().unwrap_or_else(|| json!(300))
     };
-    json!({"request":request,"format":run.claim.request.format,"purpose":if op=="preview"{"note"}else{o["purpose"].as_str().unwrap_or("note")},"scheme":if op=="recognize"{o["scheme"].as_str().unwrap_or("none")}else{"none"},"schemeOptions":{"language":o["language"],"script":o["script"],"region":o["region"],"numbering":o["numbering"].as_str().unwrap_or("keep"),"selectedStructureIds":o.get("selectedStructureIds").cloned().unwrap_or_else(||json!([]))}})
+    let qualification = run
+        .runtime
+        .as_ref()
+        .and_then(|runtime| runtime.qualification.lock().ok().map(|value| value.clone()))
+        .unwrap_or(Value::Null);
+    json!({"request":request,"format":run.claim.request.format,"purpose":if op=="preview"{"note"}else{o["purpose"].as_str().unwrap_or("note")},"scheme":if op=="recognize"{o["scheme"].as_str().unwrap_or("none")}else{"none"},"schemeOptions":{"language":o["language"],"script":o["script"],"region":o["region"],"numbering":o["numbering"].as_str().unwrap_or("keep"),"selectedStructureIds":o.get("selectedStructureIds").cloned().unwrap_or_else(||json!([]))},"runtimeQualification":qualification})
 }
 fn worker_request_frame(envelope: &Value) -> Result<Vec<u8>, ApiError> {
     let request = serde_json::to_vec(envelope).map_err(|_| changed())?;
@@ -926,8 +949,15 @@ async fn execute(run: &Run, operation: Option<(&str, u64)>) -> Result<Value, Api
                 UiMessage::error_api_recognition_preview_parallel_budget(),
             )
         })?;
-    let python = run.python.as_ref().ok_or_else(unavailable)?;
     let runtime = run.runtime.as_ref().ok_or_else(unavailable)?;
+    let python = runtime.root.join("venv/Scripts/python.exe");
+    #[cfg(windows)]
+    runtime
+        .bootstrap
+        .as_ref()
+        .ok_or_else(unavailable)?
+        .check()
+        .map_err(|_| unavailable())?;
     let request = worker_request_frame(&envelope(run, operation))?;
     let tag = uuid::Uuid::new_v4().to_string();
     let output = run.dir.join(format!("output-{tag}.json"));
@@ -944,22 +974,22 @@ async fn execute(run: &Run, operation: Option<(&str, u64)>) -> Result<Value, Api
         .map_err(io_error)?;
     #[cfg(windows)]
     let mut temp_workspace =
-        host_temp::Workspace::create(runtime, &run.dir, &tag).map_err(|_| unavailable())?;
+        host_temp::Workspace::create(&runtime.root, &run.dir, &tag).map_err(|_| unavailable())?;
     #[cfg(windows)]
     let host_temp_path = temp_workspace.path();
     #[cfg(not(windows))]
     let host_temp_path = &run.dir;
 
-    let mut command = crate::owned_process::Command::new(python);
+    let mut command = crate::owned_process::Command::new(&python);
     command
-        .args(["-I"])
+        .args(["-I", "-S", "-B"])
         .arg(
             run.implementation
                 .join("scripts/recognition/product_worker.py"),
         )
         .arg("--runtime")
-        .arg(runtime)
-        .current_dir(runtime)
+        .arg(&runtime.root)
+        .current_dir(&runtime.root)
         .env_clear()
         .env(
             "SystemRoot",
@@ -1006,7 +1036,13 @@ async fn execute(run: &Run, operation: Option<(&str, u64)>) -> Result<Value, Api
     if !status.success() {
         return Err(changed());
     }
-    let result = read_json(&output, MAX_RESULT)?;
+    let mut result = read_json(&output, MAX_RESULT)?;
+    let qualification = result
+        .as_object_mut()
+        .and_then(|value| value.remove("runtimeQualification"));
+    if let Some(qualification) = qualification.filter(|value| !value.is_null()) {
+        *runtime.qualification.lock().map_err(|_| changed())? = qualification;
+    }
     if hash(&fs::read(run.dir.join("input.bin")).map_err(io_error)?) != run.claim.input_sha256 {
         return Err(changed());
     }
@@ -1033,12 +1069,13 @@ fn checkpoint(claim: &Claim, dir: &Path) -> Result<Value, ApiError> {
     Ok(value)
 }
 pub(crate) async fn run_job(run: Run) {
+    #[cfg(test)]
+    run.execution_starts.fetch_add(1, Ordering::SeqCst);
     let reply = match execute(&run, None).await {
         Ok(reply) => reply,
         Err(_) => {
-            if current_runtime(&run.claim).is_ok()
-                && hash(&fs::read(run.dir.join("input.bin")).unwrap_or_default())
-                    == run.claim.input_sha256
+            if hash(&fs::read(run.dir.join("input.bin")).unwrap_or_default())
+                == run.claim.input_sha256
             {
                 checkpoint(&run.claim,&run.dir).unwrap_or_else(|_|json!({"result":{"version":1,"status":"failed","error":"execution-failed","pages":run.claim.request.options["pages"].as_array().map(|p|p.iter().map(|s|json!({"page":s["page"],"status":"failed","regions":[],"losses":["unprocessed-after-interruption"]})).collect::<Vec<_>>()).unwrap_or_default()},"scheme":null}))
             } else {
@@ -1055,7 +1092,7 @@ pub(crate) async fn run_job(run: Run) {
 }
 pub(crate) async fn preview_job(
     store_root: PathBuf,
-    runtime: Option<PathBuf>,
+    runtime: Option<Runtime>,
     claim: Claim,
     page: u64,
     cancel: Arc<AtomicBool>,
@@ -1089,9 +1126,10 @@ pub(crate) async fn preview_job(
         claim: claim.clone(),
         dir,
         implementation: materialize(&store_root)?,
-        python: runtime.as_ref().map(|p| p.join("venv/Scripts/python.exe")),
         runtime,
         cancel,
+        #[cfg(test)]
+        execution_starts: store.execution_starts.clone(),
     };
     let reply = execute(&run, Some(("preview", page))).await?;
     let p = &reply["result"]["pages"][0]["preview"];
@@ -1105,9 +1143,12 @@ pub(crate) async fn preview_job(
 pub(crate) fn capabilities(store: &Store, executor: &str) -> Value {
     json!({"version":1,"available":store.runtime().is_some(),"executor":executor,"formats":["pdf","png","jpeg","docx"],"models":[{"id":"eng","languages":["eng"]},{"id":"chi_sim","languages":["chi_sim"]},{"id":"chi_tra","languages":["chi_tra"]},{"id":"chi_sim+eng","languages":["chi_sim","eng"]},{"id":"chi_tra+eng","languages":["chi_tra","eng"]}],"schemes":[{"id":"official-document-cn-mainland-hans@1","title":UiMessage::error_api_recognition_mainland_official_document_title()},{"id":"invoice-cn-mainland-digital-ordinary-single-page@1","title":UiMessage::error_api_recognition_mainland_invoice_title()}],"limits":{"inputBytes":MAX_INPUT,"pages":100,"resultBytes":MAX_RESULT,"jobSeconds":900,"pageSeconds":60,"concurrentExecutions":2,"retainedBytes":268435456},"implementationDigest":implementation_digest()})
 }
-pub(crate) fn qualified_capabilities(store: &Store, executor: &str) -> Value {
+pub(crate) fn selected_capabilities(store: &Store, executor: &str) -> Value {
     let mut value = capabilities(store, executor);
     let runtime = store.runtime();
+    let manifest = runtime
+        .as_ref()
+        .and_then(|runtime| runtime_manifest(&runtime.root).ok());
     if let Some(models) = value["models"].as_array_mut() {
         models.retain(|model| {
             let languages = model["languages"]
@@ -1116,12 +1157,22 @@ pub(crate) fn qualified_capabilities(store: &Store, executor: &str) -> Value {
                 .iter()
                 .map(|v| v.as_str().unwrap().to_string())
                 .collect::<Vec<_>>();
-            runtime
-                .as_ref()
-                .is_some_and(|r| runtime_fingerprint(r, &languages).is_ok())
+            manifest.as_ref().is_some_and(|manifest| {
+                languages.iter().all(|language| {
+                    !manifest["models"][language].is_null()
+                        && runtime
+                            .as_ref()
+                            .unwrap()
+                            .root
+                            .join("tessdata")
+                            .join(format!("{language}.traineddata"))
+                            .is_file()
+                })
+            })
         });
     }
-    value["available"] = json!(!value["models"].as_array().unwrap().is_empty());
+    value["available"] = json!(manifest.is_some());
+    value["runtimeQualification"] = json!("onExecution");
     value
 }
 pub(crate) fn check_claim(claim: &Claim, context: &Context) -> Result<(), ApiError> {
@@ -1134,7 +1185,7 @@ pub(crate) fn check_claim(claim: &Claim, context: &Context) -> Result<(), ApiErr
     {
         Err(changed())
     } else {
-        current_runtime(claim)
+        Ok(())
     }
 }
 fn check_live(claim: &Claim) -> Result<(), ApiError> {
@@ -1284,7 +1335,7 @@ pub(crate) fn router() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(24 * 1024 * 1024))
 }
 async fn local_capabilities(State(state): State<AppState>) -> ApiResult {
-    Ok(Json(qualified_capabilities(
+    Ok(Json(selected_capabilities(
         &lock_store(&state)?.recognition,
         "local",
     )))
@@ -1311,16 +1362,17 @@ async fn local_start(
 ) -> ApiResult {
     let ctx = local_context(&state, &req.target)?;
     let (claim, run) = { lock_store(&state)?.recognition.begin(ctx, req)? };
-    let reply = lock_store(&state)?.recognition.reply(&claim)?;
     if let Some(run) = run {
         let finished = claim.clone();
+        let exports = state.exports.clone();
         crate::work::spawn(async move {
             run_job(run).await;
-            if let Ok(mut store) = state.exports.lock() {
+            if let Ok(mut store) = exports.lock() {
                 store.recognition.finish(&finished);
             }
         });
     }
+    let reply = lock_store(&state)?.recognition.reply(&claim)?;
     Ok(Json(reply))
 }
 fn local_claim(state: &AppState, id: &str) -> Result<(Claim, Context), ApiError> {
@@ -1409,7 +1461,7 @@ pub(crate) fn download(store: &Store, claim: &Claim) -> Result<Value, ApiError> 
         }
     }
     let pages=e["result"]["pages"].as_array().map(|pages|pages.iter().map(|p|json!({"page":p["page"],"status":p["status"],"losses":p["losses"],"regions":p["regions"].as_array().map(|regions|regions.iter().map(|r|json!({"id":r["id"],"rect":r["rect"],"method":r["method"],"status":r["status"],"losses":r["losses"]})).collect::<Vec<_>>()).unwrap_or_default()})).collect::<Vec<_>>()).unwrap_or_default();
-    let provenance = json!({"version":1,"authority":"readOnlyRecognitionProvenance","text":"rawRecognizedTextBeforeAuthorReview","textSha256":hash(text.as_bytes()),"inputSha256":claim.input_sha256,"options":claim.request.options,"optionsDigest":claim.options_digest,"implementationDigest":claim.implementation_digest,"runtimeDigest":claim.runtime_digest,"resultDigest":e["resultDigest"],"sourceScope":"selectedPagesAndRegions","status":e["result"]["status"],"pageCount":e["result"]["pageCount"],"selection":e["result"]["selection"],"pages":pages,"runtime":e["result"]["runtime"],"losses":e["result"]["losses"],"docxIssues":e["result"]["issues"],"structureRecovery":"basicRuledRectangularTablesOnly"});
+    let provenance = json!({"version":1,"authority":"readOnlyRecognitionProvenance","text":"rawRecognizedTextBeforeAuthorReview","textSha256":hash(text.as_bytes()),"inputSha256":claim.input_sha256,"options":claim.request.options,"optionsDigest":claim.options_digest,"implementationDigest":claim.implementation_digest,"runtimeSelectionDigest":claim.runtime_selection_digest,"resultDigest":e["resultDigest"],"sourceScope":"selectedPagesAndRegions","status":e["result"]["status"],"pageCount":e["result"]["pageCount"],"selection":e["result"]["selection"],"pages":pages,"runtime":e["result"]["runtime"],"losses":e["result"]["losses"],"docxIssues":e["result"]["issues"],"structureRecovery":"basicRuledRectangularTablesOnly"});
     let provenance = serde_json::to_vec_pretty(&provenance).map_err(|_| changed())?;
     Ok(
         json!({"jobId":claim.request.job_id,"fileName":"recognized.txt","mediaType":"text/plain","sha256":hash(text.as_bytes()),"dataBase64":base64::engine::general_purpose::STANDARD.encode(text.as_bytes()),"provenance":{"fileName":"recognized-provenance.json","mediaType":"application/json","sha256":hash(&provenance),"dataBase64":base64::engine::general_purpose::STANDARD.encode(provenance)}}),
@@ -1519,27 +1571,18 @@ async fn local_action(
     Ok(Json(v))
 }
 pub(crate) fn decision(claim: &Claim, ctx: &Context) -> Value {
-    json!({"epoch":ctx.epoch,"binding":ctx.binding,"expires":claim.born.saturating_add(TTL),"implementationDigest":implementation_digest(),"runtimeDigest":claim.runtime_digest,"languages":job_languages(&claim.request.options)})
+    json!({"epoch":ctx.epoch,"binding":ctx.binding,"expires":claim.born.saturating_add(TTL),"implementationDigest":implementation_digest()})
 }
 pub(crate) fn decision_current(preview: &Value, ctx: &Context) -> bool {
     let d = &preview["_recognition"];
-    let runtime_current = d["runtimeDigest"].is_null()
-        || std::env::var_os("WEFTEXT_RECOGNITION_RUNTIME")
-            .map(PathBuf::from)
-            .is_some_and(|root| {
-                let languages = d["languages"]
-                    .as_array()
-                    .map(|v| {
-                        v.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                runtime_fingerprint(&root, &languages).is_ok_and(|s| d["runtimeDigest"] == s)
-            });
     d["epoch"] == ctx.epoch
         && d["binding"] == ctx.binding
         && d["implementationDigest"] == implementation_digest()
         && d["expires"].as_u64().is_some_and(|e| e > now())
-        && runtime_current
+}
+
+#[cfg(all(test, windows))]
+mod lifecycle_tests {
+    use super::*;
+    include!("recognition_api/lifecycle_tests.rs");
 }

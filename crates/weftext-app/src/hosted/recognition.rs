@@ -99,7 +99,7 @@ async fn capabilities(
     State(state): State<HostedState>,
     Extension(auth): Extension<Auth>,
 ) -> ApiResult {
-    Ok(Json(locked(&state,move|inner|{let actor=inner.actor(&auth)?;let mut v=api::qualified_capabilities(&inner.office.recognition,"selfHosted");let mut targets=vec![];for (id,s) in &inner.config.content_import_slots{if access(inner,&actor,id,"read").is_ok(){targets.push(json!({"id":id,"title":s.title,"available":access(inner,&actor,id,"run").is_ok()&&!inner.config.root.join(&inner.config.directories[&s.parent].path).join(&s.name).exists()}));}}v["targets"]=json!(targets);Ok(v)}).await?))
+    Ok(Json(locked(&state,move|inner|{let actor=inner.actor(&auth)?;let mut v=api::selected_capabilities(&inner.office.recognition,"selfHosted");let mut targets=vec![];for (id,s) in &inner.config.content_import_slots{if access(inner,&actor,id,"read").is_ok(){targets.push(json!({"id":id,"title":s.title,"available":access(inner,&actor,id,"run").is_ok()&&!inner.config.root.join(&inner.config.directories[&s.parent].path).join(&s.name).exists()}));}}v["targets"]=json!(targets);Ok(v)}).await?))
 }
 async fn fields(
     State(state): State<HostedState>,
@@ -133,24 +133,26 @@ async fn start(
     Extension(auth): Extension<Auth>,
     RequestJson(req): RequestJson<api::Start>,
 ) -> ApiResult {
-    let (c, run, reply) = locked(&state, move |inner| {
+    let owner = state.clone();
+    let reply = locked(&state, move |inner| {
         let actor = inner.actor(&auth)?;
         let ctx = context(inner, &actor, &req.target, "run")?;
         let (c, run) = inner.office.recognition.begin(ctx, req)?;
-        let reply = inner.office.recognition.reply(&c)?;
-        Ok((c, run, reply))
+        if let Some(run) = run {
+            let finished = c.clone();
+            crate::work::spawn(async move {
+                api::run_job(run).await;
+                if let Ok(mut inner) = owner.inner.lock() {
+                    inner.office.recognition.finish(&finished);
+                }
+            });
+        }
+        inner.office.recognition.reply(&c)
     })
     .await?;
-    if let Some(run) = run {
-        crate::work::spawn(async move {
-            api::run_job(run).await;
-            if let Ok(mut inner) = state.inner.lock() {
-                inner.office.recognition.finish(&c);
-            }
-        });
-    }
     Ok(Json(reply))
 }
+
 async fn status(
     State(state): State<HostedState>,
     Extension(auth): Extension<Auth>,
@@ -294,4 +296,10 @@ async fn action(
     let old=inner.core.with_actor_for_root(&ctx.scope,&ctx.root,|c|c.actor_feature_status(&ctx.resource,&req.operation_id)).map_err(|_|api::changed())?;
     let s=if let Some((plan,losses))=commit{access(inner,&actor,&ctx.resource,"import")?;let old=old.ok_or_else(api::changed)?;if old.status=="prepared"&&!api::decision_current(&old.preview,&ctx){return Err(api::changed());}inner.core.with_actor_for_root(&ctx.scope,&ctx.root,|c|c.actor_feature_commit_with_losses(&ctx.resource,&req.operation_id,&plan,losses)).map_err(|_|api::changed())?}else if settle{inner.core.with_actor_for_root(&ctx.scope,&ctx.root,|c|c.actor_feature_settle(&ctx.resource,&req.operation_id)).map_err(|_|api::changed())?}else if let Some(old)=old{old}else{return Ok(json!({"operationId":req.operation_id,"status":"notRegistered","commitAllowed":false,"preview":{},"nodeRefs":[]}));};Ok(safe(inner,&actor,&ctx,s))
 }).await?))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    include!("recognition_tests.rs");
 }

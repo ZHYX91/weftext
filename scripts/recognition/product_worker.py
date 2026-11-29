@@ -37,7 +37,10 @@ def main():
     args = parser.parse_args()
     try:
         envelope = read_request(sys.stdin.buffer)
+        if set(envelope) != {'request', 'format', 'purpose', 'scheme', 'schemeOptions', 'runtimeQualification'}:
+            raise worker.Refusal('invalid-product-request')
         request = envelope['request']
+        qualification = None
         original = worker.read_file(Path(request['inputPath']), worker.MAX_INPUT)
         if worker.digest(original) != request['inputSha256']:
             raise worker.Refusal('input-changed')
@@ -60,14 +63,18 @@ def main():
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary, args.progress)
-            result = worker.execute(request, args.runtime.resolve(), progress=progress)
+            selected = worker.validate_request(request)
+            languages = selected['languages'] if selected['operation'] == 'recognize' else []
+            with worker.RuntimeQualification(args.runtime.resolve(), languages, envelope['runtimeQualification']) as runtime:
+                result = worker.execute(selected, args.runtime.resolve(), progress=progress, qualification=runtime)
+                qualification = runtime.proof
         scheme = None
         selected = envelope.get('scheme', 'none')
         if selected != 'none' and request.get('operation', 'recognize') == 'recognize' and envelope.get('purpose') != 'resource':
             if not selected.endswith('@1') or selected[:-2] not in schemes.SCHEMES:
                 raise worker.Refusal('unsupported-scheme-version')
             scheme = schemes.propose(selected[:-2], result, envelope.get('schemeOptions', {}))
-        reply = {'result': result, 'scheme': scheme}
+        reply = {'result': result, 'scheme': scheme, 'runtimeQualification': qualification}
     except worker.Refusal as exc:
         reply = {'result': {'version': 1, 'status': 'failed', 'error': exc.code, 'pages': []}, 'scheme': None}
     except Exception:
