@@ -23,6 +23,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import test_hosted as http
 from test_hosted_content_import import HostedContentImport
@@ -239,7 +240,7 @@ class RecognitionChecks:
         self.assertEqual(metadata['optionsDigest'], job['optionsDigest'])
         self.assertEqual(metadata['resultDigest'], job['resultDigest'])
         claim = json.loads((self.private_job(req['jobId']) / 'claim.json').read_bytes())
-        for key in ('implementationDigest', 'runtimeDigest', 'optionsDigest'):
+        for key in ('implementationDigest', 'runtimeSelectionDigest', 'optionsDigest'):
             self.assertEqual(metadata[key], claim[key])
             self.assertRegex(metadata[key], '^[a-f0-9]{64}$')
         result = job['result']
@@ -422,8 +423,10 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
                         dict(target=self.target('TEST-other')), dict(options={**req['options'], 'dpi': 72})]:
             self.recognition('start', {**req, **variant}, 409)
         self.recognition('start', {**req, 'root': str(self.root)}, 422)
+        self.recognition('start', {**req, 'jobId': http.uid(), 'runtimeQualification': {'files': {}}}, 422)
         self.recognition('start', {**req, 'jobId': http.uid(), 'target': {**target, 'inputPath': str(self.root)}}, 422)
         self.recognition('start', {**req, 'jobId': http.uid(), 'options': {**req['options'], 'command': 'TEST'}}, 400)
+        self.recognition('start', {**req, 'jobId': http.uid(), 'options': {**req['options'], 'runtimeQualification': {'files': {}}}}, 400)
         self.recognition('start', {**req, 'jobId': http.uid(), 'bytesBase64': '!'}, 400)
         self.recognition('start', request(target, payload, 'png', 'note'), 409)
         self.assertFalse((self.root / target['name']).exists())
@@ -471,6 +474,14 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         pixels = base64.b64decode(preview['dataBase64'])
         self.assertTrue(pixels.startswith(b'\x89PNG\r\n\x1a\n'))
         self.assertGreater(preview['width'], 0)
+        # Completed evidence and original cancellation do not depend on a later
+        # operator runtime selection. No installed tool or model is modified.
+        self.server.close()
+        with runtime_environment(None):
+            self.server = http.Server(['--data-dir', str(self.data)])
+        self.original = self.api('/api/open', {'root': str(self.root), 'path': self.original['path']})
+        target['sessionId'] = self.original['sessionId']
+        self.assertEqual(self.recognition('status', {'jobId': req['jobId']})['resultDigest'], job['resultDigest'])
         delivered = self.recognition('download', {'jobId': req['jobId']})
         text = self.assert_download(delivered, req, job)
         self.assertIn(literal, text.decode('utf-8'))
@@ -488,6 +499,8 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         rendered = self.api('/api/render', {'sessionId': doc['sessionId'], 'source': doc['source'], 'serial': 1})
         self.assertTrue(rendered['ok'], rendered)
         self.assertIn('not-authorized.txt', rendered['html'])
+        self.assertEqual(self.recognition('cancel', {'jobId': req['jobId']})['status'], 'cancelled')
+        self.assertEqual(self.recognition('status', {'jobId': req['jobId']})['status'], 'cancelled')
 
     def test_local_runtime_cancel_does_not_publish_late_result(self):
         target = self.target('TEST-cancelled-worker')
@@ -495,6 +508,17 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         req = request(target, payload, purpose='note', pages=[{'page': index} for index in range(1, 21)])
         started = self.recognition('start', req)
         self.assertIn(started['status'], ('pending', 'running'))
+        concurrent = request(self.target('TEST-concurrent-worker'), payload, purpose='note', pages=req['options']['pages'])
+        self.assertIn(self.recognition('start', concurrent)['status'], ('pending', 'running'))
+        # Actual execution and runtime qualification do not hold the author
+        # mutex or make unrelated reads / cancellation wait for the worker.
+        began = time.monotonic()
+        with ThreadPoolExecutor(max_workers=2) as readers:
+            status = readers.submit(self.recognition, 'status', {'jobId': req['jobId']})
+            cancel = readers.submit(self.recognition, 'cancel', {'jobId': concurrent['jobId']})
+            self.assertIn(status.result()['status'], ('running', 'complete', 'partial'))
+            self.assertEqual(cancel.result()['status'], 'cancelled')
+        self.assertLess(time.monotonic() - began, 5)
         cancelled = self.recognition('cancel', {'jobId': req['jobId']})
         self.assertEqual(cancelled['status'], 'cancelled')
         self.assertNotIn('result', cancelled)

@@ -304,6 +304,7 @@ def check(artifacts=None, groups=None):
         checked(sys.executable, 'scripts/recognition/test_schemes.py')
         checked(sys.executable, '-S', 'scripts/recognition/test_docx_reader.py')
         checked(sys.executable, '-S', 'scripts/recognition/test_product_worker_transport.py')
+        checked(sys.executable, '-S', 'scripts/recognition/test_runtime_qualification.py')
         checked(sys.executable, 'resources/fonts/verify.py')
 
     def frontend():

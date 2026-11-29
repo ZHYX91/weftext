@@ -99,7 +99,7 @@ async fn capabilities(
     State(state): State<HostedState>,
     Extension(auth): Extension<Auth>,
 ) -> ApiResult {
-    Ok(Json(locked(&state,move|inner|{let actor=inner.actor(&auth)?;let mut v=api::qualified_capabilities(&inner.office.recognition,"selfHosted");let mut targets=vec![];for (id,s) in &inner.config.content_import_slots{if access(inner,&actor,id,"read").is_ok(){targets.push(json!({"id":id,"title":s.title,"available":access(inner,&actor,id,"run").is_ok()&&!inner.config.root.join(&inner.config.directories[&s.parent].path).join(&s.name).exists()}));}}v["targets"]=json!(targets);Ok(v)}).await?))
+    Ok(Json(locked(&state,move|inner|{let actor=inner.actor(&auth)?;let mut v=api::selected_capabilities(&inner.office.recognition,"selfHosted");let mut targets=vec![];for (id,s) in &inner.config.content_import_slots{if access(inner,&actor,id,"read").is_ok(){targets.push(json!({"id":id,"title":s.title,"available":access(inner,&actor,id,"run").is_ok()&&!inner.config.root.join(&inner.config.directories[&s.parent].path).join(&s.name).exists()}));}}v["targets"]=json!(targets);Ok(v)}).await?))
 }
 async fn fields(
     State(state): State<HostedState>,

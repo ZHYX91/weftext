@@ -101,7 +101,7 @@ class ProductSubprocessTests(unittest.TestCase):
             self.temporary.cleanup()
 
     def invoke(self, data, *, keep_stdin_open, name):
-        command = [sys.executable, "-I", "-B", str(Path(product_worker.__file__).resolve()),
+        command = [sys.executable, "-I", "-S", "-B", str(Path(product_worker.__file__).resolve()),
                    "--runtime", str(self.runtime)]
         output = self.directory / (name + "-stdout.json")
         errors = self.directory / (name + "-stderr.txt")
@@ -138,7 +138,7 @@ class ProductSubprocessTests(unittest.TestCase):
         return json.loads(output.read_bytes())
 
     def test_docx_finishes_while_the_parent_keeps_stdin_open(self):
-        envelope = {"format": "docx", "purpose": "note", "scheme": "none", "request": {
+        envelope = {"format": "docx", "purpose": "note", "scheme": "none", "schemeOptions": {}, "runtimeQualification": None, "request": {
             "inputPath": str(self.original), "inputSha256": hashlib.sha256(self.original_bytes).hexdigest(),
             "mediaType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "operation": "recognize"}}
@@ -147,6 +147,7 @@ class ProductSubprocessTests(unittest.TestCase):
         self.assertEqual(reply["result"]["status"], "complete")
         self.assertEqual([item["text"] for item in reply["result"]["docxBlocks"]], ["TEST FRAME TRANSPORT"])
         self.assertIsNone(reply["scheme"])
+        self.assertIsNone(reply['runtimeQualification'], 'DOCX must not inspect unused PDF/OCR dependencies')
 
     def test_invalid_and_oversized_headers_fail_without_waiting_for_eof(self):
         for name, data in (("magic", frame(b"", magic=b"NOPE", length=1)),
