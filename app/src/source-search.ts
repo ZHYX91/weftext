@@ -1,6 +1,6 @@
-import { EditorSelection, type EditorState } from "@codemirror/state";
+import { EditorSelection, StateEffect, type EditorState } from "@codemirror/state";
 import { EditorView, getDialog, runScopeHandlers, showDialog, type Panel, type ViewUpdate } from "@codemirror/view";
-import { closeSearchPanel, findNext, findPrevious, getSearchQuery, replaceAll, replaceNext, search, SearchQuery, selectMatches, setSearchQuery } from "@codemirror/search";
+import { closeSearchPanel, findNext, findPrevious, getSearchQuery, replaceAll, replaceNext, search, searchKeymap, searchPanelOpen, SearchQuery, selectMatches, setSearchQuery } from "@codemirror/search";
 import { LocaleScope, message, uiTextValue } from "./ui-locale";
 
 /** Library phrase identities stay fixed; their text comes from the same product catalog. */
@@ -22,6 +22,20 @@ export function sourceSearchPhrases(): Record<string, string> {
 // Visual Writing can lock the source surface while its explicit Undo still works.
 function canReplace(state: EditorState): boolean { return !state.readOnly && state.facet(EditorView.editable); }
 
+const sourceFindMiss = StateEffect.define<null>();
+
+function withFindFeedback(command: (view: EditorView) => boolean) {
+    return (view: EditorView): boolean => {
+        const found = command(view);
+        if (!found && searchPanelOpen(view.state) && getSearchQuery(view.state).valid)
+            view.dispatch({ effects: sourceFindMiss.of(null) });
+        return found;
+    };
+}
+
+const findNextWithFeedback = withFindFeedback(findNext);
+const findPreviousWithFeedback = withFindFeedback(findPrevious);
+
 /** This panel translates owned labels without replacing a field or dispatching a search edit. */
 class LocalizedSearchPanel implements Panel {
     readonly dom = document.createElement("div");
@@ -33,6 +47,8 @@ class LocalizedSearchPanel implements Panel {
     private readonly wholeWord = document.createElement("input");
     private readonly replacementRow = document.createElement("span");
     private readonly feedback = document.createElement("div");
+    private readonly noMatch = document.createElement("div");
+    private clearNoMatch?: () => void;
     private readonly matchControls: HTMLButtonElement[] = [];
     private clearPatternError?: () => void;
     private query: SearchQuery;
@@ -55,7 +71,7 @@ class LocalizedSearchPanel implements Panel {
             if (requiresPattern) this.matchControls.push(element);
             this.scope.bindText(element, message(phraseKeys[key])); element.addEventListener("click", () => command(view)); return element;
         };
-        this.dom.append(this.find, button("next", "next", findNext), button("prev", "previous", findPrevious), button("select", "all", selectMatches));
+        this.dom.append(this.find, button("next", "next", findNextWithFeedback), button("prev", "previous", findPreviousWithFeedback), button("select", "all", selectMatches));
         for (const [input, name, key] of [[this.caseSensitive, "case", "editor.cmMatchCase"], [this.regexp, "re", "editor.cmRegexp"], [this.wholeWord, "word", "editor.cmWholeWord"]] as const) {
             input.type = "checkbox"; input.name = name; input.addEventListener("change", () => this.commit());
             const label = document.createElement("label"); label.append(input); this.scope.bindText(label, message(key)); this.dom.append(label);
@@ -65,13 +81,15 @@ class LocalizedSearchPanel implements Panel {
         this.feedback.id = `source-search-pattern-${crypto.randomUUID()}`;
         this.feedback.className = "cm-search-pattern-error";
         this.feedback.setAttribute("role", "status");
-        this.dom.append(this.replacementRow, close, this.feedback);
+        this.noMatch.className = "cm-search-no-match";
+        this.noMatch.setAttribute("role", "status");
+        this.dom.append(this.replacementRow, close, this.feedback, this.noMatch);
         this.dom.addEventListener("keydown", event => {
             if (event.isComposing || event.keyCode === 229 || (this.composingInput && event.target === this.composingInput))
                 return;
             if (runScopeHandlers(view, event, "search-panel")) event.preventDefault();
             else if (event.key === "Enter") {
-                if (event.target === this.find) { event.preventDefault(); if (!this.clearPatternError) (event.shiftKey ? findPrevious : findNext)(view); }
+                if (event.target === this.find) { event.preventDefault(); if (!this.clearPatternError) (event.shiftKey ? findPreviousWithFeedback : findNextWithFeedback)(view); }
                 else if (event.target === this.replacement) { event.preventDefault(); if (!this.clearPatternError && canReplace(view.state)) replaceNext(view); }
             }
         });
@@ -82,6 +100,7 @@ class LocalizedSearchPanel implements Panel {
         if (!query.eq(this.query)) {
             this.query = query;
             this.updatePatternError();
+            this.resetNoMatch();
             this.view.dispatch({ effects: setSearchQuery.of(query) });
         }
     }
@@ -89,6 +108,12 @@ class LocalizedSearchPanel implements Panel {
         this.query = query; this.find.value = query.search; this.replacement.value = query.replace;
         this.caseSensitive.checked = query.caseSensitive; this.regexp.checked = query.regexp; this.wholeWord.checked = query.wholeWord;
         this.updatePatternError();
+        this.resetNoMatch();
+    }
+    private resetNoMatch(): void {
+        this.clearNoMatch?.();
+        this.clearNoMatch = undefined;
+        this.noMatch.textContent = "";
     }
     private updatePatternError(): void {
         const invalid = this.query.regexp && this.query.search.length > 0 && !this.query.valid;
@@ -117,7 +142,11 @@ class LocalizedSearchPanel implements Panel {
         if (returnToFind) this.find.focus({ preventScroll: true });
     }
     update(update: ViewUpdate): void {
-        for (const transaction of update.transactions) for (const effect of transaction.effects) if (effect.is(setSearchQuery) && !effect.value.eq(this.query)) this.setQuery(effect.value);
+        if (update.docChanged && this.clearNoMatch) this.resetNoMatch();
+        for (const transaction of update.transactions) for (const effect of transaction.effects) {
+            if (effect.is(setSearchQuery) && !effect.value.eq(this.query)) this.setQuery(effect.value);
+            if (effect.is(sourceFindMiss)) this.clearNoMatch ??= this.scope.bindText(this.noMatch, message("everyday.noMatches"));
+        }
         if (canReplace(update.startState) !== canReplace(update.state)) this.updateReadOnly(update.state);
     }
     mount(): void { this.find.select(); }
@@ -200,3 +229,11 @@ export function localizedGotoLine(view: EditorView): boolean {
     }).finally(() => scope.dispose());
     return true;
 }
+
+
+/** Keep CodeMirror shortcuts and their scopes, with localized owned feedback. */
+export const sourceSearchKeymap = searchKeymap.map(binding => {
+    if (binding.key === "Mod-Alt-g") return { ...binding, run: localizedGotoLine };
+    if (binding.run === findNext) return { ...binding, run: findNextWithFeedback, shift: findPreviousWithFeedback };
+    return binding;
+});
