@@ -1364,9 +1364,10 @@ async fn local_start(
     let (claim, run) = { lock_store(&state)?.recognition.begin(ctx, req)? };
     if let Some(run) = run {
         let finished = claim.clone();
+        let exports = state.exports.clone();
         crate::work::spawn(async move {
             run_job(run).await;
-            if let Ok(mut store) = state.exports.lock() {
+            if let Ok(mut store) = exports.lock() {
                 store.recognition.finish(&finished);
             }
         });
