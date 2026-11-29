@@ -32,11 +32,13 @@ try {
   const noRole = { status: 'absent', text: null, range: null, construct: null, encoding: null };
   const prepareRequests = [];
   const savedRequests = [];
+  const draftRequests = [];
   const linkText = "[Synthetic neighbor]";
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     const body = route.request().postDataJSON() ?? {};
     if (path === '/api/save' || path === '/api/operations/commit') savedRequests.push(path);
+    if (path === '/api/draft') draftRequests.push(body);
     if (path === '/api/knowledge/prepare') {
       prepareRequests.push(body);
       const base = body.context.source;
@@ -57,7 +59,7 @@ try {
   });
 
   await page.goto('http://127.0.0.1:' + vite.httpServer.address().port);
-  if (!(await page.locator('.mode-source .cm-content').count())) await workspaceMode(page, 'V01 源码');
+  if (!(await page.locator('.mode-source .cm-content').count())) await workspaceMode(page, '源码');
   const editor = page.locator('.mode-source .cm-content');
   await editor.waitFor();
   const move = async (anchor, head) => {
@@ -73,6 +75,8 @@ try {
   const panel = page.locator('[data-workspace-tool="knowledge"]');
   const targetPicker = panel.getByLabel('笔记或文献目标', { exact: true });
   await workspaceCommand(page, 'knowledge', '链接与批注');
+  await page.waitForTimeout(300); // Let the initial view's existing Draft debounce settle.
+  const initialDraftRequests = draftRequests.length;
   async function propose() {
     const sent = page.waitForResponse(reply => new URL(reply.url()).pathname === '/api/knowledge/prepare');
     await panel.getByRole('button', { name: '插入普通笔记链接', exact: true }).click();
@@ -95,13 +99,32 @@ try {
     if ((await targetPicker.inputValue()) !== target) await targetPicker.selectOption(target);
     await move(3, 4); // Select 乙 without changing the draft or reopening the pane.
     observed[tab] = await propose();
-    await move(3, 3); // Collapsed caret still uses the pre-existing source-end policy.
+    await move(3, 3); // A collapsed live caret is an insertion point, not an absent selection.
     observed[tab + ' empty'] = await propose();
   }
-  assert.deepEqual(observed, { 插入引用: 7, '插入引用 empty': 14, 关系: 7, '关系 empty': 14 });
+  assert.deepEqual(observed, { 插入引用: 7, '插入引用 empty': 7, 关系: 7, '关系 empty': 7 });
+  // prepareSwitch still obtains a Core ACK; it is not evidence of a physical Draft write.
+  for (const request of prepareRequests) {
+    assert.equal(request.context.serial, 0);
+    assert.equal(request.context.inputId, doc.viewInputId);
+    assert.equal(request.context.source, source);
+  }
+  for (const request of draftRequests.slice(initialDraftRequests)) {
+    assert.equal(request.sessionId, doc.sessionId);
+    assert.equal(request.inputId, doc.viewInputId);
+    assert.equal(request.baseId, doc.baseId);
+    assert.equal(request.source, source, 'selection and cancelled previews cannot create new author input');
+  }
+  assert.deepEqual(savedRequests, []);
 
-  // Accept the Relationships proposal as a real CodeMirror draft edit, not a save.
-  await move(3, 4);
+  // A non-source view has no editor caret: retain its source-end policy.
+  await workspaceMode(page, '按需语法');
+  observed.noEditorCaret = await propose();
+  assert.equal(observed.noEditorCaret, Buffer.byteLength(source));
+  await workspaceMode(page, '源码');
+
+  // Accept a collapsed-caret Relationships proposal as a real Draft edit.
+  await move(3, 3);
   const sent = page.waitForResponse(reply => new URL(reply.url()).pathname === '/api/knowledge/prepare');
   await panel.getByRole('button', { name: '插入普通笔记链接', exact: true }).click();
   await sent;
@@ -116,7 +139,7 @@ try {
   assert.equal(await currentSource(), source);
   assert.deepEqual(savedRequests, []);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ observed, edited, oneUndo: true }));
+  console.log(JSON.stringify({ observed, edited, oneUndo: true, draftAcknowledgements: draftRequests.length, physicalDraftWritesTested: false }));
 } finally {
   await browser.close();
   await vite.close();

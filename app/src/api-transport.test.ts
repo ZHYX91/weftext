@@ -3,6 +3,22 @@ import assert from "node:assert/strict";
 import { ApiError } from "./api-error";
 import { parseUiMessage, renderUiMessage } from "./ui-locale";
 
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(done => { resolve = done; });
+    return { promise, resolve };
+}
+
+async function withTransport(fetch: typeof globalThis.fetch, run: (api: typeof import("./api")) => Promise<void>): Promise<void> {
+    const globals = globalThis as unknown as Record<string, unknown>;
+    const saved = new Map(["location", "sessionStorage", "fetch"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+    Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "", pathname: "/", search: "" } });
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: () => null } });
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: fetch });
+    try { await run(await import("./api")); }
+    finally { for (const [name, descriptor] of saved) if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globals[name]; }
+}
+
 test("the actual local HTTP transport rejects duplicate fields before decoding and preserves safe message integers", async () => {
     const globals = globalThis as unknown as Record<string, unknown>;
     const saved = new Map(["location", "sessionStorage", "fetch"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
@@ -61,4 +77,45 @@ test("the native Draft branch uses the same strict typed error decoder without H
     } finally {
         for (const [name, descriptor] of saved) if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globals[name];
     }
+});
+
+test("ordinary JSON does not reserve a Query ticket and Query routes are checked before dispatch", async () => {
+    const requests: { path: string; init?: RequestInit }[] = [];
+    await withTransport(async (path, init) => {
+        requests.push({ path: String(path), init });
+        return Response.json({ status: "saved" });
+    }, async ({ api, queryApi }) => {
+        assert.deepEqual(await api("/api/save", { operationId: "original" }), { status: "saved" });
+        assert.deepEqual(requests.map(request => request.path), ["/api/save"]);
+        assert.equal(new Headers(requests[0].init?.headers).get("X-Weftext-Query-Run"), null);
+        await assert.rejects(queryApi("/api/save", {}, new AbortController().signal), TypeError);
+        assert.equal(requests.length, 1, "an invalid Query route cannot even reserve a ticket");
+    });
+});
+
+test("Query cancellation dispatches the original execution once and waits for the same ticket's ACK", { timeout: 5000 }, async () => {
+    const executionStarted = deferred<void>(), cancellationStarted = deferred<void>();
+    const execution = deferred<Response>(), cancellation = deferred<Response>();
+    const requests: { path: string; init?: RequestInit }[] = [];
+    await withTransport(async (path, init) => {
+        requests.push({ path: String(path), init });
+        if (path === "/api/query/prepare") return Response.json({ runId: "original-ticket" });
+        if (path === "/api/query/embedded/run") { executionStarted.resolve(); return execution.promise; }
+        assert.equal(path, "/api/query/cancel"); cancellationStarted.resolve(); return cancellation.promise;
+    }, async ({ queryApi }) => {
+        const controller = new AbortController();
+        const pending = queryApi("/api/query/embedded/run", { serial: 7 }, controller.signal);
+        await executionStarted.promise;
+        controller.abort(); await cancellationStarted.promise;
+        execution.resolve(Response.json({ error: { code: "queryCancelled", explanation: { key: "common.unavailable", params: {} }, diagnostics: [], causes: [] } }, { status: 409 }));
+        let settled = false;
+        const rejected = assert.rejects(pending, (error: unknown) => error instanceof ApiError && error.code === "queryCancelled").then(() => { settled = true; });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(settled, false);
+        cancellation.resolve(Response.json({ status: "cancelled" })); await rejected;
+        assert.deepEqual(requests.map(request => request.path), ["/api/query/prepare", "/api/query/embedded/run", "/api/query/cancel"]);
+        assert.equal(new Headers(requests[1].init?.headers).get("X-Weftext-Query-Run"), "original-ticket");
+        assert.deepEqual(JSON.parse(String(requests[2].init?.body)), { runId: "original-ticket" });
+        assert.equal(requests[1].init?.signal, undefined, "business cancellation must retain the execution response");
+    });
 });

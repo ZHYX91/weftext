@@ -47,7 +47,7 @@ try {
       return new Promise((resolve, reject) => { held = () => naturalDigest(algorithm, bytes).then(resolve, reject); pending(); });
     };
     const panel = mountKnowledgePanel(document.querySelector("#knowledge"), {
-      context: () => context, load: async () => snapshot, navigate: () => {},
+      context: () => context, sourceInsertionRange: () => undefined, load: async () => snapshot, navigate: () => {},
       notify: () => notices.push(context.sessionId), selectSource: (from, to) => selected.push({ session: context.sessionId, from, to }),
       prepare: async () => { throw Error("Unexpected write"); }, commit: async () => { throw Error("Unexpected write"); },
     });

@@ -38,7 +38,8 @@ export interface WorkspaceToolsHost {
         workspaceId?: string;
     }) | null;
     selection(): KnowledgeContext["selection"];
-    sourceInsertionSelection(): { from: number; to: number } | undefined;
+    /** Live UTF-16 range, including a collapsed caret, in an explicit source editor. */
+    sourceInsertionRange(): { from: number; to: number } | undefined;
     getOutlineSnapshot(): OutlineSnapshot | null;
     applyPatch(patch: SourcePatch, basis: DocumentBasis): Promise<void>;
     openDocument(path: string, root?: string): Promise<void>;
@@ -148,10 +149,11 @@ export class WorkspaceTools {
                     await this.queryPanel.refresh();
             } });
         this.queryPanel = new QueryPanel(dataHost, query => this.outputPanel.open(query));
-        const latex = new LatexInsertionPanel({ ...dataHost, selection: () => host.sourceInsertionSelection() ?? host.selection(), editable: host.canEditSource });
+        const latex = new LatexInsertionPanel({ ...dataHost, selection: () => host.sourceInsertionRange() ?? host.selection(), editable: host.canEditSource });
         const diagrams = new DiagramPanel(dataHost, host.canEditSource);
         this.knowledgePanel = mountKnowledgePanel(this.knowledgeContainer, {
-            context: () => this.context(), load: context => api("/api/knowledge/read", { context }),
+            context: () => this.context(), sourceInsertionRange: () => host.sourceInsertionRange(),
+            load: context => api("/api/knowledge/read", { context }),
             proofread: async (context, options) => {
                 const render = await api<{
                     ok: boolean;

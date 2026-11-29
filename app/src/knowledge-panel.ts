@@ -220,6 +220,8 @@ export interface KnowledgeHost {
     processingDefaults?(): Promise<ProcessingDefaultsSuggestion>;
     proofread?(context: KnowledgeContext, options: ProofreadOptions): Promise<ProofreadResult>;
     context(): KnowledgeContext | null;
+    /** Current UTF-16 insertion range; annotation selection remains in context(). */
+    sourceInsertionRange(): { from: number; to: number } | undefined;
     load(context: KnowledgeContext): Promise<KnowledgeSnapshot>;
     /** A fresh preparation must qualify the current Draft and freeze every effect. */
     prepare(intent: KnowledgeIntent, context: KnowledgeContext, operationId: string): Promise<KnowledgePlan>;
@@ -1032,7 +1034,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 const current = host.context();
                 if (!current || !sameKnowledgeBasis(basis, current))
                     throw new UiError(uiMessage("knowledge.citationBasisChanged"));
-                return citationInsertionByte(current.source, current.selection?.from ?? current.source.length);
+                return citationInsertionByte(current.source, host.sourceInsertionRange()?.from ?? current.selection?.from ?? current.source.length);
             },
             perform: (title, intent) => perform(title, intent as KnowledgeIntent),
             select: range => host.selectSource?.(range.utf16From, range.utf16To),

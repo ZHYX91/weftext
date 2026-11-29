@@ -35,7 +35,7 @@ function fixture(kind: "latex" | "diagram") {
     DiagramController, diagramOccurrences, diagramPatch, createNativeProposalOwner, action, ui,
     authoringEditable: () => true, retain() {}, authorInputs: () => undefined,
     status: (message: unknown) => notices.push(uiTextValue(message as any)),
-    request: async (path: string, request: any) => { assert.equal(path, "editor/preview"); return { ok: true, source: request.proposalSource, serial: request.serial, tree: { kind: "text", key: "preview", text: "compiled formula" } }; },
+    requestJson: async (path: string, request: any) => { assert.equal(path, "editor/preview"); return { ok: true, source: request.proposalSource, serial: request.serial, tree: { kind: "text", key: "preview", text: "compiled formula" } }; },
     renderDiagramPng: async (source: string) => ({ source, png, width: 1, height: 1 }),
   };
   vm.createContext(context); vm.runInContext(compiled, context);

@@ -65,7 +65,7 @@ async function fixture() {
     status(message: unknown) { context.lastStatus = uiTextValue(message); },
     sessionStorage: { getItem(key: string) { return storage.get(key) ?? null; }, setItem(key: string, value: string) { storage.set(key, value); }, removeItem(key: string) { storage.delete(key); } },
     fetch: async (url: string, options: RequestInit) => { calls.push({ url, options }); return {ok:true,status:200,json:async()=>url.endsWith("/draft")?{status:"inputAcknowledged",evidence:"authorDraft",inputRevision:JSON.parse(options.body as string).inputRevision}:{closed:true},arrayBuffer: async () => new ArrayBuffer(0) }; },
-    request: async () => ({ active: true }),
+    requestJson: async () => ({ active: true }),
   };
   for (const name of ["latexAuthoring", "diagramAuthoring", "recognitionPanel", "source", "knowledgeLinks", "citations", "navigationRegistry", "contentImport", "ownerBackup", "fields", "review", "queries", "office", "history", "library", "media", "structures"]) {
     context[name] = { value: "unsaved draft", viewMode: "source", pausedSession: false, clear() { cleared.push(name); }, revoke() { cleared.push(name); }, hasPending() { return false; } };
@@ -153,7 +153,7 @@ test("failed close delivery or browser storage does not block local logout and p
 test("an expired lease preserves draft and Undo, blocks saving, and does not reopen or retry the write", async () => {
   const f = await fixture(), original = f.context.doc, draft = f.context.draft;
   let requests = 0;
-  f.context.request = async (path: string, data: { sessionId: string }) => {
+  f.context.requestJson = async (path: string, data: { sessionId: string }) => {
     requests++; assert.equal(path, "session/keepalive"); assert.equal(data.sessionId, "alice-original");
     throw vm.runInContext('new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410)', f.context);
   };
@@ -168,7 +168,7 @@ test("an expired lease preserves draft and Undo, blocks saving, and does not reo
 test("a late lease-expiry response cannot pause a newer document or actor", async () => {
   const f = await fixture();
   let reject!: (reason: unknown) => void;
-  f.context.request = () => new Promise((_, fail) => { reject = fail; });
+  f.context.requestJson = () => new Promise((_, fail) => { reject = fail; });
   const pending = f.context.refreshOpenSession();
   f.context.doc = { sessionId: "newer-session", resource: "Other", rights: { read: true, write: true } };
   f.context.token = "bob-credential"; f.context.identity = { actor: "bob", deployment: "space", generation: 0 };
@@ -196,7 +196,7 @@ test("alias recovery queries only the frozen resource, retains unknown input and
     c.scheduleCurrentDraft = () => {};
     c.installDocument = (opened: any, draft: any, stableReference: string, recovered: boolean, staged: boolean, alias: boolean) => { assert.equal(stableReference, reference); assert.equal(draft.reference, reference); assert.equal(recovered, true); assert.equal(staged, true); assert.equal(alias, true); c.source.rebindResourceAlias(opened.resource); assert.equal(draft.source, "later input Y"); assert.equal(draft.baseSource, "submitted X"); assert.equal(draft.pending, undefined); assert.equal(draft.basis, undefined, "alias recovery must not borrow the alias open's new Base"); c.doc = opened; c.draft = draft; installed++; };
     const requests: { path: string; data: any }[] = [];
-    c.request = async (path: string, data?: any) => {
+    c.requestJson = async (path: string, data?: any) => {
       requests.push({ path, data });
       if (path === "me") return c.identity;
       if (path === "open") return { resource: "Alias", sessionId: "new-alias-session", baseId: "unrelated-alias-base", source: terminal ? "submitted X" : "base B", rights: { read: true, write: true } };
@@ -230,12 +230,12 @@ async function navigationReferenceFixture() {
   c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
   c.cached = (resource: string) => c.draftCache.read(resource);
   c.queries.authorChanged = () => {}; c.history.documentChanged = () => {}; c.knowledgeAuthorChanged = () => {};
-  c.request = async (path: string, data?: any, bytes?: boolean, attempt?: number, signal?: AbortSignal, scope?: string) => {
-    requests.push({ path, data, bytes, attempt, signal, scope });
+  c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; failureScope?: string }) => {
+    requests.push({ path, data, options });
     if (path === "me") return c.identity;
     if (path === "open") return opened;
     assert.equal(path, "navigation/ref"); assert.equal(data.sessionId, opened.sessionId);
-    assert.equal(bytes, false); assert.equal(attempt, 0); assert.equal(scope, "stagedTarget"); assert.ok(signal instanceof AbortSignal);
+    assert.equal(options?.failureScope, "stagedTarget"); assert.ok(options?.signal instanceof AbortSignal);
     started.resolve(); return reply.promise;
   };
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
@@ -311,7 +311,7 @@ test("a final retention failure after target qualification does not publish B or
 
 test("an acknowledged target keeps a failed close handle until the original credential confirms expiry", async()=>{
  const f=await fixture();const previous={...f.context.doc};const target={...previous,sessionId:"target",baseId:"base",source:"B"};
- Object.assign(f.context,{doc:target,draft:{source:"Y",baseSource:"B",basis:{sessionId:"target",baseId:"base"}},source:{value:"Y",serial:1,authorInputId:crypto.randomUUID()},request:async(_path:string,wire:any)=>({status:"inputAcknowledged",evidence:"authorDraft",inputRevision:wire.inputRevision})});
+ Object.assign(f.context,{doc:target,draft:{source:"Y",baseSource:"B",basis:{sessionId:"target",baseId:"base"}},source:{value:"Y",serial:1,authorInputId:crypto.randomUUID()},requestJson:async(_path:string,wire:any)=>({status:"inputAcknowledged",evidence:"authorDraft",inputRevision:wire.inputRevision})});
  f.context.queueHostedWriterRetirement(previous,target);let closed=0;
  f.context.fetch=async(_path:string,options:any)=>{closed++;assert.equal(options.headers.Authorization,"Bearer alice-credential");return {ok:false,status:closed===1?500:410,arrayBuffer:async()=>new ArrayBuffer(0)};};
  await assert.rejects(f.context.persistHostedDraft(target));assert.ok(f.context.hostedWriterRetirements.has(previous.sessionId));assert.equal(f.context.source.value,"Y");
@@ -331,7 +331,7 @@ test("ordinary navigation cannot close a target before its dependent writer's cu
  const f=await fixture(),c=f.context,previous={...c.doc},target={...previous,sessionId:"target",baseId:"base",source:"B"};
  Object.assign(c,{doc:target,draft:{source:"Y",baseSource:"B",basis:{sessionId:"target",baseId:"base"}},source:{value:"Y",serial:1,authorInputId:crypto.randomUUID()}});
  c.queueHostedWriterRetirement(previous,target);const audience=c.sessionAudience();let accept=false;const effects:string[]=[];
- c.request=async()=>{throw new Error("original Draft reply unavailable");};
+ c.requestJson=async()=>{throw new Error("original Draft reply unavailable");};
  await assert.rejects(c.persistHostedDraft(target));
  c.fetch=async(path:string,options:any)=>{effects.push(path);assert.equal(options.headers.Authorization,"Bearer alice-credential");return {ok:accept,status:accept?200:500,json:async()=>path.endsWith("/draft")?{status:"inputAcknowledged",evidence:"authorDraft",inputRevision:JSON.parse(options.body).inputRevision}:{closed:true},arrayBuffer:async()=>new ArrayBuffer(0)};};
  c.doc={sessionId:"next-note"};c.token="bob-credential";
@@ -347,7 +347,7 @@ test("explicit comparison installs only its frozen known basis before the next a
   c.draft={source:"unknown Y",baseSource:"old B",inputId};c.source.value="unknown Y";c.source.serial=0;c.source.authorInputId=inputId;c.source.flush=async()=>{};
   c.knowledgeAuthorChanged=()=>{};c.retain=()=>{};c.compareRequired=true;
   let finish!:()=>void;const sent=new Promise<void>(resolve=>{finish=resolve;});let release!:(value:unknown)=>void;
-  c.request=async(path:string,wire:any)=>{if(path==="draft/resolve"){finish();return new Promise(resolve=>{release=resolve;});}
+  c.requestJson=async(path:string,wire:any)=>{if(path==="draft/resolve"){finish();return new Promise(resolve=>{release=resolve;});}
    assert.equal(path,"draft");assert.equal(wire.baseId,"confirmed-base");assert.equal("retainedBaseSource"in wire,false);
    return {status:"inputAcknowledged",evidence:"authorDraft",inputRevision:wire.inputRevision};};
   const confirmation=c.confirmDraftBasis();await sent;if(aba)c.source.authorInputId=crypto.randomUUID();release({status:"draftRebased"});
@@ -364,7 +364,7 @@ test("navigation retirement replays the latest actual Y transmission after two l
   c.queueHostedWriterRetirement(previous, target);
   const yStarted = deferred<void>(), yReply = deferred<any>(), retryStarted = deferred<void>(), retryReply = deferred<boolean>();
   const sent: any[] = [], closed: string[] = [];
-  c.request = async (path: string, wire: any) => {
+  c.requestJson = async (path: string, wire: any) => {
     assert.equal(path, "draft"); sent.push(structuredClone(wire));
     if (wire.inputRevision === 1) throw new Error("S ACK reply lost");
     yStarted.resolve(); return yReply.promise;
@@ -406,7 +406,7 @@ test("a Core-consumed cut stays retained after cleanup retry fails instead of ma
   const target = { ...previous, sessionId: "consumed-writer", baseId: "consumed-base", source: "B" };
   Object.assign(c, { doc: target, draft: { source: "S", baseSource: "B", basis: { sessionId: target.sessionId, baseId: target.baseId } },
     source: { value: "S", serial: 1, authorInputId: "input-S" } });
-  c.request = async (_path: string, wire: any) => ({ status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision });
+  c.requestJson = async (_path: string, wire: any) => ({ status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision });
   await c.persistHostedDraft(target); c.queueHostedWriterRetirement(previous, target);
   c.doc = { sessionId: "Other" }; c.token = "bob-credential";
   const retries: any[] = [];
@@ -425,7 +425,7 @@ test("unavailable-history cleanup retains Alice's late open handle when Bob conn
   const record = { request: { resource: selected.resource, operationId: "unavailable-restore" }, status: { status: "committed", resultStatus: "unavailable" } };
   const started = deferred<void>(), opened = deferred<any>();
   c.source.flush = async () => {}; c.history.installStatus = () => {};
-  c.request = async (path: string) => {
+  c.requestJson = async (path: string) => {
     if (path === "open") { started.resolve(); return opened.promise; }
     assert.equal(path, "history/status"); return record.status;
   };
@@ -456,11 +456,11 @@ test("unavailable-history reference failures and final retention rejection leave
     Object.assign(c.source, { flush: async () => {}, open: (...args: any[]) => producers.push(args) });
     c.history.installStatus = () => {};
     if (failure === "retention") c.retain = () => Promise.reject(new Error("unavailable history retention failed"));
-    c.request = async (path: string, data?: any, bytes?: boolean, attempt?: number, signal?: AbortSignal, scope?: string) => {
+    c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; failureScope?: string }) => {
       if (path === "open") return fresh;
       if (path === "history/status") return record.status;
       assert.equal(path, "navigation/ref"); assert.equal(data.sessionId, fresh.sessionId);
-      assert.equal(bytes, false); assert.equal(attempt, 0); assert.equal(scope, "stagedTarget"); assert.ok(signal instanceof AbortSignal);
+      assert.equal(options?.failureScope, "stagedTarget"); assert.ok(options?.signal instanceof AbortSignal);
       started.resolve(); return reply.promise;
     };
     const pending = c.finishUnavailableHistory(record), rejected = assert.rejects(pending); await started.promise;
@@ -512,7 +512,7 @@ test("unknown original routes block only unresolved saves that cannot be exclude
     c.doc.resource = scenario.resource; c.stableReference = scenario.currentReference ? { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: scenario.currentReference } : undefined;
     assert.equal(c.unresolvedPersonalSave(c.doc), scenario.blocked, scenario.name); c.controls(); assert.equal(f.nodes.get("save").disabled, scenario.blocked, scenario.name);
     assert.equal(c.personalInputs.pending(), true);
-    if (scenario.blocked) { let requests = 0; c.request = async () => { requests++; throw new Error("unknown route must not issue an author request"); }; await c.save(); assert.equal(requests, 0); }
+    if (scenario.blocked) { let requests = 0; c.requestJson = async () => { requests++; throw new Error("unknown route must not issue an author request"); }; await c.save(); assert.equal(requests, 0); }
     assert.equal(c.source.value, "unsaved draft"); assert.equal(c.personalInputs.list(f.audience)[0].pending.route, "unknownOriginalRoute");
   }
   for (const terminal of ["committed", "cancelled", "resolved"]) {
@@ -522,7 +522,7 @@ test("unknown original routes block only unresolved saves that cannot be exclude
 
 test("an unknown original route cannot query or settle by borrowing its input owner's resource", async () => {
   const f = await unknownPersonalOperationFixture(), c = f.context, requests: string[] = [];
-  c.request = async (path: string) => { requests.push(path); assert.equal(path, "me"); return c.identity; };
+  c.requestJson = async (path: string) => { requests.push(path); assert.equal(path, "me"); return c.identity; };
   await assert.rejects(c.recoverPersonalOperation(f.record, f.audience));
   assert.deepEqual(requests, ["me"]); assert.deepEqual(c.personalInputs.list(f.audience)[0], f.record); assert.equal(c.source.value, "unsaved draft"); assert.equal(c.personalInputs.pending(), true);
 });
@@ -534,7 +534,7 @@ test("a known unresolved original remains a Save barrier after actual logout and
   c.personalInputs = new PersonalInputRecovery(f.proposalBackend); await c.personalInputs.open(f.audience);
   c.doc = { ...original, resource: "Current-alias", sessionId: "relogin-session" }; c.draft = { source: "unsaved draft", baseSource: "saved source" };
   c.stableReference = { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: f.original.owner.reference };
-  let requests = 0, flushes = 0; c.source.flush = async () => { flushes++; }; c.request = async () => { requests++; throw new Error("a retained unresolved operation cannot issue a new Save"); };
+  let requests = 0, flushes = 0; c.source.flush = async () => { flushes++; }; c.requestJson = async () => { requests++; throw new Error("a retained unresolved operation cannot issue a new Save"); };
   assert.equal(c.unresolvedPersonalSave(c.doc), true); c.controls(); assert.equal(f.nodes.get("save").disabled, true); await c.save();
   assert.equal(requests, 0); assert.equal(flushes, 0); assert.deepEqual(c.personalInputs.list(f.audience)[0].pending, f.record.pending); assert.equal(c.source.value, "unsaved draft");
 });
@@ -552,7 +552,7 @@ test("proving a route does not settle its operation; only a terminal receipt per
     personalInputRecords: () => prepared ? [prepared] : [],
   });
   c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.knowledgeAuthorChanged = () => {};
-  c.request = async (path: string, wire: any) => {
+  c.requestJson = async (path: string, wire: any) => {
     if (path === "draft") return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision };
     assert.equal(path, "save"); posts++; assert.notEqual(wire.operationId, "unknown-save"); assert.equal(c.unresolvedPersonalSave(selected), true); assert.equal(c.unresolvedPersonalSave(selected, wire.operationId), false);
     return { resource: selected.resource, operationId: wire.operationId, status: "committed", baseId: crypto.randomUUID() };
@@ -588,7 +588,7 @@ test("a same-node unresolved operation merged during final retention prevents th
     if ((f.proposals.get(args[0])?.commitId ?? 0) !== args[1]) throw new PersonalInputStoreConflict();
     return write(...args);
   };
-  c.request = async (path: string, wire: any) => { if (path === "draft") return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision }; posted++; throw new Error("final guard must prevent every new author request"); };
+  c.requestJson = async (path: string, wire: any) => { if (path === "draft") return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision }; posted++; throw new Error("final guard must prevent every new author request"); };
   await c.save(); assert.equal(injected, true); assert.equal(posted, 0); assert.deepEqual(settled, []); assert.equal(c.source.value, "new X 😀");
   assert.equal(c.draft.pending.operationId, prepared.pending.operationId); assert.equal(c.draft.pending.request.operationId, prepared.pending.operationId);
   const retained = c.personalInputs.list(audience); assert.equal(retained.length, 2);
@@ -618,7 +618,7 @@ test("an actual terminal receipt proves the original route durably before settli
 test("personal operation recovery uses its frozen alias route while the same input keeps its original owner", async () => {
   for (const initial of ["committed", "notCommitted"] as const) {
     const f = await personalOperationFixture(), c = f.context;
-    c.request = async (path: string, data?: any) => {
+    c.requestJson = async (path: string, data?: any) => {
       if (path === "me") return c.identity;
       f.requests.push({ path, data }); assert.equal(c.token, "alice-credential");
       assert.deepEqual(JSON.parse(JSON.stringify(data)), { resource: "Alias-B", operationId: "save-through-alias" });
@@ -637,7 +637,7 @@ test("personal operation recovery uses its frozen alias route while the same inp
 test("personal recovery cannot accept another operation, its input-owner route, or a still-unknown original result", async () => {
   for (const malformed of ["operation", "resource", "unresolved"] as const) {
     const f = await personalOperationFixture(), c = f.context;
-    c.request = async (path: string, data?: any) => {
+    c.requestJson = async (path: string, data?: any) => {
       if (path === "me") return c.identity;
       assert.equal(path, "operation"); assert.equal(data.resource, "Alias-B");
       return { resource: malformed === "resource" ? "Shared" : "Alias-B", operationId: malformed === "operation" ? "another-save" : "save-through-alias", status: malformed === "unresolved" ? "recoveryPending" : "committed", baseId: "saved-base" };
@@ -650,7 +650,7 @@ test("personal recovery cannot accept another operation, its input-owner route, 
 test("actor changes during personal recovery cannot settle Alice's original under Bob", async () => {
   for (const phase of ["identity", "operation"] as const) {
     const f = await personalOperationFixture(), c = f.context, started = deferred<void>(), reply = deferred<any>();
-    c.request = async (path: string, data?: any) => {
+    c.requestJson = async (path: string, data?: any) => {
       if (path === "me" && phase !== "identity") return c.identity;
       assert.equal(path, phase === "identity" ? "me" : "operation"); if (data) assert.equal(data.resource, "Alias-B");
       started.resolve(); return reply.promise;
@@ -666,7 +666,7 @@ test("actor changes during personal recovery cannot settle Alice's original unde
 
 test("a personal recovery response cannot settle a newer revision of the same input record", async () => {
   const f = await personalOperationFixture(), c = f.context, started = deferred<void>(), reply = deferred<any>();
-  c.request = async (path: string) => { if (path === "me") return c.identity; assert.equal(path, "operation"); started.resolve(); return reply.promise; };
+  c.requestJson = async (path: string) => { if (path === "me") return c.identity; assert.equal(path, "operation"); started.resolve(); return reply.promise; };
   const pending = c.recoverPersonalOperation(f.record, f.audience), rejected = assert.rejects(pending, /变化/); await started.promise;
   await c.personalInputs.update(f.audience, [{ ...f.original, origin: { ...f.original.origin, pieces: [{ text: "newer own input 😀" }], revision: 2 } }]);
   reply.resolve({ resource: "Alias-B", operationId: "save-through-alias", status: "committed", baseId: "saved-base" }); await rejected;
@@ -681,7 +681,7 @@ test("the actual normal Save consumer advances its confirmed Base while late Y r
   Object.assign(c.source, { value: "X", serial: 1, authorInputId: inputX, flush: async () => {}, beginPersonalSave: async () => {}, settlePersonalSave() {}, refreshQueries() {} });
   c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.history.hasPending = () => false; c.knowledgeAuthorChanged = () => {}; c.finishPersonalOperation = async () => {};
   const started = deferred<any>(), committed = deferred<any>(), inputs: any[] = [];
-  c.request = async (path: string, wire: any) => {
+  c.requestJson = async (path: string, wire: any) => {
     if (path === "draft") { inputs.push(structuredClone(wire)); return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision }; }
     assert.equal(path, "save"); started.resolve(wire); return committed.promise;
   };
