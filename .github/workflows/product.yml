@@ -35,8 +35,6 @@ jobs:
     name: Frontend tests and build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      WEFTEXT_BROWSER_REPORT: ${{ runner.temp }}/weftext-frontend-browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,13 +48,15 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: python scripts/mvp.py check --group frontend --group browser
+        env:
+          WEFTEXT_BROWSER_REPORT: ${{ runner.temp }}/weftext-frontend-browser
       - run: git diff --exit-code
       - name: Preserve failed browser evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: frontend-browser-failure-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.WEFTEXT_BROWSER_REPORT }}
+          path: ${{ runner.temp }}/weftext-frontend-browser
           if-no-files-found: ignore
           retention-days: 7
 
