@@ -380,7 +380,7 @@ def check(artifacts=None, groups=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument('action', choices=['build', 'check', 'package'])
     parser.add_argument('--release', action='store_true', help='Use the optimized Rust profile')
     parser.add_argument('--group', action='append', choices=CHECK_GROUPS,

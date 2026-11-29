@@ -64,6 +64,20 @@ class HostedSuiteSelection(unittest.TestCase):
 
 
 class EntrySelection(unittest.TestCase):
+    def test_actual_cli_rejects_option_abbreviations_before_build_or_check(self):
+        import subprocess
+        for arguments in (('build', '--rel'), ('check', '--gro', 'source')):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, '-B', str(Path(mvp.__file__)), *arguments],
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b'unrecognized arguments:', result.stderr)
+        for arguments in (('build', '--release', '--help'), ('check', '--group', 'source', '--help')):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, '-B', str(Path(mvp.__file__)), *arguments],
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+                self.assertEqual(result.returncode, 0)
+
     def setUp(self):
         self.original_license_collector = mvp.dependency_licenses
         collector = patch.object(mvp, 'dependency_licenses', side_effect=AssertionError('License preflight is package-only'))
