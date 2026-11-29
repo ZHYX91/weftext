@@ -215,6 +215,41 @@ def browser_report_directory(root, environment):
     return directory.resolve()
 
 
+def run_browser_checks(node, root, environment, report):
+    for script in BROWSER_CHECK_SCRIPTS:
+        output = [report / 'work-panel'] if script == 'test_work_panel_browser.mjs' else []
+        command = [str(value) for value in (node, 'scripts/' + script, *output)]
+        stem = Path(script).stem
+        stdout, stderr = report / (stem + '.stdout.log'), report / (stem + '.stderr.log')
+        fact_path = report / (stem + '.json')
+        fact = {'script': script, 'exitCode': None, 'stdout': stdout.name, 'stderr': stderr.name}
+        try:
+            with stdout.open('xb') as out, stderr.open('xb') as err:
+                result = subprocess.run(command, cwd=root, env=environment, stdout=out, stderr=err)
+            fact['exitCode'] = result.returncode
+        except OSError as error:
+            fact['startupError'] = str(error)
+            raise
+        finally:
+            with fact_path.open('x', encoding='utf-8') as stream:
+                json.dump(fact, stream, ensure_ascii=False)
+                stream.write('\n')
+            for path, stream in ((stdout, sys.stdout), (stderr, sys.stderr)):
+                if not path.exists():
+                    continue
+                binary = getattr(stream, 'buffer', None)
+                if binary is not None:
+                    stream.flush()
+                    with path.open('rb') as original:
+                        shutil.copyfileobj(original, binary)
+                    binary.flush()
+                else:
+                    stream.write(path.read_text(encoding='utf-8', errors='replace'))
+                    stream.flush()
+        print(f'{script}: exit {result.returncode}; evidence {fact_path}', flush=True)
+        result.check_returncode()
+
+
 def check(artifacts=None, groups=None):
     groups = selected_groups(groups)
     root = ROOT if artifacts is None else artifacts.source_root
@@ -279,9 +314,7 @@ def check(artifacts=None, groups=None):
         report = browser_report_directory(root, environment)
         print(f'Development browser evidence: {report}', flush=True)
         print('Injected Core fixtures; no installed-desktop or native-IME acceptance.', flush=True)
-        for script in BROWSER_CHECK_SCRIPTS:
-            output = [report / 'work-panel'] if script == 'test_work_panel_browser.mjs' else []
-            checked(npm.node, 'scripts/' + script, *output)
+        run_browser_checks(npm.node, root, environment, report)
 
     def formatting():
         checked('cargo', 'fmt', '--all', '--', '--check')

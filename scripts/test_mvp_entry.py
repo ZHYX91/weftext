@@ -197,17 +197,39 @@ class EntrySelection(unittest.TestCase):
                         patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
                         patch.object(mvp, 'installed_browser', return_value=Path('/installed/chromium')), \
                         patch.object(mvp, 'browser_report_directory', return_value=report), \
+                        patch.object(mvp, 'run_browser_checks') as browser, \
                         patch.object(mvp, 'run', side_effect=run), redirect_stdout(io.StringIO()) as output:
                     mvp.main(['check', *[arg for group in groups for arg in ('--group', group)]])
                 self.assertEqual(calls.count(tuple(NpmFixture().command('--prefix', 'app', 'ci', '--ignore-scripts'))), 1)
-                browser_calls = [call for call in calls if len(call) > 1 and call[1] in
-                                 {'scripts/' + name for name in mvp.BROWSER_CHECK_SCRIPTS}]
-                self.assertEqual(len(browser_calls), 10)
-                self.assertEqual(next(call for call in browser_calls if call[1].endswith('test_work_panel_browser.mjs'))[2],
-                                 str(report / 'work-panel'))
+                browser.assert_called_once()
+                self.assertEqual(browser.call_args.args[:2], (NpmFixture.node, mvp.ROOT))
+                self.assertEqual(browser.call_args.args[3], report)
                 self.assertTrue(all(env['WEFTEXT_BROWSER_EXECUTABLE'] == str(Path('/installed/chromium')) for env in environments))
                 self.assertIn('Injected Core fixtures', output.getvalue())
                 self.assertIn('partial', output.getvalue())
+
+    def test_real_browser_script_failure_keeps_both_streams_and_stops_later_scripts(self):
+        with tempfile.TemporaryDirectory(prefix='browser-output-') as directory:
+            root, report = Path(directory) / 'source', Path(directory) / 'evidence'
+            (root / 'scripts').mkdir(parents=True)
+            report.mkdir()
+            (root / 'scripts/first.py').write_text(
+                'import sys\nprint("kept stdout")\nprint("kept stderr", file=sys.stderr)\nsys.exit(7)\n',
+                encoding='utf-8')
+            (root / 'scripts/second.py').write_text(
+                'from pathlib import Path\nPath("second-ran").write_text("unexpected")\n', encoding='utf-8')
+            with patch.object(mvp, 'BROWSER_CHECK_SCRIPTS', ('first.py', 'second.py')), \
+                    redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr, \
+                    self.assertRaises(mvp.subprocess.CalledProcessError) as failure:
+                mvp.run_browser_checks(sys.executable, root, dict(mvp.os.environ), report)
+            self.assertEqual(failure.exception.returncode, 7)
+            self.assertIn('kept stdout', (report / 'first.stdout.log').read_text(encoding='utf-8'))
+            self.assertIn('kept stderr', (report / 'first.stderr.log').read_text(encoding='utf-8'))
+            self.assertEqual(mvp.json.loads((report / 'first.json').read_text(encoding='utf-8'))['exitCode'], 7)
+            self.assertIn('kept stdout', stdout.getvalue())
+            self.assertIn('kept stderr', stderr.getvalue())
+            self.assertFalse((root / 'second-ran').exists())
+            self.assertFalse((report / 'second.json').exists())
 
     def test_default_checks_include_browser_but_package_checks_do_not(self):
         self.assertIn('browser', mvp.selected_groups())
@@ -474,6 +496,7 @@ class FrozenRouting(unittest.TestCase):
             with patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
                     patch.object(mvp, 'installed_browser', return_value=Path('/installed/chromium')), \
                     patch.object(mvp, 'browser_report_directory', return_value=fixture.root.parent / 'browser-evidence'), \
+                    patch.object(mvp, 'run_browser_checks'), \
                     patch.object(mvp, 'run', side_effect=run), patch.object(mvp, 'CargoCache', side_effect=cache), \
                     patch.object(mvp, 'verify_qualified', side_effect=lambda *_: timeline.append(('verify', 0))) as verify, \
                     redirect_stdout(io.StringIO()) as output:
