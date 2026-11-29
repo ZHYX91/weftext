@@ -526,14 +526,19 @@ const SCRIPTS: [(&str, &str); 8] = [
     ),
 ];
 pub(crate) fn implementation_digest() -> String {
-    let mut data = vec![];
-    for (name, source) in SCRIPTS {
-        data.extend_from_slice(name.as_bytes());
-        data.push(0);
-        data.extend_from_slice(source.as_bytes());
-        data.push(0);
-    }
-    hash(&data)
+    static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIGEST
+        .get_or_init(|| {
+            let mut data = vec![];
+            for (name, source) in SCRIPTS {
+                data.extend_from_slice(name.as_bytes());
+                data.push(0);
+                data.extend_from_slice(source.as_bytes());
+                data.push(0);
+            }
+            hash(&data)
+        })
+        .clone()
 }
 fn materialize(root: &Path) -> Result<PathBuf, ApiError> {
     let dir = root.join("implementations").join(implementation_digest());
