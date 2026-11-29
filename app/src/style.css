@@ -33,7 +33,7 @@
 .flow-document pre, .flow-document code { font-family: "Noto Sans Mono CJK SC", monospace; }
 .flow-document mtext, .flow-document ms { font-family: "New Computer Modern Math", "Noto Serif CJK SC", serif; }
 @media (max-width: 1000px) {
-  .workspace-inspector, .workspace-inspector.wide { position: absolute; inset: 0 0 0 auto; width: min(640px, 100%); max-width: 100%; z-index: 40; box-shadow: -8px 0 32px #24332924; border-left: 1px solid var(--line); }
+  .workspace-body > .workspace-inspector { position: absolute; inset: 0 0 0 auto; width: min(640px, 100%); max-width: 100%; z-index: 40; box-shadow: -8px 0 32px #24332924; border-left: 1px solid var(--line); }
 }
 * { box-sizing: border-box; }
 body { margin: 0; }

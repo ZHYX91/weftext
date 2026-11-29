@@ -13,7 +13,7 @@
 .navigation-resizing, .navigation-resizing * { cursor: col-resize !important; user-select: none !important; }
 @media (min-width: 781px) {
   .shell.navigation-layout { grid-template-columns: var(--navigation-sidebar-width, 264px) minmax(0, 1fr); }
-  .shell.navigation-layout:has(> .sidebar[hidden]) { grid-template-columns: 0 minmax(0, 1fr); }
+  .shell.navigation-layout:has(> .sidebar[hidden]) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 1001px) {
   .navigation-layout .workspace-inspector { width: var(--navigation-inspector-width, 380px); flex: 0 0 var(--navigation-inspector-width, 380px); min-width: 0; max-width: none; }
