@@ -20,7 +20,7 @@ try {
  await page.addInitScript(()=>localStorage.setItem('weftext-view','read'));
  const title='Chapter target';
  const filler=Array.from({length:90},(_,i)=>`Paragraph ${i+1} before the chapter.`).join('\n\n');
- const source=`${filler}\n\n= ${title}\n\nThe end.\n`;
+ const source=`${filler}\n\n= ${title}\n\nThe🙂 end.\n`;
  const sourceHash=createHash('sha256').update(source).digest('hex');
  const from=source.indexOf(title),to=from+title.length;
  const doc={sessionId:'reading-fixture',viewInputId:'input-one',path:'/tmp/synthetic/reading.typ',root:'/tmp/synthetic',workspaceId:'synthetic-workspace',nodeId:'synthetic-node',kind:'managed',source,baseId:sourceHash};
@@ -259,6 +259,35 @@ try {
  await formula.getByRole('button',{name:'确认插入原生公式',exact:true}).click();
  await formula.waitFor({state:'detached'});
  assert.equal(await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString()),expectedFormula);
+ await editor.press('ControlOrMeta+z');
+ assert.equal(await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString()),formulaSource);
+ // Go to a requested column inside the emoji, then use the actual LaTeX
+ // ribbon consumer. Even before the compiler runs, its proposal must preserve
+ // the original scalar rather than inserting between UTF-16 surrogate halves.
+ const emoji = formulaSource.indexOf('🙂');
+ assert.ok(emoji >= 0);
+ const line = formulaSource.slice(0,emoji).split('\n').length;
+ await editor.press('Control+Alt+g');
+ await page.locator('.cm-goto-line input[name=line]').fill(line+':4');
+ await page.locator('.cm-goto-line input[name=line]').press('Enter');
+ await page.locator('.cm-goto-line').waitFor({state:'detached'});
+ await ribbon.locator('[data-tab="insert"][role="tabpanel"]').getByRole('button',{name:'LaTeX 公式',exact:true}).click();
+ const boundaryRejection=page.getByText('插入选区不属于当前完整字符，原稿保留。',{exact:true});
+ const openedAtBoundary=await Promise.race([
+   formula.waitFor({state:'visible'}).then(()=>true),
+   boundaryRejection.waitFor({state:'visible'}).then(()=>false),
+ ]);
+ assert.equal(openedAtBoundary,true,'LaTeX rejected the caret because Go to line left it inside a character');
+ await formula.locator('textarea').fill('x');
+ const [emojiProposal]=await Promise.all([
+   page.waitForRequest(request=>new URL(request.url()).pathname==='/api/editor/preview'),
+   formula.getByRole('button',{name:'转换并预览',exact:true}).click(),
+ ]);
+ const expectedEmoji=formulaSource.slice(0,emoji+2)+'$x$'+formulaSource.slice(emoji+2);
+ assert.equal(emojiProposal.postDataJSON().proposalSource,expectedEmoji,'Go to line must hand insertion consumers a complete-character boundary');
+ await formula.getByRole('button',{name:'确认插入原生公式',exact:true}).click();
+ await formula.waitFor({state:'detached'});
+ assert.equal(await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString()),expectedEmoji);
  await editor.press('ControlOrMeta+z');
  assert.equal(await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString()),formulaSource);
  await page.setViewportSize({width:740,height:640});

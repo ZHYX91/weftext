@@ -27,7 +27,7 @@ try {
   await page.evaluate(async () => {
     const { SourceEditor, localeApi } = await import('/src/ui-locale.browser.ts')
     localeApi.locale.set('zh-CN')
-    const initial = '甲甲甲\n乙乙乙\n丙丙丙\n丁丁丁'
+    const initial = '甲甲甲\n乙乙乙\n丙丙丙\n丁丁丁\n戊🙂己\né尾'
     const editor = new SourceEditor(initial, () => {}, () => {})
     document.getElementById('proof').append(editor.view.dom)
     window.gotoFixture = { editor, initial, localeApi }
@@ -40,7 +40,7 @@ try {
     const { doc, selection } = editor.view.state, cursor = selection.main.head, line = doc.lineAt(cursor)
     const field = document.querySelector('.cm-goto-line input[name=line]')
     return {
-      line: line.number, column: cursor - line.from, unchanged: editor.source === initial,
+      line: line.number, column: cursor - line.from, unchanged: editor.source === initial, source: editor.source,
       open: Boolean(field), retained: document.activeElement === field, value: field?.value,
       message: document.getElementById(field?.getAttribute('aria-describedby'))?.textContent,
       invalid: field?.getAttribute('aria-invalid')
@@ -92,8 +92,35 @@ try {
     await input.press('Escape')
     await panel.waitFor({ state: 'detached' })
     assert.equal((await snapshot()).line, 2)
+    await page.keyboard.press('Control+Alt+g')
+    await input.fill('5:2')
+    await input.press('Enter')
+    await panel.waitFor({ state: 'detached' })
+    const emojiJump = await snapshot()
+    await page.keyboard.insertText('X')
+    const emojiEdit = await snapshot()
+    assert(emojiJump.unchanged)
+    assert.equal(emojiJump.column, 3, 'the recorded caret must match the usable boundary after the emoji')
+    assert.match(emojiEdit.source, /戊🙂X己/)
+    await page.keyboard.press('ControlOrMeta+z')
+    assert.equal((await snapshot()).unchanged, true)
+
+    await page.keyboard.press('Control+Alt+g')
+    await input.fill('6:1')
+    await input.press('Enter')
+    await panel.waitFor({ state: 'detached' })
+    assert.equal((await snapshot()).column, 2, 'a requested column must not split a base letter and its accent')
+    await page.keyboard.insertText('X')
+    assert.match((await snapshot()).source, /éX尾/)
+    await page.keyboard.press('ControlOrMeta+z')
+    assert.equal((await snapshot()).unchanged, true)
+    await page.keyboard.press('Control+Alt+g')
+    await input.fill('5:1')
+    await input.press('Enter')
+    await panel.waitFor({ state: 'detached' })
+    assert.equal((await snapshot()).column, 1, 'a column already on a grapheme boundary must not move')
     assert.deepEqual(errors, [])
-    console.log('Malformed input retained with localized guidance; click, IME ownership, absolute/relative jumps and Escape passed')
+    console.log('Malformed input retained with localized guidance; click, IME ownership, absolute/relative jumps, grapheme boundaries and Escape passed')
   }
 } finally {
   await browser?.close()
