@@ -16,7 +16,7 @@ from windows_package import artifact_catalog, load_contract
 
 RECEIPT = 'build-input-receipt.json'
 SCOPE = 'same-checkout-frozen-artifacts-not-reproducible-build-or-check-results'
-GROUPS = ('source', 'scripts', 'frontend', 'cli', 'rust', 'http')
+PACKAGE_CHECK_GROUPS = ('source', 'scripts', 'frontend', 'cli', 'rust', 'http')
 NPM_CONFIG_KEYS = ('userconfig', 'globalconfig', 'prefix', 'script-shell',
                    'ignore-scripts', 'omit', 'include', 'install-strategy',
                    'legacy-peer-deps', 'strict-peer-deps', 'engine-strict',

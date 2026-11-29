@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 import mvp
 from _http_test_suite import run_http_suite
 import build_receipt as receipt
-from build_receipt import GROUPS
+from build_receipt import PACKAGE_CHECK_GROUPS
 from test_build_receipt import Fixture
 
 
@@ -184,6 +184,77 @@ class EntrySelection(unittest.TestCase):
         with self.assertRaises(ValueError):
             mvp.selected_groups(['unknown'])
 
+    def test_browser_group_needs_no_cargo_or_product_and_uses_one_locked_dependency_install(self):
+        for groups in (['browser'], ['frontend', 'browser']):
+            with self.subTest(groups=groups), tempfile.TemporaryDirectory() as directory:
+                report = Path(directory) / 'evidence'
+                calls, environments = [], []
+                def run(*args, **kwargs):
+                    calls.append(tuple(str(arg) for arg in args))
+                    environments.append(kwargs['env'])
+                with patch.object(mvp, 'metadata', side_effect=AssertionError('Cargo forbidden')), \
+                        patch.object(mvp, 'build', side_effect=AssertionError('PE build forbidden')), \
+                        patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
+                        patch.object(mvp, 'installed_browser', return_value=Path('/installed/chromium')), \
+                        patch.object(mvp, 'browser_report_directory', return_value=report), \
+                        patch.object(mvp, 'run_browser_checks') as browser, \
+                        patch.object(mvp, 'run', side_effect=run), redirect_stdout(io.StringIO()) as output:
+                    mvp.main(['check', *[arg for group in groups for arg in ('--group', group)]])
+                self.assertEqual(calls.count(tuple(NpmFixture().command('--prefix', 'app', 'ci', '--ignore-scripts'))), 1)
+                browser.assert_called_once()
+                self.assertEqual(browser.call_args.args[:2], (NpmFixture.node, mvp.ROOT))
+                self.assertEqual(browser.call_args.args[3], report)
+                self.assertTrue(all(env['WEFTEXT_BROWSER_EXECUTABLE'] == str(Path('/installed/chromium')) for env in environments))
+                self.assertIn('Injected Core fixtures', output.getvalue())
+                self.assertIn('partial', output.getvalue())
+
+    def test_real_browser_script_failure_keeps_both_streams_and_stops_later_scripts(self):
+        with tempfile.TemporaryDirectory(prefix='browser-output-') as directory:
+            root, report = Path(directory) / 'source', Path(directory) / 'evidence'
+            (root / 'scripts').mkdir(parents=True)
+            report.mkdir()
+            (root / 'scripts/first.py').write_text(
+                'import sys\nprint("kept stdout")\nprint("kept stderr", file=sys.stderr)\nsys.exit(7)\n',
+                encoding='utf-8')
+            (root / 'scripts/second.py').write_text(
+                'from pathlib import Path\nPath("second-ran").write_text("unexpected")\n', encoding='utf-8')
+            with patch.object(mvp, 'BROWSER_CHECK_SCRIPTS', ('first.py', 'second.py')), \
+                    redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr, \
+                    self.assertRaises(mvp.subprocess.CalledProcessError) as failure:
+                mvp.run_browser_checks(sys.executable, root, dict(mvp.os.environ), report)
+            self.assertEqual(failure.exception.returncode, 7)
+            self.assertIn('kept stdout', (report / 'first.stdout.log').read_text(encoding='utf-8'))
+            self.assertIn('kept stderr', (report / 'first.stderr.log').read_text(encoding='utf-8'))
+            self.assertEqual(mvp.json.loads((report / 'first.json').read_text(encoding='utf-8'))['exitCode'], 7)
+            self.assertIn('kept stdout', stdout.getvalue())
+            self.assertIn('kept stderr', stderr.getvalue())
+            self.assertFalse((root / 'second-ran').exists())
+            self.assertFalse((report / 'second.json').exists())
+
+    def test_default_checks_include_browser_but_package_checks_do_not(self):
+        self.assertIn('browser', mvp.selected_groups())
+        self.assertNotIn('browser', PACKAGE_CHECK_GROUPS)
+
+    def test_browser_report_rejects_source_or_existing_output_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'source'
+            source.mkdir()
+            with self.assertRaisesRegex(ValueError, 'outside the source tree'):
+                mvp.browser_report_directory(source, {'WEFTEXT_BROWSER_REPORT': str(source / 'evidence')})
+            self.assertFalse((source / 'evidence').exists())
+            report = Path(directory) / 'evidence'
+            report.mkdir()
+            original = report / 'original.txt'
+            original.write_text('keep', encoding='utf-8')
+            with self.assertRaises(FileExistsError):
+                mvp.browser_report_directory(source, {'WEFTEXT_BROWSER_REPORT': str(report)})
+            self.assertEqual(original.read_text(encoding='utf-8'), 'keep')
+
+    def test_bad_explicit_browser_is_not_replaced_by_a_different_installation(self):
+        with patch.object(mvp.shutil, 'which', side_effect=AssertionError('No fallback')):
+            with self.assertRaisesRegex(ValueError, 'installed absolute'):
+                mvp.installed_browser({'WEFTEXT_BROWSER_EXECUTABLE': 'missing-browser'})
+
     def test_build_and_package_reject_groups_or_receipts_before_any_work(self):
         with patch.object(mvp, 'build') as build, patch.object(mvp, 'require_checkout') as checkout:
             for action in ('build', 'package'):
@@ -205,7 +276,7 @@ class EntrySelection(unittest.TestCase):
                 result = mvp.main(['check'])
         self.assertIs(result, artifact)
         build.assert_called_once_with(False, package_input=False, linker=None, windows_sdk=None)
-        check.assert_called_once_with(artifact, GROUPS)
+        check.assert_called_once_with(artifact, mvp.CHECK_GROUPS)
 
     def test_plain_build_still_accepts_standalone_source_without_a_git_preflight(self):
         artifact = object()
@@ -247,7 +318,7 @@ class EntrySelection(unittest.TestCase):
                 patch.object(mvp, 'check') as check:
             mvp.main(['check', '--artifacts', '/fixture-receipt.json'])
         checkout.assert_not_called()
-        check.assert_called_once_with(artifact, GROUPS)
+        check.assert_called_once_with(artifact, mvp.CHECK_GROUPS)
 
     def test_actual_gitless_receipt_uses_the_cli_entry_without_rebuilding(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -349,7 +420,7 @@ class EntrySelection(unittest.TestCase):
             checkout.assert_called_once_with(root)
             build.assert_called_once_with(True, package_input=True, linker=linker, windows_sdk=sdk)
             licenses.assert_called_once_with(artifact.source_root, artifact.metadata, artifact.built_package_ids)
-            check.assert_called_once_with(artifact, GROUPS)
+            check.assert_called_once_with(artifact, PACKAGE_CHECK_GROUPS)
             package.assert_called_once_with(artifact.source_root, artifact, '0.7.0', contract, materials, tools,
                                             output_root=root, before_finalize=package.call_args.kwargs['before_finalize'])
 
@@ -423,6 +494,9 @@ class FrozenRouting(unittest.TestCase):
                 yield SimpleNamespace(run=cargo)
 
             with patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
+                    patch.object(mvp, 'installed_browser', return_value=Path('/installed/chromium')), \
+                    patch.object(mvp, 'browser_report_directory', return_value=fixture.root.parent / 'browser-evidence'), \
+                    patch.object(mvp, 'run_browser_checks'), \
                     patch.object(mvp, 'run', side_effect=run), patch.object(mvp, 'CargoCache', side_effect=cache), \
                     patch.object(mvp, 'verify_qualified', side_effect=lambda *_: timeline.append(('verify', 0))) as verify, \
                     redirect_stdout(io.StringIO()) as output:
@@ -450,7 +524,7 @@ class FrozenRouting(unittest.TestCase):
             self.assertTrue(all(env['WEFTEXT_TEST_EXECUTABLE'] == str(fixture.artifacts.paths['cli']) for env in environments))
             self.assertEqual([call for call in calls if call[:2] == ('selected-node', 'real-npm-cli.js')],
                              [('selected-node', 'real-npm-cli.js', '--prefix', 'app', 'test')])
-            self.assertEqual(verify.call_count, 15)  # before/after seven original phases, then final
+            self.assertEqual(verify.call_count, 17)  # before/after all eight phases, then final
             self.assertIn('Full product checks passed', output.getvalue())
 
     def test_each_rust_failure_stops_later_tests_and_http_after_cli_and_rechecks_inputs(self):

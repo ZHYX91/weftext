@@ -164,7 +164,7 @@ class ReceiptChildRouting(unittest.TestCase):
             return self.artifacts
         def check(artifacts, groups):
             self.assertIs(artifacts, self.artifacts)
-            self.assertEqual(groups, ci.mvp.GROUPS)
+            self.assertEqual(groups, ci.mvp.PACKAGE_CHECK_GROUPS)
             record = json.loads((self.evidence / 'receipt-cli-result.json').read_text(encoding='utf-8'))
             self.assertEqual(record['status'], 'passedPartialCliOnly')
             self.timeline.append('original-full-checks')
@@ -199,7 +199,7 @@ class ReceiptChildRouting(unittest.TestCase):
             'prepare-containers', 'original-full-checks', 'finalize-package'])
         build.assert_called_once()
         self.licenses.assert_called_once_with(self.source, self.artifacts.metadata, self.artifacts.built_package_ids)
-        check.assert_called_once_with(self.artifacts, ci.mvp.GROUPS)
+        check.assert_called_once_with(self.artifacts, ci.mvp.PACKAGE_CHECK_GROUPS)
         package.assert_called_once()
         self.assertIs(ci.mvp.build, build)
         self.assertIs(ci.mvp.check, check)

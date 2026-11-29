@@ -1,9 +1,9 @@
 // Real WorkPanel component in an owned headless browser. Synthetic caller facts,
 // no Core/backend, desktop input, native IME, reader or complete task acceptance.
+import { chromium } from "./_browser_runtime.mjs";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -13,12 +13,11 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep) || path.isAbsolute(relativeOutput), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/work-panel.ts', 'app/src/work-panel-state.ts', 'app/src/work-panel.css', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'assets/ui-messages.json', 'app/package.json', 'app/package-lock.json', 'scripts/test_work_panel_browser.mjs'];
+const inputs = ['app/src/work-panel.ts', 'app/src/work-panel-state.ts', 'app/src/work-panel.css', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'assets/ui-messages.json', 'app/package.json', 'app/package-lock.json', 'scripts/_browser_runtime.mjs', 'scripts/test_work_panel_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { schemaVersion: 1, startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated WorkPanel component', developmentOnly: true, cases: [], pageErrors: [], completed: false,
     limits: ['Synthetic caller diagnostics/tasks/results exercise the real presentation component only.', 'No Core/backend, native desktop input, actual OS IME or assistive-technology acceptance.', 'No import, export, recognition, sync or durable author operation is executed by this component check.'], sourceBefore: await inventory() };
 const { createServer } = await import(pathToFileURL(path.join(repo, 'app/node_modules/vite/dist/node/index.js')).href);
-const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright');
 let server, browser;
 async function check(name, run) { const entry = { name, passed: false }; result.cases.push(entry); await run(); entry.passed = true; }
 try {
@@ -27,7 +26,7 @@ try {
         response.end(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:14px sans-serif}.test-workspace{height:100%;display:flex;flex-direction:column}#author{flex:1;min-height:80px;margin:12px}footer{height:28px;display:flex;align-items:center;border-top:1px solid #ddd}</style></head><body><main class="test-workspace"><textarea id="author" aria-label="Author source"></textarea><footer></footer></main><script type="module">import {WorkPanel} from '/src/work-panel.ts';import {locale} from '/src/ui-locale.ts';import '/src/work-panel.css';const panel=new WorkPanel({storage:localStorage,notify:text=>{throw new Error(String(text))}});panel.setContext('work-panel-fixture:A');document.querySelector('footer').before(panel.element);document.querySelector('footer').append(panel.statusButton);window.fixture={panel,locale};window.fixtureReady=true;</script></body></html>`);
     }); } }] });
     await server.listen();
-    browser = await chromium.launch({ executablePath: process.env.WEFTEXT_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
+    browser = await chromium.launch({ executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE, headless: true });
     result.browserVersion = browser.version();
     const context = await browser.newContext({ viewport: { width: 1100, height: 850 } }), page = await context.newPage();
     page.on('pageerror', error => result.pageErrors.push(error.message));
