@@ -867,14 +867,25 @@ mod tests {
             inner
                 .core
                 .with_actor(&scope, |core| {
-                    core.persist_draft(bob["sessionId"].as_str().unwrap(), "Bob private Draft")
+                    core.persist_draft_fixture(
+                        bob["sessionId"].as_str().unwrap(),
+                        bob["baseId"].as_str().unwrap(),
+                        "Bob private Draft",
+                    )
                 })
                 .unwrap();
+            // A second current writer owns the retained cut; the requesting
+            // editor independently still holds its unacknowledged buffer.
+            let retained = inner.open("alice", "Shared").unwrap();
             let scope = inner.actor_scope("alice");
             inner
                 .core
                 .with_actor(&scope, |core| {
-                    core.persist_draft(&req.session_id, &persisted)
+                    core.persist_draft_fixture(
+                        retained["sessionId"].as_str().unwrap(),
+                        retained["baseId"].as_str().unwrap(),
+                        &persisted,
+                    )
                 })
                 .unwrap();
             writing_api::observe_version(&mut inner.editor_versions, &req.session_id, &buffer, 2)
@@ -907,17 +918,32 @@ mod tests {
         {
             let mut inner = state.inner.lock().unwrap();
             let opened = inner.open("alice", "Shared").unwrap();
+            assert_eq!(opened["recoveredDraftConflict"], true);
             let scope = inner.actor_scope("alice");
             inner
                 .core
                 .with_actor(&scope, |core| {
+                    let session_id = opened["sessionId"].as_str().unwrap();
+                    let base_id = opened["baseId"].as_str().unwrap();
+                    let next_source = original.clone() + "\nSaved F\n";
+                    // A different writer's retained proposal is a real conflict.
+                    // Explicit review archives it before acknowledging this new cut.
+                    core.resolve_draft(session_id, "mergeRecovered", Some(&next_source))?;
+                    core.persist_draft_ordered(weftext_core::DraftInputRequest {
+                        session_id: session_id.into(),
+                        base_id: Some(base_id.into()),
+                        source: next_source.clone(),
+                        input_id: uuid::Uuid::new_v4().to_string(),
+                        input_revision: 1,
+                        retained_base_source: None,
+                    })?;
                     core.actor_save(
                         "Shared",
                         HostedSaveRequest {
-                            input_revision: None,
-                            session_id: opened["sessionId"].as_str().unwrap().into(),
-                            base_id: opened["baseId"].as_str().unwrap().into(),
-                            source: original.clone() + "\nSaved F\n",
+                            input_revision: Some(1),
+                            session_id: session_id.into(),
+                            base_id: base_id.into(),
+                            source: next_source,
                             operation_id: uuid::Uuid::new_v4().to_string(),
                         },
                     )

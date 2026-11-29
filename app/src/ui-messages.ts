@@ -4629,7 +4629,7 @@ export const zhCN = {
   "error.core.journal.originalResolutionMetadataInvalidPreserveItWithoutRetryingOperation": "原恢复决议元数据无效；请保留原件，不要重试该操作。",
   "error.core.journal.resolutionIdentityActionOrRequestBindingInvalid": "恢复决议的身份、动作或请求绑定无效。",
   "error.core.journal.journalPlanFilenameAndOriginalIdentityDiffer": "日志 Plan 文件名与原身份不一致。",
-  "error.core.journal.retainedLibraryCancellationHasAuthorParticipantsOrInvalidRequest": "保留的库取消记录包含作者参与项，或请求无效。",
+  "error.core.journal.cancellationPlanUnsupported": "不支持 cancelLibraryCreation Plan；原记录保留。",
   "error.core.journal.originalOperationWasCancelledBeforePreparation": "原操作在准备前已被取消。",
   "error.core.journal.commitSequenceExhausted": "提交序号已耗尽。",
   "error.core.journal.unregisteredAttemptCannotCarryAuthorRecoveryDecision": "未登记的尝试不能携带作者恢复决议。",
@@ -5453,7 +5453,6 @@ export const zhCN = {
   "history.retentionLimited": "仅显示此本地 Core journal 中仍保留的已提交源文件记录。不保证早期或已清理记录、按键记录及其他设备历史可用；空列表不能证明笔记从未保存",
   "history.sourceOnlyPreview": "无需原始依赖或配置仍可查看确切源文件。历史语义预览不可用，未用当前设置替代",
   "recovery.attemptFenced": "原始尝试已持久封存，不包含作者数据参与对象",
-  "recovery.creationCanceled": "确切的原始创建请求已持久取消；未检查或激活任何作者路径",
   "recovery.originalDecisionExists": "原始持久决定已存在；不得再次执行此操作",
   "recovery.currentFileRetained": "已明确保留当前文件；原始写入前后快照均保留",
   "recovery.libraryCreationIncomplete": "不完整的库创建操作已保留。未自动激活、清理或回滚",
@@ -15066,7 +15065,7 @@ export interface MessageParamsMap {
   "error.core.journal.originalResolutionMetadataInvalidPreserveItWithoutRetryingOperation": {  };
   "error.core.journal.resolutionIdentityActionOrRequestBindingInvalid": {  };
   "error.core.journal.journalPlanFilenameAndOriginalIdentityDiffer": {  };
-  "error.core.journal.retainedLibraryCancellationHasAuthorParticipantsOrInvalidRequest": {  };
+  "error.core.journal.cancellationPlanUnsupported": {  };
   "error.core.journal.originalOperationWasCancelledBeforePreparation": {  };
   "error.core.journal.commitSequenceExhausted": {  };
   "error.core.journal.unregisteredAttemptCannotCarryAuthorRecoveryDecision": {  };
@@ -15890,7 +15889,6 @@ export interface MessageParamsMap {
   "history.retentionLimited": {  };
   "history.sourceOnlyPreview": {  };
   "recovery.attemptFenced": {  };
-  "recovery.creationCanceled": {  };
   "recovery.originalDecisionExists": {  };
   "recovery.currentFileRetained": {  };
   "recovery.libraryCreationIncomplete": {  };
@@ -26654,7 +26652,7 @@ export const messageParamTypes = {
   "error.core.journal.originalResolutionMetadataInvalidPreserveItWithoutRetryingOperation": {},
   "error.core.journal.resolutionIdentityActionOrRequestBindingInvalid": {},
   "error.core.journal.journalPlanFilenameAndOriginalIdentityDiffer": {},
-  "error.core.journal.retainedLibraryCancellationHasAuthorParticipantsOrInvalidRequest": {},
+  "error.core.journal.cancellationPlanUnsupported": {},
   "error.core.journal.originalOperationWasCancelledBeforePreparation": {},
   "error.core.journal.commitSequenceExhausted": {},
   "error.core.journal.unregisteredAttemptCannotCarryAuthorRecoveryDecision": {},
@@ -27478,7 +27476,6 @@ export const messageParamTypes = {
   "history.retentionLimited": {},
   "history.sourceOnlyPreview": {},
   "recovery.attemptFenced": {},
-  "recovery.creationCanceled": {},
   "recovery.originalDecisionExists": {},
   "recovery.currentFileRetained": {},
   "recovery.libraryCreationIncomplete": {},
@@ -37812,7 +37809,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "error.core.journal.originalResolutionMetadataInvalidPreserveItWithoutRetryingOperation": "Original resolution metadata is invalid; preserve it without retrying the operation",
   "error.core.journal.resolutionIdentityActionOrRequestBindingInvalid": "Resolution identity, action or request binding is invalid",
   "error.core.journal.journalPlanFilenameAndOriginalIdentityDiffer": "Journal Plan filename and original identity differ",
-  "error.core.journal.retainedLibraryCancellationHasAuthorParticipantsOrInvalidRequest": "A retained library cancellation has author participants or an invalid request",
+  "error.core.journal.cancellationPlanUnsupported": "The cancelLibraryCreation Plan is unsupported; its original record is retained",
   "error.core.journal.originalOperationWasCancelledBeforePreparation": "The original operation was cancelled before preparation",
   "error.core.journal.commitSequenceExhausted": "Commit sequence exhausted",
   "error.core.journal.unregisteredAttemptCannotCarryAuthorRecoveryDecision": "An unregistered attempt cannot carry an author recovery decision",
@@ -38636,7 +38633,6 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "history.retentionLimited": "Only committed source records still retained in this local Core journal are shown. Earlier/pruned records, keystrokes and other-device history are not guaranteed; an empty list does not prove the note was never saved",
   "history.sourceOnlyPreview": "Exact source viewing remains available without its original dependencies or configuration. Historical semantic preview is unavailable; current settings are not substituted",
   "recovery.attemptFenced": "The original attempt is durably fenced without author participants",
-  "recovery.creationCanceled": "The exact original creation request was durably canceled; no author path was inspected or activated",
   "recovery.originalDecisionExists": "The durable original decision exists; this operation must not be executed again",
   "recovery.currentFileRetained": "The current file was explicitly retained; original before/after are preserved",
   "recovery.libraryCreationIncomplete": "An incomplete library creation is retained. No automatic activation, cleanup or rollback is performed",

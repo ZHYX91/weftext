@@ -67,12 +67,9 @@ pub struct InitialLibraryStyle {
 }
 
 fn fingerprint(root: &Path, options: &LibraryCreateOptions) -> Result<String> {
-    // Preserve retries of the existing no-options API and its retained plans.
-    let mut input = serde_json::json!({"kind":"createLibrary","path":display(root)});
-    if options.initial_style.is_some() || options.initial_root.is_some() {
-        input["options"] = serde_json::to_value(options)?;
-    }
-    Ok(hash(&serde_json::to_vec(&input)?))
+    Ok(hash(&serde_json::to_vec(&serde_json::json!({
+        "kind": "createLibrary", "path": display(root), "options": options
+    }))?))
 }
 
 fn request_fingerprint(path: &Path, options: &LibraryCreateOptions) -> Result<String> {
@@ -82,47 +79,6 @@ fn request_fingerprint(path: &Path, options: &LibraryCreateOptions) -> Result<St
             "kind":"cancelInvalidLibraryCreation", "rawPath":display(path), "options":options
         }))?)),
     }
-}
-
-/// A complete immutable cancellation has no author participants. Its one
-/// flushed Plan is the terminal fact, so a crash cannot leave a raw path as a
-/// pending filesystem scope between separate plan and resolution records.
-pub(crate) fn is_cancellation(plan: &journal::Plan) -> bool {
-    if plan.kind != "cancelLibraryCreation"
-        || plan.before.is_some()
-        || plan.identity.is_some()
-        || plan.receipt.is_some()
-        || !plan.files.is_empty()
-        || plan.node_id.is_some()
-        || plan.workspace_id.is_some()
-        || plan.transaction.is_some()
-        || plan.history_restore.is_some()
-        || plan.sync_setup.is_some()
-        || plan.sync_publication.is_some()
-        || plan.sync_application.is_some()
-        || plan.content_revision.is_some()
-        || plan.path.len() > 32_768
-    {
-        return false;
-    }
-    let Ok(options) = serde_json::from_slice::<LibraryCreateOptions>(&plan.after) else {
-        return false;
-    };
-    if options
-        .initial_style
-        .as_ref()
-        .is_some_and(|s| s.source.len() > MAX_SOURCE_BYTES)
-    {
-        return false;
-    }
-    if options
-        .initial_root
-        .as_ref()
-        .is_some_and(|r| validate_root(r).is_err())
-    {
-        return false;
-    }
-    request_fingerprint(Path::new(&plan.path), &options).is_ok_and(|f| f == plan.fingerprint)
 }
 
 impl Core {

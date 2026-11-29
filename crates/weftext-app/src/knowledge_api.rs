@@ -5234,9 +5234,12 @@ mod tests {
         let dirty_source = format!("{}未保存的子草稿", child.source);
         let child_id = child.session_id.clone();
         let draft = dirty_source.clone();
-        core_call(&state, move |core| core.persist_draft(&child_id, &draft))
-            .await
-            .unwrap();
+        let child_base = child.base_id.clone();
+        core_call(&state, move |core| {
+            core.persist_draft_fixture(&child_id, &child_base, &draft)
+        })
+        .await
+        .unwrap();
         let plan=prepare(State(state.clone()),crate::RequestJson(PrepareRequest {operation_id:uuid::Uuid::new_v4().to_string(),context:context.clone(),intent:json!({"kind":"renameNode","source":loc.path.parent().unwrap().to_string_lossy(),"name":"新父目录"})})).await.unwrap().0;
         let result = commit(
             State(state.clone()),

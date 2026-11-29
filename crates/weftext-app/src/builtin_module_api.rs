@@ -496,8 +496,13 @@ mod tests {
     fn bundled_module_original_plan_restart_identity_and_draft_are_preserved() {
         let (temp, mut core, loc, mut request) = fixture();
         let source = std::fs::read(&loc.path).unwrap();
-        core.persist_draft(&request.session_id, "PRIVATE_UNSAVED_DRAFT")
-            .unwrap();
+        let draft_writer = core.open(&loc.path, Some(loc.root.clone())).unwrap();
+        core.persist_draft_fixture(
+            &draft_writer.session_id,
+            &draft_writer.base_id,
+            "PRIVATE_UNSAVED_DRAFT",
+        )
+        .unwrap();
         let prepared = prepare_original(&mut core, &loc, &request).unwrap();
         assert_eq!(prepared.status, "prepared");
         assert_eq!(prepared.resource_refs.len(), 1);

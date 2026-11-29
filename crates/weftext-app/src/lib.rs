@@ -24,6 +24,13 @@ mod error_contract_tests;
 
 #[cfg(test)]
 trait CoreTestFixture {
+    /// Seed one current author cut in a fresh fixture Session.
+    fn persist_draft_fixture(
+        &mut self,
+        session_id: &str,
+        base_id: &str,
+        source: &str,
+    ) -> weftext_core::Result<()>;
     fn create_note_fixture(
         &mut self,
         root: impl AsRef<std::path::Path>,
@@ -33,6 +40,22 @@ trait CoreTestFixture {
 }
 #[cfg(test)]
 impl CoreTestFixture for Core {
+    fn persist_draft_fixture(
+        &mut self,
+        session_id: &str,
+        base_id: &str,
+        source: &str,
+    ) -> weftext_core::Result<()> {
+        self.persist_draft_ordered(weftext_core::DraftInputRequest {
+            session_id: session_id.into(),
+            base_id: Some(base_id.into()),
+            source: source.into(),
+            input_revision: 1,
+            input_id: uuid::Uuid::new_v4().to_string(),
+            retained_base_source: None,
+        })
+        .map(|_| ())
+    }
     fn create_note_fixture(
         &mut self,
         root: impl AsRef<std::path::Path>,

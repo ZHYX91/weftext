@@ -580,15 +580,12 @@ struct Draft {
     path: String,
     base_source: String,
     source: String,
-    #[serde(default = "known_base")]
     base_known: bool,
-    #[serde(default)]
     alternatives: Vec<DraftAlternative>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     producer_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     input_id: Option<String>,
-    #[serde(default)]
     role: draft_recovery::DraftRole,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -889,7 +886,7 @@ impl Core {
         let base_id = fresh();
         let file_scope = self.capture_file_save_scope(&path);
         let (draft, draft_placement_pending) = if file_scope.is_ok() {
-            self.read_relocated_draft_with_identity(&root, &path, &observed.identity, &source)?
+            self.read_relocated_draft_with_identity(&path, &observed.identity)?
         } else {
             (None, true)
         };
@@ -972,7 +969,8 @@ impl Core {
             recovered_draft_witness,
         })
     }
-    pub fn persist_draft(&mut self, session_id: &str, source: &str) -> Result<()> {
+    #[cfg(test)]
+    fn persist_draft(&mut self, session_id: &str, source: &str) -> Result<()> {
         // An unversioned synchronous producer cannot overwrite a newer
         // acknowledged ordered author cut in the same live Session.
         if self
@@ -1874,9 +1872,6 @@ fn default_note_source(node_id: &str, name: &str) -> Result<String> {
     Ok(format!(
         "#metadata((id: \"{node_id}\", types: ())) <weftext>\n\n#set document(title: [{title}])\n#title()\n\n"
     ))
-}
-fn known_base() -> bool {
-    true
 }
 fn instance_lock(
     backend: &BackendContext,

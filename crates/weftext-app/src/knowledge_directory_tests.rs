@@ -65,7 +65,8 @@ fn fixture() -> Fixture {
             document.source.clone()
         };
         if dirty {
-            core.persist_draft(&document.session_id, &source).unwrap();
+            core.persist_draft_fixture(&document.session_id, &document.base_id, &source)
+                .unwrap();
         }
         histories.push(
             core.list_history(&document.session_id)

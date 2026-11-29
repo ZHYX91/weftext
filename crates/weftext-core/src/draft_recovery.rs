@@ -17,7 +17,7 @@ mod baseline_tests;
 #[path = "draft_input_order_tests.rs"]
 mod input_order_tests;
 const MAX_DRAFT_RECORD_BYTES: usize = 16 * 1024 * 1024;
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -25,11 +25,8 @@ const MAX_DRAFT_RECORD_BYTES: usize = 16 * 1024 * 1024;
     deny_unknown_fields
 )]
 pub enum DraftRole {
-    #[default]
     Proposal,
-    CommittedBaseline {
-        operation_id: String,
-    },
+    CommittedBaseline { operation_id: String },
 }
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -69,7 +66,6 @@ pub struct DraftAlternative {
     pub producer_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_id: Option<String>,
-    #[serde(default)]
     pub role: DraftRole,
 }
 
@@ -904,23 +900,15 @@ impl Core {
     }
     pub(super) fn read_relocated_draft(&self, path: &Path) -> Result<Option<Draft>> {
         let guard = ParentGuard::acquire(&self.backend, path)?;
-        let mut current = guard.open_file(false, false)?;
+        let current = guard.open_file(false, false)?;
         let identity = stamp(&current)?.identity;
-        let source = decode(&read_source(&mut current)?)?;
-        self.read_relocated_draft_with_identity(
-            path.parent().unwrap_or(path),
-            path,
-            &identity,
-            &source,
-        )
-        .map(|(draft, _)| draft)
+        self.read_relocated_draft_with_identity(path, &identity)
+            .map(|(draft, _)| draft)
     }
     pub(super) fn read_relocated_draft_with_identity(
         &self,
-        _root: &Path,
         path: &Path,
         identity: &FileIdentity,
-        _current_source: &str,
     ) -> Result<(Option<Draft>, bool)> {
         let scope = self.capture_file_save_scope(path)?;
         let primary = self.object_draft_path(identity, &scope)?;
@@ -1340,5 +1328,73 @@ mod flush_tests {
             .is_err()
         );
         assert_eq!(fs::read(&record_path).unwrap(), changed);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod current_record_tests {
+    use super::*;
+
+    #[test]
+    fn current_draft_record_rejects_missing_required_fields_without_rewriting_originals() {
+        for field in ["baseKnown", "alternatives", "role"] {
+            let temp = tempfile::tempdir().unwrap();
+            let source = temp.path().join("note.typ");
+            fs::write(&source, "Saved author source").unwrap();
+            let mut core = Core::new(temp.path().join("private")).unwrap();
+            let doc = core.open(&source, None).unwrap();
+            core.persist_test_input(&doc.session_id, "Private author input", 1)
+                .unwrap();
+            let record = core.draft_path(&source);
+            let original = fs::read(&record).unwrap();
+            let mut value: serde_json::Value = serde_json::from_slice(&original).unwrap();
+            assert!(value.as_object_mut().unwrap().remove(field).is_some());
+            let incomplete = serde_json::to_vec(&value).unwrap();
+            private_replace(&core.backend, &record, &incomplete).unwrap();
+            assert_eq!(
+                core.open(&source, None).unwrap_err().code,
+                "invalidState",
+                "{field}"
+            );
+            assert_eq!(fs::read(&record).unwrap(), incomplete, "{field}");
+            assert_eq!(fs::read_to_string(&source).unwrap(), "Saved author source");
+        }
+    }
+
+    #[test]
+    fn current_alternative_role_is_required_without_inventing_proposal_provenance() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("note.typ");
+        fs::write(&source, "Saved author source").unwrap();
+        let mut core = Core::new(temp.path().join("private")).unwrap();
+        let doc = core.open(&source, None).unwrap();
+        core.persist_test_input(&doc.session_id, "Private author input", 1)
+            .unwrap();
+        let record = core.draft_path(&source);
+        let draft: Draft = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        let mut alternative = draft.proposal();
+        alternative.source = "Independent retained input".into();
+        alternative.producer_id = Some(fresh());
+        alternative.input_id = Some(fresh());
+        let mut value = serde_json::to_value(&draft).unwrap();
+        value["alternatives"] = serde_json::json!([alternative]);
+        let complete = serde_json::to_vec(&value).unwrap();
+        private_replace(&core.backend, &record, &complete).unwrap();
+        assert!(
+            core.open(&source, None)
+                .unwrap()
+                .recovered_draft_variants
+                .iter()
+                .any(|input| input.source == "Independent retained input")
+        );
+        value["alternatives"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("role");
+        let incomplete = serde_json::to_vec(&value).unwrap();
+        private_replace(&core.backend, &record, &incomplete).unwrap();
+        assert_eq!(core.open(&source, None).unwrap_err().code, "invalidState");
+        assert_eq!(fs::read(&record).unwrap(), incomplete);
+        assert_eq!(fs::read_to_string(&source).unwrap(), "Saved author source");
     }
 }

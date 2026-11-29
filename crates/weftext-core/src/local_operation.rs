@@ -247,9 +247,7 @@ impl Core {
             });
             return Ok(fact);
         }
-        if !matches!(plan.kind.as_str(), "save" | "saveAs")
-            && !library_creation::is_cancellation(plan)
-        {
+        if !matches!(plan.kind.as_str(), "save" | "saveAs") {
             return Err(CoreError::new(
                 "invalidState",
                 UiMessage::error_core_original_scope_operation_plan_result_contract_unsupported(),
