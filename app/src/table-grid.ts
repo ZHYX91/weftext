@@ -284,10 +284,24 @@ export function createTableGrid(controller: WritingController, initial: WritingS
             await edit(next);
         }
         else if (direction === "next" || direction === "previous") {
-            // The native Tab boundary stays reachable outside the table.
-            const candidates = Array.from(document.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')).filter(item => item.getClientRects().length && !surface.contains(item));
-            const candidate = direction === "next" ? candidates.find(item => !!(surface.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING)) : candidates.filter(item => !!(surface.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING)).at(-1);
-            candidate?.focus();
+            // Leave the surface through the nearest usable control, including native links.
+            const side = direction === "next" ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+            const candidates = Array.from(document.querySelectorAll<HTMLElement>(
+                'a[href],button,input,textarea,select,summary,[tabindex],[contenteditable]',
+            ));
+            if (direction === "previous")
+                candidates.reverse();
+            for (const item of candidates) {
+                if (surface.contains(item) || !(surface.compareDocumentPosition(item) & side)
+                    || !item.getClientRects().length || item.matches(":disabled") || item.closest("[inert]"))
+                    continue;
+                const editableRoot = item.isContentEditable && !item.parentElement?.isContentEditable && !item.hasAttribute("tabindex");
+                if (item.tabIndex < 0 && !editableRoot)
+                    continue;
+                item.focus();
+                if (document.activeElement === item)
+                    break;
+            }
         }
     };
     function render(force = false): void {
