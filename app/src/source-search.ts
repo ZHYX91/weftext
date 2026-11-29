@@ -130,6 +130,7 @@ export const localizedSourceSearch = [
 ];
 
 const gotoLinePattern = /^([+-])?(\d+)?(:\d+)?(%)?$/;
+const gotoLineGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Keep CodeMirror’s jump semantics, but retain the dialog on invalid input. */
 export function localizedGotoLine(view: EditorView): boolean {
@@ -189,7 +190,12 @@ export function localizedGotoLine(view: EditorView): boolean {
         if (number && percent) line = Math.round(startState.doc.lines * (line / 100 * (sign === "-" ? -1 : 1) + (sign ? start.number / startState.doc.lines : 0)));
         else if (number && sign) line = line * (sign === "-" ? -1 : 1) + start.number;
         const target = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, line)));
-        const position = target.from + Math.max(0, Math.min(column ? Number(column.slice(1)) : 0, target.length));
+        const offset = Math.max(0, Math.min(column ? Number(column.slice(1)) : 0, target.length));
+        // Keep existing UTF-16 columns where valid. At an interior offset use
+        // the same trailing grapheme boundary Chromium uses when typing.
+        const cluster = offset > 0 && offset < target.length
+            ? gotoLineGraphemes.segment(target.text).containing(offset) : undefined;
+        const position = target.from + (cluster && cluster.index !== offset ? cluster.index + cluster.segment.length : offset);
         view.dispatch({ effects: [close, EditorView.scrollIntoView(position, { y: "center" })], selection: EditorSelection.cursor(position) });
     }).finally(() => scope.dispose());
     return true;
