@@ -153,11 +153,6 @@ async fn start(
     Ok(Json(reply))
 }
 
-#[cfg(all(test, windows))]
-mod tests {
-    use super::*;
-    include!("recognition_tests.rs");
-}
 async fn status(
     State(state): State<HostedState>,
     Extension(auth): Extension<Auth>,
@@ -301,4 +296,10 @@ async fn action(
     let old=inner.core.with_actor_for_root(&ctx.scope,&ctx.root,|c|c.actor_feature_status(&ctx.resource,&req.operation_id)).map_err(|_|api::changed())?;
     let s=if let Some((plan,losses))=commit{access(inner,&actor,&ctx.resource,"import")?;let old=old.ok_or_else(api::changed)?;if old.status=="prepared"&&!api::decision_current(&old.preview,&ctx){return Err(api::changed());}inner.core.with_actor_for_root(&ctx.scope,&ctx.root,|c|c.actor_feature_commit_with_losses(&ctx.resource,&req.operation_id,&plan,losses)).map_err(|_|api::changed())?}else if settle{inner.core.with_actor_for_root(&ctx.scope,&ctx.root,|c|c.actor_feature_settle(&ctx.resource,&req.operation_id)).map_err(|_|api::changed())?}else if let Some(old)=old{old}else{return Ok(json!({"operationId":req.operation_id,"status":"notRegistered","commitAllowed":false,"preview":{},"nodeRefs":[]}));};Ok(safe(inner,&actor,&ctx,s))
 }).await?))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    include!("recognition_tests.rs");
 }
