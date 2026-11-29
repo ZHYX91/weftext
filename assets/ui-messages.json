@@ -23982,9 +23982,9 @@
       "en-US": "Journal Plan filename and original identity differ",
       "params": {}
     },
-    "error.core.journal.retainedLibraryCancellationHasAuthorParticipantsOrInvalidRequest": {
-      "zh-CN": "保留的库取消记录包含作者参与项，或请求无效。",
-      "en-US": "A retained library cancellation has author participants or an invalid request",
+    "error.core.journal.cancellationPlanUnsupported": {
+      "zh-CN": "不支持 cancelLibraryCreation Plan；原记录保留。",
+      "en-US": "The cancelLibraryCreation Plan is unsupported; its original record is retained",
       "params": {}
     },
     "error.core.journal.originalOperationWasCancelledBeforePreparation": {
@@ -28100,11 +28100,6 @@
     "recovery.attemptFenced": {
       "zh-CN": "原始尝试已持久封存，不包含作者数据参与对象",
       "en-US": "The original attempt is durably fenced without author participants",
-      "params": {}
-    },
-    "recovery.creationCanceled": {
-      "zh-CN": "确切的原始创建请求已持久取消；未检查或激活任何作者路径",
-      "en-US": "The exact original creation request was durably canceled; no author path was inspected or activated",
       "params": {}
     },
     "recovery.originalDecisionExists": {

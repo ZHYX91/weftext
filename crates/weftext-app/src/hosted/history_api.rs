@@ -867,14 +867,25 @@ mod tests {
             inner
                 .core
                 .with_actor(&scope, |core| {
-                    core.persist_draft(bob["sessionId"].as_str().unwrap(), "Bob private Draft")
+                    core.persist_draft_fixture(
+                        bob["sessionId"].as_str().unwrap(),
+                        bob["baseId"].as_str().unwrap(),
+                        "Bob private Draft",
+                    )
                 })
                 .unwrap();
+            // A second current writer owns the retained cut; the requesting
+            // editor independently still holds its unacknowledged buffer.
+            let retained = inner.open("alice", "Shared").unwrap();
             let scope = inner.actor_scope("alice");
             inner
                 .core
                 .with_actor(&scope, |core| {
-                    core.persist_draft(&req.session_id, &persisted)
+                    core.persist_draft_fixture(
+                        retained["sessionId"].as_str().unwrap(),
+                        retained["baseId"].as_str().unwrap(),
+                        &persisted,
+                    )
                 })
                 .unwrap();
             writing_api::observe_version(&mut inner.editor_versions, &req.session_id, &buffer, 2)

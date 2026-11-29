@@ -367,8 +367,7 @@ impl Core {
         };
         let mut selected_plans = BTreeSet::new();
         for plan in self.operations.values() {
-            if !library_creation::is_cancellation(plan)
-                && own.is_none_or(|own| plan.operation_id != own.operation_id)
+            if own.is_none_or(|own| plan.operation_id != own.operation_id)
                 && selected_plan_scope(self, plan, workspace_id, &binding)?
             {
                 selected_plans.insert(plan.operation_id.as_str());
@@ -522,7 +521,6 @@ impl Core {
                         self,
                         &path,
                         &original.bytes,
-                        root,
                         &binding,
                         &selected_plans,
                     )?;
@@ -596,13 +594,9 @@ impl Core {
                             self,
                             &path,
                             &mut file,
-                            root,
                             &binding,
-                            (
-                                MAX_OPERATION_BYTES.saturating_sub(selected_bytes),
-                                actual.size,
-                            ),
-                            &selected_plans,
+                            MAX_OPERATION_BYTES.saturating_sub(selected_bytes),
+                            actual.size,
                         )?
                     };
                     capture.guards.push(file_guard);
@@ -675,12 +669,10 @@ fn classify_record(
     core: &Core,
     path: &Path,
     file: &mut backend::BoundFile,
-    _root: &Path,
     expected: &ActorLibraryBinding,
-    bounds: (usize, u64),
-    _selected_plans: &BTreeSet<&str>,
+    remaining_bytes: usize,
+    record_size_bytes: u64,
 ) -> Result<(bool, String)> {
-    let (remaining, size) = bounds;
     if record_kind(core, path)? == RecordKind::Capture {
         let prefix = capture_draft::read_capture_prefix(file)?;
         capture_draft::validate_capture_header_path(path, &core.data_dir, &prefix.scope)?;
@@ -690,7 +682,9 @@ fn classify_record(
         };
         if selected {
             prefix.require_supported_version()?;
-            if size > remaining as u64 || size > capture_draft::MAX_CAPTURE_RECORD_BYTES as u64 {
+            if record_size_bytes > remaining_bytes as u64
+                || record_size_bytes > capture_draft::MAX_CAPTURE_RECORD_BYTES as u64
+            {
                 return Err(backup_budget());
             }
         }
@@ -707,7 +701,7 @@ fn classify_record(
         let scope = crate::hosted::read_actor_input_header(file)?;
         let selected = match &scope {
             crate::hosted::ActorInputScope::NoInput => {
-                if size > 4096 {
+                if record_size_bytes > 4096 {
                     return Err(backup_budget());
                 }
                 let prior = file.stream_position()?;
@@ -737,7 +731,6 @@ fn route_selected_bytes(
     core: &Core,
     path: &Path,
     bytes: &[u8],
-    _root: &Path,
     expected: &ActorLibraryBinding,
     selected_plans: &BTreeSet<&str>,
 ) -> Result<String> {
@@ -1160,16 +1153,8 @@ mod parse_boundary_tests {
         );
         fs::write(&path, &original).unwrap();
         let mut file = core.backend.open_read(&path).unwrap();
-        let (included, route) = classify_record(
-            &core,
-            &path,
-            &mut file,
-            &selected,
-            &expected,
-            (0, original.len() as u64),
-            &BTreeSet::new(),
-        )
-        .unwrap();
+        let (included, route) =
+            classify_record(&core, &path, &mut file, &expected, 0, original.len() as u64).unwrap();
         assert!(!included);
         assert_eq!(route, serde_json::to_string(&scope).unwrap());
         assert_eq!(file.stream_position().unwrap(), 0);

@@ -198,7 +198,11 @@ fn quota_admission_reaps_an_abandoned_session_and_preserves_its_persisted_draft(
     inner
         .core
         .with_actor_for_root(&scope, &root, |core| {
-            core.persist_draft(&original_id, &personal)
+            core.persist_draft_fixture(
+                &original_id,
+                original["baseId"].as_str().unwrap(),
+                &personal,
+            )
         })
         .unwrap();
     *inner.sessions[&original_id].expires.lock().unwrap() = Instant::now();

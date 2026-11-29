@@ -386,9 +386,11 @@ fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
             UiMessage::error_core_journal_journal_plan_filename_and_original_identity_differ(),
         ));
     }
-    if plan.kind == "cancelLibraryCreation" && !library_creation::is_cancellation(&plan) {
-        return Err(CoreError::new("resolutionUnavailable",
-            UiMessage::error_core_journal_retained_library_cancellation_has_author_participants_or_invalid_request()));
+    if plan.kind == "cancelLibraryCreation" {
+        return Err(CoreError::new(
+            "unsupportedPlan",
+            UiMessage::error_core_journal_cancellation_plan_unsupported(),
+        ));
     }
     Ok(plan)
 }
@@ -1237,12 +1239,7 @@ impl Core {
         Ok(())
     }
     pub(crate) fn resolved(&self, id: &str) -> Result<bool> {
-        let resolution = self.resolution_record(id)?;
-        Ok(resolution.is_some()
-            || self
-                .operations
-                .get(id)
-                .is_some_and(library_creation::is_cancellation))
+        Ok(self.resolution_record(id)?.is_some())
     }
     pub(crate) fn resolve_record(&self, id: &str, action: &str) -> Result<()> {
         let path = self.journal_path(id, "resolution");
@@ -1462,14 +1459,6 @@ impl Core {
                 UiMessage::error_core_journal_no_retained_operation_has_i_d(),
             ));
         };
-        if library_creation::is_cancellation(plan) {
-            return Ok(Self::recovery_info(
-                plan,
-                "resolved",
-                UiMessage::recovery_creation_canceled(),
-                None,
-            ));
-        }
         if plan.kind == "createLibrary" && plan.transaction.is_some() {
             return self.inspect_library_creation_recovery(plan);
         }

@@ -533,7 +533,8 @@ pub(crate) fn prepare(command: Command, remote: bool) -> io::Result<Prepared> {
                 out.expected_target = Some(original.target.clone());
                 out.original_path = Some(path.clone());
                 out.author_root = original.author_root.clone();
-                return status_prepared(out, original, remote);
+                out.action = Action::OriginalStatus(original);
+                return Ok(out);
             }
             ImportCommand::Settle {
                 request: path,
@@ -947,14 +948,6 @@ fn validate_stdin(command: &Command) -> io::Result<()> {
     Ok(())
 }
 
-fn status_prepared(
-    mut out: Prepared,
-    original: FrozenRequest,
-    _remote: bool,
-) -> io::Result<Prepared> {
-    out.action = Action::OriginalStatus(original);
-    Ok(out)
-}
 fn import_payload(
     out: &mut Prepared,
     remote: bool,

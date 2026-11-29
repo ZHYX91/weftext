@@ -126,6 +126,7 @@ async fn release_session(
 
 #[cfg(all(test, windows))]
 mod tests {
+    use crate::CoreTestFixture;
     use crate::local_service::{LocalService, LocalServiceOptions};
 
     #[tokio::test]
@@ -207,7 +208,11 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
         foreign
-            .persist_draft(&other.session_id, "foreign owner remains open")
+            .persist_draft_fixture(
+                &other.session_id,
+                &other.base_id,
+                "foreign owner remains open",
+            )
             .unwrap();
         let response = client
             .post(format!("{base}/api/session/release"))

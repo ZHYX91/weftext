@@ -4273,7 +4273,8 @@ mod tests {
                 };
                 let draft = format!("{}\nPersonal retained proposal", initial.source);
                 let changed = format!("{}\nExternal current bytes", initial.source);
-                core.persist_draft(&initial.session_id, &draft).unwrap();
+                core.persist_draft_fixture(&initial.session_id, &initial.base_id, &draft)
+                    .unwrap();
                 std::fs::write(&initial.path, &changed).unwrap();
                 (initial, draft, changed)
             };
@@ -4320,7 +4321,8 @@ mod tests {
         let draft = format!("{}\nRetain across movement", initial.source);
         {
             let mut core = state.core.lock().unwrap();
-            core.persist_draft(&initial.session_id, &draft).unwrap();
+            core.persist_draft_fixture(&initial.session_id, &initial.base_id, &draft)
+                .unwrap();
             let plan = core
                 .prepare_operation(CoreOperationRequest {
                     root: root.clone(),

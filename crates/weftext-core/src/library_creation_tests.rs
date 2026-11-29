@@ -540,14 +540,17 @@ fn library_creation_unknown_cancel_is_durable_exact_input_fence_without_tree() {
 }
 
 #[test]
-fn library_creation_none_keeps_legacy_input_and_empty_library_semantics() {
+fn library_creation_default_options_share_current_fingerprint_and_empty_library_semantics() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("library");
     let mut core = Core::new(temp.path().join("private")).unwrap();
     let op = fresh();
     let expected = hash(
-        &serde_json::to_vec(&serde_json::json!({"kind":"createLibrary","path":display(&root)}))
-            .unwrap(),
+        &serde_json::to_vec(&serde_json::json!({
+            "kind":"createLibrary", "path":display(&root),
+            "options":LibraryCreateOptions::default()
+        }))
+        .unwrap(),
     );
     core.create_library_with_id(&root, &op).unwrap();
     assert_eq!(core.operations[&op].fingerprint, expected);
@@ -556,6 +559,14 @@ fn library_creation_none_keeps_legacy_input_and_empty_library_semantics() {
     assert!(core.read_births(&op).unwrap().is_empty());
     core.create_library_with_options_and_id(&root, LibraryCreateOptions::default(), &op)
         .unwrap();
+    let original = fs::read(core.journal_path(&op, "plan")).unwrap();
+    assert_eq!(
+        core.create_library_with_options_and_id(&root, options(true), &op)
+            .unwrap_err()
+            .code,
+        "operationConflict"
+    );
+    assert_eq!(fs::read(core.journal_path(&op, "plan")).unwrap(), original);
     let canceled = fresh();
     let absent = temp.path().join("canceled");
     core.cancel_library_creation_with_options_and_id(
@@ -571,6 +582,55 @@ fn library_creation_none_keeps_legacy_input_and_empty_library_semantics() {
         "operationCanceled"
     );
     assert!(!absent.exists());
+}
+
+#[test]
+fn retired_no_options_fingerprint_is_not_adopted_as_a_current_request() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let data = temp.path().join("private");
+    let mut core = Core::new(&data).unwrap();
+    let op = fresh();
+    let prior_fingerprint = hash(
+        &serde_json::to_vec(&serde_json::json!({
+            "kind":"createLibrary", "path":display(&root)
+        }))
+        .unwrap(),
+    );
+    let guard = ParentGuard::acquire(&core.backend, &root).unwrap();
+    let plan = core
+        .plan_library_creation(
+            &root,
+            LibraryCreateOptions::default(),
+            &op,
+            prior_fingerprint,
+            guard.directory_identity().unwrap(),
+        )
+        .unwrap();
+    core.stage(plan.clone()).unwrap();
+    core.install_record(&plan).unwrap();
+    drop(guard);
+    // Existing original-ID recovery still executes that exact retained Plan;
+    // it does not rewrite it as a newly encoded request.
+    assert_eq!(
+        core.resolve_recovery(&op, "resumeOriginalPlan")
+            .unwrap()
+            .status,
+        "committed"
+    );
+    let plan_path = core.journal_path(&op, "plan");
+    let commit_path = core.journal_path(&op, "commit");
+    let original_plan = fs::read(&plan_path).unwrap();
+    let original_commit = fs::read(&commit_path).unwrap();
+    drop(core);
+    let mut core = Core::new(&data).unwrap();
+    assert_eq!(
+        core.create_library_with_id(&root, &op).unwrap_err().code,
+        "operationConflict"
+    );
+    assert_eq!(fs::read(&plan_path).unwrap(), original_plan);
+    assert_eq!(fs::read(&commit_path).unwrap(), original_commit);
+    assert_eq!(core.inspect_recovery(&op).unwrap().status, "committed");
 }
 
 #[test]
@@ -740,49 +800,37 @@ fn library_creation_invalid_raw_request_cancellation_is_single_durable_terminal_
 }
 
 #[test]
-fn library_creation_cancel_terminal_recognizer_rejects_author_participants_or_changed_input() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut core = Core::new(temp.path().join("private")).unwrap();
-    let root = temp.path().join("library");
-    let op = fresh();
-    core.cancel_library_creation_with_options_and_id(&root, options(true), &op)
-        .unwrap();
-    let original = journal::Plan::file(
-        op.clone(),
-        request_fingerprint(&root, &options(true)).unwrap(),
-        &root,
-        None,
-        serde_json::to_vec(&options(true)).unwrap(),
-        None,
-        "cancelLibraryCreation",
-    );
-    assert!(is_cancellation(&original));
-    let other = prepare(
-        &mut core,
-        &temp.path().join("other"),
-        options(true),
-        &fresh(),
-    );
-    let mut changed = original.clone();
-    changed.transaction = other.transaction;
-    assert!(!is_cancellation(&changed));
-    changed = original.clone();
-    changed.identity = Some(FileIdentity::Windows {
-        volume: 1,
-        index: 1,
-        created: 1,
-    });
-    assert!(!is_cancellation(&changed));
-    changed = original.clone();
-    changed.workspace_id = Some(fresh());
-    assert!(!is_cancellation(&changed));
-    changed = original.clone();
-    changed.files.push(("author.typ".into(), vec![]));
-    assert!(!is_cancellation(&changed));
-    changed = original.clone();
-    changed.after = serde_json::to_vec(&options(false)).unwrap();
-    assert!(!is_cancellation(&changed));
-    changed = original;
-    changed.kind = "createLibrary".into();
-    assert!(!is_cancellation(&changed));
+fn retired_library_creation_cancellation_plan_is_unsupported_and_preserved() {
+    for author_participant in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("private");
+        let core = Core::new(&data).unwrap();
+        let root = temp.path().join("library");
+        let op = fresh();
+        let mut plan = journal::Plan::file(
+            op.clone(),
+            request_fingerprint(&root, &options(true)).unwrap(),
+            &root,
+            None,
+            serde_json::to_vec(&options(true)).unwrap(),
+            None,
+            "cancelLibraryCreation",
+        );
+        if author_participant {
+            plan.before = Some(b"Original author participant".to_vec());
+        }
+        let path = core.journal_path(&op, "plan");
+        let original = serde_json::to_vec(&plan).unwrap();
+        core.create_private_record(&path, &original).unwrap();
+        drop(core);
+        let error = Core::new(&data).err().unwrap();
+        assert_eq!(error.code, "unsupportedPlan");
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(!root.exists());
+        assert!(
+            !path
+                .with_file_name(format!("{op}.resolution.json"))
+                .exists()
+        );
+    }
 }
