@@ -693,6 +693,7 @@ const workspaceTools = new WorkspaceTools({
         const range = current.editor.selection;
         return range.from === range.to ? undefined : range;
     },
+    sourceInsertionSelection: () => current && (current.mode === "source" || current.mode === "styled") ? current.editor.selection : undefined,
     beforeAction: prepareSwitch, notify: toast, openDocument, openResolved: acceptResolvedDocument, releaseOpenedSession,
     openResolvedConfirmed: async opened => { let accepted = false; await acceptResolvedDocument(opened, value => { accepted = value; }); return accepted; },
     refreshLibrary: async (root) => libraryCloseActivity.run(async () => {

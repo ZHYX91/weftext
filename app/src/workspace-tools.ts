@@ -38,6 +38,7 @@ export interface WorkspaceToolsHost {
         workspaceId?: string;
     }) | null;
     selection(): KnowledgeContext["selection"];
+    sourceInsertionSelection(): { from: number; to: number } | undefined;
     getOutlineSnapshot(): OutlineSnapshot | null;
     applyPatch(patch: SourcePatch, basis: DocumentBasis): Promise<void>;
     openDocument(path: string, root?: string): Promise<void>;
@@ -147,7 +148,7 @@ export class WorkspaceTools {
                     await this.queryPanel.refresh();
             } });
         this.queryPanel = new QueryPanel(dataHost, query => this.outputPanel.open(query));
-        const latex = new LatexInsertionPanel({ ...dataHost, selection: host.selection, editable: host.canEditSource });
+        const latex = new LatexInsertionPanel({ ...dataHost, selection: () => host.sourceInsertionSelection() ?? host.selection(), editable: host.canEditSource });
         const diagrams = new DiagramPanel(dataHost, host.canEditSource);
         this.knowledgePanel = mountKnowledgePanel(this.knowledgeContainer, {
             context: () => this.context(), load: context => api("/api/knowledge/read", { context }),
