@@ -304,6 +304,10 @@ export class WorkPanel {
         this.scope.refresh();
     }
     private paintRows(view: TabView, items: readonly Item[]): void {
+        const owner = view.panel.ownerDocument;
+        const previous = owner.activeElement;
+        const focused = !this.preference.collapsed && !view.panel.hidden && previous instanceof HTMLElement
+            && view.list.contains(previous) ? previous : null;
         const ids = new Set(items.map(item => item.id));
         for (const [id, row] of view.rows) if (!ids.has(id)) { this.disposeRow(row); view.rows.delete(id); }
         for (const [index, item] of items.entries()) {
@@ -325,6 +329,13 @@ export class WorkPanel {
             if (view.list.children[index] !== row.element) view.list.insertBefore(row.element, view.list.children[index] ?? null);
         }
         view.empty.hidden = items.length > 0;
+        if (!focused || (owner.activeElement !== focused && owner.activeElement !== owner.body)) return;
+        // Reordering a DOM row can blur an otherwise unchanged action.
+        if (view.list.contains(focused) && !focused.matches(":disabled")) {
+            if (owner.activeElement !== focused) focused.focus({ preventScroll: true });
+            if (owner.activeElement === focused) return;
+        }
+        view.panel.focus({ preventScroll: true });
     }
     private makeRow(item: Item): Row {
         const element = document.createElement("li"), scope = new LocaleScope(), text = document.createElement("div"), title = document.createElement("strong"), detail = document.createElement("p"), status = document.createElement("span"), progress = document.createElement("progress"), actions = document.createElement("div");

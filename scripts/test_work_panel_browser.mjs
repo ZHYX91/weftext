@@ -71,6 +71,41 @@ try {
         await page.getByRole('button', { name: 'Jump to exact source', exact: true }).click();
         await page.waitForFunction(() => window.jumped === 'doc:A:12');
     });
+    await check('updated rows preserve valid actions or return focus to the active panel', async () => {
+        const problems = panel.locator('.work-panel-content:not([hidden])');
+        const previous = page.getByRole('button', { name: 'Jump to exact source', exact: true });
+        await previous.focus();
+        await page.evaluate(() => window.fixture.panel.setProblems('doc:A', [{
+            id: 'error:A', severity: 'error', title: 'Updated problem',
+            actions: [{ id: 'jump', label: 'Jump to exact source', disabled: true, run: () => {} }],
+        }]));
+        assert.equal(await previous.isDisabled(), true);
+        assert.equal(await problems.evaluate(element => element === document.activeElement), true, 'a disabled action releases focus to its panel');
+        await page.evaluate(() => window.fixture.panel.setProblems('doc:A', [{
+            id: 'error:A', severity: 'error', title: 'Updated problem',
+            actions: [{ id: 'jump', label: 'Jump to exact source', run: () => {} }],
+        }]));
+        await previous.focus();
+        await page.evaluate(() => window.fixture.panel.setProblems('doc:A', []));
+        assert.equal(await previous.count(), 0);
+        assert.equal(await problems.evaluate(element => element === document.activeElement), true, 'removing a focused row must not reset browser focus to the body');
+        await page.evaluate(() => {
+            window.focusTestRows = ['First', 'Second'].map(title => ({
+                id: title, title, severity: 'warning', actions: [{ id: 'inspect', label: title + ' action', run: () => {} }],
+            }));
+            window.fixture.panel.setProblems('doc:A', window.focusTestRows);
+        });
+        await page.keyboard.press('Tab');
+        assert.equal(await page.getByRole('button', { name: 'First action', exact: true }).evaluate(el => el === document.activeElement), true);
+        const second = page.getByRole('button', { name: 'Second action', exact: true });
+        await page.keyboard.press('Tab');
+        await second.evaluate(el => { window.focusedReorderedAction = el; });
+        await page.evaluate(() => window.fixture.panel.setProblems('doc:A', window.focusTestRows.toReversed()));
+        assert.equal(await second.evaluate(el => el === document.activeElement && el === window.focusedReorderedAction), true);
+        await author.focus();
+        await page.evaluate(() => window.fixture.panel.setProblems('doc:A', [{ id: 'error:new', severity: 'warning', title: 'New problem' }]));
+        assert.equal(await author.evaluate(element => element === document.activeElement), true);
+    });
     await check('height keyboard and pointer controls retain bounded per-context geometry', async () => {
         const separator = page.getByRole('separator');
         await separator.focus();
