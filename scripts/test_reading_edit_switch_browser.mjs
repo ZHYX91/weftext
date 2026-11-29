@@ -1,12 +1,10 @@
 // Chromium desktop-entry test. Core products are injected; no packaged host
 // or OS input behavior is claimed by this browser check.
+import { chromium } from "./_browser_runtime.mjs";
 import { createServer } from '../app/node_modules/vite/dist/node/index.js';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright');
 const app = fileURLToPath(new URL('../app/', import.meta.url));
 const vite = await createServer({root:app,configFile:false,server:{host:'127.0.0.1',port:0,hmr:false}});
 const browser=await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});

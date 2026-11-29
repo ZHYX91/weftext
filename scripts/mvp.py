@@ -3,13 +3,15 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 import uuid
 
 from cargo_cache import CargoCache, digest_json
-from build_receipt import (GROUPS, NpmTool, QualifiedArtifacts, RECEIPT, load_receipt,
+from build_receipt import (PACKAGE_CHECK_GROUPS, NpmTool, QualifiedArtifacts, RECEIPT, load_receipt,
                            publish_receipt, qualify, selected_node, verify_qualified)
 from package_inputs import (BuildArtifacts, collect_artifact, dependency_licenses, read_checked,
                             require_checkout, sha256, snapshot, validate_target)
@@ -19,6 +21,21 @@ from windows_materials import freeze_materials
 ROOT = Path(__file__).resolve().parents[1]
 MONOTONIC_PERMIT_TEST = ('reminder_device_state::integration_tests::capacity::'
                          'reminder_64_member_permit_checks_within_its_real_monotonic_lifetime')
+CHECK_GROUPS = ('source', 'scripts', 'frontend', 'browser', 'cli', 'rust', 'http')
+# These exercise the actual development UI with injected Core fixtures. Scripts
+# requiring a compiled candidate or a dedicated environment remain explicit.
+BROWSER_CHECK_SCRIPTS = (
+    'test_local_link_diagnostic_jump_browser.mjs',
+    'test_outline_search_browser.mjs',
+    'test_reading_edit_switch_browser.mjs',
+    'test_citation_live_selection_browser.mjs',
+    'test_source_goto_line_browser.mjs',
+    'test_table_boundary_app_browser.mjs',
+    'test_work_panel_app_browser.mjs',
+    'test_work_panel_browser.mjs',
+    'test_narrow_inspector_reader_browser.mjs',
+    'test_source_search_pattern_browser.mjs',
+)
 CHECK_SCRIPTS = [
     'test_mvp.py', 'test_commit_delivery.py', 'test_local_features.py', 'test_outputs.py',
     'test_v05_completion.py', 'test_review_interchange.py', 'test_hosted.py',
@@ -160,10 +177,42 @@ def build(release, *, package_input=False, linker=None, windows_sdk=None):
 
 def selected_groups(values=None):
     if values is None:
-        return GROUPS
-    if not values or any(value not in GROUPS for value in values):
+        return CHECK_GROUPS
+    if not values or any(value not in CHECK_GROUPS for value in values):
         raise ValueError('Select at least one known check group')
-    return tuple(group for group in GROUPS if group in values)
+    return tuple(group for group in CHECK_GROUPS if group in values)
+
+
+def installed_browser(environment):
+    explicit = environment.get('WEFTEXT_BROWSER_EXECUTABLE')
+    if explicit:
+        path = Path(explicit)
+        if not path.is_absolute() or not path.is_file():
+            raise ValueError('WEFTEXT_BROWSER_EXECUTABLE must name an installed absolute Chrome/Chromium executable')
+        return path.resolve()
+    for name in ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'):
+        path = shutil.which(name, path=environment.get('PATH'))
+        if path:
+            return Path(path).resolve()
+    if os.name == 'nt':
+        for name in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA'):
+            root = environment.get(name)
+            if root:
+                path = Path(root) / 'Google/Chrome/Application/chrome.exe'
+                if path.is_file():
+                    return path.resolve()
+    raise ValueError('Browser checks need installed Chrome/Chromium; set WEFTEXT_BROWSER_EXECUTABLE to its absolute path')
+
+
+def browser_report_directory(root, environment):
+    explicit = environment.get('WEFTEXT_BROWSER_REPORT')
+    if not explicit:
+        return Path(tempfile.mkdtemp(prefix='weftext-browser-'))
+    directory = Path(explicit)
+    if not directory.is_absolute() or directory.resolve().is_relative_to(root.resolve()):
+        raise ValueError('WEFTEXT_BROWSER_REPORT must be a new absolute directory outside the source tree')
+    directory.mkdir(parents=True, exist_ok=False)
+    return directory.resolve()
 
 
 def check(artifacts=None, groups=None):
@@ -174,7 +223,9 @@ def check(artifacts=None, groups=None):
         environment.update(artifacts.build_environment)
         environment['WEFTEXT_TEST_EXECUTABLE'] = str(artifacts.paths['cli'])
     npm = None
-    if 'frontend' in groups or isinstance(artifacts, QualifiedArtifacts):
+    if 'browser' in groups:
+        environment['WEFTEXT_BROWSER_EXECUTABLE'] = str(installed_browser(environment))
+    if any(group in groups for group in ('frontend', 'browser')) or isinstance(artifacts, QualifiedArtifacts):
         npm = NpmTool.discover(environment)
         environment = npm.environment(environment)
     node = None
@@ -203,6 +254,7 @@ def check(artifacts=None, groups=None):
         checked(sys.executable, 'scripts/test_windows_package.py')
         checked(sys.executable, 'scripts/test_prepare_windows_package.py')
         checked(sys.executable, 'scripts/test_ci_windows_package.py')
+        checked(sys.executable, 'scripts/test_ci_product_scope.py')
         checked(sys.executable, 'scripts/test_build_receipt.py')
         checked(sys.executable, 'scripts/test_mvp_entry.py')
         checked(sys.executable, 'scripts/test_cli_contract_support.py')
@@ -220,6 +272,16 @@ def check(artifacts=None, groups=None):
         checked(*npm.command('--prefix', 'app', 'test'))
         if artifacts is None:
             checked(*npm.command('--prefix', 'app', 'run', 'build'))
+
+    def browser():
+        if artifacts is None and 'frontend' not in groups:
+            checked(*npm.command('--prefix', 'app', 'ci', '--ignore-scripts'))
+        report = browser_report_directory(root, environment)
+        print(f'Development browser evidence: {report}', flush=True)
+        print('Injected Core fixtures; no installed-desktop or native-IME acceptance.', flush=True)
+        for script in BROWSER_CHECK_SCRIPTS:
+            output = [report / 'work-panel'] if script == 'test_work_panel_browser.mjs' else []
+            checked(npm.node, 'scripts/' + script, *output)
 
     def formatting():
         checked('cargo', 'fmt', '--all', '--', '--check')
@@ -259,7 +321,7 @@ def check(artifacts=None, groups=None):
 
     # One step list owns both full and partial execution. Rust formatting retains
     # its original position before CLI; Clippy/tests retain their position after.
-    steps = (('source', source), ('scripts', scripts), ('frontend', frontend),
+    steps = (('source', source), ('scripts', scripts), ('frontend', frontend), ('browser', browser),
              ('rust', formatting), ('cli', cli), ('rust', rust), ('http', http))
     for group, step in steps:
         if group not in groups:
@@ -276,8 +338,10 @@ def check(artifacts=None, groups=None):
                     raise
                 primary.add_note(f'Post-group frozen input verification also failed: {type(error).__name__}')
     verify()
-    if groups == GROUPS:
+    if groups == CHECK_GROUPS:
         print('Full product checks passed on the current frozen artifacts.', flush=True)
+    elif groups == PACKAGE_CHECK_GROUPS:
+        print('Windows package checks passed on the current frozen artifacts.', flush=True)
     else:
         print('Partial checks passed (partial; no whole-product acceptance): ' + ', '.join(groups), flush=True)
 
@@ -286,7 +350,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['build', 'check', 'package'])
     parser.add_argument('--release', action='store_true', help='Use the optimized Rust profile')
-    parser.add_argument('--group', action='append', choices=GROUPS, help='Run selected check groups; partial unless all groups run')
+    parser.add_argument('--group', action='append', choices=CHECK_GROUPS,
+                        help='Repeat to select groups; check defaults to all, including development browser checks')
     parser.add_argument('--artifacts', type=Path, help='Absolute receipt for frozen artifacts from this exact source root; check only, never reuses PASS')
     parser.add_argument('--windows-sdk', type=Path, help='x64 Windows SDK bin directory; package only')
     parser.add_argument('--offline-materials', type=Path, help='Directory containing exact repository-locked offline installers')
@@ -333,7 +398,7 @@ def main(argv=None):
             raise ValueError('Offline material lock changed after package preflight')
         version = tomllib.loads(artifacts.source['crates/weftext-app/Cargo.toml'].decode('utf-8'))['package']['version']
         package_windows(source, artifacts, version, contract, materials, tools, output_root=ROOT,
-                        before_finalize=lambda: check(artifacts, GROUPS))
+                        before_finalize=lambda: check(artifacts, PACKAGE_CHECK_GROUPS))
     return artifacts
 
 

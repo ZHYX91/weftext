@@ -14,10 +14,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check-scope:
+    name: Select product check scope
+    runs-on: ubuntu-24.04
+    outputs:
+      windows_required: ${{ steps.scope.outputs.windows_required }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - run: python scripts/test_ci_product_scope.py
+      - id: scope
+        run: python scripts/ci_product_scope.py
+
   frontend:
     name: Frontend tests and build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      WEFTEXT_BROWSER_REPORT: ${{ runner.temp }}/weftext-frontend-browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -30,11 +49,21 @@ jobs:
           node-version: '24.19.0'
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - run: python scripts/mvp.py check --group frontend
+      - run: python scripts/mvp.py check --group frontend --group browser
       - run: git diff --exit-code
+      - name: Preserve failed browser evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: frontend-browser-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.WEFTEXT_BROWSER_REPORT }}
+          if-no-files-found: ignore
+          retention-days: 7
 
   windows-product:
     name: Windows product gate
+    needs: check-scope
+    if: ${{ !cancelled() && (needs.check-scope.result != 'success' || needs.check-scope.outputs.windows_required != 'false') }}
     runs-on: windows-2022
     timeout-minutes: 150
     env:

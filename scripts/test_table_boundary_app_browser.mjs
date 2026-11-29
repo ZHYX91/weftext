@@ -1,13 +1,12 @@
 // Verify the actual workspace places author links around a live table surface.
 // Core's render tree and source map are fixtures, not compiler evidence.
+import { chromium } from "./_browser_runtime.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createServer } from "../app/node_modules/vite/dist/node/index.js";
 import { workspaceMode } from "./_workspace_browser.mjs";
 
-const { chromium } = createRequire(import.meta.url)(process.env.WEFTEXT_PLAYWRIGHT_MODULE || "playwright");
 const root = fileURLToPath(new URL("../app/", import.meta.url));
 const vite = await createServer({ root, configFile: false, server: { host: "127.0.0.1", port: 0, hmr: false } });
 await vite.listen();

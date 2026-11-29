@@ -1,13 +1,12 @@
 // Real desktop-entry Chromium UI with an injected Core catalog and preview.
 // No native compilation, OS input, or saved-file behavior is asserted.
+import { chromium } from "./_browser_runtime.mjs";
 import { createServer } from '../app/node_modules/vite/dist/node/index.js';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright');
 const vite = await createServer({ root: fileURLToPath(new URL('../app/', import.meta.url)), configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false } });
 const browser = await chromium.launch({ executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE, headless: true });
 try {

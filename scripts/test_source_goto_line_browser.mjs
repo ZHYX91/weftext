@@ -1,12 +1,10 @@
 // Real SourceEditor in Chromium on a synthetic document. Composition events
 // below test browser event ownership, not a native IME or candidate window.
+import { chromium } from "./_browser_runtime.mjs";
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { createServer } from '../app/node_modules/vite/dist/node/index.js'
 
-const require = createRequire(import.meta.url)
-const { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright')
 const root = fileURLToPath(new URL('../app/', import.meta.url))
 const vite = await createServer({ root, configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false } })
 const baseline = process.argv.includes('--baseline')
