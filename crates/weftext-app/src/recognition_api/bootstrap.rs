@@ -112,6 +112,7 @@ impl Bootstrap {
             .filter_map(|line| line.split_once(" = "))
             .collect::<BTreeMap<_, _>>();
         let home = Path::new(settings.get("home").copied().ok_or_else(refused)?);
+        selected.retain(home, true)?;
         if settings.get("include-system-site-packages") != Some(&"false")
             || fs::canonicalize(home)? != fs::canonicalize(base.parent().ok_or_else(refused)?)?
         {
@@ -198,5 +199,32 @@ mod tests {
             b"operator-selected tool fixture"
         );
         fs::remove_dir(original).unwrap();
+    }
+    #[test]
+    fn home_junction_to_the_same_base_does_not_establish_operator_identity() {
+        let (temporary, root) = fixture();
+        let home = temporary.path().join("linked-home");
+        let base = temporary.path().join("operator-python");
+        let status = std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(&home)
+            .arg(&base)
+            .output()
+            .unwrap();
+        assert!(status.status.success());
+        fs::write(
+            root.join("venv/pyvenv.cfg"),
+            format!(
+                "home = {}\ninclude-system-site-packages = false\n",
+                home.display()
+            ),
+        )
+        .unwrap();
+        assert!(Bootstrap::select(&root).is_err());
+        assert_eq!(
+            fs::read(base.join("python.exe")).unwrap(),
+            b"operator base tool fixture"
+        );
+        fs::remove_dir(home).unwrap();
     }
 }
