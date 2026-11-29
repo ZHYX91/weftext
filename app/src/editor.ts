@@ -1,11 +1,11 @@
 import { disposeUiTree } from "./ui-locale";
-import { localizedSourceSearch, localizedGotoLine, sourceSearchPhrases } from "./source-search";
+import { localizedSourceSearch, sourceSearchKeymap, sourceSearchPhrases } from "./source-search";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { Annotation, Compartment, EditorState, Prec, StateEffect, StateField, type ChangeDesc, type Extension, type Text, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, type DecorationSet } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, undo, redo } from "@codemirror/commands";
-import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { highlightSelectionMatches } from "@codemirror/search";
 import { bracketMatching, indentOnInput } from "@codemirror/language";
 import type { SyntaxToken } from "./types";
 import { currentSourceStyleBasis, sourceStyleDescription, retireSourceStylesEffect, sourceStyleModeEffect, sourceStyles, sourceTokensEffect, type SourceStyleBasis } from "./source-style";
@@ -164,7 +164,7 @@ export class SourceEditor {
                 this.editable.of(EditorView.editable.of(true)),
                 EditorView.lineWrapping, boundedSourceShaping,
                 keymap.of([{ key: "Mod-s", run: () => { save(); return true; } }, { key: "Mod-Shift-z", run: () => this.requestHistory("redo", true), preventDefault: true }, ...defaultKeymap,
-                    ...historyKeymap.map(binding => ({ ...binding, run: binding.run === undo ? () => this.requestHistory("undo", true) : binding.run === redo ? () => this.requestHistory("redo", true) : binding.run })), ...searchKeymap.map(binding => binding.key === "Mod-Alt-g" ? { ...binding, run: localizedGotoLine } : binding), indentWithTab]),
+                    ...historyKeymap.map(binding => ({ ...binding, run: binding.run === undo ? () => this.requestHistory("undo", true) : binding.run === redo ? () => this.requestHistory("redo", true) : binding.run })), ...sourceSearchKeymap, indentWithTab]),
                 EditorView.contentAttributes.of({ spellcheck: "false" }),
                 Prec.highest(EditorView.domEventHandlers({
                     beforeinput: (event, view) => {
