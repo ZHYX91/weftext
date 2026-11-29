@@ -133,23 +133,30 @@ async fn start(
     Extension(auth): Extension<Auth>,
     RequestJson(req): RequestJson<api::Start>,
 ) -> ApiResult {
-    let (c, run, reply) = locked(&state, move |inner| {
+    let owner = state.clone();
+    let reply = locked(&state, move |inner| {
         let actor = inner.actor(&auth)?;
         let ctx = context(inner, &actor, &req.target, "run")?;
         let (c, run) = inner.office.recognition.begin(ctx, req)?;
-        let reply = inner.office.recognition.reply(&c)?;
-        Ok((c, run, reply))
+        if let Some(run) = run {
+            let finished = c.clone();
+            crate::work::spawn(async move {
+                api::run_job(run).await;
+                if let Ok(mut inner) = owner.inner.lock() {
+                    inner.office.recognition.finish(&finished);
+                }
+            });
+        }
+        inner.office.recognition.reply(&c)
     })
     .await?;
-    if let Some(run) = run {
-        crate::work::spawn(async move {
-            api::run_job(run).await;
-            if let Ok(mut inner) = state.inner.lock() {
-                inner.office.recognition.finish(&c);
-            }
-        });
-    }
     Ok(Json(reply))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    include!("recognition_tests.rs");
 }
 async fn status(
     State(state): State<HostedState>,

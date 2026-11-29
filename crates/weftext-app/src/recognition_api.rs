@@ -194,6 +194,8 @@ pub(crate) struct Store {
     runtime: Option<Runtime>,
     active: BTreeMap<String, Arc<AtomicBool>>,
     closing: Arc<AtomicBool>,
+    #[cfg(test)]
+    pub(crate) execution_starts: Arc<std::sync::atomic::AtomicUsize>,
 }
 /// A host-selected execution runtime. Only the private native worker can publish
 /// reusable qualification evidence; HTTP requests cannot supply it.
@@ -410,12 +412,18 @@ impl Store {
                 implementation,
                 runtime,
                 cancel,
+                #[cfg(test)]
+                execution_starts: self.execution_starts.clone(),
             }),
         ))
     }
     pub(crate) fn finish(&mut self, claim: &Claim) {
         self.active
             .remove(&Self::key(&claim.context.scope, &claim.request.job_id));
+    }
+    #[cfg(all(test, windows))]
+    pub(crate) fn active_execution_count(&self) -> usize {
+        self.active.len()
     }
 }
 pub(crate) struct Run {
@@ -424,6 +432,8 @@ pub(crate) struct Run {
     implementation: PathBuf,
     runtime: Option<Runtime>,
     cancel: Arc<AtomicBool>,
+    #[cfg(test)]
+    execution_starts: Arc<std::sync::atomic::AtomicUsize>,
 }
 pub(crate) fn upload(value: &str) -> Result<Vec<u8>, ApiError> {
     if value.len() > MAX_INPUT.div_ceil(3) * 4 {
@@ -1059,6 +1069,8 @@ fn checkpoint(claim: &Claim, dir: &Path) -> Result<Value, ApiError> {
     Ok(value)
 }
 pub(crate) async fn run_job(run: Run) {
+    #[cfg(test)]
+    run.execution_starts.fetch_add(1, Ordering::SeqCst);
     let reply = match execute(&run, None).await {
         Ok(reply) => reply,
         Err(_) => {
@@ -1116,6 +1128,8 @@ pub(crate) async fn preview_job(
         implementation: materialize(&store_root)?,
         runtime,
         cancel,
+        #[cfg(test)]
+        execution_starts: store.execution_starts.clone(),
     };
     let reply = execute(&run, Some(("preview", page))).await?;
     let p = &reply["result"]["pages"][0]["preview"];
@@ -1348,7 +1362,6 @@ async fn local_start(
 ) -> ApiResult {
     let ctx = local_context(&state, &req.target)?;
     let (claim, run) = { lock_store(&state)?.recognition.begin(ctx, req)? };
-    let reply = lock_store(&state)?.recognition.reply(&claim)?;
     if let Some(run) = run {
         let finished = claim.clone();
         crate::work::spawn(async move {
@@ -1358,6 +1371,7 @@ async fn local_start(
             }
         });
     }
+    let reply = lock_store(&state)?.recognition.reply(&claim)?;
     Ok(Json(reply))
 }
 fn local_claim(state: &AppState, id: &str) -> Result<(Claim, Context), ApiError> {
@@ -1564,4 +1578,10 @@ pub(crate) fn decision_current(preview: &Value, ctx: &Context) -> bool {
         && d["binding"] == ctx.binding
         && d["implementationDigest"] == implementation_digest()
         && d["expires"].as_u64().is_some_and(|e| e > now())
+}
+
+#[cfg(all(test, windows))]
+mod lifecycle_tests {
+    use super::*;
+    include!("recognition_api/lifecycle_tests.rs");
 }
