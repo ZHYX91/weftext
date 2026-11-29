@@ -1019,6 +1019,26 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
     window.addEventListener("keydown", escape);
     window.addEventListener("compositionstart", compositionStart);
     window.addEventListener("compositionend", compositionEnd);
+    function renderCitationPanel(body: HTMLElement, context: KnowledgeContext): void {
+        let state = citationInputs.get(context.sessionId);
+        if (!state) {
+            state = newNativeCitationInputs();
+            citationInputs.set(context.sessionId, state);
+        }
+        const basis = snapshotBasis;
+        renderNativeCitations(body, sameKnowledgeBasis(basis, context) ? snapshot?.citations : undefined, state, {
+            writable: host.canEditSource?.() !== false,
+            at: () => {
+                const current = host.context();
+                if (!current || !sameKnowledgeBasis(basis, current))
+                    throw new UiError(uiMessage("knowledge.citationBasisChanged"));
+                return citationInsertionByte(current.source, current.selection?.from ?? current.source.length);
+            },
+            perform: (title, intent) => perform(title, intent as KnowledgeIntent),
+            select: range => host.selectSource?.(range.utf16From, range.utf16To),
+            navigate, repaint: render,
+        });
+    }
     function renderLinks(body: HTMLElement): void {
         ensureRules();
         const d = snapshot?.diagnostics;
@@ -1052,13 +1072,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         filter.onchange = () => { relationFilter = filter.value; render(); };
         body.append(filter);
         if (relationFilter === "citations") {
-            const context = host.context()!;
-            let state = citationInputs.get(context.sessionId);
-            if (!state) {
-                state = newNativeCitationInputs();
-                citationInputs.set(context.sessionId, state);
-            }
-            renderNativeCitations(body, snapshot?.citations, state, { writable: host.canEditSource?.() !== false, at: () => citationInsertionByte(context.source, context.selection?.from ?? context.source.length), perform: (title, intent) => perform(title, intent as KnowledgeIntent), select: range => host.selectSource?.(range.utf16From, range.utf16To), navigate, repaint: render });
+            renderCitationPanel(body, host.context()!);
             return;
         }
         if (relationFilter === "all" || relationFilter === "document") {
@@ -1910,20 +1924,8 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         }
         else if (tab === "graph")
             graph.render(body, sameKnowledgeBasis(snapshotBasis, host.context()) ? snapshot?.graph : undefined, `${host.context()?.workspaceId}/${host.context()?.nodeId}`, { open: node => closeGuard.run(() => Promise.resolve(host.navigate(node.reference))), source: openGraphSource, error: report });
-        else if (tab === "citations") {
-            const context = host.context()!;
-            let state = citationInputs.get(context.sessionId);
-            if (!state) {
-                state = newNativeCitationInputs();
-                citationInputs.set(context.sessionId, state);
-            }
-            renderNativeCitations(body, sameKnowledgeBasis(snapshotBasis, context) ? snapshot?.citations : undefined, state, { writable: host.canEditSource?.() !== false, at: () => {
-                    const current = host.context();
-                    if (!current || !sameKnowledgeBasis(snapshotBasis, current))
-                        throw new UiError(uiMessage("knowledge.citationBasisChanged"));
-                    return citationInsertionByte(current.source, current.selection?.from ?? current.source.length);
-                }, perform: (title, intent) => perform(title, intent as KnowledgeIntent), select: range => host.selectSource?.(range.utf16From, range.utf16To), navigate, repaint: render });
-        }
+        else if (tab === "citations")
+            renderCitationPanel(body, host.context()!);
         else if (tab === "mentions")
             renderMentions(body);
         else if (tab === "annotations")
