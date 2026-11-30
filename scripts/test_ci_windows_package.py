@@ -115,11 +115,15 @@ class ReceiptChildRouting(unittest.TestCase):
         self.batch.mkdir(parents=True)
         self.receipt = self.batch / 'build-input-receipt.json'
         self.receipt.write_bytes(b'original mocked build receipt; never execute')
+        self.paths = {role: self.batch / (role + '.exe') for role in ('desktop', 'cli')}
+        self.binaries = {role: role.encode() for role in self.paths}
+        for role, path in self.paths.items():
+            path.write_bytes(self.binaries[role])
         self.build_environment = {'CARGO_TARGET_DIR': str(self.target),
             'CARGO_BUILD_TARGET': 'x86_64-pc-windows-msvc',
             'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER': str(folder / 'installed/link.exe'),
             'WEFTEXT_WINDOWS_SDK_BIN': str(folder / 'installed/sdk')}
-        self.artifacts = ci.mvp.QualifiedArtifacts(self.source, {}, {}, source, {},
+        self.artifacts = ci.mvp.QualifiedArtifacts(self.source, self.paths, self.binaries, source, {},
             {'target_directory': str(self.target), 'packages': []}, frozenset(), self.target, 'release',
             build_environment=self.build_environment, receipt_path=self.receipt,
             catalog=b'{"buildId":"actual-canonical-build"}')
@@ -131,7 +135,7 @@ class ReceiptChildRouting(unittest.TestCase):
             'linker': {'path': self.build_environment['CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER']}})
         self.timeline, self.invocations = [], []
 
-    def child(self, exit_code=0, waits=None):
+    def child(self, exit_code=0, waits=None, *, report=True, changed_role=False, partial_cases=False):
         process = MagicMock()
         process.__enter__.return_value = process
         process.__exit__.return_value = False
@@ -144,6 +148,18 @@ class ReceiptChildRouting(unittest.TestCase):
             self.assertFalse(kwargs['stderr'].closed)
             kwargs['stdout'].write(b'original stdout\x00\xff\r\n')
             kwargs['stderr'].write(b'original stderr\x80\r\n')
+            if report:
+                directory = self.target / 'weftext-checks/original-child/cli-results'
+                directory.mkdir(parents=True)
+                artifacts = {name: {'path': str(self.paths[role].resolve()),
+                    'length': len(self.binaries[role]), 'sha256': ci.sha256(self.binaries[role])}
+                    for name, role in (('gui', 'desktop'), ('cli', 'cli'))}
+                if changed_role:
+                    artifacts['cli']['sha256'] = 'c' * 64
+                ci.write_json(directory / 'result.json', {'schemaVersion': 1, 'passed': True,
+                    'outputDir': str(directory.resolve()), 'artifacts': artifacts,
+                    'cases': [{'name': name, 'status': 'PASS'}
+                        for name in (ci.CLI_CASES[:1] if partial_cases else ci.CLI_CASES)]})
             self.invocations.append((command, kwargs))
             self.timeline.append('receipt-child')
             return process
@@ -162,12 +178,13 @@ class ReceiptChildRouting(unittest.TestCase):
         def build(*args, **kwargs):
             self.timeline.append('canonical-build')
             return self.artifacts
-        def check(artifacts, groups):
+        def check(artifacts, groups, *, cli_check):
             self.assertIs(artifacts, self.artifacts)
             self.assertEqual(groups, ci.mvp.PACKAGE_CHECK_GROUPS)
-            record = json.loads((self.evidence / 'receipt-cli-result.json').read_text(encoding='utf-8'))
-            self.assertEqual(record['status'], 'passedPartialCliOnly')
             self.timeline.append('original-full-checks')
+            cli_check(artifacts)
+            record = json.loads((self.evidence / 'receipt-cli-result.json').read_text(encoding='utf-8'))
+            self.assertEqual(record['status'], 'passedCanonicalCli')
         def packaged(source, artifacts, *args, **kwargs):
             self.assertEqual(source, self.source)
             self.assertIs(artifacts, self.artifacts)
@@ -195,11 +212,12 @@ class ReceiptChildRouting(unittest.TestCase):
                 'PATH': 'the selected Node and npm path', 'TEMP': 'same attempt temp', 'TMP': 'same attempt temp'}):
             ci.package(self.evidence, self.preparation)
             self.assertEqual(os.environ['CARGO_TARGET_DIR'], 'must be replaced by actual build target')
-        self.assertEqual(self.timeline, ['canonical-build', 'receipt-child', 'license-preflight',
-            'prepare-containers', 'original-full-checks', 'finalize-package'])
+        self.assertEqual(self.timeline, ['canonical-build', 'license-preflight',
+            'prepare-containers', 'original-full-checks', 'receipt-child', 'finalize-package'])
         build.assert_called_once()
         self.licenses.assert_called_once_with(self.source, self.artifacts.metadata, self.artifacts.built_package_ids)
-        check.assert_called_once_with(self.artifacts, ci.mvp.PACKAGE_CHECK_GROUPS)
+        check.assert_called_once()
+        self.assertEqual(len(self.invocations), 1)
         package.assert_called_once()
         self.assertIs(ci.mvp.build, build)
         self.assertIs(ci.mvp.check, check)
@@ -223,8 +241,38 @@ class ReceiptChildRouting(unittest.TestCase):
         self.assertEqual(record['receipt'], str(self.receipt))
         self.assertEqual(record['sourceRoot'], str(self.source))
         self.assertEqual(record['pid'], process.pid)
-        self.assertTrue((self.evidence / 'package-success.json').is_file())
+        self.assertEqual(record['receiptSha256'], ci.sha256(self.receipt.read_bytes()))
+        self.assertEqual(record['cliReportSha256'], ci.sha256(Path(record['cliReport']).read_bytes()))
+        result = json.loads((self.evidence / 'package-success.json').read_text(encoding='utf-8'))
+        self.assertEqual(result['cliReportSha256'], record['cliReportSha256'])
         self.assertFalse((self.source / '.git').exists())
+
+    def test_zero_exit_without_raw_cli_report_never_passes(self):
+        _, launch = self.child(report=False)
+        self.canonical(launch)
+        with self.assertRaisesRegex(ValueError, 'exactly one new CLI check root'):
+            ci.package(self.evidence, self.preparation)
+        self.assertFalse((self.evidence / 'package-success.json').exists())
+
+    def test_zero_exit_with_a_partial_report_never_passes(self):
+        _, launch = self.child(partial_cases=True)
+        self.canonical(launch)
+        with self.assertRaisesRegex(ValueError, 'confirm every canonical case'):
+            ci.package(self.evidence, self.preparation)
+        self.assertFalse((self.evidence / 'package-success.json').exists())
+
+    def test_zero_exit_with_report_for_a_different_binary_never_passes(self):
+        _, launch = self.child(changed_role=True)
+        self.canonical(launch)
+        with self.assertRaisesRegex(ValueError, 'different frozen binary'):
+            ci.package(self.evidence, self.preparation)
+        self.assertFalse((self.evidence / 'package-success.json').exists())
+
+    def test_package_returning_without_invoking_cli_cannot_claim_success(self):
+        with patch.object(ci.mvp, 'main', return_value=self.artifacts):
+            with self.assertRaisesRegex(ValueError, 'lacks the original independent CLI result'):
+                ci.package(self.evidence, self.preparation)
+        self.assertFalse((self.evidence / 'package-success.json').exists())
 
     def test_nonzero_child_retains_exit_and_streams_and_stops_original_full_checks(self):
         _, launch = self.child(exit_code=23)
@@ -232,11 +280,12 @@ class ReceiptChildRouting(unittest.TestCase):
         with self.assertRaises(ci.subprocess.CalledProcessError) as raised:
             ci.package(self.evidence, self.preparation)
         self.assertEqual(raised.exception.returncode, 23)
-        self.assertEqual(self.timeline, ['canonical-build', 'receipt-child'])
+        self.assertEqual(self.timeline, ['canonical-build', 'license-preflight',
+            'prepare-containers', 'original-full-checks', 'receipt-child'])
         self.assertIs(ci.mvp.build, build)
-        check.assert_not_called()
-        package.assert_not_called()
-        self.licenses.assert_not_called()
+        check.assert_called_once()
+        package.assert_called_once()
+        self.licenses.assert_called_once()
         self.assertTrue((self.evidence / 'package-batch.json').is_file())
         self.assertTrue((self.evidence / 'cargo-metadata.json').is_file())
         self.assertFalse((self.evidence / 'package-success.json').exists())
@@ -245,7 +294,7 @@ class ReceiptChildRouting(unittest.TestCase):
         self.assertEqual(record['status'], 'failedOriginalsRetained')
         self.assertEqual((self.evidence / 'receipt-cli.stderr.bin').read_bytes(), b'original stderr\x80\r\n')
 
-    def test_missing_original_license_after_child_success_stops_full_checks_and_package(self):
+    def test_missing_original_license_stops_before_independent_cli(self):
         _, launch = self.child()
         build, check, package = self.canonical(launch)
         original = ValueError('Missing original license text: cargo cel 0.15.0')
@@ -256,15 +305,14 @@ class ReceiptChildRouting(unittest.TestCase):
         with self.assertRaises(ValueError) as raised:
             ci.package(self.evidence, self.preparation)
         self.assertIs(raised.exception, original)
-        self.assertEqual(self.timeline, ['canonical-build', 'receipt-child', 'license-preflight'])
+        self.assertEqual(self.timeline, ['canonical-build', 'license-preflight'])
         self.licenses.assert_called_once_with(self.source, self.artifacts.metadata, self.artifacts.built_package_ids)
         self.assertIs(ci.mvp.build, build)
         check.assert_not_called()
         package.assert_not_called()
         self.assertTrue((self.evidence / 'package-batch.json').is_file())
         self.assertFalse((self.evidence / 'package-success.json').exists())
-        child = json.loads((self.evidence / 'receipt-cli-result.json').read_text(encoding='utf-8'))
-        self.assertEqual(child['status'], 'passedPartialCliOnly')
+        self.assertFalse((self.evidence / 'receipt-cli-result.json').exists())
 
     def test_spawn_failure_preserves_original_error_empty_streams_and_no_false_exit(self):
         original = FileNotFoundError('selected interpreter disappeared')
@@ -273,9 +321,9 @@ class ReceiptChildRouting(unittest.TestCase):
             ci.package(self.evidence, self.preparation)
         self.assertIs(raised.exception, original)
         self.assertIs(ci.mvp.build, build)
-        check.assert_not_called()
-        package.assert_not_called()
-        self.licenses.assert_not_called()
+        check.assert_called_once()
+        package.assert_called_once()
+        self.licenses.assert_called_once()
         record = json.loads((self.evidence / 'receipt-cli-result.json').read_text(encoding='utf-8'))
         self.assertIsNone(record['exitCode'])
         self.assertNotIn('pid', record)
@@ -295,9 +343,9 @@ class ReceiptChildRouting(unittest.TestCase):
         self.assertEqual(handler.call_args_list, [
             call(ci.signal.SIGINT, ci.signal.SIG_IGN), call(ci.signal.SIGINT, 'previous handler')])
         self.assertIs(ci.mvp.build, build)
-        check.assert_not_called()
-        package.assert_not_called()
-        self.licenses.assert_not_called()
+        check.assert_called_once()
+        package.assert_called_once()
+        self.licenses.assert_called_once()
         record = json.loads((self.evidence / 'receipt-cli-result.json').read_text(encoding='utf-8'))
         self.assertEqual(record['exitCode'], 0)
         self.assertEqual(record['status'], 'failedOriginalsRetained')
@@ -366,11 +414,13 @@ class EvidencePreservation(unittest.TestCase):
             cli = root / 'cli-results'
             cli.mkdir()
             (cli / 'results.json').write_bytes(b'{"original":true}')
+            (root / 'check-timings.json').write_bytes(b'{"durations":true}')
             (root / 'irrelevant.txt').write_text('not a control', encoding='utf-8')
             ci.archive_controls(evidence, [('new-check', root)])
             with zipfile.ZipFile(evidence / 'process-controls.zip') as archive:
                 self.assertEqual(set(archive.namelist()), {
                     'new-check/scenario/server-control-owned/owner-stop.stdout.bin',
+                    'new-check/check-timings.json',
                     'new-check/cli-results/results.json'})
                 self.assertEqual(archive.read('new-check/scenario/server-control-owned/owner-stop.stdout.bin'), original)
 

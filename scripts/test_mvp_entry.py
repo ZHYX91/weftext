@@ -1,6 +1,8 @@
 """Product and HTTP entry selection and frozen role routing."""
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
+from dataclasses import replace
 import io
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -506,6 +508,19 @@ class FrozenRouting(unittest.TestCase):
          '--message-format=json-render-diagnostics', '--', '--test-threads=1'],
     ]
 
+    def timing(self, fixture):
+        paths = list((fixture.target / 'weftext-checks').glob('*/check-timings.json'))
+        self.assertEqual(len(paths), 1)
+        report = json.loads(paths[0].read_bytes())
+        self.assertEqual(report['schema'], 'weftext-check-timings/v1')
+        self.assertEqual(report['batchId'], fixture.batch.name)
+        self.assertEqual(Path(report['checkRoot']), paths[0].parent)
+        self.assertGreaterEqual(report['elapsedMs'], 0)
+        for stage in report['stages']:
+            self.assertGreaterEqual(stage['elapsedMs'], 0)
+            self.assertLessEqual(stage['elapsedMs'], report['elapsedMs'])
+        return report
+
     def test_full_schedule_preserves_original_order_workers_roles_and_all_http_suites(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = Fixture(directory)
@@ -544,10 +559,10 @@ class FrozenRouting(unittest.TestCase):
             self.assertLess(timeline.index(('run', 'scripts/test_cli_contract.py')), timeline.index(('cargo', 1)))
             self.assertLess(timeline.index(('cargo', 4)), timeline.index(('run', 'scripts/test_mvp.py')))
             cli_index = timeline.index(('run', 'scripts/test_cli_contract.py'))
-            self.assertEqual(timeline[cli_index - 1:cli_index + 10], [
+            self.assertEqual(timeline[cli_index - 1:cli_index + 8], [
                 ('verify', 0), ('run', 'scripts/test_cli_contract.py'), ('verify', 0),
-                ('verify', 0), ('cargo', 1), ('cargo', 2), ('cargo', 3), ('cargo', 4),
-                ('verify', 0), ('verify', 0), ('run', 'scripts/test_mvp.py'),
+                ('cargo', 1), ('cargo', 2), ('cargo', 3), ('cargo', 4),
+                ('verify', 0), ('run', 'scripts/test_mvp.py'),
             ])
             http = [call for call in calls if len(call) == 3 and call[2] == str(fixture.artifacts.paths['cli'])]
             self.assertEqual(len(http), 42)
@@ -558,8 +573,18 @@ class FrozenRouting(unittest.TestCase):
             self.assertTrue(all(env['WEFTEXT_TEST_EXECUTABLE'] == str(fixture.artifacts.paths['cli']) for env in environments))
             self.assertEqual([call for call in calls if call[:2] == ('selected-node', 'real-npm-cli.js')],
                              [('selected-node', 'real-npm-cli.js', '--prefix', 'app', 'test')])
-            self.assertEqual(verify.call_count, 17)  # before/after all eight phases, then final
+            self.assertEqual(verify.call_count, 9)  # before the first phase and after each of eight phases
             self.assertIn('Full product checks passed', output.getvalue())
+            report = self.timing(fixture)
+            self.assertEqual(report['status'], 'passed')
+            self.assertEqual(report['selectedGroups'], list(mvp.CHECK_GROUPS))
+            self.assertEqual([item['stage'] for item in report['stages'] if item.get('parent') == 'http'],
+                             mvp.CHECK_SCRIPTS)
+            self.assertEqual([item['stage'] for item in report['stages'] if item.get('parent') == 'rust-checks'],
+                             ['clippy', 'workspace-tests', 'monotonic-permit-test', 'app-tests'])
+            self.assertEqual(report['stages'][-1]['stage'], 'verify-after-http')
+            self.assertTrue(all(item['status'] == 'passed' for item in report['stages']))
+            self.assertIn('Product check stage: {"stage": "verify-initial"', output.getvalue())
 
     def test_each_rust_failure_stops_later_tests_and_http_after_cli_and_rechecks_inputs(self):
         for failed in range(len(self.rust_commands)):
@@ -594,7 +619,13 @@ class FrozenRouting(unittest.TestCase):
                 self.assertEqual([call[1] for call in calls], ['fmt', 'scripts/test_cli_contract.py'])
                 self.assertLess(timeline.index('run:scripts/test_cli_contract.py'), timeline.index('cargo'))
                 self.assertEqual(timeline[-1], 'verify')
-                self.assertEqual(verify.call_count, 6)
+                self.assertEqual(verify.call_count, 4)
+                report = self.timing(fixture)
+                self.assertEqual(report['status'], 'failed')
+                rust = [row for row in report['stages'] if row.get('parent') == 'rust-checks']
+                self.assertEqual([row['status'] for row in rust], ['passed'] * failed + ['failed'])
+                self.assertEqual(report['stages'][-1]['stage'], 'verify-after-rust-checks')
+                self.assertEqual(report['stages'][-1]['status'], 'passed')
 
     def test_same_batch_selected_group_executes_again_without_pass_cache(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -605,7 +636,7 @@ class FrozenRouting(unittest.TestCase):
                 mvp.check(fixture.artifacts, ['source'])
                 mvp.check(fixture.artifacts, ['source'])
             self.assertEqual(run.call_count, 2)
-            self.assertEqual(verify.call_count, 6)
+            self.assertEqual(verify.call_count, 4)
             self.assertEqual(output.getvalue().count('Partial checks passed'), 2)
             self.assertNotIn('Full product', output.getvalue())
 
@@ -621,6 +652,115 @@ class FrozenRouting(unittest.TestCase):
             self.assertIs(caught.exception, primary)
             self.assertEqual(run.call_count, 1)
             self.assertEqual(len(primary.__notes__), 1)
+            report = self.timing(fixture)
+            self.assertEqual(report['status'], 'failed')
+            self.assertEqual([(row['stage'], row['status']) for row in report['stages']], [
+                ('verify-initial', 'passed'), ('source', 'failed'), ('verify-after-source', 'failed')])
+
+    def test_mutated_frozen_source_fails_before_next_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(directory)
+            def mutate(*args, **kwargs):
+                (fixture.root / 'README.md').write_bytes(b'changed after first check')
+
+            with patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
+                    patch.object(mvp, 'run', side_effect=mutate) as run, \
+                    patch.object(receipt, 'qualify', return_value=fixture.qualification), \
+                    redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                mvp.check(fixture.artifacts, ['source', 'frontend'])
+            self.assertEqual(run.call_count, 1)
+            report = self.timing(fixture)
+            self.assertEqual([(row['stage'], row['status']) for row in report['stages']], [
+                ('verify-initial', 'passed'), ('source', 'passed'), ('verify-after-source', 'failed')])
+
+    def test_internal_cli_check_runs_once_in_the_default_slot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(directory)
+            timeline = []
+            def cli_check(artifacts):
+                self.assertIs(artifacts, fixture.artifacts)
+                timeline.append('cli')
+
+            with patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
+                    patch.object(mvp, 'run', side_effect=lambda *a, **k: timeline.append(a[1])) as run, \
+                    patch.object(mvp, 'verify_qualified', side_effect=lambda *_: timeline.append('verify')), \
+                    redirect_stdout(io.StringIO()):
+                mvp.check(fixture.artifacts, ['source', 'cli'], cli_check=cli_check)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(timeline, ['verify', 'scripts/check.py', 'verify', 'cli', 'verify'])
+
+    def test_internal_cli_failure_still_checks_inputs_and_skips_http(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(directory)
+            primary = RuntimeError('original independent child failed')
+            cli_check = Mock(side_effect=primary)
+            with patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
+                    patch.object(mvp, 'run') as run, patch.object(mvp, 'verify_qualified') as verify, \
+                    redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError) as failure:
+                mvp.check(fixture.artifacts, ['cli', 'http'], cli_check=cli_check)
+            self.assertIs(failure.exception, primary)
+            cli_check.assert_called_once_with(fixture.artifacts)
+            run.assert_not_called()
+            self.assertEqual(verify.call_count, 2)
+            report = self.timing(fixture)
+            self.assertEqual([(row['stage'], row['status']) for row in report['stages']], [
+                ('verify-initial', 'passed'), ('cli', 'failed'), ('verify-after-cli', 'passed')])
+
+    def test_timing_file_opens_before_check_becomes_retirement_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve() / 'target'
+            actual_open = Path.open
+            observed_runs = []
+
+            def observe_open(path, *args, **kwargs):
+                if path.name == 'check-timings.json':
+                    records = list((target / 'weftext-lifecycle').glob('*.json'))
+                    self.assertEqual(len(records), 1)
+                    run = records[0]
+                    observed_runs.append(run)
+                    plan = mvp.plan_retirement([run])
+                    self.assertEqual(plan['candidates'], [])
+                    self.assertEqual(plan['retained'][0]['reasons'], ['invocation-started'])
+                    self.assertEqual(Path(plan['retained'][0]['path']), path.parent)
+                return actual_open(path, *args, **kwargs)
+
+            with patch.object(mvp, 'metadata', return_value={'target_directory': str(target)}), \
+                    patch.object(mvp, 'selected_node', return_value=NpmFixture.node), \
+                    patch.object(mvp, 'run'), patch.object(Path, 'open', observe_open), \
+                    redirect_stdout(io.StringIO()):
+                mvp.check(groups=['scripts'])
+            self.assertEqual(len(observed_runs), 1)
+            plan = mvp.plan_retirement(observed_runs)
+            self.assertEqual(len(plan['candidates']), 1)
+            self.assertTrue((Path(plan['candidates'][0]['path']) / 'check-timings.json').is_file())
+
+    def test_missing_receipt_path_does_not_fail_before_the_existing_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(directory)
+            artifacts = replace(fixture.artifacts, receipt_path=None)
+            with patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
+                    patch.object(mvp, 'run') as run, patch.object(mvp, 'verify_qualified') as verify, \
+                    redirect_stdout(io.StringIO()):
+                mvp.check(artifacts, ['source'])
+            run.assert_called_once()
+            self.assertEqual(verify.call_count, 2)
+            path, = (fixture.target / 'weftext-checks').glob('*/check-timings.json')
+            self.assertNotIn('batchId', json.loads(path.read_bytes()))
+
+    def test_lifecycle_close_failure_preserves_stage_timing_and_original_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(directory)
+            primary = OSError('original lifecycle close failure')
+            with patch.object(mvp.NpmTool, 'discover', return_value=NpmFixture()), \
+                    patch.object(mvp, 'run'), patch.object(mvp, 'verify_qualified'), \
+                    patch.object(mvp.ArtifactInvocation, 'finish', side_effect=primary), \
+                    redirect_stdout(io.StringIO()) as output, self.assertRaises(OSError) as failure:
+                mvp.check(fixture.artifacts, ['source'])
+            self.assertIs(failure.exception, primary)
+            self.assertNotIn('Partial checks passed', output.getvalue())
+            self.assertEqual(self.timing(fixture)['status'], 'passed')
+            path, = (fixture.target / 'weftext-lifecycle').glob('*.json')
+            self.assertEqual(json.loads(path.read_bytes())['state'], 'started')
 
 
 class PackageFinalization(unittest.TestCase):
