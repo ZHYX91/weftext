@@ -72,7 +72,7 @@ function fixture() {
     persistDraft: async () => { effects.push("persist-draft"); },
     releaseOpenedSession: async (id: string) => { released.push(id); },
     renderContent: () => { effects.push("content"); }, scheduleRender: () => { effects.push("schedule"); },
-    toast: () => { effects.push("toast"); }, pendingCreation: null,
+    toast: () => { effects.push("toast"); }, pendingCreation: null, pendingExtraction: undefined,
     showError: (error: unknown) => { throw error; },
     acceptCreatedDocument: async () => { effects.push("adopt-created"); },
     refreshInventory: async () => { effects.push("refresh-inventory"); },

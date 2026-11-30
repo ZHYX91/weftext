@@ -39,7 +39,7 @@ class Everyday(unittest.TestCase):
         op=uid();plan=self.call('/api/data/schema/prepare',{'root':str(self.root),'source':read['source'],'beforeSource':read['source'],'beforeRevision':read.get('revision'),'operationId':op})
         self.call('/api/data/schema/install',{'operationId':op,'planId':plan['planId']})
     def proposal(self,basis,operation=None):
-        request={**basis,'baseId':self.doc['baseId'],'operationId':operation or uid(),'label':'weftext-query-test','plan':{'scope':{'descendants':True,'lifecycle':'live'},'types':[],'select':[{'name':'title','expr':'title'}],'order':[],'take':100}}
+        request={**basis,'at':len(basis['source'].encode('utf-8')),'baseId':self.doc['baseId'],'operationId':operation or uid(),'label':'weftext-query-test','plan':{'scope':{'descendants':True,'lifecycle':'live'},'types':[],'select':[{'name':'title','expr':'title'}],'order':[],'take':100}}
         return request,self.call('/api/query/definition/draft',request)
     def test_exact_block_commands_stale_refusal_and_no_implicit_save(self):
         original=Path(self.doc['path']).read_bytes()
@@ -84,7 +84,7 @@ class Everyday(unittest.TestCase):
         self.assertEqual(Path(self.doc['path']).read_text('utf-8'),restored)
     def test_missing_schema_and_foreign_key_do_not_obtain_definition_birth(self):
         before=Path(self.doc['path']).read_bytes();basis=self.basis()
-        request={**basis,'baseId':self.doc['baseId'],'operationId':uid(),'label':'weftext-query-test','plan':{'scope':{'descendants':True,'lifecycle':'live'},'types':[],'select':[{'name':'title','expr':'title'}],'order':[]}}
+        request={**basis,'at':len(basis['source'].encode('utf-8')),'baseId':self.doc['baseId'],'operationId':uid(),'label':'weftext-query-test','plan':{'scope':{'descendants':True,'lifecycle':'live'},'types':[],'select':[{'name':'title','expr':'title'}],'order':[]}}
         code,value,_=self.server.call('/api/query/definition/draft',request);self.assertGreaterEqual(code,400,value)
         self.install_schema()
         proposal=self.call('/api/query/definition/draft',request)

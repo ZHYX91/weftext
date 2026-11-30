@@ -1,5 +1,6 @@
 //! Knowledge adapters consume guarded Core snapshots. Draft patches remain
 //! proposals; all persistent changes enter the existing Core operation journal.
+mod library_search;
 mod resource_citations;
 
 use super::{ApiError, ApiResult, AppState, core_call, location, remember, value};
@@ -28,6 +29,7 @@ pub(crate) fn router() -> Router<AppState> {
             "/api/knowledge/resource-citations",
             post(resource_citations::citations),
         )
+        .route("/api/knowledge/search", post(library_search::search))
         .route("/api/knowledge/read", post(read))
         .route("/api/knowledge/proofread", post(proofread))
         .route("/api/knowledge/prepare", post(prepare))
@@ -3642,8 +3644,72 @@ async fn validate_render_inputs(
     .await?;
     Ok(ids)
 }
+pub(crate) struct BuiltinTemplate {
+    pub id: &'static str,
+    pub title: fn() -> UiMessage,
+    sections: &'static [(&'static str, &'static str)],
+}
+
+pub(crate) const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
+    BuiltinTemplate {
+        id: "native-note",
+        title: UiMessage::error_api_hosted_structure_native_note_template_title,
+        sections: &[],
+    },
+    BuiltinTemplate {
+        id: "native-project",
+        title: UiMessage::project_template_project,
+        sections: &[
+            ("目标", "Goals"),
+            ("里程碑", "Milestones"),
+            ("下一步", "Next steps"),
+            ("资料", "Materials"),
+        ],
+    },
+    BuiltinTemplate {
+        id: "native-meeting",
+        title: UiMessage::project_template_meeting,
+        sections: &[
+            ("议程", "Agenda"),
+            ("参与者", "Participants"),
+            ("决定", "Decisions"),
+            ("行动项", "Action items"),
+        ],
+    },
+    BuiltinTemplate {
+        id: "native-person",
+        title: UiMessage::project_template_person,
+        sections: &[
+            ("背景", "Background"),
+            ("合作项目", "Shared projects"),
+            ("最近联系", "Recent conversations"),
+            ("跟进", "Follow-up"),
+        ],
+    },
+];
+
+pub(crate) fn builtin_template(id: &str) -> Option<&'static BuiltinTemplate> {
+    BUILTIN_TEMPLATES.iter().find(|template| template.id == id)
+}
+
+impl BuiltinTemplate {
+    fn source(&self, english: bool) -> String {
+        let mut source = TEMPLATE_SOURCE.to_owned();
+        for (zh, en) in self.sections {
+            source.push_str("\n= ");
+            source.push_str(if english { en } else { zh });
+            source.push('\n');
+        }
+        source
+    }
+}
+
 fn builtin_template_catalog() -> Value {
-    json!([{"id":"native-note","title":"原生笔记","description":"本机原生 Typst 模板；标题和正文通过准确文字槽填入。","source":TEMPLATE_SOURCE,"parameters":[{"name":"title","title":"标题","type":"text","required":true},{"name":"body","title":"正文","type":"text","default":""}]}])
+    let entries: Vec<_> = BUILTIN_TEMPLATES.iter().map(|template| {
+        json!({"id":template.id,"title":(template.title)().render(weftext_messages::UiLocale::ZhCn),"titleMessage":(template.title)(),
+            "builtin":true,"source":template.source(false),"parameters":[{"name":"title","title":"标题","type":"text","required":true},{"name":"body","title":"正文","type":"text","default":""}]})
+    }).collect();
+    json!(entries)
 }
 /// Reject duplicate JSON members at every depth before preserving unknown
 /// configuration fields. A last-wins parse cannot safely qualify a write.
@@ -3767,7 +3833,7 @@ pub(crate) fn template_registry(
     let mut ids = BTreeSet::new();
     if definitions.len() > 256
         || definitions.iter().any(|definition| {
-            definition.id == "native-note"
+            builtin_template(&definition.id).is_some()
                 || definition.id.is_empty()
                 || !ids.insert(&definition.id)
                 || definition.slots.len() > 32
@@ -3995,11 +4061,20 @@ async fn register_template(
     Ok(Json(preview))
 }
 pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
-    if text(intent, "templateId")? != "native-note" {
-        return Err(ApiError::bad(
-            UiMessage::error_api_knowledge_unknown_native_template(),
-        ));
-    }
+    let template = builtin_template(text(intent, "templateId")?)
+        .ok_or_else(|| ApiError::bad(UiMessage::error_api_knowledge_unknown_native_template()))?;
+    let language = intent["parameters"].get("sectionLanguage");
+    let english = match language.and_then(Value::as_str) {
+        Some("en-US") if !template.sections.is_empty() => true,
+        Some("zh-CN") if !template.sections.is_empty() => false,
+        None if language.is_none() => false,
+        _ => {
+            return Err(ApiError::bad(
+                UiMessage::error_api_knowledge_template_text_parameter_type(),
+            ));
+        }
+    };
+    let source = template.source(english);
     let slots: Vec<_> = [
         ("title", "标题", None),
         (
@@ -4010,10 +4085,10 @@ pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
     ]
     .into_iter()
     .map(|(name, raw, default)| {
-        let from = TEMPLATE_SOURCE.find(raw).expect("built-in native slot");
+        let from = source.find(raw).expect("built-in native slot");
         knowledge::TemplateSlot {
             name: name.into(),
-            range: knowledge::ExactRange::new(TEMPLATE_SOURCE, from, from + raw.len())
+            range: knowledge::ExactRange::new(&source, from, from + raw.len())
                 .expect("built-in exact range"),
             kind: knowledge::TemplateSlotKind::Markup,
             default,
@@ -4026,6 +4101,9 @@ pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
         ApiError::bad(UiMessage::error_api_knowledge_template_parameter_required())
     })?;
     for (name, input) in inputs {
+        if name == "sectionLanguage" {
+            continue;
+        }
         parameters.insert(
             name.clone(),
             if input.is_null() {
@@ -4044,14 +4122,14 @@ pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
             },
         );
     }
-    knowledge::instantiate_template(TEMPLATE_SOURCE, &slots, &parameters).map_err(knowledge_error)
+    knowledge::instantiate_template(&source, &slots, &parameters).map_err(knowledge_error)
 }
 fn configured_template_source(
     intent: &Value,
     bundle: &Bundle,
 ) -> Result<(String, Option<knowledge::NodeSnapshot>), ApiError> {
     let id = text(intent, "templateId")?;
-    if id == "native-note" {
+    if builtin_template(id).is_some() {
         return Ok((template_source(intent)?, None));
     }
     let (_, definitions) = template_registry(&bundle.settings)?;
@@ -4465,6 +4543,32 @@ mod tests {
         assert!(utf16_byte("A🙂中", 2).is_err());
         assert!(utf16_byte("A🙂中", 5).is_err());
     }
+    #[test]
+    fn builtin_note_templates_use_native_headings_and_preserve_literal_slots() {
+        for (id, zh, en) in [
+            ("native-project", "目标", "Goals"),
+            ("native-meeting", "议程", "Agenda"),
+            ("native-person", "背景", "Background"),
+        ] {
+            let english = template_source(&json!({"templateId":id,"parameters":{"title":"#panic()","sectionLanguage":"en-US"}})).unwrap();
+            let chinese = template_source(
+                &json!({"templateId":id,"parameters":{"title":"项目","body":"你好🙂"}}),
+            )
+            .unwrap();
+            assert!(english.contains(&format!("\n= {en}\n")));
+            assert!(chinese.contains(&format!("\n= {zh}\n")));
+            assert!(chinese.contains("你好🙂"));
+            assert!(!english.contains("[#panic()]"));
+            assert_eq!(
+                english
+                    .lines()
+                    .filter(|line| line.starts_with("= "))
+                    .count(),
+                4
+            );
+        }
+    }
+
     #[test]
     fn template_parameters_are_native_literals() {
         let source=template_source(&json!({"templateId":"native-note","parameters":{"title":"#panic(\"injection\")","body":"你好🙂"}})).ok().unwrap();

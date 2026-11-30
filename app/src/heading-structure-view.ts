@@ -13,6 +13,7 @@ const kindLabels: Record<StructureHeading["kind"], UiText> = {
 
 /** Read-only navigation state. The caller retains the authorized snapshot and jump guard. */
 export class HeadingStructureView {
+    extractSection?: (heading: StructureHeading) => void;
     moveSection?: (heading: StructureHeading, direction: "up" | "down") => void;
     private collapsed = new Set<string>();
     private selected = DOCUMENT_ROOT;
@@ -171,6 +172,13 @@ export class HeadingStructureView {
             optionsBody.append(button);
             return button;
         }) : [];
+        if (this.extractSection) {
+            const extract = control("extract-section", message("writing.extractNote"), () => {
+                const target = byKey.get(this.selected);
+                if (target?.kind === "heading" && !target.generated && target.range) this.extractSection?.(target);
+            });
+            optionsBody.append(extract); moveButtons.push(extract);
+        }
         const enableMoves = () => {
             const selected = byKey.get(this.selected);
             for (const button of moveButtons) button.disabled = !selected?.range || selected.generated || selected.kind !== "heading";

@@ -223,9 +223,9 @@ impl Preflight<'_> {
             producer_bound = undecided.is_empty();
             terminal_inputs = Some(child.terminal_schema.clone());
             self.terminal(child, plan, schema, &parameters, &shapes, &trace)?
-        } else if advanced.union_all.is_some() {
+        } else if advanced.has_row_source() {
             let mut first = None;
-            for branch in advanced.union_branches() {
+            for branch in advanced.row_sources() {
                 let (values, unknown) = inherited_parameters(branch, &parameters);
                 producer_bound &= unknown.is_empty();
                 let branch = self.visit(

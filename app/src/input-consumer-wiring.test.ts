@@ -119,7 +119,7 @@ test("actual local and hosted compile producers install embedded discovery with 
 
 test("actual local insert Query producer keeps input identity out of its strict definition DTO",async()=>{
  const session={opened:{sessionId:"writer",nodeId:"node",workspaceId:"workspace",root:"C:/library"},source:"S",serial:0,inputId:crypto.randomUUID(),baseId:"base"};
- let applied=0;const doc={session,mode:"source",editor:{applyPatches(){applied++;}}};
+ let applied=0;const doc={session,mode:"source",writing:{prepareCommand:async()=>{},insertionPoint:()=>7},editor:{applyPatches(){applied++;}}};
  const requests:any[]=[];
  const element=()=>({value:"",isConnected:true,hidden:false,disabled:false,append(){},replaceChildren(){},setAttribute(){}});
  const context=vm.createContext({current:doc,UiError,uiMessage,queryBasisWire,applySourcePatches,inventory:undefined,
@@ -128,7 +128,7 @@ test("actual local insert Query producer keeps input identity out of its strict 
   persistDraft:async()=>{},scheduleRender(){},
   modal:async(_title:unknown,_description:unknown,callback:any)=>new Promise(resolve=>{const form:any=element();callback(form,resolve);form.onsubmit({preventDefault(){}});}),
   api:async(path:string,wire:any)=>{requests.push(wire);assert.equal(path,"/api/query/definition/draft");assert.equal("inputId"in wire,false);
-   assert.equal(wire.baseId,"base");assert.equal(wire.sessionId,"writer");return {draftOnly:true,source:"S",serial:0,patchUnit:"utf16",patches:[]};}});
+   assert.equal(wire.at,7);assert.equal(wire.baseId,"base");assert.equal(wire.sessionId,"writer");return {draftOnly:true,source:"S",serial:0,patchUnit:"utf16",patches:[]};}});
  vm.runInContext(ts.transpileModule(producer("./main.ts","insertEverydayQuery"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText,context);
  await vm.runInContext("insertEverydayQuery",context)();assert.equal(requests.length,1);assert.equal(applied,1);
 });

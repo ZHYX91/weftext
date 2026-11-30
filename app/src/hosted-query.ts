@@ -371,7 +371,7 @@ export class HostedQuery {
             group.append(ui("p", "hint", message("hostedQuery.unappliedScopeHelp")));
         if (!parsed)
             group.append(ui("p", "hint", message("hostedQuery.invalidPlanScopeHelp")));
-        if (parsed?.advanced?.call || parsed?.advanced?.unionAll)
+        if (parsed?.advanced?.call || parsed?.advanced?.unionAll || parsed?.advanced?.from)
             group.append(ui("p", "hint", message("hostedQuery.outerScopeHelp")));
         const apply = action(message("hostedQuery.applyScope"), () => {
             try {
@@ -520,7 +520,7 @@ export class HostedQuery {
                     if (!chosen.reference || !this.tagTree?.byRef.has(chosen.reference))
                         throw new UiError(message("hostedQuery.tagRequired"));
                     const plan = parseQueryPlan(this.draft.plan);
-                    if (plan.advanced?.call || plan.advanced?.unionAll)
+                    if (plan.advanced?.call || plan.advanced?.unionAll || plan.advanced?.from)
                         throw new UiError(message("hostedQuery.nestedTagConditionRefused"));
                     const field = this.catalog.formSchema?.fields.find(field => field.key === "tags");
                     if (!field)

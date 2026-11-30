@@ -9,7 +9,7 @@ import { disposeUiTree, errorUiText, message, setUiAttr, setUiText, type UiText 
 
 /** Never capture a slash typed in a formula, path, code block or IME session. */
 export function installWritingContext(editor: SourceEditor, writing: WritingController, writable: () => boolean,
-    notify: (text: UiText) => void, insertQuery?: () => Promise<void>, annotate?: () => Promise<void>): void {
+    notify: (text: UiText) => void, insertQuery?: () => Promise<void>, annotate?: () => Promise<void>, extract?: () => Promise<void>): void {
     const atBlankRoot = (view: EditorView) => {
         const pos = view.state.selection.main.head, line = view.state.doc.lineAt(pos), map = writing.map;
         if (!view.state.selection.main.empty || line.text.trim() || !map?.syntaxValid || map.unavailableReason) return false;
@@ -66,6 +66,7 @@ export function installWritingContext(editor: SourceEditor, writing: WritingCont
                         await writing.prepareCommand();
                         await writing.execute(() => ({ kind: "setInline", range: writing.selectionRange(), format: "strong" }));
                     }), button(message("writing.addLink"), message("writing.addLink"), () => insertWritingLink(writing)));
+                    if (extract) dom.append(button(message("writing.extractNote"), message("writing.extractNote"), extract));
                     if (annotate) dom.append(button(message("localChrome.annotations"), message("localChrome.annotations"), annotate));
                 }
                 return { dom, destroy: () => disposeUiTree(dom) };

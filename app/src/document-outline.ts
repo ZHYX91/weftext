@@ -20,6 +20,7 @@ export interface DocumentOutlineHost {
     revealHeading?(item: StructureHeading): boolean;
     notify(text: UiText, error?: boolean): void;
     canNavigate?(): boolean;
+    extractSection?(item: StructureHeading): void;
     moveSection?(item: StructureHeading, direction: "up" | "down"): void;
 
 }
@@ -74,12 +75,13 @@ export class DocumentOutlineView {
         this.installed = installed;
         this.presentation = { view, basis: installed?.basis ?? (current ? copyBasis(current) : null), snapshot };
         view.setReadingHeading(this.reading?.snapshot === snapshot ? this.reading?.key : undefined);
+        view.extractSection = this.host.extractSection ? item => this.open(installed, item.key, "extract") : undefined;
         view.moveSection = this.host.moveSection ? (item, direction) => this.open(installed, item.key, direction) : undefined;
         view.render(this.container, installed?.snapshot, item => this.open(installed, item.key),
             message(current ? "heading.waitForCurrentProjection" : "heading.openDocumentForOutline"));
     }
 
-    private open(installed: OutlineSnapshot | null, key: string, move?: "up" | "down"): void {
+    private open(installed: OutlineSnapshot | null, key: string, move?: "up" | "down" | "extract"): void {
         if (this.disposed || this.host.canNavigate?.() === false) return;
         const current = this.host.getDocument(), accepted = this.host.getOutlineSnapshot();
         if (!installed || this.installed !== installed || !sameOutlineBasis(installed.basis, current) || !accepted || accepted.snapshot !== installed.snapshot || !sameOutlineBasis(accepted.basis, installed.basis)) {
@@ -93,7 +95,10 @@ export class DocumentOutlineView {
         if (items.length !== 1) { this.host.notify(message("error.invalidResponse"), true); return; }
         const item = items[0];
         if (move) {
-            if (item.kind === "heading" && !item.generated && item.range) this.host.moveSection?.(item, move);
+            if (item.kind === "heading" && !item.generated && item.range) {
+                if (move === "extract") this.host.extractSection?.(item);
+                else this.host.moveSection?.(item, move);
+            }
             return;
         }
         try {

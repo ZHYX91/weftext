@@ -17,6 +17,9 @@ pub use definition_preflight::{
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryAdvanced {
+    /// Consume the typed rows from one nested query, retaining their stable keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Box<QueryPlan>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -65,13 +68,30 @@ fn declared_union<'de, D: serde::Deserializer<'de>>(
     Vec::<QueryPlan>::deserialize(deserializer).map(Some)
 }
 impl QueryAdvanced {
-    pub fn union_branches(&self) -> &[QueryPlan] {
-        self.union_all.as_deref().unwrap_or_default()
+    pub fn row_sources(&self) -> &[QueryPlan] {
+        self.from
+            .as_deref()
+            .map(std::slice::from_ref)
+            .or(self.union_all.as_deref())
+            .unwrap_or_default()
     }
-    pub fn union_branches_mut(&mut self) -> &mut [QueryPlan] {
-        self.union_all.as_deref_mut().unwrap_or_default()
+    pub fn row_sources_mut(&mut self) -> &mut [QueryPlan] {
+        self.from
+            .as_deref_mut()
+            .map(std::slice::from_mut)
+            .or(self.union_all.as_deref_mut())
+            .unwrap_or_default()
     }
+    pub fn has_row_source(&self) -> bool {
+        self.union_all.is_some() || self.from.is_some()
+    }
+
     pub(crate) fn validate_union(&self) -> Result<()> {
+        if self.from.is_some() && self.union_all.is_some() {
+            return Err(DataError::new(
+                UiMessage::error_data_query_advanced_query_requires_one_producer_node(),
+            ));
+        }
         if self.union_all.as_ref().is_some_and(Vec::is_empty) {
             return Err(DataError::new(
                 UiMessage::error_data_query_advanced_union_requires_producer(),
@@ -190,7 +210,7 @@ pub fn definition_dependencies(
             return Ok(());
         };
         a.validate_union()?;
-        if usize::from(a.union_all.is_some())
+        if usize::from(a.has_row_source())
             + usize::from(a.related.is_some())
             + usize::from(a.call.is_some())
             > 1
@@ -199,7 +219,7 @@ pub fn definition_dependencies(
                 weftext_messages::UiMessage::error_data_query_advanced_query_requires_one_producer_node(),
             ));
         }
-        for child in a.union_branches() {
+        for child in a.row_sources() {
             visit(child, owners, stack, seen, out, nodes, depth + 1)?;
         }
         if let Some(r) = &a.related {
@@ -399,7 +419,7 @@ fn validate_plan_static(
         let mut remaining = QueryBudget::default().max_steps;
         let a = plan.advanced.clone().unwrap_or_default();
         a.validate_union()?;
-        if usize::from(a.union_all.is_some())
+        if usize::from(a.has_row_source())
             + usize::from(a.related.is_some())
             + usize::from(a.call.is_some())
             > 1
@@ -491,10 +511,10 @@ fn validate_plan_static(
                 &BTreeMap::new(),
             );
         }
-        if a.union_all.is_some() {
+        if a.has_row_source() {
             require_terminal_scope(plan)?;
             let mut first = None;
-            for branch in a.union_branches() {
+            for branch in a.row_sources() {
                 let result = visit(input, branch, schema, context, nodes, depth + 1)?;
                 if first.as_ref().is_some_and(|first: &QueryResult| {
                     first.terminal_schema != result.terminal_schema
@@ -591,8 +611,8 @@ pub fn required_query_lifecycles(
         if let Some(call) = &a.call {
             let (_, definition) = selected(call, owners)?;
             visit(&definition.plan, owners, out, nodes, depth + 1)?;
-        } else if a.union_all.is_some() {
-            for p in a.union_branches() {
+        } else if a.has_row_source() {
+            for p in a.row_sources() {
                 visit(p, owners, out, nodes, depth + 1)?;
             }
         } else {
@@ -639,8 +659,8 @@ pub fn required_query_scopes(
         if let Some(call) = &a.call {
             let (_, definition) = selected(call, owners)?;
             visit(&definition.plan, owners, out, nodes, depth + 1)?;
-        } else if a.union_all.is_some() {
-            for p in a.union_branches() {
+        } else if a.has_row_source() {
+            for p in a.row_sources() {
                 visit(p, owners, out, nodes, depth + 1)?;
             }
         } else {
@@ -717,10 +737,7 @@ pub fn query_products(plan: &QueryPlan, owners: &[FrozenDefinitionOwner]) -> Res
         }
         let a = plan.advanced.clone().unwrap_or_default();
         a.validate_union()?;
-        if plan.select.is_empty()
-            && plan.group.is_none()
-            && a.union_all.is_none()
-            && a.call.is_none()
+        if plan.select.is_empty() && plan.group.is_none() && !a.has_row_source() && a.call.is_none()
         {
             out.insert("title".into());
         }
@@ -749,7 +766,7 @@ pub fn query_products(plan: &QueryPlan, owners: &[FrozenDefinitionOwner]) -> Res
                 expression(&k.expr, out)?;
             }
         }
-        for p in a.union_branches() {
+        for p in a.row_sources() {
             visit(p, owners, out, nodes, depth + 1)?;
         }
         if let Some(r) = &a.related {
@@ -810,7 +827,7 @@ pub fn query_output_columns(
                 let (_, definition) = selected(call, owners)?;
                 return visit(&definition.plan, owners, depth + 1);
             }
-            if let Some(branch) = a.union_branches().first() {
+            if let Some(branch) = a.row_sources().first() {
                 return visit(branch, owners, depth + 1);
             }
         }
@@ -928,9 +945,9 @@ pub fn query_read_requirements(
             .iter()
             .map(|p| p.name.clone())
             .collect::<BTreeSet<_>>();
-        let terminal = a.union_all.is_some() || a.call.is_some();
+        let terminal = a.has_row_source() || a.call.is_some();
         if terminal {
-            if let Some(branch) = a.union_branches().first() {
+            if let Some(branch) = a.row_sources().first() {
                 bound.extend(query_output_columns(branch, &context.definitions)?);
             }
             if let Some(call) = &a.call {
@@ -998,7 +1015,7 @@ pub fn query_read_requirements(
             );
             out.products.insert("types".into());
         }
-        for child in a.union_branches() {
+        for child in a.row_sources() {
             visit(child, schema, context, out, nodes, depth + 1)?;
         }
         if let Some(r) = &a.related {
@@ -1155,7 +1172,7 @@ fn check_tag_structure(
                     .expression(),
             )?;
         }
-        for child in a.union_branches() {
+        for child in a.row_sources() {
             found |= needs(child, owners, depth + 1, nodes)?;
         }
         if let Some(r) = &a.related {
@@ -1306,7 +1323,7 @@ fn check_tag_structure(
             .filter(|(_, cell)| matches!(cell, Cell::Absent))
             .map(|(name, _)| name.clone())
             .collect::<BTreeSet<_>>();
-        for child in advanced.union_branches() {
+        for child in advanced.row_sources() {
             visit(
                 child,
                 schema,
@@ -1523,7 +1540,7 @@ impl Runner<'_> {
         )?;
         let advanced = plan.advanced.clone().unwrap_or_default();
         advanced.validate_union()?;
-        let producer_count = usize::from(advanced.union_all.is_some())
+        let producer_count = usize::from(advanced.has_row_source())
             + usize::from(advanced.related.is_some())
             + usize::from(advanced.call.is_some());
         if producer_count > 1 {
@@ -1586,15 +1603,17 @@ impl Runner<'_> {
                 Some(self.reference),
             );
         }
-        if advanced.union_all.is_some() {
+        if advanced.has_row_source() {
             require_terminal_scope(plan)?;
             let mut result: Option<QueryResult> = None;
-            for (ordinal, branch) in advanced.union_branches().iter().enumerate() {
+            for (ordinal, branch) in advanced.row_sources().iter().enumerate() {
                 let supplied = parameter_subset(branch, &parameters);
                 let mut child =
                     self.run(branch, schema, &supplied, depth + 1, baseline_key.clone())?;
-                for row in &mut child.rows {
-                    row.key = format!("union/{ordinal}/{}", row.key);
+                if advanced.union_all.is_some() {
+                    for row in &mut child.rows {
+                        row.key = format!("union/{ordinal}/{}", row.key);
+                    }
                 }
                 if let Some(result) = &mut result {
                     if result.terminal_schema != child.terminal_schema {
@@ -2736,7 +2755,7 @@ impl SavedSlot {
         match (self, key) {
             (Self::Plan, "parameters") => Self::Parameter,
             (Self::Plan, "advanced") => Self::Advanced,
-            (Self::Advanced, "unionAll") | (Self::Related, "from") => Self::Plan,
+            (Self::Advanced, "unionAll" | "from") | (Self::Related, "from") => Self::Plan,
             (Self::Advanced, "related") => Self::Related,
             _ => Self::Plain,
         }

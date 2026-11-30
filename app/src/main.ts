@@ -38,7 +38,7 @@ import { HistoryPanel } from "./history-panel";
 import { compareSourceChanges } from "./review-changes-view";
 import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import { DocumentSession, encodeLiteral, canRebindSaveAs, rebindCommittedSave, sourceConsumerNeedsComparison, sourceMoveComparisonMessage, uniqueRetainedDrafts } from "./session";
-import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingRange } from "./writing";
+import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingSnapshot, type WritingRange } from "./writing";
 import { nativeElement } from "./native-node";
 import { installNavigationLayout } from "./navigation-layout";
 import { WorkspaceDock } from "./workspace-dock";
@@ -538,6 +538,7 @@ function everydayCommands(): EverydayCommand[] {
         { id: "save", label: uiMessage("shell.saveCurrentNote"), unavailable: !doc ? uiMessage("shell.openNoteFirst") : undefined, run: () => saveDocument(doc!) },
         { id: "resources", label: uiMessage("shell.browseImportResources"), run: () => { dock.reveal("nodes"); } },
         { id: "relationship-graph", label: uiMessage("shell.openRelationshipGraph"), unavailable: !doc ? uiMessage("shell.openNoteFirst") : undefined, run: () => libraryCloseActivity.run(async () => { await workspaceTools.show("knowledge"); workspaceTools.selectKnowledgeTab("graph"); }) },
+        { id: "extract-note", label: uiMessage("writing.extractNote"), unavailable: !doc || !inventory?.workspaceId || doc.mode === "read" || readOnlySource(doc) ? uiMessage("everydayWriting.writableSessionRequired") : undefined, run: async () => { if (doc) await libraryCloseActivity.run(() => extractNote(doc)); } },
         { id: "heading-structure", label: uiMessage("shell.openHeadingStructure"), unavailable: !doc ? uiMessage("shell.openNoteFirst") : undefined, run: () => libraryCloseActivity.run(async () => { await workspaceTools.show("outline"); }) },
         ...everydayWritingCommands(doc?.writing, !!doc && sourceConsumersAvailable(doc) && doc.mode !== "read" && !readOnlySource(doc) && !doc.writing.state.composing && !doc.editor.composing, insertEverydayQuery),
     ];
@@ -593,6 +594,8 @@ async function insertEverydayQuery(): Promise<void> {
         if (!doc?.session.opened.nodeId || !doc.session.opened.workspaceId)
             throw new UiError(uiMessage("shell.embeddedQueryRequirements"));
         await prepareSwitch();
+        await doc.writing.prepareCommand();
+        const at = doc.writing.insertionPoint();
         const basis = { sessionId: doc.session.opened.sessionId, source: doc.session.source, serial: doc.session.serial, inputId: doc.session.inputId, baseId: doc.session.baseId };
         const operation = operationId();
         await modal<void>(uiMessage("shell.insertEmbeddedQuery"), uiMessage("shell.embeddedQueryDescription"), (form, close) => {
@@ -715,7 +718,7 @@ async function insertEverydayQuery(): Promise<void> {
                             text: string;
                             expected: string;
                         }[];
-                    }>("/api/query/definition/draft", { ...queryBasisWire(basis), baseId: basis.baseId, operationId: operation, label: `weftext-query-${nativeName}`, plan });
+                    }>("/api/query/definition/draft", { ...queryBasisWire(basis), at, baseId: basis.baseId, operationId: operation, label: `weftext-query-${nativeName}`, plan });
                     if (!available() || !form.isConnected || label.value !== nameValue || condition.value !== conditionValue || selection() !== selected || !result.draftOnly || result.serial !== basis.serial || result.patchUnit !== "utf16")
                         throw new UiError(uiMessage("shell.queryProposalOrInputChanged"));
                     const patches = result.patches.map(patch => ({ ...patch, insert: patch.text }));
@@ -763,6 +766,12 @@ const recognitionPanel = new RecognitionPanel({
 });
 let recognitionSession = "";
 const workspaceTools = new WorkspaceTools({
+    extractSection: item => {
+        const doc = current;
+        const heading = doc?.writing.map?.structures.find(s => s.kind === "heading" && s.range.utf16From === item.range?.utf16From && s.range.utf16To === item.range.utf16To);
+        if (!doc || !heading) return toast(uiMessage("heading.outlineBasisChanged"), true);
+        void libraryCloseActivity.run(() => extractNote(doc, heading.range)).catch(showError);
+    },
     moveSection: (item, direction) => {
         const doc = current;
         if (!doc || doc.mode === "read" || readOnlySource(doc) || !sourceConsumersAvailable(doc) || !doc.session.projectionCurrent)
@@ -1445,10 +1454,16 @@ function renderSidebar(): void {
     };
     input.addEventListener("compositionstart", () => { sidebarComposing = true; });
     input.addEventListener("compositionend", () => { sidebarComposing = false; query = input.value; renderSidebar(); });
+    input.onkeydown = event => {
+        if (event.key === "Enter" && !event.isComposing && !sidebarComposing && inventory?.workspaceId) {
+            event.preventDefault(); workspaceTools.findInLibrary(input.value);
+        }
+    };
     search.append(input);
     sidebar.append(search);
     if (inventory) {
         const scope = el("div", "search-scope");
+        if (inventory.workspaceId) scope.append(button(uiMessage("librarySearch.title"), () => workspaceTools.findInLibrary(query), "text-button"));
         scope.append(button(uiMessage("shell.bodyPropertyQuery"), () => workspaceTools.search(query, true), "text-button"), el("span", "", uiMessage("queryPanel.entireLibrary")));
         sidebar.append(scope);
     }
@@ -2928,7 +2943,70 @@ async function openOutsideFile(): Promise<void> {
             await openDocument(path);
     } finally { finishNativeActivity(); }
 }
+type Extraction = {
+    doc: LiveDocument; snapshot: WritingSnapshot; range: WritingRange; section: boolean;
+    workspaceId: string; root: string; parent: string; markup: string; name: string; applied: boolean;
+};
+let pendingExtraction: Extraction | undefined;
+let extracting = false;
+async function extractNote(doc: LiveDocument, heading?: WritingRange): Promise<void> {
+    if (extracting) return;
+    extracting = true;
+    try {
+        if (!pendingExtraction) {
+            if (pendingCreation) throw new UiError(uiMessage("shell.originalNoteCreationPending"));
+            const owner = inventory, workspaceId = owner?.workspaceId;
+            const entry = owner?.entries.find(e => e.kind === "node" && e.identityStatus === "admitted" && e.nodeId === doc.session.opened.nodeId);
+            if (current !== doc || !owner || !workspaceId || doc.session.opened.workspaceId !== workspaceId || !entry || !sourceConsumersAvailable(doc) || doc.mode === "read" || readOnlySource(doc))
+                throw new UiError(uiMessage("everydayWriting.writableSessionRequired"));
+            await doc.writing.prepareCommand();
+            const snapshot = doc.writing.snapshot;
+            const section = heading ?? (doc.editor.selection.from === doc.editor.selection.to ? doc.writing.structure("heading")?.range : undefined);
+            const range = section ?? doc.writing.selectionRange();
+            const preview = await doc.writing.previewIntent({ kind: "extractReference", range, section: !!section, target: "weftext-node://preview/preview", title: "…" });
+            if (preview.patches.length !== 1 || !doc.writing.isSnapshotCurrent(snapshot)) throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
+            const markup = preview.patches[0].expected;
+            const name = await modal<string>(uiMessage("writing.extractNote"), uiMessage("writing.extractHelp"), (form, close) => {
+                const label = el("label", "field-label", uiMessage("shell.noteName")), input = el("input", "text-input");
+                input.required = true; input.value = (section ? section.raw.replace(/^=+\s*/u, "") : "").trim();
+                label.append(input); form.append(label, el("pre", "section-move-preview", markup));
+                const controls = el("div", "modal-actions"), submit = el("button", "button-primary", uiMessage("writing.extractNote"));
+                submit.type = "submit";
+                controls.append(button(uiMessage("common.cancel"), () => close(null), "button-secondary"), submit); form.append(controls);
+                form.onsubmit = event => { event.preventDefault(); if (input.value.trim()) close(input.value.trim()); };
+            });
+            if (!name) return;
+            if (current !== doc || inventory?.workspaceId !== workspaceId || pendingCreation || !doc.writing.isSnapshotCurrent(snapshot))
+                throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
+            pendingExtraction = { doc, snapshot, range, section: !!section, workspaceId, root: owner.root, parent: owner.entries.find(e => e.kind === "directory" && normalize(e.path) === normalize(entry.parentPath))?.parentPath ?? owner.root, markup, name, applied: false };
+        }
+        const job = pendingExtraction;
+        await creation<OriginalFact & { document?: OpenedDocument }>("/api/note/create", { root: job.root, parent: job.parent, name: job.name, extractedMarkup: job.markup }, async receipt => {
+            const opened = receipt.document;
+            if (receipt.status !== "committed" || receipt.documentError || !opened?.nodeId || opened.workspaceId !== job.workspaceId)
+                throw new UiError(uiMessage("shell.noteOriginalDeliveryPending"));
+            try {
+                workspaceTools.invalidateLibraryEnvironment(job.root);
+                if (!job.applied) {
+                    if (current === job.doc && !readOnlySource(job.doc) && job.doc.mode !== "read" && sourceConsumersAvailable(job.doc) && job.doc.writing.isSnapshotCurrent(job.snapshot) && opened.source.endsWith(job.markup + "\n")) {
+                        await job.doc.writing.execute(() => {
+                            if (current !== job.doc || !job.doc.writing.isSnapshotCurrent(job.snapshot)) throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
+                            return { kind: "extractReference", range: job.range, section: job.section, title: job.name, target: "weftext-node://" + opened.workspaceId + "/" + opened.nodeId };
+                        });
+                        job.applied = true; toast(uiMessage("writing.extractionComplete"));
+                    } else toast(uiMessage("writing.extractionSourceChanged"), true);
+                }
+                if (inventory?.root === job.root) await refreshInventory();
+            } finally { if (!ownsOpenedSession(opened.sessionId)) await releaseOpenedSession(opened.sessionId); }
+        });
+        pendingExtraction = undefined;
+    } catch (error) {
+        if (!pendingCreation) pendingExtraction = undefined;
+        throw error;
+    } finally { extracting = false; }
+}
 async function createNote(): Promise<void> {
+    if (pendingExtraction) return extractNote(pendingExtraction.doc);
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         if (!inventory) {
@@ -2962,11 +3040,13 @@ async function createNote(): Promise<void> {
         });
         if (!name)
             return;
+        if (pendingExtraction) throw new UiError(uiMessage("shell.originalNoteCreationPending"));
         if (!pendingCreation && (!inventory || inventory.workspaceId !== owner.workspaceId || inventory.root !== owner.root || (selectedFolder ?? inventory.root) !== parent))
             throw new UiError(uiMessage("shell.creationTargetChanged"));
         await prepareSwitch();
         if (!pendingCreation && (!inventory || inventory.workspaceId !== owner.workspaceId || inventory.root !== owner.root || (selectedFolder ?? inventory.root) !== parent))
             throw new UiError(uiMessage("shell.creationTargetChanged"));
+        if (pendingExtraction) throw new UiError(uiMessage("shell.originalNoteCreationPending"));
         await creation<OriginalFact & { document?: OpenedDocument; documentError?: ApiErrorBody }>("/api/note/create", { root: owner.root, parent, name }, async receipt => libraryCloseActivity.run(async () => {
 
             if (receipt.status === "committed") workspaceTools.invalidateLibraryEnvironment(owner.root);
@@ -3162,7 +3242,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         }),
         openRow: async (row, plan) => libraryCloseActivity.run(async () => {
 
-            const lifecycle = row.lifecycle ?? (plan?.advanced?.call || plan?.advanced?.related || plan?.advanced?.unionAll ? null : plan?.scope.lifecycle);
+            const lifecycle = row.lifecycle ?? (plan?.advanced?.call || plan?.advanced?.related || plan?.advanced?.unionAll || plan?.advanced?.from ? null : plan?.scope.lifecycle);
             if (!lifecycle || !row.path)
                 throw new UiError(uiMessage("shell.queryRowExactNavigationMissing"));
             if (row.entityKey)
@@ -3182,7 +3262,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         }) });
     doc = { navigationKey: opened.sessionId, session, editor, writing, queries, mode, authoringAssets, draftChain: Promise.resolve(), draftFailure: null, rendering: 0, renderGeneration: 0, scroll: {}, layout: "continuous", deferredProjection: new DeferredPaint() };
     installWritingContext(editor, writing, () => current === doc && !bodyCloseFrozen && !readOnlySource(doc) && sourceConsumersAvailable(doc) && doc.mode !== "read",
-        text => toast(text, true), undefined, async () => workspaceTools.annotateSelection());
+        text => toast(text, true), insertEverydayQuery, async () => workspaceTools.annotateSelection(), () => libraryCloseActivity.run(() => extractNote(doc)));
 
     workspaceTools.assertLibraryChange(inventory);
     documents.push(doc);

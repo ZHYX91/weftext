@@ -1,4 +1,4 @@
-import { uiDisplayParameter } from "./ui-locale";
+import { locale, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import type { DataSchema, NativeValue } from "./data-panel";
 export type StructureKind = "create" | "rename" | "move" | "trash" | "restore" | "copy" | "template";
@@ -164,14 +164,14 @@ export function decodeStructureCatalog(value: StructureCatalog): StructureCatalo
     return structuredClone(value);
 }
 export function structureSelectors(draft: StructureDraft, catalog: StructureCatalog): string {
-    const source = draft.kind === "create" || draft.kind === "template" && draft.template === "native-note" ? undefined : catalog.sources.find(item => item.resource === draft.source), slot = ["create", "rename", "move", "restore", "copy", "template"].includes(draft.kind) ? catalog.slots.find(item => item.resource === draft.destination) : undefined, template = draft.kind === "template" ? catalog.templates.find(item => item.id === draft.template) : undefined;
+    const source = draft.kind === "create" || draft.kind === "template" && catalog.templates.find(item => item.id === draft.template)?.builtin ? undefined : catalog.sources.find(item => item.resource === draft.source), slot = ["create", "rename", "move", "restore", "copy", "template"].includes(draft.kind) ? catalog.slots.find(item => item.resource === draft.destination) : undefined, template = draft.kind === "template" ? catalog.templates.find(item => item.id === draft.template) : undefined;
     return JSON.stringify([source ?? null, slot ?? null, template ?? null]);
 }
 export function freezeStructureRequest(draft: StructureDraft, catalog: StructureCatalog, operationId: string): StructureRequest {
     if (draft.pending)
         throw new UiError(uiMessage("hostedStructureState.originalOperationMustBeResolved"));
     const source = catalog.sources.find(item => item.resource === draft.source), slot = catalog.slots.find(item => item.resource === draft.destination), template = catalog.templates.find(item => item.id === draft.template);
-    const builtin = draft.kind === "template" && draft.template === "native-note";
+    const builtin = draft.kind === "template" && template?.builtin === true;
     if (draft.kind !== "create" && !builtin && (!source || draft.kind !== "restore" && source.status !== "ready" || !source.actions.includes(draft.kind)))
         throw new UiError(uiMessage("hostedStructureState.sourceActionNotPermitted"));
     const unique = slot?.namePolicy.kind === "uniqueChildren";
@@ -217,7 +217,7 @@ export function freezeStructureRequest(draft: StructureDraft, catalog: Structure
         if (!parameters || typeof parameters !== "object" || Array.isArray(parameters))
             throw new UiError(uiMessage("hostedStructureState.templateParametersObjectRequired"));
         request.template = draft.template;
-        request.parameters = parameters as Record<string, unknown>;
+        request.parameters = builtin && draft.template !== "native-note" ? { sectionLanguage: locale.current, ...parameters } : parameters as Record<string, unknown>;
     }
     return structuredClone(request);
 }

@@ -566,7 +566,7 @@ fn request_budget(req: &QueryRequest) -> Result<(), ApiError> {
             return Err(invalid());
         }
         if let Some(a) = &plan.advanced {
-            for p in a.union_all.iter().flatten() {
+            for p in a.row_sources() {
                 visit(p, nodes, depth + 1)?;
             }
             if let Some(r) = &a.related {
@@ -994,7 +994,7 @@ fn canonical_definition_owners(
         if let Some(call) = &mut advanced.call {
             call.owner = owners.get(&call.owner).ok_or_else(changed)?.clone();
         }
-        for child in advanced.union_all.iter_mut().flatten() {
+        for child in advanced.row_sources_mut() {
             canonical_definition_owners(child, owners)?;
         }
         if let Some(related) = &mut advanced.related {
@@ -1697,9 +1697,11 @@ fn capture(
         // Union/call terminal columns belong to their actual producer.
         if req.plan.select.is_empty()
             && req.plan.group.is_none()
-            && req.plan.advanced.as_ref().is_none_or(|a| {
-                a.union_all.as_ref().is_none_or(|plans| plans.is_empty()) && a.call.is_none()
-            })
+            && req
+                .plan
+                .advanced
+                .as_ref()
+                .is_none_or(|a| a.row_sources().is_empty() && a.call.is_none())
             && !req.fields.is_empty()
         {
             req.plan.select = req

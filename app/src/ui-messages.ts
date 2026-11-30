@@ -1,5 +1,17 @@
 // Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.
 export const zhCN = {
+  "librarySearch.title": "搜索全库原文与批注",
+  "librarySearch.run": "搜索",
+  "librarySearch.query": "查找标题、章节、正文、字段值或批注",
+  "librarySearch.searching": "正在搜索…",
+  "librarySearch.partial": "仅显示部分命中。可使用更具体的搜索词。",
+  "librarySearch.heading": "章节",
+  "librarySearch.body": "原文",
+  "librarySearch.field": "字段值",
+  "librarySearch.annotation": "批注",
+  "librarySearch.noteTitle": "笔记标题",
+  "librarySearch.link": "在原草稿插入笔记链接",
+  "librarySearch.quote": "在原草稿引用片段",
   "workspaceViews.currentDocumentGraph": "当前文档关系图",
   "workspaceViews.parentFolder": "上级文件夹",
   "heading.waitForCurrentProjection": "等待当前草稿预览完成，大纲会自动更新。",
@@ -742,6 +754,9 @@ export const zhCN = {
   "queryView.pin": "置顶",
   "queryShortcut.addRow": "加到快捷入口",
   "queryEdit.inlineDisclosure": "就地编辑真实属性",
+  "projectTemplate.project": "项目页",
+  "projectTemplate.meeting": "会议记录",
+  "projectTemplate.person": "人物笔记",
   "sectionCapture.title": "追加资料到笔记",
   "sectionCapture.chooseNote": "选择目标笔记",
   "sectionCapture.noNote": "当前库没有可唯一定位的笔记。",
@@ -806,6 +821,15 @@ export const zhCN = {
   "queryPlan.fileCreated": "文件创建时间",
   "queryPlan.fileModified": "文件修改时间",
   "error.data.query.fileTimeUnavailable": "此快照没有所请求的文件时间。",
+  "queryPlan.resultStage": "筛选与计算查询结果",
+  "queryPlan.stageWhere": "结果筛选（CEL，可选）",
+  "queryPlan.stageName": "新列名称（可选）",
+  "queryPlan.stageExpression": "新列计算式（CEL）",
+  "queryPlan.addStage": "采用结果筛选与计算",
+  "queryPlan.invalidStage": "请输入筛选表达式，或为已知输出添加名称唯一的计算列。",
+  "queryPlan.projectTasks": "按项目统计任务",
+  "queryPlan.projectOwnerHelp": "当前查询的每篇笔记作为一个项目，汇总整个库的活动任务、已完成数与完成率，保留零任务项目。",
+  "queryPlan.projectOwnerQuery": "请先选择返回项目笔记的普通查询。",
   "queryPlan.noteTypes": "笔记类型",
   "queryPlan.typeLabel": "查询类型：{p0}",
   "queryPlan.removeCondition": "移除现有条件",
@@ -3181,6 +3205,10 @@ export const zhCN = {
   "reading.fontSize": "字号",
   "reading.lineWidth": "每行宽度",
   "reading.lineHeight": "行高",
+  "writing.extractNote": "提取为笔记",
+  "writing.extractHelp": "将下方内容保存为同目录下的新笔记，并在原草稿留下可撤销的稳定链接。",
+  "writing.extractionComplete": "已创建笔记，并在原草稿插入链接。",
+  "writing.extractionSourceChanged": "已创建笔记。内容或位置已改变，原草稿已保留。",
   "writing.editHere": "编辑此处",
   "writing.literalSlash": "输入斜杠 /",
   "writing.moveSection": "移动整节",
@@ -10505,6 +10533,18 @@ export const zhCN = {
 
 export type MessageKey = keyof typeof zhCN;
 export interface MessageParamsMap {
+  "librarySearch.title": {  };
+  "librarySearch.run": {  };
+  "librarySearch.query": {  };
+  "librarySearch.searching": {  };
+  "librarySearch.partial": {  };
+  "librarySearch.heading": {  };
+  "librarySearch.body": {  };
+  "librarySearch.field": {  };
+  "librarySearch.annotation": {  };
+  "librarySearch.noteTitle": {  };
+  "librarySearch.link": {  };
+  "librarySearch.quote": {  };
   "workspaceViews.currentDocumentGraph": {  };
   "workspaceViews.parentFolder": {  };
   "heading.waitForCurrentProjection": {  };
@@ -11247,6 +11287,9 @@ export interface MessageParamsMap {
   "queryView.pin": {  };
   "queryShortcut.addRow": {  };
   "queryEdit.inlineDisclosure": {  };
+  "projectTemplate.project": {  };
+  "projectTemplate.meeting": {  };
+  "projectTemplate.person": {  };
   "sectionCapture.title": {  };
   "sectionCapture.chooseNote": {  };
   "sectionCapture.noNote": {  };
@@ -11311,6 +11354,15 @@ export interface MessageParamsMap {
   "queryPlan.fileCreated": {  };
   "queryPlan.fileModified": {  };
   "error.data.query.fileTimeUnavailable": {  };
+  "queryPlan.resultStage": {  };
+  "queryPlan.stageWhere": {  };
+  "queryPlan.stageName": {  };
+  "queryPlan.stageExpression": {  };
+  "queryPlan.addStage": {  };
+  "queryPlan.invalidStage": {  };
+  "queryPlan.projectTasks": {  };
+  "queryPlan.projectOwnerHelp": {  };
+  "queryPlan.projectOwnerQuery": {  };
   "queryPlan.noteTypes": {  };
   "queryPlan.typeLabel": { p0: string };
   "queryPlan.removeCondition": {  };
@@ -13686,6 +13738,10 @@ export interface MessageParamsMap {
   "reading.fontSize": {  };
   "reading.lineWidth": {  };
   "reading.lineHeight": {  };
+  "writing.extractNote": {  };
+  "writing.extractHelp": {  };
+  "writing.extractionComplete": {  };
+  "writing.extractionSourceChanged": {  };
   "writing.editHere": {  };
   "writing.literalSlash": {  };
   "writing.moveSection": {  };
@@ -21008,6 +21064,18 @@ export interface MessageParamsMap {
   "personalInput.copyFinished": {  };
 }
 export const messageParamTypes = {
+  "librarySearch.title": {},
+  "librarySearch.run": {},
+  "librarySearch.query": {},
+  "librarySearch.searching": {},
+  "librarySearch.partial": {},
+  "librarySearch.heading": {},
+  "librarySearch.body": {},
+  "librarySearch.field": {},
+  "librarySearch.annotation": {},
+  "librarySearch.noteTitle": {},
+  "librarySearch.link": {},
+  "librarySearch.quote": {},
   "workspaceViews.currentDocumentGraph": {},
   "workspaceViews.parentFolder": {},
   "heading.waitForCurrentProjection": {},
@@ -21968,6 +22036,9 @@ export const messageParamTypes = {
   "queryView.pin": {},
   "queryShortcut.addRow": {},
   "queryEdit.inlineDisclosure": {},
+  "projectTemplate.project": {},
+  "projectTemplate.meeting": {},
+  "projectTemplate.person": {},
   "sectionCapture.title": {},
   "sectionCapture.chooseNote": {},
   "sectionCapture.noNote": {},
@@ -22057,6 +22128,15 @@ export const messageParamTypes = {
   "queryPlan.fileCreated": {},
   "queryPlan.fileModified": {},
   "error.data.query.fileTimeUnavailable": {},
+  "queryPlan.resultStage": {},
+  "queryPlan.stageWhere": {},
+  "queryPlan.stageName": {},
+  "queryPlan.stageExpression": {},
+  "queryPlan.addStage": {},
+  "queryPlan.invalidStage": {},
+  "queryPlan.projectTasks": {},
+  "queryPlan.projectOwnerHelp": {},
+  "queryPlan.projectOwnerQuery": {},
   "queryPlan.noteTypes": {},
   "queryPlan.typeLabel": {
     "p0": "text"
@@ -25081,6 +25161,10 @@ export const messageParamTypes = {
   "reading.fontSize": {},
   "reading.lineWidth": {},
   "reading.lineHeight": {},
+  "writing.extractNote": {},
+  "writing.extractHelp": {},
+  "writing.extractionComplete": {},
+  "writing.extractionSourceChanged": {},
   "writing.editHere": {},
   "writing.literalSlash": {},
   "writing.moveSection": {},
@@ -33393,6 +33477,18 @@ export const messageParamTypes = {
 } as const;
 
 export const enUS: Readonly<Record<MessageKey, string>> = {
+  "librarySearch.title": "Search library text and annotations",
+  "librarySearch.run": "Search",
+  "librarySearch.query": "Find a title, heading, body passage, field value, or annotation",
+  "librarySearch.searching": "Searching…",
+  "librarySearch.partial": "Showing partial results. Try a more specific phrase.",
+  "librarySearch.heading": "Heading",
+  "librarySearch.body": "Source",
+  "librarySearch.field": "Field value",
+  "librarySearch.annotation": "Annotation",
+  "librarySearch.noteTitle": "Note title",
+  "librarySearch.link": "Insert note link in original draft",
+  "librarySearch.quote": "Quote excerpt in original draft",
   "workspaceViews.currentDocumentGraph": "Current document graph",
   "workspaceViews.parentFolder": "Parent folder",
   "heading.waitForCurrentProjection": "The outline updates automatically when the current draft preview is ready.",
@@ -34135,6 +34231,9 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryView.pin": "Pin",
   "queryShortcut.addRow": "Add to shortcuts",
   "queryEdit.inlineDisclosure": "Edit actual properties in place",
+  "projectTemplate.project": "Project page",
+  "projectTemplate.meeting": "Meeting notes",
+  "projectTemplate.person": "Person profile",
   "sectionCapture.title": "Append material to a note",
   "sectionCapture.chooseNote": "Choose a destination note",
   "sectionCapture.noNote": "This library has no uniquely identified notes.",
@@ -34199,6 +34298,15 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryPlan.fileCreated": "File created",
   "queryPlan.fileModified": "File modified",
   "error.data.query.fileTimeUnavailable": "The requested file timestamp is unavailable in this snapshot.",
+  "queryPlan.resultStage": "Filter and calculate result rows",
+  "queryPlan.stageWhere": "Result filter (CEL, optional)",
+  "queryPlan.stageName": "New column name (optional)",
+  "queryPlan.stageExpression": "New column expression (CEL)",
+  "queryPlan.addStage": "Apply result filter and calculation",
+  "queryPlan.invalidStage": "Enter a filter or add a uniquely named calculated column to known outputs.",
+  "queryPlan.projectTasks": "Summarize tasks per project",
+  "queryPlan.projectOwnerHelp": "Use each note in this query as a project. Count tasks in live notes across the library, including projects with zero tasks.",
+  "queryPlan.projectOwnerQuery": "Choose an ordinary query that returns project notes.",
   "queryPlan.noteTypes": "Note types",
   "queryPlan.typeLabel": "Query type: {p0}",
   "queryPlan.removeCondition": "Remove existing condition",
@@ -36574,6 +36682,10 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "reading.fontSize": "Font size",
   "reading.lineWidth": "Line width",
   "reading.lineHeight": "Line height",
+  "writing.extractNote": "Extract to note",
+  "writing.extractHelp": "Save this content as a sibling note and replace it in the current draft with an undoable stable link.",
+  "writing.extractionComplete": "Note created and linked from the original draft.",
+  "writing.extractionSourceChanged": "Note created. The source or destination changed, so the original draft was kept.",
   "writing.editHere": "Edit here",
   "writing.literalSlash": "Type a literal /",
   "writing.moveSection": "Move section",

@@ -254,6 +254,12 @@ export type WritingIntent = {
     range: WritingRange;
     enabled: boolean;
 } | {
+    kind: "extractReference";
+    range: WritingRange;
+    section: boolean;
+    target: string;
+    title: string;
+} | {
     kind: "setLink";
     range: WritingRange;
     target: string;
@@ -923,11 +929,11 @@ export class WritingController {
         }
     }
     /** Factory runs after pending text settles, so it cannot use an old origin. */
-    async previewSectionMove(range: WritingRange, direction: "up" | "down"): Promise<WritingResult> {
+    async previewIntent(intent: WritingIntent): Promise<WritingResult> {
         await this.prepareCommand();
         const basis = this.requireMap(), snapshot = this.snapshot;
         const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial,
-            sourceHash: basis.map.sourceHash, intent: { kind: "moveSection", range, direction } });
+            sourceHash: basis.map.sourceHash, intent });
         if (!this.isSnapshotCurrent(snapshot)) throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
         return result;
     }

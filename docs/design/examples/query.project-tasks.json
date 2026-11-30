@@ -1,0 +1,129 @@
+{
+  "scope": {
+    "descendants": true,
+    "lifecycle": "live"
+  },
+  "types": [],
+  "select": [
+    {
+      "name": "project",
+      "expr": "project"
+    },
+    {
+      "name": "tasks",
+      "expr": "tasks"
+    },
+    {
+      "name": "completed",
+      "expr": "completed"
+    },
+    {
+      "name": "completionPercent",
+      "expr": "tasks == 0 ? 0 : completed * 100 / tasks"
+    }
+  ],
+  "order": [
+    {
+      "expr": "tasks",
+      "descending": true,
+      "nulls": "last"
+    }
+  ],
+  "advanced": {
+    "from": {
+      "scope": {
+        "descendants": true,
+        "lifecycle": "live"
+      },
+      "types": [],
+      "select": [],
+      "order": [],
+      "advanced": {
+        "unionAll": [
+          {
+            "scope": {
+              "directory": "Projects",
+              "descendants": true,
+              "lifecycle": "live"
+            },
+            "types": [],
+            "select": [
+              {
+                "name": "owner",
+                "expr": "self"
+              },
+              {
+                "name": "chosen",
+                "expr": "1"
+              },
+              {
+                "name": "total",
+                "expr": "0"
+              },
+              {
+                "name": "finished",
+                "expr": "0"
+              }
+            ],
+            "order": []
+          },
+          {
+            "scope": {
+              "descendants": true,
+              "lifecycle": "live"
+            },
+            "types": [
+              "task"
+            ],
+            "select": [
+              {
+                "name": "owner",
+                "expr": "field('tasks/project')"
+              },
+              {
+                "name": "chosen",
+                "expr": "0"
+              },
+              {
+                "name": "total",
+                "expr": "1"
+              },
+              {
+                "name": "finished",
+                "expr": "isAbsent(field('tasks/status')) || isNull(field('tasks/status')) ? 0 : (field('tasks/status') == 'done' ? 1 : 0)"
+              }
+            ],
+            "order": [],
+            "where": "!isAbsent(field('tasks/project')) && !isNull(field('tasks/project'))"
+          }
+        ]
+      },
+      "group": {
+        "keys": [
+          {
+            "name": "project",
+            "expr": "owner"
+          }
+        ],
+        "aggregates": [
+          {
+            "name": "selected",
+            "op": "sum",
+            "expr": "chosen"
+          },
+          {
+            "name": "tasks",
+            "op": "sum",
+            "expr": "total"
+          },
+          {
+            "name": "completed",
+            "op": "sum",
+            "expr": "finished"
+          }
+        ]
+      }
+    }
+  },
+  "where": "selected > 0"
+}

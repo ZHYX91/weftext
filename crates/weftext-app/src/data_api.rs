@@ -2861,9 +2861,16 @@ async fn pending_definition(
     Ok(Json(result))
 }
 
+#[derive(Deserialize)]
+struct DraftDefinitionRequest {
+    at: usize,
+    #[serde(flatten)]
+    request: DefinitionSaveRequest,
+}
+
 async fn draft_definition(
     State(state): State<AppState>,
-    RequestJson(req): RequestJson<DefinitionSaveRequest>,
+    RequestJson(DraftDefinitionRequest { at, request: req }): RequestJson<DraftDefinitionRequest>,
 ) -> ApiResult {
     writing_api::observe_snapshot(
         &state,
@@ -2939,9 +2946,9 @@ async fn draft_definition(
             freeze_query_definitions(core, context, BTreeMap::new())?;
             Ok(context.input.advanced.take().unwrap_or_default())
         })?;
-        let patch = weftext_data::upsert_saved_query_with_context(
+        let patch = weftext_data::insert_saved_query_at(
             &req.source,
-            None,
+            at,
             &key,
             &req.label,
             &binding,
@@ -5542,6 +5549,7 @@ mod tests {
         let retry = crate::create_note(
             State(state.clone()),
             crate::RequestJson(crate::CreateNote {
+                extracted_markup: None,
                 root: root.clone(),
                 parent: root,
                 name: "Committed".into(),

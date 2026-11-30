@@ -6,6 +6,18 @@
     "en-US"
   ],
   "messages": {
+    "librarySearch.title": {"zh-CN": "搜索全库原文与批注", "en-US": "Search library text and annotations", "params": {}},
+    "librarySearch.run": {"zh-CN": "搜索", "en-US": "Search", "params": {}},
+    "librarySearch.query": {"zh-CN": "查找标题、章节、正文、字段值或批注", "en-US": "Find a title, heading, body passage, field value, or annotation", "params": {}},
+    "librarySearch.searching": {"zh-CN": "正在搜索…", "en-US": "Searching…", "params": {}},
+    "librarySearch.partial": {"zh-CN": "仅显示部分命中。可使用更具体的搜索词。", "en-US": "Showing partial results. Try a more specific phrase.", "params": {}},
+    "librarySearch.heading": {"zh-CN": "章节", "en-US": "Heading", "params": {}},
+    "librarySearch.body": {"zh-CN": "原文", "en-US": "Source", "params": {}},
+    "librarySearch.field": {"zh-CN": "字段值", "en-US": "Field value", "params": {}},
+    "librarySearch.annotation": {"zh-CN": "批注", "en-US": "Annotation", "params": {}},
+    "librarySearch.noteTitle": {"zh-CN": "笔记标题", "en-US": "Note title", "params": {}},
+    "librarySearch.link": {"zh-CN": "在原草稿插入笔记链接", "en-US": "Insert note link in original draft", "params": {}},
+    "librarySearch.quote": {"zh-CN": "在原草稿引用片段", "en-US": "Quote excerpt in original draft", "params": {}},
     "workspaceViews.currentDocumentGraph": { "zh-CN": "当前文档关系图", "en-US": "Current document graph", "params": {} },
     "workspaceViews.parentFolder": { "zh-CN": "上级文件夹", "en-US": "Parent folder", "params": {} },
     "heading.waitForCurrentProjection": { "zh-CN": "等待当前草稿预览完成，大纲会自动更新。", "en-US": "The outline updates automatically when the current draft preview is ready.", "params": {} },
@@ -3800,6 +3812,9 @@
       "en-US": "Edit actual properties in place",
       "params": {}
     },
+    "projectTemplate.project": {"zh-CN": "项目页", "en-US": "Project page", "params": {}},
+    "projectTemplate.meeting": {"zh-CN": "会议记录", "en-US": "Meeting notes", "params": {}},
+    "projectTemplate.person": {"zh-CN": "人物笔记", "en-US": "Person profile", "params": {}},
     "sectionCapture.title": {"zh-CN": "追加资料到笔记", "en-US": "Append material to a note", "params": {}},
     "sectionCapture.chooseNote": {"zh-CN": "选择目标笔记", "en-US": "Choose a destination note", "params": {}},
     "sectionCapture.noNote": {"zh-CN": "当前库没有可唯一定位的笔记。", "en-US": "This library has no uniquely identified notes.", "params": {}},
@@ -4059,6 +4074,51 @@
     "error.data.query.fileTimeUnavailable": {
       "zh-CN": "此快照没有所请求的文件时间。",
       "en-US": "The requested file timestamp is unavailable in this snapshot.",
+      "params": {}
+    },
+    "queryPlan.resultStage": {
+      "zh-CN": "筛选与计算查询结果",
+      "en-US": "Filter and calculate result rows",
+      "params": {}
+    },
+    "queryPlan.stageWhere": {
+      "zh-CN": "结果筛选（CEL，可选）",
+      "en-US": "Result filter (CEL, optional)",
+      "params": {}
+    },
+    "queryPlan.stageName": {
+      "zh-CN": "新列名称（可选）",
+      "en-US": "New column name (optional)",
+      "params": {}
+    },
+    "queryPlan.stageExpression": {
+      "zh-CN": "新列计算式（CEL）",
+      "en-US": "New column expression (CEL)",
+      "params": {}
+    },
+    "queryPlan.addStage": {
+      "zh-CN": "采用结果筛选与计算",
+      "en-US": "Apply result filter and calculation",
+      "params": {}
+    },
+    "queryPlan.invalidStage": {
+      "zh-CN": "请输入筛选表达式，或为已知输出添加名称唯一的计算列。",
+      "en-US": "Enter a filter or add a uniquely named calculated column to known outputs.",
+      "params": {}
+    },
+    "queryPlan.projectTasks": {
+      "zh-CN": "按项目统计任务",
+      "en-US": "Summarize tasks per project",
+      "params": {}
+    },
+    "queryPlan.projectOwnerHelp": {
+      "zh-CN": "当前查询的每篇笔记作为一个项目，汇总整个库的活动任务、已完成数与完成率，保留零任务项目。",
+      "en-US": "Use each note in this query as a project. Count tasks in live notes across the library, including projects with zero tasks.",
+      "params": {}
+    },
+    "queryPlan.projectOwnerQuery": {
+      "zh-CN": "请先选择返回项目笔记的普通查询。",
+      "en-US": "Choose an ordinary query that returns project notes.",
       "params": {}
     },
     "queryPlan.noteTypes": {
@@ -16257,6 +16317,26 @@
     "reading.lineHeight": {
       "zh-CN": "行高",
       "en-US": "Line height",
+      "params": {}
+    },
+    "writing.extractNote": {
+      "zh-CN": "提取为笔记",
+      "en-US": "Extract to note",
+      "params": {}
+    },
+    "writing.extractHelp": {
+      "zh-CN": "将下方内容保存为同目录下的新笔记，并在原草稿留下可撤销的稳定链接。",
+      "en-US": "Save this content as a sibling note and replace it in the current draft with an undoable stable link.",
+      "params": {}
+    },
+    "writing.extractionComplete": {
+      "zh-CN": "已创建笔记，并在原草稿插入链接。",
+      "en-US": "Note created and linked from the original draft.",
+      "params": {}
+    },
+    "writing.extractionSourceChanged": {
+      "zh-CN": "已创建笔记。内容或位置已改变，原草稿已保留。",
+      "en-US": "Note created. The source or destination changed, so the original draft was kept.",
       "params": {}
     },
     "writing.editHere": {

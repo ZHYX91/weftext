@@ -1057,7 +1057,7 @@ fn provider_requirements(
                 .insert(id, series_policy_fingerprint(&p)?);
         }
         state.requirements.insert(baseline.clone(), req);
-        for branch in a.union_branches() {
+        for branch in a.row_sources() {
             visit(
                 branch,
                 schema,

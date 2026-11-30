@@ -25,7 +25,8 @@ test("visible Query conditions preserve native decimal precision, reference type
 });
 test("the shared filter vocabulary generates exact typed bounds, list membership, text and direct field state predicates", () => {
   const original = plan();
-  const [title, amount, project] = queryPlanFields(schema, original);
+  const fields = queryPlanFields(schema, original);
+  const [title, amount, project] = ["title", "amount", "project"].map(key => fields.find(field => field.key === key)!);
   for (const op of ["<=", ">="]) {
     assert.match(cel(addPlanFilter(original, amount, op, { kind: "decimal", value: "0.000000000000000001" }, schema)), new RegExp(op + ' decimal'));
   }

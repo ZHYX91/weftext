@@ -1,5 +1,5 @@
 import { ProposalCloseGuard } from "./proposal-close-guard";
-import { uiDisplayParameter } from "./ui-locale";
+import { locale, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, parseUiMessage, UiError, type UiText } from "./ui-locale";
 import { disposeUiTree, joinUiText } from "./ui-locale";
 import { apiErrorUiText, type ApiErrorBody } from "./api-error";
@@ -90,6 +90,8 @@ export interface KnowledgeAnnotation {
     target?: unknown;
 }
 export interface KnowledgeTemplate {
+    builtin?: boolean;
+    titleMessage?: unknown;
     id: string;
     title: string;
     description?: string;
@@ -252,6 +254,7 @@ export interface KnowledgePanel {
     environmentChanged(root: string): void;
     refresh(): Promise<void>;
     selectTab(tab: KnowledgePanelTab): void;
+    revealAnnotation(id: string): void;
     captureAnnotationSelection(): void;
     attachSurface(surface: HTMLElement | null, mappings?: KnowledgeTextMapping[]): void;
     dispose(): void;
@@ -1344,6 +1347,8 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         for (const annotation of snapshot?.annotations ?? []) {
             const id = annotation.annotationId ?? annotation.id;
             const card = element("article", "knowledge-card");
+            if (id) card.dataset.annotationId = id;
+            card.tabIndex = -1;
             card.append(element("span", "knowledge-badge", annotation.reviewState === "resolved" ? uiMessage("hostedReview.discussionResolved") : uiMessage("hostedReview.discussionUnresolved")), element("span", `knowledge-badge ${annotation.targetResolution === "exact" || annotation.targetResolution === "mapped" ? "" : "warning"}`, resolutionLabels[annotation.targetResolution ?? "unavailable"] ?? uiMessage("knowledge.targetUnavailable")));
             if (annotation.targetSummary)
                 card.append(element("p", "knowledge-help", annotation.targetSummary));
@@ -1689,7 +1694,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                     draft.presence[parameter.name] = parameter.required && parameter.default === undefined ? "value" : "omitted";
                 templateDrafts.set(key, draft);
             }
-            const card = section(template.title, template.description);
+            const card = section(template.builtin && template.titleMessage ? (parseUiMessage(template.titleMessage) ?? template.title) : template.title, template.description);
             const name = input(draft.name, uiMessage("recognition.newNoteName")), parent = input(draft.parent);
             name.oninput = () => { draft!.name = name.value; };
             parent.oninput = () => { draft!.parent = parent.value; };
@@ -1717,7 +1722,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 }));
             const parameters = draft.parameters;
             const currentParameters = (): Record<string, KnowledgeTemplateValue> => {
-                const values: Record<string, KnowledgeTemplateValue> = {};
+                const values: Record<string, KnowledgeTemplateValue> = template.builtin && template.id !== "native-note" ? { sectionLanguage: locale.current } : {};
                 for (const parameter of template.parameters ?? []) {
                     const mode = draft!.presence[parameter.name] ?? "omitted";
                     if (mode === "value")
@@ -2088,6 +2093,12 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         environmentChanged,
         refresh,
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
+        revealAnnotation(id) {
+            closeGuard.assertMutable(); tab = "annotations"; render();
+            const card = Array.from(container.querySelectorAll<HTMLElement>("[data-annotation-id]")).find(item => item.dataset.annotationId === id);
+            if (!card) throw new UiError(uiMessage("queryHit.changed"));
+            requestAnimationFrame(() => { if (card.isConnected) { card.focus(); card.scrollIntoView({block:"nearest"}); } });
+        },
         captureAnnotationSelection() {
             closeGuard.assertMutable();
             const context = host.context();

@@ -1529,7 +1529,7 @@ fn cel_literal_records_keep_member_types_authored_iteration_and_exact_nested_equ
 }
 
 #[test]
-fn unproved_exact_union_branches_remain_partial_instead_of_raw_text_keys() {
+fn unproved_exact_row_sources_remain_partial_instead_of_raw_text_keys() {
     let mut schema = custom_schema();
     let branch = |tag: &str, semantic: &str| Shape::Record {
         members: BTreeMap::from([
@@ -1843,4 +1843,52 @@ fn physical_file_time_filters_use_only_the_qualified_cut_and_typed_instants() {
         result.rows[0].cells["when"],
         Cell::value(NativeValue::Text("1970-01-02T00:00:00Z".into()))
     );
+}
+
+#[test]
+fn nested_result_stage_filters_aggregates_and_retains_projects_without_tasks() {
+    let schema = Schema::bundled().unwrap();
+    let mut project_a = note(A, "task", "");
+    let mut project_b = note(B, "task", "");
+    project_a.path = "Projects/A.typ".into();
+    project_b.path = "Projects/B.typ".into();
+    let assigned = note(
+        C,
+        "task",
+        &format!(", project: \"{}\", status: \"done\"", reference(A)),
+    );
+    let outside = note(
+        "190051ba-1707-44f6-9765-bd95c9b1b841",
+        "task",
+        &format!(", project: \"{}\", status: \"open\"", reference(C)),
+    );
+    let frozen = input(vec![project_a, project_b, assigned, outside]);
+    let plan: QueryPlan = serde_json::from_str(include_str!(
+        "../../../docs/design/examples/query.project-tasks.json"
+    ))
+    .unwrap();
+    let reads = query_read_requirements(&plan, &schema, &FrozenAdvancedInput::default()).unwrap();
+    assert_eq!(
+        reads.fields.into_iter().collect::<Vec<_>>(),
+        ["tasks/project", "tasks/status"]
+    );
+    let result = execute_query(&frozen, &plan, &schema).unwrap();
+    assert_eq!(result.coverage, "complete", "{:?}", result.diagnostics);
+    assert_eq!(result.rows.len(), 2);
+    for (index, (project, count, percent)) in [(A, 1, 100), (B, 0, 0)].into_iter().enumerate() {
+        let cells = &result.rows[index].cells;
+        assert!(result.rows[index].key.starts_with("group:"));
+        assert_eq!(
+            cells["project"],
+            Cell::value(NativeValue::Text(reference(project)))
+        );
+        assert_eq!(
+            cells["tasks"],
+            Cell::value(NativeValue::Int(count.to_string()))
+        );
+        assert_eq!(
+            cells["completionPercent"],
+            Cell::value(NativeValue::Int(percent.to_string()))
+        );
+    }
 }

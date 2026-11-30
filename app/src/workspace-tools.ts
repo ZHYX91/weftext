@@ -1,3 +1,4 @@
+import { openLibrarySearch, type SearchPage } from "./library-search";
 import { sourceDigest } from "./data-projection-read";
 import { type WorkspaceRibbon, type RibbonTab } from "./workspace-chrome";
 import { ProposalCloseGuard } from "./proposal-close-guard";
@@ -54,6 +55,7 @@ export interface WorkspaceToolsHost {
     selectSource(from: number, to: number): void;
     isReadingOutline?(): boolean;
     revealHeading?(heading: StructureHeading): boolean;
+    extractSection?(item: StructureHeading): void;
     moveSection?(item: StructureHeading, direction: "up" | "down"): void;
     beforeAction(): Promise<void>;
     canEditSource(): boolean;
@@ -197,7 +199,7 @@ export class WorkspaceTools {
         const outline = document.createElement("section");
         this.outlinePanel = new DocumentOutlineView(outline, {
             getDocument: host.getDocument, getOutlineSnapshot: host.getOutlineSnapshot,
-            selectSource: host.selectSource, moveSection: host.moveSection, isReadingOutline: host.isReadingOutline, revealHeading: host.revealHeading, notify: host.notify,
+            selectSource: host.selectSource, moveSection: host.moveSection, extractSection: host.extractSection, isReadingOutline: host.isReadingOutline, revealHeading: host.revealHeading, notify: host.notify,
             canNavigate: () => !this.closeGuard.frozen,
         });
         this.views = Object.freeze({ data: this.propertyPanel.element, knowledge: this.knowledgeContainer, query: this.queryPanel.element, outline });
@@ -294,6 +296,50 @@ export class WorkspaceTools {
             this.knowledgePanel.environmentChanged(root);
             this.queryPanel.environmentChanged(root);
         }
+    }
+    private lastLibrarySearch?: {root: string; needle: string};
+    findInLibrary(text: string): void {
+        const library = this.library;
+        if (!library?.workspaceId) throw new UiError(uiMessage("workspaceTools.openLibraryFirst"));
+        const root = library.root;
+        const currentLibrary = () => this.library?.root === root && this.library.workspaceId === library.workspaceId;
+        const writing = this.host.getDocument(), selection = this.host.sourceInsertionRange();
+        const end = this.closeGuard.begin();
+        openLibrarySearch(text || (this.lastLibrarySearch?.root === root ? this.lastLibrarySearch.needle : ""), {
+            end,
+            remember: needle => { this.lastLibrarySearch = {root, needle}; },
+            load: async needle => {
+                const page = await api<SearchPage>("/api/knowledge/search", {root, needle});
+                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+                return page;
+            },
+            insert: writing && selection && this.host.canEditSource() ? async source => {
+                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+                await this.host.applyPatch({from:selection.to,to:selection.to,text:source},writing);
+            } : undefined,
+            open: async (hit, needle) => {
+                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+                const opened = await api<OpenedDocument>("/api/data/open", {root,entityKey:hit.entityKey});
+                if (!currentLibrary() || await sourceDigest(opened.source) !== hit.sourceHash) {
+                    await this.host.releaseOpenedSession(opened.sessionId);
+                    throw new UiError(uiMessage("queryHit.changed"));
+                }
+                if (!await this.host.openResolvedConfirmed(opened)) return;
+                const active = this.host.getDocument();
+                if (!currentLibrary() || !active || active.source !== opened.source ||
+                    active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId)
+                    throw new UiError(uiMessage("queryHit.changed"));
+                if (hit.from !== null && hit.to !== null) {
+                    if (hit.to > active.source.length || (!hit.annotation && active.source.slice(hit.from,hit.to) !== needle))
+                        throw new UiError(uiMessage("queryHit.changed"));
+                    this.host.selectSource(hit.from,hit.to);
+                }
+                if (hit.annotation) {
+                    await this.show("knowledge");
+                    this.knowledgePanel.revealAnnotation(hit.annotation);
+                }
+            },
+        });
     }
     async search(text: string, includeBody: boolean): Promise<void> {
         return this.closeGuard.run(async () => {

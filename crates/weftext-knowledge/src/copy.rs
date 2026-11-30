@@ -576,6 +576,17 @@ fn saved_query_slots(
                 revision_slot,
             });
         }
+        if let Some(input) = &advanced.from {
+            visit(
+                input,
+                member(&fields, "from")?,
+                parsed,
+                source,
+                out,
+                depth + 1,
+                schema,
+            )?;
+        }
         if advanced.union_all.is_some() {
             let array = member(&fields, "unionAll")?
                 .to_untyped()
@@ -599,7 +610,7 @@ fn saved_query_slots(
                     )),
                 })
                 .collect::<Result<_>>()?;
-            if branches.len() != advanced.union_branches().len() {
+            if branches.len() != advanced.row_sources().len() {
                 return Err(KnowledgeError::new(
                     "definitionReferenceSlot",
                     weftext_messages::ErrorDescription::new(
@@ -607,7 +618,7 @@ fn saved_query_slots(
                     ),
                 ));
             }
-            for (plan, expr) in advanced.union_branches().iter().zip(branches) {
+            for (plan, expr) in advanced.row_sources().iter().zip(branches) {
                 visit(plan, expr, parsed, source, out, depth + 1, schema)?;
             }
         }

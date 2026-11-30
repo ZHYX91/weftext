@@ -7,6 +7,7 @@ import { action, fieldNames, typeNames, ui, valueEditor, emptyNativeValue, type 
 import { andPredicates, validateQueryPredicate, type QueryBoolean, type QueryPlan, type QueryPredicate, type QueryPredicateGroup } from "./query-plan";
 import { filterOperandShape, filterOperators, queryPredicate } from "./query-predicate";
 import { updateQueryChoices } from "./query-control-state";
+import { queryResultStageControls } from "./query-result-stage";
 import { queryRelationControls } from "./query-relation-controls";
 import { queryDateKind, querySortExpression, queryRelativeDateControls, type QueryDateField } from "./query-relative-date-controls";
 export interface PlanField {
@@ -51,7 +52,7 @@ function select(label: UiText, options: [
 }
 function labeled(label: UiText, input: HTMLElement): HTMLLabelElement { const wrapper = ui("label", "data-label", label); wrapper.append(input); return wrapper; }
 /** This proposal is owned by its caller, and applies only through its existing Draft writer. */
-export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, changed: () => void, references?: FormReferences, inputs?: AuthorInputSession, conditionLabel?: UiText): HTMLElement {
+export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, changed: () => void, references?: FormReferences, inputs?: AuthorInputSession, conditionLabel?: UiText, embedded = false): HTMLElement {
     const host = ui("section", "query-plan-controls"), actualSchema = schema ?? emptySchema(), fields = queryPlanFields(schema, plan);
     const error = ui("p", "data-warning");
     error.setAttribute("role", "status");
@@ -64,6 +65,21 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
             setUiText(error, e instanceof Error ? errorUiText(e) : String(e));
         }
     };
+    let requireAdoptedCondition = () => {};
+    const adoptPlan = (next: QueryPlan) => {
+        requireAdoptedCondition();
+        for (const key of Object.keys(plan) as (keyof QueryPlan)[]) delete plan[key];
+        Object.assign(plan, next);
+        changed();
+        host.replaceWith(queryPlanControls(plan, schema, changed, references, inputs, conditionLabel, embedded));
+    };
+    if (!embedded) {
+        host.append(queryResultStageControls(plan, schema, next => safely(() => adoptPlan(next()))));
+        if (plan.advanced?.from || plan.advanced?.unionAll) {
+            host.append(ui("pre", "", JSON.stringify(plan, null, 2)), error);
+            return host;
+        }
+    }
     if (schema?.types.length) {
         const types = ui("fieldset");
         types.append(ui("legend", "", message("queryPlan.noteTypes")));
@@ -100,6 +116,10 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     });
     const slots = new Set<string>();
     let composing = 0;
+    requireAdoptedCondition = () => {
+        if (composing || expression.value !== syncedExpression)
+            throw new UiError(message("queryRelations.adoptFilterFirst"));
+    };
     const apply = (next: QueryPredicate | undefined) => {
         if (composing) return;
         if (next !== undefined) validateQueryPredicate(next);
@@ -308,13 +328,7 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
         const relationHost = ui("div");
         const showRelations = () => relationHost.replaceChildren(queryRelationControls(plan,
             schema?.relations?.map(relation => relation.id) ?? [], next => safely(() => {
-                if (composing || expression.value !== syncedExpression)
-                    throw new UiError(message("queryRelations.adoptFilterFirst"));
-                // Keep the caller's proposal identity and rerender from its new plan.
-                for (const key of Object.keys(plan) as (keyof QueryPlan)[]) delete plan[key];
-                Object.assign(plan, next);
-                changed();
-                host.replaceWith(queryPlanControls(plan, schema, changed, references, inputs, conditionLabel));
+                adoptPlan(next);
             })));
         showRelations();
         host.append(relationHost);

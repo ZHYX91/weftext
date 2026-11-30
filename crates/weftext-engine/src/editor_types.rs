@@ -162,6 +162,12 @@ pub enum EditIntent {
         range: SourceRange,
         enabled: bool,
     },
+    ExtractReference {
+        range: SourceRange,
+        section: bool,
+        target: String,
+        title: String,
+    },
     SetLink {
         range: SourceRange,
         target: String,

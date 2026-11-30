@@ -719,7 +719,7 @@ export interface QueryRow {
 export function queryRowLifecycle(row: QueryRow, plan: QueryPlan | null): "live" | "trash" | null {
     if (row.lifecycle === "live" || row.lifecycle === "trash")
         return row.lifecycle;
-    if (plan?.advanced?.unionAll || plan?.advanced?.related || plan?.advanced?.call)
+    if (plan?.advanced?.unionAll || plan?.advanced?.from || plan?.advanced?.related || plan?.advanced?.call)
         return null;
     return plan?.scope.lifecycle ?? null;
 }

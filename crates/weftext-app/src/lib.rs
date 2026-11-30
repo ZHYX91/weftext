@@ -593,6 +593,7 @@ struct CreateLibraryRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CreateNote {
+    extracted_markup: Option<String>,
     root: String,
     parent: String,
     name: String,
@@ -797,7 +798,24 @@ async fn create_note(
         let id = req
             .operation_id
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let receipt = c.create_note_with_id(req.root, req.parent, &req.name, &id)?;
+        let receipt = if let Some(markup) = req.extracted_markup {
+            let title = weftext_engine::encode_literal(&req.name)
+                .map_err(|e| CoreError::from_engine("invalidName", e))?;
+            let preview = c.prepare_operation(weftext_core::OperationRequest {
+                operation_id: id.clone(),
+                root: req.root,
+                intent: weftext_core::OperationIntent::NewNode {
+                    parent: req.parent,
+                    name: req.name,
+                    source: Some(format!(
+                        "#set document(title: [{title}])\n#title()\n\n{markup}\n"
+                    )),
+                },
+            })?;
+            c.execute_operation(&id, &preview.plan_id)?
+        } else {
+            c.create_note_with_id(req.root, req.parent, &req.name, &id)?
+        };
         Ok((c.operation_details(&id)?, receipt))
     })
     .await?;

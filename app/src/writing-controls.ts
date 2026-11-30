@@ -211,7 +211,7 @@ export async function insertWritingBlock(controller: WritingController, initial 
 }
 export async function moveWritingSection(controller: WritingController, range: WritingRange, direction: "up" | "down"): Promise<void> {
     const snapshot = controller.snapshot;
-    const result = await controller.previewSectionMove(range, direction);
+    const result = await controller.previewIntent({ kind: "moveSection", range, direction });
     if (!controller.isSnapshotCurrent(snapshot) || result.patches.length !== 1)
         throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
     const patch = result.patches[0];

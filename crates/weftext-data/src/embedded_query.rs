@@ -139,7 +139,7 @@ fn static_key(raw: &str) -> Option<String> {
 fn editable_producer(plan: &QueryPlan) -> bool {
     plan.unnest.is_none()
         && plan.advanced.as_ref().is_none_or(|a| {
-            a.call.is_some() && a.union_all.is_none() && a.distinct.is_none() && a.related.is_none()
+            a.call.is_some() && !a.has_row_source() && a.distinct.is_none() && a.related.is_none()
         })
 }
 

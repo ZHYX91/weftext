@@ -1606,6 +1606,9 @@ pub(crate) fn evaluate(
     let self_shape = Shape::Scalar {
         semantic: "node_ref".into(),
     };
+    let file_time_shape = Shape::Scalar {
+        semantic: "instant".into(),
+    };
     for name in prepared.inputs() {
         let Some(cell) = cells.get(name) else {
             continue;
@@ -1619,7 +1622,11 @@ pub(crate) fn evaluate(
                     env.parameter_shapes
                         .get(name)
                         .or_else(|| schema.field(name).map(|f| &f.shape))
-                        .or_else(|| (name == "self").then_some(&self_shape)),
+                        .or_else(|| (name == "self").then_some(&self_shape))
+                        .or_else(|| {
+                            matches!(name.as_str(), "fileCreated" | "fileModified")
+                                .then_some(&file_time_shape)
+                        }),
                     &failures,
                 ),
             ),
@@ -3801,6 +3808,7 @@ pub fn upsert_saved_query(
         schema,
         None,
         true,
+        None,
     )
 }
 /// The host supplies the exact callee/config closure frozen for this save.
@@ -3825,6 +3833,32 @@ pub fn upsert_saved_query_with_context(
         schema,
         Some(context),
         true,
+        None,
+    )
+}
+/// Insert a new embedded declaration at a cursor in the frozen source.
+#[allow(clippy::too_many_arguments)]
+pub fn insert_saved_query_at(
+    source: &str,
+    at: usize,
+    key: &str,
+    label: &str,
+    binding: &SavedQueryBinding,
+    plan: &QueryPlan,
+    schema: &Schema,
+    context: &FrozenAdvancedInput,
+) -> Result<FieldPatch> {
+    upsert_saved_query_impl(
+        source,
+        None,
+        key,
+        label,
+        binding,
+        plan,
+        schema,
+        Some(context),
+        true,
+        Some(at),
     )
 }
 /// Reconstruct only a previously decided save. Core must compare the exact
@@ -3849,6 +3883,7 @@ pub fn upsert_saved_query_replay(
         schema,
         None,
         false,
+        None,
     )
 }
 #[allow(clippy::too_many_arguments)]
@@ -3862,6 +3897,7 @@ fn upsert_saved_query_impl(
     schema: &Schema,
     context: Option<&FrozenAdvancedInput>,
     validate: bool,
+    insertion: Option<usize>,
 ) -> Result<FieldPatch> {
     if !uuid_v4(key) || existing_key.is_some_and(|old| old != key) {
         return Err(DataError::new(
@@ -3941,8 +3977,27 @@ fn upsert_saved_query_impl(
             weftext_engine::certify_metadata_declaration(source, "weftext").ok_or_else(|| {
                 DataError::new(weftext_messages::UiMessage::error_data_query_definition_insertion_requires_qualified_root())
             })?;
-        let from = root.to;
-        (from, from, format!("\n#{declaration}\n"))
+        if let Some(at) = insertion {
+            if at < root.to {
+                return Err(DataError::unavailable(
+                    weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(),
+                ));
+            }
+            let text = weftext_engine::format_body_insertion(
+                source,
+                at,
+                &format!("#{declaration}"),
+            )
+            .map_err(|_| {
+                DataError::unavailable(
+                    weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(),
+                )
+            })?;
+            (at, at, text)
+        } else {
+            let from = root.to;
+            (from, from, format!("\n#{declaration}\n"))
+        }
     };
     let patched = format!("{}{}{}", &source[..from], text, &source[to..]);
     let after = saved_queries(&patched)?;

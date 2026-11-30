@@ -834,6 +834,62 @@ pub fn encode_string(text: &str) -> Result<String, EngineError> {
     Ok(encoded)
 }
 
+/// Place a producer's certified Typst block at a byte address in the current
+/// document. Used by the typed query authoring path as well as editor commands.
+pub fn format_body_insertion(source: &str, at: usize, body: &str) -> Result<String, EngineError> {
+    let map = inspect_editor(source);
+    body_block_insertion(source, &map, at, body)
+}
+fn body_block_insertion(
+    source: &str,
+    map: &EditorMap,
+    at: usize,
+    body: &str,
+) -> Result<String, EngineError> {
+    if !map.syntax_valid
+        || map.unavailable_reason.is_some()
+        || !everyday::insertion_allowed(source, map, at)
+    {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(),
+        ));
+    }
+    let before = &source[..at];
+    let after = &source[at..];
+    let newline = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let gap = |empty: bool, adjacent: usize| {
+        newline.repeat(if empty {
+            0
+        } else {
+            2usize.saturating_sub(adjacent)
+        })
+    };
+    let prefix = gap(
+        before.is_empty(),
+        before
+            .chars()
+            .rev()
+            .filter(|c| *c != '\r')
+            .take_while(|c| *c == '\n')
+            .take(2)
+            .count(),
+    );
+    let suffix = gap(
+        after.is_empty(),
+        after
+            .chars()
+            .filter(|c| *c != '\r')
+            .take_while(|c| *c == '\n')
+            .take(2)
+            .count(),
+    );
+    Ok(format!("{prefix}{body}{suffix}"))
+}
+
 pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineError> {
     if request.source_hash != source_hash(source) {
         return Err(EngineError::new(
@@ -858,7 +914,13 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             level,
         } => everyday::convert(source, &map, range, target, *level, &mut patches)?,
         EditIntent::MoveSection { range, direction } => {
-            selection_override = Some(everyday::move_section(source, &map, range, direction, &mut patches)?);
+            selection_override = Some(everyday::move_section(
+                source,
+                &map,
+                range,
+                direction,
+                &mut patches,
+            )?);
         }
         EditIntent::MoveBodyBlock { range, direction } => {
             everyday::move_block(source, &map, range, direction, &mut patches)?
@@ -883,19 +945,9 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                     weftext_messages::UiMessage::error_engine_editor_image_binding_unverified(),
                 ));
             }
-            if !everyday::insertion_allowed(source, &map, *at) {
-                return Err(EngineError::new(
-                    weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(),
-                ));
-            }
             let body = encode_block(block)?;
-            let before = &source[..*at];
-            let after = &source[*at..];
-            let newline = if source.contains("\r\n") { "\r\n" } else { "\n" };
-            let gap = |empty: bool, adjacent: usize| newline.repeat(if empty { 0 } else { 2usize.saturating_sub(adjacent) });
-            let prefix = gap(before.is_empty(), before.chars().rev().filter(|c| *c != '\r').take_while(|c| *c == '\n').take(2).count());
-            let suffix = gap(after.is_empty(), after.chars().filter(|c| *c != '\r').take_while(|c| *c == '\n').take(2).count());
-            push_patch(&mut patches, source, *at..*at, format!("{prefix}{body}{suffix}"));
+            let text = body_block_insertion(source, &map, *at, &body)?;
+            push_patch(&mut patches, source, *at..*at, text);
         }
         EditIntent::SetHeadingLevel { range, level } => {
             check_level(*level)?;
@@ -925,17 +977,55 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         EditIntent::SetRunIn { range, enabled } => {
             edit_run_in(source, &map, range, *enabled, &mut patches)?
         }
+        EditIntent::ExtractReference {
+            range,
+            section,
+            target,
+            title,
+        } => {
+            exact_range(source, range)?;
+            let area = everyday::extractable_range(source, &map, range, *section)?;
+            if !target.starts_with("weftext-node://")
+                || !crate::render::safe_url(target)
+                || !standard_binding_available(source, "link")
+                || title.trim().is_empty()
+            {
+                return Err(EngineError::new(
+                    weftext_messages::UiMessage::error_engine_editor_link_scheme_unsupported(),
+                ));
+            }
+            let reference = format!(
+                "#link({})[{}]",
+                encode_string(target)?,
+                encode_literal(title)?
+            );
+            selection_override = Some(area.start);
+            push_patch(&mut patches, source, area, reference);
+        }
         EditIntent::SetLink { range, target } => {
             exact_range(source, range)?;
             if !crate::render::safe_url(target) {
-                return Err(EngineError::new(weftext_messages::UiMessage::error_engine_editor_link_scheme_unsupported()));
+                return Err(EngineError::new(
+                    weftext_messages::UiMessage::error_engine_editor_link_scheme_unsupported(),
+                ));
             }
             let call = format!("link({})", encode_string(target)?);
-            selection_override = Some(inline_edit(source, &map, range, "link", &call, &mut patches)?);
+            selection_override = Some(inline_edit(
+                source,
+                &map,
+                range,
+                "link",
+                &call,
+                &mut patches,
+            )?);
         }
         EditIntent::SetInline { range, format } => {
             exact_range(source, range)?;
-            let kind = match format { InlineFormat::Strong => "strong", InlineFormat::Emph => "emph", InlineFormat::Strike => "strike" };
+            let kind = match format {
+                InlineFormat::Strong => "strong",
+                InlineFormat::Emph => "emph",
+                InlineFormat::Strike => "strike",
+            };
             selection_override = Some(inline_edit(source, &map, range, kind, kind, &mut patches)?);
         }
         EditIntent::ReplaceMath {
@@ -1017,10 +1107,18 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         }
     }
     let mut out = finish(source, patches)?;
-    if let EditIntent::InsertBlock { at, block: BlockInsert::Table { .. } | BlockInsert::ClipboardTable { .. } } = &request.intent
+    if let EditIntent::InsertBlock {
+        at,
+        block: BlockInsert::Table { .. } | BlockInsert::ClipboardTable { .. },
+    } = &request.intent
         && let Some(patch) = out.patches.first()
-        && let Some(cell) = out.map.structures.iter()
-            .find(|s| s.kind == "table" && s.range.from >= *at && s.range.to <= at + patch.insert.len())
+        && let Some(cell) = out
+            .map
+            .structures
+            .iter()
+            .find(|s| {
+                s.kind == "table" && s.range.from >= *at && s.range.to <= at + patch.insert.len()
+            })
             .and_then(|s| s.table.as_ref())
             .and_then(|table| table.cells.first())
     {

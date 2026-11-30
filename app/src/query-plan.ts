@@ -122,6 +122,7 @@ export interface QueryPlan {
         default?: NativeValue;
     }[];
     advanced?: {
+        from?: QueryPlan;
         unionAll?: QueryPlan[];
         distinct?: {
             name: string;
@@ -263,9 +264,13 @@ export function parseQueryPlan(source: string): QueryPlan {
         if (advanced != null) {
             if (typeof advanced !== "object" || Array.isArray(advanced))
                 throw new UiError(message("queryValidation.advancedObjectRequired"));
-            const unknown = Object.keys(advanced).find(key => !["unionAll", "distinct", "related", "call"].includes(key));
+            const unknown = Object.keys(advanced).find(key => !["from", "unionAll", "distinct", "related", "call"].includes(key));
             if (unknown)
                 throw new UiError(displayMessage("queryValidation.unknownPlanMember", { p0: uiDisplayParameter(unknown) }));
+            if (["from", "unionAll", "related", "call"].filter(key => Object.hasOwn(advanced, key)).length > 1)
+                throw new UiError(message("error.data.queryAdvanced.queryRequiresOneProducerNode"));
+            if ("from" in advanced)
+                advanced.from = visit(advanced.from, depth + 1);
             if ("unionAll" in advanced) {
                 if (!Array.isArray(advanced.unionAll) || !advanced.unionAll.length)
                     throw new UiError(message("queryValidation.unionSourcesRequired"));

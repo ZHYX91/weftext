@@ -766,10 +766,10 @@ export class EmbeddedQueryController {
         }
         const inputs = state.authorInputs ??= this.host.authorInputs?.();
         const conditionLabel = () => `${uiTextValue(item.label)} ${uiTextValue(message("embeddedQuery.conditionLabel"))}`;
-        const partial = !!(plan.unnest || plan.advanced?.unionAll || plan.advanced?.distinct || plan.advanced?.related);
+        const partial = !!(plan.unnest || plan.advanced?.unionAll || plan.advanced?.from || plan.advanced?.distinct || plan.advanced?.related);
         if (partial) builder.append(element("p", "embedded-query-help", message("embeddedQuery.partialBuilder")));
         else builder.append(plan.advanced?.call ? queryCallControls(plan, inputs)
-            : queryPlanControls(plan, this.formSchema, changed, undefined, inputs, conditionLabel));
+            : queryPlanControls(plan, this.formSchema, changed, undefined, inputs, conditionLabel, true));
         const add = (role: string, label: UiText, value: string, update: (value: string) => void, multiline = false): HTMLInputElement | HTMLTextAreaElement => { const field = element("label", "embedded-query-field", label), input = multiline ? element("textarea", "embedded-query-input") : element("input", "embedded-query-input"); input.value = value; inputs?.bind(input, `query-author:${role}`); input.dataset.controlKey = JSON.stringify(["embedded-query-builder", item.id, role]); setUiAttr(input, "aria-label", () => `${uiTextValue(item.label)} ${uiTextValue(label)}`); input.oninput = () => update(input.value); field.append(input); builder.append(field); return input; };
         if (partial && (plan.where == null || typeof plan.where === "string"))
             add("condition", conditionLabel, plan.where ?? "", value => {

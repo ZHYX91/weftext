@@ -146,3 +146,10 @@ textarea.data-input { resize: vertical; }
 .data-confirm-dialog button { margin: 7px 7px 0 0; }
 @media(max-width:900px) { .data-panel { width: 290px; } .query-controls { max-height: 45vh; } }
 @media(max-width:640px) { .data-panel { width: 100%; border-left: 0; border-top: 1px solid var(--border,#e3e5df); max-height: 50vh; } .query-panel { min-width: 0; width: 100%; } .query-controls { max-height: none; } .query-scope-row,.query-presentation { gap: 8px; } .data-button { min-height: 36px; } .capture-dialog { padding: 16px; max-height: 90vh; } }
+
+.library-search { width: min(46rem, calc(100vw - 2rem)); }
+.library-search form, .library-search-results header { display: flex; align-items: center; gap: .65rem; }
+.library-search form input { flex: 1; min-width: 0; }
+.library-search-results { max-height: 55vh; overflow: auto; display: grid; gap: .6rem; }
+.library-search-results article { overflow-wrap: anywhere; }
+.library-search-results article button { margin-inline-end: .4rem; }
