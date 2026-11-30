@@ -332,3 +332,8 @@ strong > .literal-input, em > .literal-input, a > .literal-input { width: auto; 
 .workspace-ribbon .document-notes-summary { flex-wrap: nowrap; gap: 6px; }
 .workspace-ribbon .document-notes-status { margin: 0; white-space: nowrap; }
 .source-history-controls { display: flex; align-items: center; gap: 4px; }
+
+.selection-review-actions { position: fixed; z-index: 18; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line, #c6ceca); border-radius: 6px; background: var(--paper, #fff); box-shadow: 0 2px 8px #152b241a; }
+.selection-review-actions[hidden] { display: none; }
+.selection-review-actions button { padding: .35em .65em; font: inherit; font-size: .82rem; color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+.selection-review-actions button:is(:hover, :focus-visible) { background: var(--accent-soft, #e7eee9); }

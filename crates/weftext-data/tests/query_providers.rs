@@ -407,6 +407,8 @@ fn provider_runtime_records_dynamic_positive_and_negative_exact_selection_withou
     ] {
         let mut input = empty(FrozenAdvancedInput::default());
         input.notes.push(FrozenNote {
+            file_created: None,
+            file_modified: None,
             entity_key: "owner".into(),
             path: "resource:owner".into(),
             source: String::new(),

@@ -15,7 +15,7 @@ import { mediaCellReferences } from "./hosted-media-state";
 import { TagTree, tagPredicate, type TagMatchMode } from "./tag-tree";
 import { tagPicker } from "./tag-picker";
 import type { RegistryCatalog } from "./hosted-navigation-registry-state";
-type Product = "title" | "body" | "headings" | "types" | "self";
+type Product = "title" | "body" | "headings" | "types" | "self" | "fileCreated" | "fileModified";
 type Resource = {
     resource: string;
     title: string;
@@ -75,7 +75,7 @@ export interface HostedRequests {
     request<T>(path: string, body?: unknown): Promise<T>;
     runQuery<T>(path: "query" | "query/embedded/run", body: unknown, signal: AbortSignal): Promise<T>;
 }
-const productNames: Record<Product, UiText> = { title: message("queryColumn.title"), body: message("hostedQuery.productBody"), headings: message("hostedQuery.productHeadings"), types: message("queryPlan.noteTypes"), self: message("hostedQuery.productSelf") };
+const productNames: Record<Product, UiText> = { fileCreated: message("queryPlan.fileCreated"), fileModified: message("queryPlan.fileModified"), title: message("queryColumn.title"), body: message("hostedQuery.productBody"), headings: message("hostedQuery.productHeadings"), types: message("queryPlan.noteTypes"), self: message("hostedQuery.productSelf") };
 const basePlan = (): QueryPlan => ({ scope: { descendants: true, lifecycle: "live" }, types: [], select: [], order: [] });
 const initial = (): Draft => ({ resources: [], fields: [], products: [], relations: [], providers: {}, seriesPolicies: {}, plan: JSON.stringify(basePlan(), null, 2), parameters: "{}", owner: "", definition: "", selection: "current", revision: "" });
 function select(role: string, label: UiText, options: [
@@ -371,7 +371,7 @@ export class HostedQuery {
             group.append(ui("p", "hint", message("hostedQuery.unappliedScopeHelp")));
         if (!parsed)
             group.append(ui("p", "hint", message("hostedQuery.invalidPlanScopeHelp")));
-        if (parsed?.advanced?.call || parsed?.advanced?.unionAll)
+        if (parsed?.advanced?.call || parsed?.advanced?.unionAll || parsed?.advanced?.from)
             group.append(ui("p", "hint", message("hostedQuery.outerScopeHelp")));
         const apply = action(message("hostedQuery.applyScope"), () => {
             try {
@@ -442,7 +442,8 @@ export class HostedQuery {
                     setUiText(this.message, message("hostedQuery.controlProposalSuperseded"));
                     return;
                 }
-                this.writePlan(parseQueryPlan(JSON.stringify(proposal)));
+                try { this.writePlan(parseQueryPlan(JSON.stringify(proposal))); }
+                catch (error) { setUiText(this.message, error instanceof Error ? errorUiText(error) : String(error)); }
             }));
             visual.append(controls);
         }
@@ -520,7 +521,7 @@ export class HostedQuery {
                     if (!chosen.reference || !this.tagTree?.byRef.has(chosen.reference))
                         throw new UiError(message("hostedQuery.tagRequired"));
                     const plan = parseQueryPlan(this.draft.plan);
-                    if (plan.advanced?.call || plan.advanced?.unionAll)
+                    if (plan.advanced?.call || plan.advanced?.unionAll || plan.advanced?.from)
                         throw new UiError(message("hostedQuery.nestedTagConditionRefused"));
                     const field = this.catalog.formSchema?.fields.find(field => field.key === "tags");
                     if (!field)

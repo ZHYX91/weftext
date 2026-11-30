@@ -102,7 +102,7 @@ export function occurrenceViewControls(view: OccurrenceView, columns: string[], 
     host.append(reset);
     return host;
 }
-export function renderOccurrenceCards(host: HTMLElement, result: QueryResult, view: OccurrenceView, open: (row: QueryRow) => HTMLElement): void {
+export function renderOccurrenceCards(host: HTMLElement, result: QueryResult, view: OccurrenceView, open: (row: QueryRow) => HTMLElement, laneAction?: (field: string, sample: QueryRow) => HTMLElement | undefined): void {
     const columns = result.columns ?? [...new Set(result.rows.flatMap(row => Object.keys(row.cells)))];
     const show = (container: HTMLElement, rows: QueryRow[]) => {
         for (const row of rows) {
@@ -123,6 +123,10 @@ export function renderOccurrenceCards(host: HTMLElement, result: QueryResult, vi
     for (const group of occurrenceBuckets(result.rows, field, view.kind === "calendar")) {
         const lane = ui("section", "embedded-query-lane");
         lane.append(ui("h4", "", () => `${uiTextValue(group.label)} · ${uiTextValue(group.rows.length)}`));
+        if (view.kind === "board" && group.rows.length) {
+            const add = laneAction?.(field, group.rows[0]);
+            if (add) lane.append(add);
+        }
         show(lane, group.rows);
         host.append(lane);
     }

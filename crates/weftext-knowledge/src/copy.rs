@@ -295,6 +295,19 @@ fn saved_query_slots(
             source: &str,
             out: &mut SavedQueryReferenceSlots,
         ) -> Result<()> {
+            if expr.to_untyped().cast::<ast::Dict>().is_some() {
+                let entries = members(expr)?;
+                for column in columns {
+                    expression(
+                        member(&entries, &column.name)?,
+                        &column.expr,
+                        parsed,
+                        source,
+                        out,
+                    )?;
+                }
+                return Ok(());
+            }
             let entries = array(expr)?;
             if entries.len() != columns.len() {
                 return Err(KnowledgeError::new(
@@ -443,6 +456,10 @@ fn saved_query_slots(
                 ));
             }
             for (expr, order) in orders.into_iter().zip(&plan.order) {
+                // A short sort is restricted to a single identifier, which has no typed reference literal.
+                if expr.to_untyped().cast::<ast::Str>().is_some() {
+                    continue;
+                }
                 expression(
                     member(&members(expr)?, "expr")?,
                     &order.expr,
@@ -576,6 +593,17 @@ fn saved_query_slots(
                 revision_slot,
             });
         }
+        if let Some(input) = &advanced.from {
+            visit(
+                input,
+                member(&fields, "from")?,
+                parsed,
+                source,
+                out,
+                depth + 1,
+                schema,
+            )?;
+        }
         if advanced.union_all.is_some() {
             let array = member(&fields, "unionAll")?
                 .to_untyped()
@@ -599,7 +627,7 @@ fn saved_query_slots(
                     )),
                 })
                 .collect::<Result<_>>()?;
-            if branches.len() != advanced.union_branches().len() {
+            if branches.len() != advanced.row_sources().len() {
                 return Err(KnowledgeError::new(
                     "definitionReferenceSlot",
                     weftext_messages::ErrorDescription::new(
@@ -607,7 +635,7 @@ fn saved_query_slots(
                     ),
                 ));
             }
-            for (plan, expr) in advanced.union_branches().iter().zip(branches) {
+            for (plan, expr) in advanced.row_sources().iter().zip(branches) {
                 visit(plan, expr, parsed, source, out, depth + 1, schema)?;
             }
         }

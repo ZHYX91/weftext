@@ -580,6 +580,7 @@ export class DataPanel {
     }
 }
 export interface CaptureContext {
+    taskStatus?: string;
     root: string;
     parent?: string;
 }
@@ -675,7 +676,7 @@ export class QuickCapture {
         const fields = ui("div", "capture-fields");
         let values = new Map<string, NativeValue>();
         form.append(fields);
-        type.onchange = () => {
+        const populateFields = (initial = false) => {
             this.dispose();
             fields.replaceChildren();
             values = new Map();
@@ -684,8 +685,9 @@ export class QuickCapture {
                 const heading = container instanceof HTMLDetailsElement ? ui("summary", "", fieldNames[field.key] ?? field.key) : ui("h3", "", () => `${uiTextValue(fieldNames[field.key] ?? field.key)}${uiTextValue(required ? " *" : "")}`);
                 container.append(heading);
                 const addEditor = (): void => {
-                    this.markInput();
-                    const value = field.id === "tasks/reminder" ? newReminder("absolute") : emptyNativeValue(field.shape, schema);
+                    if (!initial) this.markInput();
+                    const value: NativeValue = this.context.taskStatus && field.id === "tasks/status" ? { kind: "text", value: this.context.taskStatus }
+                        : field.id === "tasks/reminder" ? newReminder("absolute") : emptyNativeValue(field.shape, schema);
                     values.set(field.key, value);
                     const changed = (next: NativeValue): void => { if (this.closeGuard.frozen) return; this.markInput(); values.set(field.key, next); };
                     if (field.id === "tasks/reminder") {
@@ -694,7 +696,7 @@ export class QuickCapture {
                         this.reminderDisposers.push(form.dispose);
                     } else container.append(valueEditor(field.shape, value, schema, changed, fieldNames[field.key] ?? field.key, {fieldId:field.id,path:[]}, 0, this.references));
                 };
-                if (required)
+                if (required || this.context.taskStatus && field.id === "tasks/status")
                     addEditor();
                 else {
                     const add = action(uiMessage("quickCapture.fillField"), () => { add.remove(); addEditor(); });
@@ -703,6 +705,19 @@ export class QuickCapture {
                 fields.append(container);
             }
         };
+        type.onchange = () => populateFields();
+        if (this.context.taskStatus) {
+            const task = [...type.options].find(option => option.value === "tasks/task" || schema.aliases[option.value] === "tasks/task");
+            if (!task) throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
+            type.value = task.value;
+            type.disabled = true;
+            const status = fieldsForTypes(schema, [task.value]).find(({ field }) => field.id === "tasks/status")?.field;
+            if (!status) throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
+            const statusShape = resolveShape(status.shape, schema);
+            if (statusShape.kind !== "enum" || !statusShape.values.includes(this.context.taskStatus))
+                throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
+            populateFields(true);
+        }
         form.append(labelFor(uiMessage("quickCapture.bodyHeading"), body), body);
         const feedback = ui("p", "data-help", uiMessage("quickCapture.clearAfterOpenHelp"));
         feedback.setAttribute("aria-live", "polite");
@@ -763,8 +778,8 @@ export class QuickCapture {
                         title.value = "";
                         body.value = "";
                         values.clear();
-                        type.value = "";
-                        fields.replaceChildren();
+                        if (this.context.taskStatus) populateFields(true);
+                        else { type.value = ""; fields.replaceChildren(); }
                     }
                     feedback.className = "data-help";
                     setUiText(feedback, unchanged ? uiMessage("quickCapture.createdOpened") : uiMessage("quickCapture.createdWithNewInput"));

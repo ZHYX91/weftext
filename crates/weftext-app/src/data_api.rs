@@ -156,6 +156,7 @@ struct ProjectionRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FieldEdit {
+    expected_schema_revision: Option<String>,
     session_id: String,
     source: String,
     serial: u64,
@@ -494,6 +495,15 @@ async fn edit(
     let (config, resolved) =
         core_call(&state, move |core| resolved_schema(core, &loc.root)).await?;
     let source = req.source.clone();
+    if req.expected_schema_revision.is_some()
+        && req.expected_schema_revision.as_ref() != config.revision.as_ref()
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "configConflict",
+            UiMessage::error_api_data_exact_schema_base_changed(),
+        ));
+    }
     let relation_schema = resolved.clone();
     let field_id = resolved
         .field(&req.key)
@@ -1771,6 +1781,8 @@ fn query_snapshot_impl(
             versions.push(json!({"entityKey":entity_key,"path":file.path,"baseId":file.base_id,
                 "revision":file.revision,"currentness":file.currentness,"sourceHash":weftext_engine::source_hash(&source)}));
             notes.push(weftext_data::FrozenNote {
+                file_created: file.created,
+                file_modified: file.modified,
                 entity_key,
                 path: file.path,
                 source,
@@ -2076,6 +2088,15 @@ fn freeze_query_definitions_with_draft_inner(
             let demands =
                 weftext_data::query_read_requirements(&frozen.plan, &frozen.schema, &context)
                     .map_err(|error| CoreError::from_data("invalidQuery", error))?;
+            if demands.host_note {
+                let (owner, _) = draft.ok_or_else(|| {
+                    CoreError::new(
+                        "queryHostRequired",
+                        UiMessage::error_data_query_host_note_required(),
+                    )
+                })?;
+                context.host_note = Some(owner.to_owned());
+            }
             if demands.tag_structure {
                 if !frozen
                     .scope_cuts
@@ -2840,9 +2861,16 @@ async fn pending_definition(
     Ok(Json(result))
 }
 
+#[derive(Deserialize)]
+struct DraftDefinitionRequest {
+    at: usize,
+    #[serde(flatten)]
+    request: DefinitionSaveRequest,
+}
+
 async fn draft_definition(
     State(state): State<AppState>,
-    RequestJson(req): RequestJson<DefinitionSaveRequest>,
+    RequestJson(DraftDefinitionRequest { at, request: req }): RequestJson<DraftDefinitionRequest>,
 ) -> ApiResult {
     writing_api::observe_snapshot(
         &state,
@@ -2918,9 +2946,9 @@ async fn draft_definition(
             freeze_query_definitions(core, context, BTreeMap::new())?;
             Ok(context.input.advanced.take().unwrap_or_default())
         })?;
-        let patch = weftext_data::upsert_saved_query_with_context(
+        let patch = weftext_data::insert_saved_query_at(
             &req.source,
-            None,
+            at,
             &key,
             &req.label,
             &binding,
@@ -4465,6 +4493,7 @@ mod tests {
         let source = format!("// 前😀\r\n{original}");
         let session = document["sessionId"].as_str().unwrap().to_string();
         let request = FieldEdit {
+            expected_schema_revision: None,
             session_id: session.clone(),
             source: source.clone(),
             serial: 1,
@@ -4487,6 +4516,7 @@ mod tests {
         let result = edit(
             State(state.clone()),
             crate::RequestJson(FieldEdit {
+                expected_schema_revision: None,
                 session_id: session,
                 source,
                 serial: 1,
@@ -5227,6 +5257,7 @@ mod tests {
         let failed = edit(
             State(state),
             crate::RequestJson(FieldEdit {
+                expected_schema_revision: None,
                 session_id: session,
                 source,
                 serial: 1,
@@ -5518,6 +5549,7 @@ mod tests {
         let retry = crate::create_note(
             State(state.clone()),
             crate::RequestJson(crate::CreateNote {
+                extracted_markup: None,
                 root: root.clone(),
                 parent: root,
                 name: "Committed".into(),

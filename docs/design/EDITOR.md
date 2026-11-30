@@ -20,6 +20,12 @@ The revised candidate uses the official Rust parser/compiler, the official HTML 
 
 Core remains the sole owner of structure, identity, authorization, commit and recovery. This document consumes authorized SourceSnapshot, ReadBasis, unified Plan/Journal/Receipt and Job abstractions without redefining their persistent formats. A Core change requires coordination of actual consumption here, beyond renaming an interface.
 
+Block insertion uses the current single cursor. The engine verifies an ordinary root paragraph, block boundary or paragraph break against that exact source, protecting trailing endnotes, nested content, labels and CRLF boundaries. Inserting a table positions the source cursor in its first cell and creates one undo step.
+
+Select an editable native heading in the outline to preview moving its section up or down. Adjacent sibling sections exchange their complete source slices, including nested headings, plain tables, equations and labels. Generated headings and unverified native rule or code scopes retain their original source.
+
+At a certified blank line in the source editor, the plus button and slash key open the insertion menu. A literal slash remains available for native Typst term lists. A selection offers bold and link actions; the local selection annotation entry captures its source range before opening the discussion form.
+
 ## 2. One session and one current editing basis
 
 Authorized `readEntity(ref,current,purpose)` / `readScope(scope,purpose,completeness)` return identity, exact original bytes and ReadBasis. The latter includes actual revision, observer incarnation, object generation, schema/auth and the operation's actual dependencies. Equal bytes do not imply equal qualification. A session holds Base and ReadBasis, mutable Draft bytes, monotonic draftSerial, selection, input generation and one DraftUndo. Local edit basis is `(session, owner, ReadBasis, draftSerial, exact Draft bytes, Environment)`; a digest is a convenient check, not a substitute for exact bytes or fresh authorization.
@@ -504,3 +510,9 @@ Replace old EDITOR §§1–12 with the sessions/maps/bridge/input/annotation int
 ## 15. Current hosted native-document consumer
 
 The v0.6 hosted document reuses SourceEditor/WritingController and native structure adapters, without another remote rich-document source. Exact draft maps, render trees, patches and authorization rechecks are described in [SERVER: hosted authorization for native document views](../SERVER.md#hosted-authorization-for-native-document-views). Session serial and actor epoch reject late results; only main-document origins become this session’s edit entries. Original Core saves still own persistence. Query, library styles, annotations and other independent consumers require their own authorization integration; connecting the five document views does not establish their acceptance.
+
+Continuous reading offers personal font size, line width and line height in View. Changes immediately affect the current reader and persist in this browser. Typst export and paginated layout use the document's own typesetting. In the local reader, click a directly mapped word or select a phrase to edit at that position. A selected phrase also offers an annotation. Returning to reading follows a local change inside that text run when the new rendering still identifies it uniquely.
+
+Extract to note is available from the local source selection toolbar, command search, and the outline for an entire ordinary section. The preview shows the exact markup that will move, including subordinate headings. WefText creates the sibling note through the journaled new-note operation and then writes a stable link into the captured draft as one undo step. If the original input changed, the new note stays available and the draft is preserved. Undo restores the source and keeps the created note. Extraction requires markup that can stand alone; code, relative resources and dependent references require an explicit source edit.
+
+Embedded queries use the same captured byte position and native block-spacing rules as ordinary insertion commands. Both a new query and a call to a saved definition appear at the cursor. The native editor and query reader verify that the root identity and the new declaration remain independently recognizable before returning the draft patch.

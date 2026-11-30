@@ -27,8 +27,8 @@ pub use products::RenderProducts;
 pub use style::*;
 
 pub use editor::{
-    edit, edit_with_style, encode_string, inspect_editor, inspect_editor_with_style, source_hash,
-    standard_binding_available,
+    edit, edit_with_style, encode_string, format_body_insertion, inspect_editor,
+    inspect_editor_with_style, source_hash, standard_binding_available,
 };
 pub use editor_types::*;
 pub use inspect::{certify_metadata_declaration, inspect, inspect_metadata};

@@ -19,6 +19,8 @@ fn input(source: String) -> FrozenQueryInput {
         freshness: "current".into(),
         advanced: None,
         notes: vec![FrozenNote {
+            file_created: None,
+            file_modified: None,
             entity_key: format!("weftext-node://58c47256-bfce-4d29-a037-b83a3a644fb0/{ID}"),
             path: "Tasks/One/One.typ".into(),
             source,
@@ -800,6 +802,27 @@ fn saved_query_writer_preserves_root_identity_and_exact_other_source() {
         language: "weftext.query.cel.v1".into(),
     };
     let plan = predicate("status == 'open'");
+    let body = format!("{original}\n\n后段");
+    let at = body.find("后段").unwrap();
+    let insert = |at| {
+        insert_saved_query_at(
+            &body,
+            at,
+            key,
+            "weftext-query-cursor",
+            &binding,
+            &plan,
+            &schema(),
+            &FrozenAdvancedInput::default(),
+        )
+    };
+    let contextual = insert(at).unwrap();
+    assert_eq!((contextual.from, contextual.to), (at, at));
+    assert_eq!(&contextual.source[..at], &body[..at]);
+    assert!(contextual.source.ends_with("后段"));
+    assert_eq!(saved_queries(&contextual.source).unwrap().len(), 1);
+    assert!(insert(0).is_err());
+    assert!(insert(at + 1).is_err());
     let patch = upsert_saved_query(
         &original,
         None,

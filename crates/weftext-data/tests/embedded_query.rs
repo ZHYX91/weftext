@@ -116,7 +116,23 @@ fn advanced_source_is_runnable_but_builder_never_simplifies_it() {
     );
     let found = embedded_queries(&source);
     assert!(found[0].runnable);
-    assert!(!found[0].builder_supported);
+    assert!(found[0].builder_supported);
+    let mut partial = found[0].plan.clone().unwrap();
+    partial.take = Some(5);
+    let edited = edit_embedded_query_plan(&source, &found[0].source.id, &partial).unwrap();
+    assert!(
+        edited
+            .source
+            .contains("advanced: (distinct: ((name: \"task\", expr: \"self\"),)),")
+    );
+    assert_eq!(
+        embedded_queries(&edited.source)[0]
+            .plan
+            .as_ref()
+            .unwrap()
+            .take,
+        Some(5)
+    );
     let proposed = QueryPlan::default();
     assert!(edit_embedded_query_plan(&source, &found[0].source.id, &proposed).is_err());
     let replacement = "#metadata((temporarily: ";
@@ -147,4 +163,56 @@ fn commented_values_are_preserved_by_rejecting_lossy_builder_edits() {
     let mut plan = found[0].plan.clone().unwrap();
     plan.types = vec![];
     assert!(edit_embedded_query_plan(&source, &found[0].source.id, &plan).is_err());
+}
+
+#[test]
+fn compact_authored_columns_and_sort_survive_edits_and_report_the_offending_member() {
+    let source = query(KEY, "compact", "order: (\"-title\",),").replace(
+        "select: ((name: \"task\", expr: \"self\"),)",
+        "select: (task: \"self\", title: \"title\")",
+    );
+    let original = embedded_queries(&source).remove(0);
+    let mut plan = original.plan.clone().unwrap();
+    assert_eq!(plan.select[0].name, "task");
+    assert_eq!(plan.select[1].expr, "title");
+    assert!(plan.order[0].descending);
+    plan.take = Some(4);
+    let edited = edit_embedded_query_plan(&source, &original.source.id, &plan).unwrap();
+    assert!(
+        edited
+            .source
+            .contains("select: (task: \"self\", title: \"title\")")
+    );
+    assert!(edited.source.contains("order: (\"-title\",)"));
+    plan.select.reverse();
+    let reordered = edit_embedded_query_plan(&source, &original.source.id, &plan).unwrap();
+    assert_eq!(
+        embedded_queries(&reordered.source)[0]
+            .plan
+            .as_ref()
+            .unwrap()
+            .select[0]
+            .name,
+        "title"
+    );
+    // Explicit null placement cannot use the compact order string. Updating
+    // this slot must preserve the original named columns and author comment.
+    plan.select.reverse();
+    plan.order[0].nulls = "first".into();
+    let with_nulls = edit_embedded_query_plan(&source, &original.source.id, &plan).unwrap();
+    assert!(
+        with_nulls
+            .source
+            .contains("select: (task: \"self\", title: \"title\")")
+    );
+    assert!(with_nulls.source.contains("/* preserve comment */"));
+    let readback = embedded_queries(&with_nulls.source).remove(0).plan.unwrap();
+    assert_eq!(
+        serde_json::to_value(readback).unwrap(),
+        serde_json::to_value(&plan).unwrap()
+    );
+    let invalid = embedded_queries(&source.replace("title: \"title\"", "title: 9")).remove(0);
+    assert!(!invalid.runnable && invalid.writable);
+    let reason = invalid.control_reason.unwrap().explanation;
+    assert_eq!(reason.key(), "error.data.query.compactColumn");
 }

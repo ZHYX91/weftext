@@ -43,3 +43,13 @@
 .query-inline-fields section { border-top: 1px solid #dfe7de; padding: 8px 0; }
 .paged-query-flow { flex: 1; min-width: 300px; overflow: auto; border-left: 1px solid #e3e9df; }
 @media (max-width: 760px) { .embedded-query { padding: 12px; } .embedded-query-heading { align-items: stretch; } .embedded-query-heading strong { flex-basis: 100%; } .mode-styled .preview-pane, .mode-source.with-preview .preview-pane { display: block; } .preview-toggle { display: inline-flex; } }
+.project-query-row-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; }
+.project-query-peek { inset: 0 0 0 auto; margin: 0; box-sizing: border-box; width: min(35rem, 100%); max-width: 100%; height: 100%; max-height: 100%; border: 0; border-inline-start: 1px solid #ced9d0; padding: 1.4rem; color: inherit; background: Canvas; overflow: auto; }
+.project-query-peek::backdrop { background: #13231d33; }
+.project-query-peek h2 { display: inline-block; margin: 0 1rem 1rem 0; }
+.project-query-peek pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-query-peek details, .project-query-fields section { margin-block: 1rem; }
+.project-query-fields { min-width: 0; border: 0; padding: 0; }
+.project-query-fields button, .project-query-peek > button { margin-inline-end: .4rem; }
+.welcome-recent { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem; margin-block: .8rem; }
+.welcome-recent h3 { width: 100%; margin: 0; font-size: 1rem; }

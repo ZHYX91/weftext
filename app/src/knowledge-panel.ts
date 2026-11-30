@@ -1,5 +1,5 @@
 import { ProposalCloseGuard } from "./proposal-close-guard";
-import { uiDisplayParameter } from "./ui-locale";
+import { locale, uiDisplayParameter, type UiLocale } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, parseUiMessage, UiError, type UiText } from "./ui-locale";
 import { disposeUiTree, joinUiText } from "./ui-locale";
 import { apiErrorUiText, type ApiErrorBody } from "./api-error";
@@ -89,13 +89,11 @@ export interface KnowledgeAnnotation {
     }[];
     target?: unknown;
 }
-export interface KnowledgeTemplate {
+export type KnowledgeTemplate = {
+    titleMessage?: unknown;
     id: string;
     title: string;
     description?: string;
-    source?: string;
-    sourceNode?: KnowledgeNodeRef;
-    sourceRevision?: string;
     available?: boolean;
     parameters?: {
         name: string;
@@ -106,7 +104,10 @@ export interface KnowledgeTemplate {
         nullable?: boolean;
         default?: string | boolean | null;
     }[];
-}
+} & (
+    | { builtin: true; sourceByLocale: Record<UiLocale, string>; sourceNode?: never }
+    | { builtin?: false; sourceNode: KnowledgeNodeRef; sourceRevision: string }
+);
 export type KnowledgeTemplateValue = string | boolean | null;
 export interface KnowledgeSnapshot {
     graph?: GraphSnapshot;
@@ -252,6 +253,9 @@ export interface KnowledgePanel {
     environmentChanged(root: string): void;
     refresh(): Promise<void>;
     selectTab(tab: KnowledgePanelTab): void;
+    currentAnnotation(id: string): KnowledgeAnnotation | undefined;
+    revealAnnotation(id: string, pendingOnly?: boolean): void;
+    beginSelectionReview(basis: KnowledgeContext, kind: "comment" | "suggestion"): void;
     attachSurface(surface: HTMLElement | null, mappings?: KnowledgeTextMapping[]): void;
     dispose(): void;
 }
@@ -404,6 +408,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         receipt?: KnowledgeReceipt;
     } | null = null;
     let disposed = false, busy = false, loading = false;
+    let reviewFilter: "all" | "open" | "pending" | "location" | "resolved" = "all";
     let annotationBody = "", suggestionReplacement = "", annotationKind = "comment", annotationTarget = "whole_document";
     let annotationSelection: KnowledgeContext["selection"];
     let annotationSelectionBasis: KnowledgeContext | null = null;
@@ -1293,6 +1298,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         kind.onchange = () => { annotationKind = kind.value; render(); };
         create.append(field(uiMessage("knowledge.purpose"), kind));
         const entry = textarea(annotationBody, uiMessage("knowledge.discussionPlaceholder"));
+        entry.dataset.selectionReviewBody = "";
         entry.oninput = () => { annotationBody = entry.value; };
         create.append(field(uiMessage("hostedReview.bodyLabel"), entry));
         if (annotationKind === "suggestion") {
@@ -1338,11 +1344,30 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         }, "knowledge-button primary"));
         const threads = section(uiMessage("knowledge.discussionsAndSuggestions"));
         body.append(threads);
-        if (!snapshot?.annotations?.length)
-            threads.append(element("p", "knowledge-empty", uiMessage("knowledge.noReadableAnnotations")));
-        for (const annotation of snapshot?.annotations ?? []) {
+        const annotations = snapshot?.annotations ?? [];
+        const queues = {
+            all: annotations,
+            open: annotations.filter(row => row.reviewState !== "resolved"),
+            pending: annotations.filter(row => row.purpose === "suggestion" && row.suggestionState === "pending"),
+            location: annotations.filter(row => row.targetResolution !== "exact" && row.targetResolution !== "mapped"),
+            resolved: annotations.filter(row => row.reviewState === "resolved"),
+        };
+        if (annotations.length) {
+            const labels = { all: uiMessage("selectionReview.all"), open: uiMessage("hostedReview.discussionUnresolved"), pending: uiMessage("selectionReview.pending"),
+                location: uiMessage("selectionReview.location"), resolved: uiMessage("hostedReview.discussionResolved") };
+            const filters = select((Object.keys(labels) as (keyof typeof labels)[]).map(key =>
+                [key, displayMessage("selectionReview.queueCount", { label: uiDisplayParameter(labels[key]), count: queues[key].length })] as const));
+            filters.value = reviewFilter;
+            filters.onchange = () => { reviewFilter = filters.value as keyof typeof queues; render(); };
+            threads.append(field(uiMessage("selectionReview.queue"), filters));
+        }
+        if (!queues[reviewFilter].length)
+            threads.append(element("p", "knowledge-empty", annotations.length ? uiMessage("selectionReview.empty") : uiMessage("knowledge.noReadableAnnotations")));
+        for (const annotation of queues[reviewFilter]) {
             const id = annotation.annotationId ?? annotation.id;
             const card = element("article", "knowledge-card");
+            if (id) card.dataset.annotationId = id;
+            card.tabIndex = -1;
             card.append(element("span", "knowledge-badge", annotation.reviewState === "resolved" ? uiMessage("hostedReview.discussionResolved") : uiMessage("hostedReview.discussionUnresolved")), element("span", `knowledge-badge ${annotation.targetResolution === "exact" || annotation.targetResolution === "mapped" ? "" : "warning"}`, resolutionLabels[annotation.targetResolution ?? "unavailable"] ?? uiMessage("knowledge.targetUnavailable")));
             if (annotation.targetSummary)
                 card.append(element("p", "knowledge-help", annotation.targetSummary));
@@ -1688,7 +1713,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                     draft.presence[parameter.name] = parameter.required && parameter.default === undefined ? "value" : "omitted";
                 templateDrafts.set(key, draft);
             }
-            const card = section(template.title, template.description);
+            const card = section(template.builtin && template.titleMessage ? (parseUiMessage(template.titleMessage) ?? template.title) : template.title, template.description);
             const name = input(draft.name, uiMessage("recognition.newNoteName")), parent = input(draft.parent);
             name.oninput = () => { draft!.name = name.value; };
             parent.oninput = () => { draft!.parent = parent.value; };
@@ -1716,7 +1741,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 }));
             const parameters = draft.parameters;
             const currentParameters = (): Record<string, KnowledgeTemplateValue> => {
-                const values: Record<string, KnowledgeTemplateValue> = {};
+                const values: Record<string, KnowledgeTemplateValue> = template.builtin && template.id !== "native-note" ? { sectionLanguage: locale.current } : {};
                 for (const parameter of template.parameters ?? []) {
                     const mode = draft!.presence[parameter.name] ?? "omitted";
                     if (mode === "value")
@@ -1755,8 +1780,8 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 card.append(field(choices.length > 1 ? uiMessage("knowledge.parameterValue") : parameter.title ?? parameter.name, control));
             }
             const preview = element("div", "knowledge-template-preview");
-            if (template.source) {
-                const source = element("pre", "knowledge-template-source", template.source);
+            if (template.builtin) {
+                const source = element("pre", "knowledge-template-source", () => template.sourceByLocale[locale.current]);
                 const details = element("details");
                 details.append(element("summary", "", uiMessage("knowledge.nativeTemplateSource")), source);
                 card.append(details);
@@ -2079,14 +2104,43 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         else
             render();
     }
+    function currentAnnotation(id: string): KnowledgeAnnotation | undefined {
+        if (!sameKnowledgeBasis(snapshotBasis, host.context())) return undefined;
+        return snapshot?.annotations?.find(row => (row.annotationId ?? row.id) === id);
+    }
     render();
     return {
-        assertCloseReady, freezeForClose, thawAfterClose,
+        assertCloseReady, freezeForClose, thawAfterClose, currentAnnotation,
         backgroundEnabled: () => enabled || problemHints,
         contextChanged,
         environmentChanged,
         refresh,
+        beginSelectionReview(basis, kind) {
+            closeGuard.assertMutable();
+            if (!basis.selection || !sameKnowledgeBasis(basis, host.context()))
+                throw new UiError(uiMessage("knowledge.selectionSourceVersionChanged"));
+            if (busy || pendingPreparation || pendingPlan || annotationBody || suggestionReplacement)
+                throw new UiError(uiMessage("selectionReview.existingDraft"));
+            annotationSelectionBasis = basis;
+            annotationSelection = { ...basis.selection };
+            annotationTarget = "source_range";
+            annotationKind = kind;
+            tab = "annotations";
+            render();
+            container.querySelector<HTMLTextAreaElement>("[data-selection-review-body]")?.focus();
+        },
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
+        revealAnnotation(id, pendingOnly) {
+            const annotation = currentAnnotation(id);
+            if (!annotation || (pendingOnly && annotation.reviewState !== "open" &&
+                !(annotation.purpose === "suggestion" && annotation.suggestionState === "pending"))) {
+                throw new UiError(uiMessage("queryHit.changed"));
+            }
+            closeGuard.assertMutable(); tab = "annotations"; reviewFilter = "all"; render();
+            const card = Array.from(container.querySelectorAll<HTMLElement>("[data-annotation-id]")).find(item => item.dataset.annotationId === id);
+            if (!card) throw new UiError(uiMessage("queryHit.changed"));
+            requestAnimationFrame(() => { if (card.isConnected) { card.focus(); card.scrollIntoView({block:"nearest"}); } });
+        },
         attachSurface(next, nextMappings = []) {
             closeGuard.assertMutable();
             clearOverlay();

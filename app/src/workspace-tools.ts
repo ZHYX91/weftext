@@ -1,3 +1,5 @@
+import { openLibrarySearch, type SearchPage } from "./library-search";
+import { sourceDigest } from "./data-projection-read";
 import { type WorkspaceRibbon, type RibbonTab } from "./workspace-chrome";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { openReminderOverview } from "./reminder-overview";
@@ -53,6 +55,8 @@ export interface WorkspaceToolsHost {
     selectSource(from: number, to: number): void;
     isReadingOutline?(): boolean;
     revealHeading?(heading: StructureHeading): boolean;
+    extractSection?(item: StructureHeading): void;
+    moveSection?(item: StructureHeading, direction: "up" | "down"): void;
     beforeAction(): Promise<void>;
     canEditSource(): boolean;
     notify(message: UiText, error?: boolean): void;
@@ -120,6 +124,7 @@ export class WorkspaceTools {
     constructor(private readonly host: WorkspaceToolsHost) {
         this.libraryTrash = createLibraryTrashController({ request: api, created: host.created, notify: host.notify, environmentChanged: root => this.invalidateLibraryEnvironment(root) });
         const dataHost: QueryPanelHost = {
+            selectSource: host.selectSource,
             canEdit: host.canEditSource,
             request: api, runQuery: queryApi, requestBlob: apiBlob, getDocument: host.getDocument, applyPatch: host.applyPatch,
             openDocument: host.openDocument, openResolved: host.openResolved, openResolvedConfirmed: host.openResolvedConfirmed, releaseOpenedSession: host.releaseOpenedSession, notify: host.notify,
@@ -194,7 +199,7 @@ export class WorkspaceTools {
         const outline = document.createElement("section");
         this.outlinePanel = new DocumentOutlineView(outline, {
             getDocument: host.getDocument, getOutlineSnapshot: host.getOutlineSnapshot,
-            selectSource: host.selectSource, isReadingOutline: host.isReadingOutline, revealHeading: host.revealHeading, notify: host.notify,
+            selectSource: host.selectSource, moveSection: host.moveSection, extractSection: host.extractSection, isReadingOutline: host.isReadingOutline, revealHeading: host.revealHeading, notify: host.notify,
             canNavigate: () => !this.closeGuard.frozen,
         });
         this.views = Object.freeze({ data: this.propertyPanel.element, knowledge: this.knowledgeContainer, query: this.queryPanel.element, outline });
@@ -292,14 +297,76 @@ export class WorkspaceTools {
             this.queryPanel.environmentChanged(root);
         }
     }
+    private lastLibrarySearch?: {root: string; needle: string};
+    findInLibrary(text: string): void {
+        const library = this.library;
+        if (!library?.workspaceId) throw new UiError(uiMessage("workspaceTools.openLibraryFirst"));
+        const root = library.root;
+        const currentLibrary = () => this.library?.root === root && this.library.workspaceId === library.workspaceId;
+        const writing = this.host.getDocument(), selection = this.host.sourceInsertionRange();
+        const end = this.closeGuard.begin();
+        openLibrarySearch(text || (this.lastLibrarySearch?.root === root ? this.lastLibrarySearch.needle : ""), {
+            end,
+            remember: needle => { this.lastLibrarySearch = {root, needle}; },
+            load: async (needle,after) => {
+                const page = await api<SearchPage>("/api/knowledge/search", {root, needle, after});
+                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+                return page;
+            },
+            insert: writing && selection && this.host.canEditSource() ? async source => {
+                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+                await this.host.applyPatch({from:selection.to,to:selection.to,text:source},writing);
+            } : undefined,
+            notifyFailure: error => this.host.notify(error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"), true),
+            open: async (hit, needle, dismiss) => {
+                const origin = this.host.getDocument();
+                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+                const opened = await api<OpenedDocument>("/api/data/open", {root,entityKey:hit.entityKey});
+                const digest = await sourceDigest(opened.source);
+                const current = this.host.getDocument();
+                if (!currentLibrary() || current?.sessionId !== origin?.sessionId || current?.inputId !== origin?.inputId ||
+                    digest !== hit.sourceHash || opened.workspaceId !== library.workspaceId ||
+                    hit.entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`) {
+                    await this.host.releaseOpenedSession(opened.sessionId);
+                    throw new UiError(uiMessage("queryHit.changed"));
+                }
+                if (!await this.host.openResolvedConfirmed(opened)) return;
+                const adopted = this.host.getDocument();
+                if (hit.annotation) await this.show("knowledge");
+                const active = this.host.getDocument();
+                if (!currentLibrary() || !active || active.sessionId !== adopted?.sessionId || active.source !== opened.source ||
+                    active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId)
+                    throw new UiError(uiMessage("queryHit.changed"));
+                let range = hit.from === null || hit.to === null ? undefined : {from:hit.from, to:hit.to};
+                if (hit.annotation) {
+                    // The annotation ledger can change while the note's source digest stays the same.
+                    const annotation = this.knowledgePanel.currentAnnotation(hit.annotation);
+                    if (!annotation?.body.includes(needle)) throw new UiError(uiMessage("queryHit.changed"));
+                    range = annotation.targetResolution === "exact" || annotation.targetResolution === "mapped"
+                        ? annotation.sourceLocation : undefined;
+                }
+                if (range && (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 0 ||
+                    range.to < range.from || range.to > active.source.length || (!hit.annotation && active.source.slice(range.from,range.to) !== needle)))
+                    throw new UiError(uiMessage("queryHit.changed"));
+                // The modal owns focus until it closes. Hand the verified range
+                // to the visible editor only after it can acquire keyboard focus.
+                dismiss();
+                if (range) this.host.selectSource(range.from,range.to);
+                if (hit.annotation) this.knowledgePanel.revealAnnotation(hit.annotation);
+            },
+        });
+    }
     async search(text: string, includeBody: boolean): Promise<void> {
         return this.closeGuard.run(async () => {
             this.queryPanel.setSearch(text, includeBody);
             await this.show("query");
         });
     }
+    showBoardCapture(root: string, parent: string, status: string, created: NonNullable<PanelHost["created"]>): Promise<void> {
+        return this.queryPanel.showBoardCapture(root, parent, status, created);
+    }
     openQueryOutput(query: FrozenQuery): void { if (this.closeGuard.frozen) return; this.outputPanel.open(query); }
-    openResource(documentBasis: OpenedDocument, target: ResourceOpenTarget): void {
+    openResource(documentBasis: OpenedDocument, target: ResourceOpenTarget, release?: () => void): void {
         const end = this.closeGuard.begin();
         const dialog = document.createElement("dialog");
         dialog.className = "modal";
@@ -308,14 +375,61 @@ export class WorkspaceTools {
         const container = document.createElement("div");
         // A read-only resource view owns the exact resolved session, independently
         // of a conflicting editor Draft or a later active-tab change.
+        const writing = this.host.getDocument(), insertion = this.host.sourceInsertionRange();
+        let inserted = false, pageIndex = target.pageIndex, citationGeneration = 0;
+        const citations = document.createElement("details"), summary = document.createElement("summary"), rows = document.createElement("div");
         const controller = mountResourceViewer(container, {
             context: () => ({ sessionId: documentBasis.sessionId }),
+            pageChanged: index => {
+                pageIndex = index; citationGeneration++; rows.replaceChildren();
+                if (citations.open) void loadCitations();
+            },
             list: async (sessionId) => decodeResourceList(await api("/api/resources/list", { sessionId })),
             read: (sessionId, resource, revision) => apiBlob("/api/resources/read", { sessionId, resource, revision }),
+            insertCitation: writing && insertion && this.host.canEditSource() ? async source => {
+                if (inserted) throw new UiError(uiMessage("pdfEvidence.alreadyInserted"));
+                await this.host.applyPatch({from:insertion.to, to:insertion.to, text:source}, writing);
+                inserted = true;
+            } : undefined,
             notify: this.host.notify,
         }, target);
-        const close = (): void => { controller.dispose(); dialog.close(); dialog.remove(); end(); };
-        dialog.append(title, container, this.button(uiMessage("common.close"), close));
+        const close = (): void => { controller.dispose(); dialog.close(); dialog.remove(); release?.(); end(); };
+        setUiText(summary, uiMessage("pdfEvidence.citingNotes"));
+        citations.append(summary, rows);
+        const loadCitations = async () => {
+            if (!citations.open) return;
+            const ticket = ++citationGeneration;
+            try {
+                const result = await api<{ complete: boolean; hits: {entityKey:string; sourceHash:string; label:string; from:number; to:number; target:string; excerpt:string}[] }>("/api/knowledge/resource-citations",
+                    {sessionId:documentBasis.sessionId, resource:target.resource, revision:target.revision, pageIndex});
+                if (ticket !== citationGeneration || !dialog.isConnected) return;
+                rows.replaceChildren();
+                for (const hit of result.hits) {
+                    const link = this.button(hit.label, async () => {
+                        const opened = await api<OpenedDocument>("/api/data/open", {root:documentBasis.root,entityKey:hit.entityKey});
+                        if (!dialog.isConnected) { await this.host.releaseOpenedSession(opened.sessionId); return; }
+                        if (await sourceDigest(opened.source) !== hit.sourceHash) { await this.host.releaseOpenedSession(opened.sessionId); throw new UiError(uiMessage("queryHit.changed")); }
+                        if (!await this.host.openResolvedConfirmed(opened)) return;
+                        const active = this.host.getDocument();
+                        if (!active || active.source !== opened.source || active.nodeId !== opened.nodeId
+                            || active.workspaceId !== opened.workspaceId || hit.from < 0 || hit.to > active.source.length)
+                            throw new UiError(uiMessage("queryHit.changed"));
+                        close();
+                        this.host.selectSource(hit.from, hit.to);
+                    });
+                    const excerpt = document.createElement("p");
+                    excerpt.textContent = hit.excerpt;
+                    rows.append(link, excerpt);
+                }
+                if (!result.hits.length || !result.complete) {
+                    const note = document.createElement("p");
+                    setUiText(note, result.complete ? uiMessage("pdfEvidence.none") : uiMessage("pdfEvidence.partial"));
+                    rows.append(note);
+                }
+            } catch(e) { if (dialog.isConnected) this.host.notify(e instanceof Error ? errorUiText(e) : uiMessage("error.invalidResponse"), true); }
+        };
+        citations.ontoggle = loadCitations;
+        dialog.append(title, container, citations, this.button(uiMessage("common.close"), close));
         dialog.oncancel = event => { event.preventDefault(); close(); };
         document.body.append(dialog);
         dialog.showModal();
@@ -362,6 +476,24 @@ export class WorkspaceTools {
             else
                 await this.knowledgePanel.refresh();
         });
+    }
+    async annotateSelection(): Promise<void> {
+        const selection = this.context()?.selection;
+        if (!selection) throw new UiError(uiMessage("knowledge.selectExactSourceRange"));
+        await this.beginSelectionReview(selection, "comment");
+    }
+    async beginSelectionReview(selection: NonNullable<KnowledgeContext["selection"]>, kind: "comment" | "suggestion"): Promise<void> {
+        const basis = this.context();
+        if (!basis) throw new UiError(uiMessage("shell.openNoteFirst"));
+        await this.show("knowledge");
+        this.knowledgePanel.beginSelectionReview({ ...basis, selection }, kind);
+    }
+    async revealReview(workspaceId: string, nodeId: string, id: string): Promise<void> {
+        const active = this.host.getDocument();
+        if (!active || active.workspaceId !== workspaceId || active.nodeId !== nodeId) throw new UiError(uiMessage("queryHit.changed"));
+        await this.show("knowledge");
+        if (this.host.getDocument()?.sessionId !== active.sessionId) throw new UiError(uiMessage("queryHit.changed"));
+        this.knowledgePanel.revealAnnotation(id, true);
     }
     selectKnowledgeTab(tab: import("./knowledge-panel").KnowledgePanelTab): void {
         if (this.closeGuard.frozen) return;

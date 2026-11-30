@@ -79,7 +79,7 @@ export function hostedScopeDraft(value: unknown): QueryPlan["scope"] | undefined
 }
 export function applyHostedScope(source: string, scope: QueryPlan["scope"]): string {
     const plan = parseQueryPlan(source);
-    if ((plan.advanced?.call || plan.advanced?.unionAll) && (scope.directory || !scope.descendants || scope.lifecycle !== "live"))
+    if ((plan.advanced?.call || plan.advanced?.unionAll || plan.advanced?.from) && (scope.directory || !scope.descendants || scope.lifecycle !== "live"))
         throw new UiError(uiMessage("hostedQueryState.outerScopeMustStayDefault"));
     const raw = parseQueryJson(source) as Record<string, unknown>, changed = { ...(raw.scope as object ?? {}), descendants: scope.descendants, lifecycle: scope.lifecycle } as QueryPlan["scope"];
     if (scope.directory)

@@ -52,7 +52,7 @@ class QueryOrganization(unittest.TestCase):
         definitions=self.call('/api/query/definitions',{'root':str(self.root),'owner':owner}); target=definitions['definitions'][0]
         self.doc=created_document(self.call('/api/note/create',{'root':str(self.root),'parent':str(self.root),'name':'Caller','operationId':uid()})); self.serial=0
         call=plan(); call['advanced']={'call':{'owner':owner,'selection':{'mode':'current','key':target['key']},'arguments':{}}}
-        operation=uid(); basis=self.basis(); proposal=self.call('/api/query/definition/draft',{**basis,'baseId':self.doc['baseId'],'label':'weftext-query-共享调用','plan':call,'operationId':operation})
+        operation=uid(); basis=self.basis(); proposal=self.call('/api/query/definition/draft',{**basis,'at':len(basis['source'].encode('utf-8')),'baseId':self.doc['baseId'],'label':'weftext-query-共享调用','plan':call,'operationId':operation})
         self.call('/api/save',{'sessionId':self.doc['sessionId'],'baseId':self.doc['baseId'],'source':proposal['source'],'operationId':operation})
         self.doc=self.call('/api/open',{'root':str(self.root),'path':self.doc['path']}); self.serial=0
         basis,queries=self.discover(); self.assertEqual(queries[0]['kind'],'call'); self.assertTrue(queries[0]['builderSupported'])

@@ -48,7 +48,7 @@ export interface HostedMediaResolved extends HostedMediaDescriptor {
     currentness: "accepted";
     viewerTarget: ResourceOpenTarget & {
         fragment: string | null;
-        resourceFragment: { status: "none" | "missing" | "unavailable" } | { status: "found"; pageIndex: number };
+        resourceFragment: { status: "none" | "missing" | "unavailable" } | ({ status: "found"; pageIndex: number } & Pick<ResourceOpenTarget, "rectangle" | "textRange">);
     };
 }
 export interface HostedMediaTicket extends HostedMediaDescriptor {
@@ -120,14 +120,15 @@ export function mediaResolved(value: HostedMediaResolved, reference: string, rev
     if (reference.split("#", 1)[0] !== decoded.resource)
         throw new UiError(uiMessage("hostedMediaState.resolvedReferenceMismatch"));
     const target = value.viewerTarget, targetRecord = mediaRecord(target), fragment = mediaRecord(target.resourceFragment);
-    if (!exactKeys(targetRecord, ["resource", "revision", "fragment", "resourceFragment"]) || target.fragment !== null && typeof target.fragment !== "string" || !["none", "found", "missing", "unavailable"].includes(String(fragment.status)) || !exactKeys(fragment, fragment.status === "found" ? ["status", "pageIndex"] : ["status"]) || fragment.status === "found" && !mediaInteger(fragment.pageIndex)) return invalidMediaResponse();
+    if (!exactKeys(targetRecord, ["resource", "revision", "fragment", "resourceFragment"]) || target.fragment !== null && typeof target.fragment !== "string" || !["none", "found", "missing", "unavailable"].includes(String(fragment.status)) || !exactKeys(fragment, fragment.status === "found" ? ["status", "pageIndex"] : ["status"], fragment.status === "found" ? ["rectangle", "textRange"] : []) || fragment.status === "found" && !mediaInteger(fragment.pageIndex)) return invalidMediaResponse();
     const pageIndex = target.resourceFragment?.status === "found" ? target.resourceFragment.pageIndex : undefined;
     if (["missing", "unavailable"].includes(target.resourceFragment?.status ?? "") || reference.includes("#") && (target.resourceFragment?.status !== "found" || !Number.isSafeInteger(pageIndex)))
         throw new UiError(uiMessage("hostedMediaState.exactLinkedLocationUnavailable"));
-    const error = resourceOpenError({ resource: target.resource, revision: target.revision, pageIndex }, mediaViewerDescriptor(decoded));
+    const location = target.resourceFragment.status === "found" ? {pageIndex, rectangle: target.resourceFragment.rectangle, textRange: target.resourceFragment.textRange} : {};
+    const error = resourceOpenError({ resource: target.resource, revision: target.revision, ...location }, mediaViewerDescriptor(decoded));
     if (error)
         throw new UiError(error);
-    return { ...decoded, revision: decoded.revision, currentness: "accepted", viewerTarget: { ...target, pageIndex } };
+    return { ...decoded, revision: decoded.revision, currentness: "accepted", viewerTarget: { ...target, ...location } };
 }
 export function mediaIntentTarget(selection: HostedMediaSelection, whole = false): Record<string, unknown> {
     const { descriptor, target } = selection;

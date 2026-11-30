@@ -1,5 +1,28 @@
 // Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.
 export const zhCN = {
+  "home.captureCheckpoint": "已恢复的速记原文（只读）",
+  "home.title": "首页",
+  "home.captureInbox": "本机速记收件箱",
+  "home.reviews": "待处理批注与建议",
+  "home.loading": "正在读取…",
+  "home.emptyInbox": "没有待处理的速记草稿。",
+  "home.emptyReviews": "当前资料库没有待处理的讨论或建议。",
+  "home.reviewPartial": "部分批注文件未能读取。",
+  "home.more": "继续查看",
+  "home.refresh": "刷新列表",
+  "librarySearch.title": "搜索全库原文与批注",
+  "librarySearch.more": "继续搜索其余笔记",
+  "librarySearch.run": "搜索",
+  "librarySearch.query": "查找标题、章节、正文、字段值或批注",
+  "librarySearch.searching": "正在搜索…",
+  "librarySearch.partial": "仅显示部分命中。可使用更具体的搜索词。",
+  "librarySearch.heading": "章节",
+  "librarySearch.body": "原文",
+  "librarySearch.field": "字段值",
+  "librarySearch.annotation": "批注",
+  "librarySearch.noteTitle": "笔记标题",
+  "librarySearch.link": "在原草稿插入笔记链接",
+  "librarySearch.quote": "在原草稿引用片段",
   "workspaceViews.currentDocumentGraph": "当前文档关系图",
   "workspaceViews.parentFolder": "上级文件夹",
   "heading.waitForCurrentProjection": "等待当前草稿预览完成，大纲会自动更新。",
@@ -742,6 +765,39 @@ export const zhCN = {
   "queryView.pin": "置顶",
   "queryShortcut.addRow": "加到快捷入口",
   "queryEdit.inlineDisclosure": "就地编辑真实属性",
+  "selectionReview.queue": "审阅列表",
+  "selectionReview.queueCount": "{label}（{count}）",
+  "selectionReview.all": "全部",
+  "selectionReview.pending": "待处理的建议",
+  "selectionReview.location": "需核对位置",
+  "selectionReview.empty": "此列表当前没有批注。",
+  "selectionReview.comment": "批注选区",
+  "selectionReview.suggest": "建议修改",
+  "selectionReview.existingDraft": "请先处理当前批注草稿或待确认的审阅操作。",
+  "projectTemplate.project": "项目页",
+  "projectTemplate.meeting": "会议记录",
+  "projectTemplate.person": "人物笔记",
+  "sectionCapture.title": "追加资料到笔记",
+  "sectionCapture.chooseNote": "选择目标笔记",
+  "sectionCapture.noNote": "当前库没有可唯一定位的笔记。",
+  "sectionCapture.where": "追加位置",
+  "sectionCapture.material": "资料正文",
+  "sectionCapture.bodyEnd": "正文末尾",
+  "sectionCapture.apply": "追加到笔记草稿",
+  "sectionCapture.done": "已追加到目标笔记草稿。",
+  "sectionCapture.noSection": "当前源稿没有可确认的正文插入位置。",
+  "sectionCapture.changed": "目标笔记已更改。请复制资料并重新选择位置。",
+  "projectRow.resume": "继续最近访问的笔记",
+  "projectRow.recentSaves": "本机最近保存的笔记",
+  "projectRow.layouts": "工作布局",
+  "projectRow.writingLayout": "专注写作",
+  "projectRow.researchLayout": "查资料",
+  "projectRow.addInColumn": "在此列新建任务",
+  "projectRow.noteSource": "笔记源码",
+  "projectRow.resultDetails": "查询版本",
+  "projectRow.saveNote": "保存这篇笔记的全部草稿",
+  "projectRow.openNote": "在标签页中打开笔记",
+  "projectRow.draftApplied": "字段已加入笔记草稿。可立即保存整篇笔记，也可稍后在其标签页继续。",
   "queryEdit.inlineHelp": "每次重新核对实际笔记与字段，修改进入该笔记草稿，可撤销；保存仍由原保存按钮完成。",
   "queryEdit.fieldShapeChanged": "字段形状已变化，原输入保留，未绑定同名新字段。",
   "queryEdit.discardOldFieldInput": "放弃此字段的旧输入",
@@ -782,6 +838,21 @@ export const zhCN = {
   "capture.closeRetained": "关闭并保留本次记录",
   "queryValidation.unsupportedOperator": "不支持的筛选操作",
   "queryValidation.containsTextValueRequired": "包含仅支持文字值",
+  "queryPlan.fileCreated": "文件创建时间",
+  "queryPlan.fileModified": "文件修改时间",
+  "error.data.query.compactColumn": "列 {column} 需要非空 CEL 文本，例如 title: \"title\"。",
+  "error.data.query.compactSort": "排序项 {term} 需要列名或 -列名。计算排序及空值位置请使用含 expr、descending、nulls 的排序项。",
+  "error.data.query.fileTimeUnavailable": "此快照没有所请求的文件时间。",
+  "queryPlan.resultStage": "筛选与计算查询结果",
+  "queryPlan.stageWhere": "结果筛选（CEL，可选）",
+  "queryPlan.stageName": "新列名称（可选）",
+  "queryPlan.stageExpression": "新列计算式（CEL）",
+  "queryPlan.addStage": "采用结果筛选与计算",
+  "queryPlan.invalidStage": "请输入筛选表达式，或为已知输出添加名称唯一的计算列。",
+  "queryPlan.projectTasks": "按项目统计任务",
+  "queryPlan.projectOwnerHelp": "当前查询的每篇笔记作为一个项目，汇总整个库的活动任务、已完成数与完成率，保留零任务项目。",
+  "queryPlan.projectOwnerQuery": "请先选择返回项目笔记的普通查询。",
+  "queryPlan.missingPolicy": "比较值时，缺失字段和显式空值不匹配。要筛选这些笔记，请选择相应的字段状态。",
   "queryPlan.noteTypes": "笔记类型",
   "queryPlan.typeLabel": "查询类型：{p0}",
   "queryPlan.removeCondition": "移除现有条件",
@@ -798,6 +869,16 @@ export const zhCN = {
   "queryDates.title": "按日期范围筛选",
   "queryDates.field": "日期字段",
   "queryDates.period": "日期范围类型",
+  "error.data.query.calendarBoundArguments": "日期边界需要时间字段、明确的 IANA 时区和 first 或 last。",
+  "queryDates.beforeToday": "早于今天",
+  "queryDates.throughToday": "截至今天",
+  "queryDates.next": "下期",
+  "queryDates.endpointHelp": "按所选时区计算。只有年月的日期保留原精度；显示与所选期间重叠的记录。",
+  "error.data.query.numericMetricType": "总和与平均值需要整数或精确小数。",
+  "queryAggregate.countValues": "已填写值数",
+  "queryAggregate.countDistinct": "不同值数",
+  "queryAggregate.avg": "已填写值的平均数",
+  "error.data.query.hostNoteRequired": "此查询引用了承载页面。请从笔记中运行，或改为显式传入笔记参数。",
   "queryDates.today": "今天",
   "queryDates.yesterday": "昨天",
   "queryDates.current": "本期",
@@ -853,16 +934,26 @@ export const zhCN = {
   "queryPlan.sortFieldLabel": "排序属性",
   "queryPlan.sortDirectionLabel": "排序方向",
   "queryPlan.addSort": "添加排序",
+  "queryPlan.groupSortHelp": "分组后按输出列排序。原有排序表达式会保留，引用原笔记字段的项可移除后重新添加。",
+  "queryPlan.nullPlacement": "空值位置",
+  "queryPlan.metric": "汇总指标",
+  "queryPlan.groupKey": "分组键",
+  "queryPlan.outputName": "输出列名",
+  "queryPlan.removeColumn": "移除此列",
+  "queryPlan.addKey": "仅添加分组键",
+  "queryPlan.editFunction": "此指标的汇总方式",
+  "queryPlan.noNewKey": "不添加分组键",
+  "queryPlan.expressionField": "字段与参数（Ctrl+空格）",
+  "queryPlan.insertField": "插入到表达式",
+  "queryPlan.invalidGroup": "分组需要键和指标列表，每列都需要名称和有效表达式。",
   "queryPlan.groupingDisclosure": "分组与汇总（作者查询）",
   "queryPlan.groupFieldLabel": "汇总分组属性",
-  "queryPlan.aggregateAllRows": "所有行汇总",
   "queryPlan.aggregateFunctionLabel": "汇总方式",
   "queryAggregate.count": "计数",
   "queryAggregate.minimumValue": "最小值",
   "queryAggregate.maximumValue": "最大值",
   "queryPlan.aggregateFieldLabel": "汇总值属性",
-  "queryPlan.adoptGroupingHelp": "采用后替换当前分组／汇总；结果没有原字段写入目标。这里只改本次作者查询，个人视图分组在“视图”中设置。",
-  "queryPlan.adoptGrouping": "采用分组汇总",
+  "queryPlan.adoptGrouping": "添加分组和指标",
   "queryPlan.removeGrouping": "移除作者分组汇总",
   "queryPlan.takeLabel": "查询显示上限",
   "queryCall.ownerHelp": "共享定义归属：{p0}；只修改本次调用，不修改归属笔记。",
@@ -902,6 +993,7 @@ export const zhCN = {
   "embeddedQuery.openBuilder": "查询构建器",
   "embeddedQuery.builderCatalogSuperseded": "草稿已变化，未用旧目录覆盖构建器。",
   "embeddedQuery.editSource": "编辑源码",
+  "embeddedQuery.partialBuilder": "可调整外层行数限制、CEL 筛选与已有排序表达式。嵌套数据源、组合条件和作者注释保留在源码中。",
   "embeddedQuery.builderUnsupported": "构建器不能完整表达此原生查询；源码与条件保留，请明确选择编辑源码。",
   "embeddedQuery.previewUnavailable": "查询预览不可用：{p0}",
   "embeddedQuery.executionEligibilityUnavailable": "本篇来源无法取得完整执行资格。",
@@ -2035,6 +2127,17 @@ export const zhCN = {
   "media.exactVersionMissing": "资源尚无准确已接纳版本。",
   "media.loadingExactVersion": "正在读取并解码准确资源版本…",
   "media.deliveryManifestMismatch": "资源交付与清单不一致，请重新打开。",
+  "pdfEvidence.citingNotes": "引用当前位置的笔记",
+  "pdfEvidence.none": "未发现指向此材料的原生链接。",
+  "pdfEvidence.partial": "仅显示已核实的引用；此次扫描不完整。",
+  "pdfEvidence.pageText": "本页文字（选择原句以摘录）",
+  "pdfEvidence.textLimit": "本页文字超过可选范围，仍可引用页面或区域。",
+  "pdfEvidence.label": "{name}，第 {page} 页",
+  "pdfEvidence.copy": "复制摘录或位置引用",
+  "pdfEvidence.insert": "插入当前稿件",
+  "pdfEvidence.inserted": "已插入稿件。",
+  "pdfEvidence.copied": "已复制引用。",
+  "pdfEvidence.alreadyInserted": "已插入；重新打开材料可选择新的稿件位置。",
   "media.exactVersionOpened": "已打开 {p0} 的准确版本。",
   "media.surfaceSummary": "{p0} × {p1} {p2}；准确资源版本 {p3}",
   "media.pdfUnrotatedUnits": "pt，未旋转页面",
@@ -2215,6 +2318,18 @@ export const zhCN = {
   "history.selectRecordHelp": "选择一条已保存记录，查看准确的只读 Typst 源码。保存时间来自提交时设备时钟；列表按记录的保存时间浏览，实际提交顺序另列；设备时钟回拨不改变原提交关系。",
   "history.sourceMetadata": "{p0} · {p1} 字节 · {p2}",
   "history.selectedSavedSourceHeading": "所选已保存版本 · 只读准确源码",
+  "reviewChange.previous": "上一处差异",
+  "reviewChange.next": "下一处差异",
+  "reviewChange.draft": "此处保留草稿",
+  "reviewChange.disk": "此处采用磁盘内容",
+  "reviewChange.position": "差异 {index} / {count}",
+  "reviewChange.sources": "查看完整基线与磁盘原文",
+  "reviewChange.manual": "手动编辑了合并稿。还原这些手动改动后可继续逐处选择。",
+  "queryHit.invalidNeedle": "请输入 1 至 2048 个 UTF-8 字节的非空查找文本。",
+  "queryHit.open": "定位原文中的这段文字",
+  "queryHit.empty": "原文中没有这一完整字串；标题、多个词或渲染内容仍可能命中。",
+  "queryHit.limited": "仅显示前 12 处。",
+  "queryHit.changed": "笔记或草稿已改变。请重新确认原文位置。",
   "history.sourceOnlyHelp": "准确源码保持可读。当前仅提供源码查看；原配置或依赖缺失时不以当前设置替代旧版语义与排版。",
   "history.fixedSavedHeading": "当前已保存版本 · 本次读取固定",
   "history.fixedDraftHeading": "当前草稿快照 · 草稿 {p0} · 本次点击固定",
@@ -3049,7 +3164,7 @@ export const zhCN = {
   "writing.titleText": "标题文字（留空表示无标题）",
   "writing.subtitleText": "副标题文字（留空表示移除）",
   "writing.addContent": "添加内容",
-  "writing.insertHelp": "文字按原生 Typst 普通文字编码。公式使用原生数学表达；表格粘贴预览完整行列后一次应用。",
+  "writing.insertHelp": "在当前光标处插入。可使用普通正文或段落之间的空行。",
   "writing.paragraph": "普通段落",
   "writing.heading": "章节标题",
   "writing.bulletList": "无序列表",
@@ -3119,6 +3234,21 @@ export const zhCN = {
   "writing.bold": "粗体",
   "writing.italic": "斜体",
   "writing.strikethrough": "删除线",
+  "reading.appearance": "阅读排版",
+  "reading.fontSize": "字号",
+  "reading.lineWidth": "每行宽度",
+  "reading.lineHeight": "行高",
+  "writing.extractNote": "提取为笔记",
+  "writing.extractHelp": "将下方内容保存为同目录下的新笔记，并在原草稿留下可撤销的稳定链接。",
+  "writing.extractionComplete": "已创建笔记，并在原草稿插入链接。",
+  "writing.extractionSourceChanged": "已创建笔记。内容或位置已改变，原草稿已保留。",
+  "writing.editHere": "编辑此处",
+  "writing.literalSlash": "输入斜杠 /",
+  "writing.moveSection": "移动整节",
+  "writing.moveSectionUp": "整节上移",
+  "writing.moveSectionDown": "整节下移",
+  "writing.moveSectionHelp": "核对两个章节互换后的内容。子标题及其正文会一起移动。",
+  "writing.afterMove": "移动后的顺序和内容",
   "writing.section": "章节",
   "writing.list": "列表",
   "writing.code": "代码",
@@ -8739,7 +8869,7 @@ export const zhCN = {
   "everydayWriting.paragraph": "普通段落",
   "everydayWriting.unorderedList": "无序列表",
   "everydayWriting.orderedList": "有序列表",
-  "everydayWriting.appendSharedDraftDescription": "在当前正文末尾添加，共用草稿和撤销",
+  "everydayWriting.cursorInsertionDescription": "插入到当前光标，一次撤销即可还原。",
   "everydayWriting.installedSchemaDescription": "使用当前已安装 schema；确认后进入同一草稿",
   "everydayWriting.menuBodyBasisChanged": "菜单的正文依据已变化，请重新选择当前块。",
   "everydayWriting.uniqueRootBlockMissing": "当前选择没有唯一普通根块；原稿保留，请使用准确源码入口。",
@@ -8895,7 +9025,7 @@ export const zhCN = {
   "writingState.intermediateInputWrittenLaterRetained": "中间输入已写入草稿，后续文字已保留为完整恢复草稿；新结构需要重新定位。",
   "writingState.textEntryExpired": "这段文字入口已过期，请等待当前预览后继续。",
   "writingState.listItemChanged": "当前列表项已变化，请重新选择。",
-  "writingState.safeBodyInsertionMissing": "当前没有可安全添加内容的正文位置。",
+  "writingState.safeBodyInsertionMissing": "请在普通正文或段落之间放置光标。",
   "writingState.selectionSourceUnproven": "此文字选区没有可证明的源位置，请使用源码选区设置格式。",
   "writingState.selectTextBeforeFormatting": "请先选择要设置格式的文字。",
   "writingState.sessionClosedPendingActionNotApplied": "编辑会话已关闭，未应用待处理动作。",
@@ -10436,6 +10566,29 @@ export const zhCN = {
 
 export type MessageKey = keyof typeof zhCN;
 export interface MessageParamsMap {
+  "home.captureCheckpoint": {  };
+  "home.title": {  };
+  "home.captureInbox": {  };
+  "home.reviews": {  };
+  "home.loading": {  };
+  "home.emptyInbox": {  };
+  "home.emptyReviews": {  };
+  "home.reviewPartial": {  };
+  "home.more": {  };
+  "home.refresh": {  };
+  "librarySearch.title": {  };
+  "librarySearch.more": {  };
+  "librarySearch.run": {  };
+  "librarySearch.query": {  };
+  "librarySearch.searching": {  };
+  "librarySearch.partial": {  };
+  "librarySearch.heading": {  };
+  "librarySearch.body": {  };
+  "librarySearch.field": {  };
+  "librarySearch.annotation": {  };
+  "librarySearch.noteTitle": {  };
+  "librarySearch.link": {  };
+  "librarySearch.quote": {  };
   "workspaceViews.currentDocumentGraph": {  };
   "workspaceViews.parentFolder": {  };
   "heading.waitForCurrentProjection": {  };
@@ -11178,6 +11331,39 @@ export interface MessageParamsMap {
   "queryView.pin": {  };
   "queryShortcut.addRow": {  };
   "queryEdit.inlineDisclosure": {  };
+  "selectionReview.queue": {  };
+  "selectionReview.queueCount": { label: string; count: number };
+  "selectionReview.all": {  };
+  "selectionReview.pending": {  };
+  "selectionReview.location": {  };
+  "selectionReview.empty": {  };
+  "selectionReview.comment": {  };
+  "selectionReview.suggest": {  };
+  "selectionReview.existingDraft": {  };
+  "projectTemplate.project": {  };
+  "projectTemplate.meeting": {  };
+  "projectTemplate.person": {  };
+  "sectionCapture.title": {  };
+  "sectionCapture.chooseNote": {  };
+  "sectionCapture.noNote": {  };
+  "sectionCapture.where": {  };
+  "sectionCapture.material": {  };
+  "sectionCapture.bodyEnd": {  };
+  "sectionCapture.apply": {  };
+  "sectionCapture.done": {  };
+  "sectionCapture.noSection": {  };
+  "sectionCapture.changed": {  };
+  "projectRow.resume": {  };
+  "projectRow.recentSaves": {  };
+  "projectRow.layouts": {  };
+  "projectRow.writingLayout": {  };
+  "projectRow.researchLayout": {  };
+  "projectRow.addInColumn": {  };
+  "projectRow.noteSource": {  };
+  "projectRow.resultDetails": {  };
+  "projectRow.saveNote": {  };
+  "projectRow.openNote": {  };
+  "projectRow.draftApplied": {  };
   "queryEdit.inlineHelp": {  };
   "queryEdit.fieldShapeChanged": {  };
   "queryEdit.discardOldFieldInput": {  };
@@ -11218,6 +11404,21 @@ export interface MessageParamsMap {
   "capture.closeRetained": {  };
   "queryValidation.unsupportedOperator": {  };
   "queryValidation.containsTextValueRequired": {  };
+  "queryPlan.fileCreated": {  };
+  "queryPlan.fileModified": {  };
+  "error.data.query.compactColumn": { column: string };
+  "error.data.query.compactSort": { term: string };
+  "error.data.query.fileTimeUnavailable": {  };
+  "queryPlan.resultStage": {  };
+  "queryPlan.stageWhere": {  };
+  "queryPlan.stageName": {  };
+  "queryPlan.stageExpression": {  };
+  "queryPlan.addStage": {  };
+  "queryPlan.invalidStage": {  };
+  "queryPlan.projectTasks": {  };
+  "queryPlan.projectOwnerHelp": {  };
+  "queryPlan.projectOwnerQuery": {  };
+  "queryPlan.missingPolicy": {  };
   "queryPlan.noteTypes": {  };
   "queryPlan.typeLabel": { p0: string };
   "queryPlan.removeCondition": {  };
@@ -11234,6 +11435,16 @@ export interface MessageParamsMap {
   "queryDates.title": {  };
   "queryDates.field": {  };
   "queryDates.period": {  };
+  "error.data.query.calendarBoundArguments": {  };
+  "queryDates.beforeToday": {  };
+  "queryDates.throughToday": {  };
+  "queryDates.next": {  };
+  "queryDates.endpointHelp": {  };
+  "error.data.query.numericMetricType": {  };
+  "queryAggregate.countValues": {  };
+  "queryAggregate.countDistinct": {  };
+  "queryAggregate.avg": {  };
+  "error.data.query.hostNoteRequired": {  };
   "queryDates.today": {  };
   "queryDates.yesterday": {  };
   "queryDates.current": {  };
@@ -11289,15 +11500,25 @@ export interface MessageParamsMap {
   "queryPlan.sortFieldLabel": {  };
   "queryPlan.sortDirectionLabel": {  };
   "queryPlan.addSort": {  };
+  "queryPlan.groupSortHelp": {  };
+  "queryPlan.nullPlacement": {  };
+  "queryPlan.metric": {  };
+  "queryPlan.groupKey": {  };
+  "queryPlan.outputName": {  };
+  "queryPlan.removeColumn": {  };
+  "queryPlan.addKey": {  };
+  "queryPlan.editFunction": {  };
+  "queryPlan.noNewKey": {  };
+  "queryPlan.expressionField": {  };
+  "queryPlan.insertField": {  };
+  "queryPlan.invalidGroup": {  };
   "queryPlan.groupingDisclosure": {  };
   "queryPlan.groupFieldLabel": {  };
-  "queryPlan.aggregateAllRows": {  };
   "queryPlan.aggregateFunctionLabel": {  };
   "queryAggregate.count": {  };
   "queryAggregate.minimumValue": {  };
   "queryAggregate.maximumValue": {  };
   "queryPlan.aggregateFieldLabel": {  };
-  "queryPlan.adoptGroupingHelp": {  };
   "queryPlan.adoptGrouping": {  };
   "queryPlan.removeGrouping": {  };
   "queryPlan.takeLabel": {  };
@@ -11338,6 +11559,7 @@ export interface MessageParamsMap {
   "embeddedQuery.openBuilder": {  };
   "embeddedQuery.builderCatalogSuperseded": {  };
   "embeddedQuery.editSource": {  };
+  "embeddedQuery.partialBuilder": {  };
   "embeddedQuery.builderUnsupported": {  };
   "embeddedQuery.previewUnavailable": { p0: string };
   "embeddedQuery.executionEligibilityUnavailable": {  };
@@ -12471,6 +12693,17 @@ export interface MessageParamsMap {
   "media.exactVersionMissing": {  };
   "media.loadingExactVersion": {  };
   "media.deliveryManifestMismatch": {  };
+  "pdfEvidence.citingNotes": {  };
+  "pdfEvidence.none": {  };
+  "pdfEvidence.partial": {  };
+  "pdfEvidence.pageText": {  };
+  "pdfEvidence.textLimit": {  };
+  "pdfEvidence.label": { name: string; page: number };
+  "pdfEvidence.copy": {  };
+  "pdfEvidence.insert": {  };
+  "pdfEvidence.inserted": {  };
+  "pdfEvidence.copied": {  };
+  "pdfEvidence.alreadyInserted": {  };
   "media.exactVersionOpened": { p0: string };
   "media.surfaceSummary": { p0: string; p1: string; p2: string; p3: string };
   "media.pdfUnrotatedUnits": {  };
@@ -12651,6 +12884,18 @@ export interface MessageParamsMap {
   "history.selectRecordHelp": {  };
   "history.sourceMetadata": { p0: string; p1: string; p2: string };
   "history.selectedSavedSourceHeading": {  };
+  "reviewChange.previous": {  };
+  "reviewChange.next": {  };
+  "reviewChange.draft": {  };
+  "reviewChange.disk": {  };
+  "reviewChange.position": { index: number; count: number };
+  "reviewChange.sources": {  };
+  "reviewChange.manual": {  };
+  "queryHit.invalidNeedle": {  };
+  "queryHit.open": {  };
+  "queryHit.empty": {  };
+  "queryHit.limited": {  };
+  "queryHit.changed": {  };
   "history.sourceOnlyHelp": {  };
   "history.fixedSavedHeading": {  };
   "history.fixedDraftHeading": { p0: number };
@@ -13555,6 +13800,21 @@ export interface MessageParamsMap {
   "writing.bold": {  };
   "writing.italic": {  };
   "writing.strikethrough": {  };
+  "reading.appearance": {  };
+  "reading.fontSize": {  };
+  "reading.lineWidth": {  };
+  "reading.lineHeight": {  };
+  "writing.extractNote": {  };
+  "writing.extractHelp": {  };
+  "writing.extractionComplete": {  };
+  "writing.extractionSourceChanged": {  };
+  "writing.editHere": {  };
+  "writing.literalSlash": {  };
+  "writing.moveSection": {  };
+  "writing.moveSectionUp": {  };
+  "writing.moveSectionDown": {  };
+  "writing.moveSectionHelp": {  };
+  "writing.afterMove": {  };
   "writing.section": {  };
   "writing.list": {  };
   "writing.code": {  };
@@ -19175,7 +19435,7 @@ export interface MessageParamsMap {
   "everydayWriting.paragraph": {  };
   "everydayWriting.unorderedList": {  };
   "everydayWriting.orderedList": {  };
-  "everydayWriting.appendSharedDraftDescription": {  };
+  "everydayWriting.cursorInsertionDescription": {  };
   "everydayWriting.installedSchemaDescription": {  };
   "everydayWriting.menuBodyBasisChanged": {  };
   "everydayWriting.uniqueRootBlockMissing": {  };
@@ -20870,6 +21130,29 @@ export interface MessageParamsMap {
   "personalInput.copyFinished": {  };
 }
 export const messageParamTypes = {
+  "home.captureCheckpoint": {},
+  "home.title": {},
+  "home.captureInbox": {},
+  "home.reviews": {},
+  "home.loading": {},
+  "home.emptyInbox": {},
+  "home.emptyReviews": {},
+  "home.reviewPartial": {},
+  "home.more": {},
+  "home.refresh": {},
+  "librarySearch.title": {},
+  "librarySearch.more": {},
+  "librarySearch.run": {},
+  "librarySearch.query": {},
+  "librarySearch.searching": {},
+  "librarySearch.partial": {},
+  "librarySearch.heading": {},
+  "librarySearch.body": {},
+  "librarySearch.field": {},
+  "librarySearch.annotation": {},
+  "librarySearch.noteTitle": {},
+  "librarySearch.link": {},
+  "librarySearch.quote": {},
   "workspaceViews.currentDocumentGraph": {},
   "workspaceViews.parentFolder": {},
   "heading.waitForCurrentProjection": {},
@@ -21830,6 +22113,42 @@ export const messageParamTypes = {
   "queryView.pin": {},
   "queryShortcut.addRow": {},
   "queryEdit.inlineDisclosure": {},
+  "selectionReview.queue": {},
+  "selectionReview.queueCount": {
+    "label": "text",
+    "count": "integer"
+  },
+  "selectionReview.all": {},
+  "selectionReview.pending": {},
+  "selectionReview.location": {},
+  "selectionReview.empty": {},
+  "selectionReview.comment": {},
+  "selectionReview.suggest": {},
+  "selectionReview.existingDraft": {},
+  "projectTemplate.project": {},
+  "projectTemplate.meeting": {},
+  "projectTemplate.person": {},
+  "sectionCapture.title": {},
+  "sectionCapture.chooseNote": {},
+  "sectionCapture.noNote": {},
+  "sectionCapture.where": {},
+  "sectionCapture.material": {},
+  "sectionCapture.bodyEnd": {},
+  "sectionCapture.apply": {},
+  "sectionCapture.done": {},
+  "sectionCapture.noSection": {},
+  "sectionCapture.changed": {},
+  "projectRow.resume": {},
+  "projectRow.recentSaves": {},
+  "projectRow.layouts": {},
+  "projectRow.writingLayout": {},
+  "projectRow.researchLayout": {},
+  "projectRow.addInColumn": {},
+  "projectRow.noteSource": {},
+  "projectRow.resultDetails": {},
+  "projectRow.saveNote": {},
+  "projectRow.openNote": {},
+  "projectRow.draftApplied": {},
   "queryEdit.inlineHelp": {},
   "queryEdit.fieldShapeChanged": {},
   "queryEdit.discardOldFieldInput": {},
@@ -21895,6 +22214,25 @@ export const messageParamTypes = {
   "capture.closeRetained": {},
   "queryValidation.unsupportedOperator": {},
   "queryValidation.containsTextValueRequired": {},
+  "queryPlan.fileCreated": {},
+  "queryPlan.fileModified": {},
+  "error.data.query.compactColumn": {
+    "column": "text"
+  },
+  "error.data.query.compactSort": {
+    "term": "text"
+  },
+  "error.data.query.fileTimeUnavailable": {},
+  "queryPlan.resultStage": {},
+  "queryPlan.stageWhere": {},
+  "queryPlan.stageName": {},
+  "queryPlan.stageExpression": {},
+  "queryPlan.addStage": {},
+  "queryPlan.invalidStage": {},
+  "queryPlan.projectTasks": {},
+  "queryPlan.projectOwnerHelp": {},
+  "queryPlan.projectOwnerQuery": {},
+  "queryPlan.missingPolicy": {},
   "queryPlan.noteTypes": {},
   "queryPlan.typeLabel": {
     "p0": "text"
@@ -21913,6 +22251,16 @@ export const messageParamTypes = {
   "queryDates.title": {},
   "queryDates.field": {},
   "queryDates.period": {},
+  "error.data.query.calendarBoundArguments": {},
+  "queryDates.beforeToday": {},
+  "queryDates.throughToday": {},
+  "queryDates.next": {},
+  "queryDates.endpointHelp": {},
+  "error.data.query.numericMetricType": {},
+  "queryAggregate.countValues": {},
+  "queryAggregate.countDistinct": {},
+  "queryAggregate.avg": {},
+  "error.data.query.hostNoteRequired": {},
   "queryDates.today": {},
   "queryDates.yesterday": {},
   "queryDates.current": {},
@@ -21980,15 +22328,25 @@ export const messageParamTypes = {
   "queryPlan.sortFieldLabel": {},
   "queryPlan.sortDirectionLabel": {},
   "queryPlan.addSort": {},
+  "queryPlan.groupSortHelp": {},
+  "queryPlan.nullPlacement": {},
+  "queryPlan.metric": {},
+  "queryPlan.groupKey": {},
+  "queryPlan.outputName": {},
+  "queryPlan.removeColumn": {},
+  "queryPlan.addKey": {},
+  "queryPlan.editFunction": {},
+  "queryPlan.noNewKey": {},
+  "queryPlan.expressionField": {},
+  "queryPlan.insertField": {},
+  "queryPlan.invalidGroup": {},
   "queryPlan.groupingDisclosure": {},
   "queryPlan.groupFieldLabel": {},
-  "queryPlan.aggregateAllRows": {},
   "queryPlan.aggregateFunctionLabel": {},
   "queryAggregate.count": {},
   "queryAggregate.minimumValue": {},
   "queryAggregate.maximumValue": {},
   "queryPlan.aggregateFieldLabel": {},
-  "queryPlan.adoptGroupingHelp": {},
   "queryPlan.adoptGrouping": {},
   "queryPlan.removeGrouping": {},
   "queryPlan.takeLabel": {},
@@ -22037,6 +22395,7 @@ export const messageParamTypes = {
   "embeddedQuery.openBuilder": {},
   "embeddedQuery.builderCatalogSuperseded": {},
   "embeddedQuery.editSource": {},
+  "embeddedQuery.partialBuilder": {},
   "embeddedQuery.builderUnsupported": {},
   "embeddedQuery.previewUnavailable": {
     "p0": "text"
@@ -23549,6 +23908,20 @@ export const messageParamTypes = {
   "media.exactVersionMissing": {},
   "media.loadingExactVersion": {},
   "media.deliveryManifestMismatch": {},
+  "pdfEvidence.citingNotes": {},
+  "pdfEvidence.none": {},
+  "pdfEvidence.partial": {},
+  "pdfEvidence.pageText": {},
+  "pdfEvidence.textLimit": {},
+  "pdfEvidence.label": {
+    "name": "text",
+    "page": "integer"
+  },
+  "pdfEvidence.copy": {},
+  "pdfEvidence.insert": {},
+  "pdfEvidence.inserted": {},
+  "pdfEvidence.copied": {},
+  "pdfEvidence.alreadyInserted": {},
   "media.exactVersionOpened": {
     "p0": "text"
   },
@@ -23803,6 +24176,21 @@ export const messageParamTypes = {
     "p2": "text"
   },
   "history.selectedSavedSourceHeading": {},
+  "reviewChange.previous": {},
+  "reviewChange.next": {},
+  "reviewChange.draft": {},
+  "reviewChange.disk": {},
+  "reviewChange.position": {
+    "index": "integer",
+    "count": "integer"
+  },
+  "reviewChange.sources": {},
+  "reviewChange.manual": {},
+  "queryHit.invalidNeedle": {},
+  "queryHit.open": {},
+  "queryHit.empty": {},
+  "queryHit.limited": {},
+  "queryHit.changed": {},
   "history.sourceOnlyHelp": {},
   "history.fixedSavedHeading": {},
   "history.fixedDraftHeading": {
@@ -24875,6 +25263,21 @@ export const messageParamTypes = {
   "writing.bold": {},
   "writing.italic": {},
   "writing.strikethrough": {},
+  "reading.appearance": {},
+  "reading.fontSize": {},
+  "reading.lineWidth": {},
+  "reading.lineHeight": {},
+  "writing.extractNote": {},
+  "writing.extractHelp": {},
+  "writing.extractionComplete": {},
+  "writing.extractionSourceChanged": {},
+  "writing.editHere": {},
+  "writing.literalSlash": {},
+  "writing.moveSection": {},
+  "writing.moveSectionUp": {},
+  "writing.moveSectionDown": {},
+  "writing.moveSectionHelp": {},
+  "writing.afterMove": {},
   "writing.section": {},
   "writing.list": {},
   "writing.code": {},
@@ -31208,7 +31611,7 @@ export const messageParamTypes = {
   "everydayWriting.paragraph": {},
   "everydayWriting.unorderedList": {},
   "everydayWriting.orderedList": {},
-  "everydayWriting.appendSharedDraftDescription": {},
+  "everydayWriting.cursorInsertionDescription": {},
   "everydayWriting.installedSchemaDescription": {},
   "everydayWriting.menuBodyBasisChanged": {},
   "everydayWriting.uniqueRootBlockMissing": {},
@@ -33180,6 +33583,29 @@ export const messageParamTypes = {
 } as const;
 
 export const enUS: Readonly<Record<MessageKey, string>> = {
+  "home.captureCheckpoint": "Recovered capture text (read-only)",
+  "home.title": "Home",
+  "home.captureInbox": "Local capture inbox",
+  "home.reviews": "Open discussions and pending suggestions",
+  "home.loading": "Loading…",
+  "home.emptyInbox": "No capture drafts need attention.",
+  "home.emptyReviews": "This library has no open discussions or pending suggestions.",
+  "home.reviewPartial": "Some annotation files could not be read.",
+  "home.more": "Show more",
+  "home.refresh": "Refresh list",
+  "librarySearch.title": "Search library text and annotations",
+  "librarySearch.more": "Search remaining notes",
+  "librarySearch.run": "Search",
+  "librarySearch.query": "Find a title, heading, body passage, field value, or annotation",
+  "librarySearch.searching": "Searching…",
+  "librarySearch.partial": "Showing partial results. Try a more specific phrase.",
+  "librarySearch.heading": "Heading",
+  "librarySearch.body": "Source",
+  "librarySearch.field": "Field value",
+  "librarySearch.annotation": "Annotation",
+  "librarySearch.noteTitle": "Note title",
+  "librarySearch.link": "Insert note link in original draft",
+  "librarySearch.quote": "Quote excerpt in original draft",
   "workspaceViews.currentDocumentGraph": "Current document graph",
   "workspaceViews.parentFolder": "Parent folder",
   "heading.waitForCurrentProjection": "The outline updates automatically when the current draft preview is ready.",
@@ -33922,6 +34348,39 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryView.pin": "Pin",
   "queryShortcut.addRow": "Add to shortcuts",
   "queryEdit.inlineDisclosure": "Edit actual properties in place",
+  "selectionReview.queue": "Review queue",
+  "selectionReview.queueCount": "{label} ({count})",
+  "selectionReview.all": "All",
+  "selectionReview.pending": "Pending suggestions",
+  "selectionReview.location": "Check location",
+  "selectionReview.empty": "No annotations in this queue.",
+  "selectionReview.comment": "Comment on selection",
+  "selectionReview.suggest": "Suggest a change",
+  "selectionReview.existingDraft": "Finish the current annotation draft or pending review operation first.",
+  "projectTemplate.project": "Project page",
+  "projectTemplate.meeting": "Meeting notes",
+  "projectTemplate.person": "Person profile",
+  "sectionCapture.title": "Append material to a note",
+  "sectionCapture.chooseNote": "Choose a destination note",
+  "sectionCapture.noNote": "This library has no uniquely identified notes.",
+  "sectionCapture.where": "Append to",
+  "sectionCapture.material": "Material text",
+  "sectionCapture.bodyEnd": "End of note body",
+  "sectionCapture.apply": "Append to note draft",
+  "sectionCapture.done": "Material added to the note draft.",
+  "sectionCapture.noSection": "The current source has no qualified body insertion point.",
+  "sectionCapture.changed": "The destination changed. Copy your material and choose the location again.",
+  "projectRow.resume": "Continue a recently opened note",
+  "projectRow.recentSaves": "Recently saved on this device",
+  "projectRow.layouts": "Workspace layouts",
+  "projectRow.writingLayout": "Writing",
+  "projectRow.researchLayout": "Research",
+  "projectRow.addInColumn": "New task in this column",
+  "projectRow.noteSource": "Note source",
+  "projectRow.resultDetails": "Query version",
+  "projectRow.saveNote": "Save this note’s entire draft",
+  "projectRow.openNote": "Open note in tab",
+  "projectRow.draftApplied": "The field is in the note draft. Save the whole note here or continue in its tab later.",
   "queryEdit.inlineHelp": "Each action rechecks the actual note and field. Changes enter that note's draft and can be undone; saving still uses the original Save button.",
   "queryEdit.fieldShapeChanged": "The field shape has changed. Original input is retained and has not been bound to a new field with the same name.",
   "queryEdit.discardOldFieldInput": "Discard old input for this field",
@@ -33962,6 +34421,21 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "capture.closeRetained": "Close and retain this capture",
   "queryValidation.unsupportedOperator": "Unsupported filter operation",
   "queryValidation.containsTextValueRequired": "Contains supports text values only",
+  "queryPlan.fileCreated": "File created",
+  "queryPlan.fileModified": "File modified",
+  "error.data.query.compactColumn": "Column {column} needs a nonempty CEL string, for example title: \"title\".",
+  "error.data.query.compactSort": "Sort term {term} needs a column name or -name. For expressions or null placement, use an order term with expr, descending and nulls.",
+  "error.data.query.fileTimeUnavailable": "The requested file timestamp is unavailable in this snapshot.",
+  "queryPlan.resultStage": "Filter and calculate result rows",
+  "queryPlan.stageWhere": "Result filter (CEL, optional)",
+  "queryPlan.stageName": "New column name (optional)",
+  "queryPlan.stageExpression": "New column expression (CEL)",
+  "queryPlan.addStage": "Apply result filter and calculation",
+  "queryPlan.invalidStage": "Enter a filter or add a uniquely named calculated column to known outputs.",
+  "queryPlan.projectTasks": "Summarize tasks per project",
+  "queryPlan.projectOwnerHelp": "Use each note in this query as a project. Count tasks in live notes across the library, including projects with zero tasks.",
+  "queryPlan.projectOwnerQuery": "Choose an ordinary query that returns project notes.",
+  "queryPlan.missingPolicy": "Value comparisons skip missing fields and explicit nulls. Choose a field state to find those notes.",
   "queryPlan.noteTypes": "Note types",
   "queryPlan.typeLabel": "Query type: {p0}",
   "queryPlan.removeCondition": "Remove existing condition",
@@ -33978,6 +34452,16 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryDates.title": "Filter by date range",
   "queryDates.field": "Date field",
   "queryDates.period": "Date range type",
+  "error.data.query.calendarBoundArguments": "A calendar day bound requires a temporal endpoint, a literal IANA time zone and first or last.",
+  "queryDates.beforeToday": "Before today",
+  "queryDates.throughToday": "Through today",
+  "queryDates.next": "Next period",
+  "queryDates.endpointHelp": "Uses the selected time zone. Month and year dates keep their precision; the filter includes overlapping periods.",
+  "error.data.query.numericMetricType": "Sum and average require integers or exact decimals.",
+  "queryAggregate.countValues": "Filled values",
+  "queryAggregate.countDistinct": "Distinct values",
+  "queryAggregate.avg": "Average of filled values",
+  "error.data.query.hostNoteRequired": "This query refers to its containing page. Run it in a note or select an explicit note parameter.",
   "queryDates.today": "Today",
   "queryDates.yesterday": "Yesterday",
   "queryDates.current": "This period",
@@ -34033,16 +34517,26 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryPlan.sortFieldLabel": "Sort property",
   "queryPlan.sortDirectionLabel": "Sort direction",
   "queryPlan.addSort": "Add sort",
+  "queryPlan.groupSortHelp": "Grouped rows sort by output columns. Existing sort expressions are preserved. Remove and re-add any terms that still reference note fields.",
+  "queryPlan.nullPlacement": "Null placement",
+  "queryPlan.metric": "Aggregate metric",
+  "queryPlan.groupKey": "Group key",
+  "queryPlan.outputName": "Output column name",
+  "queryPlan.removeColumn": "Remove column",
+  "queryPlan.addKey": "Add group key only",
+  "queryPlan.editFunction": "Function for this metric",
+  "queryPlan.noNewKey": "No additional group key",
+  "queryPlan.expressionField": "Fields and parameters (Ctrl+Space)",
+  "queryPlan.insertField": "Insert into expression",
+  "queryPlan.invalidGroup": "A group needs key and metric lists with named columns and valid expressions.",
   "queryPlan.groupingDisclosure": "Grouping and aggregates (author's query)",
   "queryPlan.groupFieldLabel": "Aggregate grouping property",
-  "queryPlan.aggregateAllRows": "Aggregate all rows",
   "queryPlan.aggregateFunctionLabel": "Aggregate function",
   "queryAggregate.count": "Count",
   "queryAggregate.minimumValue": "Minimum",
   "queryAggregate.maximumValue": "Maximum",
   "queryPlan.aggregateFieldLabel": "Aggregate value property",
-  "queryPlan.adoptGroupingHelp": "Adopting replaces the current grouping / aggregates; results have no original field write target. This changes only this author's query. Set personal view grouping under View.",
-  "queryPlan.adoptGrouping": "Adopt grouping and aggregates",
+  "queryPlan.adoptGrouping": "Add grouping and metric",
   "queryPlan.removeGrouping": "Remove author's grouping and aggregates",
   "queryPlan.takeLabel": "Query display limit",
   "queryCall.ownerHelp": "Shared definition owner: {p0}. Only this invocation is changed, not the owning note.",
@@ -34082,6 +34576,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "embeddedQuery.openBuilder": "Query builder",
   "embeddedQuery.builderCatalogSuperseded": "The draft has changed. The old catalog did not overwrite the builder.",
   "embeddedQuery.editSource": "Edit source",
+  "embeddedQuery.partialBuilder": "Edit the outer row limit, CEL filter and existing sort expressions here. Nested sources, condition groups and author comments stay in the source.",
   "embeddedQuery.builderUnsupported": "The builder cannot fully express this native query. Source and conditions are retained; explicitly choose Edit source.",
   "embeddedQuery.previewUnavailable": "Query preview unavailable: {p0}",
   "embeddedQuery.executionEligibilityUnavailable": "Full execution eligibility could not be obtained for this note's source.",
@@ -35215,6 +35710,17 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "media.exactVersionMissing": "The resource has no exact admitted version yet.",
   "media.loadingExactVersion": "Reading and decoding the exact resource version…",
   "media.deliveryManifestMismatch": "Resource delivery does not match the manifest. Reopen the resource.",
+  "pdfEvidence.citingNotes": "Notes citing this location",
+  "pdfEvidence.none": "No authored link to this material was found.",
+  "pdfEvidence.partial": "Showing verified citations from a partial scan.",
+  "pdfEvidence.pageText": "Page text (select a passage to quote)",
+  "pdfEvidence.textLimit": "Page text exceeds the selection limit. The page or a region can still be cited.",
+  "pdfEvidence.label": "{name}, page {page}",
+  "pdfEvidence.copy": "Copy quotation or location",
+  "pdfEvidence.insert": "Insert in current draft",
+  "pdfEvidence.inserted": "Inserted in the draft.",
+  "pdfEvidence.copied": "Reference copied.",
+  "pdfEvidence.alreadyInserted": "Already inserted. Reopen the material to choose a new draft location.",
   "media.exactVersionOpened": "Opened the exact version of {p0}.",
   "media.surfaceSummary": "{p0} × {p1} {p2}; exact resource version {p3}",
   "media.pdfUnrotatedUnits": "pt, unrotated page",
@@ -35395,6 +35901,18 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "history.selectRecordHelp": "Select a saved record to view exact read-only Typst source. Save times come from the device clock at commit; the list browses recorded save times and shows actual commit order separately. Clock rollback does not change the original commit relationships.",
   "history.sourceMetadata": "{p0} · {p1} bytes · {p2}",
   "history.selectedSavedSourceHeading": "Selected saved version · exact read-only source",
+  "reviewChange.previous": "Previous change",
+  "reviewChange.next": "Next change",
+  "reviewChange.draft": "Keep draft here",
+  "reviewChange.disk": "Use disk here",
+  "reviewChange.position": "Change {index} of {count}",
+  "reviewChange.sources": "View complete base and disk sources",
+  "reviewChange.manual": "The merge contains manual edits. Undo those edits to resume choosing individual changes.",
+  "queryHit.invalidNeedle": "Enter nonempty search text of at most 2048 UTF-8 bytes.",
+  "queryHit.open": "Locate this text in the source",
+  "queryHit.empty": "No exact source phrase. The title, separate words, or rendered text may still match.",
+  "queryHit.limited": "Showing the first 12 occurrences.",
+  "queryHit.changed": "The note or draft changed. Check the source location again.",
   "history.sourceOnlyHelp": "Exact source remains readable. This view currently provides source only; missing original configuration or dependencies are not replaced with current settings to represent old semantics or layout.",
   "history.fixedSavedHeading": "Current saved version · fixed for this read",
   "history.fixedDraftHeading": "Current draft snapshot · draft {p0} · fixed at this click",
@@ -36229,7 +36747,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "writing.titleText": "Title text (leave blank for no title)",
   "writing.subtitleText": "Subtitle text (leave blank to remove)",
   "writing.addContent": "Add content",
-  "writing.insertHelp": "Text is encoded as native Typst plain text. Equations use native math expressions. Pasted tables are previewed with all rows and columns, then applied in one change.",
+  "writing.insertHelp": "Insert at the current cursor in ordinary body text or on a blank line between paragraphs.",
   "writing.paragraph": "Paragraph",
   "writing.heading": "Section heading",
   "writing.bulletList": "Bulleted list",
@@ -36299,6 +36817,21 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "writing.bold": "Bold",
   "writing.italic": "Italic",
   "writing.strikethrough": "Strikethrough",
+  "reading.appearance": "Reading appearance",
+  "reading.fontSize": "Font size",
+  "reading.lineWidth": "Line width",
+  "reading.lineHeight": "Line height",
+  "writing.extractNote": "Extract to note",
+  "writing.extractHelp": "Save this content as a sibling note and replace it in the current draft with an undoable stable link.",
+  "writing.extractionComplete": "Note created and linked from the original draft.",
+  "writing.extractionSourceChanged": "Note created. The source or destination changed, so the original draft was kept.",
+  "writing.editHere": "Edit here",
+  "writing.literalSlash": "Type a literal /",
+  "writing.moveSection": "Move section",
+  "writing.moveSectionUp": "Move section up",
+  "writing.moveSectionDown": "Move section down",
+  "writing.moveSectionHelp": "Review the reordered sections, including their nested headings and body text.",
+  "writing.afterMove": "Order and content after moving",
   "writing.section": "Section",
   "writing.list": "List",
   "writing.code": "Code",
@@ -41919,7 +42452,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "everydayWriting.paragraph": "Ordinary paragraph",
   "everydayWriting.unorderedList": "Unordered list",
   "everydayWriting.orderedList": "Ordered list",
-  "everydayWriting.appendSharedDraftDescription": "Append to the current body using the same draft and Undo history",
+  "everydayWriting.cursorInsertionDescription": "Insert at the cursor in one undo step.",
   "everydayWriting.installedSchemaDescription": "Use the currently installed schema; confirmation enters the same draft",
   "everydayWriting.menuBodyBasisChanged": "The menu’s body basis changed. Select the current block again.",
   "everydayWriting.uniqueRootBlockMissing": "The current selection has no unique ordinary root block. The original draft is retained; use the exact source view.",
@@ -42075,7 +42608,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "writingState.intermediateInputWrittenLaterRetained": "Intermediate input was written to the draft, and later text is retained as a complete recovery draft. The new structure needs relocation.",
   "writingState.textEntryExpired": "This text entry is stale. Wait for the current preview before continuing.",
   "writingState.listItemChanged": "The current list item changed. Select it again.",
-  "writingState.safeBodyInsertionMissing": "There is no body position where content can be added safely.",
+  "writingState.safeBodyInsertionMissing": "Place the cursor in ordinary body text or between paragraphs.",
   "writingState.selectionSourceUnproven": "This text selection has no proven source position. Use a source selection to set formatting.",
   "writingState.selectTextBeforeFormatting": "Select text to format first.",
   "writingState.sessionClosedPendingActionNotApplied": "The editing session is closed. The pending action was not applied.",

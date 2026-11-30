@@ -1,8 +1,9 @@
+import { compareSourceChanges } from "./review-changes-view";
 import { disposeUiTree, joinUiText, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import "./history-panel.css";
 import { coreDescriptionUiText } from "./ui-diagnostics";
-import { HistoryController, historyOwnerKey, historyRecoveryIssueUiText, historySourceDiff, historyTimeLabel, type HistoryComparison, type HistoryContext, type HistoryRestoreBasis, type HistoryRestoreResult, type HistorySource, } from "./history-state";
+import { HistoryController, historyOwnerKey, historyRecoveryIssueUiText, historyTimeLabel, type HistoryComparison, type HistoryContext, type HistoryRestoreBasis, type HistoryRestoreResult, type HistorySource, } from "./history-state";
 import { apiErrorUiText } from "./api-error";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { registerNativeProposalOwner } from "./native-proposal-owners";
@@ -273,17 +274,7 @@ class HistoryDialog {
     private drawComparison(comparison: HistoryComparison): void {
         const label = comparison.comparison === "currentSaved" ? uiMessage("history.fixedSavedHeading") : displayMessage("history.fixedDraftHeading", { p0: comparison.current.serial });
         this.sourceHost.append(element("p", "history-help", comparison.equal ? uiMessage("history.equalSources") : uiMessage("history.differentSources")));
-        const columns = element("div", "history-comparison");
-        const left = sourcePane(uiMessage("history.selectedHistoryHeading"), ""), right = sourcePane(label, "");
-        const leftText = left.querySelector("pre")!, rightText = right.querySelector("pre")!;
-        for (const part of historySourceDiff(comparison.selected.source, comparison.current.source)) {
-            if (part.kind !== "added")
-                leftText.append(element("span", part.kind === "removed" ? "history-removed" : "", part.text));
-            if (part.kind !== "removed")
-                rightText.append(element("span", part.kind === "added" ? "history-added" : "", part.text));
-        }
-        columns.append(left, right);
-        this.sourceHost.append(columns);
+        this.sourceHost.append(compareSourceChanges(comparison.selected.source, comparison.current.source, uiMessage("history.selectedHistoryHeading"), label).element);
         this.sourceHost.append(element("p", "history-help", displayMessage("history.comparisonMetadata", { p0: uiDisplayParameter(comparison.selected.versionId), p1: uiDisplayParameter(comparison.current.baseId), p2: uiDisplayParameter(comparison.comparison === "draftSnapshot" ? uiMessage("history.unsavedSnapshotSuffix") : uiMessage("history.fixedComparisonSuffix")) })));
     }
     private drawProtected(): void {

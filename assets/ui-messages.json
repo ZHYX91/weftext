@@ -6,6 +6,29 @@
     "en-US"
   ],
   "messages": {
+    "home.captureCheckpoint": {"zh-CN":"已恢复的速记原文（只读）","en-US":"Recovered capture text (read-only)","params":{}},
+    "home.title": {"zh-CN": "首页", "en-US": "Home", "params": {}},
+    "home.captureInbox": {"zh-CN": "本机速记收件箱", "en-US": "Local capture inbox", "params": {}},
+    "home.reviews": {"zh-CN": "待处理批注与建议", "en-US": "Open discussions and pending suggestions", "params": {}},
+    "home.loading": {"zh-CN": "正在读取…", "en-US": "Loading…", "params": {}},
+    "home.emptyInbox": {"zh-CN": "没有待处理的速记草稿。", "en-US": "No capture drafts need attention.", "params": {}},
+    "home.emptyReviews": {"zh-CN": "当前资料库没有待处理的讨论或建议。", "en-US": "This library has no open discussions or pending suggestions.", "params": {}},
+    "home.reviewPartial": {"zh-CN": "部分批注文件未能读取。", "en-US": "Some annotation files could not be read.", "params": {}},
+    "home.more": {"zh-CN": "继续查看", "en-US": "Show more", "params": {}},
+    "home.refresh": {"zh-CN": "刷新列表", "en-US": "Refresh list", "params": {}},
+    "librarySearch.title": {"zh-CN": "搜索全库原文与批注", "en-US": "Search library text and annotations", "params": {}},
+    "librarySearch.more": {"zh-CN":"继续搜索其余笔记","en-US":"Search remaining notes","params":{}},
+    "librarySearch.run": {"zh-CN": "搜索", "en-US": "Search", "params": {}},
+    "librarySearch.query": {"zh-CN": "查找标题、章节、正文、字段值或批注", "en-US": "Find a title, heading, body passage, field value, or annotation", "params": {}},
+    "librarySearch.searching": {"zh-CN": "正在搜索…", "en-US": "Searching…", "params": {}},
+    "librarySearch.partial": {"zh-CN": "仅显示部分命中。可使用更具体的搜索词。", "en-US": "Showing partial results. Try a more specific phrase.", "params": {}},
+    "librarySearch.heading": {"zh-CN": "章节", "en-US": "Heading", "params": {}},
+    "librarySearch.body": {"zh-CN": "原文", "en-US": "Source", "params": {}},
+    "librarySearch.field": {"zh-CN": "字段值", "en-US": "Field value", "params": {}},
+    "librarySearch.annotation": {"zh-CN": "批注", "en-US": "Annotation", "params": {}},
+    "librarySearch.noteTitle": {"zh-CN": "笔记标题", "en-US": "Note title", "params": {}},
+    "librarySearch.link": {"zh-CN": "在原草稿插入笔记链接", "en-US": "Insert note link in original draft", "params": {}},
+    "librarySearch.quote": {"zh-CN": "在原草稿引用片段", "en-US": "Quote excerpt in original draft", "params": {}},
     "workspaceViews.currentDocumentGraph": { "zh-CN": "当前文档关系图", "en-US": "Current document graph", "params": {} },
     "workspaceViews.parentFolder": { "zh-CN": "上级文件夹", "en-US": "Parent folder", "params": {} },
     "heading.waitForCurrentProjection": { "zh-CN": "等待当前草稿预览完成，大纲会自动更新。", "en-US": "The outline updates automatically when the current draft preview is ready.", "params": {} },
@@ -3800,6 +3823,39 @@
       "en-US": "Edit actual properties in place",
       "params": {}
     },
+    "selectionReview.queue": {"zh-CN": "审阅列表", "en-US": "Review queue", "params": {}},
+    "selectionReview.queueCount": {"zh-CN": "{label}（{count}）", "en-US": "{label} ({count})", "params": {"label":"text","count":"integer"}},
+    "selectionReview.all": {"zh-CN": "全部", "en-US": "All", "params": {}},
+    "selectionReview.pending": {"zh-CN": "待处理的建议", "en-US": "Pending suggestions", "params": {}},
+    "selectionReview.location": {"zh-CN": "需核对位置", "en-US": "Check location", "params": {}},
+    "selectionReview.empty": {"zh-CN": "此列表当前没有批注。", "en-US": "No annotations in this queue.", "params": {}},
+    "selectionReview.comment": {"zh-CN": "批注选区", "en-US": "Comment on selection", "params": {}},
+    "selectionReview.suggest": {"zh-CN": "建议修改", "en-US": "Suggest a change", "params": {}},
+    "selectionReview.existingDraft": {"zh-CN": "请先处理当前批注草稿或待确认的审阅操作。", "en-US": "Finish the current annotation draft or pending review operation first.", "params": {}},
+    "projectTemplate.project": {"zh-CN": "项目页", "en-US": "Project page", "params": {}},
+    "projectTemplate.meeting": {"zh-CN": "会议记录", "en-US": "Meeting notes", "params": {}},
+    "projectTemplate.person": {"zh-CN": "人物笔记", "en-US": "Person profile", "params": {}},
+    "sectionCapture.title": {"zh-CN": "追加资料到笔记", "en-US": "Append material to a note", "params": {}},
+    "sectionCapture.chooseNote": {"zh-CN": "选择目标笔记", "en-US": "Choose a destination note", "params": {}},
+    "sectionCapture.noNote": {"zh-CN": "当前库没有可唯一定位的笔记。", "en-US": "This library has no uniquely identified notes.", "params": {}},
+    "sectionCapture.where": {"zh-CN": "追加位置", "en-US": "Append to", "params": {}},
+    "sectionCapture.material": {"zh-CN": "资料正文", "en-US": "Material text", "params": {}},
+    "sectionCapture.bodyEnd": {"zh-CN": "正文末尾", "en-US": "End of note body", "params": {}},
+    "sectionCapture.apply": {"zh-CN": "追加到笔记草稿", "en-US": "Append to note draft", "params": {}},
+    "sectionCapture.done": {"zh-CN": "已追加到目标笔记草稿。", "en-US": "Material added to the note draft.", "params": {}},
+    "sectionCapture.noSection": {"zh-CN": "当前源稿没有可确认的正文插入位置。", "en-US": "The current source has no qualified body insertion point.", "params": {}},
+    "sectionCapture.changed": {"zh-CN": "目标笔记已更改。请复制资料并重新选择位置。", "en-US": "The destination changed. Copy your material and choose the location again.", "params": {}},
+    "projectRow.resume": {"zh-CN": "继续最近访问的笔记", "en-US": "Continue a recently opened note", "params": {}},
+    "projectRow.recentSaves": {"zh-CN": "本机最近保存的笔记", "en-US": "Recently saved on this device", "params": {}},
+    "projectRow.layouts": {"zh-CN": "工作布局", "en-US": "Workspace layouts", "params": {}},
+    "projectRow.writingLayout": {"zh-CN": "专注写作", "en-US": "Writing", "params": {}},
+    "projectRow.researchLayout": {"zh-CN": "查资料", "en-US": "Research", "params": {}},
+    "projectRow.addInColumn": { "zh-CN": "在此列新建任务", "en-US": "New task in this column", "params": {} },
+    "projectRow.noteSource": { "zh-CN": "笔记源码", "en-US": "Note source", "params": {} },
+    "projectRow.resultDetails": {"zh-CN": "查询版本", "en-US": "Query version", "params": {}},
+    "projectRow.saveNote": {"zh-CN": "保存这篇笔记的全部草稿", "en-US": "Save this note’s entire draft", "params": {}},
+    "projectRow.openNote": {"zh-CN": "在标签页中打开笔记", "en-US": "Open note in tab", "params": {}},
+    "projectRow.draftApplied": {"zh-CN": "字段已加入笔记草稿。可立即保存整篇笔记，也可稍后在其标签页继续。", "en-US": "The field is in the note draft. Save the whole note here or continue in its tab later.", "params": {}},
     "queryEdit.inlineHelp": {
       "zh-CN": "每次重新核对实际笔记与字段，修改进入该笔记草稿，可撤销；保存仍由原保存按钮完成。",
       "en-US": "Each action rechecks the actual note and field. Changes enter that note's draft and can be undone; saving still uses the original Save button.",
@@ -4025,6 +4081,81 @@
       "en-US": "Contains supports text values only",
       "params": {}
     },
+    "queryPlan.fileCreated": {
+      "zh-CN": "文件创建时间",
+      "en-US": "File created",
+      "params": {}
+    },
+    "queryPlan.fileModified": {
+      "zh-CN": "文件修改时间",
+      "en-US": "File modified",
+      "params": {}
+    },
+    "error.data.query.compactColumn": {
+      "zh-CN": "列 {column} 需要非空 CEL 文本，例如 title: \"title\"。",
+      "en-US": "Column {column} needs a nonempty CEL string, for example title: \"title\".",
+      "params": {"column": "text"}
+    },
+    "error.data.query.compactSort": {
+      "zh-CN": "排序项 {term} 需要列名或 -列名。计算排序及空值位置请使用含 expr、descending、nulls 的排序项。",
+      "en-US": "Sort term {term} needs a column name or -name. For expressions or null placement, use an order term with expr, descending and nulls.",
+      "params": {"term": "text"}
+    },
+    "error.data.query.fileTimeUnavailable": {
+      "zh-CN": "此快照没有所请求的文件时间。",
+      "en-US": "The requested file timestamp is unavailable in this snapshot.",
+      "params": {}
+    },
+    "queryPlan.resultStage": {
+      "zh-CN": "筛选与计算查询结果",
+      "en-US": "Filter and calculate result rows",
+      "params": {}
+    },
+    "queryPlan.stageWhere": {
+      "zh-CN": "结果筛选（CEL，可选）",
+      "en-US": "Result filter (CEL, optional)",
+      "params": {}
+    },
+    "queryPlan.stageName": {
+      "zh-CN": "新列名称（可选）",
+      "en-US": "New column name (optional)",
+      "params": {}
+    },
+    "queryPlan.stageExpression": {
+      "zh-CN": "新列计算式（CEL）",
+      "en-US": "New column expression (CEL)",
+      "params": {}
+    },
+    "queryPlan.addStage": {
+      "zh-CN": "采用结果筛选与计算",
+      "en-US": "Apply result filter and calculation",
+      "params": {}
+    },
+    "queryPlan.invalidStage": {
+      "zh-CN": "请输入筛选表达式，或为已知输出添加名称唯一的计算列。",
+      "en-US": "Enter a filter or add a uniquely named calculated column to known outputs.",
+      "params": {}
+    },
+    "queryPlan.projectTasks": {
+      "zh-CN": "按项目统计任务",
+      "en-US": "Summarize tasks per project",
+      "params": {}
+    },
+    "queryPlan.projectOwnerHelp": {
+      "zh-CN": "当前查询的每篇笔记作为一个项目，汇总整个库的活动任务、已完成数与完成率，保留零任务项目。",
+      "en-US": "Use each note in this query as a project. Count tasks in live notes across the library, including projects with zero tasks.",
+      "params": {}
+    },
+    "queryPlan.projectOwnerQuery": {
+      "zh-CN": "请先选择返回项目笔记的普通查询。",
+      "en-US": "Choose an ordinary query that returns project notes.",
+      "params": {}
+    },
+    "queryPlan.missingPolicy": {
+      "zh-CN": "比较值时，缺失字段和显式空值不匹配。要筛选这些笔记，请选择相应的字段状态。",
+      "en-US": "Value comparisons skip missing fields and explicit nulls. Choose a field state to find those notes.",
+      "params": {}
+    },
     "queryPlan.noteTypes": {
       "zh-CN": "笔记类型",
       "en-US": "Note types",
@@ -4075,6 +4206,16 @@
     "queryDates.title": { "zh-CN": "按日期范围筛选", "en-US": "Filter by date range", "params": {} },
     "queryDates.field": { "zh-CN": "日期字段", "en-US": "Date field", "params": {} },
     "queryDates.period": { "zh-CN": "日期范围类型", "en-US": "Date range type", "params": {} },
+    "error.data.query.calendarBoundArguments": { "zh-CN": "日期边界需要时间字段、明确的 IANA 时区和 first 或 last。", "en-US": "A calendar day bound requires a temporal endpoint, a literal IANA time zone and first or last.", "params": {} },
+    "queryDates.beforeToday": { "zh-CN": "早于今天", "en-US": "Before today", "params": {} },
+    "queryDates.throughToday": { "zh-CN": "截至今天", "en-US": "Through today", "params": {} },
+    "queryDates.next": { "zh-CN": "下期", "en-US": "Next period", "params": {} },
+    "queryDates.endpointHelp": { "zh-CN": "按所选时区计算。只有年月的日期保留原精度；显示与所选期间重叠的记录。", "en-US": "Uses the selected time zone. Month and year dates keep their precision; the filter includes overlapping periods.", "params": {} },
+    "error.data.query.numericMetricType": { "zh-CN": "总和与平均值需要整数或精确小数。", "en-US": "Sum and average require integers or exact decimals.", "params": {} },
+    "queryAggregate.countValues": { "zh-CN": "已填写值数", "en-US": "Filled values", "params": {} },
+    "queryAggregate.countDistinct": { "zh-CN": "不同值数", "en-US": "Distinct values", "params": {} },
+    "queryAggregate.avg": { "zh-CN": "已填写值的平均数", "en-US": "Average of filled values", "params": {} },
+    "error.data.query.hostNoteRequired": { "zh-CN": "此查询引用了承载页面。请从笔记中运行，或改为显式传入笔记参数。", "en-US": "This query refers to its containing page. Run it in a note or select an explicit note parameter.", "params": {} },
     "queryDates.today": { "zh-CN": "今天", "en-US": "Today", "params": {} },
     "queryDates.yesterday": { "zh-CN": "昨天", "en-US": "Yesterday", "params": {} },
     "queryDates.current": { "zh-CN": "本期", "en-US": "This period", "params": {} },
@@ -4206,6 +4347,18 @@
       "en-US": "Add sort",
       "params": {}
     },
+    "queryPlan.groupSortHelp": {"zh-CN": "分组后按输出列排序。原有排序表达式会保留，引用原笔记字段的项可移除后重新添加。", "en-US": "Grouped rows sort by output columns. Existing sort expressions are preserved. Remove and re-add any terms that still reference note fields.", "params": {}},
+    "queryPlan.nullPlacement": {"zh-CN": "空值位置", "en-US": "Null placement", "params": {}},
+    "queryPlan.metric": {"zh-CN": "汇总指标", "en-US": "Aggregate metric", "params": {}},
+    "queryPlan.groupKey": {"zh-CN": "分组键", "en-US": "Group key", "params": {}},
+    "queryPlan.outputName": {"zh-CN": "输出列名", "en-US": "Output column name", "params": {}},
+    "queryPlan.removeColumn": {"zh-CN": "移除此列", "en-US": "Remove column", "params": {}},
+    "queryPlan.addKey": {"zh-CN": "仅添加分组键", "en-US": "Add group key only", "params": {}},
+    "queryPlan.editFunction": {"zh-CN": "此指标的汇总方式", "en-US": "Function for this metric", "params": {}},
+    "queryPlan.noNewKey": {"zh-CN": "不添加分组键", "en-US": "No additional group key", "params": {}},
+    "queryPlan.expressionField": {"zh-CN": "字段与参数（Ctrl+空格）", "en-US": "Fields and parameters (Ctrl+Space)", "params": {}},
+    "queryPlan.insertField": {"zh-CN": "插入到表达式", "en-US": "Insert into expression", "params": {}},
+    "queryPlan.invalidGroup": {"zh-CN": "分组需要键和指标列表，每列都需要名称和有效表达式。", "en-US": "A group needs key and metric lists with named columns and valid expressions.", "params": {}},
     "queryPlan.groupingDisclosure": {
       "zh-CN": "分组与汇总（作者查询）",
       "en-US": "Grouping and aggregates (author's query)",
@@ -4214,11 +4367,6 @@
     "queryPlan.groupFieldLabel": {
       "zh-CN": "汇总分组属性",
       "en-US": "Aggregate grouping property",
-      "params": {}
-    },
-    "queryPlan.aggregateAllRows": {
-      "zh-CN": "所有行汇总",
-      "en-US": "Aggregate all rows",
       "params": {}
     },
     "queryPlan.aggregateFunctionLabel": {
@@ -4246,14 +4394,9 @@
       "en-US": "Aggregate value property",
       "params": {}
     },
-    "queryPlan.adoptGroupingHelp": {
-      "zh-CN": "采用后替换当前分组／汇总；结果没有原字段写入目标。这里只改本次作者查询，个人视图分组在“视图”中设置。",
-      "en-US": "Adopting replaces the current grouping / aggregates; results have no original field write target. This changes only this author's query. Set personal view grouping under View.",
-      "params": {}
-    },
     "queryPlan.adoptGrouping": {
-      "zh-CN": "采用分组汇总",
-      "en-US": "Adopt grouping and aggregates",
+      "zh-CN": "添加分组和指标",
+      "en-US": "Add grouping and metric",
       "params": {}
     },
     "queryPlan.removeGrouping": {
@@ -4457,6 +4600,11 @@
     "embeddedQuery.editSource": {
       "zh-CN": "编辑源码",
       "en-US": "Edit source",
+      "params": {}
+    },
+    "embeddedQuery.partialBuilder": {
+      "zh-CN": "可调整外层行数限制、CEL 筛选与已有排序表达式。嵌套数据源、组合条件和作者注释保留在源码中。",
+      "en-US": "Edit the outer row limit, CEL filter and existing sort expressions here. Nested sources, condition groups and author comments stay in the source.",
       "params": {}
     },
     "embeddedQuery.builderUnsupported": {
@@ -10503,6 +10651,17 @@
       "en-US": "Resource delivery does not match the manifest. Reopen the resource.",
       "params": {}
     },
+    "pdfEvidence.citingNotes": {"zh-CN": "引用当前位置的笔记", "en-US": "Notes citing this location", "params": {}},
+    "pdfEvidence.none": {"zh-CN": "未发现指向此材料的原生链接。", "en-US": "No authored link to this material was found.", "params": {}},
+    "pdfEvidence.partial": {"zh-CN": "仅显示已核实的引用；此次扫描不完整。", "en-US": "Showing verified citations from a partial scan.", "params": {}},
+    "pdfEvidence.pageText": {"zh-CN": "本页文字（选择原句以摘录）", "en-US": "Page text (select a passage to quote)", "params": {}},
+    "pdfEvidence.textLimit": {"zh-CN": "本页文字超过可选范围，仍可引用页面或区域。", "en-US": "Page text exceeds the selection limit. The page or a region can still be cited.", "params": {}},
+    "pdfEvidence.label": {"zh-CN": "{name}，第 {page} 页", "en-US": "{name}, page {page}", "params": {"name": "text", "page": "integer"}},
+    "pdfEvidence.copy": {"zh-CN": "复制摘录或位置引用", "en-US": "Copy quotation or location", "params": {}},
+    "pdfEvidence.insert": {"zh-CN": "插入当前稿件", "en-US": "Insert in current draft", "params": {}},
+    "pdfEvidence.inserted": {"zh-CN": "已插入稿件。", "en-US": "Inserted in the draft.", "params": {}},
+    "pdfEvidence.copied": {"zh-CN": "已复制引用。", "en-US": "Reference copied.", "params": {}},
+    "pdfEvidence.alreadyInserted": {"zh-CN": "已插入；重新打开材料可选择新的稿件位置。", "en-US": "Already inserted. Reopen the material to choose a new draft location.", "params": {}},
     "media.exactVersionOpened": {
       "zh-CN": "已打开 {p0} 的准确版本。",
       "en-US": "Opened the exact version of {p0}.",
@@ -11477,6 +11636,18 @@
       "en-US": "Selected saved version · exact read-only source",
       "params": {}
     },
+    "reviewChange.previous": {"zh-CN": "上一处差异", "en-US": "Previous change", "params": {}},
+    "reviewChange.next": {"zh-CN": "下一处差异", "en-US": "Next change", "params": {}},
+    "reviewChange.draft": {"zh-CN": "此处保留草稿", "en-US": "Keep draft here", "params": {}},
+    "reviewChange.disk": {"zh-CN": "此处采用磁盘内容", "en-US": "Use disk here", "params": {}},
+    "reviewChange.position": {"zh-CN": "差异 {index} / {count}", "en-US": "Change {index} of {count}", "params": {"index": "integer", "count": "integer"}},
+    "reviewChange.sources": {"zh-CN": "查看完整基线与磁盘原文", "en-US": "View complete base and disk sources", "params": {}},
+    "reviewChange.manual": {"zh-CN": "手动编辑了合并稿。还原这些手动改动后可继续逐处选择。", "en-US": "The merge contains manual edits. Undo those edits to resume choosing individual changes.", "params": {}},
+    "queryHit.invalidNeedle": {"zh-CN": "请输入 1 至 2048 个 UTF-8 字节的非空查找文本。", "en-US": "Enter nonempty search text of at most 2048 UTF-8 bytes.", "params": {}},
+    "queryHit.open": {"zh-CN": "定位原文中的这段文字", "en-US": "Locate this text in the source", "params": {}},
+    "queryHit.empty": {"zh-CN": "原文中没有这一完整字串；标题、多个词或渲染内容仍可能命中。", "en-US": "No exact source phrase. The title, separate words, or rendered text may still match.", "params": {}},
+    "queryHit.limited": {"zh-CN": "仅显示前 12 处。", "en-US": "Showing the first 12 occurrences.", "params": {}},
+    "queryHit.changed": {"zh-CN": "笔记或草稿已改变。请重新确认原文位置。", "en-US": "The note or draft changed. Check the source location again.", "params": {}},
     "history.sourceOnlyHelp": {
       "zh-CN": "准确源码保持可读。当前仅提供源码查看；原配置或依赖缺失时不以当前设置替代旧版语义与排版。",
       "en-US": "Exact source remains readable. This view currently provides source only; missing original configuration or dependencies are not replaced with current settings to represent old semantics or layout.",
@@ -15808,8 +15979,8 @@
       "params": {}
     },
     "writing.insertHelp": {
-      "zh-CN": "文字按原生 Typst 普通文字编码。公式使用原生数学表达；表格粘贴预览完整行列后一次应用。",
-      "en-US": "Text is encoded as native Typst plain text. Equations use native math expressions. Pasted tables are previewed with all rows and columns, then applied in one change.",
+      "zh-CN": "在当前光标处插入。可使用普通正文或段落之间的空行。",
+      "en-US": "Insert at the current cursor in ordinary body text or on a blank line between paragraphs.",
       "params": {}
     },
     "writing.paragraph": {
@@ -16163,6 +16334,81 @@
     "writing.strikethrough": {
       "zh-CN": "删除线",
       "en-US": "Strikethrough",
+      "params": {}
+    },
+    "reading.appearance": {
+      "zh-CN": "阅读排版",
+      "en-US": "Reading appearance",
+      "params": {}
+    },
+    "reading.fontSize": {
+      "zh-CN": "字号",
+      "en-US": "Font size",
+      "params": {}
+    },
+    "reading.lineWidth": {
+      "zh-CN": "每行宽度",
+      "en-US": "Line width",
+      "params": {}
+    },
+    "reading.lineHeight": {
+      "zh-CN": "行高",
+      "en-US": "Line height",
+      "params": {}
+    },
+    "writing.extractNote": {
+      "zh-CN": "提取为笔记",
+      "en-US": "Extract to note",
+      "params": {}
+    },
+    "writing.extractHelp": {
+      "zh-CN": "将下方内容保存为同目录下的新笔记，并在原草稿留下可撤销的稳定链接。",
+      "en-US": "Save this content as a sibling note and replace it in the current draft with an undoable stable link.",
+      "params": {}
+    },
+    "writing.extractionComplete": {
+      "zh-CN": "已创建笔记，并在原草稿插入链接。",
+      "en-US": "Note created and linked from the original draft.",
+      "params": {}
+    },
+    "writing.extractionSourceChanged": {
+      "zh-CN": "已创建笔记。内容或位置已改变，原草稿已保留。",
+      "en-US": "Note created. The source or destination changed, so the original draft was kept.",
+      "params": {}
+    },
+    "writing.editHere": {
+      "zh-CN": "编辑此处",
+      "en-US": "Edit here",
+      "params": {}
+    },
+    "writing.literalSlash": {
+      "zh-CN": "输入斜杠 /",
+      "en-US": "Type a literal /",
+      "params": {}
+    },
+    "writing.moveSection": {
+      "zh-CN": "移动整节",
+      "en-US": "Move section",
+      "params": {}
+    },
+    "writing.moveSectionUp": {
+      "zh-CN": "整节上移",
+      "en-US": "Move section up",
+      "params": {}
+    },
+    "writing.moveSectionDown": {
+      "zh-CN": "整节下移",
+      "en-US": "Move section down",
+      "params": {}
+    },
+    "writing.moveSectionHelp": {
+      "zh-CN": "核对两个章节互换后的内容。子标题及其正文会一起移动。",
+      "en-US": "Review the reordered sections, including their nested headings and body text.",
+      "params": {}
+    },
+    "writing.afterMove": {
+      "zh-CN": "移动后的顺序和内容",
+      "en-US": "Order and content after moving",
       "params": {}
     },
     "writing.section": {
@@ -44938,9 +45184,9 @@
       "en-US": "Ordered list",
       "params": {}
     },
-    "everydayWriting.appendSharedDraftDescription": {
-      "zh-CN": "在当前正文末尾添加，共用草稿和撤销",
-      "en-US": "Append to the current body using the same draft and Undo history",
+    "everydayWriting.cursorInsertionDescription": {
+      "zh-CN": "插入到当前光标，一次撤销即可还原。",
+      "en-US": "Insert at the cursor in one undo step.",
       "params": {}
     },
     "everydayWriting.installedSchemaDescription": {
@@ -45749,8 +45995,8 @@
       "params": {}
     },
     "writingState.safeBodyInsertionMissing": {
-      "zh-CN": "当前没有可安全添加内容的正文位置。",
-      "en-US": "There is no body position where content can be added safely.",
+      "zh-CN": "请在普通正文或段落之间放置光标。",
+      "en-US": "Place the cursor in ordinary body text or between paragraphs.",
       "params": {}
     },
     "writingState.selectionSourceUnproven": {

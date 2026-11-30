@@ -1,8 +1,9 @@
+import { compareSourceChanges } from "./review-changes-view";
 import { disposeUiTree, joinUiText, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import "./history-panel.css";
 import { action, ui } from "./data-panel";
-import { HistoryController, historyRecoveryIssueUiText, historySourceDiff, historyTimeLabel, type HistoryContext, type HistoryList, type HistoryComparison, type HistoryRestoreBasis, type HistorySource, type SavedHistoryComparison, type DraftHistoryComparison } from "./history-state";
+import { HistoryController, historyRecoveryIssueUiText, historyTimeLabel, type HistoryContext, type HistoryList, type HistoryComparison, type HistoryRestoreBasis, type HistorySource, type SavedHistoryComparison, type DraftHistoryComparison } from "./history-state";
 import { hostedCachePrefix } from "./hosted-state";
 import { hostedHistoryPending, hostedHistoryStatus, resumeHostedHistoryRecord, unavailableCommittedHistory, type HostedHistoryContext, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
 import { queryBasisWire, type EmbeddedQueryBasis } from "./embedded-query";
@@ -228,15 +229,8 @@ export class HostedHistory {
             this.content.append(pane(uiMessage("hostedHistory.selectedSourceHeading"), selected.source), ui("p", "history-help", coreDescriptionUiText(selected.previewDescription)));
             return;
         }
-        const columns = ui("div", "history-comparison"), left = pane(uiMessage("hostedHistory.selectedHistoryHeading"), ""), right = pane(comparison.comparison === "draftSnapshot" ? displayMessage("hostedHistory.fixedDraftHeading", { p0: comparison.current.serial }) : uiMessage("hostedHistory.fixedSavedHeading"), "");
-        for (const part of historySourceDiff(comparison.selected.source, comparison.current.source)) {
-            if (part.kind !== "added")
-                left.querySelector("pre")!.append(ui("span", part.kind === "removed" ? "history-removed" : "", part.text));
-            if (part.kind !== "removed")
-                right.querySelector("pre")!.append(ui("span", part.kind === "added" ? "history-added" : "", part.text));
-        }
-        columns.append(left, right);
-        this.content.append(columns, ui("p", "history-help", displayMessage("hostedHistory.comparisonMetadata", { p0: uiDisplayParameter(comparison.selected.versionId), p1: uiDisplayParameter(comparison.current.baseId) })));
+        const label = comparison.comparison === "draftSnapshot" ? displayMessage("hostedHistory.fixedDraftHeading", { p0: comparison.current.serial }) : uiMessage("hostedHistory.fixedSavedHeading");
+        this.content.append(compareSourceChanges(comparison.selected.source, comparison.current.source, uiMessage("hostedHistory.selectedHistoryHeading"), label).element, ui("p", "history-help", displayMessage("hostedHistory.comparisonMetadata", { p0: uiDisplayParameter(comparison.selected.versionId), p1: uiDisplayParameter(comparison.current.baseId) })));
     }
     private async compare() {
         await this.perform(async () => {

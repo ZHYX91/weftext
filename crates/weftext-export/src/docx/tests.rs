@@ -2430,3 +2430,185 @@ fn readonly_native_literal_discussions_keep_escaped_and_wrapped_display_scopes()
         loss.code == "word-review-unmapped" && loss.location.as_deref() == Some("repeated-source")
     }));
 }
+
+#[test]
+#[ignore = "requires LibreOffice Writer (WEFTEXT_SOFFICE or soffice on PATH)"]
+fn libreoffice_round_trip_reimports_comment_and_pending_text_changes() {
+    review_round_trip(|original, saved| {
+        std::process::Command::new(
+            std::env::var_os("WEFTEXT_SOFFICE").unwrap_or_else(|| "soffice".into()),
+        )
+        .args([
+            "--headless",
+            "--convert-to",
+            "docx:Office Open XML Text",
+            "--outdir",
+        ])
+        .arg(saved)
+        .arg(original)
+        .output()
+        .unwrap()
+    });
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires installed desktop Microsoft Word in an interactive Windows user session"]
+fn microsoft_word_round_trip_reimports_comment_and_pending_text_changes() {
+    review_round_trip(|original, saved| {
+        // A new automation instance opens only the temporary exported copy.
+        std::process::Command::new("powershell.exe")
+            .env("WEFTEXT_WORD_INPUT", original)
+            .env("WEFTEXT_WORD_SAVED", saved.join("review.docx"))
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                r#"
+$ErrorActionPreference = 'Stop'
+$word = New-Object -ComObject Word.Application
+try {
+    $word.Visible = $false
+    $word.DisplayAlerts = 0
+    $word.AutomationSecurity = 3
+    $doc = $word.Documents.Open($env:WEFTEXT_WORD_INPUT, $false, $true, $false)
+    try {
+        $missing = [Type]::Missing
+        $doc.SaveAs2($env:WEFTEXT_WORD_SAVED, 16, $missing, $missing, $false)
+    } finally { $doc.Close(0) }
+    $saved = $word.Documents.Open($env:WEFTEXT_WORD_SAVED, $false, $true, $false)
+    try {
+        if ($saved.Comments.Count -lt 1 -or $saved.Revisions.Count -lt 2) {
+            throw 'The reopened Word document is missing comments or tracked changes.'
+        }
+    } finally { $saved.Close(0) }
+} finally { $word.Quit(0) }
+"#,
+            ])
+            .output()
+            .unwrap()
+    });
+}
+
+fn review_round_trip(
+    save_in_office: impl FnOnce(&std::path::Path, &std::path::Path) -> std::process::Output,
+) {
+    let dir = TempDir::new().unwrap();
+    let source = "Scope note.\n\nOriginal text.";
+    let output = render(source, &dir);
+    let review = |id: &str, term: &str, body: &str, replacement: Option<&str>| {
+        let from = source.find(term).unwrap();
+        DocxReview {
+            id: id.into(),
+            parent: None,
+            author: "Casey".into(),
+            date: Some("2025-01-12T12:34:56Z".into()),
+            body: body.into(),
+            resolved: false,
+            range: Some((from, from + term.len())),
+            whole_document: false,
+            replacement: replacement.map(str::to_owned),
+            downgrade_reason: None,
+            empty_body_point: false,
+        }
+    };
+    let exported = export_reviewed_docx(
+        DocxInput {
+            render: &output,
+            template: None,
+            bindings: &BTreeMap::new(),
+            options: DocxOptions::default(),
+        },
+        &[
+            review("comment", "Scope", "Confirm the scope.", None),
+            review("edit", "Original", "Use updated wording.", Some("Revised")),
+        ],
+    )
+    .unwrap();
+    let original = dir.path().join("review.docx");
+    let saved = dir.path().join("saved");
+    std::fs::create_dir(&saved).unwrap();
+    std::fs::write(&original, exported.bytes).unwrap();
+    let result = save_in_office(&original, &saved);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bytes = std::fs::read(saved.join("review.docx")).unwrap_or_else(|e| {
+        panic!(
+            "{e}: {} {}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        )
+    });
+    let native = build_docx_native_package(
+        &bytes,
+        include_str!("../../../../docs/design/examples/schema.authoring.json"),
+        "40fa8a18-d063-435a-a962-5be0b218d453",
+    )
+    .unwrap();
+    let source = std::str::from_utf8(&native.files["document/document.typ"]).unwrap();
+    let imported_render = render(source, &dir);
+    let rendered_body = document(&artifact(&imported_render)).text();
+    assert!(rendered_body.contains("Original text."), "{rendered_body}");
+    assert!(!rendered_body.contains("Revised"), "{rendered_body}");
+    let sidecar: serde_json::Value =
+        serde_json::from_slice(&native.files["document/weftext.annotations.json"]).unwrap();
+    let records = sidecar["annotations"].as_array().unwrap();
+    assert!(
+        records
+            .iter()
+            .any(|row| row["attribution"] == "Casey" && row["body"] == "Confirm the scope."),
+        "{records:?}"
+    );
+    let mut revisions = records
+        .iter()
+        .filter(|row| row["purpose"] == "suggestion")
+        .collect::<Vec<_>>();
+    revisions.sort_by_key(|row| row["wordImport"]["revisionKind"].as_str());
+    let [deletion, insertion] = revisions.as_slice() else {
+        panic!("expected one deletion and one insertion: {records:?}");
+    };
+    assert_eq!(deletion["wordImport"]["revisionKind"], "delete");
+    assert_eq!(insertion["wordImport"]["revisionKind"], "insert");
+    let original_start = source.find("Original").unwrap();
+    let original_end = original_start + "Original".len();
+    // Office can serialize either revision first. The independent insertion must
+    // land on the corresponding boundary of the deletion in the pre-change body.
+    let saved_body = xml::parse(&part(&bytes, "word/document.xml"))
+        .unwrap()
+        .text();
+    let insertion_point =
+        if saved_body.find("Revised").unwrap() < saved_body.find("Original").unwrap() {
+            original_start
+        } else {
+            original_end
+        };
+    for (record, replacement) in [(*deletion, ""), (*insertion, "Revised")] {
+        assert_eq!(record["attribution"], "Casey");
+        assert_eq!(record["suggestion"]["state"], "pending");
+        assert_eq!(record["suggestion"]["replacement"], replacement);
+        assert_eq!(record["suggestion"]["requiresReconfirmation"], false);
+        assert_eq!(record["target"]["kind"], "sourceRange");
+        let range = &record["target"]["anchor"]["sourceRange"];
+        let from = range["from"].as_u64().unwrap() as usize;
+        let to = range["to"].as_u64().unwrap() as usize;
+        assert_eq!(range["raw"], &source[from..to]);
+        assert_eq!(range["utf16From"], source[..from].encode_utf16().count());
+        assert_eq!(range["utf16To"], source[..to].encode_utf16().count());
+        if replacement.is_empty() {
+            assert_eq!(
+                (from, to),
+                (original_start, original_end),
+                "{source:?} {record:?}"
+            );
+        } else {
+            assert_eq!(
+                (from, to),
+                (insertion_point, insertion_point),
+                "{source:?} {record:?}"
+            );
+        }
+    }
+}

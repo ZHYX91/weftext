@@ -56,7 +56,13 @@ pub fn preflight_query_definition(
         ));
     }
     validate_query_plan_with_context(plan, schema, context)?;
-    let (parameters, _) = parameter_bindings(plan, schema, &context.parameters, false)?;
+    let (parameters, _) = parameter_bindings(
+        plan,
+        schema,
+        &context.parameters,
+        false,
+        context.host_note.as_deref(),
+    )?;
     let deferred_parameters = parameters
         .iter()
         .filter(|(_, value)| matches!(value, Cell::Absent))
@@ -128,7 +134,13 @@ impl Preflight<'_> {
             ));
         }
         self.remaining -= 1;
-        let (mut parameters, shapes) = parameter_bindings(plan, schema, values, false)?;
+        let (mut parameters, shapes) = parameter_bindings(
+            plan,
+            schema,
+            values,
+            false,
+            self.context.host_note.as_deref(),
+        )?;
         for name in unknown {
             if let Some(value) = parameters.get_mut(name) {
                 *value = Cell::Absent;
@@ -211,9 +223,9 @@ impl Preflight<'_> {
             producer_bound = undecided.is_empty();
             terminal_inputs = Some(child.terminal_schema.clone());
             self.terminal(child, plan, schema, &parameters, &shapes, &trace)?
-        } else if advanced.union_all.is_some() {
+        } else if advanced.has_row_source() {
             let mut first = None;
-            for branch in advanced.union_branches() {
+            for branch in advanced.row_sources() {
                 let (values, unknown) = inherited_parameters(branch, &parameters);
                 producer_bound &= unknown.is_empty();
                 let branch = self.visit(

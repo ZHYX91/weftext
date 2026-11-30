@@ -81,7 +81,8 @@ try {
  const edit = page.locator('.view-caption .read-edit-shortcut');
  await edit.click();
  await page.locator('.mode-source .cm-content').waitFor();
- const sourcePosition = () => page.locator('.mode-source .cm-content').evaluate(e=>{
+ const editor=page.locator('.mode-source .cm-content');
+ const sourcePosition = () => editor.evaluate(e=>{
    const view=e.cmTile?.root?.view;
    if (view?.contentDOM !== e) throw new Error('Actual CodeMirror view is unavailable');
    const {from,to}=view.state.selection.main;
@@ -151,6 +152,37 @@ try {
    return p && Math.abs(p.getBoundingClientRect().top-(pane.getBoundingClientRect().top+pane.clientHeight/3))<6;
  },paragraphText);
  const originalTop=await relativeTop(paragraph);
+ const expectParagraphAtOriginalTop = (text=paragraphText) => page.waitForFunction(({text,top})=>{
+   const p=[...document.querySelectorAll('.mode-read .flow-pane p')].find(e=>e.textContent===text);
+   if (!p) return false;
+   const range=document.createRange();
+   range.selectNodeContents(p.firstChild);
+   return Math.abs(range.getBoundingClientRect().top-p.closest('.flow-pane').getBoundingClientRect().top-top)<3;
+ },{text,top:originalTop});
+ // Replace a selected word and check a single native undo/redo across reader returns.
+ const word=paragraphText.indexOf('before');
+ const point=await paragraph.evaluate((e,offset)=>{
+   const range=document.createRange();
+   range.setStart(e.firstChild,offset); range.setEnd(e.firstChild,offset+'before'.length);
+   const r=range.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};
+ },word);
+ await page.mouse.dblclick(point.x,point.y);
+ assert.equal(await page.evaluate(()=>window.getSelection().toString()),'before');
+ const revised=paragraphText.replace('before','after');
+ for (const [line,key] of [[revised,null],[paragraphText,'ControlOrMeta+z'],[revised,'ControlOrMeta+Shift+z'],[paragraphText,'ControlOrMeta+z']]) {
+   await edit.click();
+   const expected=source.replace(paragraphText,line), rendered=observedRender(expected);
+   if (key) await editor.press(key);
+   else {
+     position=await sourcePosition();
+     assert.deepEqual([position.from,position.to],[paragraphStart+word,paragraphStart+word+6]);
+     await page.keyboard.type('after');
+   }
+   await rendered;
+   assert.equal(await editor.evaluate(e=>e.cmTile.root.view.state.doc.toString()),expected);
+   await edit.press('Enter');
+   await expectParagraphAtOriginalTop(line);
+ }
  await edit.click();
  const insertion=Array.from({length:20},(_,i)=>`Inserted paragraph ${i+1} above the reading position.`).join('\n\n')+'\n\n';
  const added=observedRender(insertion+source);
@@ -158,13 +190,6 @@ try {
  await added;
  await edit.press('Enter');
  await reader.getByText('Inserted paragraph 20 above the reading position.',{exact:true}).waitFor({state:'attached'});
- const expectParagraphAtOriginalTop = () => page.waitForFunction(({text,top})=>{
-   const p=[...document.querySelectorAll('.mode-read .flow-pane p')].find(e=>e.textContent===text);
-   if (!p) return false;
-   const range=document.createRange();
-   range.selectNodeContents(p.firstChild);
-   return Math.abs(range.getBoundingClientRect().top-p.closest('.flow-pane').getBoundingClientRect().top-top)<3;
- },{text:paragraphText,top:originalTop});
  await expectParagraphAtOriginalTop();
  // Native editor history must move the same paragraph in both directions.
  await edit.click();
@@ -222,7 +247,6 @@ try {
  const finalFrom=(extra+afterDeletion).indexOf(title);
  position=await sourcePosition();
  assert.deepEqual([position.from,position.to],[finalFrom,finalFrom+7]);
- const editor=page.locator('.mode-source .cm-content');
  await editor.press('ArrowRight');
  assert.equal((await sourcePosition()).from,(await sourcePosition()).to);
  await ribbon.locator('[data-tab="review"][role="tab"]').click();

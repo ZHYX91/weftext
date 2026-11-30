@@ -1,5 +1,9 @@
 //! Knowledge adapters consume guarded Core snapshots. Draft patches remain
 //! proposals; all persistent changes enter the existing Core operation journal.
+mod library_search;
+mod resource_citations;
+mod review_queue;
+
 use super::{ApiError, ApiResult, AppState, core_call, location, remember, value};
 #[cfg(test)]
 use crate::CoreTestFixture;
@@ -22,6 +26,12 @@ use weftext_messages::UiMessage;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/api/knowledge/resource-citations",
+            post(resource_citations::citations),
+        )
+        .route("/api/knowledge/search", post(library_search::search))
+        .route("/api/knowledge/review-queue", post(review_queue::read))
         .route("/api/knowledge/read", post(read))
         .route("/api/knowledge/proofread", post(proofread))
         .route("/api/knowledge/prepare", post(prepare))
@@ -177,7 +187,7 @@ pub(crate) async fn resolve_address(state: &AppState, session_id: &str, target: 
                 UiMessage::error_api_knowledge_exact_resource_version_unavailable(),
             )
         })?;
-        let fragment = resource_fragment(&resource.bytes, resolution.fragment.as_deref());
+        let fragment = resource_fragment(&resource.bytes, resolution.fragment.as_deref(), revision);
         return Ok(Json(
             json!({"resourceRef":resource.resource_ref,"ownerEntityKey":format!("weftext-node://{workspace}/{}",resource.node_id),"revision":revision,"path":resource.path,"root":loc.root,"fragment":resolution.fragment,"resourceFragment":fragment,"resolution":if resolution.fragment.is_some(){fragment["status"].as_str().unwrap_or("unavailable")}else{"resolved"}}),
         ));
@@ -192,34 +202,93 @@ pub(crate) async fn resolve_address(state: &AppState, session_id: &str, target: 
         UiMessage::error_api_knowledge_target_address_unavailable(),
     ))
 }
-/// RFC 3778 / Adobe PDF open parameters use one-based page=N. Only this exact
-/// profile is interpreted, and only after the actual PDF reader proves bounds.
-fn resource_fragment(bytes: &[u8], fragment: Option<&str>) -> Value {
-    resource_fragment_metadata(&crate::media_api::metadata_from_bytes(bytes), fragment)
+/// Page numbers are one based. Refined anchors also bind the resource version.
+/// Text offsets index the viewer's unmodified PDF text stream in UTF-16 units.
+fn resource_fragment(bytes: &[u8], fragment: Option<&str>, revision: &str) -> Value {
+    resource_fragment_metadata(
+        &crate::media_api::metadata_from_bytes(bytes),
+        fragment,
+        revision,
+    )
 }
 pub(crate) fn resource_fragment_metadata(
     metadata: &crate::media_api::ResourceMetadata,
     fragment: Option<&str>,
+    revision: &str,
 ) -> Value {
     let Some(fragment) = fragment else {
         return json!({"status":"none"});
     };
-    let Some(page) = fragment
-        .strip_prefix("page=")
-        .filter(|page| !page.is_empty() && page.bytes().all(|byte| byte.is_ascii_digit()))
-        .and_then(|page| page.parse::<u64>().ok())
+    let unavailable = || json!({"status":"unavailable"});
+    let mut members = fragment.split('&');
+    let Some(page) = members
+        .next()
+        .and_then(|v| v.strip_prefix("page="))
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse::<usize>().ok())
+        .and_then(|n| n.checked_sub(1))
     else {
-        return json!({"status":"unavailable"});
+        return if fragment == "page=0" {
+            json!({"status":"missing"})
+        } else {
+            unavailable()
+        };
     };
-    match metadata {
-        crate::media_api::ResourceMetadata::Pdf { pages }
-            if page > 0 && page <= pages.len() as u64 =>
-        {
-            json!({"status":"found","pageIndex":page-1})
-        }
-        crate::media_api::ResourceMetadata::Pdf { .. } => json!({"status":"missing"}),
-        _ => json!({"status":"unavailable"}),
+    let crate::media_api::ResourceMetadata::Pdf { pages } = metadata else {
+        return unavailable();
+    };
+    let Some(facts) = pages.get(page) else {
+        return json!({"status":"missing"});
+    };
+    let mut location = json!({"status":"found","pageIndex":page});
+    let Some(binding) = members.next() else {
+        return location;
+    };
+    if binding.strip_prefix("rev=") != Some(revision) || revision.is_empty() {
+        return unavailable();
     }
+    let Some(anchor) = members.next() else {
+        return location;
+    };
+    if members.next().is_some() || anchor.len() > 160 {
+        return unavailable();
+    }
+    if let Some(offsets) = anchor.strip_prefix("text=") {
+        let Some((from, to)) = offsets
+            .split_once(',')
+            .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
+        else {
+            return unavailable();
+        };
+        if from >= to || to > 1_048_576 {
+            return unavailable();
+        }
+        location["textRange"] = json!({"from":from,"to":to});
+    } else if let Some(rect) = anchor.strip_prefix("rect=") {
+        let numbers: Option<Vec<f64>> = rect
+            .split(',')
+            .map(|part| part.parse::<f64>().ok().filter(|n| n.is_finite()))
+            .collect();
+        let Some(numbers) = numbers else {
+            return unavailable();
+        };
+        let [x, y, w, h] = numbers.as_slice() else {
+            return unavailable();
+        };
+        if *x < 0.0
+            || *y < 0.0
+            || *w <= 0.0
+            || *h <= 0.0
+            || x + w > facts.width
+            || y + h > facts.height
+        {
+            return unavailable();
+        }
+        location["rectangle"] = json!({"x":x,"y":y,"rectWidth":w,"rectHeight":h});
+    } else {
+        return unavailable();
+    }
+    location
 }
 fn resource_qualifications(bundle: &Bundle) -> Vec<knowledge::ResourceFragmentQualification> {
     let mut seen = BTreeSet::new();
@@ -253,7 +322,8 @@ fn resource_qualifications(bundle: &Bundle) -> Vec<knowledge::ResourceFragmentQu
             let actual = metadata
                 .entry(resource.clone())
                 .or_insert_with(|| crate::media_api::metadata_from_bytes(bytes));
-            let qualification = resource_fragment_metadata(actual, Some(&fragment));
+            let qualification =
+                resource_fragment_metadata(actual, Some(&fragment), &snapshot.revision_id);
             let status = match qualification["status"].as_str() {
                 Some("found") => knowledge::ResourceFragmentStatus::Found,
                 Some("missing") => knowledge::ResourceFragmentStatus::Missing,
@@ -758,6 +828,8 @@ async fn bundle(state: &AppState, context: &Context) -> Result<Bundle, ApiError>
             revision_id: resource.revision.clone().unwrap_or_default(),
         });
         files.push(SnapshotFile {
+            created: None,
+            modified: None,
             path: resource.path,
             bytes: Some(resource.bytes),
             base_id: resource.base_id,
@@ -768,6 +840,8 @@ async fn bundle(state: &AppState, context: &Context) -> Result<Bundle, ApiError>
         });
         if !files.iter().any(|file| file.path == resource.manifest_path) {
             files.push(SnapshotFile {
+                created: None,
+                modified: None,
                 path: resource.manifest_path,
                 bytes: Some(resource.manifest_bytes),
                 base_id: resource.manifest_base_id,
@@ -3572,8 +3646,73 @@ async fn validate_render_inputs(
     .await?;
     Ok(ids)
 }
+pub(crate) struct BuiltinTemplate {
+    pub id: &'static str,
+    pub title: fn() -> UiMessage,
+    sections: &'static [(&'static str, &'static str)],
+}
+
+pub(crate) const BUILTIN_TEMPLATES: &[BuiltinTemplate] = &[
+    BuiltinTemplate {
+        id: "native-note",
+        title: UiMessage::error_api_hosted_structure_native_note_template_title,
+        sections: &[],
+    },
+    BuiltinTemplate {
+        id: "native-project",
+        title: UiMessage::project_template_project,
+        sections: &[
+            ("目标", "Goals"),
+            ("里程碑", "Milestones"),
+            ("下一步", "Next steps"),
+            ("资料", "Materials"),
+        ],
+    },
+    BuiltinTemplate {
+        id: "native-meeting",
+        title: UiMessage::project_template_meeting,
+        sections: &[
+            ("议程", "Agenda"),
+            ("参与者", "Participants"),
+            ("决定", "Decisions"),
+            ("行动项", "Action items"),
+        ],
+    },
+    BuiltinTemplate {
+        id: "native-person",
+        title: UiMessage::project_template_person,
+        sections: &[
+            ("背景", "Background"),
+            ("合作项目", "Shared projects"),
+            ("最近联系", "Recent conversations"),
+            ("跟进", "Follow-up"),
+        ],
+    },
+];
+
+pub(crate) fn builtin_template(id: &str) -> Option<&'static BuiltinTemplate> {
+    BUILTIN_TEMPLATES.iter().find(|template| template.id == id)
+}
+
+impl BuiltinTemplate {
+    fn source(&self, english: bool) -> String {
+        let mut source = TEMPLATE_SOURCE.to_owned();
+        for (zh, en) in self.sections {
+            source.push_str("\n= ");
+            source.push_str(if english { en } else { zh });
+            source.push('\n');
+        }
+        source
+    }
+}
+
 fn builtin_template_catalog() -> Value {
-    json!([{"id":"native-note","title":"原生笔记","description":"本机原生 Typst 模板；标题和正文通过准确文字槽填入。","source":TEMPLATE_SOURCE,"parameters":[{"name":"title","title":"标题","type":"text","required":true},{"name":"body","title":"正文","type":"text","default":""}]}])
+    let entries: Vec<_> = BUILTIN_TEMPLATES.iter().map(|template| {
+        json!({"id":template.id,"title":(template.title)().render(weftext_messages::UiLocale::ZhCn),"titleMessage":(template.title)(),
+            "builtin":true,"sourceByLocale":{"zh-CN":template.source(false),"en-US":template.source(true)},
+            "parameters":[{"name":"title","title":"标题","type":"text","required":true},{"name":"body","title":"正文","type":"text","default":""}]})
+    }).collect();
+    json!(entries)
 }
 /// Reject duplicate JSON members at every depth before preserving unknown
 /// configuration fields. A last-wins parse cannot safely qualify a write.
@@ -3697,7 +3836,7 @@ pub(crate) fn template_registry(
     let mut ids = BTreeSet::new();
     if definitions.len() > 256
         || definitions.iter().any(|definition| {
-            definition.id == "native-note"
+            builtin_template(&definition.id).is_some()
                 || definition.id.is_empty()
                 || !ids.insert(&definition.id)
                 || definition.slots.len() > 32
@@ -3925,11 +4064,20 @@ async fn register_template(
     Ok(Json(preview))
 }
 pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
-    if text(intent, "templateId")? != "native-note" {
-        return Err(ApiError::bad(
-            UiMessage::error_api_knowledge_unknown_native_template(),
-        ));
-    }
+    let template = builtin_template(text(intent, "templateId")?)
+        .ok_or_else(|| ApiError::bad(UiMessage::error_api_knowledge_unknown_native_template()))?;
+    let language = intent["parameters"].get("sectionLanguage");
+    let english = match language.and_then(Value::as_str) {
+        Some("en-US") if !template.sections.is_empty() => true,
+        Some("zh-CN") if !template.sections.is_empty() => false,
+        None if language.is_none() => false,
+        _ => {
+            return Err(ApiError::bad(
+                UiMessage::error_api_knowledge_template_text_parameter_type(),
+            ));
+        }
+    };
+    let source = template.source(english);
     let slots: Vec<_> = [
         ("title", "标题", None),
         (
@@ -3940,10 +4088,10 @@ pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
     ]
     .into_iter()
     .map(|(name, raw, default)| {
-        let from = TEMPLATE_SOURCE.find(raw).expect("built-in native slot");
+        let from = source.find(raw).expect("built-in native slot");
         knowledge::TemplateSlot {
             name: name.into(),
-            range: knowledge::ExactRange::new(TEMPLATE_SOURCE, from, from + raw.len())
+            range: knowledge::ExactRange::new(&source, from, from + raw.len())
                 .expect("built-in exact range"),
             kind: knowledge::TemplateSlotKind::Markup,
             default,
@@ -3956,6 +4104,9 @@ pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
         ApiError::bad(UiMessage::error_api_knowledge_template_parameter_required())
     })?;
     for (name, input) in inputs {
+        if name == "sectionLanguage" {
+            continue;
+        }
         parameters.insert(
             name.clone(),
             if input.is_null() {
@@ -3974,14 +4125,14 @@ pub(crate) fn template_source(intent: &Value) -> Result<String, ApiError> {
             },
         );
     }
-    knowledge::instantiate_template(TEMPLATE_SOURCE, &slots, &parameters).map_err(knowledge_error)
+    knowledge::instantiate_template(&source, &slots, &parameters).map_err(knowledge_error)
 }
 fn configured_template_source(
     intent: &Value,
     bundle: &Bundle,
 ) -> Result<(String, Option<knowledge::NodeSnapshot>), ApiError> {
     let id = text(intent, "templateId")?;
-    if id == "native-note" {
+    if builtin_template(id).is_some() {
         return Ok((template_source(intent)?, None));
     }
     let (_, definitions) = template_registry(&bundle.settings)?;
@@ -4182,6 +4333,8 @@ mod tests {
             .join(",");
         let original = format!("{{\"version\":1,\"outer\":{{{members}}}}}").into_bytes();
         let snapshot = SnapshotFile {
+            created: None,
+            modified: None,
             path: "settings.json".into(),
             bytes: Some(original.clone()),
             base_id: "original-base".into(),
@@ -4393,6 +4546,45 @@ mod tests {
         assert!(utf16_byte("A🙂中", 2).is_err());
         assert!(utf16_byte("A🙂中", 5).is_err());
     }
+    #[test]
+    fn builtin_note_templates_use_native_headings_and_preserve_literal_slots() {
+        let catalog = builtin_template_catalog();
+        for entry in catalog.as_array().unwrap() {
+            for locale in ["zh-CN", "en-US"] {
+                let mut parameters = json!({"title":"标题","body":"正文"});
+                if entry["id"] != "native-note" {
+                    parameters["sectionLanguage"] = json!(locale);
+                }
+                let created =
+                    template_source(&json!({"templateId":entry["id"],"parameters":parameters}))
+                        .unwrap();
+                assert_eq!(entry["sourceByLocale"][locale], created);
+            }
+        }
+        for (id, zh, en) in [
+            ("native-project", "目标", "Goals"),
+            ("native-meeting", "议程", "Agenda"),
+            ("native-person", "背景", "Background"),
+        ] {
+            let english = template_source(&json!({"templateId":id,"parameters":{"title":"#panic()","sectionLanguage":"en-US"}})).unwrap();
+            let chinese = template_source(
+                &json!({"templateId":id,"parameters":{"title":"项目","body":"你好🙂"}}),
+            )
+            .unwrap();
+            assert!(english.contains(&format!("\n= {en}\n")));
+            assert!(chinese.contains(&format!("\n= {zh}\n")));
+            assert!(chinese.contains("你好🙂"));
+            assert!(!english.contains("[#panic()]"));
+            assert_eq!(
+                english
+                    .lines()
+                    .filter(|line| line.starts_with("= "))
+                    .count(),
+                4
+            );
+        }
+    }
+
     #[test]
     fn template_parameters_are_native_literals() {
         let source=template_source(&json!({"templateId":"native-note","parameters":{"title":"#panic(\"injection\")","body":"你好🙂"}})).ok().unwrap();
@@ -4925,6 +5117,17 @@ mod tests {
         observe(&state, &context).unwrap();
         let facts = bundle(&state, &context).await.unwrap();
         let template_id = plan["preview"]["templateAfter"]["id"].as_str().unwrap();
+        let registered_template_available = |bundle: &Bundle| {
+            let catalog = template_catalog(bundle).unwrap();
+            let registered = catalog
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["id"] == template_id)
+                .expect("registered template must remain in the catalog");
+            registered["available"].as_bool().unwrap()
+        };
+        assert!(registered_template_available(&facts));
         let (source, original) = configured_template_source(
             &json!({"templateId":template_id,"parameters":{"body":"#panic(\"user\")"}}),
             &facts,
@@ -5004,8 +5207,7 @@ mod tests {
             )
             .is_err()
         );
-        let catalog = template_catalog(&changed).unwrap();
-        assert_eq!(catalog[1]["available"], false);
+        assert!(!registered_template_available(&changed));
     }
     #[cfg(windows)]
     #[tokio::test]

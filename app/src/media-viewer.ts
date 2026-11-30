@@ -1,3 +1,4 @@
+import { pdfCitation } from "./pdf-citation";
 import { disposeUiTree, joinUiText } from "./ui-locale";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
@@ -38,6 +39,8 @@ export interface MediaViewerHost {
     } | null;
     list(sessionId: string): Promise<ResourceList>;
     read(sessionId: string, resource: string, revision: string): Promise<Blob>;
+    insertCitation?(source: string): Promise<void>;
+    pageChanged?(pageIndex: number): void;
     importResource?(file: File, sessionId: string): Promise<void>;
     notify(message: UiText, error?: boolean): void;
 }
@@ -50,6 +53,7 @@ export interface MediaViewerOptions {
     open?: ResourceOpenTarget;
     allowSaveCopy?: boolean;
     fixedResource?: boolean;
+    allowCite?: boolean;
 }
 /** Open a resolved resource in an independent read-only panel/dialog. */
 export function mountResourceViewer(container: HTMLElement, host: MediaViewerHost, target: ResourceOpenTarget, options: Pick<MediaViewerOptions, "allowSaveCopy"> = {}): {
@@ -159,6 +163,7 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
     const sessionId = host.context()?.sessionId;
     const viewerId = host.context()?.viewerId;
     const lifetime = viewerId ?? sessionId;
+    const allowCite = options.allowCite ?? options.allowSaveCopy !== false;
     let disposed = false, generation = 0, pageGeneration = 0, resource: MediaResource | null = null, current: MediaRegionInput | null = null;
     let remembered = initial ? { ...initial } : undefined;
     let objectUrl: string | null = null, pdf: PDFDocumentProxy | null = null, loading: PDFDocumentLoadingTask | null = null, rendering: RenderTask | null = null;
@@ -211,10 +216,10 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
     function currentLifetime(): string | undefined { const context = host.context(); return context?.viewerId ?? context?.sessionId; }
     function active(ticket: number): boolean { return !disposed && generation === ticket && currentLifetime() === lifetime; }
     function set(value: MediaRegionInput | null): void {
-        current = options.readOnly ? null : value;
+        current = value;
         if (current)
             remembered = { ...current };
-        selected(current && validateMediaRegion(current) === null ? { ...current } : null);
+        selected(!options.readOnly && current && validateMediaRegion(current) === null ? { ...current } : null);
         updateDetails();
     }
     function updateDetails(): void {
@@ -370,6 +375,9 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
     }
     function base(kind: MediaRegionInput["kind"]): MediaRegionInput { return { kind, resource: resource!.resource, revision: resource!.revision! }; }
     function restore(target: MediaRegionInput): MediaRegionInput {
+        if (options.open?.rectangle && target.kind === "pdf_region" && target.resource === options.open.resource
+            && target.revision === options.open.revision && target.pageIndex === options.open.pageIndex && !remembered)
+            return {...target, ...options.open.rectangle};
         if (!remembered || remembered.resource !== target.resource || remembered.revision !== target.revision || remembered.kind !== target.kind || remembered.pageIndex !== target.pageIndex)
             return target;
         return { ...target, x: remembered.x, y: remembered.y, rectWidth: remembered.rectWidth, rectHeight: remembered.rectHeight,
@@ -383,11 +391,6 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
         preview.append(stage);
         outline.hidden = true;
         let start: MediaPoint | null = null;
-        if (options.readOnly) {
-            stage.classList.add("media-stage-readonly");
-            setUiText(details, displayMessage("media.surfaceSummary", { p0: uiDisplayParameter(width), p1: uiDisplayParameter(height), p2: uiDisplayParameter(pixels ? uiMessage("media.originalPixels") : uiMessage("media.pdfUnrotatedUnits")), p3: uiDisplayParameter(resource!.revision) }));
-            return;
-        }
         const point = (event: PointerEvent): MediaPoint => { const box = surface.getBoundingClientRect(); return { x: (event.clientX - box.left) / box.width * width, y: (event.clientY - box.top) / box.height * height }; };
         const paint = (): void => {
             if (!current?.rectWidth) {
@@ -400,6 +403,14 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
             outline.style.width = `${100 * current.rectWidth / width}%`;
             outline.style.height = `${100 * current.rectHeight! / height}%`;
         };
+        if (options.readOnly) {
+            stage.classList.add("media-stage-readonly");
+            paint();
+            if (!allowCite || current?.kind !== "pdf_region") {
+                setUiText(details, displayMessage("media.surfaceSummary", { p0: uiDisplayParameter(width), p1: uiDisplayParameter(height), p2: uiDisplayParameter(pixels ? uiMessage("media.originalPixels") : uiMessage("media.unrotatedPdfPage")), p3: uiDisplayParameter(resource!.revision) }));
+                return;
+            }
+        }
         surface.addEventListener("pointerdown", raw => {
             const event = raw as PointerEvent;
             if (event.button !== 0 || !current)
@@ -532,6 +543,72 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
             rendering = null;
             set(restore({ ...base("pdf_region"), pageIndex: index, rotation: facts.rotation, width: facts.width, height: facts.height }));
             drawSurface(canvas, facts.width, facts.height, false);
+            host.pageChanged?.(index);
+            const anchor = options.open?.pageIndex === index ? options.open.textRange : undefined;
+            if (allowCite || anchor) {
+                const panel = el("details", "media-pdf-text");
+                panel.append(el("summary", "", uiMessage("pdfEvidence.pageText")));
+                const text = el("textarea", "media-text-view");
+                text.readOnly = true;
+                text.rows = 6;
+                setUiAttr(text, "aria-label", uiMessage("pdfEvidence.pageText"));
+                panel.append(text);
+                let textReady = false, textStarted = false;
+                const valid = () => active(ticket) && pageTicket === pageGeneration;
+                const pageText = async () => {
+                    if (textStarted || !valid()) return;
+                    textStarted = true;
+                    const reader = page.streamTextContent({disableNormalization:true}).getReader();
+                    const cancel = () => { void reader.cancel().catch(() => {}); };
+                    cancelDecoding.add(cancel);
+                    const chunks: string[] = [];
+                    let size = 0;
+                    try {
+                        while (valid()) {
+                            const part = await reader.read();
+                            if (part.done) break;
+                            for (const item of part.value.items) {
+                                if (!("str" in item)) continue;
+                                const value = item.str + (item.hasEOL ? "\n" : "");
+                                size += value.length;
+                                if (size > 1048576) throw new UiError(uiMessage("pdfEvidence.textLimit"));
+                                chunks.push(value);
+                            }
+                        }
+                        if (!valid()) return;
+                        text.value = chunks.join("");
+                        textReady = true;
+                        if (anchor) {
+                            if (anchor.to > text.value.length) throw new UiError(uiMessage("mediaSelection.exactPdfPageUnavailable"));
+                            text.focus();
+                            text.setSelectionRange(anchor.from, anchor.to);
+                        }
+                    } finally { cancelDecoding.delete(cancel); cancel(); }
+                };
+                panel.ontoggle = () => { if (panel.open) void pageText().catch(e => { if (valid()) report(message(e), true); }); };
+                preview.append(panel);
+                if (anchor) panel.open = true;
+                if (allowCite) {
+                    const cite = (insert: boolean) => async () => {
+                        if (!valid() || !item.revision) return;
+                        const from = text.selectionStart, to = text.selectionEnd;
+                        const hasText = panel.open && textReady && from < to;
+                        const rect = current?.rectWidth && current.rectHeight && current.x !== undefined && current.y !== undefined
+                            && !validateMediaRegion(current) ? {x: current.x, y: current.y, rectWidth: current.rectWidth, rectHeight: current.rectHeight} : undefined;
+                        const label = uiTextValue(displayMessage("pdfEvidence.label", {name:item.name, page:index + 1}));
+                        const source = pdfCitation({resource:item.resource, revision:item.revision, pageIndex:index, label,
+                            ...(hasText ? {textRange:{from,to},excerpt:text.value.slice(from,to)} : {rectangle:rect})});
+                        try {
+                            if (insert && host.insertCitation) await host.insertCitation(source);
+                            else await navigator.clipboard.writeText(source);
+                            if (valid()) report(insert ? uiMessage("pdfEvidence.inserted") : uiMessage("pdfEvidence.copied"));
+                        } catch (e) { if (valid()) report(message(e), true); }
+                    };
+                    controls.append(button(uiMessage("pdfEvidence.copy"), cite(false)));
+                    if (host.insertCitation) controls.append(button(uiMessage("pdfEvidence.insert"), cite(true)));
+                }
+            }
+
         };
         pageSelect.onchange = () => {
             void renderPage(Number(pageSelect.value)).catch(error => {
@@ -656,5 +733,5 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
         set(null);
     }
     void refresh();
-    return { selection: () => current && validateMediaRegion(current) === null ? { ...current } : null, dispose: () => { disposed = true; generation++; clean(); selected(null); disposeUiTree(container); container.replaceChildren(); } };
+    return { selection: () => !options.readOnly && current && validateMediaRegion(current) === null ? { ...current } : null, dispose: () => { disposed = true; generation++; clean(); selected(null); disposeUiTree(container); container.replaceChildren(); } };
 }

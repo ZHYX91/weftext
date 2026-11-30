@@ -132,6 +132,23 @@ Run `node scripts/test_ribbon_dock_view_browser.mjs` with development app depend
 
 The local and hosted tasks in `scripts/test_everyday_browser.mjs` reach commands through the actual ribbon. Hosted return-navigation checks use nonzero positions in the central canvas and source editor separately; page `window.scrollY` does not stand in for canvas position.
 
+### Revising a word in a paragraph
+
+On 2026-11-30, Gallery 0.4.1 and the Weftext development frontend at [`4ccbab6a`](https://github.com/ZHYX91/weftext/commit/4ccbab6a841d91a3074c0d775e0b1d2affea22f1) used the same synthetic paragraph on Linux in Chromium 158.0.8127.0 with a 1120 × 760 viewport. To reproduce, open a document containing `Paragraph 45 before the chapter.`, double-click `before`, type `after`, and check the sentence and reading position.
+
+| Environment | Actions and observed result |
+| --- | --- |
+| Gallery | Wait for the paragraph to become editable, replace the selected word in place, and move focus away. The local `doc.html` contained the new sentence, which remained visible after reload. The first attempt started before editor readiness was established and yielded an incomplete result. Two consecutive runs that waited for the editable paragraph passed. |
+| Weftext | Select the word in continuous reading, activate **Edit here**, verify that the source editor selects only that word, type the replacement, and return to reading. The revised sentence appeared within the viewport. The real workspace frontend used the controlled Core, rendering, and Draft interfaces from `scripts/test_reading_edit_switch_browser.mjs`. Saving and reopening an installed candidate require separate verification. |
+
+On Chromium 158.0.8127.36 the same word replacement was also undone with Ctrl+Z and restored with Ctrl+Shift+Z. Each operation restored the expected full source, and each return to continuous reading kept the paragraph at the original vertical position. This check used the development frontend with the same controlled Core, rendering and Draft interfaces.
+
+A second task used the same three chapters with two paragraphs each in Chromium 158.0.8127.36. In Gallery 0.4.1, selecting the Beta section handle and pressing Ctrl+Shift+↑ moved it above Alpha. The saved HTML and the reloaded document agreed. In WefText [`4cee95a1`](https://github.com/ZHYX91/weftext/commit/4cee95a1b534b548575610ce82a8da5b03dac881), the outline offered a preview before applying the move. Both the complete editor draft and the reading view recompiled by Typst 0.15.1 showed Beta, Alpha and Gamma in that order. All six paragraphs stayed with their respective chapters. The WefText comparison ran the native Rust editing and rendering code with isolated workspace startup and draft transport fixtures.
+
+Both library searches used the same 120-paragraph Chinese note in Chromium 158.0.8127.0 on Linux at 1200 × 780. The task was to find “青石定位样本” in paragraph 94 and append “校订完成。” to that paragraph. Gallery 0.4.1 showed a snippet in its Ctrl+K workspace search, scrolled to and highlighted the hit, and preserved the edit in HTML across a reload. WefText opened library search from Home. Its production Rust search returned the UTF-16 range `[2998, 3004)`. Opening the result scrolled the word into view, selected it and placed keyboard focus in the editor. Comparing all 120 paragraphs on both sides found changes only in paragraph 94. WefText used controlled document-open and draft transport interfaces for this check.
+
+An isolated Obsidian 1.15.1 test vault was configured with Dataview 0.5.68, Tasks 8.7.0, and Omnisearch 1.32.0. The host denied Electron's single-instance socket and no interactive window opened. There was no editable Notion test workspace or installed system Chinese input method for this run. These three cases have no same-task result.
+
 ## Release
 
 `python scripts/mvp.py check` checks the current local implementation; `package` generates a local candidate with source and notices without uploading or publishing it. Release the same accepted artifact without rebuilding different bytes. Establish version, platforms, failures and user authorization before publication, then verify the download and a minimal runtime scenario.

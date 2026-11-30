@@ -275,6 +275,41 @@ try {
 
     sourceEditor.destroy(); await tick();
     directScope.dispose(); disposeUiTree(host); host.replaceChildren(); locale.set('zh-CN');
+    const { mountKnowledgePanel } = await import('/src/knowledge-panel.ts');
+    const rawZh = '= 样例章节', rawEn = '= Section supplied by Core', authored = '= 作者原文';
+    const templateOwner = { sessionId:'template-session', nodeId:'note', workspaceId:'library', root:'r', path:'r/n.typ', source:'note', serial:0, inputId:'input', baseId:'base', dirty:false };
+    const templateReads = [], templateErrors = [];
+    const templates = [
+      {id:'custom-id', title:'My template', sourceNode:{workspaceId:'library',nodeId:'other',title:authored}, sourceRevision:'registered', available:false, parameters:[]},
+      {id:'native-project', title:'Project', builtin:true, sourceByLocale:{'zh-CN':rawZh,'en-US':rawEn}, parameters:[]},
+    ];
+    const templatePanel = mountKnowledgePanel(host, {
+      context:()=>templateOwner, sourceInsertionRange:()=>undefined, navigate(){}, notify:value=>templateErrors.push(value),
+      load:async()=>({graph:null,headingStructure:null,links:null,diagnostics:null,renderedLinks:[],citations:null,mentions:null,
+        annotations:[],annotationStatus:'valid',annotationDiagnostics:[],templates,trash:[],warnings:[],errors:[],
+        propertyReferences:{coverage:'complete',items:[],diagnostics:[]}}),
+      previewTemplate:async(id,parameters)=>{
+        templateReads.push({id,parameters});
+        return {source:rawEn,tree:null,diagnostics:[],ok:true,previewBasis:'registeredSource',sourceNode:null};
+      },
+    });
+    await templatePanel.refresh(); templatePanel.selectTab('templates');
+    const rawSource = host.querySelector('details .knowledge-template-source');
+    const project = rawSource.closest('section'), details = rawSource.closest('details');
+    const authorLink = host.querySelector('button.knowledge-link-title');
+    details.open = true;
+    const name = project.querySelector('input'); name.value='First draft'; name.focus();
+    check(authorLink.textContent.includes(authored) && rawSource.textContent===rawZh,'custom templates link to the registered source note and built-ins display the matching catalog text');
+    locale.set('en-US');
+    check(authorLink.textContent.includes(authored) && rawSource.textContent===rawEn && details.open &&
+      name===document.activeElement && name.value==='First draft','open built-in template source follows interface language in place and preserves the current form and author source');
+    const previewButton = [...project.querySelectorAll('button')].find(button=>button.textContent==='Preview template');
+    previewButton.click(); await tick();
+    check(templateReads.length===1 && templateReads[0].id==='native-project' && templateReads[0].parameters.sectionLanguage==='en-US' &&
+      project.querySelector('.knowledge-template-preview pre').textContent===rawEn,'the template preview uses the same language shown by the built-in source');
+    locale.set('zh-CN');
+    check(rawSource.textContent===rawZh && authorLink.textContent.includes(authored) && !templateErrors.length,'returning to Chinese restores the catalog source without translating author content');
+    templatePanel.dispose();
     return { passed, expectedReconnectErrors: expectedErrors };
   });
   result.cases = checks.passed; result.expectedReconnectErrors = checks.expectedReconnectErrors;

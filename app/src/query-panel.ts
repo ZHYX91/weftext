@@ -1,3 +1,6 @@
+import { sourceDigest } from "./data-projection-read";
+import { querySourceMatches } from "./query-source-matches";
+import { querySortExpression } from "./query-relative-date-controls";
 import { filterOperators, filterOperandShape, queryPredicate, queryTextModes, queryTextPredicate, shapedQueryLiteral, type QueryTextMode } from "./query-predicate";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { readNoteProjection, sameProjectionInput } from "./data-projection-read";
@@ -20,9 +23,12 @@ import { tagCancellationStatus, tagOperationStatus } from "./tag-navigation-stat
 import { QueryRefreshQueue, queryRefreshKey } from "./query-refresh";
 import { updateQueryChoices, type QueryChoice } from "./query-control-state";
 import { andPredicates, parseQueryPlan, parseQueryParameters, type QueryPlan } from "./query-plan";
-import { queryPlanControls } from "./query-plan-controls";
+import { extendQueryGroup, supportsAggregate, type AggregateOp } from "./query-grouping";
+import { queryExpressionFields } from "./query-expression-fields";
+import { queryPlanControls, queryPlanFields } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 export interface QueryPanelHost extends PanelHost {
+    selectSource?(from: number, to: number): void;
     runQuery<T>(path: "/api/query/run" | "/api/query/definition/run", body: unknown, signal: AbortSignal): Promise<T>;
 }
 interface PeriodLookup {
@@ -715,7 +721,7 @@ export interface QueryRow {
 export function queryRowLifecycle(row: QueryRow, plan: QueryPlan | null): "live" | "trash" | null {
     if (row.lifecycle === "live" || row.lifecycle === "trash")
         return row.lifecycle;
-    if (plan?.advanced?.unionAll || plan?.advanced?.related || plan?.advanced?.call)
+    if (plan?.advanced?.unionAll || plan?.advanced?.from || plan?.advanced?.related || plan?.advanced?.call)
         return null;
     return plan?.scope.lifecycle ?? null;
 }
@@ -1008,7 +1014,10 @@ function planForInputs(input: QueryPlanInputs, schema: DataSchema | null): Query
         if (id)
             columns.push({ name: key, expr: fieldExpr(id) });
     }
-    const sort = preference.sort === "title" ? "title" : field(preference.sort) ? fieldExpr(field(preference.sort)!) : preference.sort;
+    const sortField = schema?.fields.find(item => item.key === preference.sort);
+    const sort = preference.sort !== "title" && sortField && schema
+        ? querySortExpression(fieldExpr(sortField.id), sortField.shape, schema, sortField.id)
+        : preference.sort;
     return { scope: { ...(input.scope ? { directory: input.scope } : {}), descendants: input.descendants, lifecycle: input.lifecycle }, types: [...input.types], where: composeWhere(input.search, input.includeBody, input.conditions, input.expression, input.searchMode), select: input.group ? [] : columns, order: input.group ? [] : [{ expr: sort, descending: preference.descending, nulls: "last" }], take: input.take, ...(input.group ? { group: input.group } : {}) };
 }
 const rowTitle = (row: QueryRow): UiText => row.cells.title?.state === "value" && row.cells.title.value ? formatNativeValue(row.cells.title.value) || row.path || row.key : row.path?.replaceAll("\\", "/").split("/").at(-1) || (row.readOnly && !row.entityKey ? joinUiText(Object.entries(row.cells).filter(([name]) => !["count", "amount"].includes(name)).map(([, cell]) => stateText(cell)), " · ") : row.entityKey || row.key);
@@ -1694,7 +1703,12 @@ export class QueryPanel {
         setUiAttr(expression, "placeholder", 'phones.exists(p, p.number == "138…" && p.label == "工作")');
         setUiAttr(expression, "aria-label", message("queryFilter.advancedDisclosure"));
         const updateExpression = this.draftInput(expression, () => this.expression, input => { this.expression = input; this.draftFlags.add("expression"); });
-        builder.append(labeled(message("queryFilter.celLabel"), expression), this.action(message("queryFilter.applyCel"), () => this.refresh()), this.action(message("common.cancel"), () => { this.expression = ""; expression.value = ""; this.draftFlags.delete("expression"); }));
+        const expressionFields = queryExpressionFields(expression, () => {
+            if (!this.schema || this.savedSelection || this.exactPlan) return;
+            const plan = this.getPlan();
+            return { plan, schema: this.schema, fields: queryPlanFields(this.schema, plan) };
+        });
+        builder.append(labeled(message("queryFilter.celLabel"), expression), expressionFields, this.action(message("queryFilter.applyCel"), () => this.refresh()), this.action(message("common.cancel"), () => { this.expression = ""; expression.value = ""; this.draftFlags.delete("expression"); }));
         const columns = ui("fieldset", "query-columns");
         columns.append(ui("legend", "", message("queryFilter.projectionLabel")));
         const columnRows = new Map<string, {
@@ -1713,7 +1727,7 @@ export class QueryPanel {
             this.renderResults();
         };
         builder.append(viewFieldLabel);
-        const aggregateForm = ui("form", "query-aggregate-builder"), groupKey = selectControl([], ""), op = selectControl([["count", message("queryAggregate.noteCount")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimum")], ["max", message("queryAggregate.maximum")]], "count"), amount = selectControl([], "");
+        const aggregateForm = ui("form", "query-aggregate-builder"), groupKey = selectControl([], ""), op = selectControl([["count", message("queryAggregate.noteCount")], ["countValues", message("queryAggregate.countValues")], ["countDistinct", message("queryAggregate.countDistinct")], ["avg", message("queryAggregate.avg")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimum")], ["max", message("queryAggregate.maximum")]], "count"), amount = selectControl([], "");
         const aggregateSubmit = ui("button", "data-button", message("queryAggregate.run")), aggregateMessage = ui("p", "data-warning");
         aggregateSubmit.type = "submit";
         aggregateForm.append(labeled(message("queryAggregate.groupLabel"), groupKey), labeled(message("queryValue.aggregateFallback"), op), labeled(message("queryAggregate.numericFieldLabel"), amount), aggregateSubmit);
@@ -1727,8 +1741,10 @@ export class QueryPanel {
                 return;
             }
             this.draftFlags.delete("aggregate");
-            this.group = { keys: groupField ? [{ name: groupField.key, expr: fieldExpr(groupField.id) }] : [], aggregates: [{ name: op.value === "count" ? "count" : "amount", op: op.value as "count", ...(op.value === "count" ? {} : { expr: fieldExpr(amountField!.id) }) }] };
-            this.preference.chartField = op.value === "count" ? "count" : "amount";
+            const column = (field: SchemaField | undefined) => field && { key: field.key, expr: fieldExpr(field.id) };
+            const next = extendQueryGroup(this.group, column(groupField), op.value as AggregateOp, column(amountField));
+            this.group = next.group;
+            this.preference.chartField = next.metric;
             this.renderControls();
             void this.refresh();
         };
@@ -1764,7 +1780,7 @@ export class QueryPanel {
             }
             updateQueryChoices(type, [{ value: "", label: message("queryFilter.addTypePlaceholder") }, ...(schema?.types.map(item => { const alias = Object.entries(schema.aliases).find(([, id]) => id === item.id)?.[0] ?? item.id; return { value: item.id, label: typeNames[alias] ?? alias }; }) ?? [])]);
             const choices = fields.map(item => ({ value: item.id, label: fieldNames[item.key] ?? item.key }));
-            const fieldValid = updateQueryChoices(field, choices), groupValid = updateQueryChoices(groupKey, [{ value: "", label: message("queryAggregate.noFieldGrouping") }, ...choices]), amountValid = updateQueryChoices(amount, choices);
+            const fieldValid = updateQueryChoices(field, choices), groupValid = updateQueryChoices(groupKey, [{ value: "", label: message("queryAggregate.noFieldGrouping") }, ...choices]), amountValid = updateQueryChoices(amount, schema ? fields.filter(item => supportsAggregate(op.value as AggregateOp, item.shape, schema)).map(item => ({ value: item.id, label: fieldNames[item.key] ?? item.key })) : []);
             updateBranch(reset);
             const selected = fields.find(item => item.id === field.value);
             const shape = selected && schema ? selectedFilterShape(selected.shape, schema) ?? selected.shape : undefined;
@@ -2539,6 +2555,23 @@ export class QueryPanel {
             card.append(this.rowOpen(row));
             if (row.cells.title?.state !== "value")
                 card.append(ui("span", "query-fallback", message("queryView.filenameFallback")));
+            const needle = this.search.trim();
+            const root = this.root, entityKey = row.entityKey, revision = row.revision;
+            if (root && needle && this.includeBody && entityKey && revision && this.searchMode !== "exclude" && queryRowLifecycle(row, this.resultPlan) === "live" && this.host.selectSource) {
+                card.append(querySourceMatches(needle,
+                    () => this.host.request("/api/query/source-matches", {root, entityKey, revision, needle}),
+                    async (hash, from, to) => {
+                        if (this.root !== root || this.search.trim() !== needle) return;
+                        const opened = await this.openStrong(entityKey);
+                        if (await sourceDigest(opened.source) !== hash) throw new UiError(message("queryHit.changed"));
+                        const active = this.host.getDocument();
+                        if (!active || active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId
+                            || active.source !== opened.source
+                            || active.source.slice(from, to) !== needle)
+                            throw new UiError(message("queryHit.changed"));
+                        this.host.selectSource!(from, to);
+                    }, reason => this.host.notify(reason, true)));
+            }
             if (this.preference.summaries) {
                 const summary = row.cells.summary;
                 card.append(ui("p", "query-excerpt", summary?.state === "value" ? uiTextValue(formatNativeValue(summary.value)).slice(0, 180) || message("queryView.emptyBody") : displayMessage("queryView.bodySummaryState", { p0: uiDisplayParameter(summary ? cellLabels[summary.state] : message("queryValue.unprojected")) })));
@@ -2782,6 +2815,23 @@ export class QueryPanel {
         return this.closeGuard.run(async () => {
             return await new Promise(resolve => { const dialog = ui("dialog", "data-confirm-dialog"); const form = ui("form"); form.method = "dialog"; form.append(ui("h2", "", displayMessage("queryEdit.confirmationTitle", { p0: uiDisplayParameter(fieldNames[key] ?? key) })), ui("p", "", () => `${uiTextValue(formatNativeValue(before))} → ${uiTextValue(formatNativeValue(after))}`), ui("p", "data-help", message("queryEdit.confirmationHelp"))); const cancel = ui("button", "data-button", message("common.cancel")); cancel.value = "cancel"; const apply = ui("button", "data-button primary", message("queryEdit.applyDraft")); apply.value = "apply"; form.append(cancel, apply); dialog.append(form); document.body.append(dialog); dialog.addEventListener("close", () => { const accepted = dialog.returnValue === "apply"; dialog.remove(); resolve(accepted); }, { once: true }); dialog.showModal(); });
         });
+    }
+    async showBoardCapture(root: string, parent: string, taskStatus: string, created: NonNullable<PanelHost["created"]>): Promise<void> {
+        if (root !== this.root || !this.workspaceId) throw new UiError(message("queryEdit.documentIdentityMismatch"));
+        const key = JSON.stringify([root, parent, taskStatus]);
+        const retained = this.captureDialogs.get(key);
+        if (retained) { retained.showModal(); return; }
+        const dialog = ui("dialog", "capture-dialog");
+        const capture = new QuickCapture({ ...this.host, openTemplates: undefined, created }, { root, parent, taskStatus });
+        this.captureForms.set(key, capture); this.captureDialogs.set(key, dialog);
+        this.closeGuard.bind(dialog);
+        dialog.append(this.action(message("capture.closeRetained"), () => dialog.close(), "data-button capture-close"), capture.element);
+        dialog.addEventListener("close", () => {
+            try { capture.assertCloseReady(); } catch { return; } // An edited or uncertain capture remains retrievable in this lane.
+            capture.dispose(); this.captureForms.delete(key); this.captureDialogs.delete(key); dialog.remove();
+        });
+        document.body.append(dialog); dialog.showModal();
+        await capture.initialize();
     }
     private async showCapture(): Promise<void> {
         return this.closeGuard.run(async () => {

@@ -442,7 +442,12 @@ async function showCapturePicker(): Promise<void> {
     capturePanel.replaceChildren(captureUi("h2", "", uiMessage("capture.title")), captureUi("p", "", uiMessage("capture.restoreDraft")), existing, restore, captureUi("p", "", uiMessage("capture.target")), slots, create, diagnostic);
 }
 const fields = new HostedFields(el("fields"), requestJson, (id, metadata) => showOfficeQuery(id, metadata), () => queries.environmentChanged(uiMessage("hostedShell.fieldsChangedQueryMustRerun")), authorInputs);
+const queryFieldActions = {
+    canEdit: (resource: string, fieldId: string) => fields.canEdit(resource, fieldId),
+    open: async (resource: string, fieldId: string) => { await fields.openGranted(resource, fieldId); selectHostedPanel("fields"); },
+};
 const source: HostedEditor = new HostedEditor(el("source"), { request: requestJson, runQuery: runHostedQuery }, sourceChanged, () => { void run(save); }, error => status(errorUiText(error)), {
+    rowFieldActions: queryFieldActions,
     canOpenRow: row => (row as HostedQueryRow).canOpen === true && !!(row as HostedQueryRow).resource,
     openRow: row => {
         const target = row as HostedQueryRow;
@@ -640,7 +645,7 @@ const queries = new HostedQuery(el("query"), { request: requestJson, runQuery: r
         draft.definitionReservations = mergeDefinitionReservations(draft.definitionReservations ?? [], receipts, includeReserved);
         retain();
     },
-}, () => source.queryInputsChanged(), navigateResource, { canEdit: (resource, fieldId) => fields.canEdit(resource, fieldId), open: async (resource, fieldId) => { await fields.openGranted(resource, fieldId); selectHostedPanel("fields"); } });
+}, () => source.queryInputsChanged(), navigateResource, queryFieldActions);
 const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), (path, body, signal) => requestJson(path, body, { signal }), {
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,

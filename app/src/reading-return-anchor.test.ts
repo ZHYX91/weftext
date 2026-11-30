@@ -33,3 +33,16 @@ test("never jumps to another copy or follows a run whose interior was edited", (
 test("a full document replacement retires the anchor even if the new source repeats its text", () => {
     assert.equal(edit({ from: 0, to: state.doc.length, insert: "Unrelated replacement\n\n" + text }), null);
 });
+
+test("explicit Edit here follows a local correction but retires a deleted or displaced run", () => {
+    const chosen = { ...anchor, editing: true };
+    const amend = (change: ChangeSpec) => {
+        const transaction = state.update({ changes: change });
+        return mapReadingReturnAnchor(chosen, transaction.changes, transaction.newDoc.toString());
+    };
+    assert.deepEqual(amend({ from: from + 1, to: from + 3, insert: "修改" }), { ...chosen, text: text[0] + "修改" + text.slice(3) });
+    assert.deepEqual(amend({ from, to, insert: "校对后" }), { ...chosen, to: from + 3, text: "校对后" });
+    assert.equal(amend({ from, to }), null);
+    assert.equal(amend({ from: from - 1, to, insert: "跨段修改" }), null);
+    assert.equal(amend({ from: from + 1, insert: "\n\n" }), null);
+});

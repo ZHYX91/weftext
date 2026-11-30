@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel component', developmentOnly: true,
   limits: ['Bounded host returns schema, registry and a strict local Query result; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
@@ -143,7 +143,9 @@ try {
       document.body.append(controls);
       const [, field, operator] = controls.querySelectorAll('section > select');
       const select = (control, value) => { control.value = value; control.dispatchEvent(new Event('change')); };
-      select(field, '1');
+      const price = [...field.options].find(option => option.label === 'price');
+      if (!price) throw Error('Missing price field in the condition builder');
+      select(field, price.value);
       const options = [...operator.options].map(option => [option.value, option.textContent]);
       const add = controls.querySelector('section > button'), source = controls.querySelector('textarea');
       select(operator, '<=');
@@ -158,7 +160,7 @@ try {
     assert.ok(actual.options.some(([value, label]) => value === '<=' && label !== '≤'));
     assert.ok(actual.options.some(([value]) => value === '>='));
     assert.equal(actual.options.some(([value]) => value === 'contains'), false);
-    assert.equal(actual.bound, '(title == "before") && (field("price") <= decimal("9007199254740993.01"))');
+    assert.equal(actual.bound, '(title == "before") && (!isAbsent(field("price")) && !isNull(field("price")) && (field("price") <= decimal("9007199254740993.01")))');
     assert.equal(actual.synced, actual.bound);
     assert.equal(actual.draft, 'title.startsWith("draft")');
     assert.equal(actual.combined, '(' + actual.bound + ') && (isInvalid(field("price")))');
@@ -221,23 +223,40 @@ try {
     assert.equal(await add.count(), 1);
     await relations.evaluate(node => node.remove());
   });
-  await check('relative date form saves the period and zone without substituting browser dates', async () => {
-    await page.evaluate(async () => {
-      const { queryRelativeDateControls } = await import('/src/query-relative-date-controls.ts');
-      const editor = queryRelativeDateControls([{ id: 'tasks/due', label: '截止日期', kind: 'date' }],
-        value => { window.fixture.relativeDate = value; });
+  await check('task endpoint and file instant fields retain distinct filter and sort semantics', async () => {
+    const bundled = JSON.parse(await readFile(path.join(repo, 'docs/design/examples/schema.authoring.json'), 'utf8'));
+    await page.evaluate(async schema => {
+      const { queryPlanControls } = await import('/src/query-plan-controls.ts');
+      const plan = { types: ['task'], scope: { descendants: true, lifecycle: 'live' }, select: [], order: [] };
+      const editor = queryPlanControls(plan, schema, () => {});
+      window.fixture.temporalPlan = plan;
       editor.id = 'relative-date-fixture';
       document.body.append(editor);
-    });
-    const form = page.locator('#relative-date-fixture');
-    await form.getByRole('combobox', { name: '日期范围类型' }).selectOption('previous');
-    await form.getByRole('combobox', { name: '周期单位' }).selectOption('quarter');
+    }, bundled);
+    const form = page.locator('#relative-date-fixture .query-date-controls').first();
+    await form.locator('select').first().selectOption('tasks/due');
+    await form.getByRole('combobox', { name: '日期范围类型' }).selectOption('next');
+    await form.getByRole('combobox', { name: '周期单位' }).selectOption('week');
     await form.getByRole('textbox', { name: 'IANA 时区' }).fill('Asia/Shanghai');
     await form.getByRole('button', { name: '采用日期条件' }).click();
-    const stored = await page.evaluate(() => window.fixture.relativeDate);
-    assert.deepEqual(stored, { field: 'tasks/due', dateKind: 'date', timeZone: 'Asia/Shanghai',
-      period: { kind: 'previous', unit: 'quarter' } });
-    await form.evaluate(node => node.remove());
+    assert.deepEqual(await page.evaluate(() => window.fixture.temporalPlan.where), {
+      field: 'tasks/due', dateKind: 'endpoint', timeZone: 'Asia/Shanghai', period: { kind: 'next', unit: 'week' },
+    });
+    const editor = page.locator('#relative-date-fixture');
+    await editor.getByRole('combobox', { name: '排序属性' }).selectOption({ label: '截止日期' });
+    await editor.getByRole('button', { name: '添加排序' }).click();
+    assert.equal(await page.evaluate(() => window.fixture.temporalPlan.order[0].expr), `calendarDayBound(field("tasks/due"), "Asia/Shanghai", 'first')`);
+    await editor.getByRole('combobox', { name: '排序属性' }).selectOption({ label: '文件修改时间' });
+    await editor.getByRole('button', { name: '添加排序' }).click();
+    assert.equal(await page.evaluate(() => window.fixture.temporalPlan.order[1].expr), 'fileModified');
+    const condition = editor.locator('section > .query-date-controls');
+    await condition.getByRole('combobox', { name: '日期字段' }).selectOption('fileCreated');
+    await condition.getByRole('combobox', { name: '日期范围类型' }).selectOption('today');
+    await condition.getByRole('button', { name: '采用日期条件' }).click();
+    assert.deepEqual(await page.evaluate(() => window.fixture.temporalPlan.where.conditions[1]), {
+      field: 'fileCreated', dateKind: 'instant', timeZone: 'Asia/Shanghai', period: { kind: 'today' },
+    });
+    await editor.evaluate(node => node.remove());
   });
   await check('typed argument controls preserve exact values, default omission and an independently edited draft', async () => {
     await page.evaluate(async () => {
@@ -310,6 +329,99 @@ try {
     assert.equal(actual.route, '/api/query/definition/run');
     assert.deepEqual(actual.body.parameters, parameters);
     assert.deepEqual(actual.body.selection, routes[0].body.selection);
+  });
+  await check('group edits preserve authored columns and use typed metrics, ordered keys and chosen null placement', async () => {
+    await page.evaluate(async () => {
+      window.fixture.locale.set('en-US');
+      const { queryPlanControls } = await import('/src/query-plan-controls.ts');
+      const { parseQueryPlan } = await import('/src/query-plan.ts');
+      const plan = parseQueryPlan(JSON.stringify({ group: {
+        keys: [{ name: 'kept', expr: 'title.startsWith("A")' }],
+        aggregates: [{ name: 'existing', op: 'count' }],
+      } }));
+      const schema = { definitions: {}, aliases: {}, types: [], fields: [
+        { id: 'budget/price', key: 'price', shape: { kind: 'scalar', semantic: 'decimal' }, nullable: true },
+      ] };
+      const controls = queryPlanControls(plan, schema, () => {});
+      controls.id = 'author-group-test'; document.body.append(controls);
+      window.fixture.groupPlan = plan;
+    });
+    const controls = page.locator('#author-group-test');
+    await controls.getByText("Grouping and aggregates (author's query)", { exact: true }).click();
+    await controls.getByLabel('Aggregate grouping property').selectOption('title');
+    await controls.getByLabel('Aggregate function').selectOption('sum');
+    const value = controls.getByLabel('Aggregate value property');
+    assert.deepEqual(await value.locator('option').allTextContents(), ['price']);
+    await controls.getByRole('button', { name: 'Add grouping and metric' }).click();
+    let model = await page.evaluate(() => window.fixture.groupPlan.group);
+    assert.deepEqual(model.keys, [{ name: 'kept', expr: 'title.startsWith("A")' }, { name: 'title', expr: 'title' }]);
+    assert.deepEqual(model.aggregates, [{ name: 'existing', op: 'count' }, { name: 'sum_price', op: 'sum', expr: 'field("budget/price")' }]);
+    const rows = controls.locator('.query-group-column');
+    await rows.nth(3).getByLabel('Output column name').fill('kept');
+    assert.ok((await controls.locator('.query-group-columns + [role=status]').innerText()).length);
+    await rows.nth(3).getByLabel('Output column name').fill('price_sum');
+    await rows.nth(3).getByRole('button', { name: 'Move up' }).click();
+    await rows.nth(1).getByRole('button', { name: 'Remove column' }).click();
+    const sort = controls.getByLabel('Sort property');
+    assert.deepEqual(await sort.locator('option').allTextContents(), ['kept', 'price_sum', 'existing']);
+    await sort.selectOption('price_sum');
+    await controls.getByLabel('Null placement').selectOption('first');
+    await controls.getByRole('button', { name: 'Add sort', exact: true }).click();
+    model = await page.evaluate(() => window.fixture.groupPlan);
+    assert.deepEqual(model.group.keys, [{ name: 'kept', expr: 'title.startsWith("A")' }]);
+    assert.deepEqual(model.group.aggregates.map(item => item.name), ['price_sum', 'existing']);
+    assert.deepEqual(model.order, [{expr: 'price_sum', descending: false, nulls: 'first'}]);
+  });
+  await check('Ctrl+Space completes a real schema field at the caret and leaves the surrounding CEL unchanged', async () => {
+    const controls = page.locator('#author-group-test');
+    const editor = controls.locator('textarea[aria-label="Complete CEL condition proposal"]');
+    await editor.locator('xpath=..').locator('summary').first().click();
+    const original = 'title == "😀" && pri > 0';
+    const picker = controls.locator('.query-expression-fields');
+    const options = picker.getByRole('combobox', { name: 'Fields and parameters (Ctrl+Space)' });
+    await editor.fill(original);
+    await editor.focus();
+    await editor.evaluate(el => {
+      const at = el.value.indexOf(' >'); el.setSelectionRange(at, at);
+      window.fixture.completionKeys = [];
+      el.addEventListener('keydown', e => window.fixture.completionKeys.push({
+        key: e.key, code: e.code, ctrl: e.ctrlKey, composing: e.isComposing,
+        start: el.selectionStart, end: el.selectionEnd, active: document.activeElement === el,
+      }));
+    });
+    try {
+      await page.keyboard.press('Control+Space');
+      await options.waitFor({ state: 'visible', timeout: 5000 });
+      assert.deepEqual(await options.locator('option').allTextContents(), ['price · decimal · field("budget/price")']);
+      assert.equal(await options.evaluate(el => document.activeElement === el), true);
+      await options.press('Escape');
+      assert.equal(await editor.inputValue(), original);
+      // Manual activation must also work immediately after a shortcut close.
+      await picker.getByRole('button', { name: 'Fields and parameters (Ctrl+Space)' }).click();
+      await options.waitFor({ state: 'visible' });
+      assert.ok((await options.locator('option').count()) > 1);
+      await picker.getByRole('button', { name: 'Fields and parameters (Ctrl+Space)' }).click();
+      await editor.focus();
+      await editor.evaluate(el => {
+        const at = el.value.indexOf(' >'); el.setSelectionRange(at, at);
+        // Layouts can report a non-printing key for a modified physical Space.
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', code: 'Space', ctrlKey: true, bubbles: true, cancelable: true }));
+      });
+      await options.waitFor({ state: 'visible' });
+      assert.deepEqual(await options.locator('option').allTextContents(), ['price · decimal · field("budget/price")']);
+      await options.press('Enter');
+      assert.equal(await editor.inputValue(), 'title == "😀" && field("budget/price") > 0');
+    } catch (failure) {
+      result.completionEvidence = await picker.evaluate(el => ({
+        keys: window.fixture.completionKeys, expanded: el.querySelector('button')?.getAttribute('aria-expanded'), focus: document.activeElement?.tagName,
+        options: Array.from(el.querySelectorAll('option'), option => option.textContent),
+        label: el.querySelector('select')?.getAttribute('aria-label'),
+      }));
+      throw failure;
+    }
+    await controls.getByRole('button', { name: 'Adopt complete condition' }).click();
+    assert.equal(await page.evaluate(() => window.fixture.groupPlan.where), await editor.inputValue());
+    await controls.evaluate(el => el.remove());
   });
   result.requests = await page.evaluate(() => window.fixture.calls);
   result.notifications = await page.evaluate(() => window.fixture.notifications);

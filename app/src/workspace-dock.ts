@@ -190,6 +190,20 @@ export class WorkspaceDock {
         this.update(state, true);
         if (focused && state[key]) this.controls.querySelector<HTMLButtonElement>(`[data-toggle-side="${side}"]`)?.focus({ preventScroll: true });
     }
+    applyLayout(layout: "writing" | "research"): void {
+        if (!this.available()) return;
+        // The existing slots and their controllers remain mounted. Keep all user group placements.
+        let state = this.getState();
+        state.maximized = null;
+        if (layout === "writing") {
+            state.leftHidden = true;
+            state.rightHidden = true;
+        } else {
+            state = revealDockView(state, "nodes", this.definitions());
+            state = revealDockView(state, "knowledge", this.definitions());
+        }
+        this.update(state, true);
+    }
     reset(): void {
         if (!this.available()) return;
         this.update(defaultDockState(this.definitions()), true);

@@ -136,10 +136,10 @@ fn static_key(raw: &str) -> Option<String> {
     })
 }
 
-fn supported_builder(plan: &QueryPlan) -> bool {
+fn editable_producer(plan: &QueryPlan) -> bool {
     plan.unnest.is_none()
         && plan.advanced.as_ref().is_none_or(|a| {
-            a.call.is_some() && a.union_all.is_none() && a.distinct.is_none() && a.related.is_none()
+            a.call.is_some() && !a.has_row_source() && a.distinct.is_none() && a.related.is_none()
         })
 }
 
@@ -164,15 +164,7 @@ pub fn embedded_queries(source: &str) -> Vec<EmbeddedQueryOccurrence> {
             let writable = source.range.writable;
             let (definition, control_kind, control_reason, control_diagnostics) =
                 match decode(&source) {
-                    Ok(definition) => {
-                        let unsupported = !supported_builder(&definition.plan);
-                        (
-                            Some(definition),
-                            unsupported.then_some(DataErrorKind::Unavailable),
-                            unsupported.then(|| UiMessage::embedded_query_builder_unsupported().into()),
-                            vec![],
-                        )
-                    }
+                    Ok(definition) => (Some(definition), None, None, vec![]),
                     Err(error) => {
                         let (kind, reason, diagnostics) = control_error(error);
                         (None, Some(kind), Some(reason), diagnostics)
@@ -251,7 +243,7 @@ pub fn replace_embedded_query_source(
 /// outside bytes, carrier key/binding, unchanged expressions and comments.
 pub fn edit_embedded_query_plan(source: &str, id: &str, plan: &QueryPlan) -> Result<FieldPatch> {
     let occurrence = embedded_query(source, id)?;
-    if !occurrence.builder_supported || !supported_builder(plan) {
+    if !occurrence.builder_supported {
         return Err(DataError::new(
             weftext_messages::UiMessage::error_data_embedded_query_query_cannot_round_trip_basic_builder(),
         ));
@@ -259,6 +251,17 @@ pub fn edit_embedded_query_plan(source: &str, id: &str, plan: &QueryPlan) -> Res
     let original = occurrence.plan.as_ref().unwrap();
     let before = serde_json::to_value(original)?;
     let after = serde_json::to_value(plan)?;
+    // Nested producers and expansion bindings have their own namespaces.
+    // A partial edit may change outer operators but cannot replace those inputs.
+    if before.get("parameters") != after.get("parameters")
+        || before.get("unnest") != after.get("unnest")
+        || (before.get("advanced") != after.get("advanced")
+            && !(editable_producer(original) && editable_producer(plan)))
+    {
+        return Err(DataError::new(
+            UiMessage::error_data_embedded_query_query_cannot_round_trip_basic_builder(),
+        ));
+    }
     let parsed = Source::detached(source);
     let call = parsed
         .root()
@@ -295,7 +298,8 @@ pub fn edit_embedded_query_plan(source: &str, id: &str, plan: &QueryPlan) -> Res
         if before.get(key) == after.get(key) {
             continue;
         }
-        let encoded = crate::query_advanced::saved_plan_native(
+        let encoded = crate::query_advanced::saved_member_native(
+            key,
             after.get(key).unwrap_or(&serde_json::Value::Null),
         )?
         .to_typst()?;
@@ -389,16 +393,10 @@ mod control_error_tests {
         assert_eq!(wire["controlDiagnostics"], serde_json::json!([]));
 
         let advanced = query("advanced: (distinct: ((name: \"task\", expr: \"self\"),)),");
-        let unsupported = embedded_queries(&advanced).remove(0);
-        assert!(unsupported.writable && unsupported.runnable);
-        assert!(!unsupported.builder_supported);
-        assert_eq!(unsupported.control_kind, Some(DataErrorKind::Unavailable));
-        assert_eq!(
-            unsupported.control_reason.as_ref().unwrap().explanation,
-            UiMessage::embedded_query_builder_unsupported()
-        );
-        assert!(unsupported.control_diagnostics.is_empty());
-        assert_eq!(unsupported.source.range.raw, advanced);
+        let partial = embedded_queries(&advanced).remove(0);
+        assert!(partial.writable && partial.runnable && partial.builder_supported);
+        assert!(partial.control_kind.is_none() && partial.control_reason.is_none());
+        assert_eq!(partial.source.range.raw, advanced);
 
         let computed = ordinary.replace("where: \"status == 'open'\"", "where: str(1 + 1)");
         let invalid = embedded_queries(&computed).remove(0);

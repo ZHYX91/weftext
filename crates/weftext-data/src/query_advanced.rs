@@ -17,6 +17,9 @@ pub use definition_preflight::{
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryAdvanced {
+    /// Consume the typed rows from one nested query, retaining their stable keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Box<QueryPlan>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -65,13 +68,30 @@ fn declared_union<'de, D: serde::Deserializer<'de>>(
     Vec::<QueryPlan>::deserialize(deserializer).map(Some)
 }
 impl QueryAdvanced {
-    pub fn union_branches(&self) -> &[QueryPlan] {
-        self.union_all.as_deref().unwrap_or_default()
+    pub fn row_sources(&self) -> &[QueryPlan] {
+        self.from
+            .as_deref()
+            .map(std::slice::from_ref)
+            .or(self.union_all.as_deref())
+            .unwrap_or_default()
     }
-    pub fn union_branches_mut(&mut self) -> &mut [QueryPlan] {
-        self.union_all.as_deref_mut().unwrap_or_default()
+    pub fn row_sources_mut(&mut self) -> &mut [QueryPlan] {
+        self.from
+            .as_deref_mut()
+            .map(std::slice::from_mut)
+            .or(self.union_all.as_deref_mut())
+            .unwrap_or_default()
     }
+    pub fn has_row_source(&self) -> bool {
+        self.union_all.is_some() || self.from.is_some()
+    }
+
     pub(crate) fn validate_union(&self) -> Result<()> {
+        if self.from.is_some() && self.union_all.is_some() {
+            return Err(DataError::new(
+                UiMessage::error_data_query_advanced_query_requires_one_producer_node(),
+            ));
+        }
         if self.union_all.as_ref().is_some_and(Vec::is_empty) {
             return Err(DataError::new(
                 UiMessage::error_data_query_advanced_union_requires_producer(),
@@ -94,6 +114,9 @@ pub struct QueryCall {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FrozenAdvancedInput {
+    /// Identity of the authenticated occurrence owner, never the definition owner or a wire parameter.
+    #[serde(skip)]
+    pub host_note: Option<String>,
     /// Trusted Core-qualified, same-cut structure. JSON cannot supply authority.
     #[serde(skip)]
     pub tag_structure: Option<FrozenTagStructure>,
@@ -187,7 +210,7 @@ pub fn definition_dependencies(
             return Ok(());
         };
         a.validate_union()?;
-        if usize::from(a.union_all.is_some())
+        if usize::from(a.has_row_source())
             + usize::from(a.related.is_some())
             + usize::from(a.call.is_some())
             > 1
@@ -196,7 +219,7 @@ pub fn definition_dependencies(
                 weftext_messages::UiMessage::error_data_query_advanced_query_requires_one_producer_node(),
             ));
         }
-        for child in a.union_branches() {
+        for child in a.row_sources() {
             visit(child, owners, stack, seen, out, nodes, depth + 1)?;
         }
         if let Some(r) = &a.related {
@@ -246,25 +269,20 @@ pub fn definition_dependencies(
     Ok(out)
 }
 
-fn bind_parameters(
-    plan: &QueryPlan,
-    schema: &Schema,
-    values: &BTreeMap<String, NativeValue>,
-) -> Result<Bindings> {
-    parameter_bindings(plan, schema, values, true)
-}
 fn parameter_bindings(
     plan: &QueryPlan,
     schema: &Schema,
     values: &BTreeMap<String, NativeValue>,
     required: bool,
+    host_note: Option<&str>,
 ) -> Result<Bindings> {
     let declared = plan.parameters.as_slice();
     let mut cells = BTreeMap::new();
     let mut shapes = BTreeMap::new();
     let reserved = symbols(schema)?;
     for p in declared {
-        if p.name.is_empty()
+        if p.name == "host"
+            || p.name.is_empty()
             || !p
                 .name
                 .chars()
@@ -311,6 +329,38 @@ fn parameter_bindings(
         return Err(DataError::new(
             weftext_messages::UiMessage::error_data_query_advanced_unknown_query_parameter(),
         ));
+    }
+    if reserved.contains_key("host") {
+        return Err(DataError::new(
+            UiMessage::error_data_query_schema_field_conflicts_with_reserved_query_product(),
+        ));
+    }
+    shapes.insert(
+        "host".into(),
+        Shape::Record {
+            members: [(
+                "note".into(),
+                Member {
+                    shape: Shape::Scalar {
+                        semantic: "node_ref".into(),
+                    },
+                    required: true,
+                    nullable: false,
+                },
+            )]
+            .into(),
+            unknown: "reject".into(),
+            constraints: Vec::new(),
+        },
+    );
+    if let Some(note) = host_note {
+        cells.insert(
+            "host".into(),
+            Cell::value(NativeValue::Record(vec![NativeMember {
+                key: "note".into(),
+                value: NativeValue::Text(note.into()),
+            }])),
+        );
     }
     Ok((cells, shapes))
 }
@@ -359,11 +409,17 @@ fn validate_plan_static(
         if depth > MAX_CALL_DEPTH || *nodes > MAX_PLAN_NODES {
             return Err(DataError::budget(weftext_messages::UiMessage::error_data_query_advanced_query_plan_expansion_budget_exhausted()));
         }
-        let (parameters, shapes) = parameter_bindings(plan, schema, &BTreeMap::new(), false)?;
+        let (parameters, shapes) = parameter_bindings(
+            plan,
+            schema,
+            &BTreeMap::new(),
+            false,
+            context.and_then(|ctx| ctx.host_note.as_deref()),
+        )?;
         let mut remaining = QueryBudget::default().max_steps;
         let a = plan.advanced.clone().unwrap_or_default();
         a.validate_union()?;
-        if usize::from(a.union_all.is_some())
+        if usize::from(a.has_row_source())
             + usize::from(a.related.is_some())
             + usize::from(a.call.is_some())
             > 1
@@ -455,10 +511,10 @@ fn validate_plan_static(
                 &BTreeMap::new(),
             );
         }
-        if a.union_all.is_some() {
+        if a.has_row_source() {
             require_terminal_scope(plan)?;
             let mut first = None;
-            for branch in a.union_branches() {
+            for branch in a.row_sources() {
                 let result = visit(input, branch, schema, context, nodes, depth + 1)?;
                 if first.as_ref().is_some_and(|first: &QueryResult| {
                     first.terminal_schema != result.terminal_schema
@@ -555,8 +611,8 @@ pub fn required_query_lifecycles(
         if let Some(call) = &a.call {
             let (_, definition) = selected(call, owners)?;
             visit(&definition.plan, owners, out, nodes, depth + 1)?;
-        } else if a.union_all.is_some() {
-            for p in a.union_branches() {
+        } else if a.has_row_source() {
+            for p in a.row_sources() {
                 visit(p, owners, out, nodes, depth + 1)?;
             }
         } else {
@@ -603,8 +659,8 @@ pub fn required_query_scopes(
         if let Some(call) = &a.call {
             let (_, definition) = selected(call, owners)?;
             visit(&definition.plan, owners, out, nodes, depth + 1)?;
-        } else if a.union_all.is_some() {
-            for p in a.union_branches() {
+        } else if a.has_row_source() {
+            for p in a.row_sources() {
                 visit(p, owners, out, nodes, depth + 1)?;
             }
         } else {
@@ -681,10 +737,7 @@ pub fn query_products(plan: &QueryPlan, owners: &[FrozenDefinitionOwner]) -> Res
         }
         let a = plan.advanced.clone().unwrap_or_default();
         a.validate_union()?;
-        if plan.select.is_empty()
-            && plan.group.is_none()
-            && a.union_all.is_none()
-            && a.call.is_none()
+        if plan.select.is_empty() && plan.group.is_none() && !a.has_row_source() && a.call.is_none()
         {
             out.insert("title".into());
         }
@@ -713,7 +766,7 @@ pub fn query_products(plan: &QueryPlan, owners: &[FrozenDefinitionOwner]) -> Res
                 expression(&k.expr, out)?;
             }
         }
-        for p in a.union_branches() {
+        for p in a.row_sources() {
             visit(p, owners, out, nodes, depth + 1)?;
         }
         if let Some(r) = &a.related {
@@ -737,6 +790,7 @@ pub fn query_products(plan: &QueryPlan, owners: &[FrozenDefinitionOwner]) -> Res
 #[derive(Debug, Clone, Default)]
 pub struct QueryReadRequirements {
     pub tag_structure: bool,
+    pub host_note: bool,
     pub fields: BTreeSet<String>,
     pub products: BTreeSet<String>,
     pub relations: BTreeSet<String>,
@@ -773,7 +827,7 @@ pub fn query_output_columns(
                 let (_, definition) = selected(call, owners)?;
                 return visit(&definition.plan, owners, depth + 1);
             }
-            if let Some(branch) = a.union_branches().first() {
+            if let Some(branch) = a.row_sources().first() {
                 return visit(branch, owners, depth + 1);
             }
         }
@@ -805,7 +859,18 @@ pub fn query_read_requirements(
         ) -> Result<()> {
             match &ast.expr {
                 Expr::Ident(n) if !bound.contains(n) => {
-                    if matches!(n.as_str(), "title" | "body" | "headings" | "self" | "types") {
+                    if n == "host" {
+                        out.host_note = true;
+                    } else if matches!(
+                        n.as_str(),
+                        "title"
+                            | "body"
+                            | "headings"
+                            | "self"
+                            | "types"
+                            | "fileCreated"
+                            | "fileModified"
+                    ) {
                         out.products.insert(n.clone());
                     } else if let Some(f) = schema.fields.iter().find(|f| &f.key == n) {
                         out.fields.insert(f.id.clone());
@@ -880,9 +945,9 @@ pub fn query_read_requirements(
             .iter()
             .map(|p| p.name.clone())
             .collect::<BTreeSet<_>>();
-        let terminal = a.union_all.is_some() || a.call.is_some();
+        let terminal = a.has_row_source() || a.call.is_some();
         if terminal {
-            if let Some(branch) = a.union_branches().first() {
+            if let Some(branch) = a.row_sources().first() {
                 bound.extend(query_output_columns(branch, &context.definitions)?);
             }
             if let Some(call) = &a.call {
@@ -950,7 +1015,7 @@ pub fn query_read_requirements(
             );
             out.products.insert("types".into());
         }
-        for child in a.union_branches() {
+        for child in a.row_sources() {
             visit(child, schema, context, out, nodes, depth + 1)?;
         }
         if let Some(r) = &a.related {
@@ -1107,7 +1172,7 @@ fn check_tag_structure(
                     .expression(),
             )?;
         }
-        for child in a.union_branches() {
+        for child in a.row_sources() {
             found |= needs(child, owners, depth + 1, nodes)?;
         }
         if let Some(r) = &a.related {
@@ -1201,8 +1266,13 @@ fn check_tag_structure(
         if depth > MAX_CALL_DEPTH || *nodes > MAX_PLAN_NODES {
             return Err(DataError::budget(weftext_messages::UiMessage::error_data_query_advanced_tag_structure_closure_budget_exhausted()));
         }
-        let (mut parameters, shapes) =
-            parameter_bindings(plan, schema, values, require_parameters)?;
+        let (mut parameters, shapes) = parameter_bindings(
+            plan,
+            schema,
+            values,
+            require_parameters,
+            context.host_note.as_deref(),
+        )?;
         for name in unknown {
             if let Some(value) = parameters.get_mut(name) {
                 *value = Cell::Absent;
@@ -1253,7 +1323,7 @@ fn check_tag_structure(
             .filter(|(_, cell)| matches!(cell, Cell::Absent))
             .map(|(name, _)| name.clone())
             .collect::<BTreeSet<_>>();
-        for child in advanced.union_branches() {
+        for child in advanced.row_sources() {
             visit(
                 child,
                 schema,
@@ -1461,10 +1531,16 @@ impl Runner<'_> {
                 &mut self.remaining,
             )?;
         }
-        let (parameters, shapes) = bind_parameters(plan, schema, values)?;
+        let (parameters, shapes) = parameter_bindings(
+            plan,
+            schema,
+            values,
+            true,
+            self.context.host_note.as_deref(),
+        )?;
         let advanced = plan.advanced.clone().unwrap_or_default();
         advanced.validate_union()?;
-        let producer_count = usize::from(advanced.union_all.is_some())
+        let producer_count = usize::from(advanced.has_row_source())
             + usize::from(advanced.related.is_some())
             + usize::from(advanced.call.is_some());
         if producer_count > 1 {
@@ -1527,15 +1603,17 @@ impl Runner<'_> {
                 Some(self.reference),
             );
         }
-        if advanced.union_all.is_some() {
+        if advanced.has_row_source() {
             require_terminal_scope(plan)?;
             let mut result: Option<QueryResult> = None;
-            for (ordinal, branch) in advanced.union_branches().iter().enumerate() {
+            for (ordinal, branch) in advanced.row_sources().iter().enumerate() {
                 let supplied = parameter_subset(branch, &parameters);
                 let mut child =
                     self.run(branch, schema, &supplied, depth + 1, baseline_key.clone())?;
-                for row in &mut child.rows {
-                    row.key = format!("union/{ordinal}/{}", row.key);
+                if advanced.union_all.is_some() {
+                    for row in &mut child.rows {
+                        row.key = format!("union/{ordinal}/{}", row.key);
+                    }
                 }
                 if let Some(result) = &mut result {
                     if result.terminal_schema != child.terminal_schema {
@@ -2357,28 +2435,12 @@ fn transform(
             .iter()
             .map(|k| compile(&k.expr, schema, &vars))
             .collect::<Result<Vec<_>>>()?;
-        let aggs=group.aggregates.iter().map(|a|{
-            if !matches!(a.op.as_str(),"count"|"sum"|"min"|"max"){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_unknown_aggregate()));}
-            if a.op=="count"{if a.expr.is_some(){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_count_rejects_expression()));}Ok(None)}else{
-                let c=compile(a.expr.as_deref().ok_or_else(||DataError::new(weftext_messages::UiMessage::error_data_query_advanced_aggregate_expression_required()))?,schema,&vars)?;
-                if a.op=="sum"&&!matches!(&c.ty,QType::Scalar(s)if matches!(s.as_str(),"int"|"decimal"|"exact_decimal")){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_sum_requires_integer_or_exact_decimal()));}
-                if matches!(a.op.as_str(),"min"|"max")&&!orderable(&c.ty){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_min_max_requires_scalar_comparator()));}
-                Ok(Some(c))
-            }
-        }).collect::<Result<Vec<_>>>()?;
-        let mut names = BTreeSet::new();
-        for name in group
-            .keys
+        let aggs = group
+            .aggregates
             .iter()
-            .map(|k| &k.name)
-            .chain(group.aggregates.iter().map(|a| &a.name))
-        {
-            if name.is_empty() || !names.insert(name) {
-                return Err(DataError::new(
-                    weftext_messages::UiMessage::error_data_query_advanced_duplicate_group_column(),
-                ));
-            }
-        }
+            .map(|metric| compile_aggregate(metric, schema, &vars))
+            .collect::<Result<Vec<_>>>()?;
+        group.validate_output_names()?;
         (keys, aggs)
     } else {
         (vec![], vec![])
@@ -2593,12 +2655,13 @@ fn transform(
             .iter()
             .zip(&group_keys)
             .map(|(k, c)| (k.name.clone(), c.ty.clone()))
-            .chain(group.aggregates.iter().zip(&aggregates).map(|(a, c)| {
-                (
-                    a.name.clone(),
-                    c.as_ref().map_or_else(|| scalar("int"), |c| c.ty.clone()),
-                )
-            }))
+            .chain(
+                group
+                    .aggregates
+                    .iter()
+                    .zip(&aggregates)
+                    .map(|(a, c)| (a.name.clone(), aggregate_output_type(&a.op, c.as_ref()))),
+            )
             .collect();
     } else {
         result.rows = rows.into_iter().map(|(r, _, _, _)| r).collect();
@@ -2669,6 +2732,9 @@ fn transform(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SavedSlot {
     Plan,
+    Group,
+    Columns,
+    Order,
     Advanced,
     Related,
     Parameter,
@@ -2679,17 +2745,43 @@ impl SavedSlot {
     fn member(self, key: &str) -> Self {
         match (self, key) {
             (Self::Plan, "parameters") => Self::Parameter,
+            (Self::Plan, "select") | (Self::Group, "keys") | (Self::Advanced, "distinct") => {
+                Self::Columns
+            }
+            (Self::Plan, "group") => Self::Group,
+            (Self::Plan, "order") => Self::Order,
             (Self::Plan, "advanced") => Self::Advanced,
-            (Self::Advanced, "unionAll") | (Self::Related, "from") => Self::Plan,
+            (Self::Advanced, "unionAll" | "from") | (Self::Related, "from") => Self::Plan,
             (Self::Advanced, "related") => Self::Related,
             _ => Self::Plain,
         }
     }
 }
 
+fn simple_column_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_'))
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 pub(crate) fn saved_plan_json(value: &NativeValue) -> Result<serde_json::Value> {
     fn convert(v: &NativeValue, slot: SavedSlot) -> Result<serde_json::Value> {
         Ok(match v {
+            NativeValue::Record(members) if slot == SavedSlot::Columns => {
+                let columns = members.iter().map(|column| {
+                    let expression = column.value.text().filter(|s| !s.trim().is_empty()).ok_or_else(||
+                        DataError::new(UiMessage::error_data_query_compact_column(weftext_messages::params::ErrorDataQueryCompactColumn { column: column.key.clone() })))?;
+                    Ok(serde_json::json!({ "name": column.key, "expr": expression }))
+                }).collect::<Result<Vec<_>>>()?;
+                serde_json::Value::Array(columns)
+            }
+            NativeValue::Text(value) if slot == SavedSlot::Order => {
+                let name = value.strip_prefix('-').unwrap_or(value);
+                if !simple_column_name(name) {
+                    return Err(DataError::new(UiMessage::error_data_query_compact_sort(weftext_messages::params::ErrorDataQueryCompactSort { term: value.clone() })));
+                }
+                serde_json::json!({"expr":name,"descending":value.starts_with('-'),"nulls":"last"})
+            }
             NativeValue::Record(m) => serde_json::Value::Object(
                 m.iter()
                     .map(|m| {
@@ -2706,7 +2798,7 @@ pub(crate) fn saved_plan_json(value: &NativeValue) -> Result<serde_json::Value> 
             ),
             NativeValue::Array(a) => serde_json::Value::Array(
                 a.iter()
-                    .map(|v| convert(v, slot))
+                    .map(|v| convert(v, if slot == SavedSlot::Columns { SavedSlot::Plain } else { slot }))
                     .collect::<Result<_>>()?,
             ),
             NativeValue::None => serde_json::Value::Null,
@@ -2724,28 +2816,71 @@ pub(crate) fn saved_plan_json(value: &NativeValue) -> Result<serde_json::Value> 
     convert(value, SavedSlot::Plan)
 }
 pub(crate) fn saved_plan_native(value: &serde_json::Value) -> Result<NativeValue> {
-    fn convert(v: &serde_json::Value, slot: SavedSlot) -> Result<NativeValue> {
-        Ok(match v {
-            serde_json::Value::Object(m) => NativeValue::Record(
-                m.iter()
-                    .filter(|(_, v)| !v.is_null())
-                    .map(|(k, v)| {
-                        Ok(NativeMember {
-                            key: k.clone(),
-                            value: if slot == SavedSlot::Parameter && k == "default" {
-                                serde_json::from_value(v.clone())?
-                            } else {
-                                convert(v, slot.member(k))?
-                            },
-                        })
+    encode_saved_slot(value, SavedSlot::Plan)
+}
+
+pub(crate) fn saved_member_native(key: &str, value: &serde_json::Value) -> Result<NativeValue> {
+    encode_saved_slot(value, SavedSlot::Plan.member(key))
+}
+
+fn encode_saved_slot(v: &serde_json::Value, slot: SavedSlot) -> Result<NativeValue> {
+    Ok(match v {
+        serde_json::Value::Array(columns) if slot == SavedSlot::Columns => {
+            let columns: Vec<QueryColumn> =
+                serde_json::from_value(serde_json::Value::Array(columns.clone()))?;
+            NativeValue::Record(
+                columns
+                    .into_iter()
+                    .map(|c| NativeMember {
+                        key: c.name,
+                        value: NativeValue::Text(c.expr),
                     })
-                    .collect::<Result<_>>()?,
-            ),
-            serde_json::Value::Array(a) => {
-                NativeValue::Array(a.iter().map(|v| convert(v, slot)).collect::<Result<_>>()?)
-            }
-            _ => json_native(v)?,
-        })
-    }
-    convert(value, SavedSlot::Plan)
+                    .collect(),
+            )
+        }
+        serde_json::Value::Object(order)
+            if slot == SavedSlot::Order
+                && order
+                    .get("expr")
+                    .and_then(|e| e.as_str())
+                    .is_some_and(simple_column_name)
+                && order
+                    .get("nulls")
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("last")
+                    == "last" =>
+        {
+            let prefix = if order
+                .get("descending")
+                .and_then(|d| d.as_bool())
+                .unwrap_or(false)
+            {
+                "-"
+            } else {
+                ""
+            };
+            NativeValue::Text(format!("{prefix}{}", order["expr"].as_str().unwrap()))
+        }
+        serde_json::Value::Object(m) => NativeValue::Record(
+            m.iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| {
+                    Ok(NativeMember {
+                        key: k.clone(),
+                        value: if slot == SavedSlot::Parameter && k == "default" {
+                            serde_json::from_value(v.clone())?
+                        } else {
+                            encode_saved_slot(v, slot.member(k))?
+                        },
+                    })
+                })
+                .collect::<Result<_>>()?,
+        ),
+        serde_json::Value::Array(a) => NativeValue::Array(
+            a.iter()
+                .map(|v| encode_saved_slot(v, slot))
+                .collect::<Result<_>>()?,
+        ),
+        _ => json_native(v)?,
+    })
 }

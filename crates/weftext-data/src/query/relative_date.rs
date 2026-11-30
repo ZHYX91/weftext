@@ -17,6 +17,7 @@ pub struct QueryRelativeDate {
 pub enum QueryDateKind {
     Date,
     Instant,
+    Endpoint,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -33,8 +34,11 @@ pub enum QueryPeriodUnit {
 pub enum QueryDatePeriod {
     Today,
     Yesterday,
+    BeforeToday,
+    ThroughToday,
     Current { unit: QueryPeriodUnit },
     Previous { unit: QueryPeriodUnit },
+    Next { unit: QueryPeriodUnit },
     Past { days: u16 },
     Future { days: u16 },
     Between { start: String, end: String },
@@ -55,11 +59,35 @@ impl QueryRelativeDate {
             .map_err(|_| DataError::new(UiMessage::error_data_query_relative_date_zone()))?;
         let today = reference.with_timezone(&zone).date_naive();
         let (start, end) = self.period.range(today)?;
+        let field = match self.field.as_str() {
+            "fileCreated" | "fileModified" if matches!(self.date_kind, QueryDateKind::Instant) => {
+                self.field.clone()
+            }
+            "fileCreated" | "fileModified" => return Err(invalid_period()),
+            _ => format!("field({})", serde_json::to_string(&self.field)?),
+        };
+        let guarded =
+            |condition: String| format!("!isAbsent({field}) && !isNull({field}) && ({condition})");
+        let upper_only = matches!(
+            self.period,
+            QueryDatePeriod::BeforeToday | QueryDatePeriod::ThroughToday
+        );
+        if matches!(self.date_kind, QueryDateKind::Endpoint) {
+            let zone = serde_json::to_string(&self.time_zone)?;
+            let first = format!("calendarDayBound({field}, {zone}, 'first')");
+            let last = format!("calendarDayBound({field}, {zone}, 'last')");
+            return Ok(guarded(if upper_only {
+                format!("{last} < date('{end}')")
+            } else {
+                format!("{last} >= date('{start}') && {first} < date('{end}')")
+            }));
+        }
         let literal = |date: NaiveDate| -> Result<String> {
             if !(1..=9999).contains(&date.year()) {
                 return Err(invalid_period());
             }
             Ok(match self.date_kind {
+                QueryDateKind::Endpoint => unreachable!(),
                 QueryDateKind::Date => format!("date(\"{date}\")"),
                 QueryDateKind::Instant => {
                     let midnight = date.and_hms_opt(0, 0, 0).ok_or_else(invalid_period)?;
@@ -74,12 +102,15 @@ impl QueryRelativeDate {
                 }
             })
         };
-        let field = format!("field({})", serde_json::to_string(&self.field)?);
-        Ok(format!(
-            "!isAbsent({field}) && !isNull({field}) && {field} >= {} && {field} < {}",
-            literal(start)?,
-            literal(end)?
-        ))
+        Ok(guarded(if upper_only {
+            format!("{field} < {}", literal(end)?)
+        } else {
+            format!(
+                "{field} >= {} && {field} < {}",
+                literal(start)?,
+                literal(end)?
+            )
+        }))
     }
 }
 
@@ -95,7 +126,8 @@ impl QueryDatePeriod {
             .ok_or_else(invalid_period)
         };
         match self {
-            Self::Today => Ok((today, offset(today, 1)?)),
+            Self::BeforeToday => Ok((today, today)),
+            Self::ThroughToday | Self::Today => Ok((today, offset(today, 1)?)),
             Self::Yesterday => Ok((offset(today, -1)?, today)),
             Self::Past { days } if (1..=3660).contains(days) => {
                 Ok((offset(today, -i32::from(*days))?, today))
@@ -103,7 +135,8 @@ impl QueryDatePeriod {
             Self::Future { days } if (1..=3660).contains(days) => {
                 Ok((offset(today, 1)?, offset(today, i32::from(*days) + 1)?))
             }
-            Self::Current { unit } | Self::Previous { unit } => {
+            Self::Current { unit } | Self::Previous { unit } | Self::Next { unit } => {
+                let next = matches!(self, Self::Next { .. });
                 let previous = matches!(self, Self::Previous { .. });
                 let months = match unit {
                     QueryPeriodUnit::Week => {
@@ -111,6 +144,8 @@ impl QueryDatePeriod {
                             offset(today, -(today.weekday().num_days_from_monday() as i32))?;
                         return if previous {
                             Ok((offset(monday, -7)?, monday))
+                        } else if next {
+                            Ok((offset(monday, 7)?, offset(monday, 14)?))
                         } else {
                             Ok((monday, offset(monday, 7)?))
                         };
@@ -127,6 +162,14 @@ impl QueryDatePeriod {
                     Ok((
                         start.checked_sub_months(span).ok_or_else(invalid_period)?,
                         start,
+                    ))
+                } else if next {
+                    let next_start = start.checked_add_months(span).ok_or_else(invalid_period)?;
+                    Ok((
+                        next_start,
+                        next_start
+                            .checked_add_months(span)
+                            .ok_or_else(invalid_period)?,
                     ))
                 } else {
                     Ok((

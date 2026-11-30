@@ -390,7 +390,7 @@ pub(super) fn check_shape_names(
             }
         }
         if let Some(advanced) = &plan.advanced {
-            for child in advanced.union_all.iter().flatten() {
+            for child in advanced.row_sources() {
                 visit(schema, public, field_names, child, remaining)?;
             }
             if let Some(related) = &advanced.related {

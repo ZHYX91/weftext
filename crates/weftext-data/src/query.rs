@@ -140,6 +140,24 @@ pub struct QueryGroup {
     pub keys: Vec<QueryColumn>,
     pub aggregates: Vec<QueryAggregate>,
 }
+impl QueryGroup {
+    pub(crate) fn validate_output_names(&self) -> Result<()> {
+        let mut seen = BTreeSet::new();
+        for name in self
+            .keys
+            .iter()
+            .map(|k| &k.name)
+            .chain(self.aggregates.iter().map(|a| &a.name))
+        {
+            if name.is_empty() || !seen.insert(name) {
+                return Err(DataError::new(
+                    UiMessage::error_data_query_advanced_duplicate_group_column(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryPlan {
@@ -163,6 +181,11 @@ pub struct QueryPlan {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrozenNote {
+    /// Physical timestamps captured by Core. Input JSON cannot supply them.
+    #[serde(skip)]
+    pub file_created: Option<std::time::SystemTime>,
+    #[serde(skip)]
+    pub file_modified: Option<std::time::SystemTime>,
     pub entity_key: String,
     pub path: String,
     pub source: String,
@@ -437,6 +460,8 @@ pub(crate) fn symbols(schema: &Schema) -> Result<BTreeMap<String, QType>> {
         ("self".into(), scalar("node_ref")),
         ("title".into(), scalar("text")),
         ("body".into(), scalar("text")),
+        ("fileCreated".into(), scalar("instant")),
+        ("fileModified".into(), scalar("instant")),
         ("types".into(), QType::List(Box::new(scalar("text")))),
         (
             "headings".into(),
@@ -466,8 +491,23 @@ pub(crate) fn literal_text(e: &IdedExpr) -> Option<String> {
         _ => None,
     }
 }
+fn endpoint_type(ty: &QType, schema: &Schema) -> bool {
+    match ty {
+        QType::Union(types) => {
+            !types.is_empty() && types.iter().all(|ty| endpoint_type(ty, schema))
+        }
+        QType::Scalar(name) => matches!(name.as_str(), "date" | "instant"),
+        QType::Record(_) => schema
+            .definitions
+            .get("CalendarDate")
+            .is_some_and(|date| &shape_type(schema, date) == ty),
+        _ => false,
+    }
+}
+
 fn field_name(e: &IdedExpr, schema: &Schema) -> Option<String> {
     match &e.expr {
+        Expr::Ident(n) if matches!(n.as_str(), "fileModified" | "fileCreated") => Some(n.clone()),
         Expr::Ident(n) => schema
             .fields
             .iter()
@@ -800,6 +840,20 @@ fn typecheck(
                         return Err(DataError::new(weftext_messages::UiMessage::error_data_query_string_predicate_requires_text()));
                     }
                     scalar("bool")
+                }
+                "calendarDayBound" => {
+                    let valid = args.len() == 3
+                        && c.target.is_none()
+                        && endpoint_type(&args[0], schema)
+                        && literal_text(&c.args[1])
+                            .is_some_and(|zone| zone.parse::<chrono_tz::Tz>().is_ok())
+                        && matches!(literal_text(&c.args[2]).as_deref(), Some("first" | "last"));
+                    if !valid {
+                        return Err(DataError::new(
+                            UiMessage::error_data_query_calendar_bound_arguments(),
+                        ));
+                    }
+                    scalar("date")
                 }
                 "textMatch" => {
                     if c.target.is_some()
@@ -1478,6 +1532,14 @@ pub(crate) fn evaluate(
     }
     let mut context = Context::with_env(env.env.clone());
     let failures = HostFailures::default();
+    if let Expr::Call(call) = &compiled.ast.expr
+        && call.func_name == "calendarDayBound"
+        && let Some(field) = field_name(&call.args[0], schema)
+        && let Some(cell) = cells.get(&field)
+        && !matches!(cell, Cell::Value { .. })
+    {
+        return Ok(cell.clone());
+    }
     if prepared.uses_function("textMatch") {
         context
             .add_function::<text_index::TextMatchFunction, _>(
@@ -1533,7 +1595,7 @@ pub(crate) fn evaluate(
                 .diagnostic(DiagnosticOrigin::Dependency, error.to_string())
             })?;
     }
-    for (name, arity) in TEMPORAL_CALLS {
+    for (name, arity) in crate::query_providers::PROVIDER_CALLS {
         if !prepared.uses_function(name) {
             continue;
         }
@@ -1562,6 +1624,9 @@ pub(crate) fn evaluate(
     let self_shape = Shape::Scalar {
         semantic: "node_ref".into(),
     };
+    let file_time_shape = Shape::Scalar {
+        semantic: "instant".into(),
+    };
     for name in prepared.inputs() {
         let Some(cell) = cells.get(name) else {
             continue;
@@ -1575,7 +1640,11 @@ pub(crate) fn evaluate(
                     env.parameter_shapes
                         .get(name)
                         .or_else(|| schema.field(name).map(|f| &f.shape))
-                        .or_else(|| (name == "self").then_some(&self_shape)),
+                        .or_else(|| (name == "self").then_some(&self_shape))
+                        .or_else(|| {
+                            matches!(name.as_str(), "fileCreated" | "fileModified")
+                                .then_some(&file_time_shape)
+                        }),
                     &failures,
                 ),
             ),
@@ -1641,16 +1710,6 @@ pub(crate) fn evaluate(
 }
 /// Evaluates a frozen terminal; callers must publish its freshness through Core.
 /// Passing per-file observations as a cut does not create snapshot guarantees.
-const TEMPORAL_CALLS: &[(&str, usize)] = &[
-    ("containsDate", 2),
-    ("rangeOverlap", 2),
-    ("compareTemporal", 2),
-    ("nextCivilDay", 1),
-    ("rangeDuration", 1),
-    ("duringDuration", 1),
-    ("periodBounds", 1),
-    ("expandRecurrence", 3),
-];
 fn duration_result_type() -> QType {
     QType::Union(vec![
         QType::Record(BTreeMap::from([
@@ -2384,6 +2443,12 @@ impl cel::extractors::IntoFunction<ProviderFunction> for ProviderFunction {
                         ),
                     }
                 }
+                "calendarDayBound" => crate::temporal::calendar_day_bound(
+                    &values[0],
+                    &values[1],
+                    &values[2],
+                    &self.schema,
+                ),
                 "containsDate" => contains_date(&values[0], &values[1], &self.schema),
                 "rangeOverlap" => range_overlap(&values[0], &values[1], &self.schema),
                 "compareTemporal" => compare_temporal(&values[0], &values[1], &self.schema),
@@ -2605,6 +2670,7 @@ pub(crate) fn execute_query_leaf_traced(
         })
         .collect::<Result<Vec<_>>>()?;
     let (group_keys, aggregates) = if let Some(g) = &plan.group {
+        g.validate_output_names()?;
         let k = g
             .keys
             .iter()
@@ -2613,25 +2679,7 @@ pub(crate) fn execute_query_leaf_traced(
         let a = g
             .aggregates
             .iter()
-            .map(|a| {
-                if !matches!(a.op.as_str(), "count" | "sum" | "min" | "max") {
-                    return Err(DataError::new(weftext_messages::UiMessage::error_data_query_unknown_aggregate()));
-                }
-                if a.op == "count" {
-                    if a.expr.is_some(){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_row_count_aggregate_rejects_expression()));}
-                    Ok(None)
-                } else {
-                    let compiled=compile(
-                        a.expr
-                            .as_deref()
-                            .ok_or_else(|| DataError::new(weftext_messages::UiMessage::error_data_query_aggregate_expression_required()))?,
-                        schema,
-                        &vars,
-                    )?;
-                    if a.op=="sum"&&!matches!(&compiled.ty,QType::Scalar(s)if matches!(s.as_str(),"int"|"decimal"|"exact_decimal")){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_sum_requires_integer_or_exact_decimal()));}
-                    Ok(Some(compiled))
-                }
-            })
+            .map(|metric| compile_aggregate(metric, schema, &vars))
             .collect::<Result<Vec<_>>>()?;
         (k, a)
     } else {
@@ -2671,15 +2719,20 @@ pub(crate) fn execute_query_leaf_traced(
         .as_ref()
         .and_then(|a| a.tag_structure.clone());
     env.parameter_shapes = parameter_shapes.clone();
+    let expressions = unnest
+        .iter()
+        .chain(predicate.iter())
+        .chain(&selects)
+        .chain(&orders)
+        .chain(&group_keys)
+        .chain(aggregates.iter().flatten());
+    let file_time_reads = ["fileCreated", "fileModified"].map(|name| {
+        expressions
+            .clone()
+            .any(|expr| expr.prepared.reads_cell(name))
+    });
     if trace.is_some() {
-        for expression in unnest
-            .iter()
-            .chain(predicate.iter())
-            .chain(&selects)
-            .chain(&orders)
-            .chain(&group_keys)
-            .chain(aggregates.iter().flatten())
-        {
+        for expression in expressions {
             preflight_provider_expression(expression, parameters, schema, remaining, &env)?;
         }
     }
@@ -2752,6 +2805,30 @@ pub(crate) fn execute_query_leaf_traced(
                     .collect(),
             )),
         );
+        for ((name, timestamp), requested) in [
+            ("fileCreated", note.file_created),
+            ("fileModified", note.file_modified),
+        ]
+        .into_iter()
+        .zip(file_time_reads)
+        {
+            if !requested {
+                continue;
+            }
+            let cell = timestamp
+                .map(|time| {
+                    let utc = chrono::DateTime::<chrono::Utc>::from(time);
+                    Cell::value(NativeValue::Text(
+                        utc.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
+                    ))
+                })
+                .unwrap_or_else(|| Cell::Unavailable {
+                    kind: crate::DataErrorKind::Unavailable,
+                    diagnostics: vec![],
+                    reason: UiMessage::error_data_query_file_time_unavailable().into(),
+                });
+            cells.insert(name.into(), cell);
+        }
         if note.authorized_fields.is_some() {
             cells.insert(
                 "self".into(),
@@ -3089,12 +3166,13 @@ pub(crate) fn execute_query_leaf_traced(
                 .iter()
                 .zip(&group_keys)
                 .map(|(k, c)| (k.name.clone(), c.ty.clone()))
-                .chain(group.aggregates.iter().zip(&aggregates).map(|(a, c)| {
-                    (
-                        a.name.clone(),
-                        c.as_ref().map_or_else(|| scalar("int"), |c| c.ty.clone()),
-                    )
-                }))
+                .chain(
+                    group
+                        .aggregates
+                        .iter()
+                        .zip(&aggregates)
+                        .map(|(a, c)| (a.name.clone(), aggregate_output_type(&a.op, c.as_ref()))),
+                )
                 .collect()
         } else {
             columns
@@ -3280,16 +3358,94 @@ pub(crate) fn canonical_native(v: &NativeValue, ty: &QType) -> Result<String> {
         _ => Ok(serde_json::to_string(v)?),
     }
 }
+pub(crate) fn compile_aggregate(
+    metric: &QueryAggregate,
+    schema: &Schema,
+    vars: &BTreeMap<String, QType>,
+) -> Result<Option<Compiled>> {
+    if metric.op == "count" {
+        if metric.expr.is_some() {
+            return Err(DataError::new(
+                UiMessage::error_data_query_row_count_aggregate_rejects_expression(),
+            ));
+        }
+        return Ok(None);
+    }
+    if !matches!(
+        metric.op.as_str(),
+        "sum" | "avg" | "min" | "max" | "countValues" | "countDistinct"
+    ) {
+        return Err(DataError::new(
+            UiMessage::error_data_query_unknown_aggregate(),
+        ));
+    }
+    let expr = metric.expr.as_deref().ok_or_else(|| {
+        DataError::new(UiMessage::error_data_query_aggregate_expression_required())
+    })?;
+    let compiled = compile(expr, schema, vars)?;
+    match metric.op.as_str() {
+        "sum" | "avg" if !matches!(&compiled.ty, QType::Scalar(s) if matches!(s.as_str(), "int" | "decimal" | "exact_decimal")) =>
+        {
+            return Err(DataError::new(
+                UiMessage::error_data_query_numeric_metric_type(),
+            ));
+        }
+        "min" | "max" if !orderable(&compiled.ty) => {
+            return Err(DataError::new(
+                UiMessage::error_data_query_advanced_min_max_requires_scalar_comparator(),
+            ));
+        }
+        _ => {}
+    }
+    Ok(Some(compiled))
+}
+
+pub(crate) fn aggregate_output_type(op: &str, expr: Option<&Compiled>) -> QType {
+    match op {
+        "count" | "countValues" | "countDistinct" => scalar("int"),
+        "avg" => scalar("exact_decimal"),
+        _ => expr.expect("validated aggregate expression").ty.clone(),
+    }
+}
+
+/// Round once at the end. Preserve input precision above the 28-place minimum;
+/// exact halves round to the even last place, independently of host floats.
+fn mean_of_values(values: &[&NativeValue]) -> Result<NativeValue> {
+    use num_bigint::{BigInt, Sign};
+    let mut sum = ExactDecimal::parse("0")?;
+    for value in values {
+        crate::query_checkpoint()?;
+        let (NativeValue::Int(text) | NativeValue::Decimal(text) | NativeValue::Text(text)) = value
+        else {
+            return Err(DataError::new(
+                UiMessage::error_data_query_numeric_metric_type(),
+            ));
+        };
+        sum = sum.add(&ExactDecimal::parse(text)?);
+    }
+    let scale = sum.scale.max(28);
+    let scaled = sum.coefficient * BigInt::from(10).pow(scale - sum.scale);
+    let denominator = BigInt::from(values.len());
+    let remainder = scaled.magnitude() % denominator.magnitude();
+    let twice = BigInt::from(remainder) * 2;
+    let mut coefficient = &scaled / &denominator;
+    if twice > denominator || (twice == denominator && &coefficient % 2 != BigInt::from(0)) {
+        coefficient += if scaled.sign() == Sign::Minus { -1 } else { 1 };
+    }
+    let value = ExactDecimal { coefficient, scale }.spelling();
+    let value = value.trim_end_matches('0').trim_end_matches('.');
+    ExactDecimal::parse(value)?;
+    Ok(NativeValue::Text(value.into()))
+}
+
 pub(crate) fn aggregate_cell(op: &str, values: &[Option<&Cell>], ty: Option<&QType>) -> Cell {
     if op == "count" {
         return Cell::value(NativeValue::Int(values.len().to_string()));
     }
     let vals = values.iter().filter_map(|v| *v).collect::<Vec<_>>();
     if vals.iter().any(|v| {
-        matches!(
-            v,
-            Cell::Unavailable { .. } | Cell::Invalid { .. } | Cell::Absent
-        )
+        matches!(v, Cell::Unavailable { .. } | Cell::Invalid { .. })
+            || (matches!(v, Cell::Absent) && !matches!(op, "countValues" | "countDistinct" | "avg"))
     }) {
         return Cell::Unavailable {
             kind: crate::DataErrorKind::Unavailable,
@@ -3299,8 +3455,30 @@ pub(crate) fn aggregate_cell(op: &str, values: &[Option<&Cell>], ty: Option<&QTy
         };
     }
     let vals = vals.iter().filter_map(|v| v.native()).collect::<Vec<_>>();
+    if op == "countValues" {
+        return Cell::value(NativeValue::Int(vals.len().to_string()));
+    }
+    if op == "countDistinct" {
+        let mut unique = BTreeSet::new();
+        let ty = ty.expect("validated distinct metric expression");
+        for value in vals {
+            let result = crate::query_checkpoint().and_then(|()| canonical_native(value, ty));
+            match result {
+                Ok(key) => {
+                    unique.insert(key);
+                }
+                Err(error) => return Cell::unavailable_error(error),
+            }
+        }
+        return Cell::value(NativeValue::Int(unique.len().to_string()));
+    }
     if vals.is_empty() {
         return Cell::Absent;
+    }
+    if op == "avg" {
+        return mean_of_values(&vals)
+            .map(Cell::value)
+            .unwrap_or_else(Cell::unavailable_error);
     }
     if op == "sum" {
         if matches!(ty,Some(QType::Scalar(s))if s=="exact_decimal") {
@@ -3649,6 +3827,7 @@ pub fn upsert_saved_query(
         schema,
         None,
         true,
+        None,
     )
 }
 /// The host supplies the exact callee/config closure frozen for this save.
@@ -3673,6 +3852,32 @@ pub fn upsert_saved_query_with_context(
         schema,
         Some(context),
         true,
+        None,
+    )
+}
+/// Insert a new embedded declaration at a cursor in the frozen source.
+#[allow(clippy::too_many_arguments)]
+pub fn insert_saved_query_at(
+    source: &str,
+    at: usize,
+    key: &str,
+    label: &str,
+    binding: &SavedQueryBinding,
+    plan: &QueryPlan,
+    schema: &Schema,
+    context: &FrozenAdvancedInput,
+) -> Result<FieldPatch> {
+    upsert_saved_query_impl(
+        source,
+        None,
+        key,
+        label,
+        binding,
+        plan,
+        schema,
+        Some(context),
+        true,
+        Some(at),
     )
 }
 /// Reconstruct only a previously decided save. Core must compare the exact
@@ -3697,6 +3902,7 @@ pub fn upsert_saved_query_replay(
         schema,
         None,
         false,
+        None,
     )
 }
 #[allow(clippy::too_many_arguments)]
@@ -3710,6 +3916,7 @@ fn upsert_saved_query_impl(
     schema: &Schema,
     context: Option<&FrozenAdvancedInput>,
     validate: bool,
+    insertion: Option<usize>,
 ) -> Result<FieldPatch> {
     if !uuid_v4(key) || existing_key.is_some_and(|old| old != key) {
         return Err(DataError::new(
@@ -3789,8 +3996,21 @@ fn upsert_saved_query_impl(
             weftext_engine::certify_metadata_declaration(source, "weftext").ok_or_else(|| {
                 DataError::new(weftext_messages::UiMessage::error_data_query_definition_insertion_requires_qualified_root())
             })?;
-        let from = root.to;
-        (from, from, format!("\n#{declaration}\n"))
+        if let Some(at) = insertion {
+            let unavailable = || {
+                DataError::unavailable(UiMessage::error_engine_editor_body_insertion_unavailable())
+            };
+            if at < root.to {
+                return Err(unavailable());
+            }
+            let text =
+                weftext_engine::format_body_insertion(source, at, &format!("#{declaration}"))
+                    .map_err(|_| unavailable())?;
+            (at, at, text)
+        } else {
+            let from = root.to;
+            (from, from, format!("\n#{declaration}\n"))
+        }
     };
     let patched = format!("{}{}{}", &source[..from], text, &source[to..]);
     let after = saved_queries(&patched)?;

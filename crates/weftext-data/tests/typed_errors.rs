@@ -214,6 +214,8 @@ fn consumed_field_budget_follows_the_fact_even_when_its_message_says_otherwise()
             freshness: "current".into(),
             advanced: None,
             notes: vec![FrozenNote {
+                file_created: None,
+                file_modified: None,
                 entity_key: "weftext-node://58c47256-bfce-4d29-a037-b83a3a644fb0/32eb9a12-e752-4bfa-8cdf-65e00f23ac26".into(),
                 path: "One/One.typ".into(),
                 source: "private author body 原文😀".into(),

@@ -342,7 +342,7 @@ export class HostedStructure {
             if (control.value !== value)
                 control.value = value;
         for (const control of [this.source, this.destination, this.template, this.trashId, this.title, this.body, this.bodyMode, this.parameters])
-            control.parentElement!.hidden = control === this.source ? d.kind === "create" || d.kind === "template" && d.template === "native-note" : control === this.destination ? d.kind === "trash" : control === this.template || control === this.parameters ? d.kind !== "template" : control === this.trashId ? d.kind !== "restore" : d.kind !== "create";
+            control.parentElement!.hidden = control === this.source ? d.kind === "create" || d.kind === "template" && this.catalog.templates.some(template => template.id === d.template && template.builtin) : control === this.destination ? d.kind === "trash" : control === this.template || control === this.parameters ? d.kind !== "template" : control === this.trashId ? d.kind !== "restore" : d.kind !== "create";
         this.prepareButton.disabled = this.busy || !!d.pending || this.unreadable !== undefined;
         this.preview.replaceChildren();
         if (this.unreadable !== undefined) {

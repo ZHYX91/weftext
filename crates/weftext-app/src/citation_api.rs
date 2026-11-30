@@ -612,6 +612,8 @@ mod tests {
         ]
         .into_iter()
         .map(|(path, id, source)| SnapshotFile {
+            created: None,
+            modified: None,
             path: path.to_string_lossy().into(),
             bytes: Some(source.into_bytes()),
             base_id: format!("base-{id}"),
@@ -668,6 +670,8 @@ mod tests {
                     },
                     files,
                     schema: Some(SnapshotFile {
+                        created: None,
+                        modified: None,
                         path: root.join("weftext.schema.json").to_string_lossy().into(),
                         bytes: None,
                         base_id: "schema-base".into(),

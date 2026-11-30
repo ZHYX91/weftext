@@ -2,7 +2,7 @@ import { decodeProjectionResponse, type NoteProjection } from "./data-projection
 import type { DocumentBasis, PanelHost, SchemaRead } from "./native-value-form";
 import { isUnicodeScalarText, message, UiError } from "./ui-locale";
 
-async function sourceDigest(source: string): Promise<string> {
+export async function sourceDigest(source: string): Promise<string> {
     return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source)))].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 

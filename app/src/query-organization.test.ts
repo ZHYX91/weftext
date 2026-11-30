@@ -19,13 +19,14 @@ function cel(plan: QueryPlan): string {
 test("visible Query conditions preserve native decimal precision, reference type and existing same-item CEL", () => {
   const original = plan(), fields = queryPlanFields(schema, original);
   const next = addPlanFilter(original, fields.find(field => field.key === "amount")!, ">", { kind: "decimal", value: "9007199254740993.0000000001" }, schema);
-  assert.equal(next.where, '(' + original.where + ') && (field("money/amount") > decimal("9007199254740993.0000000001"))'); assert.equal(original.where, plan().where);
+  assert.equal(next.where, '(' + original.where + ') && (!isAbsent(field("money/amount")) && !isNull(field("money/amount")) && (field("money/amount") > decimal("9007199254740993.0000000001")))'); assert.equal(original.where, plan().where);
   const ref = addPlanFilter(original, fields.find(field => field.key === "project")!, "==", { kind: "text", value: "weftext-node://owner/target" }, schema); assert.ok(cel(ref).includes('nodeRef("weftext-node://owner/target")'));
   assert.throws(() => addPlanFilter(original, fields[0], "bad", { kind: "text", value: "x" }, schema));
 });
 test("the shared filter vocabulary generates exact typed bounds, list membership, text and direct field state predicates", () => {
   const original = plan();
-  const [title, amount, project] = queryPlanFields(schema, original);
+  const fields = queryPlanFields(schema, original);
+  const [title, amount, project] = ["title", "amount", "project"].map(key => fields.find(field => field.key === key)!);
   for (const op of ["<=", ">="]) {
     assert.match(cel(addPlanFilter(original, amount, op, { kind: "decimal", value: "0.000000000000000001" }, schema)), new RegExp(op + ' decimal'));
   }
@@ -35,12 +36,12 @@ test("the shared filter vocabulary generates exact typed bounds, list membership
     assert.throws(() => addPlanFilter(original, project, op, { kind: "text", value: "x" }, schema));
   }
   const list = { ...project, shape: { kind: "list" as const, min: 0, max: null, items: project.shape! } };
-  assert.ok(cel(addPlanFilter(original, list, "member", { kind: "text", value: "weftext-node://owner/target" }, schema)).endsWith('(nodeRef("weftext-node://owner/target") in field("tasks/project"))'));
+  assert.ok(cel(addPlanFilter(original, list, "member", { kind: "text", value: "weftext-node://owner/target" }, schema)).endsWith('(nodeRef("weftext-node://owner/target") in field("tasks/project")))'));
   for (const [op, predicate] of [["present", "!isAbsent"], ["absent", "isAbsent"], ["null", "isNull"], ["invalid", "isInvalid"], ["unavailable", "isUnavailable"]]) {
     assert.ok(cel(addPlanFilter(original, list, op, { kind: "none" }, schema)).endsWith(`(${predicate}(field("tasks/project")))`));
     assert.throws(() => addPlanFilter(original, title, op, { kind: "none" }, schema));
   }
-  assert.ok(cel(addPlanFilter(original, list, "empty", { kind: "none" }, schema)).endsWith('(size(field("tasks/project")) == 0)'));
+  assert.ok(cel(addPlanFilter(original, list, "empty", { kind: "none" }, schema)).endsWith('(size(field("tasks/project")) == 0))'));
   assert.equal(original.where, plan().where);
 });
 test("row writers require a direct permanent field, and aggregate, computed and producer rows remain read-only", () => {
@@ -71,4 +72,24 @@ test("personal columns cannot silently bind the same output name after schema re
   assert.equal(occurrenceProjection(structuredClone(plan), "original-field-domain"), retained);
   assert.notEqual(occurrenceProjection(plan, "replacement-field-domain"), retained);
   assert.notEqual(occurrenceProjection({ ...plan, select: [{ name: "status", expr: "title" }] }, "original-field-domain"), retained);
+});
+
+test("aggregate additions preserve raw expressions and aliases, choose distinct output names and check known types", async () => {
+  const { extendQueryGroup, supportsAggregate, groupWithKey } = await import("./query-grouping");
+  const { parseQueryPlan } = await import("./query-plan");
+  const before = { keys: [{ name: "price", expr: "custom(a + b)" }], aggregates: [{ name: "count", op: "count" as const }] };
+  const field = { key: "price", expr: 'field("money/amount")' };
+  const once = groupWithKey(before, field);
+  assert.deepEqual(once.keys.map(key => key.name), ["price", "price_2"]);
+  const { group } = extendQueryGroup(once, field, "avg", field);
+  assert.deepEqual(group.aggregates, [{ name: "count", op: "count" }, { name: "avg_price", op: "avg", expr: field.expr }]);
+  assert.deepEqual(extendQueryGroup(group, field, "avg", field).group, group);
+  assert.equal(before.keys.length, 1);
+  assert.ok(supportsAggregate("avg", {kind:"scalar", semantic:"decimal"}, schema));
+  assert.ok(!supportsAggregate("avg", {kind:"scalar", semantic:"text"}, schema));
+  assert.ok(supportsAggregate("countDistinct", {kind:"scalar", semantic:"text"}, schema));
+  assert.deepEqual(parseQueryPlan(JSON.stringify({ group })).group, group);
+  assert.throws(() => parseQueryPlan(JSON.stringify({group: {keys: group.keys, aggregates: [{name:"price",op:"count"}]}})));
+  assert.throws(() => parseQueryPlan('{"group":{"keys":[],"aggregates":[{"name":"n","op":"count","expr":"title"}]}}'));
+  assert.throws(() => parseQueryPlan('{"group":{"keys":[],"aggregates":[{"name":"n","op":"sum"}]}}'));
 });

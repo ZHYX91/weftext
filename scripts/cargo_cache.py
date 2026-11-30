@@ -25,7 +25,8 @@ from package_inputs import is_reparse, parse_json, read_checked, sha256, snapsho
 # actual include/build-script consumers when adding another external asset.
 EXTRA_INPUTS = {
     'weftext-messages': ('assets/ui-messages.json',),
-    'weftext-data': ('docs/design/examples/schema.authoring.json', 'docs/design/examples/native-cases/saved-query.typ'),
+    'weftext-data': ('docs/design/examples/schema.authoring.json', 'docs/design/examples/native-cases/saved-query.typ',
+                     'docs/design/examples/query.project-tasks.json'),
     'weftext-core': ('docs/design/examples/schema.authoring.json',
                      'app/src/capture-author-wire.fixture.json'),
     'weftext-engine': ('resources/fonts', 'crates/weftext-export/assets'),

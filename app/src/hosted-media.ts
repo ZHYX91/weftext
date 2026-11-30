@@ -147,7 +147,7 @@ export class HostedMedia {
                 this.target = target;
                 this.selectionChanged(this.context());
             }
-        }, initial, { open, fixedResource: true, readOnly: descriptor.lifecycle === "trash" || !descriptor.annotationReady, allowSaveCopy: false });
+        }, initial, { open, fixedResource: true, readOnly: descriptor.lifecycle === "trash" || !descriptor.annotationReady, allowSaveCopy: false, allowCite: descriptor.download });
         this.selectionChanged(this.context());
         this.renderActions();
     }

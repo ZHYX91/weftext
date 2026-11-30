@@ -1,9 +1,12 @@
+import { directQueryField } from "./query-panel";
 import { UiError } from "./ui-locale";
 import { disposeUiTree } from "./ui-locale";
 import {decodeErrorDescription,descriptionUiText,type ErrorDescription} from "./ui-diagnostics";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, type UiText } from "./ui-locale";
 import { SourceEditor, sourceBoundary, type SourcePatch } from "./editor";
+import { readingAppearanceControls } from "./reading-appearance";
+import { installWritingContext } from "./writing-context";
 import { everydayWritingCommands } from "./everyday-writing";
 import type { EverydayCommand } from "./everyday-navigation";
 import { EmbeddedQueryController, sameQueryBasis, queryBasisWire, type EmbeddedQueryBasis } from "./embedded-query";
@@ -45,6 +48,7 @@ interface Projection {
     };
 }
 export interface HostedEditorQueryHost {
+    rowFieldActions?: { canEdit(resource: string, id: string): boolean; open(resource: string, id: string): Promise<void> };
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
     canOpenRow(row: QueryRow, plan: QueryPlan | null): boolean;
     openOwner(origin: Origin): Promise<void>;
@@ -78,6 +82,7 @@ export class HostedEditor {
     private ribbon = new WorkspaceRibbon();
     private externalRibbon = false;
     private commandOwner?: SourceEditor;
+    private readingAppearance?: HTMLElement;
     private viewControls = node("div", "", "hosted-modes");
     private editControls = node("div", "", "hosted-edit-controls");
     private notesControls = node("div", "", "hosted-notes-controls");
@@ -434,6 +439,8 @@ export class HostedEditor {
                         this.deferredPaint.flush(() => this.editor === editor ? this.paintBasis() : undefined, () => !!this.writing?.retainInput || !!this.editor?.composing, () => this.paint());
                     },
                 });
+                installWritingContext(editor, this.writing, () => this.editor === editor && !this.paused && !this.blocked && this.mode !== "read",
+                    text => this.error(new UiError(text)));
                 if (this.queryHost)
                     this.queries = new EmbeddedQueryController({
                         queryResultScope: "hosted",
@@ -465,6 +472,17 @@ export class HostedEditor {
                             editor.readOnly(false);
                             editor.mount(host);
                             return true;
+                        },
+                        canEditRowField: (row, field) => !!row.resource && this.queryHost?.rowFieldActions?.canEdit(row.resource, field.id) === true,
+                        peekRow: async (row, plan, _result, current, field) => {
+                            const actions = this.queryHost?.rowFieldActions;
+                            if (!current() || !row.resource || !field || !actions?.canEdit(row.resource, field.id))
+                                throw new UiError(uiMessage("hostedFields.fieldWriteUnauthorized"));
+                            const { formSchema } = await this.requests.request<{ formSchema?: import("./data-panel").DataSchema }>("query/catalog");
+                            if (!current() || !actions.canEdit(row.resource, field.id) || directQueryField(plan, formSchema ?? null, field.column)?.id !== field.id)
+                                throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
+                            await actions.open(row.resource, field.id);
+                            return false;
                         },
                         closeReveal: () => editor.clearReveal(), openRow: this.queryHost.openRow, canOpenRow: this.queryHost.canOpenRow, openResource: this.queryHost.navigateResource,
                         openOwner: this.queryHost.openOwner, canOpenOwner: () => false, output: this.queryHost.output, notify: message => this.error(new UiError(message)),
@@ -749,7 +767,8 @@ export class HostedEditor {
             }
             this.queryPreviewControl = this.button(uiMessage("hostedEditor.showBodyQueryPreview"), () => { this.queryPreview = !this.queryPreview; this.paint(true); });
             this.collapseSyntaxControl = this.button(uiMessage("shell.collapseSyntax"), () => { editor.clearReveal(); this.paint(true); });
-            this.viewControls.append(this.queryPreviewControl, this.collapseSyntaxControl, this.button(uiMessage("hostedEditor.updateWritingPreview"), () => this.compile()));
+            this.readingAppearance = readingAppearanceControls();
+            this.viewControls.append(this.readingAppearance, this.queryPreviewControl, this.collapseSyntaxControl, this.button(uiMessage("hostedEditor.updateWritingPreview"), () => this.compile()));
             const groups = createWritingCommandGroups(writing, this.writingControlOptions(writing));
             this.formatControls.append(groups.format);
             this.insertControls.append(groups.insert);
@@ -760,6 +779,8 @@ export class HostedEditor {
             this.notesMount = mountDocumentNotes(notes, documentNotesHost(this.authoringEnvironment()));
         }
         for (const [mode, button] of this.modeControls) button.setAttribute("aria-pressed", String(this.mode === mode));
+        this.readingAppearance!.hidden = this.mode !== "read";
+        this.flow.classList.toggle("reading-appearance", this.mode === "read");
         this.queryPreviewControl!.hidden = this.mode !== "source" || !this.queries?.hasQueries;
         setUiText(this.queryPreviewControl!, this.queryPreview ? uiMessage("hostedEditor.collapseBodyQueryPreview") : uiMessage("hostedEditor.showBodyQueryPreview"));
         this.collapseSyntaxControl!.hidden = this.mode !== "focus" || !editor.revealed;

@@ -3,12 +3,15 @@ import { displayMessage } from "./ui-locale";
 import type { AuthorInputSession } from "./author-input";
 import { message, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 /** Visible controls edit the existing native QueryPlan; unknown CEL stays intact. */
-import { action, fieldNames, resolveShape, typeNames, ui, valueEditor, emptyNativeValue, type DataSchema, type NativeValue, type Shape, type FormReferences } from "./data-panel";
-import { andPredicates, validateQueryPredicate, type QueryBoolean, type QueryPlan, type QueryPredicate, type QueryPredicateGroup } from "./query-plan";
+import { action, fieldNames, typeNames, ui, valueEditor, emptyNativeValue, type DataSchema, type NativeValue, type Shape, type FormReferences } from "./data-panel";
+import { andPredicates, validateQueryGroup, validateQueryPredicate, type QueryBoolean, type QueryPlan, type QueryPredicate, type QueryPredicateGroup } from "./query-plan";
 import { filterOperandShape, filterOperators, queryPredicate } from "./query-predicate";
 import { updateQueryChoices } from "./query-control-state";
+import { extendQueryGroup, groupWithKey, supportsAggregate, type AggregateOp } from "./query-grouping";
+import { queryExpressionFields } from "./query-expression-fields";
+import { queryResultStageControls } from "./query-result-stage";
 import { queryRelationControls } from "./query-relation-controls";
-import { queryRelativeDateControls, type QueryDateField } from "./query-relative-date-controls";
+import { queryDateKind, querySortExpression, queryRelativeDateControls, type QueryDateField } from "./query-relative-date-controls";
 export interface PlanField {
     key: string;
     expr: string;
@@ -20,6 +23,8 @@ export function queryPlanFields(schema: DataSchema | null, plan: QueryPlan): Pla
     const fields: PlanField[] = [{ key: "title", expr: "title", label: message("queryColumn.title"), shape: { kind: "scalar", semantic: "text" } }];
     for (const field of schema?.fields ?? [])
         fields.push({ key: field.key, expr: `field(${JSON.stringify(field.id)})`, fieldId: field.id, label: fieldNames[field.key] ?? field.key, shape: field.shape });
+    for (const key of ["fileCreated", "fileModified"] as const)
+        fields.push({ key, expr: key, label: message(`queryPlan.${key}`), shape: { kind: "scalar", semantic: "instant" } });
     for (const column of plan.select)
         if (!fields.some(field => field.expr === column.expr))
             fields.push({ key: column.name, expr: column.expr, label: fieldNames[column.name] ?? column.name });
@@ -48,8 +53,118 @@ function select(label: UiText, options: [
     return input;
 }
 function labeled(label: UiText, input: HTMLElement): HTMLLabelElement { const wrapper = ui("label", "data-label", label); wrapper.append(input); return wrapper; }
+function groupingControls(plan: QueryPlan, fields: PlanField[], actualSchema: DataSchema, changed: () => void,
+    safely: (run: () => void) => void, inputs?: AuthorInputSession): HTMLElement {
+    const metricChoices: [string, UiText][] = [["count", message("queryAggregate.count")], ["countValues", message("queryAggregate.countValues")], ["countDistinct", message("queryAggregate.countDistinct")], ["avg", message("queryAggregate.avg")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimumValue")], ["max", message("queryAggregate.maximumValue")]];
+    const group = ui("details");
+    group.append(ui("summary", "", message("queryPlan.groupingDisclosure")));
+    const rows = ui("div", "query-group-columns"), groupError = ui("p", "data-warning");
+    groupError.setAttribute("role", "status");
+    const groupChanged = () => {
+        changed();
+        try {
+            if (plan.group) validateQueryGroup(plan.group);
+            setUiText(groupError, "");
+        } catch (failure) { setUiText(groupError, failure instanceof Error ? errorUiText(failure) : String(failure)); }
+    };
+    const rowSlots = new Set<string>();
+    const previousOperands = new WeakMap<object, string>();
+    const drawGroup = () => {
+        for (const slot of rowSlots) inputs?.invalidate(slot);
+        rowSlots.clear();
+        rows.replaceChildren();
+        const group = plan.group;
+        if (!group) return;
+        for (const kind of ["keys", "aggregates"] as const) {
+            const list = group[kind];
+            list.forEach((column, index) => {
+                const row = ui("fieldset", "query-group-column");
+                const metric = "op" in column;
+                row.append(ui("legend", "", metric ? message("queryPlan.metric") : message("queryPlan.groupKey")));
+                const name = ui("input", "data-input");
+                name.value = column.name;
+                name.required = true;
+                const slot = `plan-group-${kind}-${index}`;
+                rowSlots.add(slot + "-name");
+                inputs?.bind(name, slot + "-name");
+                name.oninput = () => { column.name = name.value; groupChanged(); };
+                row.append(labeled(message("queryPlan.outputName"), name));
+                if (metric) {
+                    const op = select(message("queryPlan.editFunction"), metricChoices, column.op);
+                    op.onchange = () => {
+                        if (column.expr) previousOperands.set(column, column.expr);
+                        column.op = op.value as AggregateOp;
+                        if (column.op === "count") delete column.expr;
+                        else column.expr ??= previousOperands.get(column) ?? "";
+                        groupChanged();
+                        drawGroup();
+                    };
+                    row.append(labeled(message("queryPlan.editFunction"), op));
+                }
+                if (!metric || column.op !== "count") {
+                    const expression = ui("textarea", "data-input");
+                    expression.value = column.expr ?? "";
+                    expression.required = true;
+                    rowSlots.add(slot + "-expression");
+                    inputs?.bind(expression, slot + "-expression");
+                    expression.oninput = () => { column.expr = expression.value; groupChanged(); };
+                    row.append(labeled(message("queryPlan.stageExpression"), expression));
+                }
+                const adjust = (delta: number) => {
+                    if (!delta) list.splice(index, 1);
+                    else [list[index], list[index + delta]] = [list[index + delta], list[index]];
+                    if (!group.keys.length && !group.aggregates.length) delete plan.group;
+                    groupChanged();
+                    drawGroup();
+                };
+                const up = action(message("queryShortcut.moveUp"), () => adjust(-1));
+                const down = action(message("nodeContents.moveDown"), () => adjust(1));
+                up.disabled = index === 0;
+                down.disabled = index === list.length - 1;
+                row.append(up, down, action(message("queryPlan.removeColumn"), () => adjust(0)));
+                rows.append(row);
+            });
+        }
+    };
+    drawGroup();
+    const groupField = select(message("queryPlan.groupFieldLabel"), [["", message("queryPlan.noNewKey")], ...fields.map((field): [string, UiText] => [field.expr, field.label])], "");
+    const aggregate = select(message("queryPlan.aggregateFunctionLabel"), metricChoices, "count");
+    const aggregateField = select(message("queryPlan.aggregateFieldLabel"), [], "");
+    const addMetric = action(message("queryPlan.adoptGrouping"), () => safely(() => {
+        const key = fields.find(field => field.expr === groupField.value);
+        const value = fields.find(field => field.expr === aggregateField.value);
+        plan.group = extendQueryGroup(plan.group, key, aggregate.value as AggregateOp, value).group;
+        groupChanged();
+        drawGroup();
+    }));
+    const updateMetricFields = () => {
+        const op = aggregate.value as AggregateOp;
+        const available = fields.filter(field => supportsAggregate(op, field.shape, actualSchema));
+        updateQueryChoices(aggregateField, available.map(field => ({ value: field.expr, label: field.label })),
+            available.some(field => field.expr === aggregateField.value) ? aggregateField.value : "");
+        aggregateField.disabled = op === "count";
+        addMetric.disabled = op !== "count" && !available.length;
+    };
+    aggregate.onchange = updateMetricFields;
+    updateMetricFields();
+    const addKey = action(message("queryPlan.addKey"), () => {
+        const key = fields.find(field => field.expr === groupField.value);
+        if (!key) return;
+        plan.group = groupWithKey(plan.group, key);
+        groupChanged();
+        drawGroup();
+    });
+    addKey.disabled = !groupField.value;
+    groupField.onchange = () => { addKey.disabled = !groupField.value; };
+    group.append(rows, groupError, groupField, addKey, aggregate, aggregateField, addMetric, action(message("queryPlan.removeGrouping"), () => {
+        delete plan.group;
+        groupChanged();
+        drawGroup();
+    }));
+    return group;
+}
 /** This proposal is owned by its caller, and applies only through its existing Draft writer. */
-export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, changed: () => void, references?: FormReferences, inputs?: AuthorInputSession, conditionLabel?: UiText): HTMLElement {
+export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, changed: () => void, references?: FormReferences, inputs?: AuthorInputSession, conditionLabel?: UiText, embedded = false): HTMLElement {
     const host = ui("section", "query-plan-controls"), actualSchema = schema ?? emptySchema(), fields = queryPlanFields(schema, plan);
     const error = ui("p", "data-warning");
     error.setAttribute("role", "status");
@@ -62,6 +177,21 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
             setUiText(error, e instanceof Error ? errorUiText(e) : String(e));
         }
     };
+    let requireAdoptedCondition = () => {};
+    const adoptPlan = (next: QueryPlan) => {
+        requireAdoptedCondition();
+        for (const key of Object.keys(plan) as (keyof QueryPlan)[]) delete plan[key];
+        Object.assign(plan, next);
+        changed();
+        host.replaceWith(queryPlanControls(plan, schema, changed, references, inputs, conditionLabel, embedded));
+    };
+    if (!embedded) {
+        host.append(queryResultStageControls(plan, schema, next => safely(() => adoptPlan(next()))));
+        if (plan.advanced?.from || plan.advanced?.unionAll) {
+            host.append(ui("pre", "", JSON.stringify(plan, null, 2)), error);
+            return host;
+        }
+    }
     if (schema?.types.length) {
         const types = ui("fieldset");
         types.append(ui("legend", "", message("queryPlan.noteTypes")));
@@ -92,13 +222,16 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     const groupTargets: QueryPredicateGroup[] = [];
     const target = select(message("queryConditions.addTo"), [], "");
     const dateFields = fields.flatMap((field): QueryDateField[] => {
-        if (!field.fieldId || !field.shape) return [];
-        const shape = resolveShape(field.shape, actualSchema);
-        return shape.kind === "scalar" && (shape.semantic === "date" || shape.semantic === "instant")
-            ? [{ id: field.fieldId, label: field.label, kind: shape.semantic }] : [];
+        if (!field.shape || (!field.fieldId && !["fileCreated", "fileModified"].includes(field.expr))) return [];
+        const kind = queryDateKind(field.shape, actualSchema);
+        return kind ? [{ id: field.fieldId ?? field.expr, label: field.label, kind }] : [];
     });
     const slots = new Set<string>();
     let composing = 0;
+    requireAdoptedCondition = () => {
+        if (composing || expression.value !== syncedExpression)
+            throw new UiError(message("queryRelations.adoptFilterFirst"));
+    };
     const apply = (next: QueryPredicate | undefined) => {
         if (composing) return;
         if (next !== undefined) validateQueryPredicate(next);
@@ -222,7 +355,7 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     field.onchange = drawOperators;
     operator.onchange = drawValue;
     drawOperators();
-    filterHost.append(ui("h4", "", message("queryPlan.filterTitle")), chips, target, field, operator, valueHost, action(message("queryPlan.addCondition"), () => safely(() => {
+    filterHost.append(ui("h4", "", message("queryPlan.filterTitle")), ui("p", "data-help", message("queryPlan.missingPolicy")), chips, target, field, operator, valueHost, action(message("queryPlan.addCondition"), () => safely(() => {
         const invalid = valueHost.querySelector<HTMLInputElement>(":invalid");
         if (invalid) {
             invalid.reportValidity();
@@ -239,7 +372,7 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
 
     inputs?.bind(expression, "plan-cel");
     setUiAttr(expression, "aria-label", conditionLabel ?? message("queryPlan.celProposalLabel"));
-    advanced.append(expression, action(message("queryPlan.adoptCondition"), () => safely(() =>
+    advanced.append(expression, queryExpressionFields(expression, () => ({ fields, plan, schema: actualSchema })), action(message("queryPlan.adoptCondition"), () => safely(() =>
         apply(expression.value.trim() ? expression.value : undefined))));
     filterHost.append(advanced);
     host.append(filterHost);
@@ -268,19 +401,43 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     const sorting = ui("section"), orderList = ui("div");
     const drawOrder = () => { orderList.replaceChildren(); plan.order.forEach((order, i) => orderList.append(ui("code", "", displayMessage("queryPlan.sortSummary", { p0: uiDisplayParameter(order.expr), p1: uiDisplayParameter(order.descending ? message("queryPlan.descending") : message("queryPlan.ascending")), p2: uiDisplayParameter(order.nulls === "first" ? message("queryPlan.nullsFirst") : message("queryPlan.nullsLast")) })), action(displayMessage("queryPlan.removeSort", { p0: i + 1 }), () => { plan.order.splice(i, 1); changed(); drawOrder(); }))); };
     drawOrder();
-    const sort = select(message("queryPlan.sortFieldLabel"), fields.map((field, i) => [String(i), field.label]), "0"), direction = select(message("queryPlan.sortDirectionLabel"), [["asc", message("queryPlan.ascending")], ["desc", message("queryPlan.descending")]], "asc");
-    sorting.append(ui("h4", "", message("queryPanel.sortLabel")), orderList, sort, direction, action(message("queryPlan.addSort"), () => { plan.order.push({ expr: fields[Number(sort.value)].expr, descending: direction.value === "desc", nulls: "last" }); changed(); drawOrder(); }));
+    const sort = select(message("queryPlan.sortFieldLabel"), [], "");
+    const direction = select(message("queryPlan.sortDirectionLabel"), [["asc", message("queryPlan.ascending")], ["desc", message("queryPlan.descending")]], "asc");
+    const nulls = select(message("queryPlan.nullPlacement"), [["last", message("queryPlan.nullsLast")], ["first", message("queryPlan.nullsFirst")]], "last");
+    const sortHint = ui("p", "data-help", message("queryPlan.groupSortHelp"));
+    let sortFields: PlanField[] = [];
+    const addSort = action(message("queryPlan.addSort"), () => {
+        const item = sortFields.find(field => field.expr === sort.value);
+        if (!item) return;
+        const expr = querySortExpression(item.expr, item.shape, actualSchema, item.fieldId, plan.where);
+        plan.order.push({ expr, descending: direction.value === "desc", nulls: nulls.value === "first" ? "first" : "last" });
+        changed();
+        drawOrder();
+    });
+    const updateSortFields = () => {
+        sortFields = fields;
+        if (plan.group) {
+            // Core sorts grouped rows in their output namespace, after aggregation and before take.
+            sortFields = [...plan.group.keys, ...plan.group.aggregates].map(column => {
+                const input = fields.find(field => field.expr === column.expr || field.key === column.expr);
+                let shape = input?.shape;
+                if ("op" in column && ["count", "countValues", "countDistinct", "avg"].includes(column.op))
+                    shape = { kind: "scalar", semantic: column.op === "avg" ? "exact_decimal" : "int" };
+                return { key: column.name, expr: column.name, label: column.name, shape, fieldId: input?.fieldId };
+            }).filter(field => /^[A-Za-z_][A-Za-z0-9_]*$/.test(field.key));
+        }
+        sortFields = sortFields.filter(field => !field.shape || supportsAggregate("min", field.shape, actualSchema)
+            || queryDateKind(field.shape, actualSchema) === "endpoint");
+        updateQueryChoices(sort, sortFields.map(field => ({ value: field.expr, label: field.label })),
+            sortFields.some(field => field.expr === sort.value) ? sort.value : "");
+        sortHint.hidden = !plan.group;
+        addSort.disabled = !sortFields.length;
+    };
+    updateSortFields();
+    sorting.append(ui("h4", "", message("queryPanel.sortLabel")), orderList, sortHint, sort, direction,
+        labeled(message("queryPlan.nullPlacement"), nulls), addSort);
     host.append(sorting);
-    const group = ui("details");
-    group.append(ui("summary", "", message("queryPlan.groupingDisclosure")));
-    if (plan.group)
-        group.append(ui("pre", "", JSON.stringify(plan.group, null, 2)));
-    const groupField = select(message("queryPlan.groupFieldLabel"), [["", message("queryPlan.aggregateAllRows")], ...fields.map((field, i) => [String(i), field.label] as [
-            string,
-            UiText
-        ])], ""), aggregate = select(message("queryPlan.aggregateFunctionLabel"), [["count", message("queryAggregate.count")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimumValue")], ["max", message("queryAggregate.maximumValue")]], "count"), aggregateField = select(message("queryPlan.aggregateFieldLabel"), fields.map((field, i) => [String(i), field.label]), "0");
-    group.append(groupField, aggregate, aggregateField, ui("p", "data-help", message("queryPlan.adoptGroupingHelp")), action(message("queryPlan.adoptGrouping"), () => { const selected = groupField.value === "" ? null : fields[Number(groupField.value)]; plan.group = { keys: selected ? [{ name: selected.key, expr: selected.expr }] : [], aggregates: [{ name: aggregate.value === "count" ? "count" : "amount", op: aggregate.value as "count" | "sum" | "min" | "max", ...(aggregate.value === "count" ? {} : { expr: fields[Number(aggregateField.value)].expr }) }] }; changed(); }), action(message("queryPlan.removeGrouping"), () => { delete plan.group; changed(); }));
-    host.append(group);
+    host.append(groupingControls(plan, fields, actualSchema, () => { changed(); updateSortFields(); }, safely, inputs));
     const limit = ui("input", "data-input");
     limit.type = "number";
     limit.min = "1";
@@ -301,13 +458,7 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
         const relationHost = ui("div");
         const showRelations = () => relationHost.replaceChildren(queryRelationControls(plan,
             schema?.relations?.map(relation => relation.id) ?? [], next => safely(() => {
-                if (composing || expression.value !== syncedExpression)
-                    throw new UiError(message("queryRelations.adoptFilterFirst"));
-                // Keep the caller's proposal identity and rerender from its new plan.
-                for (const key of Object.keys(plan) as (keyof QueryPlan)[]) delete plan[key];
-                Object.assign(plan, next);
-                changed();
-                host.replaceWith(queryPlanControls(plan, schema, changed, references, inputs, conditionLabel));
+                adoptPlan(next);
             })));
         showRelations();
         host.append(relationHost);

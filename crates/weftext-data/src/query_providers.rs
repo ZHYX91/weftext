@@ -374,6 +374,7 @@ impl SemanticDependencies {
 }
 
 pub(crate) const PROVIDER_CALLS: &[(&str, usize)] = &[
+    ("calendarDayBound", 3),
     ("containsDate", 2),
     ("rangeOverlap", 2),
     ("compareTemporal", 2),
@@ -414,6 +415,7 @@ impl SemanticDependencies {
             }
         };
         match name {
+            "calendarDayBound" => self.endpoint(schema, &args[0]),
             "compareTemporal" => {
                 for value in args {
                     self.endpoint(schema, value);
@@ -1055,7 +1057,7 @@ fn provider_requirements(
                 .insert(id, series_policy_fingerprint(&p)?);
         }
         state.requirements.insert(baseline.clone(), req);
-        for branch in a.union_branches() {
+        for branch in a.row_sources() {
             visit(
                 branch,
                 schema,

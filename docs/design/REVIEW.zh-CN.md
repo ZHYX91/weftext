@@ -44,3 +44,9 @@ translation_status: source
 用户授权执行从零复审后的修订。当前正文已补 `A/A.typ` 与普通文件/不管理边界、RQ26 库外编辑、RQ27 Agent 使用链和出站授权；修正 CEL 布尔/错误吸收规则，明确 pinned Query 复制保原历史目标；内建签名只由受信注册源展开，保全部业务类型。SourceSchemaBasis 保留；编译器适配和 DOCX 后端以小型实际比较收窄自建范围。
 
 §7 的独立接受只适用于其固定旧基线，不自动覆盖本节修订；本节不是新的 Pro 全局接受。新增设计要求见 INTEGRATION §5。文档、配置与有限模型检查只证明各自范围；真实编辑原型见 [editor-loop](probes/editor-loop/README.zh-CN.md)，CEL 对照见 [cel-semantics](probes/cel-semantics/README.zh-CN.md)。各 README 记录实际结果与未运行项，产品、平台故障、真实 OS IME 和 Office 验收仍分别履行。
+
+### LibreOffice Writer 往返检查
+
+可选 Rust 测试 `libreoffice_round_trip_reimports_comment_and_pending_text_changes` 编译普通笔记，使用生产 DOCX 写入器导出批注和修订替换，在无界面的 Writer 中打开并另存，再通过 WefText 导入和渲染。实测 LibreOfficeDev 26.8.0.0.alpha0 保留原正文、批注及其作者。重新导入后，待处理的删除精确覆盖 `Original`，插入的 `Revised` 位于已保存文档所示的替换边界。两条修订均保留作者，锚点的 UTF-8 和 UTF-16 位置与原文一致。将 Writer 加入 PATH 或设置 `WEFTEXT_SOFFICE` 指向可执行文件，然后运行 `cargo test -p weftext-export --lib libreoffice_round_trip -- --ignored`。此项覆盖 Writer 中上述文本与批注场景。
+
+在已安装 Microsoft Word 的 Windows 交互会话中，可运行 `cargo test -p weftext-export --lib microsoft_word_round_trip -- --ignored`。该测试在独立 Word 实例中另存并重开临时文档，读取批注及修订数量，再通过同一 WefText 导入器核对作者、批注、原正文和待处理增删。当前候选仍待桌面 Word 实测。

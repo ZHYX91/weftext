@@ -5,13 +5,13 @@ import { displayMessage, message, uiDisplayParameter, UiError } from "./ui-local
 export type QueryBoolean = "all" | "any" | "not";
 export type QueryPeriodUnit = "week" | "month" | "quarter" | "year";
 export type QueryDatePeriod =
-    | { kind: "today" | "yesterday" }
-    | { kind: "current" | "previous"; unit: QueryPeriodUnit }
+    | { kind: "today" | "yesterday" | "beforeToday" | "throughToday" }
+    | { kind: "current" | "previous" | "next"; unit: QueryPeriodUnit }
     | { kind: "past" | "future"; days: number }
     | { kind: "between"; start: string; end: string };
 export interface QueryRelativeDate {
     field: string;
-    dateKind: "date" | "instant";
+    dateKind: "date" | "instant" | "endpoint";
     timeZone: string;
     period: QueryDatePeriod;
 }
@@ -45,17 +45,20 @@ export function validateQueryPredicate(predicate: unknown): void {
             const period = group.period as Record<string, unknown> | undefined;
             const invalid = () => new UiError(message("error.data.query.relativeDatePeriod"));
             if (Object.keys(group).length !== 4 || typeof group.field !== "string" || !group.field
-                || !["date", "instant"].includes(String(group.dateKind))
+                || !["date", "instant", "endpoint"].includes(String(group.dateKind))
                 || typeof group.timeZone !== "string" || !group.timeZone || !period || typeof period !== "object")
                 throw invalid();
             const yearMonthDay = /^\d{4}-\d{2}-\d{2}$/;
             switch (period.kind) {
                 case "today":
                 case "yesterday":
+                case "beforeToday":
+                case "throughToday":
                     if (Object.keys(period).length === 1) return;
                     break;
                 case "current":
                 case "previous":
+                case "next":
                     if (Object.keys(period).length === 2 && ["week", "month", "quarter", "year"].includes(String(period.unit))) return;
                     break;
                 case "past":
@@ -79,6 +82,7 @@ export function validateQueryPredicate(predicate: unknown): void {
     visit(predicate, 0);
 }
 
+export const aggregateOps = ["count", "countValues", "countDistinct", "sum", "avg", "min", "max"] as const;
 export interface QueryPlan {
     scope: {
         directory?: string;
@@ -104,7 +108,7 @@ export interface QueryPlan {
         }[];
         aggregates: {
             name: string;
-            op: "count" | "sum" | "min" | "max";
+            op: typeof aggregateOps[number];
             expr?: string;
         }[];
     };
@@ -119,6 +123,7 @@ export interface QueryPlan {
         default?: NativeValue;
     }[];
     advanced?: {
+        from?: QueryPlan;
         unionAll?: QueryPlan[];
         distinct?: {
             name: string;
@@ -213,6 +218,30 @@ export function parseQueryJson(source: string): unknown {
     value(0);
     return parsed;
 }
+/** Keep incomplete group edits visible in the draft; reject them before adopting a plan. */
+export function validateQueryGroup(value: unknown): void {
+    const invalid = () => new UiError(message("queryPlan.invalidGroup"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
+    const group = value as Record<string, unknown>;
+    if (!Array.isArray(group.keys) || !Array.isArray(group.aggregates) || Object.keys(group).some(k => k !== "keys" && k !== "aggregates"))
+        throw invalid();
+    const names = new Set<string>();
+    for (const [kind, list] of [["keys", group.keys], ["aggregates", group.aggregates]] as const) {
+        for (const item of list) {
+            if (!item || typeof item !== "object" || Array.isArray(item) || typeof item.name !== "string" || !item.name.length)
+                throw invalid();
+            if (names.has(item.name)) throw new UiError(message("error.data.queryAdvanced.duplicateGroupColumn"));
+            names.add(item.name);
+            const metric = kind === "aggregates";
+            if (Object.keys(item).some(k => k !== "name" && k !== "expr" && !(metric && k === "op"))) throw invalid();
+            if (metric && !aggregateOps.includes(item.op)) throw new UiError(message("error.data.query.unknownAggregate"));
+            if (metric && item.op === "count") {
+                if (item.expr != null) throw new UiError(message("error.data.query.rowCountAggregateRejectsExpression"));
+            } else if (typeof item.expr !== "string" || !item.expr.trim()) throw invalid();
+        }
+    }
+}
+
 /** Structural checks only; the shared compiler owns CEL, schema and producer validation. */
 export function parseQueryPlan(source: string): QueryPlan {
     const parsed = parseQueryJson(source);
@@ -254,15 +283,20 @@ export function parseQueryPlan(source: string): QueryPlan {
             if (plan[key] != null && (!Array.isArray(plan[key]) || (plan[key] as unknown[]).some(item => !item || typeof item !== "object" || typeof (item as Record<string, unknown>).expr !== "string")))
                 throw new UiError(displayMessage("queryValidation.expressionArrayRequired", { p0: uiDisplayParameter(key) }));
         if (plan.where != null) validateQueryPredicate(plan.where);
+        if (plan.group != null) validateQueryGroup(plan.group);
         if (plan.take != null && (!Number.isSafeInteger(plan.take) || Number(plan.take) < 1))
             throw new UiError(message("queryValidation.invalidWhereOrTake"));
         const advanced = plan.advanced as QueryPlan["advanced"];
         if (advanced != null) {
             if (typeof advanced !== "object" || Array.isArray(advanced))
                 throw new UiError(message("queryValidation.advancedObjectRequired"));
-            const unknown = Object.keys(advanced).find(key => !["unionAll", "distinct", "related", "call"].includes(key));
+            const unknown = Object.keys(advanced).find(key => !["from", "unionAll", "distinct", "related", "call"].includes(key));
             if (unknown)
                 throw new UiError(displayMessage("queryValidation.unknownPlanMember", { p0: uiDisplayParameter(unknown) }));
+            if (["from", "unionAll", "related", "call"].filter(key => Object.hasOwn(advanced, key)).length > 1)
+                throw new UiError(message("error.data.queryAdvanced.queryRequiresOneProducerNode"));
+            if ("from" in advanced)
+                advanced.from = visit(advanced.from, depth + 1);
             if ("unionAll" in advanced) {
                 if (!Array.isArray(advanced.unionAll) || !advanced.unionAll.length)
                     throw new UiError(message("queryValidation.unionSourcesRequired"));

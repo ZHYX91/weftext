@@ -132,6 +132,10 @@ pub enum EditIntent {
         target: String,
         level: Option<usize>,
     },
+    MoveSection {
+        range: SourceRange,
+        direction: String,
+    },
     MoveBodyBlock {
         range: SourceRange,
         direction: String,
@@ -157,6 +161,16 @@ pub enum EditIntent {
     SetRunIn {
         range: SourceRange,
         enabled: bool,
+    },
+    ExtractReference {
+        range: SourceRange,
+        section: bool,
+        target: String,
+        title: String,
+    },
+    SetLink {
+        range: SourceRange,
+        target: String,
     },
     SetInline {
         range: SourceRange,

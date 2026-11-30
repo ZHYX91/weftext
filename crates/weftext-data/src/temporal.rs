@@ -872,6 +872,37 @@ pub fn compare_temporal(a: &NativeValue, b: &NativeValue, schema: &Schema) -> Ce
             )
         })
 }
+/// Project a temporal endpoint to its first or last possible local day.
+pub(crate) fn calendar_day_bound(
+    value: &NativeValue,
+    zone: &NativeValue,
+    bound: &NativeValue,
+    schema: &Schema,
+) -> Cell {
+    let Some(zone) = zone.text().and_then(|s| s.parse::<chrono_tz::Tz>().ok()) else {
+        return invalid(UiMessage::error_data_query_relative_date_zone());
+    };
+    let day = match endpoint(value, schema) {
+        Ok(Endpoint::Civil { lo, hi, .. }) => {
+            let ordinal = match bound.text() {
+                Some("first") => lo,
+                Some("last") => hi,
+                _ => return invalid(UiMessage::error_data_query_calendar_bound_arguments()),
+            };
+            i32::try_from(ordinal)
+                .ok()
+                .and_then(NaiveDate::from_num_days_from_ce_opt)
+        }
+        Ok(Endpoint::Instant(i)) => chrono::DateTime::from_timestamp(i.utc_seconds, 0)
+            .map(|time| time.with_timezone(&zone).date_naive()),
+        Err(cell) => return cell,
+    };
+    match day.filter(|date| (1..=9999).contains(&date.year())) {
+        Some(date) => Cell::value(NativeValue::Date(date_string(date))),
+        None => invalid(UiMessage::error_data_temporal_civil_date_outside_gregorian_bounds()),
+    }
+}
+
 pub fn validate_calendar_endpoint(value: &NativeValue, schema: &Schema) -> Cell {
     match endpoint(value, schema) {
         Ok(_) => Cell::value(NativeValue::Bool(true)),

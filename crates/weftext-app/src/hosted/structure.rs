@@ -210,7 +210,7 @@ pub(super) fn valid_config(config: &Config) -> bool {
         })
         && config.structure_templates.iter().all(|(id, t)| {
             valid_id(id)
-                && id != "native-note"
+                && crate::knowledge_api::builtin_template(id).is_none()
                 && !t.template_id.is_empty()
                 && t.template_id.len() <= 256
                 && config
@@ -437,7 +437,12 @@ fn authorize(inner: &HostedInner, actor: &str, req: &Prepare) -> Result<(), ApiE
             UiMessage::error_api_hosted_structure_unknown_structure_operation(),
         ));
     }
-    let builtin = req.kind == "template" && req.template.as_deref() == Some("native-note");
+    let builtin = req.kind == "template"
+        && req
+            .template
+            .as_deref()
+            .and_then(crate::knowledge_api::builtin_template)
+            .is_some();
     let unique_destination = req
         .destination
         .as_ref()
@@ -1223,10 +1228,16 @@ fn prepare_inner(inner: &mut HostedInner, auth: &Auth, req: Prepare) -> Result<V
                     source,
                 }
             }
-            "template" if req.template.as_deref() == Some("native-note") => {
+            "template"
+                if req
+                    .template
+                    .as_deref()
+                    .and_then(crate::knowledge_api::builtin_template)
+                    .is_some() =>
+            {
                 let (s, p, _) = destination.as_ref().unwrap();
                 let source = crate::knowledge_api::template_source(
-                    &json!({"templateId":"native-note","parameters":req.parameters}),
+                    &json!({"templateId":req.template,"parameters":req.parameters}),
                 )?;
                 OperationIntent::NewNode {
                     parent: p.to_string_lossy().into_owned(),
@@ -1563,7 +1574,11 @@ async fn catalog(State(state): State<HostedState>, Extension(auth): Extension<Au
             let slot_title = if slot.unique() { id.clone() } else { inner.file(id)?.title };
             let mut row=json!({"resource":id,"title":slot_title,"namePolicy":slot.name_policy,"parent":slot.parent,"parentTitle":parent.title,"create":r.create,"receive":r.receive,"status":if ready{"ready"}else{"unavailable"},"types":slot.types});
             if r.create&&!slot.types.is_empty(){match typed_catalog(inner,&actor,id){Ok(c)=>row["capture"]=c,Err(_)=>{row["captureStatus"]="unavailable".into();partial=true;}}}slots.push(row);}
-        if rights.destinations.values().any(|d|d.create){templates.push(json!({"id":"native-note","title":UiMessage::error_api_hosted_structure_native_note_template_title(),"status":"ready","builtin":true,"parameters":[{"name":"title","kind":"markup","nullable":false,"required":true},{"name":"body","kind":"markup","nullable":false,"required":false,"default":""}]}));}
+        if rights.destinations.values().any(|d| d.create) {
+            for template in crate::knowledge_api::BUILTIN_TEMPLATES {
+                templates.push(json!({"id":template.id,"title":(template.title)(),"status":"ready","builtin":true,"parameters":[{"name":"title","kind":"markup","nullable":false,"required":true},{"name":"body","kind":"markup","nullable":false,"required":false,"default":""}]}));
+            }
+        }
         let configured=inner.config.structure_templates.clone();for(id,t)in &configured {if rights.sources.get(&t.source).is_some_and(|r|r.template&&r.tree_read&&r.tree_export)&&library::access(inner,&actor,"schema",false).is_ok(){match template_catalog(inner,&actor,id){Ok(t)=>templates.push(t),Err(_)=>{templates.push(json!({"id":id,"title":inner.file(&t.source)?.title,"source":t.source,"status":"unavailable","builtin":false}));partial=true;}}}}
         Ok(json!({"scope":"configuredAuthorizedStructure","coverage":if partial{"partial"}else{"complete"},"sources":sources,"slots":slots,"templates":templates}))
     }).await?))

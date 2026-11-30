@@ -209,6 +209,18 @@ export async function insertWritingBlock(controller: WritingController, initial 
         });
     });
 }
+export async function moveWritingSection(controller: WritingController, range: WritingRange, direction: "up" | "down"): Promise<void> {
+    const snapshot = controller.snapshot;
+    const result = await controller.previewIntent({ kind: "moveSection", range, direction });
+    if (!controller.isSnapshotCurrent(snapshot) || result.patches.length !== 1)
+        throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
+    const patch = result.patches[0];
+    await dialog(controller, uiMessage("writing.moveSection"), uiMessage("writing.moveSectionHelp"), (form, done, error) => {
+        form.append(field(uiMessage("writing.afterMove"), element("pre", "section-move-preview", patch.insert)));
+        actions(form, done);
+        submit(form, error, done, () => controller.execute(guard(controller, snapshot, { kind: "moveSection", range, direction }), result.source));
+    });
+}
 export async function editHeading(controller: WritingController, heading?: WritingStructure): Promise<void> {
     const originSnapshot = controller.snapshot;
     await controller.flush();
@@ -306,17 +318,24 @@ export async function editTable(controller: WritingController, structure?: Writi
     });
 }
 export async function insertWritingLink(controller: WritingController): Promise<void> {
-    await controller.flush();
-    const snapshot = controller.snapshot, at = controller.insertionPoint();
+    await controller.prepareCommand();
+    const snapshot = controller.snapshot, selected = controller.sourceSelection;
+    const range = selected.from === selected.to ? undefined : controller.selectionRange();
+    const at = range ? undefined : controller.insertionPoint();
     await dialog(controller, uiMessage("writing.addLink"), uiMessage("writing.linkHelp"), (form, done, error, inputs) => {
         const target = element("input", "writing-input"), text = element("input", "writing-input");
         target.required = true;
-        text.required = true;
         inputs?.bind(target, "link-target");
-        inputs?.bind(text, "link-text");
-        form.append(field(uiMessage("writing.linkTarget"), target), field(uiMessage("writing.linkText"), text));
+        form.append(field(uiMessage("writing.linkTarget"), target));
+        if (!range) {
+            text.required = true;
+            inputs?.bind(text, "link-text");
+            form.append(field(uiMessage("writing.linkText"), text));
+        }
         actions(form, done, uiMessage("writing.add"));
-        submit(form, error, done, () => controller.execute(guard(controller, snapshot, { kind: "insertBlock", at, block: { kind: "link", target: target.value, text: text.value } })));
+        submit(form, error, done, () => controller.execute(guard(controller, snapshot, range
+            ? { kind: "setLink", range, target: target.value }
+            : { kind: "insertBlock", at: at!, block: { kind: "link", target: target.value, text: text.value } })));
     });
 }
 /** Body insertion is distinct from text-in-cell and grid-range paste. */

@@ -1,3 +1,4 @@
+import { taskRowFields, type RowFieldAction } from "./project-query-row";
 import { uiDisplayParameter } from "./ui-locale";
 import { displayMessage } from "./ui-locale";
 import { decodeHostedQueryResult, decodeLocalQueryResult, queryDiagnostics } from "./query-result";
@@ -8,7 +9,7 @@ import { diagnosticText, fieldNames, formatNativeValue, type Cell, type DataSche
 import { queryPlanControls, queryCallControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 import { initialOccurrenceView, decodeOccurrenceView, occurrenceViewControls, occurrenceProjection, renderOccurrenceCards, type OccurrenceView } from "./query-result-view";
-import { queryResultState, queryRowLifecycle, type QueryResult, type QueryRow } from "./query-panel";
+import { directQueryField, queryResultState, queryRowLifecycle, type QueryResult, type QueryRow } from "./query-panel";
 import { parseQueryParameters, parseQueryPlan, type QueryPlan } from "./query-plan";
 import type { Origin, RenderNode, ViewMode } from "./types";
 import { textareaSourceDraft, utf8Offset } from "./writing";
@@ -229,6 +230,9 @@ export interface EmbeddedQueryHost {
     reveal(occurrence: EmbeddedQueryOccurrence, host: HTMLElement): boolean;
     closeReveal(): void;
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
+    newBoardTask?(status: string, current: () => boolean): Promise<void>;
+    peekRow?(row: QueryRow, plan: QueryPlan | null, result: QueryResult, current: () => boolean, field?: RowFieldAction): Promise<boolean>;
+    canEditRowField?(row: QueryRow, field: RowFieldAction): boolean;
     /** Hosted targets carry independent navigation authority, without local paths. */
     canOpenRow?(row: QueryRow, plan: QueryPlan | null): boolean;
     openResource?(reference: string): Promise<void>;
@@ -575,8 +579,9 @@ export class EmbeddedQueryController {
         }
         if (state.error)
             area.append(element("p", "embedded-query-warning", state.error));
-        if (state.result)
-            this.renderResult(area, state.result, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, () => {
+        const shown = state.result;
+        if (shown)
+            this.renderResult(area, shown, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, () => {
                 state.view.projection = occurrenceProjection(state.resultPlan ?? null, state.result?.schemaRevision);
                 delete state.view.warning;
                 const key = this.viewKey(item);
@@ -589,7 +594,8 @@ export class EmbeddedQueryController {
                     }
                 }
                 this.refreshResult(item);
-            });
+            }, () => state.result === shown && !state.loading && this.current(association) && sameQueryBasis(state.resultBasis ?? null, this.host.basis()) && !this.closeFrozen,
+            () => { if (state.result === shown) shown.superseded = true; this.refreshResult(item); });
         else
             area.append(element("p", "embedded-query-help", state.loading ? message("embeddedQuery.computing") : message("embeddedQuery.noResultYet")));
         if (state.result?.queryId && this.host.output) {
@@ -644,14 +650,17 @@ export class EmbeddedQueryController {
             }
         }
     }
-    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, update: () => void): void {
+    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, update: () => void, current: () => boolean, changed: () => void): void {
         const status = element("p", `embedded-query-result-state ${result.coverage} ${result.freshness}`, () => uiTextValue(queryResultState(result)) + uiTextValue((definitionCurrent ? "" : message("embeddedQuery.oldInputSuffix"))));
         status.setAttribute("role", "status");
         mount.append(status);
         // Keep these distinct even when the existing summary chooses one primary state.
         mount.append(element("p", "embedded-query-help", displayMessage("embeddedQuery.resultBasisSummary", { p0: uiDisplayParameter(result.coverage === "complete" ? message("queryCoverage.complete") : message("queryCoverage.partial")), p1: uiDisplayParameter(result.freshness), p2: uiDisplayParameter(result.limited ? message("queryStatus.displayLimitSuffix") : ""), p3: uiDisplayParameter(result.externalPending ? message("queryStatus.externalPendingSuffix") : "") })));
-        if (result.cutId)
-            mount.append(element("p", "embedded-query-help", displayMessage("queryStatus.readRevision", { p0: uiDisplayParameter(result.cutId) })));
+        if (result.cutId) {
+            const details = element("details", "embedded-query-more");
+            details.append(element("summary", "", message("projectRow.resultDetails")), element("p", "embedded-query-help", displayMessage("queryStatus.readRevision", { p0: uiDisplayParameter(result.cutId) })));
+            mount.append(details);
+        }
         if (result.aggregateExact === false)
             mount.append(element("p", "embedded-query-warning", message("embeddedQuery.aggregateKnownInputHelp")));
         for (const diagnostic of queryDiagnostics(result))
@@ -671,10 +680,42 @@ export class EmbeddedQueryController {
             const title = row.cells.title?.state === "value" ? formatNativeValue(row.cells.title.value) : row.path?.replaceAll("\\", "/").split("/").at(-1) ?? (row as {
                 resource?: string;
             }).resource ?? message("queryValue.generatedRowFallback");
-            return (this.host.canOpenRow ? this.host.canOpenRow(row, plan) : row.path && queryRowLifecycle(row, plan)) ? action(title, () => this.host.openRow(row, plan), this.host) : element("span", "", title);
+            const controls = element("span", "project-query-row-actions");
+            const canOpen = this.host.canOpenRow ? this.host.canOpenRow(row, plan) : row.path && queryRowLifecycle(row, plan);
+            const valid = () => current() && definitionCurrent && !result.superseded && mount.isConnected;
+            const peek = async (field?: RowFieldAction) => {
+                if (!valid() || field && (!this.host.editable() || this.host.canEditRowField?.(row, field) === false))
+                    throw new UiError(message("queryEdit.documentIdentityMismatch"));
+                if (await this.host.peekRow!(row, plan, result, valid, field)) changed();
+            };
+            const peekTitle = this.host.queryResultScope === "local" && this.host.peekRow && row.entityKey && queryRowLifecycle(row, plan) === "live" && definitionCurrent && !result.superseded;
+            controls.append(canOpen ? action(title, () => peekTitle ? peek() : this.host.openRow(row, plan), this.host) : element("span", "", title));
+            if (this.host.peekRow && this.host.editable() && definitionCurrent && !result.superseded)
+                for (const field of taskRowFields(plan, row, result)) {
+                    if (this.host.canEditRowField?.(row, field) === false) continue;
+                    const button = action(field.id === "tasks/status" ? message("field.status") : message("field.due"), () => peek(field), this.host);
+                    button.dataset.projectField = field.id;
+                    controls.append(button);
+                }
+            return controls;
         };
         if (view.kind !== "table") {
-            renderOccurrenceCards(mount, result, view, openRow);
+            renderOccurrenceCards(mount, result, view, openRow, (column, row) => {
+                const statusField = taskRowFields(plan, row, result).find(field => field.column === column && field.id === "tasks/status");
+                const cell = row.cells[column];
+                if (!statusField || !this.host.newBoardTask || !this.host.editable() || !definitionCurrent
+                    || cell?.state !== "value" || cell.value.kind !== "text"
+                    || !["open", "done", "cancelled"].includes(cell.value.value)) return;
+                const status = cell.value.value;
+                return action(message("projectRow.addInColumn"), async () => {
+                    const valid = () => current() && mount.isConnected && !result.superseded && this.host.editable();
+                    if (!valid()) throw new UiError(message("queryEdit.documentIdentityMismatch"));
+                    const schema = await this.host.catalog?.();
+                    if (!valid() || directQueryField(plan, schema ?? null, column)?.id !== statusField.id)
+                        throw new UiError(message("queryEdit.fieldIdentityChanged"));
+                    await this.host.newBoardTask!(status, valid);
+                }, this.host);
+            });
             return;
         }
         const tableHost = element("div", "embedded-query-table-host"), table = element("table", "embedded-query-table"), header = element("tr");
@@ -688,13 +729,7 @@ export class EmbeddedQueryController {
         const tbody = element("tbody");
         for (const row of result.rows) {
             const tr = element("tr"), target = element("td");
-            const title = row.cells.title?.state === "value" ? formatNativeValue(row.cells.title.value) : row.path?.replaceAll("\\", "/").split("/").at(-1) ?? (row as {
-                resource?: string;
-            }).resource ?? message("queryValue.generatedRowFallback");
-            if (this.host.canOpenRow ? this.host.canOpenRow(row, plan) : row.path && queryRowLifecycle(row, plan))
-                target.append(action(title, () => this.host.openRow(row, plan), this.host));
-            else
-                setUiText(target, title);
+            target.append(openRow(row));
             tr.append(target);
             for (const column of columns) {
                 const cell = row.cells[column], td = element("td", `cell-${cell?.state ?? "unprojected"}`, cell ? cellText(cell) : message("queryValue.unprojected"));
@@ -731,11 +766,22 @@ export class EmbeddedQueryController {
         }
         const inputs = state.authorInputs ??= this.host.authorInputs?.();
         const conditionLabel = () => `${uiTextValue(item.label)} ${uiTextValue(message("embeddedQuery.conditionLabel"))}`;
-        builder.append(plan.advanced?.call ? queryCallControls(plan, inputs)
-            : queryPlanControls(plan, this.formSchema, changed, undefined, inputs, conditionLabel));
+        const partial = !!(plan.unnest || plan.advanced?.unionAll || plan.advanced?.from || plan.advanced?.distinct || plan.advanced?.related);
+        if (partial) builder.append(element("p", "embedded-query-help", message("embeddedQuery.partialBuilder")));
+        else builder.append(plan.advanced?.call ? queryCallControls(plan, inputs)
+            : queryPlanControls(plan, this.formSchema, changed, undefined, inputs, conditionLabel, true));
         const add = (role: string, label: UiText, value: string, update: (value: string) => void, multiline = false): HTMLInputElement | HTMLTextAreaElement => { const field = element("label", "embedded-query-field", label), input = multiline ? element("textarea", "embedded-query-input") : element("input", "embedded-query-input"); input.value = value; inputs?.bind(input, `query-author:${role}`); input.dataset.controlKey = JSON.stringify(["embedded-query-builder", item.id, role]); setUiAttr(input, "aria-label", () => `${uiTextValue(item.label)} ${uiTextValue(label)}`); input.oninput = () => update(input.value); field.append(input); builder.append(field); return input; };
-        if (!plan.advanced?.call) {
+        if (partial && (plan.where == null || typeof plan.where === "string"))
+            add("condition", conditionLabel, plan.where ?? "", value => {
+                if (value.trim()) plan.where = value;
+                else delete plan.where;
+            }, true);
+        if (partial)
+            plan.order.forEach((term, index) => add(`sort-${index}`, message("queryPlan.sortFieldLabel"), term.expr,
+                value => { term.expr = value; }));
+        if (!partial && !plan.advanced?.call)
             add("types", message("embeddedQuery.typesLabel"), plan.types.join(", "), value => { plan.types = value.split(",").map(item => item.trim()).filter(Boolean); });
+        if (partial || !plan.advanced?.call) {
             const take = add("take", message("embeddedQuery.takeLabel"), plan.take == null ? "" : String(plan.take), value => {
                 if (!value.trim())
                     delete plan.take;
@@ -747,6 +793,8 @@ export class EmbeddedQueryController {
                 take.min = "1";
                 take.step = "1";
             }
+        }
+        if (!partial && !plan.advanced?.call) {
             const descendants = element("input");
             descendants.type = "checkbox";
             descendants.checked = plan.scope.descendants;

@@ -836,8 +836,11 @@ fn resource_fragments(captured: &Captured) -> Vec<knowledge::ResourceFragmentQua
                 let actual = metadata.entry(resource.clone()).or_insert_with(|| {
                     crate::media_api::metadata_from_bytes(asset.qualified.bytes())
                 });
-                let qualification =
-                    crate::knowledge_api::resource_fragment_metadata(actual, Some(&fragment));
+                let qualification = crate::knowledge_api::resource_fragment_metadata(
+                    actual,
+                    Some(&fragment),
+                    revision,
+                );
                 let status = match qualification["status"].as_str() {
                     Some("found") => knowledge::ResourceFragmentStatus::Found,
                     Some("missing") => knowledge::ResourceFragmentStatus::Missing,

@@ -157,6 +157,13 @@ impl PreparedExpression {
         }
     }
 
+    pub(super) fn reads_cell(&self, name: &str) -> bool {
+        self.inputs.contains(name)
+            || self.bindings.iter().any(
+                |(_, binding)| matches!(binding, Binding::State { field, .. } if field == name),
+            )
+    }
+
     pub(super) fn inputs(&self) -> &BTreeSet<String> {
         &self.inputs
     }

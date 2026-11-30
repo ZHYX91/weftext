@@ -36,6 +36,8 @@ fn input(rows: bool) -> FrozenQueryInput {
         freshness: "stale".into(),
         notes: if rows {
             vec![FrozenNote {
+                file_created: None,
+                file_modified: None,
                 entity_key: format!("weftext-node://{WS}/{}", id(9)),
                 path: "one/one.typ".into(),
                 source: format!(
