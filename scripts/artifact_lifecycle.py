@@ -23,6 +23,7 @@ NATIVE_RESULT_SCHEMA = 'weftext-artifact-native-result/v1'
 CONTAINERS = {'frozen-artifacts': 'weftext-build-artifacts',
               'package-inputs': 'weftext-package-inputs', 'checks': 'weftext-checks'}
 MAX_RECORD_BYTES = 1024 * 1024
+MAX_RECEIPT_BYTES = 32 * 1024 * 1024  # Same bound as the build-input receipt reader.
 MAX_RECORDS = 4096
 
 
@@ -82,6 +83,20 @@ def _digest(value):
                                      ensure_ascii=True).encode()).hexdigest()
 
 
+def _receipt_digest(path, owner, identity):
+    data = read_checked(path, owner, max_bytes=MAX_RECEIPT_BYTES)
+    if len(data) != identity['size'] or _identity(path, directory=False) != identity:
+        raise ValueError(f'Artifact receipt identity changed: {path}')
+    return hashlib.sha256(data).hexdigest()
+
+
+def _verify_receipt(receipt, owner):
+    path = _path(receipt['path'])
+    if (_identity(path, directory=False) != receipt['identity']
+            or ('sha256' in receipt and _receipt_digest(path, owner, receipt['identity']) != receipt['sha256'])):
+        raise ValueError(f'Artifact receipt changed: {path}')
+
+
 def _read_run(path, target, *, check_members=True):
     path, target = _path(path), _path(target)
     _guard(path)
@@ -127,10 +142,14 @@ def _read_run(path, target, *, check_members=True):
         if receipt is not None:
             receipt_path = _path(receipt['path'])
             if (str(receipt_path) != receipt['path'] or not receipt_path.is_relative_to(owned)
+                    or set(receipt) not in ({'path', 'identity'}, {'path', 'identity', 'sha256'})
                     or set(receipt['identity']) != {'device', 'inode', 'size', 'modifiedNs'}
                     or any(type(value) is not int or value < 0 for value in receipt['identity'].values())
-                    or (check_members and _identity(receipt_path, directory=False) != receipt['identity'])):
+                    or ('sha256' in receipt and (not isinstance(receipt['sha256'], str)
+                                                  or not re.fullmatch(r'[0-9a-f]{64}', receipt['sha256'])))):
                 raise ValueError(f'Artifact receipt changed or escaped its member: {owned}')
+            if check_members:
+                _verify_receipt(receipt, owned)
     data['_runSha256'] = hashlib.sha256(encoded).hexdigest()
     return data
 
@@ -274,8 +293,8 @@ def _registry(target, *, pending=None):
                 if _identity(owned) != member['identity']:
                     raise ValueError(f'Artifact directory identity changed: {owned}')
                 receipt = member['receipt']
-                if receipt and _identity(_path(receipt['path']), directory=False) != receipt['identity']:
-                    raise ValueError(f'Artifact receipt changed: {owned}')
+                if receipt:
+                    _verify_receipt(receipt, owned)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             unknown.append({'run': run_path, 'reason': str(error)})
             del records[run_path]
@@ -545,7 +564,8 @@ class ArtifactInvocation:
         path = _path(receipt_path)
         if not path.is_relative_to(_path(member)):
             raise ValueError('Receipt must be inside its owned artifact directory')
-        receipt = {'path': str(path), 'identity': _identity(path, directory=False)}
+        identity = _identity(path, directory=False)
+        receipt = {'path': str(path), 'identity': identity, 'sha256': _receipt_digest(path, _path(member), identity)}
         if owned['receipt'] is not None and owned['receipt'] != receipt:
             raise ValueError('An artifact receipt cannot be rebound')
         owned['receipt'] = receipt
@@ -630,19 +650,23 @@ def plan_retirement(run_paths, *, keep_receipts=None, keep_runs=None, verified_c
             members[path] = {**member, 'run': run_path, 'targetRoot': target, 'group': group}
             released = member['releasedRetentionReasons']
             holds = [reason for reason in member['retentionReasons'] if reason not in released]
+            receipt = member['receipt']
+            if receipt is not None and 'sha256' not in receipt:
+                holds.append('legacy-receipt-no-content-proof')
+            can_pin = run['state'] == 'finished' and member['kind'] == 'frozen-artifacts' and receipt and 'sha256' in receipt
             if run_path not in requested:
                 holds.append('outside-requested-runs')
             if run['state'] != 'finished' and 'invocation-' + run['state'] not in released:
                 holds.append('invocation-' + run['state'])
             if run_path in keep_runs:
                 holds.append(keep_runs[run_path])
-                if run['state'] == 'finished' and member['kind'] == 'frozen-artifacts':
+                if can_pin:
                     pins.setdefault(group, {}).setdefault(keep_runs[run_path], set()).add(path)
-            receipt_path = member['receipt']['path'] if member['receipt'] else None
+            receipt_path = receipt['path'] if receipt else None
             if receipt_path in keep_receipts:
                 reason = keep_receipts[receipt_path]
                 holds.append(reason)
-                if run['state'] == 'finished' and member['kind'] == 'frozen-artifacts':
+                if can_pin:
                     pins.setdefault(group, {}).setdefault(reason, set()).add(path)
                 matched_receipts.add(receipt_path)
             reasons[path] = set(holds)
