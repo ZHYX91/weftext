@@ -14,6 +14,7 @@ import zipfile
 import mvp
 from _cli_serve import _io_path
 from package_inputs import is_reparse, parse_json, read_checked, sha256
+from test_cli_contract import CASES as CLI_CASES
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,6 +54,8 @@ def artifact_identity(artifacts):
         raise ValueError('CI requires the new qualified Windows batch')
     return {'receipt': str(artifacts.receipt_path), 'batch': str(artifacts.receipt_path.parent),
             'sourceRoot': str(artifacts.source_root), 'profile': artifacts.profile,
+            'receiptSha256': sha256(read_checked(artifacts.receipt_path, artifacts.target_directory,
+                                                 max_bytes=32 * 1024 * 1024)),
             'buildId': parse_json(artifacts.catalog)['buildId'],
             'artifactCatalogSha256': sha256(artifacts.catalog)}
 
@@ -91,8 +94,10 @@ def verify_receipt(evidence, artifacts):
                '--group', 'cli', '--artifacts', str(receipt)]
     environment = {**os.environ, **artifacts.build_environment}
     stdout, stderr = evidence / 'receipt-cli.stdout.bin', evidence / 'receipt-cli.stderr.bin'
+    check_parent = artifacts.target_directory / 'weftext-checks'
+    previous_checks = children(check_parent)
     record = {**artifact_identity(artifacts), 'schemaVersion': 1,
-        'scope': 'independent receipt and CLI check; never replaces canonical full checks',
+        'scope': 'canonical CLI gate through independent receipt selection',
         'command': command, 'cwd': str(source), 'python': str(python),
         'stdout': str(stdout), 'stderr': str(stderr), 'exitCode': None,
         'startedUtc': datetime.now(timezone.utc).isoformat(), 'status': 'invoking'}
@@ -127,7 +132,25 @@ def verify_receipt(evidence, artifacts):
                     raise interrupted[1].with_traceback(interrupted[2])
         if record['exitCode']:
             raise subprocess.CalledProcessError(record['exitCode'], command)
-        record['status'] = 'passedPartialCliOnly'
+        check_roots = new_children(check_parent, previous_checks)
+        if len(check_roots) != 1:
+            raise ValueError('The receipt child must produce exactly one new CLI check root')
+        report = check_roots[0] / 'cli-results/result.json'
+        report_bytes = read_checked(report, artifacts.target_directory, max_bytes=32 * 1024 * 1024)
+        result = parse_json(report_bytes)
+        if (result.get('schemaVersion') != 1 or result.get('passed') is not True
+                or Path(result['outputDir']) != report.parent
+                or [(case['name'], case['status']) for case in result['cases']]
+                   != [(name, 'PASS') for name in CLI_CASES]):
+            raise ValueError('The original CLI report must confirm every canonical case')
+        for name, role in (('gui', 'desktop'), ('cli', 'cli')):
+            actual = result['artifacts'][name]
+            binary = artifacts.binaries[role]
+            if (Path(actual['path']) != artifacts.paths[role].resolve(strict=True)
+                    or actual['length'] != len(binary) or actual['sha256'] != sha256(binary)):
+                raise ValueError('The original CLI report names a different frozen binary')
+        record.update(status='passedCanonicalCli', cliReport=str(report),
+                      cliReportSha256=sha256(report_bytes))
     except BaseException as error:
         record['status'] = 'failedOriginalsRetained'
         record['error'] = repr(error)
@@ -141,6 +164,7 @@ def verify_receipt(evidence, artifacts):
             if primary is None:
                 raise
             primary.add_note(f'Receipt child result write also failed: {error!r}')
+    return record
 
 
 def stream_identity(path):
@@ -193,28 +217,41 @@ def package(evidence, preparation):
     if prepared['status'] != 'preparedInputsOnly':
         raise ValueError('Windows packaging inputs were not prepared')
     original_build = mvp.build
+    observed_identity = cli_result = None
+
     def observed_build(*args, **kwargs):
-        # Validate this canonical batch independently before returning it to the
-        # original full check. No original group or PASS result is replaced.
+        nonlocal observed_identity
         artifacts = original_build(*args, **kwargs)
         identity = artifact_identity(artifacts)
         if str(artifacts.target_directory) != provenance['targetRoot'] or artifacts.source_root == ROOT:
             raise ValueError('Package must use its new frozen source and this attempt target')
         fixed = artifacts.source_root / 'target/test-fixtures/hierarchical-tags'
-        identity['fixedControlRootsBefore'] = {str(fixed): children(fixed)}
-        write_json(evidence / 'package-batch.json', identity)
+        write_json(evidence / 'package-batch.json', {**identity,
+            'fixedControlRootsBefore': {str(fixed): children(fixed)}})
         write_json(evidence / 'cargo-metadata.json', artifacts.metadata)
-        verify_receipt(evidence, artifacts)
+        observed_identity = identity
         return artifacts
+
+    def independent_cli(artifacts):
+        nonlocal cli_result
+        if observed_identity != artifact_identity(artifacts) or cli_result is not None:
+            raise ValueError('Canonical CLI gate must run once on the original build')
+        cli_result = verify_receipt(evidence, artifacts)
+
     try:
         mvp.build = observed_build
         artifacts = mvp.main(['package', '--release', '--windows-sdk', prepared['sdk']['directory'],
-            '--offline-materials', prepared['materialsDirectory'], '--msvc-linker', prepared['linker']['path']])
+            '--offline-materials', prepared['materialsDirectory'], '--msvc-linker', prepared['linker']['path']],
+            package_cli_check=independent_cli)
     finally:
         mvp.build = original_build
     identity = artifact_identity(artifacts)
+    if (cli_result is None or cli_result['status'] != 'passedCanonicalCli'
+            or any(cli_result[key] != value for key, value in identity.items())):
+        raise ValueError('Canonical package lacks the original independent CLI result')
     destination, receipt = match_package(ROOT / 'dist', provenance['distBefore'], identity)
     write_json(evidence / 'package-success.json', {**identity, 'directory': str(destination),
+        'cliReportSha256': cli_result['cliReportSha256'],
         'containers': receipt['containers'], 'scope': 'full canonical package succeeded; unsigned and uninstalled'})
 
 
@@ -232,10 +269,11 @@ def archive_controls(evidence, roots):
                 io_folder = Path(directory)
                 dirs[:] = [name for name in dirs if not is_reparse((io_folder / name).lstat())]
                 relative = io_folder.relative_to(_io_path(root))
-                if not any(part.startswith(('server-control-', 'owner-control-')) or part == 'cli-results'
-                           for part in relative.parts):
-                    continue
+                retain_controls = any(part.startswith(('server-control-', 'owner-control-'))
+                                      or part == 'cli-results' for part in relative.parts)
                 for name in sorted(names):
+                    if not retain_controls and (relative.parts or name != 'check-timings.json'):
+                        continue
                     path = io_folder / name
                     if is_reparse(path.lstat()):
                         raise ValueError('CI process evidence file is a reparse point')

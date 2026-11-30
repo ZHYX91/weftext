@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from time import perf_counter_ns
 import tomllib
 from uuid import uuid4
 
@@ -283,13 +284,45 @@ def run_browser_checks(node, root, environment, report):
         result.check_returncode()
 
 
-def check(artifacts=None, groups=None):
-    with ExitStack() as lifecycle:
-        return _check(artifacts, groups, lifecycle)
-
-
-def _check(artifacts, groups, lifecycle):
+def check(artifacts=None, groups=None, *, cli_check=None):
     groups = selected_groups(groups)
+    if cli_check is not None and ('cli' not in groups or not callable(cli_check)):
+        raise ValueError('The internal CLI check requires a callable and the CLI group')
+    summary = {'schema': 'weftext-check-timings/v1', 'selectedGroups': list(groups), 'stages': []}
+    if isinstance(artifacts, QualifiedArtifacts) and artifacts.receipt_path is not None:
+        summary['batchId'] = artifacts.receipt_path.parent.name
+    started = perf_counter_ns()
+    with ExitStack() as lifecycle:
+        primary = None
+        try:
+            _check(artifacts, groups, lifecycle, summary, cli_check)
+        except BaseException as error:
+            primary = error
+            raise
+        finally:
+            # Persist the stage results before the invocation becomes eligible
+            # for retirement. Its terminal lifecycle result is separate.
+            summary.update(status='failed' if primary is not None else 'passed',
+                           elapsedMs=(perf_counter_ns() - started) / 1_000_000)
+            try:
+                encoded = json.dumps(summary, ensure_ascii=True)
+                if 'checkRoot' in summary:
+                    with (Path(summary['checkRoot']) / 'check-timings.json').open('x', encoding='utf-8') as stream:
+                        stream.write(encoded + '\n')
+                print('Product check timings: ' + encoded, flush=True)
+            except Exception as error:
+                if primary is None:
+                    raise
+                primary.add_note(f'Product check timing evidence also failed: {type(error).__name__}')
+    if groups == CHECK_GROUPS:
+        print('Full product checks passed on the current frozen artifacts.', flush=True)
+    elif groups == PACKAGE_CHECK_GROUPS:
+        print('Windows package checks passed on the current frozen artifacts.', flush=True)
+    else:
+        print('Partial checks passed (partial; no whole-product acceptance): ' + ', '.join(groups), flush=True)
+
+
+def _check(artifacts, groups, lifecycle, summary, cli_check):
     root = ROOT if artifacts is None else artifacts.source_root
     environment = dict(os.environ)
     if artifacts is not None:
@@ -322,6 +355,7 @@ def _check(artifacts, groups, lifecycle):
             invocation = lifecycle.enter_context(ArtifactInvocation(source_owner, target, operation='check'))
             print(f'Artifact invocation: {invocation.path}', flush=True)
             check_root = invocation.create_directory('checks')
+            summary['checkRoot'] = str(check_root)
             if artifacts is not None:
                 if artifacts.catalog_path is not None:
                     invocation.add_reference(check_root, artifacts.catalog_path.parent, allow_unknown=True)
@@ -372,31 +406,37 @@ def _check(artifacts, groups, lifecycle):
         checked('cargo', 'fmt', '--all', '--', '--check')
 
     def cli():
-        checked(sys.executable, 'scripts/test_cli_contract.py',
-                '--gui-executable', artifacts.paths['desktop'], '--cli-executable', artifacts.paths['cli'],
-                '--test-root', check_root / 'cli', '--output-dir', check_root / 'cli-results')
+        if cli_check is not None:
+            cli_check(artifacts)
+        else:
+            checked(sys.executable, 'scripts/test_cli_contract.py',
+                    '--gui-executable', artifacts.paths['desktop'], '--cli-executable', artifacts.paths['cli'],
+                    '--test-root', check_root / 'cli', '--output-dir', check_root / 'cli-results')
 
     def rust():
         with CargoCache(root, artifacts.target_directory, environment) as cache:
-            cache.run(['cargo', 'clippy', '--locked', '--workspace', '--all-targets',
-                       '--message-format=json-render-diagnostics', '--', '-D', 'warnings'])
-            cache.run(['cargo', 'test', '--locked', '--workspace', '--exclude', 'weftext-app',
-                       '--message-format=json-render-diagnostics', '--', '--exact',
-                       '--skip', MONOTONIC_PERMIT_TEST])
+            def cargo(stage, *arguments):
+                timed(stage, lambda: cache.run(['cargo', *arguments]), parent='rust-checks')
+
+            cargo('clippy', 'clippy', '--locked', '--workspace', '--all-targets',
+                  '--message-format=json-render-diagnostics', '--', '-D', 'warnings')
+            cargo('workspace-tests', 'test', '--locked', '--workspace', '--exclude', 'weftext-app',
+                  '--message-format=json-render-diagnostics', '--', '--exact', '--skip', MONOTONIC_PERMIT_TEST)
             # This real five-second permit is an isolated timing baseline;
             # retain all assertions and run it before App's complete tests.
-            cache.run(['cargo', 'test', '--locked', '-p', 'weftext-core', '--lib',
-                       '--message-format=json-render-diagnostics', '--', MONOTONIC_PERMIT_TEST,
-                       '--exact', '--test-threads=1'])
+            cargo('monotonic-permit-test', 'test', '--locked', '-p', 'weftext-core', '--lib',
+                  '--message-format=json-render-diagnostics', '--', MONOTONIC_PERMIT_TEST,
+                  '--exact', '--test-threads=1')
             # App fixtures have independent Core/HTTP owners but share the
             # process-wide producer registry drained by LocalService shutdown.
             # Serialize fixtures, retaining each test's own runtime concurrency.
-            cache.run(['cargo', 'test', '--locked', '-p', 'weftext-app',
-                       '--message-format=json-render-diagnostics', '--', '--test-threads=1'])
+            cargo('app-tests', 'test', '--locked', '-p', 'weftext-app',
+                  '--message-format=json-render-diagnostics', '--', '--test-threads=1')
 
     def http():
         for script in CHECK_SCRIPTS:
-            checked(sys.executable, 'scripts/' + script, artifacts.paths['cli'])
+            timed(script, lambda: checked(sys.executable, 'scripts/' + script, artifacts.paths['cli']),
+                  parent='http')
 
     def verify():
         if isinstance(artifacts, QualifiedArtifacts):
@@ -404,34 +444,57 @@ def _check(artifacts, groups, lifecycle):
         elif artifacts is not None:
             artifacts.verify_inputs(root)
 
-    # One step list owns both full and partial execution. Rust formatting retains
-    # its original position before CLI; Clippy/tests retain their position after.
-    steps = (('source', source), ('scripts', scripts), ('frontend', frontend), ('browser', browser),
-             ('rust', formatting), ('cli', cli), ('rust', rust), ('http', http))
-    for group, step in steps:
-        if group not in groups:
-            continue
-        verify()
+    def timed(stage, action, *, parent=None):
+        started = perf_counter_ns()
+        record = {'stage': stage}
+        if parent is not None:
+            record['parent'] = parent
+        summary['stages'].append(record)
+        primary = None
         try:
-            step()
+            action()
+        except BaseException as error:
+            primary = error
+            raise
         finally:
-            primary = sys.exception()
+            record.update(elapsedMs=(perf_counter_ns() - started) / 1_000_000,
+                          status='failed' if primary is not None else 'passed')
             try:
-                verify()
+                print('Product check stage: ' + json.dumps(record), flush=True)
             except Exception as error:
                 if primary is None:
                     raise
-                primary.add_note(f'Post-group frozen input verification also failed: {type(error).__name__}')
-    verify()
-    if groups == CHECK_GROUPS:
-        print('Full product checks passed on the current frozen artifacts.', flush=True)
-    elif groups == PACKAGE_CHECK_GROUPS:
-        print('Windows package checks passed on the current frozen artifacts.', flush=True)
-    else:
-        print('Partial checks passed (partial; no whole-product acceptance): ' + ', '.join(groups), flush=True)
+                primary.add_note(f'Product check stage output also failed: {type(error).__name__}')
+
+    # One step list owns both full and partial execution. Rust formatting retains
+    # its original position before CLI; Clippy/tests retain their position after.
+    steps = (('source', 'source', source), ('scripts', 'scripts', scripts), ('frontend', 'frontend', frontend),
+             ('browser', 'browser', browser), ('rust', 'rust-format', formatting), ('cli', 'cli', cli),
+             ('rust', 'rust-checks', rust), ('http', 'http', http))
+    # No work runs between a successful post-check and the next selected stage.
+    # The same verification guards both sides, including the final check return.
+    if artifacts is not None:
+        timed('verify-initial', verify)
+    for group, stage, step in steps:
+        if group not in groups:
+            continue
+        primary = None
+        try:
+            timed(stage, step)
+        except BaseException as error:
+            primary = error
+            raise
+        finally:
+            if artifacts is not None:
+                try:
+                    timed('verify-after-' + stage, verify)
+                except Exception as error:
+                    if primary is None:
+                        raise
+                    primary.add_note(f'Post-group frozen input verification also failed: {type(error).__name__}')
 
 
-def main(argv=None):
+def main(argv=None, *, package_cli_check=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument('action', choices=['build', 'check', 'package', 'retirement-plan'])
     parser.add_argument('--release', action='store_true', help='Use the optimized Rust profile')
@@ -448,6 +511,8 @@ def main(argv=None):
     parser.add_argument('--keep-run', action='append', type=Path, help='Preserve this exact lifecycle record; retirement-plan only')
     parser.add_argument('--keep-receipt', action='append', type=Path, help='Preserve this exact artifact receipt; retirement-plan only')
     args = parser.parse_args(argv)
+    if package_cli_check is not None and (args.action != 'package' or not callable(package_cli_check)):
+        raise ValueError('The internal package CLI check requires a package action and a callable')
     if args.action == 'retirement-plan':
         if (not args.retirement_runs or args.release or args.group is not None or args.artifacts is not None
                 or any((args.windows_sdk, args.offline_materials, args.msvc_linker))):
@@ -505,8 +570,9 @@ def main(argv=None):
         if sha256(artifacts.source['packaging/windows/offline-materials.json']) != materials['lockSha256']:
             raise ValueError('Offline material lock changed after package preflight')
         version = tomllib.loads(artifacts.source['crates/weftext-app/Cargo.toml'].decode('utf-8'))['package']['version']
+        check_options = {'cli_check': package_cli_check} if package_cli_check is not None else {}
         package_windows(source, artifacts, version, contract, materials, tools, output_root=ROOT,
-                        before_finalize=lambda: check(artifacts, PACKAGE_CHECK_GROUPS))
+                        before_finalize=lambda: check(artifacts, PACKAGE_CHECK_GROUPS, **check_options))
     return artifacts
 
 
