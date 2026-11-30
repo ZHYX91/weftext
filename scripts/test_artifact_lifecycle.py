@@ -1,4 +1,5 @@
 """Lifecycle ownership and retirement planning on new temporary fixtures only."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -279,14 +280,49 @@ class LifecycleTests(unittest.TestCase):
 
     def test_receipt_changed_or_outside_member_cannot_supply_pin(self):
         run, member, receipt = self.candidate()
-        receipt.write_bytes(b'{"changed":true}')
+        before = receipt.stat()
+        replacement = b'{"fixture":null}'
+        self.assertEqual(len(replacement), before.st_size)
+        receipt.write_bytes(replacement)
+        os.utime(receipt, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(lifecycle._identity(receipt, directory=False),
+                         json.loads(run.read_bytes())['members'][0]['receipt']['identity'])
         result = lifecycle.plan_retirement([run], keep_receipts={receipt: 'current'})
         self.assertFalse(result['candidates'])
-        self.assertTrue(result['unknown'])
+        self.assertTrue(any('Artifact receipt changed' in row['reason'] for row in result['unknown']))
         with self.invocation() as invocation:
             checks = invocation.create_directory('checks')
             with self.assertRaisesRegex(ValueError, 'inside its owned'):
                 invocation.bind_receipt(checks, self.root / 'outside')
+
+    def test_legacy_receipt_preserves_local_hold_and_references_without_authorizing_pins(self):
+        with self.invocation() as dependency:
+            depended = dependency.create_directory('checks')
+        with self.invocation() as unrelated:
+            available = unrelated.create_directory('checks')
+        with self.invocation() as legacy:
+            old = legacy.create_directory('frozen-artifacts')
+            receipt = old / 'build-input-receipt.json'
+            receipt.write_bytes(b'{"legacy":true}')
+            legacy.bind_receipt(old, receipt)
+            legacy.add_reference(old, depended)
+        # Simulate an original run written before receipt digests were recorded.
+        record = json.loads(legacy.path.read_bytes())
+        del record['members'][0]['receipt']['sha256']
+        original = json.dumps(record).encode()
+        legacy.path.write_bytes(original)
+        current, other = self.candidate(), self.candidate()
+        result = lifecycle.plan_retirement([legacy.path, dependency.path, unrelated.path, other[0]],
+                                           keep_receipts={current[2]: 'current', receipt: 'previous-verified'})
+        self.assertEqual(result['unknown'], [])
+        self.assertEqual([row['path'] for row in result['candidates']], [str(available)])
+        held = {row['path']: row for row in result['retained']}
+        self.assertIn('legacy-receipt-no-content-proof', held[str(old)]['reasons'])
+        self.assertIn('previous-verified', held[str(old)]['reasons'])
+        self.assertIn('referenced-by-live-member:' + str(old), held[str(depended)]['reasons'])
+        self.assertIn('current-and-previous-candidates-not-explicit', held[str(other[1])]['reasons'])
+        self.assertEqual(held[str(old)]['runSha256'], hashlib.sha256(original).hexdigest())
+        self.assertEqual(legacy.path.read_bytes(), original)
 
     def test_record_tamper_not_overwritten(self):
         invocation = self.invocation().__enter__()
