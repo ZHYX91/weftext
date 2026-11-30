@@ -269,6 +269,10 @@ def container_members(archive, expected, *, msix=False):
 
 def validate_target(root, target):
     root, target = Path(root).resolve(), Path(target).absolute()
+    if os.name == 'posix':
+        # The configured Cargo root may arrive through a system directory alias,
+        # such as macOS /tmp. Keep its leaf for the lock and lifecycle link checks.
+        target = target.parent.resolve() / target.name
     if target.is_relative_to(root) and not target.is_relative_to(root / 'target'):
         raise ValueError('Packaging requires target/ or a Cargo target directory outside the source tree')
     return target

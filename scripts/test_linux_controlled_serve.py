@@ -159,6 +159,21 @@ class Lifecycle(unittest.TestCase):
         self.assertTrue(self.owner.record["shutdownVerified"])
         self.assertFalse(self.owner.record["nativeCloseoutAuthorized"])
 
+    def test_rejected_ready_cannot_qualify_a_matching_stopped_frame(self):
+        (self.root / "server.json").write_text(json.dumps({"bind": "127.0.0.1:23456"}))
+        with patch.object(linux.signal, "pidfd_send_signal", side_effect=lambda *_: self.process.finish(), create=True) as send, \
+             patch.object(linux.select, "select", return_value=([55], [], [])), \
+             patch.object(linux.os, "killpg", side_effect=ProcessLookupError, create=True), \
+             patch.object(linux.os, "close"):
+            with self.assertRaisesRegex(linux.RetainedLinuxService, "Ready failed"):
+                self.launch()
+        send.assert_called_once_with(55, linux.signal.SIGTERM)
+        self.assertIsNone(self.owner.ready)
+        self.assertFalse(self.owner.record["ready"])
+        self.assertTrue(self.owner.record["leaderReaped"])
+        self.assertFalse(self.owner.record["shutdownVerified"])
+        self.assertNotIn("shutdownReceipt", self.owner.record)
+
     def test_bad_receipt_and_extra_frame_remain_failed_after_exit(self):
         for reply in (stopped(coreReleased=False), stopped() + stopped()):
             with self.subTest(reply=reply[:80]):

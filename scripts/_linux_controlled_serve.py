@@ -229,14 +229,15 @@ class LinuxControlledServe(OwnedServe):
             line = self._lines.get(timeout=timeout)
             if line is None:
                 raise RuntimeError("The original Linux service exited without Ready")
-            self.ready = parse_linux_ready(line)
-            listener = urlsplit(self.ready["url"])
+            ready = parse_linux_ready(line)
+            listener = urlsplit(ready["url"])
             if listener.hostname != self._listener[0] or self._listener[1] not in (0, listener.port):
                 raise ValueError("Ready listener differs from the fixed local server bind")
             if _identity(self.process, {key: self.identity[key] for key in ("bootId", "uid", "gid", "pidNamespace")}, self._image) != self.identity:
                 raise ValueError("The original service identity changed before Ready")
+            self.ready = ready
             self._ready_bytes = len(line)
-            self.record.update(ready=True, serviceRunId=self.ready["serviceRunId"])
+            self.record.update(ready=True, serviceRunId=ready["serviceRunId"])
             self._save()
             return self
         except BaseException as error:
@@ -288,7 +289,7 @@ class LinuxControlledServe(OwnedServe):
             if len(lines) != 2:
                 raise ValueError("Linux stdout must contain exactly Ready then stopped")
             actual_ready = parse_linux_ready(lines[0])
-            if self.ready is None or actual_ready != self.ready:
+            if not self.record["ready"] or self.ready is None or actual_ready != self.ready:
                 raise ValueError("No original verified Ready for the stopped receipt")
             self.record["shutdownReceipt"] = parse_linux_stopped(lines[1], self.ready)
             self.record.update(shutdownVerified=True, shutdownOutcome="verified-service-only",

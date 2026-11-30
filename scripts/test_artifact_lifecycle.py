@@ -15,9 +15,10 @@ class LifecycleTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name) / 'source'
+        base = Path(self.temporary.name).resolve()
+        self.root = base / 'source'
         self.root.mkdir()
-        self.target = Path(self.temporary.name) / 'target'
+        self.target = base / 'target'
 
     def invocation(self):
         return lifecycle.ArtifactInvocation(self.root, self.target, operation='fixture')

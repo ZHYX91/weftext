@@ -1,5 +1,8 @@
 use super::window::TRAY_MESSAGE;
-use std::time::{Duration, Instant};
+use std::{
+    io::{self, Write},
+    time::{Duration, Instant},
+};
 use weftext_messages::{UiLocale, UiMessage};
 use windows::{
     Win32::{
@@ -241,7 +244,8 @@ impl Tray {
         if let Some(error) = self.registration.advance_restore(now, |action| unsafe {
             Shell_NotifyIconW(action, &self.data).as_bool()
         }) {
-            eprintln!(
+            let _ = writeln!(
+                io::stderr().lock(),
                 "Weftext could not restore its tray icon ({})",
                 error.stage()
             );

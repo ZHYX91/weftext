@@ -133,7 +133,8 @@ class EntrySelection(unittest.TestCase):
 
     def test_package_copy_uses_unique_nonredacted_token_and_never_overwrites(self):
         with tempfile.TemporaryDirectory() as directory:
-            root, target = Path(directory) / 'checkout', Path(directory) / 'target'
+            base = Path(directory).resolve()
+            root, target = base / 'checkout', base / 'target'
             root.mkdir()
             target.mkdir()
             frozen = {'packaging/windows/host-contract.json': b'contract',
@@ -633,7 +634,7 @@ class PackageFinalization(unittest.TestCase):
         self.packaging = windows_package
         self.temp = tempfile.TemporaryDirectory(prefix='weftext-package-phase-')
         self.addCleanup(self.temp.cleanup)
-        self.folder = Path(self.temp.name)
+        self.folder = Path(self.temp.name).resolve()
         self.fixture = Fixture(self.folder)
         self.root = self.fixture.root
         required = ('LICENSE', 'NOTICE', 'app/example.typ', 'packaging/windows/README.txt',
