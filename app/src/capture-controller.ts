@@ -1,5 +1,5 @@
 import type { AuthorInputSession, AuthorInputSnapshot, ValuePath } from "./author-input";
-import { CapturePersistenceConflict, captureInputForPersistence, captureInputsEqual, captureText, type CaptureDraftRecord, type CaptureFlushReceipt, type CaptureInput, type CaptureMutationPayload, type CaptureRawInput, type CaptureTargetSelection, type FrozenCaptureRequest } from "./capture-draft-state";
+import { CapturePersistenceConflict, CaptureTargetRejected, captureInputForPersistence, captureInputsEqual, captureText, type CaptureDraftRecord, type CaptureFlushReceipt, type CaptureInput, type CaptureMutationPayload, type CaptureRawInput, type CaptureTargetSelection, type FrozenCaptureRequest } from "./capture-draft-state";
 import { freezeOriginalAttempt, originalFence } from "./original-operation";
 
 type Job = { kind: "input" | "barrier"; started: boolean; input?: CaptureInput; producerRevision?: number; run(): Promise<void> };
@@ -27,7 +27,7 @@ const equalPath = (left: readonly ValuePath[], right: readonly ValuePath[]) => J
 const withinPath = (child: readonly ValuePath[], parent: readonly ValuePath[]) => child.length >= parent.length && equalPath(child.slice(0, parent.length), parent);
 
 /** One ordered writer per live producer. Current author input and the original
- * submission cut are separate; an unsuccessful mutation blocks the queue. */
+ * submission cut are separate; an unconfirmed mutation blocks the queue. */
 export class CaptureController<R extends CaptureMutableRecord = CaptureDraftRecord> {
   readonly ownerGeneration: string;
   private draft: R;
@@ -83,11 +83,20 @@ export class CaptureController<R extends CaptureMutableRecord = CaptureDraftReco
     this.jobs.push(job);
     this.start();
   }
-  private barrier<T>(run: () => Promise<T>): Promise<T> {
+  private barrier<T>(run: () => Promise<T>, terminalRejection: (error: unknown) => boolean = () => false): Promise<T> {
     let result: T;
     let resolve!: (value: T) => void;
-    const ready = new Promise<T>(done => { resolve = done; });
-    this.jobs.push({ kind: "barrier", started: false, run: async () => { result = await run(); resolve(result); } });
+    let reject!: (error: unknown) => void;
+    const ready = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+    this.jobs.push({ kind: "barrier", started: false, run: async () => {
+      try { result = await run(); resolve(result); }
+      catch (error) {
+        if (!terminalRejection(error)) throw error;
+        // Only a proven pre-write target rejection ends its own command.
+        // Reject its caller while allowing later author input to persist.
+        reject(error);
+      }
+    } });
     this.start();
     // A blocked queue rejects this observation, retaining the original job for
     // an explicit retry. The stored promise itself is never orphan-rejected.
@@ -125,7 +134,7 @@ export class CaptureController<R extends CaptureMutableRecord = CaptureDraftReco
     return this.barrier(async () => {
       payload ??= { draftId: this.draft.draftId, mutationId: crypto.randomUUID(), expectedRevision: this.draft.revision, target: selected };
       return this.draft = await this.persistence.mutate("target", payload);
-    });
+    }, error => error instanceof CaptureTargetRejected);
   }
   /** This method is deliberately not async: the wire and current cut are
    * captured synchronously before hashing, persistence or any other await. */

@@ -10,15 +10,16 @@ from unittest.mock import patch
 import uuid
 
 import build_receipt as receipt
-from package_inputs import inventory, snapshot
+from package_inputs import inventory, snapshot, validate_target
 from test_windows_package import CONTRACT, CONTRACT_BYTES, pe
 from windows_package import artifact_catalog
 
 
 class Fixture:
     def __init__(self, directory):
-        self.root = Path(directory) / 'source'
-        self.target = Path(directory) / 'target'
+        directory = Path(directory).resolve()
+        self.root = directory / 'source'
+        self.target = directory / 'target'
         (self.root / 'packaging/windows').mkdir(parents=True)
         (self.root / 'app/dist').mkdir(parents=True)
         (self.root / 'scripts').mkdir()
@@ -60,6 +61,22 @@ class Fixture:
 
 
 class ReceiptBoundary(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'POSIX system directory alias behavior')
+    def test_cargo_target_canonicalizes_parent_alias_but_not_leaf(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            source = base / 'source'
+            source.mkdir()
+            alias = base / 'tmp-alias'
+            alias.symlink_to(base, target_is_directory=True)
+            target = base / 'target'
+            leaf = base / 'linked-target'
+            leaf.symlink_to(target, target_is_directory=True)
+            self.assertEqual(validate_target(source, alias / 'target'), target)
+            self.assertEqual(validate_target(source, alias / leaf.name), leaf)
+            with self.assertRaisesRegex(ValueError, 'outside the source tree'):
+                validate_target(source, alias / 'source/unowned')
+
     def test_roundtrip_actual_pe_roles_no_passes_and_mtime_is_not_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = Fixture(directory)

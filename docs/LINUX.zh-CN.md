@@ -30,3 +30,7 @@ let core = weftext_core::Core::with_backend(private_data_directory, backend)?;
 原同步应用／目录传输集成测试也在 Linux 使用三份独立 enrollment：`WEFTEXT_LINUX_TEST_PEER_A`、`WEFTEXT_LINUX_TEST_PEER_B`、`WEFTEXT_LINUX_TEST_PEER_C` 均指定管理员登记文件。以真实服务身份、空 supplementary groups、五组 capability 全空、`NoNewPrivs=1`、umask `0077`，并用 `--include-ignored`、`--test-threads=1` 运行测试产物。`WEFTEXT_LINUX_TEST_RETAINED_FIXTURES` 必须是三个 root 之外、明确拥有的私有目录。每个 Core 独立持有其 enrollment lease；测试通过显式 create-only 传输通道复制 portable records。完成或失败的 fixture tree 以 no-replace 移入保留目录，持久记录原路径／目标路径的 planned／completed 回执，不递归删除。
 
 两项独立管理员撤销测试需要全新管理员所有 fixture 配置与有界 harness，由 `WEFTEXT_LINUX_TEST_FENCE_ENROLLMENT`、`WEFTEXT_LINUX_TEST_FENCE_SIGNALS` 指定。普通服务测试用 `--skip administrator_revocation_` 排除它们，再分别用独立全新配置运行准确测试名；只修改该全新配置。已打开 Core 必须拒绝 policy 读取、operation status、缓存 snapshot／style 事实与后续写入，并保留原 source／decision 字节。没有 operation 的 Core 在撤销后也必须拒绝返回空 recovery／catalog；不修改已有 enrollment 或密钥文件。
+
+受控 CLI 绑定后在 stdout 输出一行 JSON `ready`，记录真实 URL、存储权限和每轮独有的 `serviceRunId`。正常信号关闭排空已接纳作业并释放最后一份 Core 后，stdout 输出同一轮、同一权限的 `stopped` 行。终态行缺失或不匹配时，应用收尾保持未知。
+
+受控服务 QA 可调用 `python scripts/probe_linux_controlled_service.py --fixture ABSOLUTE_FIXTURE`，使用管理员准备的合成部署及已核准程序摘要。探针要求真实的专用服务身份、Linux pidfd、未配置公开 origin 的回环监听，以及登记文件系统根外的证据目录。它核对 Core 打开、渲染及原生注释提案，全程不保存；通过持有的 pidfd 只向本次原子进程发信号，并核对终态、原 Ready 和进程退出。客体、worker 与预算归还各自需要原生证明。

@@ -1,5 +1,6 @@
 """Build/check the product or generate an unsigned, qualified Windows candidate."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -8,9 +9,10 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import uuid
+from uuid import uuid4
 
-from cargo_cache import CargoCache, digest_json
+from artifact_lifecycle import ArtifactInvocation, frozen_owner_source, plan_retirement
+from cargo_cache import CargoCache, digest_json, stream_owned_process, target_lock
 from build_receipt import (PACKAGE_CHECK_GROUPS, NpmTool, QualifiedArtifacts, RECEIPT, load_receipt,
                            publish_receipt, qualify, selected_node, verify_qualified)
 from package_inputs import (BuildArtifacts, collect_artifact, dependency_licenses, read_checked,
@@ -57,8 +59,23 @@ CHECK_SCRIPTS = [
 
 
 def run(*args, capture=False, env=None, cwd=ROOT):
-    return subprocess.run([str(value) for value in args], cwd=cwd, check=True,
-                          capture_output=capture, text=True, encoding='utf-8', env=env).stdout
+    command = [str(value) for value in args]
+    if capture:
+        return subprocess.run(command, cwd=cwd, check=True, capture_output=True,
+                              text=True, encoding='utf-8', env=env).stdout
+
+    def display_output(line):
+        binary = getattr(sys.stdout, 'buffer', None)
+        if binary is not None:
+            binary.write(line)
+        else:
+            sys.stdout.write(line.decode('utf-8', errors='replace'))
+        sys.stdout.flush()
+
+    code = stream_owned_process(command, cwd, env, display_output)
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+    return None
 
 
 def metadata(cwd, env, full=False):
@@ -76,6 +93,13 @@ def build(release, *, package_input=False, linker=None, windows_sdk=None):
     environment = npm.environment(environment)
     initial = metadata(ROOT, environment)
     target = validate_target(ROOT, initial['target_directory'])
+    with ArtifactInvocation(ROOT, target, operation='package-build' if package_input else 'build') as invocation:
+        print(f'Artifact invocation: {invocation.path}', flush=True)
+        return _build(release, package_input=package_input, linker=linker, windows_sdk=windows_sdk,
+                      environment=environment, npm=npm, target=target, invocation=invocation)
+
+
+def _build(release, *, package_input, linker, windows_sdk, environment, npm, target, invocation):
     environment['CARGO_TARGET_DIR'] = str(target)
     if windows_sdk is not None:
         environment['WEFTEXT_WINDOWS_SDK_BIN'] = str(Path(windows_sdk).absolute())
@@ -83,14 +107,16 @@ def build(release, *, package_input=False, linker=None, windows_sdk=None):
         environment['CARGO_BUILD_TARGET'] = 'x86_64-pc-windows-msvc'
     frozen = snapshot(ROOT, [target])
     source_root = ROOT
+    package_root = None
     if package_input:
         # A before/after comparison of an edited checkout alone is not an atomic
         # source snapshot. Package builds use an owned, fixed public-source copy.
         # npm config get treats values containing a hyphenated UUID as secrets;
         # --prefix makes its default globalconfig inherit this owned path. Keep
         # UUID uniqueness without triggering redaction of nonsecret path values.
-        source_root = target / 'weftext-package-inputs' / uuid.uuid4().hex / 'source'
-        source_root.mkdir(parents=True, exist_ok=False)
+        package_root = invocation.create_directory('package-inputs', uuid4().hex)
+        source_root = package_root / 'source'
+        source_root.mkdir()
         for name, data in frozen.items():
             path = source_root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -144,8 +170,9 @@ def build(release, *, package_input=False, linker=None, windows_sdk=None):
         catalog_path = catalog = None
         if os.name == 'nt':
             catalog = artifact_catalog(frozen, binaries, contract)
-            artifact_root = target / 'weftext-build-artifacts' / str(uuid.uuid4())
-            artifact_root.mkdir(parents=True, exist_ok=False)
+            artifact_root = invocation.create_directory('frozen-artifacts')
+            if package_root is not None:
+                invocation.add_reference(artifact_root, package_root)
             paths = {}
             for role, policy in contract['roles'].items():
                 path = artifact_root / policy['filename']
@@ -167,6 +194,7 @@ def build(release, *, package_input=False, linker=None, windows_sdk=None):
                             catalog_path, catalog, **qualified)
     if isinstance(result, QualifiedArtifacts):
         publish_receipt(result)
+        invocation.bind_receipt(result.receipt_path.parent, result.receipt_path)
         print(f'Build input receipt: {result.receipt_path}', flush=True)
     for role, path in paths.items():
         print(f'Built {role}: {path} (SHA-256 {sha256(binaries[role])})', flush=True)
@@ -256,6 +284,11 @@ def run_browser_checks(node, root, environment, report):
 
 
 def check(artifacts=None, groups=None):
+    with ExitStack() as lifecycle:
+        return _check(artifacts, groups, lifecycle)
+
+
+def _check(artifacts, groups, lifecycle):
     groups = selected_groups(groups)
     root = ROOT if artifacts is None else artifacts.source_root
     environment = dict(os.environ)
@@ -279,11 +312,21 @@ def check(artifacts=None, groups=None):
         return run(*args, cwd=root, env=environment, **kwargs)
 
     check_root = None
-    if any(group in groups for group in ('scripts', 'cli')):
+    if artifacts is not None or any(group in groups for group in ('scripts', 'cli')):
         target = (artifacts.target_directory if artifacts is not None else
                   validate_target(root, metadata(root, environment)['target_directory']))
-        check_root = target / 'weftext-checks' / str(uuid.uuid4())
-        check_root.mkdir(parents=True, exist_ok=False)
+        with target_lock(target):
+            source_owner = ROOT
+            if artifacts is not None and artifacts.catalog_path is not None:
+                source_owner = frozen_owner_source(target, artifacts.catalog_path.parent) or ROOT
+            invocation = lifecycle.enter_context(ArtifactInvocation(source_owner, target, operation='check'))
+            print(f'Artifact invocation: {invocation.path}', flush=True)
+            check_root = invocation.create_directory('checks')
+            if artifacts is not None:
+                if artifacts.catalog_path is not None:
+                    invocation.add_reference(check_root, artifacts.catalog_path.parent, allow_unknown=True)
+                else:
+                    invocation.retain(check_root, 'unfrozen-build-inputs; verify consumers before retirement')
         print(f'Product check root: {check_root}', flush=True)
 
     def source():
@@ -295,6 +338,9 @@ def check(artifacts=None, groups=None):
         checked(sys.executable, 'scripts/test_prepare_windows_package.py')
         checked(sys.executable, 'scripts/test_ci_windows_package.py')
         checked(sys.executable, 'scripts/test_ci_product_scope.py')
+        checked(sys.executable, 'scripts/test_artifact_lifecycle.py')
+        checked(sys.executable, 'scripts/test_linux_controlled_serve.py')
+        checked(sys.executable, 'scripts/test_linux_controlled_probe.py')
         checked(sys.executable, 'scripts/test_build_receipt.py')
         checked(sys.executable, 'scripts/test_mvp_entry.py')
         checked(sys.executable, 'scripts/test_cli_contract_support.py')
@@ -387,7 +433,7 @@ def check(artifacts=None, groups=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument('action', choices=['build', 'check', 'package'])
+    parser.add_argument('action', choices=['build', 'check', 'package', 'retirement-plan'])
     parser.add_argument('--release', action='store_true', help='Use the optimized Rust profile')
     parser.add_argument('--group', action='append', choices=CHECK_GROUPS,
                         help='Repeat to select groups; check defaults to all, including development browser checks')
@@ -395,7 +441,30 @@ def main(argv=None):
     parser.add_argument('--windows-sdk', type=Path, help='x64 Windows SDK bin directory; package only')
     parser.add_argument('--offline-materials', type=Path, help='Directory containing exact repository-locked offline installers')
     parser.add_argument('--msvc-linker', type=Path, help='Installed x64 MSVC link.exe used explicitly by the package build')
+    parser.add_argument('--run', dest='retirement_runs', action='append', type=Path,
+                        help='Exact lifecycle record to consider; retirement-plan only')
+    parser.add_argument('--current-receipt', type=Path, help='Explicit current frozen candidate receipt; retirement-plan only')
+    parser.add_argument('--previous-receipt', type=Path, help='Explicit previous verified candidate receipt; retirement-plan only')
+    parser.add_argument('--keep-run', action='append', type=Path, help='Preserve this exact lifecycle record; retirement-plan only')
+    parser.add_argument('--keep-receipt', action='append', type=Path, help='Preserve this exact artifact receipt; retirement-plan only')
     args = parser.parse_args(argv)
+    if args.action == 'retirement-plan':
+        if (not args.retirement_runs or args.release or args.group is not None or args.artifacts is not None
+                or any((args.windows_sdk, args.offline_materials, args.msvc_linker))):
+            parser.error('retirement-plan requires --run and accepts only retirement selection options')
+        keep = {path: 'explicit-retention' for path in (args.keep_receipt or [])}
+        if args.current_receipt is not None:
+            keep[args.current_receipt] = 'current'
+        if args.previous_receipt is not None:
+            if args.previous_receipt == args.current_receipt:
+                parser.error('Current and previous frozen candidates must be different receipts')
+            keep[args.previous_receipt] = 'previous-verified'
+        result = plan_retirement(args.retirement_runs, keep_receipts=keep,
+                                 keep_runs={path: 'explicit-retention' for path in (args.keep_run or [])})
+        print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+        return result
+    if any((args.retirement_runs, args.current_receipt, args.previous_receipt, args.keep_run, args.keep_receipt)):
+        parser.error('Retirement selection options are accepted only for retirement-plan')
     if args.action != 'check' and (args.group is not None or args.artifacts is not None):
         parser.error('--group and --artifacts are accepted only for check; package always builds and checks fully')
     groups = selected_groups(args.group)

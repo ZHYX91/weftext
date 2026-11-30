@@ -2,7 +2,9 @@
 import argparse
 import copy
 import ctypes
+from contextlib import redirect_stderr
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import unittest
@@ -180,6 +183,39 @@ class RegistryFixture(Fixture):
                 path = self.source(variant) / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(content.encode())
+
+
+class TargetLock(unittest.TestCase):
+    def setUp(self):
+        self.root = BASE / self._testMethodName
+        self.root.mkdir()
+        self.target = self.root / 'target'
+
+    def test_build_default_still_initializes_its_target(self):
+        with cache_module.target_lock(self.target):
+            self.assertTrue(self.target.is_dir())
+            self.assertEqual((self.target / '.weftext-cargo-inputs.lock').stat().st_size, 1)
+
+    def test_maintenance_never_initializes_a_missing_target(self):
+        with self.assertRaises(FileNotFoundError):
+            with cache_module.target_lock(self.target, create=False):
+                self.fail('Missing target must not acquire a lock')
+        self.assertFalse(self.target.exists())
+
+    def test_maintenance_requires_an_ordinary_directory(self):
+        self.target.write_bytes(b'original non-directory')
+        with self.assertRaisesRegex(ValueError, 'existing ordinary directory'):
+            with cache_module.target_lock(self.target, create=False):
+                self.fail('File is not a target directory')
+        self.assertEqual(self.target.read_bytes(), b'original non-directory')
+
+    def test_existing_target_maintenance_lock_releases_on_exception(self):
+        self.target.mkdir()
+        with self.assertRaisesRegex(RuntimeError, 'synthetic failure'):
+            with cache_module.target_lock(self.target, create=False):
+                raise RuntimeError('synthetic failure')
+        with cache_module.target_lock(self.target, create=False):
+            self.assertTrue((self.target / '.weftext-cargo-inputs.lock').is_file())
 
 
 class FingerprintInvalidation(unittest.TestCase):
@@ -411,7 +447,9 @@ with target_lock(root/'target'):
 class ActualCargo(unittest.TestCase):
     def test_registry_parent_of_local_patch_rebuilds_but_independent_registry_stays_warm(self):
         fixture = RegistryFixture()
-        fixture.run('a')
+        initial = fixture.run('a')
+        state_path = fixture.target / STATE
+        initial_mode = json.loads(state_path.read_bytes())['modes'][initial['mode']]
         original = {path.relative_to(fixture.source('a')).as_posix():
                     (path.read_bytes(), path.stat().st_mtime_ns, path.stat().st_ino)
                     for path in fixture.source('a').rglob('*') if path.is_file()}
@@ -420,8 +458,9 @@ class ActualCargo(unittest.TestCase):
         def local_only(cache, inputs, forced, metadata, command):
             return invalidate(cache, inputs, forced, {**metadata, 'resolve': {'nodes': []}}, command)
         with mock.patch.object(CargoCache, '_invalidate_local_fingerprints', local_only):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
                 fixture.run('b')
+        self.assertEqual(failure.exception.returncode, 101)
         events = []
         for line in (fixture.root / '01.cargo.log').read_bytes().splitlines():
             try:
@@ -432,8 +471,13 @@ class ActualCargo(unittest.TestCase):
         self.assertTrue(next(event for event in old_artifacts if '#owned-parent@' in event['package_id'])['fresh'])
         self.assertFalse(next(event for event in old_artifacts if '/vendor/leaf#' in event['package_id'])['fresh'])
         self.assertIn(b'error[E0460]:', (fixture.root / '01.cargo.log').read_bytes())
-        self.assertTrue(json.loads((fixture.target / STATE).read_bytes())['pending'])
+        partial = json.loads(state_path.read_bytes())
+        self.assertFalse(partial['pending'])
+        self.assertEqual(partial['modes'][initial['mode']], initial_mode)
+        failed_mode, = partial['modes'].keys() - {initial['mode']}
+        self.assertEqual(set(partial['modes'][failed_mode]['packages']), {'vendor/leaf/Cargo.toml'})
         repaired = fixture.run('b')
+        self.assertEqual(repaired['mode'], failed_mode)
         parent = next(event for event in repaired['artifacts'] if '#owned-parent@' in event['package_id'])
         other = next(event for event in repaired['artifacts'] if '#owned-other@' in event['package_id'])
         self.assertTrue(parent['package_id'].startswith('registry+'))
@@ -570,19 +614,40 @@ print(json.dumps({"forced":result["forced"]}),flush=True)
         self.assertEqual(fixture.run()['forced'], ['data/Cargo.toml'])
         self.assertEqual(fixture.value(), '34:updated-build-asset:external-input')
 
-    def test_failed_compile_and_changed_inputs_never_commit_success(self):
+    def test_failed_units_and_changed_inputs_never_gain_compilation_qualification(self):
         fixture = Fixture('failure-and-change')
-        fixture.run()
+        initial = fixture.run()
+        app = fixture.source('b') / 'app/src/main.rs'
+        original_app = app.read_bytes()
+        app.write_bytes(b'fn main(){ deliberately invalid Rust\n')
+        os.utime(app, (OLD, OLD))
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            fixture.run()
+        self.assertEqual(failed.exception.returncode, 101)
+        app_failure = json.loads((fixture.target / STATE).read_bytes())
+        self.assertFalse(app_failure['pending'])
+        self.assertEqual(set(app_failure['modes'][initial['mode']]['packages']),
+                         {'data/Cargo.toml', 'vendor/stable/Cargo.toml'})
+        app.write_bytes(original_app)
+        os.utime(app, (OLD, OLD))
+        app_repaired = fixture.run()
+        self.assertEqual(app_repaired['forced'], ['app/Cargo.toml'])
+        self.assertTrue(all(message['fresh'] for message in app_repaired['artifacts']
+                            if 'cache-fixture-app' not in message['package_id']))
+        self.assertEqual(fixture.value(), '23:owned-build-asset-b')
         path = fixture.source('b') / 'data/src/lib.rs'
         original = path.read_bytes()
         path.write_bytes(b'this is deliberately invalid Rust\n')
         os.utime(path, (OLD, OLD))
         with self.assertRaises(subprocess.CalledProcessError):
             fixture.run()
-        self.assertTrue(json.loads((fixture.target / STATE).read_bytes())['pending'])
+        partial = json.loads((fixture.target / STATE).read_bytes())
+        self.assertFalse(partial['pending'])
+        self.assertEqual(set(partial['modes'][initial['mode']]['packages']), {'vendor/stable/Cargo.toml'})
         path.write_bytes(original)
         os.utime(path, (OLD, OLD))
-        self.assertIn('data/Cargo.toml', fixture.run()['forced'])
+        repaired = fixture.run()
+        self.assertEqual(set(repaired['forced']), {'data/Cargo.toml', 'app/Cargo.toml'})
         done = False
         def mutate(message):
             nonlocal done
@@ -641,6 +706,9 @@ class RuntimeModeQualification(unittest.TestCase):
         self.source_token, self.tool_token = 'source-a', 'tool-a'
         self.artifact_token, self.generated_token = 'artifact-a', 'generated-a'
         self.exit_code, self.forced, self.current_command = 0, set(), None
+        self.finish_events = [{'reason': 'build-finished', 'success': True}]
+        self.runtime_lines, self.extra_artifacts = [], []
+        self.after_finish, self.stream_error = None, None
         self.cache = CargoCache(self.root, self.target, {'CARGO_BUILD_JOBS': '1'})
         self.cache.lock = object()  # Held ownership is mocked; never enter a real lock.
         def metadata(command, **kwargs):
@@ -668,12 +736,19 @@ class RuntimeModeQualification(unittest.TestCase):
             if self.forced:
                 self.artifact_token = f'artifact-{len(self.executions)}-{self.source_token}'
                 self.generated_token = f'generated-{len(self.executions)}-{self.source_token}'
-            for event in ({'reason': 'compiler-artifact', 'package_id': self.package,
+            events = [{'reason': 'compiler-artifact', 'package_id': self.package,
                     'target': {'src_path': str(self.entry)}, 'filenames': [str(self.target / 'unit')],
                     'fresh': not bool(self.forced)},
                     {'reason': 'build-script-executed', 'package_id': self.package,
-                     'out_dir': str(self.target / 'logical-generated')}):
+                     'out_dir': str(self.target / 'logical-generated')}]
+            for event in [*events, *self.extra_artifacts, *self.finish_events]:
                 consume(json.dumps(event).encode() + b'\n')
+            for line in self.runtime_lines:
+                consume(line)
+            if self.after_finish:
+                self.after_finish()
+            if self.stream_error:
+                raise self.stream_error
             return self.exit_code
         def generated(events):
             self.assertEqual(len(events), 1)
@@ -707,11 +782,11 @@ class RuntimeModeQualification(unittest.TestCase):
         return ['cargo', verb, '--locked', '-p', 'mode-fixture', '--lib',
             '--message-format=json-render-diagnostics', *options, *tail]
 
-    def invoke(self, command):
+    def invoke(self, command, **options):
         original = copy.deepcopy(command)
         self.current_command = command
         try:
-            return self.cache.run(command)
+            return self.cache.run(command, **options)
         finally:
             self.assertEqual(command, original)
 
@@ -726,7 +801,7 @@ class RuntimeModeQualification(unittest.TestCase):
         self.assertEqual(self.executions, [item[0] for item in self.invalidations])
         self.assertEqual(self.executions[1][-5:], ['--', '--skip', 'first', '--test-threads=8', '--nocapture'])
 
-    def test_warm_runtime_failure_keeps_original_command_and_pending_then_requires_requalification(self):
+    def test_warm_runtime_failure_preserves_compile_hint_and_original_failure_but_reruns_tests(self):
         first = self.invoke(self.command('--', 'first', '--exact'))
         self.exit_code = 101
         failed = self.command('--', 'failing-assertion', '--test-threads=1')
@@ -735,12 +810,134 @@ class RuntimeModeQualification(unittest.TestCase):
         self.assertEqual(raised.exception.returncode, 101)
         self.assertIs(raised.exception.cmd, failed)
         self.assertEqual(self.invalidations[-1][1], set())
-        self.assertEqual(self.state, {'schemaVersion': 1, 'pending': True, 'modes': {}})
+        self.assertFalse(self.state['pending'])
+        self.assertIn(self.key, self.state['modes'][first['mode']]['packages'])
         self.exit_code = 0
         recovered = self.invoke(self.command('--', '--skip', 'failing-assertion'))
         self.assertEqual(first['mode'], recovered['mode'])
-        self.assertEqual(recovered['forced'], [self.key])
+        self.assertEqual(recovered['forced'], [])
         self.assertEqual(len(self.executions), 3)
+
+    def test_cold_compile_then_rejected_runtime_option_retains_log_and_compilation_only(self):
+        self.exit_code = 101
+        command = self.command('--', '--fail-fast')
+        self.runtime_lines = [b'error: the option `fail-fast` is only accepted on the nightly compiler\n']
+        log = BASE / ('runtime-failure-' + str(uuid.uuid4()) + '.jsonl')
+        with redirect_stderr(io.StringIO()), self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.invoke(command, output=log)
+        self.assertEqual(raised.exception.returncode, 101)
+        self.assertIs(raised.exception.cmd, command)
+        self.assertEqual(self.invalidations[-1][1], {self.key})
+        self.assertFalse(self.state['pending'])
+        self.assertIn(b'"reason": "build-finished", "success": true', log.read_bytes())
+        self.assertTrue(log.read_bytes().endswith(self.runtime_lines[0]))
+        self.exit_code, self.runtime_lines = 0, []
+        repeated = self.invoke(self.command('--', 'actual-test', '--test-threads=1'))
+        self.assertEqual(repeated['forced'], [])
+        self.assertEqual(len(self.executions), 2)
+
+    def test_missing_failed_and_nonboolean_compilation_marker_never_qualify(self):
+        for events in ([], [{'reason': 'build-finished', 'success': False}],
+                       *[[{'reason': 'build-finished', 'success': value}] for value in (None, 1, 'true', {})]):
+            with self.subTest(events=events):
+                self.finish_events = events
+                with self.assertRaises(ValueError):
+                    self.invoke(self.command('--', 'test'))
+                self.assertEqual(self.state, {'schemaVersion': 1, 'pending': True, 'modes': {}})
+        self.exit_code = 101
+        for events in ([], [{'reason': 'build-finished', 'success': False}]):
+            with self.subTest(failed_events=events):
+                self.finish_events = events
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    self.invoke(self.command('--', 'test'))
+                self.assertEqual(raised.exception.returncode, 101)
+                self.assertIsInstance(raised.exception.__cause__, ValueError)
+                self.assertTrue(self.state['pending'])
+
+    def test_runtime_json_cannot_supply_artifacts_build_outputs_or_a_new_compilation_result(self):
+        fake = {'reason': 'compiler-artifact', 'package_id': self.package,
+                'target': {'src_path': str(self.entry)}, 'filenames': ['outside-target'], 'fresh': False}
+        self.runtime_lines = [json.dumps(event).encode() + b'\n' for event in (fake,
+            {'reason': 'build-script-executed', 'package_id': self.package, 'out_dir': 'outside-target'},
+            {'reason': 'build-finished', 'success': False})]
+        seen = []
+        with redirect_stderr(io.StringIO()) as displayed:
+            result = self.invoke(self.command('--', 'test'), on_message=seen.append)
+        self.assertEqual(len(result['artifacts']), 1)
+        self.assertEqual(seen, result['artifacts'])
+        self.assertEqual(displayed.getvalue().encode(), b''.join(self.runtime_lines))
+        self.assertFalse(self.state['pending'])
+
+    def test_interruptions_and_consumer_failure_remain_pending_after_compilation(self):
+        for failure in (KeyboardInterrupt('interrupted'), RuntimeError('output failed')):
+            with self.subTest(failure=type(failure).__name__):
+                self.stream_error = failure
+                with self.assertRaises(type(failure)) as raised:
+                    self.invoke(self.command('--', 'test'))
+                self.assertIs(raised.exception, failure)
+                self.assertTrue(self.state['pending'])
+        self.stream_error = None
+        with self.assertRaisesRegex(RuntimeError, 'consumer refused'):
+            self.invoke(self.command('--', 'test'),
+                        on_message=mock.Mock(side_effect=RuntimeError('consumer refused')))
+        self.assertTrue(self.state['pending'])
+
+    def test_signal_exits_and_failed_non_test_commands_remain_pending(self):
+        for code, verb in ((-2, 'test'), (130, 'test'), (143, 'test'), (0xC000013A, 'test'),
+                           (101, 'build'), (101, 'check'), (101, 'clippy')):
+            with self.subTest(code=code, verb=verb):
+                self.exit_code = code
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    self.invoke(self.command(verb=verb))
+                self.assertEqual(raised.exception.returncode, code)
+                self.assertTrue(self.state['pending'])
+
+    def test_runtime_source_tool_and_declared_environment_changes_keep_original_failure(self):
+        for field in ('source_token', 'tool_token', 'environment'):
+            with self.subTest(field=field):
+                self.exit_code = 101
+                def mutate():
+                    if field == 'environment':
+                        self.cache.environment['RUSTFLAGS'] = '--cfg=changed_during_test'
+                    else:
+                        setattr(self, field, getattr(self, field) + '-changed')
+                self.after_finish = mutate
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    self.invoke(self.command('--', 'test'))
+                self.assertEqual(raised.exception.returncode, 101)
+                self.assertIsInstance(raised.exception.__cause__, ValueError)
+                self.assertIn('changed during Cargo', str(raised.exception.__cause__))
+                self.assertTrue(self.state['pending'])
+
+    def test_incomplete_artifact_and_changed_generated_outputs_cannot_qualify_failed_tests(self):
+        self.invoke(self.command('--', 'first'))
+        self.exit_code = 101
+        self.after_finish = lambda: setattr(self, 'generated_token', 'changed-during-tests')
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.invoke(self.command('--', 'test'))
+        self.assertIn('outputs changed', str(raised.exception.__cause__))
+        self.assertTrue(self.state['pending'])
+        self.after_finish = None
+        for options, reason in (({'side_effect': OSError('artifact disappeared')}, 'artifact disappeared'),
+                                ({'return_value': []}, 'did not report actual local artifacts')):
+            with self.subTest(reason=reason), mock.patch.object(self.cache, '_witness', **options):
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    self.invoke(self.command('--', 'test'))
+            self.assertEqual(raised.exception.returncode, 101)
+            self.assertIn(reason, str(raised.exception.__cause__))
+            self.assertTrue(self.state['pending'])
+
+    def test_unqualified_reverse_dependency_is_still_rejected_after_runtime_failure(self):
+        self.exit_code = 101
+        parent = 'registry+owned#reverse-parent@0.1.0'
+        self.extra_artifacts = [{'reason': 'compiler-artifact', 'package_id': parent, 'fresh': True}]
+        original = self.cache._invalidate_local_fingerprints.side_effect
+        with mock.patch.object(self.cache, '_invalidate_local_fingerprints',
+                               side_effect=lambda *args: original(*args) | {parent}):
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                self.invoke(self.command('--', 'test'))
+        self.assertIn('unqualified reverse dependency', str(raised.exception.__cause__))
+        self.assertTrue(self.state['pending'])
 
     def test_compile_prefix_features_profile_target_package_and_target_kind_remain_distinct(self):
         commands = [self.command('--', 'first'),
@@ -801,6 +998,293 @@ class RuntimeModeQualification(unittest.TestCase):
         generated = self.invoke(self.command('--', 'third'))
         self.assertEqual(first['mode'], generated['mode'])
         self.assertEqual(generated['forced'], [self.key])
+
+
+class PartialCompileQualification(unittest.TestCase):
+    """Run the real cache policy on owned files with a synthetic Cargo stream."""
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='partial-', dir=BASE)
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.target = self.root / 'target'
+        self.target.mkdir()
+        self.names = ('dep', 'core', 'app')
+        self.ids = {name: f'path+file:///owned/{name}#partial-{name}@0.1.0' for name in self.names}
+        self.keys = {name: f'{name}/Cargo.toml' for name in self.names}
+        self.source_paths, packages = [], []
+        for relative, data in {'Cargo.toml': b'[workspace]\n', 'Cargo.lock': b'owned-lock'}.items():
+            path = self.root / relative
+            path.write_bytes(data)
+            self.source_paths.append(path)
+        self.markers, self.generated_files = {}, {}
+        for index, name in enumerate(self.names):
+            folder = self.root / name
+            (folder / 'src').mkdir(parents=True)
+            manifest, entry = folder / 'Cargo.toml', folder / 'src/lib.rs'
+            manifest.write_text(f'[package]\nname="partial-{name}"\n', encoding='utf-8')
+            entry.write_text(f'// original {name}\n', encoding='utf-8')
+            self.source_paths.extend((manifest, entry))
+            targets = [{'name': f'partial_{name}', 'src_path': str(entry), 'kind': ['lib'],
+                        'crate_types': ['lib']}]
+            if name in ('dep', 'app'):
+                build = folder / 'build.rs'
+                build.write_text('// owned build script\n', encoding='utf-8')
+                self.source_paths.append(build)
+                targets.append({'name': 'build-script-build', 'src_path': str(build),
+                                'kind': ['custom-build'], 'crate_types': ['bin']})
+                generated = self.target / 'debug/build' / name / 'out/value'
+                generated.parent.mkdir(parents=True)
+                self.generated_files[name] = generated
+            packages.append({'id': self.ids[name], 'name': f'partial-{name}', 'source': None,
+                             'manifest_path': str(manifest), 'targets': targets})
+            marker = self.target / f'debug/.fingerprint/partial-{name}-{index:016x}/lib-partial_{name}'
+            marker.parent.mkdir(parents=True)
+            marker.write_bytes(b'0123456789abcdef')
+            marker.with_name(marker.name + '.json').write_text('{}', encoding='utf-8')
+            self.markers[name] = marker
+        self.metadata = {'target_directory': str(self.target), 'packages': packages,
+                         'workspace_members': list(self.ids.values()),
+                         'workspace_default_members': [self.ids['app']],
+                         'resolve': {'nodes': [
+                             {'id': self.ids['dep'], 'dependencies': []},
+                             {'id': self.ids['core'], 'dependencies': [self.ids['dep']]},
+                             {'id': self.ids['app'], 'dependencies': [self.ids['core']]}]}}
+        self.cache = CargoCache(self.root, self.target, {'CARGO_BUILD_JOBS': '1'}, extra_inputs={})
+        self.cache.__enter__()
+        self.addCleanup(self.cache.__exit__, None, None, None)
+        self.exit_code = 101
+        self.events_after_finish, self.executions, self.artifacts = [], [], []
+        self.failed_packages = set()
+        self.finish_events = [{'reason': 'build-finished', 'success': False}]
+        self.roles = {'dep': 'lib', 'core': 'lib', 'app': 'custom-build'}
+        self.profile_test = set()
+        self.force_fresh = set()
+        self.after_finish = self.stream_error = None
+        self.tool_token = 'owned-tool'
+        self.runtime_tail = b'original failed command output\n'
+        self.dirty_runs = []
+        patches = [
+            mock.patch.object(cache_module.subprocess, 'run', side_effect=lambda command, **_:
+                subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.metadata).encode())),
+            mock.patch.object(cache_module, 'snapshot', side_effect=lambda *_:
+                {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.source_paths}),
+            mock.patch.object(cache_module, 'tool_identity', side_effect=lambda *_: {'tool': self.tool_token}),
+            mock.patch.object(cache_module, 'stream_owned_process', side_effect=self.stream),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def command(self, *tail):
+        return ['cargo', 'test', '--locked', '-p', 'partial-app', '--lib',
+                '--message-format=json-render-diagnostics', '--', *tail]
+
+    def stream(self, command, root, environment, consume):
+        self.assertEqual(root, self.root)
+        self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+        self.executions.append(copy.deepcopy(command))
+        dirty = {name for name, marker in self.markers.items() if not marker.read_bytes()}
+        self.dirty_runs.append(dirty)
+        self.artifacts = []
+        for package in self.metadata['packages']:
+            name = package['name'].removeprefix('partial-')
+            roles = self.roles[name]
+            for target in sorted(package['targets'], key=lambda target: 'custom-build' not in target['kind']):
+                is_build = 'custom-build' in target['kind']
+                if not is_build and roles != 'lib':
+                    continue
+                path = self.target / 'debug/deps' / (name + ('-build' if is_build else '.rlib'))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if name in dirty or not path.exists():
+                    path.write_bytes((name + ':' + str(len(self.executions))).encode())
+                event = {'reason': 'compiler-artifact', 'package_id': package['id'],
+                         'target': target, 'profile': {'test': name in self.profile_test and not is_build},
+                         'filenames': [str(path)], 'fresh': name not in dirty or name in self.force_fresh}
+                self.artifacts.append(event)
+                consume(json.dumps(event).encode() + b'\n')
+                if is_build:
+                    generated = self.generated_files[name]
+                    if name in dirty or not generated.exists():
+                        generated.write_bytes((self.root / name / 'src/lib.rs').read_bytes())
+                    consume(json.dumps({'reason': 'build-script-executed', 'package_id': package['id'],
+                                        'out_dir': str(generated.parent), 'cfgs': [], 'env': []}).encode() + b'\n')
+            if roles == 'lib':
+                self.markers[name].write_bytes(b'fedcba9876543210')
+        for package in self.failed_packages:
+            consume(json.dumps({'reason': 'compiler-message', 'package_id': self.ids[package],
+                                'message': {'level': 'error', 'rendered': 'owned unit failure\n'}}).encode() + b'\n')
+        for event in [*self.finish_events, *self.events_after_finish]:
+            consume(json.dumps(event).encode() + b'\n')
+        consume(self.runtime_tail)
+        if self.after_finish:
+            self.after_finish()
+        if self.stream_error:
+            raise self.stream_error
+        return self.exit_code
+
+    def invoke_failure(self, command=None, *, on_message=None):
+        command = self.command('original-filter') if command is None else command
+        path = self.root / f'run-{len(self.executions)}.jsonl'
+        with redirect_stderr(io.StringIO()), self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.cache.run(command, output=path, on_message=on_message)
+        self.assertEqual(raised.exception.returncode, self.exit_code)
+        self.assertIs(raised.exception.cmd, command)
+        self.assertTrue(path.read_bytes().endswith(self.runtime_tail))
+        return path, raised.exception
+
+    def qualified(self):
+        state = json.loads((self.target / STATE).read_bytes())
+        if state['pending']:
+            self.assertEqual(state['modes'], {})
+            return set()
+        self.assertEqual(len(state['modes']), 1)
+        return set(next(iter(state['modes'].values()))['packages'])
+
+    def complete(self, *tail):
+        self.roles['app'] = 'lib'
+        self.profile_test = {'app'}
+        self.finish_events = [{'reason': 'build-finished', 'success': True}]
+        self.exit_code = 0
+        with redirect_stderr(io.StringIO()):
+            return self.cache.run(self.command(*tail))
+
+    def test_successful_dependency_subset_survives_app_failure_and_only_app_rebuilds(self):
+        log, _ = self.invoke_failure()
+        original = log.read_bytes()
+        self.assertEqual(self.qualified(), {self.keys['dep'], self.keys['core']})
+        self.assertNotIn(self.keys['app'], self.qualified(), 'A build script is not the failed App library')
+        result = self.complete('real-test', '--exact')
+        self.assertEqual(result['forced'], [self.keys['app']])
+        self.assertEqual(self.dirty_runs[-1], {'app'})
+        self.assertEqual(log.read_bytes(), original)
+        self.assertTrue(all(event['fresh'] for event in result['artifacts']
+                            if event['package_id'] != self.ids['app']))
+        self.exit_code = 101
+        for test in ('failing-test', 'failing-test-again'):
+            self.invoke_failure(self.command(test))
+            self.assertEqual(self.dirty_runs[-1], set())
+            self.assertEqual(self.qualified(), set(self.keys.values()))
+        self.assertEqual(len(self.executions), 4, 'Compilation hints never cache a test outcome')
+
+    def test_selected_package_and_build_script_only_dependency_cannot_be_partial_success(self):
+        self.roles['app'] = 'lib'  # Another App unit succeeded before its selected test unit failed.
+        self.invoke_failure()
+        self.assertEqual(self.qualified(), {self.keys['dep'], self.keys['core']})
+        (self.target / STATE).unlink()
+        self.roles['dep'] = 'custom-build'
+        self.invoke_failure()
+        self.assertEqual(self.qualified(), set(), 'A downstream library cannot borrow an unqualified dependency')
+
+    def test_test_only_or_failed_dependency_unit_cannot_qualify_its_package_or_parent(self):
+        self.profile_test = {'dep'}
+        self.invoke_failure()
+        self.assertEqual(self.qualified(), set())
+        self.profile_test = set()
+        self.failed_packages = {'dep'}
+        self.invoke_failure()
+        self.assertEqual(self.qualified(), set(), 'One completed lib does not erase another reported unit error')
+
+    def test_affected_local_parent_cannot_reuse_a_fresh_unit_after_its_dependency_changes(self):
+        self.complete('initial')
+        (self.root / 'dep/src/lib.rs').write_bytes(b'changed dependency')
+        self.roles['app'] = 'custom-build'
+        self.exit_code = 101
+        self.finish_events = [{'reason': 'build-finished', 'success': False}]
+        self.force_fresh = {'core'}
+        _, failure = self.invoke_failure()
+        self.assertIn('unqualified local unit', str(failure.__cause__))
+        self.assertEqual(self.dirty_runs[-1], set(self.names))
+        self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+
+    def test_source_and_generated_change_invalidate_saved_dependencies_and_their_consumers(self):
+        for field in ('source', 'generated'):
+            with self.subTest(field=field):
+                (self.target / STATE).unlink(missing_ok=True)
+                self.roles['app'] = 'custom-build'
+                self.exit_code = 101
+                self.finish_events = [{'reason': 'build-finished', 'success': False}]
+                self.invoke_failure()
+                self.assertEqual(self.qualified(), {self.keys['dep'], self.keys['core']})
+                path = self.root / 'dep/src/lib.rs' if field == 'source' else self.generated_files['dep']
+                path.write_bytes(path.read_bytes() + b'changed')
+                result = self.complete('after-change')
+                self.assertEqual(set(result['forced']), {self.keys['dep'], self.keys['app']})
+                self.assertEqual(self.dirty_runs[-1], set(self.names))
+                self.assertEqual(set(result['rebuildPackages']), set(self.ids.values()))
+
+    def test_missing_nonboolean_or_repeated_finish_cannot_seal_partial_success(self):
+        for events in ([], [{'reason': 'build-finished', 'success': 0}],
+                       [{'reason': 'build-finished', 'success': None}],
+                       [{'reason': 'build-finished', 'success': False},
+                        {'reason': 'build-finished', 'success': True}]):
+            with self.subTest(events=events):
+                self.finish_events = events
+                if events and type(events[0]['success']) is not bool:
+                    with redirect_stderr(io.StringIO()), self.assertRaises(ValueError):
+                        self.cache.run(self.command())
+                else:
+                    self.invoke_failure()
+                self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+
+    def test_interruption_signal_or_consumer_error_keeps_pending(self):
+        for code in (-2, 130, 143, 0xC000013A):
+            with self.subTest(code=code):
+                self.exit_code = code
+                self.invoke_failure()
+                self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+        self.exit_code = 101
+        error = KeyboardInterrupt('owned stream interrupted')
+        self.stream_error = error
+        with redirect_stderr(io.StringIO()), self.assertRaises(KeyboardInterrupt) as raised:
+            self.cache.run(self.command())
+        self.assertIs(raised.exception, error)
+        self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+        self.stream_error = None
+        with self.assertRaisesRegex(RuntimeError, 'consumer refused'):
+            self.cache.run(self.command(), on_message=mock.Mock(side_effect=RuntimeError('consumer refused')))
+        self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+
+    def test_changed_source_tool_or_environment_during_failed_compile_keeps_original_failure(self):
+        for field in ('source', 'tool', 'environment'):
+            with self.subTest(field=field):
+                def change():
+                    if field == 'source':
+                        (self.root / 'dep/src/lib.rs').write_bytes(b'changed during compile')
+                    elif field == 'tool':
+                        self.tool_token += '-changed'
+                    else:
+                        self.cache.environment['RUSTFLAGS'] = '--cfg=changed'
+                self.after_finish = change
+                self.invoke_failure()
+                self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+
+    def test_runtime_compiler_shaped_json_after_failure_cannot_supply_qualification(self):
+        self.events_after_finish = [{'reason': 'compiler-artifact', 'package_id': self.ids['app'],
+                                    'target': self.metadata['packages'][-1]['targets'][0],
+                                    'filenames': [str(self.target / 'forged')], 'fresh': False}]
+        self.invoke_failure()
+        self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+
+    def test_lost_artifact_or_generated_directory_cannot_seal_successful_dependency(self):
+        def remove_generated():
+            self.generated_files['dep'].unlink()
+            self.generated_files['dep'].parent.rmdir()
+        for change in (lambda: (self.target / 'debug/deps/dep.rlib').unlink(), remove_generated):
+            with self.subTest(change=change):
+                self.after_finish = change
+                self.invoke_failure()
+                self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+
+    def test_default_or_ambiguous_package_selection_cannot_qualify_partial_dependencies(self):
+        command = self.command()
+        del command[3:5]  # No explicit package selector, even with a default member.
+        self.invoke_failure(command)
+        self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
+        self.metadata['packages'].append({**self.metadata['packages'][-1],
+            'id': 'registry+owned#partial-app@1.0.0', 'source': 'registry+owned'})
+        with self.assertRaisesRegex(ValueError, 'ambiguous'):
+            self.cache.run(self.command())
+        self.assertTrue(json.loads((self.target / STATE).read_bytes())['pending'])
 
 
 if __name__ == '__main__':

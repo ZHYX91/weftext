@@ -38,6 +38,8 @@ def static_check() -> None:
                 "Sources/WeftextAppleHost/NativeWebSurface.swift",
                 "Tests/WeftextAppleHostTests/SurfaceGateTests.swift",
                 "Tests/WeftextAppleHostTests/NativeWebSurfaceTests.swift",
+                "Tests/WeftextAppleHostTests/WebKitCallbackWaiter.swift",
+                "Tests/WeftextAppleHostTests/WebKitCallbackWaiterTests.swift",
                 "HarnessTests/test_simulator.py"]
     for relative in required:
         if not (PACKAGE / relative).is_file():
