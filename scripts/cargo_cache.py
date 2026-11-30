@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -62,11 +63,15 @@ def tool_identity(command, root, environment):
 
 
 @contextmanager
-def target_lock(target):
-    target.mkdir(parents=True, exist_ok=True)
+def target_lock(target, *, create=True):
+    if create:
+        target.mkdir(parents=True, exist_ok=True)
+    info = target.lstat()
     path = target / '.weftext-cargo-inputs.lock'
-    if is_reparse(target.lstat()) or (path.exists() and is_reparse(path.lstat())):
+    if is_reparse(info) or (path.exists() and is_reparse(path.lstat())):
         raise ValueError('Cargo input hints refuse a reparse target/lock')
+    if not stat.S_ISDIR(info.st_mode):
+        raise ValueError('Cargo target lock requires an existing ordinary directory')
     with path.open('a+b') as lock:
         if lock.seek(0, 2) == 0:
             lock.write(b'\0')
@@ -431,15 +436,17 @@ class CargoCache:
         if Path(metadata['target_directory']).absolute() != self.target:
             raise ValueError('Cargo changed the qualified target directory')
         inputs = compiler_inputs(self.root, self.target, metadata, self.extra_inputs)
-        tools = [tool_identity(tool, self.root, self.environment)
-                 for tool in (command[0], self.environment.get('RUSTC', 'rustc'))]
-        environment = {key: value for key, value in self.environment.items()
-                       if key.startswith(('RUST', 'CARGO_BUILD_', 'CARGO_TARGET_')) and key != 'CARGO_TARGET_DIR'}
-        mode_command = command
-        if command[1] == 'test' and '--' in command[2:]:
-            mode_command = command[:command.index('--', 2)]
-        mode = digest_json({'command': mode_command, 'tools': tools, 'environment': environment,
-                            'sourceRoot': str(self.root.resolve(strict=True))})
+        def compilation_context():
+            tools = [tool_identity(tool, self.root, self.environment)
+                     for tool in (command[0], self.environment.get('RUSTC', 'rustc'))]
+            environment = {key: value for key, value in self.environment.items()
+                           if key.startswith(('RUST', 'CARGO_BUILD_', 'CARGO_TARGET_')) and key != 'CARGO_TARGET_DIR'}
+            mode_command = command
+            if command[1] == 'test' and '--' in command[2:]:
+                mode_command = command[:command.index('--', 2)]
+            return digest_json({'command': mode_command, 'tools': tools, 'environment': environment,
+                                'sourceRoot': str(self.root.resolve(strict=True))})
+        mode = compilation_context()
         state = self._state()
         previous = state['modes'].get(mode, {})
         qualified = previous.get('packages', {}) if isinstance(previous, dict) else {}
@@ -451,8 +458,9 @@ class CargoCache:
                     or not self._matches_generated(old.get('generated'), item['customBuild'])):
                 forced.add(key)
         # Invalidate success before any touch/compiler can alter shared outputs.
-        # A failed or interrupted command leaves pending, never old A-qualified
-        # state after partially compiling B. The next attempt is conservative.
+        # Unknown/interrupted compilation leaves pending, never old A-qualified
+        # state after partially compiling B. A completed failure may qualify only
+        # its completed dependency libraries. Test outcomes are not compiler hints.
         self._write({'schemaVersion': 1, 'pending': True, 'modes': {}})
         affected = self._invalidate_local_fingerprints(inputs, forced, metadata, command) or set()
         for key in forced:
@@ -463,12 +471,30 @@ class CargoCache:
                     raise ValueError('Local entry changed while invalidating Cargo mtime')
         artifacts = []
         build_outputs = []
+        build_finished = None
+        failed_packages = set()
+        events_after_failure = False
         log = None if output is None else Path(output).open('xb')
         try:
             def consume(line):
+                nonlocal build_finished, events_after_failure
                 if log:
                     log.write(line)
                     log.flush()
+                # Cargo emits no more compiler JSON after build-finished. Test
+                # output, even JSON resembling a Cargo event, cannot qualify a unit.
+                if build_finished is not None:
+                    if build_finished is False:
+                        try:
+                            trailing = json.loads(line)
+                        except (ValueError, UnicodeError):
+                            trailing = None
+                        if isinstance(trailing, dict) and trailing.get('reason') in (
+                                'compiler-artifact', 'build-script-executed',
+                                'compiler-message', 'build-finished'):
+                            events_after_failure = True
+                    print(line.decode('utf-8', errors='replace'), end='', file=sys.stderr)
+                    return
                 try:
                     message = json.loads(line)
                 except (ValueError, UnicodeError):
@@ -482,43 +508,157 @@ class CargoCache:
                         on_message(message)
                 elif message.get('reason') == 'build-script-executed':
                     build_outputs.append(message)
-                elif message.get('reason') == 'compiler-message' and message.get('message', {}).get('rendered'):
-                    print(message['message']['rendered'], end='', file=sys.stderr)
+                elif message.get('reason') == 'build-finished':
+                    if type(message.get('success')) is not bool:
+                        raise ValueError('Cargo build-finished success must be a boolean')
+                    build_finished = message['success']
+                elif message.get('reason') == 'compiler-message':
+                    diagnostic = message.get('message', {})
+                    if diagnostic.get('level') == 'error':
+                        failed_packages.add(message.get('package_id'))
+                    if diagnostic.get('rendered'):
+                        print(diagnostic['rendered'], end='', file=sys.stderr)
             code = stream_owned_process(command, self.root, self.environment, consume)
-            if code:
-                raise subprocess.CalledProcessError(code, command)
-            current = compiler_inputs(self.root, self.target, metadata, self.extra_inputs)
-            if {key: item['sha256'] for key, item in current.items()} != {key: item['sha256'] for key, item in inputs.items()}:
-                raise ValueError('Compiler inputs changed during Cargo; source hint remains pending')
-            successful = {}
-            local_ids = {item['id'] for item in inputs.values()}
-            for message in artifacts:
-                if (message['package_id'] in affected - local_ids
-                        and message.get('fresh') is not False):
-                    raise ValueError('Cargo reused an unqualified reverse dependency unit: ' + message['package_id'])
-            for key, item in inputs.items():
-                messages = [message for message in artifacts if message['package_id'] == item['id']]
-                if not messages:
-                    continue  # An unselected local package is not qualified by this command.
-                for message in messages:
-                    if Path(message['target']['src_path']).absolute() not in item['entries']:
-                        raise ValueError('Cargo local target differs from actual metadata entry')
-                    if key in forced and message.get('fresh') is not False:
-                        raise ValueError(f'Cargo reused an unqualified local unit: {key}')
-                names = [name for message in messages for name in message['filenames']]
-                generated = self._generated([event for event in build_outputs if event['package_id'] == item['id']])
-                if item['customBuild'] and not generated:
-                    raise ValueError(f'Cargo did not qualify actual local build-script outputs: {key}')
-                if key not in forced and generated != qualified[key].get('generated'):
-                    raise ValueError(f'Local build-script outputs changed without qualified inputs: {key}')
-                successful[key] = {'sha256': item['sha256'], 'artifacts': self._witness(names), 'generated': generated}
-            modes = dict(state['modes'])
-            modes[mode] = {'packages': successful}
-            while len(modes) > 16:
-                del modes[next(iter(modes))]
-            self._write({'schemaVersion': 1, 'pending': False, 'modes': modes})
+            failure = subprocess.CalledProcessError(code, command) if code else None
+            partial = failure is not None and build_finished is False and 0 < code < 128
+            # A successful build followed by a failed test keeps its original
+            # qualification. Failed compilation can retain only completed dependency
+            # libraries; signals/abnormal exits and incomplete streams stay pending.
+            if failure and (code < 0 or code in (130, 143, 0xC000013A)
+                            or (command[1] != 'test' and not partial)):
+                raise failure
+            try:
+                if not partial and build_finished is not True:
+                    raise ValueError('Cargo did not confirm successful compilation; source hint remains pending')
+                if events_after_failure:
+                    raise ValueError('Cargo emitted compiler events after failed completion; source hint remains pending')
+                if compilation_context() != mode:
+                    raise ValueError('Compiler tools or context changed during Cargo; source hint remains pending')
+                eligible = None
+                if partial:
+                    eligible = self._partial_dependency_ids(command, metadata, artifacts, failed_packages)
+                    if not eligible:
+                        raise ValueError('Failed Cargo command has no qualified dependency libraries; source hint remains pending')
+                successful = self._qualify_compilation(metadata, inputs, artifacts, build_outputs,
+                                                      forced, affected, qualified, eligible=eligible)
+                if partial and not successful:
+                    raise ValueError('Failed Cargo command has no qualified local dependencies; source hint remains pending')
+                modes = dict(state['modes'])
+                modes[mode] = {'packages': successful}
+                while len(modes) > 16:
+                    del modes[next(iter(modes))]
+                self._write({'schemaVersion': 1, 'pending': False, 'modes': modes})
+            except Exception as error:
+                if failure:
+                    failure.add_note(f'Compilation hint was not retained: {type(error).__name__}: {error}')
+                    raise failure from error
+                raise
+            if failure:
+                raise failure
             return {'artifacts': artifacts, 'forced': sorted(forced), 'mode': mode,
                     'rebuildPackages': sorted(affected)}
         finally:
             if log:
                 log.close()
+
+    def _partial_dependency_ids(self, command, metadata, artifacts, failed_packages):
+        """Select completed dependency libraries, never an invocation's selected roots.
+
+        Only explicit, unambiguous package names are supported here. Other Cargo
+        selection forms keep the original conservative failure behavior. This is
+        not a replacement for Cargo's per-unit fingerprints: an unreported unit is
+        never marked complete, and an invalidated or failed unit stays Cargo-dirty.
+        """
+        selected = []
+        iterator = iter(command[2:])
+        for argument in iterator:
+            if argument == '--':
+                break
+            if argument in ('--workspace', '--all', '--exclude') or argument.startswith('--exclude='):
+                return set()
+            if argument in ('-p', '--package'):
+                selected.append(next(iterator, None))
+            elif argument.startswith('--package='):
+                selected.append(argument.partition('=')[2])
+            elif argument.startswith('-p'):
+                selected.append(argument[2:])
+        if not selected or any(not name for name in selected):
+            return set()
+        packages = metadata.get('packages', [])
+        roots = set()
+        for name in selected:
+            matches = [package['id'] for package in packages if package['name'] == name]
+            if len(matches) != 1:
+                return set()
+            roots.add(matches[0])
+        nodes = {node['id']: set(node['dependencies'])
+                 for node in metadata.get('resolve', {}).get('nodes', [])}
+        if not roots.issubset(nodes):
+            return set()
+
+        def dependencies(start):
+            found, pending = set(), list(nodes.get(start, ()))
+            while pending:
+                dependency = pending.pop()
+                if dependency not in found:
+                    found.add(dependency)
+                    pending.extend(nodes.get(dependency, ()))
+            return found
+
+        closure = set().union(*(dependencies(root) for root in roots))
+        locals_ = {package['id'] for package in packages if package.get('source') is None}
+        eligible = set()
+        for package in (closure & locals_) - roots - failed_packages:
+            messages = [message for message in artifacts if message['package_id'] == package]
+            library = False
+            for message in messages:
+                kind = message.get('target', {}).get('kind')
+                if (kind not in (['lib'], ['proc-macro'], ['custom-build'])
+                        or message.get('profile', {}).get('test') is not False
+                        or not message.get('filenames')):
+                    break
+                library |= kind != ['custom-build']
+            else:
+                if library:
+                    eligible.add(package)
+        # Do not let a completed parent disguise an unqualified local child (or
+        # an explicitly failed registry child). The metadata graph can include
+        # inactive/dev edges; refusing extra reuse is safer than guessing units.
+        return {package for package in eligible
+                if not (dependencies(package) & failed_packages)
+                and (dependencies(package) & locals_).issubset(eligible)}
+
+    def _qualify_compilation(self, metadata, inputs, artifacts, build_outputs, forced, affected, qualified,
+                             *, eligible=None):
+        """Qualify compiler outputs only; this does not inspect or cache test results."""
+        current = compiler_inputs(self.root, self.target, metadata, self.extra_inputs)
+        if {key: item['sha256'] for key, item in current.items()} != {key: item['sha256'] for key, item in inputs.items()}:
+            raise ValueError('Compiler inputs changed during Cargo; source hint remains pending')
+        successful = {}
+        local_ids = {item['id'] for item in inputs.values()}
+        for message in artifacts:
+            if (message['package_id'] in affected - local_ids
+                    and message.get('fresh') is not False):
+                raise ValueError('Cargo reused an unqualified reverse dependency unit: ' + message['package_id'])
+        for key, item in inputs.items():
+            if eligible is not None and item['id'] not in eligible:
+                continue
+            messages = [message for message in artifacts if message['package_id'] == item['id']]
+            if not messages:
+                continue  # An unselected local package is not qualified by this command.
+            for message in messages:
+                if Path(message['target']['src_path']).absolute() not in item['entries']:
+                    raise ValueError('Cargo local target differs from actual metadata entry')
+                if (key in forced or (eligible is not None and item['id'] in affected)) and message.get('fresh') is not False:
+                    raise ValueError(f'Cargo reused an unqualified local unit: {key}')
+            names = [name for message in messages for name in message['filenames']]
+            generated = self._generated([event for event in build_outputs if event['package_id'] == item['id']])
+            if item['customBuild'] and not generated:
+                raise ValueError(f'Cargo did not qualify actual local build-script outputs: {key}')
+            if key not in forced and generated != qualified[key].get('generated'):
+                raise ValueError(f'Local build-script outputs changed without qualified inputs: {key}')
+            witnesses = self._witness(names)
+            if not witnesses:
+                raise ValueError(f'Cargo did not report actual local artifacts: {key}')
+            successful[key] = {'sha256': item['sha256'], 'artifacts': witnesses, 'generated': generated}
+        return successful

@@ -1,5 +1,6 @@
 """Windows ZIP/MSIX generation. Called only by mvp.py; never installs or signs."""
 import base64
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import io
 import json
@@ -12,6 +13,8 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
+from artifact_lifecycle import ArtifactInvocation
+from cargo_cache import target_lock
 from package_inputs import container_members, dependency_licenses, inventory, is_reparse, parse_json, read_checked, sha256, zip_bytes
 
 NS = {
@@ -365,6 +368,12 @@ def verify_containers(common, manifest_bytes, msix, portable):
 
 def package_windows(root, artifacts, version, contract, materials, tools, *, output_root, before_finalize):
     """Generate once, run this invocation's full checks, then qualify unchanged bytes."""
+    with ExitStack() as lifecycle:
+        return _package_windows(root, artifacts, version, contract, materials, tools,
+                                output_root=output_root, before_finalize=before_finalize, lifecycle=lifecycle)
+
+
+def _package_windows(root, artifacts, version, contract, materials, tools, *, output_root, before_finalize, lifecycle):
     if not callable(before_finalize):
         raise TypeError('A full-product check callback is required')
     if os.name != 'nt':
@@ -418,8 +427,11 @@ def package_windows(root, artifacts, version, contract, materials, tools, *, out
     manifest_bytes = manifest(contract, package_version)
     # All input/role/license/material checks precede this create-new boundary.
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
-    destination = output_root / 'dist' / f'weftext-{version}-local-{stamp}'
-    destination.mkdir(parents=True, exist_ok=False)
+    with target_lock(artifacts.target_directory):
+        invocation = lifecycle.enter_context(ArtifactInvocation(output_root, artifacts.target_directory, operation='package'))
+        print(f'Artifact invocation: {invocation.path}', flush=True)
+        destination = invocation.create_directory('dist', f'weftext-{version}-local-{stamp}')
+        invocation.add_reference(destination, artifacts.catalog_path.parent, allow_unknown=True)
     incomplete = destination / 'INCOMPLETE.json'
     phase = 'generatingContainers'
     try:
@@ -503,6 +515,8 @@ def package_windows(root, artifacts, version, contract, materials, tools, *, out
         }
         with (destination / 'PACKAGE.json').open('x', encoding='utf-8') as stream:
             stream.write(json.dumps(receipt, ensure_ascii=False, indent=2))
+        invocation.bind_receipt(destination, destination / 'PACKAGE.json')
+        invocation.retain(destination, 'frozen-delivery')
         incomplete.unlink()
     except BaseException as error:
         try:

@@ -157,7 +157,7 @@ class EntrySelection(unittest.TestCase):
                     patch.object(mvp, 'load_contract', return_value={}), \
                     patch.object(mvp, 'qualify', return_value={}), \
                     patch.object(mvp, 'run', side_effect=before_install), \
-                    patch.object(mvp.uuid, 'uuid4', side_effect=[*tokens, tokens[0]]):
+                    patch.object(mvp, 'uuid4', side_effect=[*tokens, tokens[0]]):
                 for _ in tokens:
                     with self.assertRaises(RuntimeError) as caught:
                         mvp.build(True, package_input=True)
