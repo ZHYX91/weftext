@@ -1719,6 +1719,110 @@ fn backup_selected_corruption_and_same_bytes_record_replacement_are_not_accepted
 }
 
 #[test]
+fn rejected_capture_target_preserves_durable_draft_and_flush() {
+    let mut f = Fixture::new();
+    let missing_root = f.temp.path().join("missing-library");
+    let missing_parent = f.root.join("missing-parent");
+    for (root, parent) in [
+        (missing_root.clone(), missing_root),
+        (f.root.clone(), missing_parent),
+    ] {
+        assert!(!parent.exists());
+        let mut authored = input("Saved body\n第二行\nKEEP");
+        authored.root_input = CaptureText::from_text(&display(&root));
+        authored.parent_input = CaptureText::from_text(&display(&parent));
+        let initial = f
+            .core
+            .create_capture_draft(&fresh(), &fresh(), authored)
+            .unwrap();
+        let path = f.path(&initial);
+        let bytes = fs::read(&path).unwrap();
+        let before = f
+            .core
+            .capture_flush_receipt(
+                &initial.draft_id,
+                initial.revision,
+                initial.input_revision,
+                &initial.last_mutation.mutation_id,
+            )
+            .unwrap();
+        let error = f
+            .core
+            .select_capture_target(
+                &initial.draft_id,
+                initial.revision,
+                &fresh(),
+                &root,
+                &parent,
+                None,
+            )
+            .unwrap_err();
+        assert_eq!(error.code, "captureTargetRejected");
+        let cause = error.causes.as_slice().first().unwrap();
+        assert_eq!(cause.code, "missing");
+        assert!(!cause.diagnostics.is_empty());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let actual = f.core.read_capture_draft(&initial.draft_id).unwrap();
+        assert_eq!(
+            serde_json::to_value(&actual).unwrap(),
+            serde_json::to_value(&initial).unwrap()
+        );
+        assert_eq!(actual.revision, initial.revision);
+        assert_eq!(actual.input_revision, initial.input_revision);
+        assert!(actual.target.is_none());
+        assert!(actual.pending.is_none());
+        let after = f
+            .core
+            .capture_flush_receipt(
+                &actual.draft_id,
+                actual.revision,
+                actual.input_revision,
+                &actual.last_mutation.mutation_id,
+            )
+            .unwrap();
+        assert_eq!(after.record_digest, hash(&bytes));
+        assert_eq!(after.record_digest, before.record_digest);
+        assert_eq!(after.record_revision, before.record_revision);
+        assert_eq!(after.input_revision, before.input_revision);
+        assert_eq!(after.last_mutation_id, before.last_mutation_id);
+        assert!(after.pending_operation_id.is_none());
+        assert_eq!(f.core.capture_storage_status().unwrap().retained_stages, 0);
+    }
+}
+
+#[test]
+fn capture_target_write_failure_is_not_a_rejected_target() {
+    let mut f = Fixture::new();
+    let initial = f.create();
+    let root = f.root.clone();
+    let path = f.path(&initial);
+    let bytes = fs::read(&path).unwrap();
+    for point in ["captureStageCreated", "captureStageFlushed"] {
+        hosted::set_test_failpoint(point);
+        let error = f
+            .core
+            .select_capture_target(
+                &initial.draft_id,
+                initial.revision,
+                &fresh(),
+                &root,
+                &root,
+                None,
+            )
+            .unwrap_err();
+        assert_eq!(error.code, "injectedFailure");
+        assert_ne!(error.code, "captureTargetRejected");
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let actual = f.core.read_capture_draft(&initial.draft_id).unwrap();
+        assert_eq!(
+            serde_json::to_value(actual).unwrap(),
+            serde_json::to_value(&initial).unwrap()
+        );
+    }
+    assert_eq!(f.core.capture_storage_status().unwrap().retained_stages, 2);
+}
+
+#[test]
 fn interrupted_stage_never_poisoned_formal_list_or_previous_durable_record() {
     let mut f = Fixture::new();
     let initial = f.create();

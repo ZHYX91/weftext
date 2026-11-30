@@ -2245,7 +2245,14 @@ impl Core {
                 UiMessage::error_core_capture_draft_pending_capture_target_immutable(),
             ));
         }
-        let (library, target) = self.capture_target(root, parent, hosted_slot)?;
+        // This qualification has not changed or published the capture record.
+        // Keep it distinct from an unconfirmed capture_finish/write below.
+        let (library, target) =
+            self.capture_target(root, parent, hosted_slot)
+                .map_err(|error| {
+                    CoreError::new("captureTargetRejected", error.explanation.clone())
+                        .caused_by(error)
+                })?;
         if let CaptureLibrary::Bound { binding: original } = &draft.scope.library
             && library
                 != (CaptureLibrary::Bound {

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ApiError } from "./api-error";
 import { CaptureController } from "./capture-controller";
-import { CapturePersistence, captureString, captureText, emptyCaptureInput, type CaptureDraftRecord, type CaptureTransport } from "./capture-draft-state";
+import { CapturePersistence, CapturePersistenceConflict, CaptureTargetRejected, captureString, captureText, emptyCaptureInput, type CaptureDraftRecord, type CaptureTransport } from "./capture-draft-state";
+import { message } from "./ui-locale";
 
 const initial = (): CaptureDraftRecord => ({ version: 2, draftId: crypto.randomUUID(), revision: 1, inputRevision: 1, inputCut: "full", lastMutation: { kind:"input", mutationId: crypto.randomUUID(), fingerprint: "a".repeat(64), resultingRevision: 1 }, currentInput: emptyCaptureInput(), pending: null, target: null });
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
-function fixture(intercept?: (path: string, payload: Record<string, any>) => Promise<void>) {
-  let record = initial();
+function fixture(intercept?: (path: string, payload: Record<string, any>) => Promise<void>, seed = initial()) {
+  let record = structuredClone(seed);
   const calls: { path: string; payload: Record<string, any> }[] = [];
   const request: CaptureTransport = async <T>(path: string, body: unknown) => {
     const payload = structuredClone(body) as Record<string, any>;
@@ -106,4 +108,95 @@ test("a restarted author-only Core cut cannot become a full form by checkpoint, 
  await assert.rejects(controller.prepareClose(()=>{}));
  assert.equal(controller.freezeClose({ownerGeneration:controller.ownerGeneration,editRevision:0}),false);
  assert.deepEqual(calls,[]);
+});
+
+test("a prewrite target rejection preserves the durable draft and still closes through a real flush", async () => {
+  const seed = initial();
+  seed.target = { rootHint: "R", parent: { kind: "libraryRoot" }, hostedSlot: null };
+  const rejection = new ApiError("captureTargetRejected", message("common.unavailable"));
+  const f = fixture(async path => { if (path.endsWith("/target")) throw rejection; }, seed);
+  const input = f.controller.state.input;
+  input.body = captureText("durable body\ud800\0");
+  input.rootInput = captureText("R"); input.parentInput = captureText("R/missing");
+  f.controller.edit(input); await f.controller.drain();
+  const durable = f.record();
+
+  await assert.rejects(f.controller.selectTarget({ root: "R", parent: "R/missing" }), CaptureTargetRejected);
+  await f.controller.drain();
+  assert.deepEqual(f.record(), durable);
+  assert.deepEqual(f.controller.state.draft, durable);
+  assert.deepEqual(f.controller.state.input, durable.currentInput);
+  assert.equal(f.controller.state.blocked, false);
+  assert.equal(f.controller.state.persisting, false);
+  assert.equal(f.calls.some(call => call.path.endsWith("/flush")), false);
+
+  const proof = await f.controller.prepareClose(() => {});
+  assert.equal(f.calls.filter(call => call.path.endsWith("/flush")).length, 1);
+  assert.equal(f.calls.filter(call => call.path.endsWith("/target")).length, 1);
+  assert.equal(proof.recordRevision, durable.revision);
+  assert.equal(proof.inputRevision, durable.inputRevision);
+  assert.equal(proof.lastMutationId, durable.lastMutation.mutationId);
+  assert.equal(f.controller.freezeClose(proof), true);
+});
+
+test("input queued while a target is rejected remains ordered and durably reaches the close flush", async () => {
+  const entered = deferred(), release = deferred();
+  const f = fixture(async path => {
+    if (!path.endsWith("/target")) return;
+    entered.resolve(); await release.promise;
+    throw new ApiError("captureTargetRejected", message("common.unavailable"));
+  });
+  const first = f.controller.state.input; first.body = captureText("before target");
+  f.controller.edit(first); await f.controller.drain();
+  const rejected = assert.rejects(f.controller.selectTarget({ root: "missing", parent: "missing" }), CaptureTargetRejected);
+  await entered.promise;
+  const later = f.controller.state.input; later.body = captureText("newer body\udc00\0");
+  f.controller.edit(later);
+  release.resolve(); await rejected; await f.controller.drain();
+
+  assert.equal(captureString(f.record().currentInput.body), "newer body\udc00\0");
+  assert.equal(f.record().target, null);
+  assert.equal(f.controller.state.blocked, false);
+  assert.deepEqual(f.calls.map(call => call.path.split("/").at(-1)), ["input", "target", "input"]);
+  const proof = await f.controller.prepareClose(() => {});
+  assert.equal(proof.inputRevision, f.record().inputRevision);
+  assert.equal(f.controller.freezeClose(proof), true);
+});
+
+test("target write or transport uncertainty retains the blocked job and never reaches a close flush", async () => {
+  for (const code of ["io", "missing", "networkRequest"]) {
+    const failure = new ApiError(code, message("common.unavailable"));
+    const f = fixture(async path => { if (path.endsWith("/target")) throw failure; });
+    const input = f.controller.state.input; input.body = captureText(`durable ${code}`);
+    f.controller.edit(input); await f.controller.drain();
+    const durable = f.record();
+    await assert.rejects(f.controller.selectTarget({ root: "R", parent: "R" }), CapturePersistenceConflict);
+    assert.equal(f.controller.state.blocked, true);
+    await assert.rejects(f.controller.drain(), CapturePersistenceConflict);
+    const later = f.controller.state.input; later.body = captureText("not yet durable"); f.controller.edit(later);
+    await assert.rejects(f.controller.prepareClose(() => {}), CapturePersistenceConflict);
+    assert.deepEqual(f.record(), durable);
+    assert.equal(f.controller.freezeClose({ ownerGeneration: f.controller.ownerGeneration, editRevision: f.controller.editRevision }), false);
+    assert.equal(f.calls.filter(call => call.path.endsWith("/target")).length, 1);
+    assert.equal(f.calls.some(call => call.path.endsWith("/flush")), false);
+    assert.equal(f.calls.filter(call => call.path.endsWith("/input")).length, 1);
+  }
+});
+
+test("input persistence and flush failures still refuse close after the target rejection change", async () => {
+  const inputFailure = new ApiError("io", message("common.unavailable"));
+  const blocked = fixture(async path => { if (path.endsWith("/input")) throw inputFailure; });
+  const input = blocked.controller.state.input; input.body = captureText("unconfirmed input"); blocked.controller.edit(input);
+  await assert.rejects(blocked.controller.drain(), CapturePersistenceConflict);
+  await assert.rejects(blocked.controller.prepareClose(() => {}), CapturePersistenceConflict);
+  assert.equal(blocked.controller.state.blocked, true);
+  assert.equal(blocked.calls.some(call => call.path.endsWith("/flush")), false);
+
+  const flushFailure = new ApiError("io", message("common.unavailable"));
+  const unflushed = fixture(async path => { if (path.endsWith("/flush")) throw flushFailure; });
+  const durable = unflushed.controller.state.input; durable.body = captureText("saved before flush failure");
+  unflushed.controller.edit(durable); await unflushed.controller.drain();
+  await assert.rejects(unflushed.controller.prepareClose(() => {}), error => error === flushFailure);
+  assert.equal(unflushed.calls.filter(call => call.path.endsWith("/flush")).length, 1);
+  assert.equal(captureString(unflushed.record().currentInput.body), "saved before flush failure");
 });

@@ -536,6 +536,76 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
+    async fn real_http_rejected_target_preserves_durable_unassigned_draft() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("state");
+        let missing_root = temp.path().join("missing-library");
+        assert!(!missing_root.exists());
+        let host = std::sync::Arc::new(Host::start(data.clone()).await);
+        let checks_host = host.clone();
+        let checks = tokio::spawn(async move {
+            let id = uuid::Uuid::new_v4().to_string();
+            let create_id = uuid::Uuid::new_v4().to_string();
+            let target_id = uuid::Uuid::new_v4().to_string();
+            let root = missing_root.to_string_lossy().into_owned();
+            let input = CaptureInput {
+                body: weftext_core::CaptureText::from_text("Saved body\n第二行\nKEEP"),
+                root_input: weftext_core::CaptureText::from_text(&root),
+                parent_input: weftext_core::CaptureText::from_text(&root),
+                ..Default::default()
+            };
+            let created = checks_host
+                .json(
+                    "create",
+                    &json!({"draftId":id,"mutationId":create_id,"input":input,"target":null}),
+                )
+                .await;
+            assert!(created["target"].is_null());
+            assert_eq!(created["inputCut"], "full");
+            assert_eq!(created["currentInput"], serde_json::to_value(&input).unwrap());
+            let record = data.join("capture-drafts").join(format!("{id}.json"));
+            let bytes = std::fs::read(&record).unwrap();
+            let flush = json!({"draftId":id,"recordRevision":created["revision"],"inputRevision":created["inputRevision"],"lastMutationId":create_id});
+            let before = checks_host.json("flush", &flush).await;
+            let response = checks_host
+                .request(
+                    "target",
+                    &json!({"draftId":id,"mutationId":target_id,"expectedRevision":created["revision"],"target":{"root":root,"parent":root}}),
+                )
+                .await;
+            assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
+            let rejected: Value = response.json().await.unwrap();
+            let error = &rejected["error"];
+            assert_eq!(error["code"], "captureTargetRejected");
+            assert_eq!(error["details"]["kind"], "core");
+            assert_eq!(error["details"]["code"], "captureTargetRejected");
+            assert_eq!(error["causes"][0]["code"], "missing");
+            assert!(!error["causes"][0]["diagnostics"].as_array().unwrap().is_empty());
+            assert_eq!(error["details"]["causes"], error["causes"]);
+            assert_eq!(std::fs::read(&record).unwrap(), bytes);
+            let restored = checks_host.json("read", &json!({"draftId":id})).await;
+            assert_eq!(restored, created);
+            let after = checks_host.json("flush", &flush).await;
+            assert_eq!(after, before);
+            use sha2::{Digest, Sha256};
+            assert_eq!(
+                after["recordDigest"],
+                format!("{:x}", Sha256::digest(&bytes))
+            );
+            assert_eq!(after["inputCut"], "full");
+            assert!(after["pendingOperationId"].is_null());
+        })
+        .await;
+        // Release the real listener and Core even when an assertion above fails.
+        std::sync::Arc::try_unwrap(host)
+            .unwrap_or_else(|_| panic!("Capture HTTP checks still own the test host"))
+            .close()
+            .await;
+        checks.unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
     async fn real_http_restart_recovers_exact_input_and_pending_by_original_command() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("state");

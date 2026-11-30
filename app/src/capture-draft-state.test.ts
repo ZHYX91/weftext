@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NativeValue } from "./data-panel";
-import { CapturePersistence, CapturePersistenceConflict, captureInputForPersistence, restoreCaptureField, captureFieldCandidate, captureText, captureString, captureUtf8Ready, emptyCaptureInput, type CaptureDraftRecord, type CaptureTransport } from "./capture-draft-state";
+import { ApiError } from "./api-error";
+import { CapturePersistence, CapturePersistenceConflict, CaptureTargetRejected, captureInputForPersistence, restoreCaptureField, captureFieldCandidate, captureText, captureString, captureUtf8Ready, emptyCaptureInput, type CaptureDraftRecord, type CaptureTransport } from "./capture-draft-state";
+import { message } from "./ui-locale";
 const id = "00000000-0000-4000-8000-000000000001", mutationId = "00000000-0000-4000-8000-000000000002";
 const make = (): CaptureDraftRecord => ({ version: 2, draftId: id, revision: 2, inputRevision: 1, inputCut: "full", lastMutation: {kind:"input", mutationId, fingerprint: "a".repeat(64), resultingRevision: 2 }, currentInput: emptyCaptureInput(), pending: null, target: null });
 const transport = (run: (path: string, body: unknown) => unknown): CaptureTransport => async <T>(path: string, body: unknown) => await run(path, body) as T;
@@ -91,4 +93,69 @@ test("a durable flush ACK cannot permit closing after newer input or another rec
   const pending = store.flush(make(), serial, () => serial);serial++;release();await assert.rejects(pending, CapturePersistenceConflict);
   const wrong = new CapturePersistence(transport(() => ({ draftId: id, recordRevision: 1, inputRevision: 1, inputCut: "full", lastMutationId: mutationId, pendingOperationId: null, recordDigest: "b".repeat(64) })));
   await assert.rejects(wrong.flush(make(), serial, () => serial), CapturePersistenceConflict);
+});
+
+test("only a typed prewrite target rejection bypasses mutation uncertainty and retains its original error", async () => {
+  const original = new ApiError("captureTargetRejected", message("common.unavailable"), [], undefined,
+    [{ code: "missing", explanation: message("common.unavailable"), diagnostics: [{ origin: "os", text: "original target diagnostic" }] }]);
+  const calls: string[] = [];
+  const store = new CapturePersistence(transport(path => { calls.push(path); throw original; }));
+  await assert.rejects(store.mutate("target", { draftId: id, mutationId, expectedRevision: 2, target: { root: "missing", parent: "missing" } }), error => {
+    assert.ok(error instanceof CaptureTargetRejected);
+    assert.equal(error.original, original);
+    assert.equal(error.original.causes[0].code, "missing");
+    assert.equal(error.original.causes[0].diagnostics[0].text, "original target diagnostic");
+    return true;
+  });
+  assert.deepEqual(calls, ["/api/capture/draft/target"]);
+});
+
+test("generic target errors and untyped lookalikes remain uncertain even when the old draft is unchanged", async () => {
+  for (const original of [
+    ...["missing", "permissionDenied", "io", "captureRecordUnavailable", "networkRequest"].map(code => new ApiError(code, message("common.unavailable"))),
+    { code: "captureTargetRejected", message: "untyped response" },
+  ]) {
+    const latest = make(), calls: string[] = [];
+    const store = new CapturePersistence(transport(path => {
+      calls.push(path);
+      if (path.endsWith("/target")) throw original;
+      return { status: "supersededOrUnknown", draft: latest };
+    }));
+    await assert.rejects(store.mutate("target", { draftId: id, mutationId, expectedRevision: 2, target: { root: "R", parent: "R" } }), error => {
+      assert.ok(error instanceof CapturePersistenceConflict);
+      assert.equal(error.original, original); assert.deepEqual(error.latest, latest);
+      return true;
+    });
+    assert.deepEqual(calls, ["/api/capture/draft/target", "/api/capture/draft/mutation"]);
+  }
+});
+
+test("the prewrite target error code cannot exempt an input mutation from uncertainty", async () => {
+  const original = new ApiError("captureTargetRejected", message("common.unavailable"));
+  const calls: string[] = [];
+  const store = new CapturePersistence(transport(path => {
+    calls.push(path);
+    if (path.endsWith("/input")) throw original;
+    return { status: "supersededOrUnknown", draft: make() };
+  }));
+  await assert.rejects(store.mutate("input", { draftId: id, mutationId, expectedRevision: 2, input: emptyCaptureInput() }), CapturePersistenceConflict);
+  assert.deepEqual(calls, ["/api/capture/draft/input", "/api/capture/draft/mutation"]);
+});
+
+test("a lost target ACK recovers only its exact applied original without dispatching another write", async () => {
+  const target = { root: "R", parent: "R" }, calls: string[] = [];
+  const applied = make();
+  applied.revision = applied.lastMutation.resultingRevision = 3;
+  applied.inputRevision = 2; applied.lastMutation.kind = "target";
+  applied.target = { rootHint: "R", parent: { kind: "libraryRoot" }, hostedSlot: null };
+  applied.currentInput.body = captureText("still durable");
+  const store = new CapturePersistence(transport((path, body) => {
+    calls.push(path);
+    if (path.endsWith("/target")) throw new ApiError("networkRequest", message("common.unavailable"));
+    assert.deepEqual(body, { draftId: id, mutationId, command: { expectedRevision: 2, target, kind: "target" } });
+    return { status: "applied", draft: applied };
+  }));
+  const actual = await store.mutate("target", { draftId: id, mutationId, expectedRevision: 2, target });
+  assert.deepEqual(actual, applied);
+  assert.deepEqual(calls, ["/api/capture/draft/target", "/api/capture/draft/mutation"]);
 });

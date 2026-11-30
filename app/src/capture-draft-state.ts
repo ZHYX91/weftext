@@ -3,6 +3,7 @@ import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidi
 import type { NativeValue } from "./data-panel";
 import type { ValuePath } from "./author-input";
 import { parseStrictJson } from "./strict-json";
+import { ApiError } from "./api-error";
 /** Raw JS code units, deliberately not Unicode scalars or a UTF-8 byte buffer. */
 export interface CaptureText {
     utf16: number[];
@@ -354,6 +355,11 @@ function record(value: CaptureDraftRecord, id: string): CaptureDraftRecord {
 export class CapturePersistenceConflict extends UiError {
     constructor(public latest?: CaptureDraftRecord, public original?: unknown) { super(uiMessage("captureDraftState.persistenceUnconfirmed")); }
 }
+/** Core rejected target qualification before changing the capture record.
+ * This is not a persistence acknowledgement or a generic write failure. */
+export class CaptureTargetRejected extends UiError {
+    constructor(public readonly original: ApiError) { super(errorUiText(original)); }
+}
 /** One Core authority. A lost response queries the same mutation, never replays newer input. */
 export class CapturePersistence {
     constructor(private readonly request: CaptureTransport) { }
@@ -372,6 +378,8 @@ export class CapturePersistence {
             return actual;
         }
         catch (original) {
+            if (route === "target" && original instanceof ApiError && original.code === "captureTargetRejected")
+                throw new CaptureTargetRejected(original);
             let lookup: {
                 status: string;
                 draft: CaptureDraftRecord;
