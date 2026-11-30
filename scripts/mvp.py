@@ -339,6 +339,8 @@ def _check(artifacts, groups, lifecycle):
         checked(sys.executable, 'scripts/test_ci_windows_package.py')
         checked(sys.executable, 'scripts/test_ci_product_scope.py')
         checked(sys.executable, 'scripts/test_artifact_lifecycle.py')
+        checked(sys.executable, 'scripts/test_linux_controlled_serve.py')
+        checked(sys.executable, 'scripts/test_linux_controlled_probe.py')
         checked(sys.executable, 'scripts/test_build_receipt.py')
         checked(sys.executable, 'scripts/test_mvp_entry.py')
         checked(sys.executable, 'scripts/test_cli_contract_support.py')

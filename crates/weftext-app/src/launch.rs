@@ -402,15 +402,19 @@ async fn controlled_hosted(args: ServeArgs, data: PathBuf) -> Result<(), ServeEr
         if error.is::<crate::hosted::PairingMismatch>(){ServeError{code:"syncPairingMismatch",diagnostic:"Persisted sync pairing differs from configuration; existing grants cannot silently move to another family", local_origin: None }}
         else{ServeError{code:"hostedConfiguration",diagnostic:"The controlled hosted configuration could not be bound", local_origin: None }}
     })?;
-    let ready = serde_json::json!({"schemaVersion":1,"kind":"ready","url":service.origin(),"serviceAuthority":{"kind":"linuxControlledService","storageProfile":weftext_core::STORAGE_PROFILE}});
+    let service_run_id = uuid::Uuid::new_v4().to_string();
+    let authority = serde_json::json!({"kind":"linuxControlledService","storageProfile":weftext_core::STORAGE_PROFILE});
+    let ready = serde_json::json!({"schemaVersion":1,"kind":"ready","url":service.origin(),
+        "serviceRunId":service_run_id,"serviceAuthority":authority});
     // No Windows PID/FILETIME/broker identity is invented on this platform.
-    let output = (|| -> io::Result<()> {
+    let write_message = |value: &serde_json::Value| -> io::Result<()> {
         use std::io::Write;
         let mut stdout = std::io::stdout().lock();
-        serde_json::to_writer(&mut stdout, &ready)?;
+        serde_json::to_writer(&mut stdout, value)?;
         stdout.write_all(b"\n")?;
         stdout.flush()
-    })();
+    };
+    let output = write_message(&ready);
     let output_failed = output.is_err();
     service.serve_until(async move{if !output_failed{tokio::select!{_ = terminate.recv()=>{},_ = tokio::signal::ctrl_c()=>{}}}}).await.map_err(|_|ServeError{code:"shutdownUnknown",diagnostic:"The controlled service did not confirm accepted-work drain and final Core release", local_origin: None })?;
     if output_failed {
@@ -420,7 +424,17 @@ async fn controlled_hosted(args: ServeArgs, data: PathBuf) -> Result<(), ServeEr
             local_origin: None,
         })
     } else {
-        Ok(())
+        // This is emitted only after serve_until has drained accepted work and
+        // dropped the final Core authority. It is not a broker/cgroup, guest or
+        // resource-slot closeout receipt; those remain with the native owner.
+        let stopped = serde_json::json!({"schemaVersion":1,"kind":"stopped",
+            "serviceRunId":service_run_id,"serviceAuthority":authority,
+            "acceptedWorkDrained":true,"coreReleased":true});
+        write_message(&stopped).map_err(|_| ServeError {
+            code: "shutdownReceipt",
+            diagnostic: "The controlled service drained, but its final receipt was not confirmed",
+            local_origin: None,
+        })
     }
 }
 
