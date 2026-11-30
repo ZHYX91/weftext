@@ -107,7 +107,7 @@ export interface QueryPlan {
         }[];
         aggregates: {
             name: string;
-            op: "count" | "sum" | "min" | "max";
+            op: "count" | "sum" | "min" | "max" | "avg" | "countDistinct" | "countValues";
             expr?: string;
         }[];
     };

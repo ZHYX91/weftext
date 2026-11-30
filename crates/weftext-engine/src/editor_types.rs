@@ -162,6 +162,10 @@ pub enum EditIntent {
         range: SourceRange,
         enabled: bool,
     },
+    SetLink {
+        range: SourceRange,
+        target: String,
+    },
     SetInline {
         range: SourceRange,
         format: InlineFormat,

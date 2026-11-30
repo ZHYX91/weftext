@@ -51,3 +51,5 @@
 .project-query-peek details, .project-query-fields section { margin-block: 1rem; }
 .project-query-fields { min-width: 0; border: 0; padding: 0; }
 .project-query-fields button, .project-query-peek > button { margin-inline-end: .4rem; }
+.welcome-recent { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem; margin-block: .8rem; }
+.welcome-recent h3 { width: 100%; margin: 0; font-size: 1rem; }

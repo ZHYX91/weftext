@@ -59,9 +59,19 @@ impl QueryRelativeDate {
             .map_err(|_| DataError::new(UiMessage::error_data_query_relative_date_zone()))?;
         let today = reference.with_timezone(&zone).date_naive();
         let (start, end) = self.period.range(today)?;
-        let field = format!("field({})", serde_json::to_string(&self.field)?);
-        let guarded = |condition: String| format!("!isAbsent({field}) && !isNull({field}) && ({condition})");
-        let upper_only = matches!(self.period, QueryDatePeriod::BeforeToday | QueryDatePeriod::ThroughToday);
+        let field = match self.field.as_str() {
+            "fileCreated" | "fileModified" if matches!(self.date_kind, QueryDateKind::Instant) => {
+                self.field.clone()
+            }
+            "fileCreated" | "fileModified" => return Err(invalid_period()),
+            _ => format!("field({})", serde_json::to_string(&self.field)?),
+        };
+        let guarded =
+            |condition: String| format!("!isAbsent({field}) && !isNull({field}) && ({condition})");
+        let upper_only = matches!(
+            self.period,
+            QueryDatePeriod::BeforeToday | QueryDatePeriod::ThroughToday
+        );
         if matches!(self.date_kind, QueryDateKind::Endpoint) {
             let zone = serde_json::to_string(&self.time_zone)?;
             let first = format!("calendarDayBound({field}, {zone}, 'first')");
@@ -95,7 +105,11 @@ impl QueryRelativeDate {
         Ok(guarded(if upper_only {
             format!("{field} < {}", literal(end)?)
         } else {
-            format!("{field} >= {} && {field} < {}", literal(start)?, literal(end)?)
+            format!(
+                "{field} >= {} && {field} < {}",
+                literal(start)?,
+                literal(end)?
+            )
         }))
     }
 }
@@ -151,7 +165,12 @@ impl QueryDatePeriod {
                     ))
                 } else if next {
                     let next_start = start.checked_add_months(span).ok_or_else(invalid_period)?;
-                    Ok((next_start, next_start.checked_add_months(span).ok_or_else(invalid_period)?))
+                    Ok((
+                        next_start,
+                        next_start
+                            .checked_add_months(span)
+                            .ok_or_else(invalid_period)?,
+                    ))
                 } else {
                     Ok((
                         start,

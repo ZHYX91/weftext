@@ -75,7 +75,11 @@ fn task_due_keeps_month_precision_and_projects_instants_in_the_query_zone() {
     let mut frozen = input(vec![
         note(A, "task", ", due: datetime(year: 2024, month: 3, day: 2)"),
         note(B, "task", r#", due: "2024-02-29T18:00:00.000000000001Z""#),
-        note(C, "task", r#", due: (calendar: "gregorian", version: "proleptic-gregorian.v1", precision: "month", year: 2024, month: 3)"#),
+        note(
+            C,
+            "task",
+            r#", due: (calendar: "gregorian", version: "proleptic-gregorian.v1", precision: "month", year: 2024, month: 3)"#,
+        ),
     ]);
     frozen.advanced = Some(FrozenAdvancedInput {
         reference_utc: Some("2024-03-01T02:00:00Z".parse().unwrap()),
@@ -93,8 +97,14 @@ fn task_due_keeps_month_precision_and_projects_instants_in_the_query_zone() {
     };
     let today = get(serde_json::json!({"kind":"today"}));
     assert_eq!(today.len(), 2);
-    let month = today.iter().find(|row| row.entity_key == Some(reference(C))).unwrap();
-    assert_eq!(month.cells["last"].native(), Some(&NativeValue::Date("2024-03-31".into())));
+    let month = today
+        .iter()
+        .find(|row| row.entity_key == Some(reference(C)))
+        .unwrap();
+    assert_eq!(
+        month.cells["last"].native(),
+        Some(&NativeValue::Date("2024-03-31".into()))
+    );
     let through = get(serde_json::json!({"kind":"throughToday"}));
     assert_eq!(through.len(), 1);
     assert_eq!(through[0].entity_key, Some(reference(B)));
@@ -151,6 +161,8 @@ fn projected_schema_parameters_validate_the_declared_shape_without_reinstallatio
         ..Default::default()
     };
     let mut frozen = input(vec![FrozenNote {
+        file_created: None,
+        file_modified: None,
         entity_key: reference(A),
         path: "resource:one".into(),
         source: String::new(),
@@ -292,6 +304,8 @@ fn trusted_query_metadata_grants_identity_and_types_without_any_source_payload()
     )
     .unwrap();
     let frozen = input(vec![FrozenNote {
+        file_created: None,
+        file_modified: None,
         entity_key: reference(A),
         path: "resource:one".into(),
         source: String::new(),
@@ -373,6 +387,8 @@ fn related_consumes_authorized_field_cells_and_control_types_without_parsing_a_b
             },
         );
         notes.push(FrozenNote {
+            file_created: None,
+            file_modified: None,
             entity_key: reference(id),
             path: format!("resource:{id}"),
             source: String::new(),
@@ -443,6 +459,8 @@ fn related_consumes_authorized_field_cells_and_control_types_without_parsing_a_b
 }
 fn note(id: &str, kind: &str, fields: &str) -> FrozenNote {
     FrozenNote {
+        file_created: None,
+        file_modified: None,
         entity_key: reference(id),
         path: format!("{id}/{id}.typ"),
         source: format!("#metadata((id: \"{id}\", types: (\"{kind}\",){fields})) <weftext>"),
@@ -634,6 +652,48 @@ fn distinct_undecided_keys_keep_confirmed_rows_partial() {
     assert_eq!(result.coverage, "partial");
     assert!(!result.aggregate_exact);
 }
+#[test]
+fn containing_note_is_a_trusted_context_and_not_the_candidate_or_a_wire_parameter() {
+    let schema = Schema::bundled().unwrap();
+    let plan = project("host.note == self");
+    let mut frozen = input(vec![note(A, "task", ""), note(B, "task", "")]);
+    let context = FrozenAdvancedInput {
+        host_note: Some(reference(B)),
+        ..Default::default()
+    };
+    assert!(
+        query_read_requirements(&plan, &schema, &context)
+            .unwrap()
+            .host_note
+    );
+    assert!(
+        serde_json::from_value::<FrozenAdvancedInput>(serde_json::json!({"hostNote":reference(A)}))
+            .is_err()
+    );
+    assert!(
+        !serde_json::to_string(&context)
+            .unwrap()
+            .contains(&reference(B))
+    );
+    frozen.advanced = Some(context);
+    let result = execute_query(&frozen, &plan, &schema).unwrap();
+    assert_eq!(result.coverage, "complete");
+    for row in result.rows {
+        let expected = row.entity_key == Some(reference(B));
+        assert_eq!(
+            row.cells.values().next().unwrap().native(),
+            Some(&NativeValue::Bool(expected))
+        );
+    }
+    frozen
+        .advanced
+        .as_mut()
+        .unwrap()
+        .parameters
+        .insert("host".into(), NativeValue::Text(reference(A)));
+    assert!(execute_query(&frozen, &plan, &schema).is_err());
+}
+
 #[test]
 fn related_forward_inverse_and_partial_do_not_guess_literal_targets() {
     let relation = Schema::bundled()
@@ -1540,6 +1600,51 @@ fn unproved_exact_union_branches_remain_partial_instead_of_raw_text_keys() {
 }
 
 #[test]
+fn metrics_count_only_filled_values_and_preserve_exact_typed_equality() {
+    let schema = custom_schema();
+    let frozen = input(vec![
+        note(A, "task", r#", exact: "0.10""#),
+        note(B, "task", r#", exact: "0.1""#),
+        note(C, "task", ""),
+    ]);
+    let plan: QueryPlan = serde_json::from_value(serde_json::json!({
+        "group": {"keys":[], "aggregates":[
+            {"name":"total","op":"count"},
+            {"name":"filled","op":"countValues","expr":"exact"},
+            {"name":"unique","op":"countDistinct","expr":"exact"},
+            {"name":"mean","op":"avg","expr":"exact"}
+        ]},
+        "order": [{"expr":"mean"}]
+    }))
+    .unwrap();
+    let result = execute_query(&frozen, &plan, &schema).unwrap();
+    assert_eq!(result.coverage, "complete");
+    let cells = &result.rows[0].cells;
+    for (name, count) in [("total", 3), ("filled", 2), ("unique", 1)] {
+        assert_eq!(
+            cells[name].native().and_then(NativeValue::integer),
+            Some(count)
+        );
+    }
+    assert_eq!(
+        cells["mean"].native().and_then(NativeValue::text),
+        Some("0.1")
+    );
+    assert_eq!(
+        result.terminal_schema["mean"],
+        QueryValueType::Scalar("exact_decimal".into())
+    );
+    let empty = execute_query(&input(vec![]), &plan, &schema).unwrap();
+    assert_eq!(empty.rows[0].cells["mean"], Cell::Absent);
+    assert_eq!(
+        empty.rows[0].cells["unique"]
+            .native()
+            .and_then(NativeValue::integer),
+        Some(0)
+    );
+}
+
+#[test]
 fn group_sort_compiles_terminal_aliases_and_precedes_author_take() {
     let frozen = input(vec![
         note(A, "task", ", status: \"open\", priority: \"high\""),
@@ -1706,5 +1811,36 @@ fn declared_defaults_use_native_values_and_follow_nested_plan_positions() {
     invalid["default"] = serde_json::Value::Null;
     assert!(
         serde_json::from_value::<QueryPlan>(serde_json::json!({"parameters":[invalid]})).is_err()
+    );
+}
+
+#[test]
+fn physical_file_time_filters_use_only_the_qualified_cut_and_typed_instants() {
+    let schema = Schema::bundled().unwrap();
+    let mut first = note(A, "task", "");
+    first.file_modified = Some(std::time::UNIX_EPOCH);
+    let mut second = note(B, "task", "");
+    second.file_modified = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(86_400));
+    let frozen = input(vec![first, second]);
+    let plan: QueryPlan = serde_json::from_value(serde_json::json!({
+        "where":{"field":"fileModified","dateKind":"instant","timeZone":"UTC",
+                 "period":{"kind":"between","start":"1970-01-02","end":"1970-01-02"}},
+        "select":[{"name":"when","expr":"fileModified"},{"name":"noBirth","expr":"isUnavailable(fileCreated)"}]
+    })).unwrap();
+    let reads = query_read_requirements(&plan, &schema, &FrozenAdvancedInput::default()).unwrap();
+    assert_eq!(
+        reads.products.into_iter().collect::<Vec<_>>(),
+        ["fileCreated", "fileModified"]
+    );
+    let result = execute_query(&frozen, &plan, &schema).unwrap();
+    assert_eq!(result.rows.len(), 1);
+    assert_eq!(result.rows[0].entity_key, Some(reference(B)));
+    assert_eq!(
+        result.rows[0].cells["noBirth"],
+        Cell::value(NativeValue::Bool(true))
+    );
+    assert_eq!(
+        result.rows[0].cells["when"],
+        Cell::value(NativeValue::Text("1970-01-02T00:00:00Z".into()))
     );
 }

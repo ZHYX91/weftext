@@ -252,6 +252,7 @@ export interface KnowledgePanel {
     environmentChanged(root: string): void;
     refresh(): Promise<void>;
     selectTab(tab: KnowledgePanelTab): void;
+    captureAnnotationSelection(): void;
     attachSurface(surface: HTMLElement | null, mappings?: KnowledgeTextMapping[]): void;
     dispose(): void;
 }
@@ -2087,6 +2088,16 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         environmentChanged,
         refresh,
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
+        captureAnnotationSelection() {
+            closeGuard.assertMutable();
+            const context = host.context();
+            if (!context?.selection) throw new UiError(uiMessage("knowledge.selectExactSourceRange"));
+            annotationTarget = "source_range";
+            annotationSelectionBasis = context;
+            annotationSelection = { ...context.selection };
+            tab = "annotations";
+            render();
+        },
         attachSurface(next, nextMappings = []) {
             closeGuard.assertMutable();
             clearOverlay();

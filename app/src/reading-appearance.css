@@ -1,0 +1,8 @@
+.reading-appearance-controls { position: relative; font: inherit; z-index: 5; }
+.reading-appearance-controls summary { cursor: pointer; padding: .35em .6em; }
+.reading-appearance-controls > div { position: absolute; inset-block-start: 100%; inset-inline-start: 0; padding: .8em; border: 1px solid #c4cbbd; border-radius: 5px; background: Canvas; color: CanvasText; box-shadow: 0 4px 16px #0002; }
+.reading-appearance-controls label { display: grid; grid-template-columns: 6em minmax(4em, 8em) 4em; gap: .4em; align-items: center; white-space: nowrap; }
+.reading-appearance-controls input { min-width: 0; width: 100%; }
+.flow-document.reading-appearance, .hosted-canvas .hosted-flow.reading-appearance { font-size: var(--reading-size, 16px); line-height: var(--reading-leading, 1.85); }
+.flow-document.reading-appearance { max-width: calc(var(--reading-width, 76ch) + 2 * clamp(16px, 6vw, 65px)); padding-inline: clamp(16px, 6vw, 65px); }
+.hosted-canvas .hosted-flow.reading-appearance > * { max-width: var(--reading-width, 76ch); margin-inline: auto; }

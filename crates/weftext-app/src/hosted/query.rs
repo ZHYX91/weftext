@@ -5,7 +5,15 @@ use std::path::Path;
 use weftext_core::{ConfigRole, SnapshotFile, SnapshotWitness};
 use weftext_data::{DefinitionSelection, NativeValue, QueryPlan, SavedQueryBinding, Schema};
 
-const PRODUCTS: [&str; 5] = ["title", "body", "headings", "types", "self"];
+const PRODUCTS: [&str; 7] = [
+    "title",
+    "body",
+    "headings",
+    "types",
+    "self",
+    "fileCreated",
+    "fileModified",
+];
 const QUERY_BYTES: usize = 32 * 1024 * 1024;
 
 fn budget_exceeded() -> ApiError {
@@ -1291,6 +1299,14 @@ pub(super) fn validate_definition(
         let effects = static_authority(&inner.grants_view(&actor)?, &configured, &demands)?;
         authority.fields = effects.fields;
         authority.products = effects.products;
+        if demands.host_note {
+            authority
+                .products
+                .entry(resource.into())
+                .or_default()
+                .insert("self".into());
+            context.host_note = Some(format!("weftext-node://{workspace}/{draft_id}"));
+        }
         authority.relations = effects.relations;
         authorize_authority(inner, &actor, &authority)?;
         let providers = provider_requirements(
@@ -1749,6 +1765,21 @@ fn capture(
                 authority.relations.insert(r.clone(), req.relations.clone());
             }
         }
+        if demands.host_note {
+            let owner = draft
+                .as_ref()
+                .ok_or_else(|| ApiError::bad(UiMessage::error_data_query_host_note_required()))?;
+            let id = snapshots
+                .get(&owner.resource)
+                .and_then(|s| s.node_id.as_deref())
+                .ok_or_else(changed)?;
+            context.host_note = Some(format!("weftext-node://{workspace}/{id}"));
+            authority
+                .products
+                .entry(owner.resource.clone())
+                .or_default()
+                .insert("self".into());
+        }
         if !demands.fields.is_subset(&req.fields) || !demands.relations.is_subset(&req.relations) {
             return Err(invalid());
         }
@@ -1948,6 +1979,12 @@ fn capture(
                     },
                 );
                 notes.push(weftext_data::FrozenNote {
+                    file_created: file
+                        .created
+                        .filter(|_| req.products.contains("fileCreated")),
+                    file_modified: file
+                        .modified
+                        .filter(|_| req.products.contains("fileModified")),
                     entity_key: entity.clone(),
                     path: coordinate.to_string_lossy().into_owned(),
                     source: String::new(),
@@ -2700,6 +2737,8 @@ mod tests {
     fn execution_charges_trusted_fields_and_products_as_they_arrive() {
         let mut input = input();
         input.notes.push(weftext_data::FrozenNote {
+            file_created: None,
+            file_modified: None,
             entity_key: "node".into(),
             path: "resource:one".into(),
             source: String::new(),

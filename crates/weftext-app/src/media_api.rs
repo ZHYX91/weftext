@@ -2,7 +2,7 @@
 //! Local ordinary-file browsing uses an independently qualified inventory cut;
 //! it never creates a managed resource identity. Container metadata is derived
 //! from the same bytes that the viewer receives.
-mod source_matches;
+pub(crate) mod source_matches;
 
 use super::{ApiError, ApiResult, AppState, core_call, location, value};
 #[cfg(test)]
@@ -30,7 +30,10 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/resources/list", post(list))
         .route("/api/resources/read", post(read))
         .route("/api/resources/prepare-import", post(prepare_import))
-        .route("/api/query/source-matches", post(source_matches::source_matches))
+        .route(
+            "/api/query/source-matches",
+            post(source_matches::source_matches),
+        )
         .route("/api/query/preview", post(query_preview))
         .route("/api/query/preview-resource", post(query_preview_resource))
         .route("/api/navigation/preview", post(navigation_preview))
@@ -189,6 +192,8 @@ pub(crate) async fn analyze_resources(
                 resource_ref: resource.resource_ref,
                 node_id: resource.node_id,
                 file: SnapshotFile {
+                    created: None,
+                    modified: None,
                     path: resource.path,
                     bytes: Some(resource.bytes),
                     base_id: resource.base_id,
@@ -203,6 +208,8 @@ pub(crate) async fn analyze_resources(
                     revision,
                 },
                 manifest: SnapshotFile {
+                    created: None,
+                    modified: None,
                     path: resource.manifest_path,
                     bytes: Some(resource.manifest_bytes),
                     base_id: resource.manifest_base_id,

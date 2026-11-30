@@ -1305,6 +1305,8 @@ impl Capture<'_, '_> {
                 return Ok(Some(EvidenceGap::ExactInvocationInputs));
             };
             notes.push(weftext_data::FrozenNote {
+                file_created: None,
+                file_modified: None,
                 entity_key: format!("weftext-node://{}/{id}", self.cut.graph.workspace_id),
                 path: crate::display(&directory.join(relative)),
                 source,

@@ -742,6 +742,22 @@ export const zhCN = {
   "queryView.pin": "置顶",
   "queryShortcut.addRow": "加到快捷入口",
   "queryEdit.inlineDisclosure": "就地编辑真实属性",
+  "sectionCapture.title": "追加资料到笔记",
+  "sectionCapture.chooseNote": "选择目标笔记",
+  "sectionCapture.noNote": "当前库没有可唯一定位的笔记。",
+  "sectionCapture.where": "追加位置",
+  "sectionCapture.material": "资料正文",
+  "sectionCapture.bodyEnd": "正文末尾",
+  "sectionCapture.apply": "追加到笔记草稿",
+  "sectionCapture.done": "已追加到目标笔记草稿。",
+  "sectionCapture.noSection": "当前源稿没有可确认的正文插入位置。",
+  "sectionCapture.changed": "目标笔记已更改。请复制资料并重新选择位置。",
+  "projectRow.resume": "继续最近访问的笔记",
+  "projectRow.recentSaves": "本机最近保存的笔记",
+  "projectRow.layouts": "工作布局",
+  "projectRow.writingLayout": "专注写作",
+  "projectRow.researchLayout": "查资料",
+  "projectRow.addInColumn": "在此列新建任务",
   "projectRow.noteSource": "笔记源码",
   "projectRow.resultDetails": "查询版本",
   "projectRow.saveNote": "保存这篇笔记的全部草稿",
@@ -787,6 +803,9 @@ export const zhCN = {
   "capture.closeRetained": "关闭并保留本次记录",
   "queryValidation.unsupportedOperator": "不支持的筛选操作",
   "queryValidation.containsTextValueRequired": "包含仅支持文字值",
+  "queryPlan.fileCreated": "文件创建时间",
+  "queryPlan.fileModified": "文件修改时间",
+  "error.data.query.fileTimeUnavailable": "此快照没有所请求的文件时间。",
   "queryPlan.noteTypes": "笔记类型",
   "queryPlan.typeLabel": "查询类型：{p0}",
   "queryPlan.removeCondition": "移除现有条件",
@@ -808,6 +827,11 @@ export const zhCN = {
   "queryDates.throughToday": "截至今天",
   "queryDates.next": "下期",
   "queryDates.endpointHelp": "按所选时区计算。只有年月的日期保留原精度；显示与所选期间重叠的记录。",
+  "error.data.query.numericMetricType": "总和与平均值需要整数或精确小数。",
+  "queryAggregate.countValues": "已填写值数",
+  "queryAggregate.countDistinct": "不同值数",
+  "queryAggregate.avg": "已填写值的平均数",
+  "error.data.query.hostNoteRequired": "此查询引用了承载页面。请从笔记中运行，或改为显式传入笔记参数。",
   "queryDates.today": "今天",
   "queryDates.yesterday": "昨天",
   "queryDates.current": "本期",
@@ -912,6 +936,7 @@ export const zhCN = {
   "embeddedQuery.openBuilder": "查询构建器",
   "embeddedQuery.builderCatalogSuperseded": "草稿已变化，未用旧目录覆盖构建器。",
   "embeddedQuery.editSource": "编辑源码",
+  "embeddedQuery.partialBuilder": "可调整外层行数限制、CEL 筛选与已有排序表达式。嵌套数据源、组合条件和作者注释保留在源码中。",
   "embeddedQuery.builderUnsupported": "构建器不能完整表达此原生查询；源码与条件保留，请明确选择编辑源码。",
   "embeddedQuery.previewUnavailable": "查询预览不可用：{p0}",
   "embeddedQuery.executionEligibilityUnavailable": "本篇来源无法取得完整执行资格。",
@@ -2045,6 +2070,17 @@ export const zhCN = {
   "media.exactVersionMissing": "资源尚无准确已接纳版本。",
   "media.loadingExactVersion": "正在读取并解码准确资源版本…",
   "media.deliveryManifestMismatch": "资源交付与清单不一致，请重新打开。",
+  "pdfEvidence.citingNotes": "引用此材料的已保存笔记",
+  "pdfEvidence.none": "未发现指向此材料的原生链接。",
+  "pdfEvidence.partial": "仅显示已核实的引用；此次扫描不完整。",
+  "pdfEvidence.pageText": "本页文字（选择原句以摘录）",
+  "pdfEvidence.textLimit": "本页文字超过可选范围，仍可引用页面或区域。",
+  "pdfEvidence.label": "{name}，第 {page} 页",
+  "pdfEvidence.copy": "复制摘录或位置引用",
+  "pdfEvidence.insert": "插入当前稿件",
+  "pdfEvidence.inserted": "已插入稿件。",
+  "pdfEvidence.copied": "已复制引用。",
+  "pdfEvidence.alreadyInserted": "已插入；重新打开材料可选择新的稿件位置。",
   "media.exactVersionOpened": "已打开 {p0} 的准确版本。",
   "media.surfaceSummary": "{p0} × {p1} {p2}；准确资源版本 {p3}",
   "media.pdfUnrotatedUnits": "pt，未旋转页面",
@@ -3141,6 +3177,12 @@ export const zhCN = {
   "writing.bold": "粗体",
   "writing.italic": "斜体",
   "writing.strikethrough": "删除线",
+  "reading.appearance": "阅读排版",
+  "reading.fontSize": "字号",
+  "reading.lineWidth": "每行宽度",
+  "reading.lineHeight": "行高",
+  "writing.editHere": "编辑此处",
+  "writing.literalSlash": "输入斜杠 /",
   "writing.moveSection": "移动整节",
   "writing.moveSectionUp": "整节上移",
   "writing.moveSectionDown": "整节下移",
@@ -11205,6 +11247,22 @@ export interface MessageParamsMap {
   "queryView.pin": {  };
   "queryShortcut.addRow": {  };
   "queryEdit.inlineDisclosure": {  };
+  "sectionCapture.title": {  };
+  "sectionCapture.chooseNote": {  };
+  "sectionCapture.noNote": {  };
+  "sectionCapture.where": {  };
+  "sectionCapture.material": {  };
+  "sectionCapture.bodyEnd": {  };
+  "sectionCapture.apply": {  };
+  "sectionCapture.done": {  };
+  "sectionCapture.noSection": {  };
+  "sectionCapture.changed": {  };
+  "projectRow.resume": {  };
+  "projectRow.recentSaves": {  };
+  "projectRow.layouts": {  };
+  "projectRow.writingLayout": {  };
+  "projectRow.researchLayout": {  };
+  "projectRow.addInColumn": {  };
   "projectRow.noteSource": {  };
   "projectRow.resultDetails": {  };
   "projectRow.saveNote": {  };
@@ -11250,6 +11308,9 @@ export interface MessageParamsMap {
   "capture.closeRetained": {  };
   "queryValidation.unsupportedOperator": {  };
   "queryValidation.containsTextValueRequired": {  };
+  "queryPlan.fileCreated": {  };
+  "queryPlan.fileModified": {  };
+  "error.data.query.fileTimeUnavailable": {  };
   "queryPlan.noteTypes": {  };
   "queryPlan.typeLabel": { p0: string };
   "queryPlan.removeCondition": {  };
@@ -11271,6 +11332,11 @@ export interface MessageParamsMap {
   "queryDates.throughToday": {  };
   "queryDates.next": {  };
   "queryDates.endpointHelp": {  };
+  "error.data.query.numericMetricType": {  };
+  "queryAggregate.countValues": {  };
+  "queryAggregate.countDistinct": {  };
+  "queryAggregate.avg": {  };
+  "error.data.query.hostNoteRequired": {  };
   "queryDates.today": {  };
   "queryDates.yesterday": {  };
   "queryDates.current": {  };
@@ -11375,6 +11441,7 @@ export interface MessageParamsMap {
   "embeddedQuery.openBuilder": {  };
   "embeddedQuery.builderCatalogSuperseded": {  };
   "embeddedQuery.editSource": {  };
+  "embeddedQuery.partialBuilder": {  };
   "embeddedQuery.builderUnsupported": {  };
   "embeddedQuery.previewUnavailable": { p0: string };
   "embeddedQuery.executionEligibilityUnavailable": {  };
@@ -12508,6 +12575,17 @@ export interface MessageParamsMap {
   "media.exactVersionMissing": {  };
   "media.loadingExactVersion": {  };
   "media.deliveryManifestMismatch": {  };
+  "pdfEvidence.citingNotes": {  };
+  "pdfEvidence.none": {  };
+  "pdfEvidence.partial": {  };
+  "pdfEvidence.pageText": {  };
+  "pdfEvidence.textLimit": {  };
+  "pdfEvidence.label": { name: string; page: number };
+  "pdfEvidence.copy": {  };
+  "pdfEvidence.insert": {  };
+  "pdfEvidence.inserted": {  };
+  "pdfEvidence.copied": {  };
+  "pdfEvidence.alreadyInserted": {  };
   "media.exactVersionOpened": { p0: string };
   "media.surfaceSummary": { p0: string; p1: string; p2: string; p3: string };
   "media.pdfUnrotatedUnits": {  };
@@ -13604,6 +13682,12 @@ export interface MessageParamsMap {
   "writing.bold": {  };
   "writing.italic": {  };
   "writing.strikethrough": {  };
+  "reading.appearance": {  };
+  "reading.fontSize": {  };
+  "reading.lineWidth": {  };
+  "reading.lineHeight": {  };
+  "writing.editHere": {  };
+  "writing.literalSlash": {  };
   "writing.moveSection": {  };
   "writing.moveSectionUp": {  };
   "writing.moveSectionDown": {  };
@@ -21884,6 +21968,22 @@ export const messageParamTypes = {
   "queryView.pin": {},
   "queryShortcut.addRow": {},
   "queryEdit.inlineDisclosure": {},
+  "sectionCapture.title": {},
+  "sectionCapture.chooseNote": {},
+  "sectionCapture.noNote": {},
+  "sectionCapture.where": {},
+  "sectionCapture.material": {},
+  "sectionCapture.bodyEnd": {},
+  "sectionCapture.apply": {},
+  "sectionCapture.done": {},
+  "sectionCapture.noSection": {},
+  "sectionCapture.changed": {},
+  "projectRow.resume": {},
+  "projectRow.recentSaves": {},
+  "projectRow.layouts": {},
+  "projectRow.writingLayout": {},
+  "projectRow.researchLayout": {},
+  "projectRow.addInColumn": {},
   "projectRow.noteSource": {},
   "projectRow.resultDetails": {},
   "projectRow.saveNote": {},
@@ -21954,6 +22054,9 @@ export const messageParamTypes = {
   "capture.closeRetained": {},
   "queryValidation.unsupportedOperator": {},
   "queryValidation.containsTextValueRequired": {},
+  "queryPlan.fileCreated": {},
+  "queryPlan.fileModified": {},
+  "error.data.query.fileTimeUnavailable": {},
   "queryPlan.noteTypes": {},
   "queryPlan.typeLabel": {
     "p0": "text"
@@ -21977,6 +22080,11 @@ export const messageParamTypes = {
   "queryDates.throughToday": {},
   "queryDates.next": {},
   "queryDates.endpointHelp": {},
+  "error.data.query.numericMetricType": {},
+  "queryAggregate.countValues": {},
+  "queryAggregate.countDistinct": {},
+  "queryAggregate.avg": {},
+  "error.data.query.hostNoteRequired": {},
   "queryDates.today": {},
   "queryDates.yesterday": {},
   "queryDates.current": {},
@@ -22101,6 +22209,7 @@ export const messageParamTypes = {
   "embeddedQuery.openBuilder": {},
   "embeddedQuery.builderCatalogSuperseded": {},
   "embeddedQuery.editSource": {},
+  "embeddedQuery.partialBuilder": {},
   "embeddedQuery.builderUnsupported": {},
   "embeddedQuery.previewUnavailable": {
     "p0": "text"
@@ -23613,6 +23722,20 @@ export const messageParamTypes = {
   "media.exactVersionMissing": {},
   "media.loadingExactVersion": {},
   "media.deliveryManifestMismatch": {},
+  "pdfEvidence.citingNotes": {},
+  "pdfEvidence.none": {},
+  "pdfEvidence.partial": {},
+  "pdfEvidence.pageText": {},
+  "pdfEvidence.textLimit": {},
+  "pdfEvidence.label": {
+    "name": "text",
+    "page": "integer"
+  },
+  "pdfEvidence.copy": {},
+  "pdfEvidence.insert": {},
+  "pdfEvidence.inserted": {},
+  "pdfEvidence.copied": {},
+  "pdfEvidence.alreadyInserted": {},
   "media.exactVersionOpened": {
     "p0": "text"
   },
@@ -24954,6 +25077,12 @@ export const messageParamTypes = {
   "writing.bold": {},
   "writing.italic": {},
   "writing.strikethrough": {},
+  "reading.appearance": {},
+  "reading.fontSize": {},
+  "reading.lineWidth": {},
+  "reading.lineHeight": {},
+  "writing.editHere": {},
+  "writing.literalSlash": {},
   "writing.moveSection": {},
   "writing.moveSectionUp": {},
   "writing.moveSectionDown": {},
@@ -34006,6 +34135,22 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryView.pin": "Pin",
   "queryShortcut.addRow": "Add to shortcuts",
   "queryEdit.inlineDisclosure": "Edit actual properties in place",
+  "sectionCapture.title": "Append material to a note",
+  "sectionCapture.chooseNote": "Choose a destination note",
+  "sectionCapture.noNote": "This library has no uniquely identified notes.",
+  "sectionCapture.where": "Append to",
+  "sectionCapture.material": "Material text",
+  "sectionCapture.bodyEnd": "End of note body",
+  "sectionCapture.apply": "Append to note draft",
+  "sectionCapture.done": "Material added to the note draft.",
+  "sectionCapture.noSection": "The current source has no qualified body insertion point.",
+  "sectionCapture.changed": "The destination changed. Copy your material and choose the location again.",
+  "projectRow.resume": "Continue a recently opened note",
+  "projectRow.recentSaves": "Recently saved on this device",
+  "projectRow.layouts": "Workspace layouts",
+  "projectRow.writingLayout": "Writing",
+  "projectRow.researchLayout": "Research",
+  "projectRow.addInColumn": "New task in this column",
   "projectRow.noteSource": "Note source",
   "projectRow.resultDetails": "Query version",
   "projectRow.saveNote": "Save this note’s entire draft",
@@ -34051,6 +34196,9 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "capture.closeRetained": "Close and retain this capture",
   "queryValidation.unsupportedOperator": "Unsupported filter operation",
   "queryValidation.containsTextValueRequired": "Contains supports text values only",
+  "queryPlan.fileCreated": "File created",
+  "queryPlan.fileModified": "File modified",
+  "error.data.query.fileTimeUnavailable": "The requested file timestamp is unavailable in this snapshot.",
   "queryPlan.noteTypes": "Note types",
   "queryPlan.typeLabel": "Query type: {p0}",
   "queryPlan.removeCondition": "Remove existing condition",
@@ -34072,6 +34220,11 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryDates.throughToday": "Through today",
   "queryDates.next": "Next period",
   "queryDates.endpointHelp": "Uses the selected time zone. Month and year dates keep their precision; the filter includes overlapping periods.",
+  "error.data.query.numericMetricType": "Sum and average require integers or exact decimals.",
+  "queryAggregate.countValues": "Filled values",
+  "queryAggregate.countDistinct": "Distinct values",
+  "queryAggregate.avg": "Average of filled values",
+  "error.data.query.hostNoteRequired": "This query refers to its containing page. Run it in a note or select an explicit note parameter.",
   "queryDates.today": "Today",
   "queryDates.yesterday": "Yesterday",
   "queryDates.current": "This period",
@@ -34176,6 +34329,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "embeddedQuery.openBuilder": "Query builder",
   "embeddedQuery.builderCatalogSuperseded": "The draft has changed. The old catalog did not overwrite the builder.",
   "embeddedQuery.editSource": "Edit source",
+  "embeddedQuery.partialBuilder": "Edit the outer row limit, CEL filter and existing sort expressions here. Nested sources, condition groups and author comments stay in the source.",
   "embeddedQuery.builderUnsupported": "The builder cannot fully express this native query. Source and conditions are retained; explicitly choose Edit source.",
   "embeddedQuery.previewUnavailable": "Query preview unavailable: {p0}",
   "embeddedQuery.executionEligibilityUnavailable": "Full execution eligibility could not be obtained for this note's source.",
@@ -35309,6 +35463,17 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "media.exactVersionMissing": "The resource has no exact admitted version yet.",
   "media.loadingExactVersion": "Reading and decoding the exact resource version…",
   "media.deliveryManifestMismatch": "Resource delivery does not match the manifest. Reopen the resource.",
+  "pdfEvidence.citingNotes": "Saved notes that cite this material",
+  "pdfEvidence.none": "No authored link to this material was found.",
+  "pdfEvidence.partial": "Showing verified citations from a partial scan.",
+  "pdfEvidence.pageText": "Page text (select a passage to quote)",
+  "pdfEvidence.textLimit": "Page text exceeds the selection limit. The page or a region can still be cited.",
+  "pdfEvidence.label": "{name}, page {page}",
+  "pdfEvidence.copy": "Copy quotation or location",
+  "pdfEvidence.insert": "Insert in current draft",
+  "pdfEvidence.inserted": "Inserted in the draft.",
+  "pdfEvidence.copied": "Reference copied.",
+  "pdfEvidence.alreadyInserted": "Already inserted. Reopen the material to choose a new draft location.",
   "media.exactVersionOpened": "Opened the exact version of {p0}.",
   "media.surfaceSummary": "{p0} × {p1} {p2}; exact resource version {p3}",
   "media.pdfUnrotatedUnits": "pt, unrotated page",
@@ -36405,6 +36570,12 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "writing.bold": "Bold",
   "writing.italic": "Italic",
   "writing.strikethrough": "Strikethrough",
+  "reading.appearance": "Reading appearance",
+  "reading.fontSize": "Font size",
+  "reading.lineWidth": "Line width",
+  "reading.lineHeight": "Line height",
+  "writing.editHere": "Edit here",
+  "writing.literalSlash": "Type a literal /",
   "writing.moveSection": "Move section",
   "writing.moveSectionUp": "Move section up",
   "writing.moveSectionDown": "Move section down",

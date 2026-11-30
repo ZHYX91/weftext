@@ -2,7 +2,7 @@ import { action, ui } from "./native-value-form";
 import { errorUiText, message, UiError, type UiText } from "./ui-locale";
 
 interface HitSet {
-    baseId: string;
+    sourceHash: string;
     limited: boolean;
     hits: { from: number; to: number; prefix: string; suffix: string }[];
 }
@@ -21,7 +21,7 @@ export function querySourceMatches(needle: string, load: () => Promise<HitSet>,
         try {
             const data = await load();
             if (!details.isConnected) return;
-            if (!Array.isArray(data.hits) || data.hits.length > 12 || typeof data.baseId !== "string" || !data.baseId)
+            if (!Array.isArray(data.hits) || data.hits.length > 12 || typeof data.sourceHash !== "string" || !data.sourceHash)
                 throw new UiError(message("error.invalidResponse"));
             for (const hit of data.hits) {
                 if (!Number.isSafeInteger(hit.from) || hit.from < 0 || hit.to !== hit.from + needle.length || typeof hit.prefix !== "string" || typeof hit.suffix !== "string")
@@ -29,7 +29,7 @@ export function querySourceMatches(needle: string, load: () => Promise<HitSet>,
             }
             for (const hit of data.hits) {
                 const row = action("", async () => {
-                    try { await open(data.baseId, hit.from, hit.to); }
+                    try { await open(data.sourceHash, hit.from, hit.to); }
                     catch (e) { report(e instanceof Error ? errorUiText(e) : message("error.invalidResponse")); }
                 }, "query-source-hit");
                 row.append(document.createTextNode(hit.prefix), ui("mark", "", needle), document.createTextNode(hit.suffix));

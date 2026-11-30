@@ -23,6 +23,8 @@ Core 继续唯一拥有结构、身份、读写授权、提交与恢复。本文
 
 大纲选中一个可写的主源标题后，可预览上移或下移本节。相邻同深度章节交换整个连续原文，包含子标题、普通表格、公式和标签。生成标题、跨越原生规则或代码作用域等未获证明的位置保留原文。
 
+在源码编辑器中，已定位的空行可通过加号或斜杠打开插入菜单；也可选择输入原生术语列表所需的斜杠。选择文字后可加粗或加链接；本地选区批注会在打开讨论表单前记录准确源码范围。
+
 ## 2. 一个会话、一个当前编辑依据
 
 获权 `readEntity(ref,current,purpose)` / `readScope(scope,purpose,completeness)` 返回对象身份、完整原源 bytes 和 ReadBasis。ReadBasis 包含真实版本、观察者 incarnation、文件 generation、schema/auth 与该操作实际依赖；相同 bytes 不意味着同一读写依据。编辑会话持有：Base 快照及 ReadBasis、可变 Draft bytes、单调 draftSerial、当前 selection、input generation 和一份 DraftUndo。编辑器局部 basis 为 `(session, owner, ReadBasis, draftSerial, exact Draft bytes, Environment)`；digest 只便于检查，不替代 exact bytes 或新鲜权限。
@@ -507,3 +509,5 @@ Job 完整生成并验证准确文件与 loss，再显示结果；内网下载�
 ## 15. 当前托管正文消费者
 
 v0.6 的托管正文复用 SourceEditor / WritingController 与原生结构适配器，不建立远端富文档源。准确稿地图、编译树、补丁及权限复验边界见 [SERVER：五档正文的托管授权](../SERVER.zh-CN.md#五档正文的托管授权)。会话 serial 与 actor 代次共同拒绝迟到结果，只有主文档来源产生本会话编辑入口，最终写入仍由原 Core 保存承担。Query、库样式、批注及其他独立消费者的权限接入继续另行完成；正文五档接入不替代它们的验收。
+
+连续阅读可在“视图”的“阅读排版”中调整字号、每行宽度和行高，立即预览并在当前浏览器保存。分页和导出使用文档自身的 Typst 排版。本地阅读时，单击可定位的文字或选中短语后，点“编辑此处”即可进入对应源码位置；选区也可添加批注。返回阅读时，如果本次修改的文本仍能在新渲染中唯一定位，阅读视图会回到原处。

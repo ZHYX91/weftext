@@ -874,7 +874,10 @@ pub fn compare_temporal(a: &NativeValue, b: &NativeValue, schema: &Schema) -> Ce
 }
 /// Project a temporal endpoint to its first or last possible local day.
 pub(crate) fn calendar_day_bound(
-    value: &NativeValue, zone: &NativeValue, bound: &NativeValue, schema: &Schema,
+    value: &NativeValue,
+    zone: &NativeValue,
+    bound: &NativeValue,
+    schema: &Schema,
 ) -> Cell {
     let Some(zone) = zone.text().and_then(|s| s.parse::<chrono_tz::Tz>().ok()) else {
         return invalid(UiMessage::error_data_query_relative_date_zone());
@@ -886,7 +889,9 @@ pub(crate) fn calendar_day_bound(
                 Some("last") => hi,
                 _ => return invalid(UiMessage::error_data_query_calendar_bound_arguments()),
             };
-            i32::try_from(ordinal).ok().and_then(NaiveDate::from_num_days_from_ce_opt)
+            i32::try_from(ordinal)
+                .ok()
+                .and_then(NaiveDate::from_num_days_from_ce_opt)
         }
         Ok(Endpoint::Instant(i)) => chrono::DateTime::from_timestamp(i.utc_seconds, 0)
             .map(|time| time.with_timezone(&zone).date_naive()),

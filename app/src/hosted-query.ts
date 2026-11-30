@@ -15,7 +15,7 @@ import { mediaCellReferences } from "./hosted-media-state";
 import { TagTree, tagPredicate, type TagMatchMode } from "./tag-tree";
 import { tagPicker } from "./tag-picker";
 import type { RegistryCatalog } from "./hosted-navigation-registry-state";
-type Product = "title" | "body" | "headings" | "types" | "self";
+type Product = "title" | "body" | "headings" | "types" | "self" | "fileCreated" | "fileModified";
 type Resource = {
     resource: string;
     title: string;
@@ -75,7 +75,7 @@ export interface HostedRequests {
     request<T>(path: string, body?: unknown): Promise<T>;
     runQuery<T>(path: "query" | "query/embedded/run", body: unknown, signal: AbortSignal): Promise<T>;
 }
-const productNames: Record<Product, UiText> = { title: message("queryColumn.title"), body: message("hostedQuery.productBody"), headings: message("hostedQuery.productHeadings"), types: message("queryPlan.noteTypes"), self: message("hostedQuery.productSelf") };
+const productNames: Record<Product, UiText> = { fileCreated: message("queryPlan.fileCreated"), fileModified: message("queryPlan.fileModified"), title: message("queryColumn.title"), body: message("hostedQuery.productBody"), headings: message("hostedQuery.productHeadings"), types: message("queryPlan.noteTypes"), self: message("hostedQuery.productSelf") };
 const basePlan = (): QueryPlan => ({ scope: { descendants: true, lifecycle: "live" }, types: [], select: [], order: [] });
 const initial = (): Draft => ({ resources: [], fields: [], products: [], relations: [], providers: {}, seriesPolicies: {}, plan: JSON.stringify(basePlan(), null, 2), parameters: "{}", owner: "", definition: "", selection: "current", revision: "" });
 function select(role: string, label: UiText, options: [

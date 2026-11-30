@@ -1,5 +1,7 @@
 //! Knowledge adapters consume guarded Core snapshots. Draft patches remain
 //! proposals; all persistent changes enter the existing Core operation journal.
+mod resource_citations;
+
 use super::{ApiError, ApiResult, AppState, core_call, location, remember, value};
 #[cfg(test)]
 use crate::CoreTestFixture;
@@ -22,6 +24,10 @@ use weftext_messages::UiMessage;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/api/knowledge/resource-citations",
+            post(resource_citations::citations),
+        )
         .route("/api/knowledge/read", post(read))
         .route("/api/knowledge/proofread", post(proofread))
         .route("/api/knowledge/prepare", post(prepare))
@@ -177,7 +183,7 @@ pub(crate) async fn resolve_address(state: &AppState, session_id: &str, target: 
                 UiMessage::error_api_knowledge_exact_resource_version_unavailable(),
             )
         })?;
-        let fragment = resource_fragment(&resource.bytes, resolution.fragment.as_deref());
+        let fragment = resource_fragment(&resource.bytes, resolution.fragment.as_deref(), revision);
         return Ok(Json(
             json!({"resourceRef":resource.resource_ref,"ownerEntityKey":format!("weftext-node://{workspace}/{}",resource.node_id),"revision":revision,"path":resource.path,"root":loc.root,"fragment":resolution.fragment,"resourceFragment":fragment,"resolution":if resolution.fragment.is_some(){fragment["status"].as_str().unwrap_or("unavailable")}else{"resolved"}}),
         ));
@@ -192,34 +198,93 @@ pub(crate) async fn resolve_address(state: &AppState, session_id: &str, target: 
         UiMessage::error_api_knowledge_target_address_unavailable(),
     ))
 }
-/// RFC 3778 / Adobe PDF open parameters use one-based page=N. Only this exact
-/// profile is interpreted, and only after the actual PDF reader proves bounds.
-fn resource_fragment(bytes: &[u8], fragment: Option<&str>) -> Value {
-    resource_fragment_metadata(&crate::media_api::metadata_from_bytes(bytes), fragment)
+/// Page numbers are one based. Refined anchors also bind the resource version.
+/// Text offsets index the viewer's unmodified PDF text stream in UTF-16 units.
+fn resource_fragment(bytes: &[u8], fragment: Option<&str>, revision: &str) -> Value {
+    resource_fragment_metadata(
+        &crate::media_api::metadata_from_bytes(bytes),
+        fragment,
+        revision,
+    )
 }
 pub(crate) fn resource_fragment_metadata(
     metadata: &crate::media_api::ResourceMetadata,
     fragment: Option<&str>,
+    revision: &str,
 ) -> Value {
     let Some(fragment) = fragment else {
         return json!({"status":"none"});
     };
-    let Some(page) = fragment
-        .strip_prefix("page=")
-        .filter(|page| !page.is_empty() && page.bytes().all(|byte| byte.is_ascii_digit()))
-        .and_then(|page| page.parse::<u64>().ok())
+    let unavailable = || json!({"status":"unavailable"});
+    let mut members = fragment.split('&');
+    let Some(page) = members
+        .next()
+        .and_then(|v| v.strip_prefix("page="))
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse::<usize>().ok())
+        .and_then(|n| n.checked_sub(1))
     else {
-        return json!({"status":"unavailable"});
+        return if fragment == "page=0" {
+            json!({"status":"missing"})
+        } else {
+            unavailable()
+        };
     };
-    match metadata {
-        crate::media_api::ResourceMetadata::Pdf { pages }
-            if page > 0 && page <= pages.len() as u64 =>
-        {
-            json!({"status":"found","pageIndex":page-1})
-        }
-        crate::media_api::ResourceMetadata::Pdf { .. } => json!({"status":"missing"}),
-        _ => json!({"status":"unavailable"}),
+    let crate::media_api::ResourceMetadata::Pdf { pages } = metadata else {
+        return unavailable();
+    };
+    let Some(facts) = pages.get(page) else {
+        return json!({"status":"missing"});
+    };
+    let mut location = json!({"status":"found","pageIndex":page});
+    let Some(binding) = members.next() else {
+        return location;
+    };
+    if binding.strip_prefix("rev=") != Some(revision) || revision.is_empty() {
+        return unavailable();
     }
+    let Some(anchor) = members.next() else {
+        return location;
+    };
+    if members.next().is_some() || anchor.len() > 160 {
+        return unavailable();
+    }
+    if let Some(offsets) = anchor.strip_prefix("text=") {
+        let Some((from, to)) = offsets
+            .split_once(',')
+            .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
+        else {
+            return unavailable();
+        };
+        if from >= to || to > 1_048_576 {
+            return unavailable();
+        }
+        location["textRange"] = json!({"from":from,"to":to});
+    } else if let Some(rect) = anchor.strip_prefix("rect=") {
+        let numbers: Option<Vec<f64>> = rect
+            .split(',')
+            .map(|part| part.parse::<f64>().ok().filter(|n| n.is_finite()))
+            .collect();
+        let Some(numbers) = numbers else {
+            return unavailable();
+        };
+        let [x, y, w, h] = numbers.as_slice() else {
+            return unavailable();
+        };
+        if *x < 0.0
+            || *y < 0.0
+            || *w <= 0.0
+            || *h <= 0.0
+            || x + w > facts.width
+            || y + h > facts.height
+        {
+            return unavailable();
+        }
+        location["rectangle"] = json!({"x":x,"y":y,"rectWidth":w,"rectHeight":h});
+    } else {
+        return unavailable();
+    }
+    location
 }
 fn resource_qualifications(bundle: &Bundle) -> Vec<knowledge::ResourceFragmentQualification> {
     let mut seen = BTreeSet::new();
@@ -253,7 +318,8 @@ fn resource_qualifications(bundle: &Bundle) -> Vec<knowledge::ResourceFragmentQu
             let actual = metadata
                 .entry(resource.clone())
                 .or_insert_with(|| crate::media_api::metadata_from_bytes(bytes));
-            let qualification = resource_fragment_metadata(actual, Some(&fragment));
+            let qualification =
+                resource_fragment_metadata(actual, Some(&fragment), &snapshot.revision_id);
             let status = match qualification["status"].as_str() {
                 Some("found") => knowledge::ResourceFragmentStatus::Found,
                 Some("missing") => knowledge::ResourceFragmentStatus::Missing,
@@ -758,6 +824,8 @@ async fn bundle(state: &AppState, context: &Context) -> Result<Bundle, ApiError>
             revision_id: resource.revision.clone().unwrap_or_default(),
         });
         files.push(SnapshotFile {
+            created: None,
+            modified: None,
             path: resource.path,
             bytes: Some(resource.bytes),
             base_id: resource.base_id,
@@ -768,6 +836,8 @@ async fn bundle(state: &AppState, context: &Context) -> Result<Bundle, ApiError>
         });
         if !files.iter().any(|file| file.path == resource.manifest_path) {
             files.push(SnapshotFile {
+                created: None,
+                modified: None,
                 path: resource.manifest_path,
                 bytes: Some(resource.manifest_bytes),
                 base_id: resource.manifest_base_id,
@@ -4182,6 +4252,8 @@ mod tests {
             .join(",");
         let original = format!("{{\"version\":1,\"outer\":{{{members}}}}}").into_bytes();
         let snapshot = SnapshotFile {
+            created: None,
+            modified: None,
             path: "settings.json".into(),
             bytes: Some(original.clone()),
             base_id: "original-base".into(),

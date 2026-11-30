@@ -12,14 +12,20 @@ pub(super) struct MatchRequest {
 }
 
 #[derive(Serialize)]
-struct SourceHit<'a> {
-    from: usize,
-    to: usize,
-    prefix: &'a str,
-    suffix: &'a str,
+pub(crate) struct SourceHit<'a> {
+    #[serde(skip)]
+    pub byte_from: usize,
+    pub from: usize,
+    pub to: usize,
+    pub prefix: &'a str,
+    pub suffix: &'a str,
 }
 
-fn find_hits<'a>(text: &'a str, needle: &str, limit: usize) -> (Vec<SourceHit<'a>>, bool) {
+pub(crate) fn find_hits<'a>(
+    text: &'a str,
+    needle: &str,
+    limit: usize,
+) -> (Vec<SourceHit<'a>>, bool) {
     let mut hits = Vec::new();
     let mut cursor = 0;
     let mut units = 0;
@@ -30,9 +36,18 @@ fn find_hits<'a>(text: &'a str, needle: &str, limit: usize) -> (Vec<SourceHit<'a
         }
         let end = at + matched.len();
         units += text[cursor..at].encode_utf16().count();
-        let prefix_start = text[..at].char_indices().rev().take(48).last().map_or(at, |p| p.0);
-        let suffix_end = text[end..].char_indices().nth(72).map_or(text.len(), |p| end + p.0);
+        let prefix_start = text[..at]
+            .char_indices()
+            .rev()
+            .take(48)
+            .last()
+            .map_or(at, |p| p.0);
+        let suffix_end = text[end..]
+            .char_indices()
+            .nth(72)
+            .map_or(text.len(), |p| end + p.0);
         hits.push(SourceHit {
+            byte_from: at,
             from: units,
             to: units + length,
             prefix: &text[prefix_start..at],
@@ -53,23 +68,44 @@ pub(super) async fn source_matches(
     if request.needle.trim().is_empty() || request.needle.len() > 2048 {
         return Err(ApiError::bad(UiMessage::query_hit_invalid_needle()));
     }
-    let result = crate::core_call(&state, move |core| {
-        let stale = || CoreError::new("stalePreview", UiMessage::error_api_media_query_preview_basis_changed());
-        let inventory = core.inventory(&request.root)?;
+    let (result, _evidence) = crate::readonly_evidence::capture_readonly(&state, move |capture| {
+        let stale = || {
+            CoreError::new(
+                "stalePreview",
+                UiMessage::error_api_media_query_preview_basis_changed(),
+            )
+        };
+        let inventory = capture.core.inventory(&request.root)?;
         let entity = crate::data_api::resolve_entity(&inventory, &request.entity_key)?;
-        let cut = core.read_snapshot(&request.root, std::slice::from_ref(&entity.path))?;
+        let root = std::path::Path::new(&request.root);
+        let observed = request.revision.strip_prefix("observed-source:");
+        if let Some(base) = observed {
+            capture.core.validate_snapshot(root, &entity.path, base)?;
+        }
+        let cut = capture.read_snapshot(root, std::slice::from_ref(&entity.path))?;
         let file = cut.files.first().ok_or_else(stale)?;
         let same = match request.revision.strip_prefix("observed-source:") {
-            Some(base) => !base.is_empty() && file.base_id == base,
-            None => !request.revision.is_empty() && file.revision.as_deref() == Some(request.revision.as_str()),
+            Some(base) => {
+                capture.core.validate_snapshot(root, &entity.path, base)?;
+                true
+            }
+            None => {
+                !request.revision.is_empty()
+                    && file.revision.as_deref() == Some(request.revision.as_str())
+            }
         };
         if !same || file.node_id.is_none() || file.node_id != entity.node_id {
             return Err(stale());
         }
-        let source = file.bytes.as_deref().and_then(|bytes| std::str::from_utf8(bytes).ok()).ok_or_else(stale)?;
+        let source = file
+            .bytes
+            .as_deref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .ok_or_else(stale)?;
         let (hits, limited) = find_hits(source, &request.needle, 12);
-        Ok(json!({"baseId":file.base_id,"hits":hits,"limited":limited}))
-    }).await?;
+        Ok(json!({"sourceHash":weftext_engine::source_hash(source),"hits":hits,"limited":limited}))
+    })
+    .await?;
     Ok(Json(result))
 }
 

@@ -64,6 +64,7 @@ function fixture() {
     collapsed: new Set(["original-collapsed"]), contentSelections: new Set(["original-selection"]),
     navigationContexts: new Map(), navigationGeneration: 0, documents: [current], current,
     activeSourceOrigin: "original-origin", bodyCloseFrozen: false, sidebarComposing: false,
+    libraryResume: { remember() {} },
     pathDialog: async () => next.root, flushLiteral: async () => {}, prepareSwitch: async () => {},
     api: async () => next,
     normalize: (path: string) => path.replaceAll("\\", "/").toLowerCase(),

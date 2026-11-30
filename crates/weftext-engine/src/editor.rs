@@ -925,9 +925,18 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         EditIntent::SetRunIn { range, enabled } => {
             edit_run_in(source, &map, range, *enabled, &mut patches)?
         }
+        EditIntent::SetLink { range, target } => {
+            exact_range(source, range)?;
+            if !crate::render::safe_url(target) {
+                return Err(EngineError::new(weftext_messages::UiMessage::error_engine_editor_link_scheme_unsupported()));
+            }
+            let call = format!("link({})", encode_string(target)?);
+            selection_override = Some(inline_edit(source, &map, range, "link", &call, &mut patches)?);
+        }
         EditIntent::SetInline { range, format } => {
             exact_range(source, range)?;
-            selection_override = Some(inline_edit(source, &map, range, *format, &mut patches)?);
+            let kind = match format { InlineFormat::Strong => "strong", InlineFormat::Emph => "emph", InlineFormat::Strike => "strike" };
+            selection_override = Some(inline_edit(source, &map, range, kind, kind, &mut patches)?);
         }
         EditIntent::ReplaceMath {
             range,
@@ -1965,14 +1974,10 @@ fn inline_edit(
     source: &str,
     map: &EditorMap,
     range: &SourceRange,
-    format: InlineFormat,
+    selected_kind: &str,
+    call: &str,
     patches: &mut Vec<SourcePatch>,
 ) -> Result<usize, EngineError> {
-    let selected_kind = match format {
-        InlineFormat::Strong => "strong",
-        InlineFormat::Emph => "emph",
-        InlineFormat::Strike => "strike",
-    };
     if !standard_binding_available(source, selected_kind) {
         return Err(EngineError::new(
             weftext_messages::UiMessage::error_engine_editor_format_binding_unverified(),
@@ -2124,17 +2129,12 @@ fn inline_edit(
         parts.middle.push_str(&part.middle);
         parts.right.push_str(&part.right);
     }
-    let kind = match format {
-        InlineFormat::Strong => "strong",
-        InlineFormat::Emph => "emph",
-        InlineFormat::Strike => "strike",
-    };
-    let cursor = touched.start + parts.left.len() + kind.len() + 2 + parts.middle.len();
+    let cursor = touched.start + parts.left.len() + call.len() + 2 + parts.middle.len();
     push_patch(
         patches,
         source,
         touched,
-        format!("{}#{kind}[{}]{}", parts.left, parts.middle, parts.right),
+        format!("{}#{call}[{}]{}", parts.left, parts.middle, parts.right),
     );
     Ok(cursor)
 }

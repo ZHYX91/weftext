@@ -1781,6 +1781,8 @@ fn query_snapshot_impl(
             versions.push(json!({"entityKey":entity_key,"path":file.path,"baseId":file.base_id,
                 "revision":file.revision,"currentness":file.currentness,"sourceHash":weftext_engine::source_hash(&source)}));
             notes.push(weftext_data::FrozenNote {
+                file_created: file.created,
+                file_modified: file.modified,
                 entity_key,
                 path: file.path,
                 source,
@@ -2086,6 +2088,15 @@ fn freeze_query_definitions_with_draft_inner(
             let demands =
                 weftext_data::query_read_requirements(&frozen.plan, &frozen.schema, &context)
                     .map_err(|error| CoreError::from_data("invalidQuery", error))?;
+            if demands.host_note {
+                let (owner, _) = draft.ok_or_else(|| {
+                    CoreError::new(
+                        "queryHostRequired",
+                        UiMessage::error_data_query_host_note_required(),
+                    )
+                })?;
+                context.host_note = Some(owner.to_owned());
+            }
             if demands.tag_structure {
                 if !frozen
                     .scope_cuts

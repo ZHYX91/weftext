@@ -254,6 +254,10 @@ export type WritingIntent = {
     range: WritingRange;
     enabled: boolean;
 } | {
+    kind: "setLink";
+    range: WritingRange;
+    target: string;
+} | {
     kind: "setInline";
     range: WritingRange;
     format: "strong" | "emph" | "strike";
@@ -525,7 +529,7 @@ export function exactWritingRange(source: string, range: WritingRange): boolean 
 function matchingWritingRange(source: string, range: WritingRange, byteOffset: (offset: number) => number): boolean {
     return Number.isSafeInteger(range.utf16From) && Number.isSafeInteger(range.utf16To) && range.utf16From >= 0 && range.utf16To >= range.utf16From && range.utf16To <= source.length && sourceBoundary(source, range.utf16From) && sourceBoundary(source, range.utf16To) && source.slice(range.utf16From, range.utf16To) === range.raw && byteOffset(range.utf16From) === range.from && byteOffset(range.utf16To) === range.to;
 }
-function writingRangeValidator(source: string): (range: WritingRange) => boolean {
+export function writingRangeValidator(source: string): (range: WritingRange) => boolean {
     const offsets = sourceByteOffsets(source);
     return range => matchingWritingRange(source, range, offset => offsets[offset]);
 }

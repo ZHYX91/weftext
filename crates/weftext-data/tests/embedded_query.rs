@@ -116,7 +116,23 @@ fn advanced_source_is_runnable_but_builder_never_simplifies_it() {
     );
     let found = embedded_queries(&source);
     assert!(found[0].runnable);
-    assert!(!found[0].builder_supported);
+    assert!(found[0].builder_supported);
+    let mut partial = found[0].plan.clone().unwrap();
+    partial.take = Some(5);
+    let edited = edit_embedded_query_plan(&source, &found[0].source.id, &partial).unwrap();
+    assert!(
+        edited
+            .source
+            .contains("advanced: (distinct: ((name: \"task\", expr: \"self\"),)),")
+    );
+    assert_eq!(
+        embedded_queries(&edited.source)[0]
+            .plan
+            .as_ref()
+            .unwrap()
+            .take,
+        Some(5)
+    );
     let proposed = QueryPlan::default();
     assert!(edit_embedded_query_plan(&source, &found[0].source.id, &proposed).is_err());
     let replacement = "#metadata((temporarily: ";

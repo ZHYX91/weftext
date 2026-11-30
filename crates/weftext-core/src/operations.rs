@@ -568,6 +568,11 @@ struct DefinitionReservation {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotFile {
+    /// Physical file times from the same held handle as the admitted bytes.
+    #[serde(skip)]
+    pub created: Option<std::time::SystemTime>,
+    #[serde(skip)]
+    pub modified: Option<std::time::SystemTime>,
     pub path: String,
     pub bytes: Option<Vec<u8>>,
     pub base_id: String,
@@ -3607,11 +3612,17 @@ impl Core {
         };
         let mut output = Vec::new();
         let mut bindings = Vec::new();
-        for (((path, guard), captured), (birth, revision)) in
-            guards.iter().zip(captures).zip(qualifications)
+        for ((((path, guard), captured), (birth, revision)), handle) in guards
+            .iter()
+            .zip(captures)
+            .zip(qualifications)
+            .zip(&handles)
         {
             let base_id = fresh();
+            let times = handle.as_ref().and_then(|handle| handle.metadata().ok());
             output.push(SnapshotFile {
+                created: times.as_ref().and_then(|m| m.created().ok()),
+                modified: times.as_ref().and_then(|m| m.modified().ok()),
                 path: display(path),
                 bytes: captured.as_ref().map(|f| f.bytes.clone()),
                 base_id: base_id.clone(),

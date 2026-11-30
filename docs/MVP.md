@@ -84,11 +84,17 @@ Final-candidate real-system IME and the original 0.6.1 candidate-K cross-view Un
 
 For a local body search in list view, expand a result to see exact source matches. Opening an excerpt verifies the note version and current draft before selecting the matching text. Token or rendered-text matches may have no identical source phrase.
 
+Opening a resource from a local draft keeps the draft in place. A PDF page, scan rectangle or text excerpt can be cited using a native Typst link bound to the resource revision. Reopening verifies the page and location. In source and styled editing, the citation can be inserted at the original draft position. The material viewer can also list saved notes with authored links to the resource.
+
 Saved-version comparisons support previous and next change. When a recovered draft differs from disk, each change can retain the draft or use the disk version before the author edits and explicitly applies the merge. Manual input suspends per-change replacement to protect edits.
 
 ### Project-note task rows
 
 In the local desktop interface a live embedded row with a stable note identity can open in a side sheet. Its directly projected task status and due date are editable from the table, list, board, or calendar. Edits are applied to the task's retained draft after checking the actual schema, field, source and current value. Saving the entire task draft is a separate explicit action. The project note stays in place. Grouped, computed and trash rows do not gain a field writer. In the hosted interface eligible direct task fields use the existing independently granted field editor. The read version of an embedded query is available under Query version.
+
+The local welcome page resolves recently visited notes and notes saved on this device from the current library inventory. Each list retains only stable identifiers. Writing hides the side panes and Research reopens the node and knowledge panes without replacing the current document or its draft.
+
+An existing status lane in a local embedded board offers New task in this column. The ordinary Capture form shows the actual destination and initializes the bound task status; the resulting note opens in the background. Other filters on the board still apply.
 
 ## Launch and files
 
@@ -284,3 +290,5 @@ Exact canonical-birth qualification of definition keys repaired the former reval
 These local-owner APIs require the local token and Host/Origin boundary and are absent from hosted actor routes. A separately authorized [remote hosted transport](SERVER.md) reuses the same pairing, history and apply previews. Server permissions remain separate by role: Query, history or Trash read access grants no restore/write authority, and revocation still covers derived results and downloads.
 
 Sync, Compound, revalidation, structure, placement, retirement, history and remote-transport HTTP are included in the original `scripts/mvp.py check/package`. Corresponding `scripts/test_sync*_browser.mjs` harnesses use an explicit `WEFTEXT_PLAYWRIGHT_MODULE` for headless browser acceptance; cross-program fixtures use an explicit generic Python runtime. Tests retain only their owned materials/private state without desktop interaction. Actual passes remain tied to fixed-candidate acceptance.
+
+Use File → Append material to a note, or search for the same command. Choose a unique admitted note in the current library, including an existing daily or project note. Select its body end or a qualified native heading. WefText appends literal text at the end of that source section as one undoable edit. It preserves the active note and the target's other draft changes. The normal Save action commits the complete target draft.

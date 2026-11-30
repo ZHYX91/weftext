@@ -19,6 +19,8 @@ fn input(source: String) -> FrozenQueryInput {
         freshness: "current".into(),
         advanced: None,
         notes: vec![FrozenNote {
+            file_created: None,
+            file_modified: None,
             entity_key: format!("weftext-node://58c47256-bfce-4d29-a037-b83a3a644fb0/{ID}"),
             path: "Tasks/One/One.typ".into(),
             source,

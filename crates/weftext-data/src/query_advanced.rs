@@ -94,6 +94,9 @@ pub struct QueryCall {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FrozenAdvancedInput {
+    /// Identity of the authenticated occurrence owner, never the definition owner or a wire parameter.
+    #[serde(skip)]
+    pub host_note: Option<String>,
     /// Trusted Core-qualified, same-cut structure. JSON cannot supply authority.
     #[serde(skip)]
     pub tag_structure: Option<FrozenTagStructure>,
@@ -246,25 +249,20 @@ pub fn definition_dependencies(
     Ok(out)
 }
 
-fn bind_parameters(
-    plan: &QueryPlan,
-    schema: &Schema,
-    values: &BTreeMap<String, NativeValue>,
-) -> Result<Bindings> {
-    parameter_bindings(plan, schema, values, true)
-}
 fn parameter_bindings(
     plan: &QueryPlan,
     schema: &Schema,
     values: &BTreeMap<String, NativeValue>,
     required: bool,
+    host_note: Option<&str>,
 ) -> Result<Bindings> {
     let declared = plan.parameters.as_slice();
     let mut cells = BTreeMap::new();
     let mut shapes = BTreeMap::new();
     let reserved = symbols(schema)?;
     for p in declared {
-        if p.name.is_empty()
+        if p.name == "host"
+            || p.name.is_empty()
             || !p
                 .name
                 .chars()
@@ -311,6 +309,38 @@ fn parameter_bindings(
         return Err(DataError::new(
             weftext_messages::UiMessage::error_data_query_advanced_unknown_query_parameter(),
         ));
+    }
+    if reserved.contains_key("host") {
+        return Err(DataError::new(
+            UiMessage::error_data_query_schema_field_conflicts_with_reserved_query_product(),
+        ));
+    }
+    shapes.insert(
+        "host".into(),
+        Shape::Record {
+            members: [(
+                "note".into(),
+                Member {
+                    shape: Shape::Scalar {
+                        semantic: "node_ref".into(),
+                    },
+                    required: true,
+                    nullable: false,
+                },
+            )]
+            .into(),
+            unknown: "reject".into(),
+            constraints: Vec::new(),
+        },
+    );
+    if let Some(note) = host_note {
+        cells.insert(
+            "host".into(),
+            Cell::value(NativeValue::Record(vec![NativeMember {
+                key: "note".into(),
+                value: NativeValue::Text(note.into()),
+            }])),
+        );
     }
     Ok((cells, shapes))
 }
@@ -359,7 +389,13 @@ fn validate_plan_static(
         if depth > MAX_CALL_DEPTH || *nodes > MAX_PLAN_NODES {
             return Err(DataError::budget(weftext_messages::UiMessage::error_data_query_advanced_query_plan_expansion_budget_exhausted()));
         }
-        let (parameters, shapes) = parameter_bindings(plan, schema, &BTreeMap::new(), false)?;
+        let (parameters, shapes) = parameter_bindings(
+            plan,
+            schema,
+            &BTreeMap::new(),
+            false,
+            context.and_then(|ctx| ctx.host_note.as_deref()),
+        )?;
         let mut remaining = QueryBudget::default().max_steps;
         let a = plan.advanced.clone().unwrap_or_default();
         a.validate_union()?;
@@ -737,6 +773,7 @@ pub fn query_products(plan: &QueryPlan, owners: &[FrozenDefinitionOwner]) -> Res
 #[derive(Debug, Clone, Default)]
 pub struct QueryReadRequirements {
     pub tag_structure: bool,
+    pub host_note: bool,
     pub fields: BTreeSet<String>,
     pub products: BTreeSet<String>,
     pub relations: BTreeSet<String>,
@@ -805,7 +842,18 @@ pub fn query_read_requirements(
         ) -> Result<()> {
             match &ast.expr {
                 Expr::Ident(n) if !bound.contains(n) => {
-                    if matches!(n.as_str(), "title" | "body" | "headings" | "self" | "types") {
+                    if n == "host" {
+                        out.host_note = true;
+                    } else if matches!(
+                        n.as_str(),
+                        "title"
+                            | "body"
+                            | "headings"
+                            | "self"
+                            | "types"
+                            | "fileCreated"
+                            | "fileModified"
+                    ) {
                         out.products.insert(n.clone());
                     } else if let Some(f) = schema.fields.iter().find(|f| &f.key == n) {
                         out.fields.insert(f.id.clone());
@@ -1201,8 +1249,13 @@ fn check_tag_structure(
         if depth > MAX_CALL_DEPTH || *nodes > MAX_PLAN_NODES {
             return Err(DataError::budget(weftext_messages::UiMessage::error_data_query_advanced_tag_structure_closure_budget_exhausted()));
         }
-        let (mut parameters, shapes) =
-            parameter_bindings(plan, schema, values, require_parameters)?;
+        let (mut parameters, shapes) = parameter_bindings(
+            plan,
+            schema,
+            values,
+            require_parameters,
+            context.host_note.as_deref(),
+        )?;
         for name in unknown {
             if let Some(value) = parameters.get_mut(name) {
                 *value = Cell::Absent;
@@ -1461,7 +1514,13 @@ impl Runner<'_> {
                 &mut self.remaining,
             )?;
         }
-        let (parameters, shapes) = bind_parameters(plan, schema, values)?;
+        let (parameters, shapes) = parameter_bindings(
+            plan,
+            schema,
+            values,
+            true,
+            self.context.host_note.as_deref(),
+        )?;
         let advanced = plan.advanced.clone().unwrap_or_default();
         advanced.validate_union()?;
         let producer_count = usize::from(advanced.union_all.is_some())
@@ -2357,15 +2416,11 @@ fn transform(
             .iter()
             .map(|k| compile(&k.expr, schema, &vars))
             .collect::<Result<Vec<_>>>()?;
-        let aggs=group.aggregates.iter().map(|a|{
-            if !matches!(a.op.as_str(),"count"|"sum"|"min"|"max"){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_unknown_aggregate()));}
-            if a.op=="count"{if a.expr.is_some(){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_count_rejects_expression()));}Ok(None)}else{
-                let c=compile(a.expr.as_deref().ok_or_else(||DataError::new(weftext_messages::UiMessage::error_data_query_advanced_aggregate_expression_required()))?,schema,&vars)?;
-                if a.op=="sum"&&!matches!(&c.ty,QType::Scalar(s)if matches!(s.as_str(),"int"|"decimal"|"exact_decimal")){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_sum_requires_integer_or_exact_decimal()));}
-                if matches!(a.op.as_str(),"min"|"max")&&!orderable(&c.ty){return Err(DataError::new(weftext_messages::UiMessage::error_data_query_advanced_min_max_requires_scalar_comparator()));}
-                Ok(Some(c))
-            }
-        }).collect::<Result<Vec<_>>>()?;
+        let aggs = group
+            .aggregates
+            .iter()
+            .map(|metric| compile_aggregate(metric, schema, &vars))
+            .collect::<Result<Vec<_>>>()?;
         let mut names = BTreeSet::new();
         for name in group
             .keys
@@ -2593,12 +2648,13 @@ fn transform(
             .iter()
             .zip(&group_keys)
             .map(|(k, c)| (k.name.clone(), c.ty.clone()))
-            .chain(group.aggregates.iter().zip(&aggregates).map(|(a, c)| {
-                (
-                    a.name.clone(),
-                    c.as_ref().map_or_else(|| scalar("int"), |c| c.ty.clone()),
-                )
-            }))
+            .chain(
+                group
+                    .aggregates
+                    .iter()
+                    .zip(&aggregates)
+                    .map(|(a, c)| (a.name.clone(), aggregate_output_type(&a.op, c.as_ref()))),
+            )
             .collect();
     } else {
         result.rows = rows.into_iter().map(|(r, _, _, _)| r).collect();

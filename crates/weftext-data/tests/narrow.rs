@@ -366,6 +366,8 @@ fn native_string_injection_is_only_a_selected_literal() {
 fn query_uses_authorized_cells_and_cannot_deserialize_a_projection_capability() {
     let schema = narrow_query_schema(&Schema::bundled().unwrap(), &selected()).unwrap();
     let note = FrozenNote {
+        file_created: None,
+        file_modified: None,
         entity_key: "shared".into(),
         path: "resource:shared".into(),
         source: "invalid source #[(".into(),
@@ -551,6 +553,8 @@ fn query_input() -> FrozenQueryInput {
         freshness: "current".into(),
         advanced: None,
         notes: vec![FrozenNote {
+            file_created: None,
+            file_modified: None,
             entity_key: "shared".into(),
             path: "resource:shared".into(),
             source: String::new(),

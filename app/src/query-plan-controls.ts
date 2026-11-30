@@ -18,6 +18,8 @@ export interface PlanField {
 }
 export function queryPlanFields(schema: DataSchema | null, plan: QueryPlan): PlanField[] {
     const fields: PlanField[] = [{ key: "title", expr: "title", label: message("queryColumn.title"), shape: { kind: "scalar", semantic: "text" } }];
+    for (const key of ["fileCreated", "fileModified"] as const)
+        fields.push({ key, expr: key, label: message(`queryPlan.${key}`), shape: { kind: "scalar", semantic: "instant" } });
     for (const field of schema?.fields ?? [])
         fields.push({ key: field.key, expr: `field(${JSON.stringify(field.id)})`, fieldId: field.id, label: fieldNames[field.key] ?? field.key, shape: field.shape });
     for (const column of plan.select)
@@ -92,9 +94,9 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     const groupTargets: QueryPredicateGroup[] = [];
     const target = select(message("queryConditions.addTo"), [], "");
     const dateFields = fields.flatMap((field): QueryDateField[] => {
-        if (!field.fieldId || !field.shape) return [];
+        if (!field.shape || (!field.fieldId && !["fileCreated", "fileModified"].includes(field.expr))) return [];
         const kind = queryDateKind(field.shape, actualSchema);
-        return kind ? [{ id: field.fieldId, label: field.label, kind }] : [];
+        return kind ? [{ id: field.fieldId ?? field.expr, label: field.label, kind }] : [];
     });
     const slots = new Set<string>();
     let composing = 0;
@@ -283,8 +285,8 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     const groupField = select(message("queryPlan.groupFieldLabel"), [["", message("queryPlan.aggregateAllRows")], ...fields.map((field, i) => [String(i), field.label] as [
             string,
             UiText
-        ])], ""), aggregate = select(message("queryPlan.aggregateFunctionLabel"), [["count", message("queryAggregate.count")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimumValue")], ["max", message("queryAggregate.maximumValue")]], "count"), aggregateField = select(message("queryPlan.aggregateFieldLabel"), fields.map((field, i) => [String(i), field.label]), "0");
-    group.append(groupField, aggregate, aggregateField, ui("p", "data-help", message("queryPlan.adoptGroupingHelp")), action(message("queryPlan.adoptGrouping"), () => { const selected = groupField.value === "" ? null : fields[Number(groupField.value)]; plan.group = { keys: selected ? [{ name: selected.key, expr: selected.expr }] : [], aggregates: [{ name: aggregate.value === "count" ? "count" : "amount", op: aggregate.value as "count" | "sum" | "min" | "max", ...(aggregate.value === "count" ? {} : { expr: fields[Number(aggregateField.value)].expr }) }] }; changed(); }), action(message("queryPlan.removeGrouping"), () => { delete plan.group; changed(); }));
+        ])], ""), aggregate = select(message("queryPlan.aggregateFunctionLabel"), [["count", message("queryAggregate.count")], ["countValues", message("queryAggregate.countValues")], ["countDistinct", message("queryAggregate.countDistinct")], ["avg", message("queryAggregate.avg")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimumValue")], ["max", message("queryAggregate.maximumValue")]], "count"), aggregateField = select(message("queryPlan.aggregateFieldLabel"), fields.map((field, i) => [String(i), field.label]), "0");
+    group.append(groupField, aggregate, aggregateField, ui("p", "data-help", message("queryPlan.adoptGroupingHelp")), action(message("queryPlan.adoptGrouping"), () => { const selected = groupField.value === "" ? null : fields[Number(groupField.value)]; plan.group = { keys: selected ? [{ name: selected.key, expr: selected.expr }] : [], aggregates: [{ name: aggregate.value === "count" ? "count" : "amount", op: aggregate.value as "count" | "sum" | "min" | "max" | "avg" | "countDistinct" | "countValues", ...(aggregate.value === "count" ? {} : { expr: fields[Number(aggregateField.value)].expr }) }] }; changed(); }), action(message("queryPlan.removeGrouping"), () => { delete plan.group; changed(); }));
     host.append(group);
     const limit = ui("input", "data-input");
     limit.type = "number";

@@ -368,6 +368,8 @@ impl Core {
                             unavailable(UiMessage::error_core_sync_exact_review_source_not_u_t_f8())
                         })?;
                     notes.push(weftext_data::FrozenNote {
+                        file_created: None,
+                        file_modified: None,
                         entity_key: format!("weftext-node://{}/{id}", identity.workspace_id),
                         path: display(&locations[object].join(&file)),
                         source,

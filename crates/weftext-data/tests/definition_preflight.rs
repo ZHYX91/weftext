@@ -286,6 +286,8 @@ fn actual_input(title: &str, context: &FrozenAdvancedInput) -> FrozenQueryInput 
         coverage: "complete".into(),
         freshness: "stale".into(),
         notes: vec![FrozenNote {
+            file_created: None,
+            file_modified: None,
             entity_key: OWNER.into(),
             path: "N.typ".into(),
             source:

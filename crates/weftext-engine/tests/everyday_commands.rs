@@ -212,3 +212,19 @@ fn moving_a_section_refuses_scope_changes_and_cannot_cross_a_parent() {
         assert!(run(source, EditIntent::MoveSection {range: h.range, direction: direction.into()}).is_err());
     }
 }
+
+#[test]
+fn linking_selected_words_wraps_only_their_certified_native_source() {
+    let source = "之前 😀 选段 之后";
+    let from = source.find("选段").unwrap();
+    let to = from + "选段".len();
+    let mut range = inspect_editor(source).literal_regions.remove(0).range;
+    range.from = from;
+    range.to = to;
+    range.utf16_from = source[..from].encode_utf16().count();
+    range.utf16_to = source[..to].encode_utf16().count();
+    range.raw = "选段".into();
+    let out = run(source, EditIntent::SetLink {range: range.clone(), target: "https://example.org".into()}).unwrap();
+    assert_eq!(out.source, "之前 😀 #link(\"https://example.org\")[选段] 之后");
+    assert!(run(source, EditIntent::SetLink {range, target:"javascript:alert(1)".into()}).is_err());
+}

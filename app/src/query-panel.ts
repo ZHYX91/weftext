@@ -1,3 +1,4 @@
+import { sourceDigest } from "./data-projection-read";
 import { querySourceMatches } from "./query-source-matches";
 import { querySortExpression } from "./query-relative-date-controls";
 import { filterOperators, filterOperandShape, queryPredicate, queryTextModes, queryTextPredicate, shapedQueryLiteral, type QueryTextMode } from "./query-predicate";
@@ -1719,7 +1720,7 @@ export class QueryPanel {
             this.renderResults();
         };
         builder.append(viewFieldLabel);
-        const aggregateForm = ui("form", "query-aggregate-builder"), groupKey = selectControl([], ""), op = selectControl([["count", message("queryAggregate.noteCount")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimum")], ["max", message("queryAggregate.maximum")]], "count"), amount = selectControl([], "");
+        const aggregateForm = ui("form", "query-aggregate-builder"), groupKey = selectControl([], ""), op = selectControl([["count", message("queryAggregate.noteCount")], ["countValues", message("queryAggregate.countValues")], ["countDistinct", message("queryAggregate.countDistinct")], ["avg", message("queryAggregate.avg")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimum")], ["max", message("queryAggregate.maximum")]], "count"), amount = selectControl([], "");
         const aggregateSubmit = ui("button", "data-button", message("queryAggregate.run")), aggregateMessage = ui("p", "data-warning");
         aggregateSubmit.type = "submit";
         aggregateForm.append(labeled(message("queryAggregate.groupLabel"), groupKey), labeled(message("queryValue.aggregateFallback"), op), labeled(message("queryAggregate.numericFieldLabel"), amount), aggregateSubmit);
@@ -2550,12 +2551,13 @@ export class QueryPanel {
             if (root && needle && this.includeBody && entityKey && revision && this.searchMode !== "exclude" && queryRowLifecycle(row, this.resultPlan) === "live" && this.host.selectSource) {
                 card.append(querySourceMatches(needle,
                     () => this.host.request("/api/query/source-matches", {root, entityKey, revision, needle}),
-                    async (baseId, from, to) => {
+                    async (hash, from, to) => {
                         if (this.root !== root || this.search.trim() !== needle) return;
                         const opened = await this.openStrong(entityKey);
+                        if (await sourceDigest(opened.source) !== hash) throw new UiError(message("queryHit.changed"));
                         const active = this.host.getDocument();
                         if (!active || active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId
-                            || active.baseId !== baseId || opened.baseId !== baseId || active.source !== opened.source
+                            || active.source !== opened.source
                             || active.source.slice(from, to) !== needle)
                             throw new UiError(message("queryHit.changed"));
                         this.host.selectSource!(from, to);
@@ -2804,6 +2806,23 @@ export class QueryPanel {
         return this.closeGuard.run(async () => {
             return await new Promise(resolve => { const dialog = ui("dialog", "data-confirm-dialog"); const form = ui("form"); form.method = "dialog"; form.append(ui("h2", "", displayMessage("queryEdit.confirmationTitle", { p0: uiDisplayParameter(fieldNames[key] ?? key) })), ui("p", "", () => `${uiTextValue(formatNativeValue(before))} → ${uiTextValue(formatNativeValue(after))}`), ui("p", "data-help", message("queryEdit.confirmationHelp"))); const cancel = ui("button", "data-button", message("common.cancel")); cancel.value = "cancel"; const apply = ui("button", "data-button primary", message("queryEdit.applyDraft")); apply.value = "apply"; form.append(cancel, apply); dialog.append(form); document.body.append(dialog); dialog.addEventListener("close", () => { const accepted = dialog.returnValue === "apply"; dialog.remove(); resolve(accepted); }, { once: true }); dialog.showModal(); });
         });
+    }
+    async showBoardCapture(root: string, parent: string, taskStatus: string, created: NonNullable<PanelHost["created"]>): Promise<void> {
+        if (root !== this.root || !this.workspaceId) throw new UiError(message("queryEdit.documentIdentityMismatch"));
+        const key = JSON.stringify([root, parent, taskStatus]);
+        const retained = this.captureDialogs.get(key);
+        if (retained) { retained.showModal(); return; }
+        const dialog = ui("dialog", "capture-dialog");
+        const capture = new QuickCapture({ ...this.host, openTemplates: undefined, created }, { root, parent, taskStatus });
+        this.captureForms.set(key, capture); this.captureDialogs.set(key, dialog);
+        this.closeGuard.bind(dialog);
+        dialog.append(this.action(message("capture.closeRetained"), () => dialog.close(), "data-button capture-close"), capture.element);
+        dialog.addEventListener("close", () => {
+            try { capture.assertCloseReady(); } catch { return; } // An edited or uncertain capture remains retrievable in this lane.
+            capture.dispose(); this.captureForms.delete(key); this.captureDialogs.delete(key); dialog.remove();
+        });
+        document.body.append(dialog); dialog.showModal();
+        await capture.initialize();
     }
     private async showCapture(): Promise<void> {
         return this.closeGuard.run(async () => {

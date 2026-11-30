@@ -18,6 +18,8 @@ export interface ResourceOpenTarget {
     resource: string;
     revision: string;
     pageIndex?: number;
+    rectangle?: MediaRectangle;
+    textRange?: { from: number; to: number };
 }
 /** Only explicit typed stable refs gain resource navigation, never local paths. */
 export function resourceCellReferences(cell: Cell): string[] {
@@ -51,6 +53,21 @@ export function resourceOpenError(target: ResourceOpenTarget, resource: {
         return uiMessage("mediaSelection.resourceIdentityChanged");
     if (target.pageIndex !== undefined && (!Number.isSafeInteger(target.pageIndex) || target.pageIndex < 0 || resource.metadata.kind !== "pdf" || !resource.metadata.pages || target.pageIndex >= resource.metadata.pages.length))
         return uiMessage("mediaSelection.exactPdfPageUnavailable");
+    if (target.rectangle || target.textRange) {
+        if (target.pageIndex === undefined || target.rectangle && target.textRange)
+            return uiMessage("mediaSelection.exactPdfPageUnavailable");
+        if (target.rectangle) {
+            const r = target.rectangle;
+            const page = resource.metadata.pages?.[target.pageIndex] as {width?: number; height?: number} | undefined;
+            if (!page || !Number.isFinite(page.width) || !Number.isFinite(page.height)
+                || ![r.x, r.y, r.rectWidth, r.rectHeight].every(Number.isFinite) || r.x < 0 || r.y < 0 || r.rectWidth <= 0 || r.rectHeight <= 0
+                || r.x + r.rectWidth > page.width! || r.y + r.rectHeight > page.height!)
+                return uiMessage("mediaSelection.exactPdfPageUnavailable");
+        }
+        if (target.textRange && (!Number.isSafeInteger(target.textRange.from) || !Number.isSafeInteger(target.textRange.to)
+            || target.textRange.from < 0 || target.textRange.to <= target.textRange.from || target.textRange.to > 1048576))
+            return uiMessage("mediaSelection.exactPdfPageUnavailable");
+    }
     return null;
 }
 /** Flatten an authorized annotation projection for the viewer. A fresh read

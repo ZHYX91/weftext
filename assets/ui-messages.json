@@ -3800,6 +3800,22 @@
       "en-US": "Edit actual properties in place",
       "params": {}
     },
+    "sectionCapture.title": {"zh-CN": "追加资料到笔记", "en-US": "Append material to a note", "params": {}},
+    "sectionCapture.chooseNote": {"zh-CN": "选择目标笔记", "en-US": "Choose a destination note", "params": {}},
+    "sectionCapture.noNote": {"zh-CN": "当前库没有可唯一定位的笔记。", "en-US": "This library has no uniquely identified notes.", "params": {}},
+    "sectionCapture.where": {"zh-CN": "追加位置", "en-US": "Append to", "params": {}},
+    "sectionCapture.material": {"zh-CN": "资料正文", "en-US": "Material text", "params": {}},
+    "sectionCapture.bodyEnd": {"zh-CN": "正文末尾", "en-US": "End of note body", "params": {}},
+    "sectionCapture.apply": {"zh-CN": "追加到笔记草稿", "en-US": "Append to note draft", "params": {}},
+    "sectionCapture.done": {"zh-CN": "已追加到目标笔记草稿。", "en-US": "Material added to the note draft.", "params": {}},
+    "sectionCapture.noSection": {"zh-CN": "当前源稿没有可确认的正文插入位置。", "en-US": "The current source has no qualified body insertion point.", "params": {}},
+    "sectionCapture.changed": {"zh-CN": "目标笔记已更改。请复制资料并重新选择位置。", "en-US": "The destination changed. Copy your material and choose the location again.", "params": {}},
+    "projectRow.resume": {"zh-CN": "继续最近访问的笔记", "en-US": "Continue a recently opened note", "params": {}},
+    "projectRow.recentSaves": {"zh-CN": "本机最近保存的笔记", "en-US": "Recently saved on this device", "params": {}},
+    "projectRow.layouts": {"zh-CN": "工作布局", "en-US": "Workspace layouts", "params": {}},
+    "projectRow.writingLayout": {"zh-CN": "专注写作", "en-US": "Writing", "params": {}},
+    "projectRow.researchLayout": {"zh-CN": "查资料", "en-US": "Research", "params": {}},
+    "projectRow.addInColumn": { "zh-CN": "在此列新建任务", "en-US": "New task in this column", "params": {} },
     "projectRow.noteSource": { "zh-CN": "笔记源码", "en-US": "Note source", "params": {} },
     "projectRow.resultDetails": {"zh-CN": "查询版本", "en-US": "Query version", "params": {}},
     "projectRow.saveNote": {"zh-CN": "保存这篇笔记的全部草稿", "en-US": "Save this note’s entire draft", "params": {}},
@@ -4030,6 +4046,21 @@
       "en-US": "Contains supports text values only",
       "params": {}
     },
+    "queryPlan.fileCreated": {
+      "zh-CN": "文件创建时间",
+      "en-US": "File created",
+      "params": {}
+    },
+    "queryPlan.fileModified": {
+      "zh-CN": "文件修改时间",
+      "en-US": "File modified",
+      "params": {}
+    },
+    "error.data.query.fileTimeUnavailable": {
+      "zh-CN": "此快照没有所请求的文件时间。",
+      "en-US": "The requested file timestamp is unavailable in this snapshot.",
+      "params": {}
+    },
     "queryPlan.noteTypes": {
       "zh-CN": "笔记类型",
       "en-US": "Note types",
@@ -4085,6 +4116,11 @@
     "queryDates.throughToday": { "zh-CN": "截至今天", "en-US": "Through today", "params": {} },
     "queryDates.next": { "zh-CN": "下期", "en-US": "Next period", "params": {} },
     "queryDates.endpointHelp": { "zh-CN": "按所选时区计算。只有年月的日期保留原精度；显示与所选期间重叠的记录。", "en-US": "Uses the selected time zone. Month and year dates keep their precision; the filter includes overlapping periods.", "params": {} },
+    "error.data.query.numericMetricType": { "zh-CN": "总和与平均值需要整数或精确小数。", "en-US": "Sum and average require integers or exact decimals.", "params": {} },
+    "queryAggregate.countValues": { "zh-CN": "已填写值数", "en-US": "Filled values", "params": {} },
+    "queryAggregate.countDistinct": { "zh-CN": "不同值数", "en-US": "Distinct values", "params": {} },
+    "queryAggregate.avg": { "zh-CN": "已填写值的平均数", "en-US": "Average of filled values", "params": {} },
+    "error.data.query.hostNoteRequired": { "zh-CN": "此查询引用了承载页面。请从笔记中运行，或改为显式传入笔记参数。", "en-US": "This query refers to its containing page. Run it in a note or select an explicit note parameter.", "params": {} },
     "queryDates.today": { "zh-CN": "今天", "en-US": "Today", "params": {} },
     "queryDates.yesterday": { "zh-CN": "昨天", "en-US": "Yesterday", "params": {} },
     "queryDates.current": { "zh-CN": "本期", "en-US": "This period", "params": {} },
@@ -4467,6 +4503,11 @@
     "embeddedQuery.editSource": {
       "zh-CN": "编辑源码",
       "en-US": "Edit source",
+      "params": {}
+    },
+    "embeddedQuery.partialBuilder": {
+      "zh-CN": "可调整外层行数限制、CEL 筛选与已有排序表达式。嵌套数据源、组合条件和作者注释保留在源码中。",
+      "en-US": "Edit the outer row limit, CEL filter and existing sort expressions here. Nested sources, condition groups and author comments stay in the source.",
       "params": {}
     },
     "embeddedQuery.builderUnsupported": {
@@ -10513,6 +10554,17 @@
       "en-US": "Resource delivery does not match the manifest. Reopen the resource.",
       "params": {}
     },
+    "pdfEvidence.citingNotes": {"zh-CN": "引用此材料的已保存笔记", "en-US": "Saved notes that cite this material", "params": {}},
+    "pdfEvidence.none": {"zh-CN": "未发现指向此材料的原生链接。", "en-US": "No authored link to this material was found.", "params": {}},
+    "pdfEvidence.partial": {"zh-CN": "仅显示已核实的引用；此次扫描不完整。", "en-US": "Showing verified citations from a partial scan.", "params": {}},
+    "pdfEvidence.pageText": {"zh-CN": "本页文字（选择原句以摘录）", "en-US": "Page text (select a passage to quote)", "params": {}},
+    "pdfEvidence.textLimit": {"zh-CN": "本页文字超过可选范围，仍可引用页面或区域。", "en-US": "Page text exceeds the selection limit. The page or a region can still be cited.", "params": {}},
+    "pdfEvidence.label": {"zh-CN": "{name}，第 {page} 页", "en-US": "{name}, page {page}", "params": {"name": "text", "page": "integer"}},
+    "pdfEvidence.copy": {"zh-CN": "复制摘录或位置引用", "en-US": "Copy quotation or location", "params": {}},
+    "pdfEvidence.insert": {"zh-CN": "插入当前稿件", "en-US": "Insert in current draft", "params": {}},
+    "pdfEvidence.inserted": {"zh-CN": "已插入稿件。", "en-US": "Inserted in the draft.", "params": {}},
+    "pdfEvidence.copied": {"zh-CN": "已复制引用。", "en-US": "Reference copied.", "params": {}},
+    "pdfEvidence.alreadyInserted": {"zh-CN": "已插入；重新打开材料可选择新的稿件位置。", "en-US": "Already inserted. Reopen the material to choose a new draft location.", "params": {}},
     "media.exactVersionOpened": {
       "zh-CN": "已打开 {p0} 的准确版本。",
       "en-US": "Opened the exact version of {p0}.",
@@ -16185,6 +16237,36 @@
     "writing.strikethrough": {
       "zh-CN": "删除线",
       "en-US": "Strikethrough",
+      "params": {}
+    },
+    "reading.appearance": {
+      "zh-CN": "阅读排版",
+      "en-US": "Reading appearance",
+      "params": {}
+    },
+    "reading.fontSize": {
+      "zh-CN": "字号",
+      "en-US": "Font size",
+      "params": {}
+    },
+    "reading.lineWidth": {
+      "zh-CN": "每行宽度",
+      "en-US": "Line width",
+      "params": {}
+    },
+    "reading.lineHeight": {
+      "zh-CN": "行高",
+      "en-US": "Line height",
+      "params": {}
+    },
+    "writing.editHere": {
+      "zh-CN": "编辑此处",
+      "en-US": "Edit here",
+      "params": {}
+    },
+    "writing.literalSlash": {
+      "zh-CN": "输入斜杠 /",
+      "en-US": "Type a literal /",
       "params": {}
     },
     "writing.moveSection": {

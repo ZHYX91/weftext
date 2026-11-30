@@ -9,7 +9,7 @@ import { diagnosticText, fieldNames, formatNativeValue, type Cell, type DataSche
 import { queryPlanControls, queryCallControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 import { initialOccurrenceView, decodeOccurrenceView, occurrenceViewControls, occurrenceProjection, renderOccurrenceCards, type OccurrenceView } from "./query-result-view";
-import { queryResultState, queryRowLifecycle, type QueryResult, type QueryRow } from "./query-panel";
+import { directQueryField, queryResultState, queryRowLifecycle, type QueryResult, type QueryRow } from "./query-panel";
 import { parseQueryParameters, parseQueryPlan, type QueryPlan } from "./query-plan";
 import type { Origin, RenderNode, ViewMode } from "./types";
 import { textareaSourceDraft, utf8Offset } from "./writing";
@@ -230,6 +230,7 @@ export interface EmbeddedQueryHost {
     reveal(occurrence: EmbeddedQueryOccurrence, host: HTMLElement): boolean;
     closeReveal(): void;
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
+    newBoardTask?(status: string, current: () => boolean): Promise<void>;
     peekRow?(row: QueryRow, plan: QueryPlan | null, result: QueryResult, current: () => boolean, field?: RowFieldAction): Promise<boolean>;
     canEditRowField?(row: QueryRow, field: RowFieldAction): boolean;
     /** Hosted targets carry independent navigation authority, without local paths. */
@@ -699,7 +700,22 @@ export class EmbeddedQueryController {
             return controls;
         };
         if (view.kind !== "table") {
-            renderOccurrenceCards(mount, result, view, openRow);
+            renderOccurrenceCards(mount, result, view, openRow, (column, row) => {
+                const statusField = taskRowFields(plan, row, result).find(field => field.column === column && field.id === "tasks/status");
+                const cell = row.cells[column];
+                if (!statusField || !this.host.newBoardTask || !this.host.editable() || !definitionCurrent
+                    || cell?.state !== "value" || cell.value.kind !== "text"
+                    || !["open", "done", "cancelled"].includes(cell.value.value)) return;
+                const status = cell.value.value;
+                return action(message("projectRow.addInColumn"), async () => {
+                    const valid = () => current() && mount.isConnected && !result.superseded && this.host.editable();
+                    if (!valid()) throw new UiError(message("queryEdit.documentIdentityMismatch"));
+                    const schema = await this.host.catalog?.();
+                    if (!valid() || directQueryField(plan, schema ?? null, column)?.id !== statusField.id)
+                        throw new UiError(message("queryEdit.fieldIdentityChanged"));
+                    await this.host.newBoardTask!(status, valid);
+                }, this.host);
+            });
             return;
         }
         const tableHost = element("div", "embedded-query-table-host"), table = element("table", "embedded-query-table"), header = element("tr");
@@ -750,11 +766,22 @@ export class EmbeddedQueryController {
         }
         const inputs = state.authorInputs ??= this.host.authorInputs?.();
         const conditionLabel = () => `${uiTextValue(item.label)} ${uiTextValue(message("embeddedQuery.conditionLabel"))}`;
-        builder.append(plan.advanced?.call ? queryCallControls(plan, inputs)
+        const partial = !!(plan.unnest || plan.advanced?.unionAll || plan.advanced?.distinct || plan.advanced?.related);
+        if (partial) builder.append(element("p", "embedded-query-help", message("embeddedQuery.partialBuilder")));
+        else builder.append(plan.advanced?.call ? queryCallControls(plan, inputs)
             : queryPlanControls(plan, this.formSchema, changed, undefined, inputs, conditionLabel));
         const add = (role: string, label: UiText, value: string, update: (value: string) => void, multiline = false): HTMLInputElement | HTMLTextAreaElement => { const field = element("label", "embedded-query-field", label), input = multiline ? element("textarea", "embedded-query-input") : element("input", "embedded-query-input"); input.value = value; inputs?.bind(input, `query-author:${role}`); input.dataset.controlKey = JSON.stringify(["embedded-query-builder", item.id, role]); setUiAttr(input, "aria-label", () => `${uiTextValue(item.label)} ${uiTextValue(label)}`); input.oninput = () => update(input.value); field.append(input); builder.append(field); return input; };
-        if (!plan.advanced?.call) {
+        if (partial && (plan.where == null || typeof plan.where === "string"))
+            add("condition", conditionLabel, plan.where ?? "", value => {
+                if (value.trim()) plan.where = value;
+                else delete plan.where;
+            }, true);
+        if (partial)
+            plan.order.forEach((term, index) => add(`sort-${index}`, message("queryPlan.sortFieldLabel"), term.expr,
+                value => { term.expr = value; }));
+        if (!partial && !plan.advanced?.call)
             add("types", message("embeddedQuery.typesLabel"), plan.types.join(", "), value => { plan.types = value.split(",").map(item => item.trim()).filter(Boolean); });
+        if (partial || !plan.advanced?.call) {
             const take = add("take", message("embeddedQuery.takeLabel"), plan.take == null ? "" : String(plan.take), value => {
                 if (!value.trim())
                     delete plan.take;
@@ -766,6 +793,8 @@ export class EmbeddedQueryController {
                 take.min = "1";
                 take.step = "1";
             }
+        }
+        if (!partial && !plan.advanced?.call) {
             const descendants = element("input");
             descendants.type = "checkbox";
             descendants.checked = plan.scope.descendants;

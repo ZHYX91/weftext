@@ -722,7 +722,7 @@ async fn resolve(
         let resolution=knowledge::resolve_link(&req.reference,&source,&inventory);
         if resolution.resource.as_deref()!=Some(&resource.resource_ref){return Err(unavailable());}
         let mut descriptor=context.descriptor.clone();
-        let fragment=crate::knowledge_api::resource_fragment_metadata(&context.metadata,resolution.fragment.as_deref());
+        let fragment=crate::knowledge_api::resource_fragment_metadata(&context.metadata,resolution.fragment.as_deref(),&revision);
         descriptor["viewerTarget"]=json!({"resource":resource.resource_ref,"revision":revision,"fragment":resolution.fragment,"resourceFragment":fragment});
         context.validate(inner,&actor)?;Ok(descriptor)
     }).await?))

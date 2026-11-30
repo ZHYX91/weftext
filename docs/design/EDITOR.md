@@ -24,6 +24,8 @@ Block insertion uses the current single cursor. The engine verifies an ordinary 
 
 Select an editable native heading in the outline to preview moving its section up or down. Adjacent sibling sections exchange their complete source slices, including nested headings, plain tables, equations and labels. Generated headings and unverified native rule or code scopes retain their original source.
 
+At a certified blank line in the source editor, the plus button and slash key open the insertion menu. A literal slash remains available for native Typst term lists. A selection offers bold and link actions; the local selection annotation entry captures its source range before opening the discussion form.
+
 ## 2. One session and one current editing basis
 
 Authorized `readEntity(ref,current,purpose)` / `readScope(scope,purpose,completeness)` return identity, exact original bytes and ReadBasis. The latter includes actual revision, observer incarnation, object generation, schema/auth and the operation's actual dependencies. Equal bytes do not imply equal qualification. A session holds Base and ReadBasis, mutable Draft bytes, monotonic draftSerial, selection, input generation and one DraftUndo. Local edit basis is `(session, owner, ReadBasis, draftSerial, exact Draft bytes, Environment)`; a digest is a convenient check, not a substitute for exact bytes or fresh authorization.
@@ -508,3 +510,5 @@ Replace old EDITOR §§1–12 with the sessions/maps/bridge/input/annotation int
 ## 15. Current hosted native-document consumer
 
 The v0.6 hosted document reuses SourceEditor/WritingController and native structure adapters, without another remote rich-document source. Exact draft maps, render trees, patches and authorization rechecks are described in [SERVER: hosted authorization for native document views](../SERVER.md#hosted-authorization-for-native-document-views). Session serial and actor epoch reject late results; only main-document origins become this session’s edit entries. Original Core saves still own persistence. Query, library styles, annotations and other independent consumers require their own authorization integration; connecting the five document views does not establish their acceptance.
+
+Continuous reading offers personal font size, line width and line height in View. Changes immediately affect the current reader and persist in this browser. Typst export and paginated layout use the document's own typesetting. In the local reader, click a directly mapped word or select a phrase to edit at that position. A selected phrase also offers an annotation. Returning to reading follows a local change inside that text run when the new rendering still identifies it uniquely.

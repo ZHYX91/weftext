@@ -33,6 +33,10 @@ This inventory describes main at `bd0aad3b`. See [RQ15](../REQUIREMENTS.md) and 
 
 Task start and due fields accept civil dates, offset instants and calendar dates with retained precision. Relative date filters use an explicit IANA time zone. Bounded windows match overlapping periods; before/through today require the entire period to end before the cutoff. Next week begins on the following Monday. Ordering uses an explicit `calendarDayBound(due, "Asia/Shanghai", "first")` to sort by earliest possible day; `"last"` returns the latest possible day. The original precision is retained. Missing values follow the specified null placement.
 
+Grouped metrics distinguish total rows (`count`), filled values (`countValues`), typed distinct values (`countDistinct`) and the average of filled values (`avg`). Missing and explicit nulls are excluded from the last three metrics; invalid or unavailable values leave the metric undecided. An empty average is absent. Integer and exact decimal averages use an integer coefficient, rounding once at 28 decimal places (or the original precision if greater) with ties to even.
+
+Inside an embedded query, `self` is the candidate note and `host.note` is the containing note. A saved query called from an embedded occurrence keeps that occurrence’s host. For a meeting template with a participant list of node references, `host.note in participants` filters by the person whose page is open. Hosted access additionally checks the identity product on the actual containing resource. Standalone queries can use an explicit node parameter instead.
+
 ## Expressions and execution
 
 The visual and expression editors share a canonical plan. Evaluate CEL syntax, static checks, extensions, diagnostics and runtime costs against real workloads. A retained CEL profile needs consistent typed constructors, collection operations and stable diagnostics, and excludes ambient I/O, network, dynamic evaluation and arbitrary callbacks. Preserve the source of expressions the builder cannot edit losslessly. The full-plan editor is separate from ordinary condition editing.
@@ -56,3 +60,7 @@ During local scope qualification, Core can service ordered editor Draft persiste
 ## Delivery order
 
 Use independently executable slices for the entry-point inventory, core conditions and parameters, execution and benchmarks, text search, collections and relations, relative dates and parameter forms, frozen result views, and removal of obsolete code and documentation. Each slice records success and refusal cases and the commands and outcomes. Before release, combine index updates/recovery/revocation, concurrency and cancellation, paging and changed-input scenarios. Record implemented behavior, tested behavior and outstanding acceptance per surface.
+
+Embedded definitions with union, distinct, relation or unnest can edit their outer limit, simple CEL filter and existing sort expressions without rewriting the nested source. The writer compares the structural plan and reads the complete proposal back before applying it. A commented value can be edited in source.
+
+The built-in instant products `fileCreated` and `fileModified` read the physical file creation and modification times from the same Core handle used to capture its source. They support relative date filters, ordering and projection. An unsupported filesystem timestamp is unavailable. Unsaved typing does not change file times. Hosted queries require separate grants for each product.
