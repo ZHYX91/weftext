@@ -939,6 +939,9 @@ const workspaceTools = new WorkspaceTools({
             current.mode = "source";
             current.editor.clearReveal();
             renderContent();
+            // An explicit location supersedes the scroll position that the
+            // source pane would otherwise restore on the next layout frame.
+            current.sourceScroll = undefined;
             current.editor.select(from, to);
         }
     },

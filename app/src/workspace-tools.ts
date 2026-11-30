@@ -317,27 +317,42 @@ export class WorkspaceTools {
                 if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
                 await this.host.applyPatch({from:selection.to,to:selection.to,text:source},writing);
             } : undefined,
-            open: async (hit, needle) => {
+            notifyFailure: error => this.host.notify(error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"), true),
+            open: async (hit, needle, dismiss) => {
+                const origin = this.host.getDocument();
                 if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
                 const opened = await api<OpenedDocument>("/api/data/open", {root,entityKey:hit.entityKey});
-                if (!currentLibrary() || await sourceDigest(opened.source) !== hit.sourceHash) {
+                const digest = await sourceDigest(opened.source);
+                const current = this.host.getDocument();
+                if (!currentLibrary() || current?.sessionId !== origin?.sessionId || current?.inputId !== origin?.inputId ||
+                    digest !== hit.sourceHash || opened.workspaceId !== library.workspaceId ||
+                    hit.entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`) {
                     await this.host.releaseOpenedSession(opened.sessionId);
                     throw new UiError(uiMessage("queryHit.changed"));
                 }
                 if (!await this.host.openResolvedConfirmed(opened)) return;
+                const adopted = this.host.getDocument();
+                if (hit.annotation) await this.show("knowledge");
                 const active = this.host.getDocument();
-                if (!currentLibrary() || !active || active.source !== opened.source ||
+                if (!currentLibrary() || !active || active.sessionId !== adopted?.sessionId || active.source !== opened.source ||
                     active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId)
                     throw new UiError(uiMessage("queryHit.changed"));
-                if (hit.from !== null && hit.to !== null) {
-                    if (hit.to > active.source.length || (!hit.annotation && active.source.slice(hit.from,hit.to) !== needle))
-                        throw new UiError(uiMessage("queryHit.changed"));
-                    this.host.selectSource(hit.from,hit.to);
-                }
+                let range = hit.from === null || hit.to === null ? undefined : {from:hit.from, to:hit.to};
                 if (hit.annotation) {
-                    await this.show("knowledge");
-                    this.knowledgePanel.revealAnnotation(hit.annotation);
+                    // The annotation ledger can change while the note's source digest stays the same.
+                    const annotation = this.knowledgePanel.currentAnnotation(hit.annotation);
+                    if (!annotation?.body.includes(needle)) throw new UiError(uiMessage("queryHit.changed"));
+                    range = annotation.targetResolution === "exact" || annotation.targetResolution === "mapped"
+                        ? annotation.sourceLocation : undefined;
                 }
+                if (range && (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 0 ||
+                    range.to < range.from || range.to > active.source.length || (!hit.annotation && active.source.slice(range.from,range.to) !== needle)))
+                    throw new UiError(uiMessage("queryHit.changed"));
+                // The modal owns focus until it closes. Hand the verified range
+                // to the visible editor only after it can acquire keyboard focus.
+                dismiss();
+                if (range) this.host.selectSource(range.from,range.to);
+                if (hit.annotation) this.knowledgePanel.revealAnnotation(hit.annotation);
             },
         });
     }

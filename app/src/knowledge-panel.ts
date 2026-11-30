@@ -254,6 +254,7 @@ export interface KnowledgePanel {
     environmentChanged(root: string): void;
     refresh(): Promise<void>;
     selectTab(tab: KnowledgePanelTab): void;
+    currentAnnotation(id: string): KnowledgeAnnotation | undefined;
     revealAnnotation(id: string, pendingOnly?: boolean): void;
     beginSelectionReview(basis: KnowledgeContext, kind: "comment" | "suggestion"): void;
     attachSurface(surface: HTMLElement | null, mappings?: KnowledgeTextMapping[]): void;
@@ -2104,9 +2105,13 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         else
             render();
     }
+    function currentAnnotation(id: string): KnowledgeAnnotation | undefined {
+        if (!sameKnowledgeBasis(snapshotBasis, host.context())) return undefined;
+        return snapshot?.annotations?.find(row => (row.annotationId ?? row.id) === id);
+    }
     render();
     return {
-        assertCloseReady, freezeForClose, thawAfterClose,
+        assertCloseReady, freezeForClose, thawAfterClose, currentAnnotation,
         backgroundEnabled: () => enabled || problemHints,
         contextChanged,
         environmentChanged,
@@ -2127,8 +2132,9 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         },
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
         revealAnnotation(id, pendingOnly) {
-            if (pendingOnly && !snapshot?.annotations?.some(row => (row.id === id || row.annotationId === id) &&
-                (row.reviewState === "open" || row.purpose === "suggestion" && row.suggestionState === "pending"))) {
+            const annotation = currentAnnotation(id);
+            if (!annotation || (pendingOnly && annotation.reviewState !== "open" &&
+                !(annotation.purpose === "suggestion" && annotation.suggestionState === "pending"))) {
                 throw new UiError(uiMessage("queryHit.changed"));
             }
             closeGuard.assertMutable(); tab = "annotations"; reviewFilter = "all"; render();

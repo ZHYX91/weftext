@@ -32,9 +32,10 @@ export function searchReference(hit: LibraryHit, needle: string, quote: boolean)
 }
 interface SearchHost {
     load(needle: string, after?: string): Promise<SearchPage>;
-    open(hit: LibraryHit, needle: string): Promise<void>;
+    open(hit: LibraryHit, needle: string, dismiss: () => void): Promise<void>;
     insert?(source: string): Promise<void>;
     remember(needle: string): void;
+    notifyFailure(error: unknown): void;
     end(): void;
 }
 export function openLibrarySearch(initial: string, host: SearchHost): void {
@@ -57,7 +58,10 @@ export function openLibrarySearch(initial: string, host: SearchHost): void {
         if (actionPending) return;
         actionPending = true; form.inert = true; results.inert = true;
         try { await operation(); close(restore); }
-        catch (error) { setUiText(status, error instanceof Error ? errorUiText(error) : message("error.invalidResponse")); }
+        catch (error) {
+            if (dialog.isConnected) setUiText(status, error instanceof Error ? errorUiText(error) : message("error.invalidResponse"));
+            else host.notifyFailure(error);
+        }
         finally {actionPending = false; form.inert = false; results.inert = false;}
     }
     let partial = false;
@@ -81,7 +85,7 @@ export function openLibrarySearch(initial: string, host: SearchHost): void {
                 const heading = ui("header"), excerpt = ui("p","knowledge-excerpt");
                 heading.append(ui("span","knowledge-badge",(hit.kind === "title" ? message("librarySearch.noteTitle") : message(`librarySearch.${hit.kind}`))),ui("strong","",hit.title));
                 excerpt.append(hit.prefix,ui("mark","",needle),hit.suffix);
-                card.append(heading,excerpt,action(message("common.open"),()=>runAction(()=>host.open(hit,needle),false)));
+                card.append(heading,excerpt,action(message("common.open"),()=>runAction(()=>host.open(hit,needle,()=>close(false)),false)));
                 if (host.insert) for (const quote of [false,true])
                     card.append(action(quote ? message("librarySearch.quote") : message("librarySearch.link"),
                         () => runAction(()=>host.insert!(searchReference(hit,needle,quote)),true)));

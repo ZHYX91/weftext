@@ -20,6 +20,19 @@ try {
     const inventory = {root:doc.root,workspaceId:doc.workspaceId,status:'ready',complete:true,entries:[],warnings:[]};
     const captureId = randomUUID(), mutation = randomUUID(), device = randomUUID();
     const thread = {id:'review',annotationId:'review',purpose:'comment',reviewState:'open',body:'Which edition?',targetResolution:'exact'};
+    const needle = '青石定位样本';
+    const paragraphs = Array.from({length:120}, (_, i) => `记录 ${i+1}。😀 ${i===3 || i===93 ? needle : '本段保留原文'}。`);
+    const longSource = paragraphs.join('\n\n'), from = longSource.lastIndexOf(needle);
+    const longHash = createHash('sha256').update(longSource).digest('hex');
+    const longDoc = {...doc, sessionId:'long-session', viewInputId:'long-input', nodeId:'long',
+        path:'/fixture/Long/Long.typ', source:longSource, baseId:longHash};
+    const longKey = 'weftext-node://library/long';
+    const hits = [longSource.indexOf(needle), from].map(position => ({
+        entityKey:longKey, title:'长笔记', kind:'body', sourceHash:longHash, from:position, to:position+needle.length,
+        prefix:longSource.slice(position-12,position), suffix:longSource.slice(position+needle.length,position+needle.length+12), annotation:null,
+    }));
+    const annotationHit = {entityKey:'weftext-node://library/node', title:'Doc', kind:'annotation', sourceHash:hash,
+        from:5, to:7, prefix:'Which ', suffix:'?', annotation:thread.id};
     const requests = [], errors = [];
     let input, holdRead, unblockRead, checkpointInput, checkpointReads = 0, rejectFlush = false;
     page.on('pageerror', error => errors.push(error.message));
@@ -36,12 +49,14 @@ try {
             '/api/capture/draft/read':{version:2,draftId:captureId,revision:1,inputRevision:1,inputCut:'full',pending:null,target:null,currentInput:input,lastMutation:{kind:'create',mutationId:mutation,fingerprint:hash,resultingRevision:1}},
             '/api/capture/draft/flush':{draftId:captureId,recordRevision:1,inputRevision:1,inputCut:'full',lastMutationId:mutation,pendingOperationId:null,recordDigest:hash},
             '/api/knowledge/review-queue':{items:[{id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion'}],complete:true,next:null},
-            '/api/data/open':doc, '/api/open':doc,
+            '/api/data/open':body.entityKey===longKey ? longDoc : doc,
+            '/api/open':body.sessionId===longDoc.sessionId ? longDoc : doc,
+            '/api/knowledge/search':{hits:body.needle===needle ? hits : body.needle==='edition' ? [annotationHit] : [], complete:true, next:null},
             '/api/navigation/tags':{baseId:'tags',complete:true,tags:[]},
             '/api/editor-map':{sourceHash:hash,serial:body.serial,syntaxValid:true,literalRegions:[],structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,notes:{sourceHash:hash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash:hash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]},
             '/api/render':{ok:false,tree:null,diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source},
             '/api/query/embedded/discover':{serial:body.serial,source,sourceHash:hash,syntaxValid:true,occurrences:[]},
-            '/api/knowledge/read':{graph:null, headingStructure:null, links:[],diagnostics:null,renderedLinks:[],propertyReferences:{coverage:'complete',items:[],diagnostics:[]},citations:null,mentions:null,annotations:[thread],annotationStatus:'valid',annotationDiagnostics:[],templates:[],trash:[],warnings:[],errors:[]},
+            '/api/knowledge/read':{graph:null, headingStructure:null, links:{coverage:'complete',outgoing:[],incomingId:[],incomingPath:[]},diagnostics:null,renderedLinks:[],propertyReferences:{coverage:'complete',items:[],diagnostics:[]},citations:null,mentions:null,annotations:[thread],annotationStatus:'valid',annotationDiagnostics:[],templates:[],trash:[],warnings:[],errors:[]},
             '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
         };
         if (path === '/api/capture/draft/read' && checkpointInput && ++checkpointReads >= 2) {
@@ -121,6 +136,72 @@ try {
     await page.getByRole('button',{name:'首页',exact:true}).click();
     await captures.waitFor();
     assert.equal(await page.locator('.document-tab').count(),1);
+    // The long note is closed. Search the library from Home and open the second occurrence.
+    const startSearch = page.getByRole('button',{name:'搜索全库原文与批注',exact:true});
+    const search = page.locator('dialog.library-search'), result = search.locator('article.knowledge-card').nth(1);
+    async function openSecondResult() {
+        await startSearch.click();
+        const input = search.getByRole('searchbox');
+        await input.fill(needle);
+        await input.press('Enter');
+        assert.equal(await result.locator('mark').innerText(),needle);
+        await result.getByRole('button',{name:'打开',exact:true}).click();
+    }
+    const editor = page.locator('.mode-source .cm-content');
+    async function assertHit() {
+        await search.waitFor({state:'hidden'});
+        // Wait for CodeMirror layout, then allow pending scroll restoration to run.
+        await page.waitForFunction(text => {
+            const sel = window.getSelection();
+            if (!sel?.rangeCount || sel.toString()!==text) return false;
+            const line = sel.anchorNode.parentElement.closest('.cm-line');
+            const bounds = line?.closest('.cm-scroller').getBoundingClientRect();
+            const hit = sel.getRangeAt(0).getBoundingClientRect();
+            return line?.textContent.startsWith('记录 94。') && bounds && hit.top>=bounds.top && hit.bottom<=bounds.bottom;
+        },needle);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const evidence = await editor.evaluate(el => {
+            const sel = window.getSelection(), line = sel.anchorNode.parentElement.closest('.cm-line');
+            const box = sel.getRangeAt(0).getBoundingClientRect(), viewport = el.closest('.cm-scroller').getBoundingClientRect();
+            return {focused:document.activeElement===el, selected:sel.toString(), line:line.textContent, inView:box.top>=viewport.top && box.bottom<=viewport.bottom};
+        });
+        assert.deepEqual(evidence,{focused:true,selected:needle,line:paragraphs[93],inView:true});
+    }
+    async function openAnnotationResult() {
+        await startSearch.click();
+        const input = search.getByRole('searchbox');
+        await input.fill('edition');
+        await input.press('Enter');
+        await search.locator('article.knowledge-card').getByRole('button',{name:'打开',exact:true}).click();
+    }
+    // The annotation sidecar changed without changing the note's source digest.
+    thread.sourceLocation = {from:0,to:6};
+    await openAnnotationResult();
+    await search.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-annotation-id')==='review');
+    await editor.focus();
+    assert.equal(await page.evaluate(()=>window.getSelection().toString()),'Review');
+    thread.body = 'New wording';
+    await openAnnotationResult();
+    await search.getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await search.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByRole('button',{name:'首页',exact:true}).click();
+    await openSecondResult(); await assertHit();
+    assert.ok(requests.some(r=>r.path==='/api/data/open' && r.body.entityKey===longKey));
+    // Returning to the same already-open note must supersede its saved scroll position.
+    await page.keyboard.press('Control+Home');
+    await openSecondResult(); await assertHit();
+    await page.keyboard.press('End');
+    const expectedSource = paragraphs.map((part,i)=>i===93 ? part+' 校订完成。' : part).join('\n\n');
+    const changedDraft = page.waitForRequest(req=>new URL(req.url()).pathname==='/api/draft' && req.postDataJSON()?.source===expectedSource);
+    await page.keyboard.insertText(' 校订完成。');
+    await changedDraft;
+    // The changed local draft still contains both matching words at identical offsets.
+    // The older whole-source digest must prevent another jump and preserve the edit.
+    await openSecondResult();
+    await search.getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await search.getByRole('button',{name:'关闭',exact:true}).click();
+    assert.ok(requests.some(r=>r.path==='/api/draft' && r.body.source.includes('校订完成。')));
     assert.deepEqual(errors,[]);
-    console.log('PASS: Home resumes and closes the original Capture draft and opens the live review discussion, retaining its document tab. Read-only checkpoint copies close without writes, while a changed full-draft receipt blocks closing.');
+    console.log('PASS: Library search opens the exact visible range on a long note, leaves keyboard focus in source and rejects stale draft ranges. Home resumes and closes the original Capture draft and opens the live review discussion, retaining its document tab. Read-only checkpoint copies close without writes, while a changed full-draft receipt blocks closing.');
 } finally { await browser?.close(); await server.close(); }
