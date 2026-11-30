@@ -84,11 +84,14 @@ class Everyday(unittest.TestCase):
         self.assertEqual(Path(self.doc['path']).read_text('utf-8'),restored)
     def test_missing_schema_and_foreign_key_do_not_obtain_definition_birth(self):
         before=Path(self.doc['path']).read_bytes();basis=self.basis()
-        request={**basis,'at':len(basis['source'].encode('utf-8')),'baseId':self.doc['baseId'],'operationId':uid(),'label':'weftext-query-test','plan':{'scope':{'descendants':True,'lifecycle':'live'},'types':[],'select':[{'name':'title','expr':'title'}],'order':[]}}
+        expression = "'foreign-draft-projection'"
+        request={**basis,'at':len(basis['source'].encode('utf-8')),'baseId':self.doc['baseId'],'operationId':uid(),'label':'weftext-query-test','plan':{'scope':{'descendants':True,'lifecycle':'live'},'types':[],'select':[{'name':'title','expr':expression}],'order':[]}}
         code,value,_=self.server.call('/api/query/definition/draft',request);self.assertGreaterEqual(code,400,value)
         self.install_schema()
         proposal=self.call('/api/query/definition/draft',request)
-        foreign=proposal['source'].replace(proposal['key'],uid())
+        foreign_key = uid()
+        self.assertEqual(proposal['source'].count(proposal['key']), 1)
+        foreign = proposal['source'].replace(proposal['key'], foreign_key, 1)
         self.assertEqual(Path(self.doc['path']).read_bytes(),before)
         pending=self.call('/api/query/definition/pending',self.basis(foreign))
         self.assertIsNone(pending['operationId']);self.assertEqual(pending['queryState'],'unadmitted')
@@ -97,9 +100,15 @@ class Everyday(unittest.TestCase):
         definitions=self.call('/api/query/definitions',{'root':str(self.root),'owner':owner})
         self.assertEqual(definitions['definitions'],[])
         self.assertEqual(Path(self.doc['path']).read_text('utf-8'),foreign)
-        unparsed=foreign.replace('"expr": "title"','"expr": 42')
+        # Replace the fixture's unique native string value in either column spelling.
+        literal = json.dumps(expression)
+        self.assertEqual(foreign.count(literal), 1)
+        unparsed = foreign.replace(literal, '42', 1)
+        self.assertNotEqual(unparsed, foreign)
+        self.assertIn(foreign_key, unparsed)
         unresolved=self.call('/api/query/definition/pending',self.basis(unparsed))
         self.assertIsNone(unresolved['operationId']);self.assertEqual(unresolved['queryState'],'unparsed')
+        self.assertEqual(Path(self.doc['path']).read_bytes(), foreign.encode())
 
     def test_node_thumbnail_uses_original_source_and_exact_resource_without_editor_open(self):
         source = self.doc['source']; original = Path(self.doc['path']).read_bytes()
