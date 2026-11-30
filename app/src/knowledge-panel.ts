@@ -1,5 +1,5 @@
 import { ProposalCloseGuard } from "./proposal-close-guard";
-import { locale, uiDisplayParameter } from "./ui-locale";
+import { locale, uiDisplayParameter, type UiLocale } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, parseUiMessage, UiError, type UiText } from "./ui-locale";
 import { disposeUiTree, joinUiText } from "./ui-locale";
 import { apiErrorUiText, type ApiErrorBody } from "./api-error";
@@ -89,15 +89,11 @@ export interface KnowledgeAnnotation {
     }[];
     target?: unknown;
 }
-export interface KnowledgeTemplate {
-    builtin?: boolean;
+export type KnowledgeTemplate = {
     titleMessage?: unknown;
     id: string;
     title: string;
     description?: string;
-    source?: string;
-    sourceNode?: KnowledgeNodeRef;
-    sourceRevision?: string;
     available?: boolean;
     parameters?: {
         name: string;
@@ -108,7 +104,10 @@ export interface KnowledgeTemplate {
         nullable?: boolean;
         default?: string | boolean | null;
     }[];
-}
+} & (
+    | { builtin: true; sourceByLocale: Record<UiLocale, string>; sourceNode?: never }
+    | { builtin?: false; sourceNode: KnowledgeNodeRef; sourceRevision: string }
+);
 export type KnowledgeTemplateValue = string | boolean | null;
 export interface KnowledgeSnapshot {
     graph?: GraphSnapshot;
@@ -1781,8 +1780,8 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 card.append(field(choices.length > 1 ? uiMessage("knowledge.parameterValue") : parameter.title ?? parameter.name, control));
             }
             const preview = element("div", "knowledge-template-preview");
-            if (template.source) {
-                const source = element("pre", "knowledge-template-source", template.source);
+            if (template.builtin) {
+                const source = element("pre", "knowledge-template-source", () => template.sourceByLocale[locale.current]);
                 const details = element("details");
                 details.append(element("summary", "", uiMessage("knowledge.nativeTemplateSource")), source);
                 card.append(details);
