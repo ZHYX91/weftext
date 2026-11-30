@@ -18,6 +18,8 @@ translation_status: source
 
 WebKit XCTest 直接创建真实 WKWebView，经实际脚本消息验证准确原始字节往返、坏 envelope／旧代次拒绝、导航拒绝后原页面保留，以及已接受 Host 工作在页面退役后继续完成。晚回包先在旧 DOM 仍可观察时必须实际收到 `retiredSurface`；另验新文档不接旧结果，不能用销毁旧 Promise 的上下文代替交付拒绝。子 frame 负例必须实际收到 `invalidOrigin`，CSP 负例必须观察 `connect-src` 违规事件，不能用网络失败或 iframe 没创建来冒充对应分支通过。fixture Host 仅记录字节，不执行或证明 Core 业务。每个 WebKit 回调与等待均有期限；上述后续 CI 已执行这些有界用例，完整应用与 Simulator 运行仍待接通和验收。
 
+真实 WKWebView 夹具使用当前测试拥有的 AppKit 或 UIKit 窗口。页面启动、桥接回执和独立回调分别在各自期限内观察，超时由对应的测试路径处理。本机清单检查只验证文件和运行器所有权约束。
+
 ## 验证入口
 
 ```text
@@ -32,7 +34,7 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 `--run-simulator-tests` 是默认关闭的额外 OS 机制步骤。它重新核已安装 iOS 18.5 runtime、iPhone 16 类型和实际工具帮助，使用本次唯一 UUID 名称创建一次设备；原清单中已有的 UDID 不能接管。创建原回执先保存，再校原 UDID／名称／类型／runtime，全部 boot、测试和 shutdown 只用这个 UDID。创建结果未知时仅沿原唯一 tuple 查询，不重新创建或猜现有设备。
 
-启动完成最多等 180 秒，实际 iOS XCTest 最多 600 秒，shutdown 最多 60 秒；结束必须重新观察原 tuple 的 `Shutdown`。失败或未知不标清理成功，不 erase、全局关闭、下载 runtime、接受许可、设置 team 或签名补救。额外步骤编译并运行同一套十二项 Swift／WebKit 用例，iOS 分支使用实际 UIKit XCTest runner，不能 skip 或用零项替代。原 `.xcresult` 有界归档及实际 iOS 测试 bundle 二进制也固定到 `roles/`。当前这套 Simulator 步骤尚未执行；即使通过也只证明该模拟器的宿主库机制，不证明 Core／Engine、真机、IME／AT 或完整产品。
+启动完成最多等 180 秒，实际 iOS XCTest 最多 600 秒，shutdown 最多 60 秒；结束必须重新观察原 tuple 的 `Shutdown`。失败或未知不标清理成功，不 erase、全局关闭、下载 runtime、接受许可、设置 team 或签名补救。额外步骤编译并运行当前 Swift／WebKit 用例，iOS 分支使用实际 UIKit XCTest runner，不能 skip 或用零项替代。原 `.xcresult` 有界归档及实际 iOS 测试 bundle 二进制也固定到 `roles/`。当前这套 Simulator 步骤尚未执行；即使通过也只证明该模拟器的宿主库机制，不证明 Core／Engine、真机、IME／AT 或完整产品。
 
 普通跨平台 ownership guard 单测可独立运行：`python platforms/apple/HarnessTests/test_simulator.py`；这些纯 JSON／原 tuple 反例不启动 Apple 工具，也不代替 OS 回执。
 
