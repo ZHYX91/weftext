@@ -53,6 +53,7 @@ export interface WorkspaceToolsHost {
     selectSource(from: number, to: number): void;
     isReadingOutline?(): boolean;
     revealHeading?(heading: StructureHeading): boolean;
+    moveSection?(item: StructureHeading, direction: "up" | "down"): void;
     beforeAction(): Promise<void>;
     canEditSource(): boolean;
     notify(message: UiText, error?: boolean): void;
@@ -120,6 +121,7 @@ export class WorkspaceTools {
     constructor(private readonly host: WorkspaceToolsHost) {
         this.libraryTrash = createLibraryTrashController({ request: api, created: host.created, notify: host.notify, environmentChanged: root => this.invalidateLibraryEnvironment(root) });
         const dataHost: QueryPanelHost = {
+            selectSource: host.selectSource,
             canEdit: host.canEditSource,
             request: api, runQuery: queryApi, requestBlob: apiBlob, getDocument: host.getDocument, applyPatch: host.applyPatch,
             openDocument: host.openDocument, openResolved: host.openResolved, openResolvedConfirmed: host.openResolvedConfirmed, releaseOpenedSession: host.releaseOpenedSession, notify: host.notify,
@@ -194,7 +196,7 @@ export class WorkspaceTools {
         const outline = document.createElement("section");
         this.outlinePanel = new DocumentOutlineView(outline, {
             getDocument: host.getDocument, getOutlineSnapshot: host.getOutlineSnapshot,
-            selectSource: host.selectSource, isReadingOutline: host.isReadingOutline, revealHeading: host.revealHeading, notify: host.notify,
+            selectSource: host.selectSource, moveSection: host.moveSection, isReadingOutline: host.isReadingOutline, revealHeading: host.revealHeading, notify: host.notify,
             canNavigate: () => !this.closeGuard.frozen,
         });
         this.views = Object.freeze({ data: this.propertyPanel.element, knowledge: this.knowledgeContainer, query: this.queryPanel.element, outline });

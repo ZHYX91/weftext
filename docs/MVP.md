@@ -82,7 +82,13 @@ Hosted fragment navigation uses the exact retained target editor’s Draft seria
 
 Final-candidate real-system IME and the original 0.6.1 candidate-K cross-view Undo anomaly still require human revalidation. Automated regressions establish neither its original form/root cause nor real IME acceptance. Fixed Structural Tables, Number Suite and DocWen Assistant versions have partial earlier host observations, retaining original coverage and failures. Other reference plugins still have source/design review only; whole-version same-task comparisons and complete assistive-technology acceptance remain incomplete, without a parity claim. Existing verified 0.6.2 recognition/Office scope and limits remain intact.
 
+For a local body search in list view, expand a result to see exact source matches. Opening an excerpt verifies the note version and current draft before selecting the matching text. Token or rendered-text matches may have no identical source phrase.
+
 Saved-version comparisons support previous and next change. When a recovered draft differs from disk, each change can retain the draft or use the disk version before the author edits and explicitly applies the merge. Manual input suspends per-change replacement to protect edits.
+
+### Project-note task rows
+
+In the local desktop interface a live embedded row with a stable note identity can open in a side sheet. Its directly projected task status and due date are editable from the table, list, board, or calendar. Edits are applied to the task's retained draft after checking the actual schema, field, source and current value. Saving the entire task draft is a separate explicit action. The project note stays in place. Grouped, computed and trash rows do not gain a field writer. In the hosted interface eligible direct task fields use the existing independently granted field editor. The read version of an embedded query is available under Query version.
 
 ## Launch and files
 

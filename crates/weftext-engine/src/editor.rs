@@ -857,6 +857,9 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             target,
             level,
         } => everyday::convert(source, &map, range, target, *level, &mut patches)?,
+        EditIntent::MoveSection { range, direction } => {
+            selection_override = Some(everyday::move_section(source, &map, range, direction, &mut patches)?);
+        }
         EditIntent::MoveBodyBlock { range, direction } => {
             everyday::move_block(source, &map, range, direction, &mut patches)?
         }
@@ -880,27 +883,19 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                     weftext_messages::UiMessage::error_engine_editor_image_binding_unverified(),
                 ));
             }
-            if !map.body_insertion.as_ref().is_some_and(|r| r.from == *at) {
+            if !everyday::insertion_allowed(source, &map, *at) {
                 return Err(EngineError::new(
                     weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(),
                 ));
             }
             let body = encode_block(block)?;
             let before = &source[..*at];
-            let prefix = if before.is_empty() || before.ends_with("\n\n") {
-                String::new()
-            } else if before.ends_with('\n') {
-                "\n".into()
-            } else {
-                "\n\n".into()
-            };
-            let suffix = if *at < source.len() { "\n\n" } else { "" };
-            push_patch(
-                &mut patches,
-                source,
-                *at..*at,
-                format!("{prefix}{body}{suffix}"),
-            );
+            let after = &source[*at..];
+            let newline = if source.contains("\r\n") { "\r\n" } else { "\n" };
+            let gap = |empty: bool, adjacent: usize| newline.repeat(if empty { 0 } else { 2usize.saturating_sub(adjacent) });
+            let prefix = gap(before.is_empty(), before.chars().rev().filter(|c| *c != '\r').take_while(|c| *c == '\n').take(2).count());
+            let suffix = gap(after.is_empty(), after.chars().filter(|c| *c != '\r').take_while(|c| *c == '\n').take(2).count());
+            push_patch(&mut patches, source, *at..*at, format!("{prefix}{body}{suffix}"));
         }
         EditIntent::SetHeadingLevel { range, level } => {
             check_level(*level)?;
@@ -1013,6 +1008,15 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         }
     }
     let mut out = finish(source, patches)?;
+    if let EditIntent::InsertBlock { at, block: BlockInsert::Table { .. } | BlockInsert::ClipboardTable { .. } } = &request.intent
+        && let Some(patch) = out.patches.first()
+        && let Some(cell) = out.map.structures.iter()
+            .find(|s| s.kind == "table" && s.range.from >= *at && s.range.to <= at + patch.insert.len())
+            .and_then(|s| s.table.as_ref())
+            .and_then(|table| table.cells.first())
+    {
+        selection_override = Some(cell.from);
+    }
     if let EditIntent::ListEdit {
         range,
         action: ListAction::Split { .. },

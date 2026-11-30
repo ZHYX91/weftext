@@ -5,13 +5,13 @@ import { displayMessage, message, uiDisplayParameter, UiError } from "./ui-local
 export type QueryBoolean = "all" | "any" | "not";
 export type QueryPeriodUnit = "week" | "month" | "quarter" | "year";
 export type QueryDatePeriod =
-    | { kind: "today" | "yesterday" }
-    | { kind: "current" | "previous"; unit: QueryPeriodUnit }
+    | { kind: "today" | "yesterday" | "beforeToday" | "throughToday" }
+    | { kind: "current" | "previous" | "next"; unit: QueryPeriodUnit }
     | { kind: "past" | "future"; days: number }
     | { kind: "between"; start: string; end: string };
 export interface QueryRelativeDate {
     field: string;
-    dateKind: "date" | "instant";
+    dateKind: "date" | "instant" | "endpoint";
     timeZone: string;
     period: QueryDatePeriod;
 }
@@ -45,17 +45,20 @@ export function validateQueryPredicate(predicate: unknown): void {
             const period = group.period as Record<string, unknown> | undefined;
             const invalid = () => new UiError(message("error.data.query.relativeDatePeriod"));
             if (Object.keys(group).length !== 4 || typeof group.field !== "string" || !group.field
-                || !["date", "instant"].includes(String(group.dateKind))
+                || !["date", "instant", "endpoint"].includes(String(group.dateKind))
                 || typeof group.timeZone !== "string" || !group.timeZone || !period || typeof period !== "object")
                 throw invalid();
             const yearMonthDay = /^\d{4}-\d{2}-\d{2}$/;
             switch (period.kind) {
                 case "today":
                 case "yesterday":
+                case "beforeToday":
+                case "throughToday":
                     if (Object.keys(period).length === 1) return;
                     break;
                 case "current":
                 case "previous":
+                case "next":
                     if (Object.keys(period).length === 2 && ["week", "month", "quarter", "year"].includes(String(period.unit))) return;
                     break;
                 case "past":

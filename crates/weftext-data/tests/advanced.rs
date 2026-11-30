@@ -70,6 +70,41 @@ fn saved_relative_date_uses_one_frozen_run_clock_for_civil_time() {
 }
 
 #[test]
+fn task_due_keeps_month_precision_and_projects_instants_in_the_query_zone() {
+    let schema = Schema::bundled().unwrap();
+    let mut frozen = input(vec![
+        note(A, "task", ", due: datetime(year: 2024, month: 3, day: 2)"),
+        note(B, "task", r#", due: "2024-02-29T18:00:00.000000000001Z""#),
+        note(C, "task", r#", due: (calendar: "gregorian", version: "proleptic-gregorian.v1", precision: "month", year: 2024, month: 3)"#),
+    ]);
+    frozen.advanced = Some(FrozenAdvancedInput {
+        reference_utc: Some("2024-03-01T02:00:00Z".parse().unwrap()),
+        ..Default::default()
+    });
+    let get = |period: serde_json::Value| {
+        let plan = serde_json::from_value(serde_json::json!({
+            "where": {"field":"tasks/due","dateKind":"endpoint","timeZone":"Asia/Shanghai","period":period},
+            "order":[{"expr":"calendarDayBound(due, 'Asia/Shanghai', 'first')"}],
+            "select":[{"name":"last","expr":"calendarDayBound(due, 'Asia/Shanghai', 'last')"}]
+        })).unwrap();
+        let result = execute_query(&frozen, &plan, &schema).unwrap();
+        assert_eq!(result.coverage, "complete");
+        result.rows
+    };
+    let today = get(serde_json::json!({"kind":"today"}));
+    assert_eq!(today.len(), 2);
+    let month = today.iter().find(|row| row.entity_key == Some(reference(C))).unwrap();
+    assert_eq!(month.cells["last"].native(), Some(&NativeValue::Date("2024-03-31".into())));
+    let through = get(serde_json::json!({"kind":"throughToday"}));
+    assert_eq!(through.len(), 1);
+    assert_eq!(through[0].entity_key, Some(reference(B)));
+    assert!(get(serde_json::json!({"kind":"beforeToday"})).is_empty());
+    let next_week = get(serde_json::json!({"kind":"next","unit":"week"}));
+    assert_eq!(next_week.len(), 1);
+    assert_eq!(next_week[0].entity_key, Some(reference(C)));
+}
+
+#[test]
 fn text_match_uses_visible_products_and_real_query_rows() {
     let schema = Schema::bundled().unwrap();
     let mut first = note(A, "task", ", status: \"open\"");

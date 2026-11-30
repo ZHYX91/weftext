@@ -742,6 +742,11 @@ export const zhCN = {
   "queryView.pin": "置顶",
   "queryShortcut.addRow": "加到快捷入口",
   "queryEdit.inlineDisclosure": "就地编辑真实属性",
+  "projectRow.noteSource": "笔记源码",
+  "projectRow.resultDetails": "查询版本",
+  "projectRow.saveNote": "保存这篇笔记的全部草稿",
+  "projectRow.openNote": "在标签页中打开笔记",
+  "projectRow.draftApplied": "字段已加入笔记草稿。可立即保存整篇笔记，也可稍后在其标签页继续。",
   "queryEdit.inlineHelp": "每次重新核对实际笔记与字段，修改进入该笔记草稿，可撤销；保存仍由原保存按钮完成。",
   "queryEdit.fieldShapeChanged": "字段形状已变化，原输入保留，未绑定同名新字段。",
   "queryEdit.discardOldFieldInput": "放弃此字段的旧输入",
@@ -798,6 +803,11 @@ export const zhCN = {
   "queryDates.title": "按日期范围筛选",
   "queryDates.field": "日期字段",
   "queryDates.period": "日期范围类型",
+  "error.data.query.calendarBoundArguments": "日期边界需要时间字段、明确的 IANA 时区和 first 或 last。",
+  "queryDates.beforeToday": "早于今天",
+  "queryDates.throughToday": "截至今天",
+  "queryDates.next": "下期",
+  "queryDates.endpointHelp": "按所选时区计算。只有年月的日期保留原精度；显示与所选期间重叠的记录。",
   "queryDates.today": "今天",
   "queryDates.yesterday": "昨天",
   "queryDates.current": "本期",
@@ -2222,6 +2232,11 @@ export const zhCN = {
   "reviewChange.position": "差异 {index} / {count}",
   "reviewChange.sources": "查看完整基线与磁盘原文",
   "reviewChange.manual": "手动编辑了合并稿。还原这些手动改动后可继续逐处选择。",
+  "queryHit.invalidNeedle": "请输入 1 至 2048 个 UTF-8 字节的非空查找文本。",
+  "queryHit.open": "定位原文中的这段文字",
+  "queryHit.empty": "原文中没有这一完整字串；标题、多个词或渲染内容仍可能命中。",
+  "queryHit.limited": "仅显示前 12 处。",
+  "queryHit.changed": "笔记或草稿已改变。请重新确认原文位置。",
   "history.sourceOnlyHelp": "准确源码保持可读。当前仅提供源码查看；原配置或依赖缺失时不以当前设置替代旧版语义与排版。",
   "history.fixedSavedHeading": "当前已保存版本 · 本次读取固定",
   "history.fixedDraftHeading": "当前草稿快照 · 草稿 {p0} · 本次点击固定",
@@ -3056,7 +3071,7 @@ export const zhCN = {
   "writing.titleText": "标题文字（留空表示无标题）",
   "writing.subtitleText": "副标题文字（留空表示移除）",
   "writing.addContent": "添加内容",
-  "writing.insertHelp": "文字按原生 Typst 普通文字编码。公式使用原生数学表达；表格粘贴预览完整行列后一次应用。",
+  "writing.insertHelp": "在当前光标处插入。可使用普通正文或段落之间的空行。",
   "writing.paragraph": "普通段落",
   "writing.heading": "章节标题",
   "writing.bulletList": "无序列表",
@@ -3126,6 +3141,11 @@ export const zhCN = {
   "writing.bold": "粗体",
   "writing.italic": "斜体",
   "writing.strikethrough": "删除线",
+  "writing.moveSection": "移动整节",
+  "writing.moveSectionUp": "整节上移",
+  "writing.moveSectionDown": "整节下移",
+  "writing.moveSectionHelp": "核对两个章节互换后的内容。子标题及其正文会一起移动。",
+  "writing.afterMove": "移动后的顺序和内容",
   "writing.section": "章节",
   "writing.list": "列表",
   "writing.code": "代码",
@@ -8746,7 +8766,7 @@ export const zhCN = {
   "everydayWriting.paragraph": "普通段落",
   "everydayWriting.unorderedList": "无序列表",
   "everydayWriting.orderedList": "有序列表",
-  "everydayWriting.appendSharedDraftDescription": "在当前正文末尾添加，共用草稿和撤销",
+  "everydayWriting.cursorInsertionDescription": "插入到当前光标，一次撤销即可还原。",
   "everydayWriting.installedSchemaDescription": "使用当前已安装 schema；确认后进入同一草稿",
   "everydayWriting.menuBodyBasisChanged": "菜单的正文依据已变化，请重新选择当前块。",
   "everydayWriting.uniqueRootBlockMissing": "当前选择没有唯一普通根块；原稿保留，请使用准确源码入口。",
@@ -8902,7 +8922,7 @@ export const zhCN = {
   "writingState.intermediateInputWrittenLaterRetained": "中间输入已写入草稿，后续文字已保留为完整恢复草稿；新结构需要重新定位。",
   "writingState.textEntryExpired": "这段文字入口已过期，请等待当前预览后继续。",
   "writingState.listItemChanged": "当前列表项已变化，请重新选择。",
-  "writingState.safeBodyInsertionMissing": "当前没有可安全添加内容的正文位置。",
+  "writingState.safeBodyInsertionMissing": "请在普通正文或段落之间放置光标。",
   "writingState.selectionSourceUnproven": "此文字选区没有可证明的源位置，请使用源码选区设置格式。",
   "writingState.selectTextBeforeFormatting": "请先选择要设置格式的文字。",
   "writingState.sessionClosedPendingActionNotApplied": "编辑会话已关闭，未应用待处理动作。",
@@ -11185,6 +11205,11 @@ export interface MessageParamsMap {
   "queryView.pin": {  };
   "queryShortcut.addRow": {  };
   "queryEdit.inlineDisclosure": {  };
+  "projectRow.noteSource": {  };
+  "projectRow.resultDetails": {  };
+  "projectRow.saveNote": {  };
+  "projectRow.openNote": {  };
+  "projectRow.draftApplied": {  };
   "queryEdit.inlineHelp": {  };
   "queryEdit.fieldShapeChanged": {  };
   "queryEdit.discardOldFieldInput": {  };
@@ -11241,6 +11266,11 @@ export interface MessageParamsMap {
   "queryDates.title": {  };
   "queryDates.field": {  };
   "queryDates.period": {  };
+  "error.data.query.calendarBoundArguments": {  };
+  "queryDates.beforeToday": {  };
+  "queryDates.throughToday": {  };
+  "queryDates.next": {  };
+  "queryDates.endpointHelp": {  };
   "queryDates.today": {  };
   "queryDates.yesterday": {  };
   "queryDates.current": {  };
@@ -12665,6 +12695,11 @@ export interface MessageParamsMap {
   "reviewChange.position": { index: number; count: number };
   "reviewChange.sources": {  };
   "reviewChange.manual": {  };
+  "queryHit.invalidNeedle": {  };
+  "queryHit.open": {  };
+  "queryHit.empty": {  };
+  "queryHit.limited": {  };
+  "queryHit.changed": {  };
   "history.sourceOnlyHelp": {  };
   "history.fixedSavedHeading": {  };
   "history.fixedDraftHeading": { p0: number };
@@ -13569,6 +13604,11 @@ export interface MessageParamsMap {
   "writing.bold": {  };
   "writing.italic": {  };
   "writing.strikethrough": {  };
+  "writing.moveSection": {  };
+  "writing.moveSectionUp": {  };
+  "writing.moveSectionDown": {  };
+  "writing.moveSectionHelp": {  };
+  "writing.afterMove": {  };
   "writing.section": {  };
   "writing.list": {  };
   "writing.code": {  };
@@ -19189,7 +19229,7 @@ export interface MessageParamsMap {
   "everydayWriting.paragraph": {  };
   "everydayWriting.unorderedList": {  };
   "everydayWriting.orderedList": {  };
-  "everydayWriting.appendSharedDraftDescription": {  };
+  "everydayWriting.cursorInsertionDescription": {  };
   "everydayWriting.installedSchemaDescription": {  };
   "everydayWriting.menuBodyBasisChanged": {  };
   "everydayWriting.uniqueRootBlockMissing": {  };
@@ -21844,6 +21884,11 @@ export const messageParamTypes = {
   "queryView.pin": {},
   "queryShortcut.addRow": {},
   "queryEdit.inlineDisclosure": {},
+  "projectRow.noteSource": {},
+  "projectRow.resultDetails": {},
+  "projectRow.saveNote": {},
+  "projectRow.openNote": {},
+  "projectRow.draftApplied": {},
   "queryEdit.inlineHelp": {},
   "queryEdit.fieldShapeChanged": {},
   "queryEdit.discardOldFieldInput": {},
@@ -21927,6 +21972,11 @@ export const messageParamTypes = {
   "queryDates.title": {},
   "queryDates.field": {},
   "queryDates.period": {},
+  "error.data.query.calendarBoundArguments": {},
+  "queryDates.beforeToday": {},
+  "queryDates.throughToday": {},
+  "queryDates.next": {},
+  "queryDates.endpointHelp": {},
   "queryDates.today": {},
   "queryDates.yesterday": {},
   "queryDates.current": {},
@@ -23827,6 +23877,11 @@ export const messageParamTypes = {
   },
   "reviewChange.sources": {},
   "reviewChange.manual": {},
+  "queryHit.invalidNeedle": {},
+  "queryHit.open": {},
+  "queryHit.empty": {},
+  "queryHit.limited": {},
+  "queryHit.changed": {},
   "history.sourceOnlyHelp": {},
   "history.fixedSavedHeading": {},
   "history.fixedDraftHeading": {
@@ -24899,6 +24954,11 @@ export const messageParamTypes = {
   "writing.bold": {},
   "writing.italic": {},
   "writing.strikethrough": {},
+  "writing.moveSection": {},
+  "writing.moveSectionUp": {},
+  "writing.moveSectionDown": {},
+  "writing.moveSectionHelp": {},
+  "writing.afterMove": {},
   "writing.section": {},
   "writing.list": {},
   "writing.code": {},
@@ -31232,7 +31292,7 @@ export const messageParamTypes = {
   "everydayWriting.paragraph": {},
   "everydayWriting.unorderedList": {},
   "everydayWriting.orderedList": {},
-  "everydayWriting.appendSharedDraftDescription": {},
+  "everydayWriting.cursorInsertionDescription": {},
   "everydayWriting.installedSchemaDescription": {},
   "everydayWriting.menuBodyBasisChanged": {},
   "everydayWriting.uniqueRootBlockMissing": {},
@@ -33946,6 +34006,11 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryView.pin": "Pin",
   "queryShortcut.addRow": "Add to shortcuts",
   "queryEdit.inlineDisclosure": "Edit actual properties in place",
+  "projectRow.noteSource": "Note source",
+  "projectRow.resultDetails": "Query version",
+  "projectRow.saveNote": "Save this note’s entire draft",
+  "projectRow.openNote": "Open note in tab",
+  "projectRow.draftApplied": "The field is in the note draft. Save the whole note here or continue in its tab later.",
   "queryEdit.inlineHelp": "Each action rechecks the actual note and field. Changes enter that note's draft and can be undone; saving still uses the original Save button.",
   "queryEdit.fieldShapeChanged": "The field shape has changed. Original input is retained and has not been bound to a new field with the same name.",
   "queryEdit.discardOldFieldInput": "Discard old input for this field",
@@ -34002,6 +34067,11 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryDates.title": "Filter by date range",
   "queryDates.field": "Date field",
   "queryDates.period": "Date range type",
+  "error.data.query.calendarBoundArguments": "A calendar day bound requires a temporal endpoint, a literal IANA time zone and first or last.",
+  "queryDates.beforeToday": "Before today",
+  "queryDates.throughToday": "Through today",
+  "queryDates.next": "Next period",
+  "queryDates.endpointHelp": "Uses the selected time zone. Month and year dates keep their precision; the filter includes overlapping periods.",
   "queryDates.today": "Today",
   "queryDates.yesterday": "Yesterday",
   "queryDates.current": "This period",
@@ -35426,6 +35496,11 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "reviewChange.position": "Change {index} of {count}",
   "reviewChange.sources": "View complete base and disk sources",
   "reviewChange.manual": "The merge contains manual edits. Undo those edits to resume choosing individual changes.",
+  "queryHit.invalidNeedle": "Enter nonempty search text of at most 2048 UTF-8 bytes.",
+  "queryHit.open": "Locate this text in the source",
+  "queryHit.empty": "No exact source phrase. The title, separate words, or rendered text may still match.",
+  "queryHit.limited": "Showing the first 12 occurrences.",
+  "queryHit.changed": "The note or draft changed. Check the source location again.",
   "history.sourceOnlyHelp": "Exact source remains readable. This view currently provides source only; missing original configuration or dependencies are not replaced with current settings to represent old semantics or layout.",
   "history.fixedSavedHeading": "Current saved version · fixed for this read",
   "history.fixedDraftHeading": "Current draft snapshot · draft {p0} · fixed at this click",
@@ -36260,7 +36335,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "writing.titleText": "Title text (leave blank for no title)",
   "writing.subtitleText": "Subtitle text (leave blank to remove)",
   "writing.addContent": "Add content",
-  "writing.insertHelp": "Text is encoded as native Typst plain text. Equations use native math expressions. Pasted tables are previewed with all rows and columns, then applied in one change.",
+  "writing.insertHelp": "Insert at the current cursor in ordinary body text or on a blank line between paragraphs.",
   "writing.paragraph": "Paragraph",
   "writing.heading": "Section heading",
   "writing.bulletList": "Bulleted list",
@@ -36330,6 +36405,11 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "writing.bold": "Bold",
   "writing.italic": "Italic",
   "writing.strikethrough": "Strikethrough",
+  "writing.moveSection": "Move section",
+  "writing.moveSectionUp": "Move section up",
+  "writing.moveSectionDown": "Move section down",
+  "writing.moveSectionHelp": "Review the reordered sections, including their nested headings and body text.",
+  "writing.afterMove": "Order and content after moving",
   "writing.section": "Section",
   "writing.list": "List",
   "writing.code": "Code",
@@ -41950,7 +42030,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "everydayWriting.paragraph": "Ordinary paragraph",
   "everydayWriting.unorderedList": "Unordered list",
   "everydayWriting.orderedList": "Ordered list",
-  "everydayWriting.appendSharedDraftDescription": "Append to the current body using the same draft and Undo history",
+  "everydayWriting.cursorInsertionDescription": "Insert at the cursor in one undo step.",
   "everydayWriting.installedSchemaDescription": "Use the currently installed schema; confirmation enters the same draft",
   "everydayWriting.menuBodyBasisChanged": "The menu’s body basis changed. Select the current block again.",
   "everydayWriting.uniqueRootBlockMissing": "The current selection has no unique ordinary root block. The original draft is retained; use the exact source view.",
@@ -42106,7 +42186,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "writingState.intermediateInputWrittenLaterRetained": "Intermediate input was written to the draft, and later text is retained as a complete recovery draft. The new structure needs relocation.",
   "writingState.textEntryExpired": "This text entry is stale. Wait for the current preview before continuing.",
   "writingState.listItemChanged": "The current list item changed. Select it again.",
-  "writingState.safeBodyInsertionMissing": "There is no body position where content can be added safely.",
+  "writingState.safeBodyInsertionMissing": "Place the cursor in ordinary body text or between paragraphs.",
   "writingState.selectionSourceUnproven": "This text selection has no proven source position. Use a source selection to set formatting.",
   "writingState.selectTextBeforeFormatting": "Select text to format first.",
   "writingState.sessionClosedPendingActionNotApplied": "The editing session is closed. The pending action was not applied.",

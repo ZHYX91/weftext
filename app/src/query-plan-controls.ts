@@ -3,12 +3,12 @@ import { displayMessage } from "./ui-locale";
 import type { AuthorInputSession } from "./author-input";
 import { message, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 /** Visible controls edit the existing native QueryPlan; unknown CEL stays intact. */
-import { action, fieldNames, resolveShape, typeNames, ui, valueEditor, emptyNativeValue, type DataSchema, type NativeValue, type Shape, type FormReferences } from "./data-panel";
+import { action, fieldNames, typeNames, ui, valueEditor, emptyNativeValue, type DataSchema, type NativeValue, type Shape, type FormReferences } from "./data-panel";
 import { andPredicates, validateQueryPredicate, type QueryBoolean, type QueryPlan, type QueryPredicate, type QueryPredicateGroup } from "./query-plan";
 import { filterOperandShape, filterOperators, queryPredicate } from "./query-predicate";
 import { updateQueryChoices } from "./query-control-state";
 import { queryRelationControls } from "./query-relation-controls";
-import { queryRelativeDateControls, type QueryDateField } from "./query-relative-date-controls";
+import { queryDateKind, querySortExpression, queryRelativeDateControls, type QueryDateField } from "./query-relative-date-controls";
 export interface PlanField {
     key: string;
     expr: string;
@@ -93,9 +93,8 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     const target = select(message("queryConditions.addTo"), [], "");
     const dateFields = fields.flatMap((field): QueryDateField[] => {
         if (!field.fieldId || !field.shape) return [];
-        const shape = resolveShape(field.shape, actualSchema);
-        return shape.kind === "scalar" && (shape.semantic === "date" || shape.semantic === "instant")
-            ? [{ id: field.fieldId, label: field.label, kind: shape.semantic }] : [];
+        const kind = queryDateKind(field.shape, actualSchema);
+        return kind ? [{ id: field.fieldId, label: field.label, kind }] : [];
     });
     const slots = new Set<string>();
     let composing = 0;
@@ -269,7 +268,13 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     const drawOrder = () => { orderList.replaceChildren(); plan.order.forEach((order, i) => orderList.append(ui("code", "", displayMessage("queryPlan.sortSummary", { p0: uiDisplayParameter(order.expr), p1: uiDisplayParameter(order.descending ? message("queryPlan.descending") : message("queryPlan.ascending")), p2: uiDisplayParameter(order.nulls === "first" ? message("queryPlan.nullsFirst") : message("queryPlan.nullsLast")) })), action(displayMessage("queryPlan.removeSort", { p0: i + 1 }), () => { plan.order.splice(i, 1); changed(); drawOrder(); }))); };
     drawOrder();
     const sort = select(message("queryPlan.sortFieldLabel"), fields.map((field, i) => [String(i), field.label]), "0"), direction = select(message("queryPlan.sortDirectionLabel"), [["asc", message("queryPlan.ascending")], ["desc", message("queryPlan.descending")]], "asc");
-    sorting.append(ui("h4", "", message("queryPanel.sortLabel")), orderList, sort, direction, action(message("queryPlan.addSort"), () => { plan.order.push({ expr: fields[Number(sort.value)].expr, descending: direction.value === "desc", nulls: "last" }); changed(); drawOrder(); }));
+    sorting.append(ui("h4", "", message("queryPanel.sortLabel")), orderList, sort, direction, action(message("queryPlan.addSort"), () => {
+        const item = fields[Number(sort.value)];
+        const expr = querySortExpression(item.expr, item.shape, actualSchema, item.fieldId, plan.where);
+        plan.order.push({ expr, descending: direction.value === "desc", nulls: "last" });
+        changed();
+        drawOrder();
+    }));
     host.append(sorting);
     const group = ui("details");
     group.append(ui("summary", "", message("queryPlan.groupingDisclosure")));

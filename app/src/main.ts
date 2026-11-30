@@ -1,3 +1,5 @@
+import { showProjectRow } from "./project-query-row";
+import type { SchemaRead } from "./native-value-form";
 import { WorkspaceRibbon } from "./workspace-chrome";
 import "./workspace-chrome.css";
 import { disposeUiTree } from "./ui-locale";
@@ -52,6 +54,7 @@ import "./navigation-layout.css";
 import "./writing.css";
 import "./paged-preview.css";
 import { createWritingCommandGroups, createStructureControls } from "./writing-controls";
+import { moveWritingSection } from "./writing-controls";
 import { createMathSelectionControls } from "./math-selection";
 import { mountDocumentNotes, openDocumentNotes, type DocumentNotesMount } from "./document-notes";
 import { AuthoringAssetsAdapter } from "./authoring-assets-adapter";
@@ -660,6 +663,14 @@ const recognitionPanel = new RecognitionPanel({
 });
 let recognitionSession = "";
 const workspaceTools = new WorkspaceTools({
+    moveSection: (item, direction) => {
+        const doc = current;
+        if (!doc || doc.mode === "read" || readOnlySource(doc) || !sourceConsumersAvailable(doc) || !doc.session.projectionCurrent)
+            return toast(uiMessage("everydayWriting.writableSessionRequired"), true);
+        const heading = doc.writing.map?.structures.find(s => s.kind === "heading" && s.levelWritable && s.range.utf16From === item.range?.utf16From && s.range.utf16To === item.range.utf16To);
+        if (!heading) return toast(uiMessage("heading.outlineBasisChanged"), true);
+        void libraryCloseActivity.run(() => moveWritingSection(doc.writing, heading.range, direction)).catch(showError);
+    },
     getOutlineSnapshot: () => {
         const doc = current;
         if (!doc || !doc.session.projectionCurrent || !sourceConsumersAvailable(doc) || doc.editor.composing || doc.writing.state.pending || doc.writing.state.composing)
@@ -2845,7 +2856,7 @@ async function openDocument(path: string, root?: string): Promise<void> {
     } finally { finishNativeActivity(); }
 }
 function readOnlySource(doc: LiveDocument): boolean { return doc.session.opened.readOnly === true || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
-function addDocument(opened: OpenedDocument): void {
+function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     if (bodyCloseFrozen)
         throw new UiError(uiMessage("shell.closeLateOpenFrozen"));
     workspaceTools.assertLibraryChange(inventory);
@@ -2955,6 +2966,42 @@ function addDocument(opened: OpenedDocument): void {
             await openDocument(origin.path, session.opened.root);
 
         }),
+        peekRow: (row, plan, result, valid, field) => libraryCloseActivity.run(async () => {
+            const root = session.opened.root;
+            if (!valid() || current !== doc || !row.entityKey || !inventory || normalize(inventory.root) !== normalize(root))
+                throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+            const opened = await api<OpenedDocument>("/api/data/open", { root, entityKey: row.entityKey, lifecycle: "live" });
+            try {
+                if (!valid() || current !== doc || opened.kind !== "managed" || !opened.nodeId || !opened.workspaceId
+                    || opened.workspaceId !== inventory?.workspaceId || normalize(opened.root) !== normalize(root)
+                    || row.entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`)
+                    throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+                const existing = documents.find(item => !readOnlySource(item) && item.session.opened.nodeId === opened.nodeId && item.session.opened.workspaceId === opened.workspaceId);
+                if (existing && (existing.session.baseSource !== opened.source || existing.session.baseId !== opened.baseId
+                    || normalize(existing.session.path) !== normalize(opened.path)))
+                    throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+                const target = existing ?? addDocument(opened, false);
+                const available = () => documents.includes(target) && current === doc && !bodyCloseFrozen && target.session.opened.nodeId === opened.nodeId
+                    && target.session.opened.workspaceId === opened.workspaceId && !readOnlySource(target) && !target.sourceTrashed
+                    && !target.session.opened.recoveredDraftConflict && !target.comparisonTarget && !target.externalSource
+                    && !saveBusy(target) && !pendingSave(target) && sourceConsumersAvailable(target) && !target.writing.retainInput && !target.editor.composing;
+                const schema = await api<SchemaRead>("/api/data/schema", { root });
+                if (!valid() || !available()) throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+                const editable = () => doc.mode !== "read" && !readOnlySource(doc) && !doc.sourceTrashed;
+                return await showProjectRow(row, plan, result, schema, {
+                    request: api, available, writable: editable,
+                    basis: () => ({ sessionId: target.session.opened.sessionId, source: target.session.source, serial: target.session.serial,
+                        inputId: target.session.inputId, baseId: target.session.baseId }),
+                    apply: async patch => {
+                        if (!available() || !editable()) throw new UiError(uiMessage("shell.oldEditCannotApply"));
+                        target.editor.apply(patch.from, patch.to, patch.text);
+                        await persistDraft(target);
+                        renderTabs();
+                    },
+                    save: () => saveDocument(target), dirty: () => target.session.dirty, open: () => activateDocument(target),
+                }, valid, field);
+            } finally { if (!ownsOpenedSession(opened.sessionId)) await releaseOpenedSession(opened.sessionId); }
+        }),
         openRow: async (row, plan) => libraryCloseActivity.run(async () => {
 
             const lifecycle = row.lifecycle ?? (plan?.advanced?.call || plan?.advanced?.related || plan?.advanced?.unionAll ? null : plan?.scope.lifecycle);
@@ -2978,14 +3025,16 @@ function addDocument(opened: OpenedDocument): void {
     doc = { navigationKey: opened.sessionId, session, editor, writing, queries, mode, authoringAssets, draftChain: Promise.resolve(), draftFailure: null, rendering: 0, renderGeneration: 0, scroll: {}, layout: "continuous", deferredProjection: new DeferredPaint() };
     workspaceTools.assertLibraryChange(inventory);
     documents.push(doc);
-    current = doc;
-    activeSourceOrigin = null;
-    renderSidebar();
-    renderContent();
-    void workspaceTools.selectedDocumentChanged().catch(showError);
-    scheduleRender(doc, 0);
-    if (session.recovered)
-        toast(uiMessage("shell.lastUnsavedDraftRecovered"));
+    if (activate) {
+        current = doc;
+        activeSourceOrigin = null;
+        renderSidebar();
+        renderContent();
+        void workspaceTools.selectedDocumentChanged().catch(showError);
+        scheduleRender(doc, 0);
+        if (session.recovered) toast(uiMessage("shell.lastUnsavedDraftRecovered"));
+    } else renderTabs();
+    return doc;
 }
 async function activateDocument(doc: LiveDocument): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
@@ -3092,7 +3141,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
         refreshChrome();
         try {
             if (!pendingSave(doc)) {
-                await flushLiteral();
+                await doc.writing.flush();
                 await persistDraft(doc);
             }
         }

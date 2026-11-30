@@ -3800,6 +3800,11 @@
       "en-US": "Edit actual properties in place",
       "params": {}
     },
+    "projectRow.noteSource": { "zh-CN": "笔记源码", "en-US": "Note source", "params": {} },
+    "projectRow.resultDetails": {"zh-CN": "查询版本", "en-US": "Query version", "params": {}},
+    "projectRow.saveNote": {"zh-CN": "保存这篇笔记的全部草稿", "en-US": "Save this note’s entire draft", "params": {}},
+    "projectRow.openNote": {"zh-CN": "在标签页中打开笔记", "en-US": "Open note in tab", "params": {}},
+    "projectRow.draftApplied": {"zh-CN": "字段已加入笔记草稿。可立即保存整篇笔记，也可稍后在其标签页继续。", "en-US": "The field is in the note draft. Save the whole note here or continue in its tab later.", "params": {}},
     "queryEdit.inlineHelp": {
       "zh-CN": "每次重新核对实际笔记与字段，修改进入该笔记草稿，可撤销；保存仍由原保存按钮完成。",
       "en-US": "Each action rechecks the actual note and field. Changes enter that note's draft and can be undone; saving still uses the original Save button.",
@@ -4075,6 +4080,11 @@
     "queryDates.title": { "zh-CN": "按日期范围筛选", "en-US": "Filter by date range", "params": {} },
     "queryDates.field": { "zh-CN": "日期字段", "en-US": "Date field", "params": {} },
     "queryDates.period": { "zh-CN": "日期范围类型", "en-US": "Date range type", "params": {} },
+    "error.data.query.calendarBoundArguments": { "zh-CN": "日期边界需要时间字段、明确的 IANA 时区和 first 或 last。", "en-US": "A calendar day bound requires a temporal endpoint, a literal IANA time zone and first or last.", "params": {} },
+    "queryDates.beforeToday": { "zh-CN": "早于今天", "en-US": "Before today", "params": {} },
+    "queryDates.throughToday": { "zh-CN": "截至今天", "en-US": "Through today", "params": {} },
+    "queryDates.next": { "zh-CN": "下期", "en-US": "Next period", "params": {} },
+    "queryDates.endpointHelp": { "zh-CN": "按所选时区计算。只有年月的日期保留原精度；显示与所选期间重叠的记录。", "en-US": "Uses the selected time zone. Month and year dates keep their precision; the filter includes overlapping periods.", "params": {} },
     "queryDates.today": { "zh-CN": "今天", "en-US": "Today", "params": {} },
     "queryDates.yesterday": { "zh-CN": "昨天", "en-US": "Yesterday", "params": {} },
     "queryDates.current": { "zh-CN": "本期", "en-US": "This period", "params": {} },
@@ -11484,6 +11494,11 @@
     "reviewChange.position": {"zh-CN": "差异 {index} / {count}", "en-US": "Change {index} of {count}", "params": {"index": "integer", "count": "integer"}},
     "reviewChange.sources": {"zh-CN": "查看完整基线与磁盘原文", "en-US": "View complete base and disk sources", "params": {}},
     "reviewChange.manual": {"zh-CN": "手动编辑了合并稿。还原这些手动改动后可继续逐处选择。", "en-US": "The merge contains manual edits. Undo those edits to resume choosing individual changes.", "params": {}},
+    "queryHit.invalidNeedle": {"zh-CN": "请输入 1 至 2048 个 UTF-8 字节的非空查找文本。", "en-US": "Enter nonempty search text of at most 2048 UTF-8 bytes.", "params": {}},
+    "queryHit.open": {"zh-CN": "定位原文中的这段文字", "en-US": "Locate this text in the source", "params": {}},
+    "queryHit.empty": {"zh-CN": "原文中没有这一完整字串；标题、多个词或渲染内容仍可能命中。", "en-US": "No exact source phrase. The title, separate words, or rendered text may still match.", "params": {}},
+    "queryHit.limited": {"zh-CN": "仅显示前 12 处。", "en-US": "Showing the first 12 occurrences.", "params": {}},
+    "queryHit.changed": {"zh-CN": "笔记或草稿已改变。请重新确认原文位置。", "en-US": "The note or draft changed. Check the source location again.", "params": {}},
     "history.sourceOnlyHelp": {
       "zh-CN": "准确源码保持可读。当前仅提供源码查看；原配置或依赖缺失时不以当前设置替代旧版语义与排版。",
       "en-US": "Exact source remains readable. This view currently provides source only; missing original configuration or dependencies are not replaced with current settings to represent old semantics or layout.",
@@ -15815,8 +15830,8 @@
       "params": {}
     },
     "writing.insertHelp": {
-      "zh-CN": "文字按原生 Typst 普通文字编码。公式使用原生数学表达；表格粘贴预览完整行列后一次应用。",
-      "en-US": "Text is encoded as native Typst plain text. Equations use native math expressions. Pasted tables are previewed with all rows and columns, then applied in one change.",
+      "zh-CN": "在当前光标处插入。可使用普通正文或段落之间的空行。",
+      "en-US": "Insert at the current cursor in ordinary body text or on a blank line between paragraphs.",
       "params": {}
     },
     "writing.paragraph": {
@@ -16170,6 +16185,31 @@
     "writing.strikethrough": {
       "zh-CN": "删除线",
       "en-US": "Strikethrough",
+      "params": {}
+    },
+    "writing.moveSection": {
+      "zh-CN": "移动整节",
+      "en-US": "Move section",
+      "params": {}
+    },
+    "writing.moveSectionUp": {
+      "zh-CN": "整节上移",
+      "en-US": "Move section up",
+      "params": {}
+    },
+    "writing.moveSectionDown": {
+      "zh-CN": "整节下移",
+      "en-US": "Move section down",
+      "params": {}
+    },
+    "writing.moveSectionHelp": {
+      "zh-CN": "核对两个章节互换后的内容。子标题及其正文会一起移动。",
+      "en-US": "Review the reordered sections, including their nested headings and body text.",
+      "params": {}
+    },
+    "writing.afterMove": {
+      "zh-CN": "移动后的顺序和内容",
+      "en-US": "Order and content after moving",
       "params": {}
     },
     "writing.section": {
@@ -44945,9 +44985,9 @@
       "en-US": "Ordered list",
       "params": {}
     },
-    "everydayWriting.appendSharedDraftDescription": {
-      "zh-CN": "在当前正文末尾添加，共用草稿和撤销",
-      "en-US": "Append to the current body using the same draft and Undo history",
+    "everydayWriting.cursorInsertionDescription": {
+      "zh-CN": "插入到当前光标，一次撤销即可还原。",
+      "en-US": "Insert at the cursor in one undo step.",
       "params": {}
     },
     "everydayWriting.installedSchemaDescription": {
@@ -45756,8 +45796,8 @@
       "params": {}
     },
     "writingState.safeBodyInsertionMissing": {
-      "zh-CN": "当前没有可安全添加内容的正文位置。",
-      "en-US": "There is no body position where content can be added safely.",
+      "zh-CN": "请在普通正文或段落之间放置光标。",
+      "en-US": "Place the cursor in ordinary body text or between paragraphs.",
       "params": {}
     },
     "writingState.selectionSourceUnproven": {

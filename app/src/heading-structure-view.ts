@@ -13,6 +13,7 @@ const kindLabels: Record<StructureHeading["kind"], UiText> = {
 
 /** Read-only navigation state. The caller retains the authorized snapshot and jump guard. */
 export class HeadingStructureView {
+    moveSection?: (heading: StructureHeading, direction: "up" | "down") => void;
     private collapsed = new Set<string>();
     private selected = DOCUMENT_ROOT;
     private scope = DOCUMENT_ROOT;
@@ -161,8 +162,23 @@ export class HeadingStructureView {
         const shown = visible.items.filter(item => item.key === DOCUMENT_ROOT || this.mode === "map" || this.filter === "all" || (this.filter === "heading") === (item.kind === "heading"));
         const shownKeys = new Set(shown.map(item => item.key));
         const matches = visible.matches.filter(key => shownKeys.has(key));
+        const move = this.moveSection;
+        const moveButtons = move ? (["up", "down"] as const).map(direction => {
+            const button = control(`move-section-${direction}`, message(direction === "up" ? "writing.moveSectionUp" : "writing.moveSectionDown"), () => {
+                const target = byKey.get(this.selected);
+                if (target?.kind === "heading" && !target.generated && target.range) move(target, direction);
+            });
+            optionsBody.append(button);
+            return button;
+        }) : [];
+        const enableMoves = () => {
+            const selected = byKey.get(this.selected);
+            for (const button of moveButtons) button.disabled = !selected?.range || selected.generated || selected.kind !== "heading";
+        };
+        enableMoves();
         const choose = (key: string): void => {
             this.selected = key || DOCUMENT_ROOT;
+            enableMoves();
             this.matchKey = matches.includes(key) ? key : null;
             for (const row of parent.querySelectorAll<HTMLElement>("[data-heading-key]")) row.classList.toggle("is-selected", row.dataset.headingKey === key);
             for (const row of parent.querySelectorAll<SVGElement>("[data-graph-key]")) row.classList.toggle("is-selected", row.dataset.graphKey === key);

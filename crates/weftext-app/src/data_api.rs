@@ -156,6 +156,7 @@ struct ProjectionRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FieldEdit {
+    expected_schema_revision: Option<String>,
     session_id: String,
     source: String,
     serial: u64,
@@ -494,6 +495,15 @@ async fn edit(
     let (config, resolved) =
         core_call(&state, move |core| resolved_schema(core, &loc.root)).await?;
     let source = req.source.clone();
+    if req.expected_schema_revision.is_some()
+        && req.expected_schema_revision.as_ref() != config.revision.as_ref()
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "configConflict",
+            UiMessage::error_api_data_exact_schema_base_changed(),
+        ));
+    }
     let relation_schema = resolved.clone();
     let field_id = resolved
         .field(&req.key)
@@ -4465,6 +4475,7 @@ mod tests {
         let source = format!("// 前😀\r\n{original}");
         let session = document["sessionId"].as_str().unwrap().to_string();
         let request = FieldEdit {
+            expected_schema_revision: None,
             session_id: session.clone(),
             source: source.clone(),
             serial: 1,
@@ -4487,6 +4498,7 @@ mod tests {
         let result = edit(
             State(state.clone()),
             crate::RequestJson(FieldEdit {
+                expected_schema_revision: None,
                 session_id: session,
                 source,
                 serial: 1,
@@ -5227,6 +5239,7 @@ mod tests {
         let failed = edit(
             State(state),
             crate::RequestJson(FieldEdit {
+                expected_schema_revision: None,
                 session_id: session,
                 source,
                 serial: 1,

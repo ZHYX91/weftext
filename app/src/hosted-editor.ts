@@ -1,3 +1,4 @@
+import { directQueryField } from "./query-panel";
 import { UiError } from "./ui-locale";
 import { disposeUiTree } from "./ui-locale";
 import {decodeErrorDescription,descriptionUiText,type ErrorDescription} from "./ui-diagnostics";
@@ -45,6 +46,7 @@ interface Projection {
     };
 }
 export interface HostedEditorQueryHost {
+    rowFieldActions?: { canEdit(resource: string, id: string): boolean; open(resource: string, id: string): Promise<void> };
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
     canOpenRow(row: QueryRow, plan: QueryPlan | null): boolean;
     openOwner(origin: Origin): Promise<void>;
@@ -465,6 +467,17 @@ export class HostedEditor {
                             editor.readOnly(false);
                             editor.mount(host);
                             return true;
+                        },
+                        canEditRowField: (row, field) => !!row.resource && this.queryHost?.rowFieldActions?.canEdit(row.resource, field.id) === true,
+                        peekRow: async (row, plan, _result, current, field) => {
+                            const actions = this.queryHost?.rowFieldActions;
+                            if (!current() || !row.resource || !field || !actions?.canEdit(row.resource, field.id))
+                                throw new UiError(uiMessage("hostedFields.fieldWriteUnauthorized"));
+                            const { formSchema } = await this.requests.request<{ formSchema?: import("./data-panel").DataSchema }>("query/catalog");
+                            if (!current() || !actions.canEdit(row.resource, field.id) || directQueryField(plan, formSchema ?? null, field.column)?.id !== field.id)
+                                throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
+                            await actions.open(row.resource, field.id);
+                            return false;
                         },
                         closeReveal: () => editor.clearReveal(), openRow: this.queryHost.openRow, canOpenRow: this.queryHost.canOpenRow, openResource: this.queryHost.navigateResource,
                         openOwner: this.queryHost.openOwner, canOpenOwner: () => false, output: this.queryHost.output, notify: message => this.error(new UiError(message)),

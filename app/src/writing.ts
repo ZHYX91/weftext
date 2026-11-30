@@ -228,7 +228,7 @@ export type WritingIntent = {
     target: string;
     level?: number;
 } | {
-    kind: "moveBodyBlock";
+    kind: "moveBodyBlock" | "moveSection";
     range: WritingRange;
     direction: "up" | "down";
 } | import("./document-notes").DocumentNotesIntent | {
@@ -919,6 +919,14 @@ export class WritingController {
         }
     }
     /** Factory runs after pending text settles, so it cannot use an old origin. */
+    async previewSectionMove(range: WritingRange, direction: "up" | "down"): Promise<WritingResult> {
+        await this.prepareCommand();
+        const basis = this.requireMap(), snapshot = this.snapshot;
+        const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial,
+            sourceHash: basis.map.sourceHash, intent: { kind: "moveSection", range, direction } });
+        if (!this.isSnapshotCurrent(snapshot)) throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
+        return result;
+    }
     async execute(intent: WritingIntent | (() => WritingIntent), expectedSource?: string): Promise<void> {
         await this.deferUntilCompositionEnds(async () => {
             await this.flush();
@@ -1393,10 +1401,12 @@ export class WritingController {
         return writingRange(basis.source, selection.from, selection.to);
     }
     insertionPoint(): number {
-        const map = this.requireMap().map;
-        if (!map.bodyInsertion?.writable)
+        const { source, map } = this.requireMap();
+        if (!map.syntaxValid || map.unavailableReason)
             throw new UiError(map.unavailableReason ? descriptionUiText(map.unavailableReason) : uiMessage("writingState.safeBodyInsertionMissing"));
-        return map.bodyInsertion.from;
+        const { from, to } = this.host.editor.selection;
+        if (from !== to || !sourceBoundary(source, from)) throw new UiError(uiMessage("writingState.safeBodyInsertionMissing"));
+        return utf8Offset(source, from);
     }
     dispose(): void {
         this.disposed = true;

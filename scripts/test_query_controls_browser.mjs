@@ -221,23 +221,30 @@ try {
     assert.equal(await add.count(), 1);
     await relations.evaluate(node => node.remove());
   });
-  await check('relative date form saves the period and zone without substituting browser dates', async () => {
-    await page.evaluate(async () => {
-      const { queryRelativeDateControls } = await import('/src/query-relative-date-controls.ts');
-      const editor = queryRelativeDateControls([{ id: 'tasks/due', label: '截止日期', kind: 'date' }],
-        value => { window.fixture.relativeDate = value; });
+  await check('bundled task dates generate endpoint-aware filters and sorting', async () => {
+    const bundled = JSON.parse(await readFile(path.join(repo, 'docs/design/examples/schema.authoring.json'), 'utf8'));
+    await page.evaluate(async schema => {
+      const { queryPlanControls } = await import('/src/query-plan-controls.ts');
+      const plan = { types: ['task'], scope: { descendants: true, lifecycle: 'live' }, select: [], order: [] };
+      const editor = queryPlanControls(plan, schema, () => {});
+      window.fixture.temporalPlan = plan;
       editor.id = 'relative-date-fixture';
       document.body.append(editor);
-    });
-    const form = page.locator('#relative-date-fixture');
-    await form.getByRole('combobox', { name: '日期范围类型' }).selectOption('previous');
-    await form.getByRole('combobox', { name: '周期单位' }).selectOption('quarter');
+    }, bundled);
+    const form = page.locator('#relative-date-fixture .query-date-controls').first();
+    await form.locator('select').first().selectOption('tasks/due');
+    await form.getByRole('combobox', { name: '日期范围类型' }).selectOption('next');
+    await form.getByRole('combobox', { name: '周期单位' }).selectOption('week');
     await form.getByRole('textbox', { name: 'IANA 时区' }).fill('Asia/Shanghai');
     await form.getByRole('button', { name: '采用日期条件' }).click();
-    const stored = await page.evaluate(() => window.fixture.relativeDate);
-    assert.deepEqual(stored, { field: 'tasks/due', dateKind: 'date', timeZone: 'Asia/Shanghai',
-      period: { kind: 'previous', unit: 'quarter' } });
-    await form.evaluate(node => node.remove());
+    assert.deepEqual(await page.evaluate(() => window.fixture.temporalPlan.where), {
+      field: 'tasks/due', dateKind: 'endpoint', timeZone: 'Asia/Shanghai', period: { kind: 'next', unit: 'week' },
+    });
+    const editor = page.locator('#relative-date-fixture');
+    await editor.getByRole('combobox', { name: '排序属性' }).selectOption({ label: '截止日期' });
+    await editor.getByRole('button', { name: '添加排序' }).click();
+    assert.equal(await page.evaluate(() => window.fixture.temporalPlan.order[0].expr), `calendarDayBound(field("tasks/due"), "Asia/Shanghai", 'first')`);
+    await editor.evaluate(node => node.remove());
   });
   await check('typed argument controls preserve exact values, default omission and an independently edited draft', async () => {
     await page.evaluate(async () => {

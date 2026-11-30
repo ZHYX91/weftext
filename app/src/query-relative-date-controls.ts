@@ -1,11 +1,33 @@
-import { action, ui } from "./native-value-form";
-import { validateQueryPredicate, type QueryDatePeriod, type QueryPeriodUnit, type QueryRelativeDate } from "./query-plan";
+import { action, ui, resolveShape, type DataSchema, type Shape } from "./native-value-form";
+import { validateQueryPredicate, type QueryDatePeriod, type QueryPeriodUnit, type QueryPredicate, type QueryRelativeDate } from "./query-plan";
 import { errorUiText, message, setUiAttr, setUiText, type UiText } from "./ui-locale";
 
 export interface QueryDateField {
     id: string;
     label: UiText;
     kind: QueryRelativeDate["dateKind"];
+}
+
+export function queryDateKind(shape: Shape, schema: DataSchema): QueryDateField["kind"] | undefined {
+    const resolved = resolveShape(shape, schema);
+    if (resolved.kind === "scalar")
+        return resolved.semantic === "date" || resolved.semantic === "instant" ? resolved.semantic : undefined;
+    if (shape.kind === "use" && shape.name === "CalendarDate") return "endpoint";
+    if (resolved.kind === "union" && resolved.variants.length && resolved.variants.every(variant => queryDateKind(variant, schema)))
+        return "endpoint";
+}
+
+export function querySortExpression(expr: string, shape: Shape | undefined, schema: DataSchema, fieldId: string | undefined, where?: QueryPredicate): string {
+    if (!shape || queryDateKind(shape, schema) !== "endpoint") return expr;
+    const zones = new Set<string>();
+    function visit(node: QueryPredicate): void {
+        if (typeof node === "string") return;
+        if ("conditions" in node) node.conditions.forEach(visit);
+        else if (node.field === fieldId) zones.add(node.timeZone);
+    }
+    if (where) visit(where);
+    const zone = zones.size === 1 ? [...zones][0] : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    return `calendarDayBound(${expr}, ${JSON.stringify(zone)}, 'first')`;
 }
 
 export function queryRelativeDateControls(
@@ -36,7 +58,8 @@ export function queryRelativeDateControls(
     const field = choice(message("queryDates.field"), available.map(item => [item.id, item.label]), initial?.field ?? fields[0]?.id ?? "");
     const preset = choice(message("queryDates.period"), [
         ["today", message("queryDates.today")], ["yesterday", message("queryDates.yesterday")],
-        ["current", message("queryDates.current")], ["previous", message("queryDates.previous")],
+        ["beforeToday", message("queryDates.beforeToday")], ["throughToday", message("queryDates.throughToday")],
+        ["next", message("queryDates.next")], ["current", message("queryDates.current")], ["previous", message("queryDates.previous")],
         ["past", message("queryDates.past")], ["future", message("queryDates.future")],
         ["between", message("queryDates.between")],
     ], initial?.period.kind ?? "today");
@@ -54,7 +77,7 @@ export function queryRelativeDateControls(
     const zone = input("text", message("queryDates.zone"), initial?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC");
     zone.spellcheck = false;
     const draw = () => {
-        unit.hidden = !["current", "previous"].includes(preset.value);
+        unit.hidden = !["current", "previous", "next"].includes(preset.value);
         days.hidden = !["past", "future"].includes(preset.value);
         start.hidden = end.hidden = preset.value !== "between";
     };
@@ -70,11 +93,14 @@ export function queryRelativeDateControls(
             let period: QueryDatePeriod;
             switch (kind) {
                 case "current":
+                case "next":
                 case "previous": period = { kind, unit: unit.value as QueryPeriodUnit }; break;
                 case "past":
                 case "future": period = { kind, days: days.valueAsNumber }; break;
                 case "between": period = { kind, start: start.value, end: end.value }; break;
                 case "today":
+                case "beforeToday":
+                case "throughToday":
                 case "yesterday": period = { kind }; break;
             }
             const condition = { field: definition.id, dateKind: definition.kind, timeZone: zone.value.trim(), period };
@@ -85,5 +111,6 @@ export function queryRelativeDateControls(
             setUiText(error, failure instanceof Error ? errorUiText(failure) : String(failure));
         }
     }), error);
+    if (available.some(item => item.kind === "endpoint")) host.append(ui("p", "data-help", message("queryDates.endpointHelp")));
     return host;
 }

@@ -19,6 +19,10 @@ translation_status: source
 
 Core 继续唯一拥有结构、身份、读写授权、提交与恢复。本文只消费 Core 的获权源快照、ReadBasis、统一 Plan/Journal/Receipt 与 Job 抽象，不重新定义它们的持久格式。Core 对象变化必须协调本文的实际消费，不能只修接口名字。
 
+普通正文的块插入使用当前单一光标。引擎按该版原文核验根层普通段落、块边界或段间空行，保护末尾尾注、嵌套内容、标签及 CRLF 边界。插表后将源码光标定位到首格；整次插入共享一次撤销。
+
+大纲选中一个可写的主源标题后，可预览上移或下移本节。相邻同深度章节交换整个连续原文，包含子标题、普通表格、公式和标签。生成标题、跨越原生规则或代码作用域等未获证明的位置保留原文。
+
 ## 2. 一个会话、一个当前编辑依据
 
 获权 `readEntity(ref,current,purpose)` / `readScope(scope,purpose,completeness)` 返回对象身份、完整原源 bytes 和 ReadBasis。ReadBasis 包含真实版本、观察者 incarnation、文件 generation、schema/auth 与该操作实际依赖；相同 bytes 不意味着同一读写依据。编辑会话持有：Base 快照及 ReadBasis、可变 Draft bytes、单调 draftSerial、当前 selection、input generation 和一份 DraftUndo。编辑器局部 basis 为 `(session, owner, ReadBasis, draftSerial, exact Draft bytes, Environment)`；digest 只便于检查，不替代 exact bytes 或新鲜权限。

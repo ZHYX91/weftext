@@ -20,6 +20,10 @@ The revised candidate uses the official Rust parser/compiler, the official HTML 
 
 Core remains the sole owner of structure, identity, authorization, commit and recovery. This document consumes authorized SourceSnapshot, ReadBasis, unified Plan/Journal/Receipt and Job abstractions without redefining their persistent formats. A Core change requires coordination of actual consumption here, beyond renaming an interface.
 
+Block insertion uses the current single cursor. The engine verifies an ordinary root paragraph, block boundary or paragraph break against that exact source, protecting trailing endnotes, nested content, labels and CRLF boundaries. Inserting a table positions the source cursor in its first cell and creates one undo step.
+
+Select an editable native heading in the outline to preview moving its section up or down. Adjacent sibling sections exchange their complete source slices, including nested headings, plain tables, equations and labels. Generated headings and unverified native rule or code scopes retain their original source.
+
 ## 2. One session and one current editing basis
 
 Authorized `readEntity(ref,current,purpose)` / `readScope(scope,purpose,completeness)` return identity, exact original bytes and ReadBasis. The latter includes actual revision, observer incarnation, object generation, schema/auth and the operation's actual dependencies. Equal bytes do not imply equal qualification. A session holds Base and ReadBasis, mutable Draft bytes, monotonic draftSerial, selection, input generation and one DraftUndo. Local edit basis is `(session, owner, ReadBasis, draftSerial, exact Draft bytes, Environment)`; a digest is a convenient check, not a substitute for exact bytes or fresh authorization.

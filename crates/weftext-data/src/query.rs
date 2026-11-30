@@ -466,6 +466,15 @@ pub(crate) fn literal_text(e: &IdedExpr) -> Option<String> {
         _ => None,
     }
 }
+fn endpoint_type(ty: &QType, schema: &Schema) -> bool {
+    match ty {
+        QType::Union(types) => !types.is_empty() && types.iter().all(|ty| endpoint_type(ty, schema)),
+        QType::Scalar(name) => matches!(name.as_str(), "date" | "instant"),
+        QType::Record(_) => schema.definitions.get("CalendarDate").is_some_and(|date| &shape_type(schema, date) == ty),
+        _ => false,
+    }
+}
+
 fn field_name(e: &IdedExpr, schema: &Schema) -> Option<String> {
     match &e.expr {
         Expr::Ident(n) => schema
@@ -800,6 +809,16 @@ fn typecheck(
                         return Err(DataError::new(weftext_messages::UiMessage::error_data_query_string_predicate_requires_text()));
                     }
                     scalar("bool")
+                }
+                "calendarDayBound" => {
+                    let valid = args.len() == 3 && c.target.is_none()
+                        && endpoint_type(&args[0], schema)
+                        && literal_text(&c.args[1]).is_some_and(|zone| zone.parse::<chrono_tz::Tz>().is_ok())
+                        && matches!(literal_text(&c.args[2]).as_deref(), Some("first" | "last"));
+                    if !valid {
+                        return Err(DataError::new(UiMessage::error_data_query_calendar_bound_arguments()));
+                    }
+                    scalar("date")
                 }
                 "textMatch" => {
                     if c.target.is_some()
@@ -1478,6 +1497,14 @@ pub(crate) fn evaluate(
     }
     let mut context = Context::with_env(env.env.clone());
     let failures = HostFailures::default();
+    if let Expr::Call(call) = &compiled.ast.expr
+        && call.func_name == "calendarDayBound"
+        && let Some(field) = field_name(&call.args[0], schema)
+        && let Some(cell) = cells.get(&field)
+        && !matches!(cell, Cell::Value { .. })
+    {
+        return Ok(cell.clone());
+    }
     if prepared.uses_function("textMatch") {
         context
             .add_function::<text_index::TextMatchFunction, _>(
@@ -1533,7 +1560,7 @@ pub(crate) fn evaluate(
                 .diagnostic(DiagnosticOrigin::Dependency, error.to_string())
             })?;
     }
-    for (name, arity) in TEMPORAL_CALLS {
+    for (name, arity) in crate::query_providers::PROVIDER_CALLS {
         if !prepared.uses_function(name) {
             continue;
         }
@@ -1641,16 +1668,6 @@ pub(crate) fn evaluate(
 }
 /// Evaluates a frozen terminal; callers must publish its freshness through Core.
 /// Passing per-file observations as a cut does not create snapshot guarantees.
-const TEMPORAL_CALLS: &[(&str, usize)] = &[
-    ("containsDate", 2),
-    ("rangeOverlap", 2),
-    ("compareTemporal", 2),
-    ("nextCivilDay", 1),
-    ("rangeDuration", 1),
-    ("duringDuration", 1),
-    ("periodBounds", 1),
-    ("expandRecurrence", 3),
-];
 fn duration_result_type() -> QType {
     QType::Union(vec![
         QType::Record(BTreeMap::from([
@@ -2384,6 +2401,9 @@ impl cel::extractors::IntoFunction<ProviderFunction> for ProviderFunction {
                         ),
                     }
                 }
+                "calendarDayBound" => crate::temporal::calendar_day_bound(
+                    &values[0], &values[1], &values[2], &self.schema,
+                ),
                 "containsDate" => contains_date(&values[0], &values[1], &self.schema),
                 "rangeOverlap" => range_overlap(&values[0], &values[1], &self.schema),
                 "compareTemporal" => compare_temporal(&values[0], &values[1], &self.schema),

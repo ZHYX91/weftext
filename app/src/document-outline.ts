@@ -20,6 +20,8 @@ export interface DocumentOutlineHost {
     revealHeading?(item: StructureHeading): boolean;
     notify(text: UiText, error?: boolean): void;
     canNavigate?(): boolean;
+    moveSection?(item: StructureHeading, direction: "up" | "down"): void;
+
 }
 export function sameOutlineBasis(a: OutlineBasis | null, b: OutlineBasis | null): boolean {
     return a !== null && b !== null && a.sessionId === b.sessionId && a.source === b.source && a.serial === b.serial && a.inputId === b.inputId && a.path === b.path && a.root === b.root;
@@ -72,11 +74,12 @@ export class DocumentOutlineView {
         this.installed = installed;
         this.presentation = { view, basis: installed?.basis ?? (current ? copyBasis(current) : null), snapshot };
         view.setReadingHeading(this.reading?.snapshot === snapshot ? this.reading?.key : undefined);
+        view.moveSection = this.host.moveSection ? (item, direction) => this.open(installed, item.key, direction) : undefined;
         view.render(this.container, installed?.snapshot, item => this.open(installed, item.key),
             message(current ? "heading.waitForCurrentProjection" : "heading.openDocumentForOutline"));
     }
 
-    private open(installed: OutlineSnapshot | null, key: string): void {
+    private open(installed: OutlineSnapshot | null, key: string, move?: "up" | "down"): void {
         if (this.disposed || this.host.canNavigate?.() === false) return;
         const current = this.host.getDocument(), accepted = this.host.getOutlineSnapshot();
         if (!installed || this.installed !== installed || !sameOutlineBasis(installed.basis, current) || !accepted || accepted.snapshot !== installed.snapshot || !sameOutlineBasis(accepted.basis, installed.basis)) {
@@ -89,6 +92,10 @@ export class DocumentOutlineView {
         const items = installed.snapshot.items.filter(item => item.key === key);
         if (items.length !== 1) { this.host.notify(message("error.invalidResponse"), true); return; }
         const item = items[0];
+        if (move) {
+            if (item.kind === "heading" && !item.generated && item.range) this.host.moveSection?.(item, move);
+            return;
+        }
         try {
             if (this.host.isReadingOutline?.()) {
                 if (!this.host.revealHeading?.(item)) this.host.notify(message("heading.itemNotVisibleInReading"));

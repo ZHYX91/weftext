@@ -1,3 +1,5 @@
+import { querySourceMatches } from "./query-source-matches";
+import { querySortExpression } from "./query-relative-date-controls";
 import { filterOperators, filterOperandShape, queryPredicate, queryTextModes, queryTextPredicate, shapedQueryLiteral, type QueryTextMode } from "./query-predicate";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { readNoteProjection, sameProjectionInput } from "./data-projection-read";
@@ -23,6 +25,7 @@ import { andPredicates, parseQueryPlan, parseQueryParameters, type QueryPlan } f
 import { queryPlanControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 export interface QueryPanelHost extends PanelHost {
+    selectSource?(from: number, to: number): void;
     runQuery<T>(path: "/api/query/run" | "/api/query/definition/run", body: unknown, signal: AbortSignal): Promise<T>;
 }
 interface PeriodLookup {
@@ -1008,7 +1011,10 @@ function planForInputs(input: QueryPlanInputs, schema: DataSchema | null): Query
         if (id)
             columns.push({ name: key, expr: fieldExpr(id) });
     }
-    const sort = preference.sort === "title" ? "title" : field(preference.sort) ? fieldExpr(field(preference.sort)!) : preference.sort;
+    const sortField = schema?.fields.find(item => item.key === preference.sort);
+    const sort = preference.sort !== "title" && sortField && schema
+        ? querySortExpression(fieldExpr(sortField.id), sortField.shape, schema, sortField.id)
+        : preference.sort;
     return { scope: { ...(input.scope ? { directory: input.scope } : {}), descendants: input.descendants, lifecycle: input.lifecycle }, types: [...input.types], where: composeWhere(input.search, input.includeBody, input.conditions, input.expression, input.searchMode), select: input.group ? [] : columns, order: input.group ? [] : [{ expr: sort, descending: preference.descending, nulls: "last" }], take: input.take, ...(input.group ? { group: input.group } : {}) };
 }
 const rowTitle = (row: QueryRow): UiText => row.cells.title?.state === "value" && row.cells.title.value ? formatNativeValue(row.cells.title.value) || row.path || row.key : row.path?.replaceAll("\\", "/").split("/").at(-1) || (row.readOnly && !row.entityKey ? joinUiText(Object.entries(row.cells).filter(([name]) => !["count", "amount"].includes(name)).map(([, cell]) => stateText(cell)), " · ") : row.entityKey || row.key);
@@ -2539,6 +2545,22 @@ export class QueryPanel {
             card.append(this.rowOpen(row));
             if (row.cells.title?.state !== "value")
                 card.append(ui("span", "query-fallback", message("queryView.filenameFallback")));
+            const needle = this.search.trim();
+            const root = this.root, entityKey = row.entityKey, revision = row.revision;
+            if (root && needle && this.includeBody && entityKey && revision && this.searchMode !== "exclude" && queryRowLifecycle(row, this.resultPlan) === "live" && this.host.selectSource) {
+                card.append(querySourceMatches(needle,
+                    () => this.host.request("/api/query/source-matches", {root, entityKey, revision, needle}),
+                    async (baseId, from, to) => {
+                        if (this.root !== root || this.search.trim() !== needle) return;
+                        const opened = await this.openStrong(entityKey);
+                        const active = this.host.getDocument();
+                        if (!active || active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId
+                            || active.baseId !== baseId || opened.baseId !== baseId || active.source !== opened.source
+                            || active.source.slice(from, to) !== needle)
+                            throw new UiError(message("queryHit.changed"));
+                        this.host.selectSource!(from, to);
+                    }, reason => this.host.notify(reason, true)));
+            }
             if (this.preference.summaries) {
                 const summary = row.cells.summary;
                 card.append(ui("p", "query-excerpt", summary?.state === "value" ? uiTextValue(formatNativeValue(summary.value)).slice(0, 180) || message("queryView.emptyBody") : displayMessage("queryView.bodySummaryState", { p0: uiDisplayParameter(summary ? cellLabels[summary.state] : message("queryValue.unprojected")) })));

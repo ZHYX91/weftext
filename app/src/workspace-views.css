@@ -37,3 +37,6 @@
   .statusbar { padding-inline: 5px; flex-wrap: wrap; gap: 3px; }
   .statusbar .status-right { flex: 1; }
 }
+.query-source-matches summary { cursor: pointer; }
+.query-source-hit { display: block; width: 100%; text-align: start; padding: .4em; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.query-source-hit mark { color: inherit; background: color-mix(in srgb, var(--accent, #39805a) 23%, transparent); }

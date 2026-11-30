@@ -48,3 +48,4 @@
 .writing-table-cell .table-cell-input[hidden] { display:none; }
 .writing-table-surface>.writing-help,.writing-table-surface>.writing-error { margin:7px 10px; }
 .writing-table-dialog,.writing-dialog:has(.writing-table-surface) { width:min(1100px,calc(100vw - 32px)); }
+.section-move-preview { max-height: 45vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

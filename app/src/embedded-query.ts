@@ -1,3 +1,4 @@
+import { taskRowFields, type RowFieldAction } from "./project-query-row";
 import { uiDisplayParameter } from "./ui-locale";
 import { displayMessage } from "./ui-locale";
 import { decodeHostedQueryResult, decodeLocalQueryResult, queryDiagnostics } from "./query-result";
@@ -229,6 +230,8 @@ export interface EmbeddedQueryHost {
     reveal(occurrence: EmbeddedQueryOccurrence, host: HTMLElement): boolean;
     closeReveal(): void;
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
+    peekRow?(row: QueryRow, plan: QueryPlan | null, result: QueryResult, current: () => boolean, field?: RowFieldAction): Promise<boolean>;
+    canEditRowField?(row: QueryRow, field: RowFieldAction): boolean;
     /** Hosted targets carry independent navigation authority, without local paths. */
     canOpenRow?(row: QueryRow, plan: QueryPlan | null): boolean;
     openResource?(reference: string): Promise<void>;
@@ -575,8 +578,9 @@ export class EmbeddedQueryController {
         }
         if (state.error)
             area.append(element("p", "embedded-query-warning", state.error));
-        if (state.result)
-            this.renderResult(area, state.result, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, () => {
+        const shown = state.result;
+        if (shown)
+            this.renderResult(area, shown, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, () => {
                 state.view.projection = occurrenceProjection(state.resultPlan ?? null, state.result?.schemaRevision);
                 delete state.view.warning;
                 const key = this.viewKey(item);
@@ -589,7 +593,8 @@ export class EmbeddedQueryController {
                     }
                 }
                 this.refreshResult(item);
-            });
+            }, () => state.result === shown && !state.loading && this.current(association) && sameQueryBasis(state.resultBasis ?? null, this.host.basis()) && !this.closeFrozen,
+            () => { if (state.result === shown) shown.superseded = true; this.refreshResult(item); });
         else
             area.append(element("p", "embedded-query-help", state.loading ? message("embeddedQuery.computing") : message("embeddedQuery.noResultYet")));
         if (state.result?.queryId && this.host.output) {
@@ -644,14 +649,17 @@ export class EmbeddedQueryController {
             }
         }
     }
-    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, update: () => void): void {
+    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, update: () => void, current: () => boolean, changed: () => void): void {
         const status = element("p", `embedded-query-result-state ${result.coverage} ${result.freshness}`, () => uiTextValue(queryResultState(result)) + uiTextValue((definitionCurrent ? "" : message("embeddedQuery.oldInputSuffix"))));
         status.setAttribute("role", "status");
         mount.append(status);
         // Keep these distinct even when the existing summary chooses one primary state.
         mount.append(element("p", "embedded-query-help", displayMessage("embeddedQuery.resultBasisSummary", { p0: uiDisplayParameter(result.coverage === "complete" ? message("queryCoverage.complete") : message("queryCoverage.partial")), p1: uiDisplayParameter(result.freshness), p2: uiDisplayParameter(result.limited ? message("queryStatus.displayLimitSuffix") : ""), p3: uiDisplayParameter(result.externalPending ? message("queryStatus.externalPendingSuffix") : "") })));
-        if (result.cutId)
-            mount.append(element("p", "embedded-query-help", displayMessage("queryStatus.readRevision", { p0: uiDisplayParameter(result.cutId) })));
+        if (result.cutId) {
+            const details = element("details", "embedded-query-more");
+            details.append(element("summary", "", message("projectRow.resultDetails")), element("p", "embedded-query-help", displayMessage("queryStatus.readRevision", { p0: uiDisplayParameter(result.cutId) })));
+            mount.append(details);
+        }
         if (result.aggregateExact === false)
             mount.append(element("p", "embedded-query-warning", message("embeddedQuery.aggregateKnownInputHelp")));
         for (const diagnostic of queryDiagnostics(result))
@@ -671,7 +679,24 @@ export class EmbeddedQueryController {
             const title = row.cells.title?.state === "value" ? formatNativeValue(row.cells.title.value) : row.path?.replaceAll("\\", "/").split("/").at(-1) ?? (row as {
                 resource?: string;
             }).resource ?? message("queryValue.generatedRowFallback");
-            return (this.host.canOpenRow ? this.host.canOpenRow(row, plan) : row.path && queryRowLifecycle(row, plan)) ? action(title, () => this.host.openRow(row, plan), this.host) : element("span", "", title);
+            const controls = element("span", "project-query-row-actions");
+            const canOpen = this.host.canOpenRow ? this.host.canOpenRow(row, plan) : row.path && queryRowLifecycle(row, plan);
+            const valid = () => current() && definitionCurrent && !result.superseded && mount.isConnected;
+            const peek = async (field?: RowFieldAction) => {
+                if (!valid() || field && (!this.host.editable() || this.host.canEditRowField?.(row, field) === false))
+                    throw new UiError(message("queryEdit.documentIdentityMismatch"));
+                if (await this.host.peekRow!(row, plan, result, valid, field)) changed();
+            };
+            const peekTitle = this.host.queryResultScope === "local" && this.host.peekRow && row.entityKey && queryRowLifecycle(row, plan) === "live" && definitionCurrent && !result.superseded;
+            controls.append(canOpen ? action(title, () => peekTitle ? peek() : this.host.openRow(row, plan), this.host) : element("span", "", title));
+            if (this.host.peekRow && this.host.editable() && definitionCurrent && !result.superseded)
+                for (const field of taskRowFields(plan, row, result)) {
+                    if (this.host.canEditRowField?.(row, field) === false) continue;
+                    const button = action(field.id === "tasks/status" ? message("field.status") : message("field.due"), () => peek(field), this.host);
+                    button.dataset.projectField = field.id;
+                    controls.append(button);
+                }
+            return controls;
         };
         if (view.kind !== "table") {
             renderOccurrenceCards(mount, result, view, openRow);
@@ -688,13 +713,7 @@ export class EmbeddedQueryController {
         const tbody = element("tbody");
         for (const row of result.rows) {
             const tr = element("tr"), target = element("td");
-            const title = row.cells.title?.state === "value" ? formatNativeValue(row.cells.title.value) : row.path?.replaceAll("\\", "/").split("/").at(-1) ?? (row as {
-                resource?: string;
-            }).resource ?? message("queryValue.generatedRowFallback");
-            if (this.host.canOpenRow ? this.host.canOpenRow(row, plan) : row.path && queryRowLifecycle(row, plan))
-                target.append(action(title, () => this.host.openRow(row, plan), this.host));
-            else
-                setUiText(target, title);
+            target.append(openRow(row));
             tr.append(target);
             for (const column of columns) {
                 const cell = row.cells[column], td = element("td", `cell-${cell?.state ?? "unprojected"}`, cell ? cellText(cell) : message("queryValue.unprojected"));

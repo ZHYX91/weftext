@@ -132,6 +132,10 @@ pub enum EditIntent {
         target: String,
         level: Option<usize>,
     },
+    MoveSection {
+        range: SourceRange,
+        direction: String,
+    },
     MoveBodyBlock {
         range: SourceRange,
         direction: String,

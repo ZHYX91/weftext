@@ -374,6 +374,7 @@ impl SemanticDependencies {
 }
 
 pub(crate) const PROVIDER_CALLS: &[(&str, usize)] = &[
+    ("calendarDayBound", 3),
     ("containsDate", 2),
     ("rangeOverlap", 2),
     ("compareTemporal", 2),
@@ -414,6 +415,7 @@ impl SemanticDependencies {
             }
         };
         match name {
+            "calendarDayBound" => self.endpoint(schema, &args[0]),
             "compareTemporal" => {
                 for value in args {
                     self.endpoint(schema, value);

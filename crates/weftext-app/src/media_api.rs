@@ -2,6 +2,8 @@
 //! Local ordinary-file browsing uses an independently qualified inventory cut;
 //! it never creates a managed resource identity. Container metadata is derived
 //! from the same bytes that the viewer receives.
+mod source_matches;
+
 use super::{ApiError, ApiResult, AppState, core_call, location, value};
 #[cfg(test)]
 use crate::CoreTestFixture;
@@ -28,6 +30,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/resources/list", post(list))
         .route("/api/resources/read", post(read))
         .route("/api/resources/prepare-import", post(prepare_import))
+        .route("/api/query/source-matches", post(source_matches::source_matches))
         .route("/api/query/preview", post(query_preview))
         .route("/api/query/preview-resource", post(query_preview_resource))
         .route("/api/navigation/preview", post(navigation_preview))

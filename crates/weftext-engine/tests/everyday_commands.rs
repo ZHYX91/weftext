@@ -158,3 +158,57 @@ fn image_path_is_encoded_as_one_native_string_and_shadowed_binding_refuses() {
         .is_err()
     );
 }
+
+#[test]
+fn contextual_table_insertion_keeps_unicode_cursor_and_positions_first_cell() {
+    let source = "= 第一节\r\n\r\n保留😀\r\n\r\n= 第二节\r\n\r\n前文后文";
+    let at = source.find("后文").unwrap();
+    let result = run(source, EditIntent::InsertBlock {
+        at,
+        block: BlockInsert::Table { columns: 2, cells: vec!["甲".into(), "乙".into()] },
+    }).unwrap();
+    assert_eq!(result.patches.len(), 1);
+    assert_eq!(result.patches[0].from, at);
+    assert!(result.source.starts_with(&format!("{}\r\n\r\n#table", &source[..at])));
+    assert!(result.source.ends_with("\r\n\r\n后文"));
+    let table = result.map.structures.iter().find_map(|s| s.table.as_ref()).unwrap();
+    assert_eq!(result.selection.from, table.cells[0].utf16_from);
+    assert_eq!(result.selection.to, result.selection.from);
+}
+
+#[test]
+fn contextual_insertion_checks_native_root_and_protects_crlf_and_labels() {
+    for (source, needle) in [("#block[段落]", "落"), ("= 标题 <label>", "题"),
+        ("前\r\n\r\n后", "\n"), ("// 中文注释", "注"), ("*加粗段落*", "段")] {
+        let at = source.find(needle).unwrap();
+        assert!(run(source, EditIntent::InsertBlock {
+            at, block: BlockInsert::Paragraph {text: "新增".into()},
+        }).is_err(), "{source}");
+    }
+    let source = "前段\n\n\n后段";
+    let output = run(source, EditIntent::InsertBlock {
+        at: source.find('\n').unwrap() + 2, block: BlockInsert::Paragraph {text: "记录".into()},
+    }).unwrap();
+    assert_eq!(output.source, "前段\n\n记录\n\n后段");
+}
+
+#[test]
+fn moving_a_section_preserves_its_labels_text_math_table_and_nested_headings() {
+    let first = "= 方法 <methods>\n\n中文 😀\n\n== 数据\n\n#table(columns: 1, [表格])\n\n$x + y$";
+    let second = "= 结果\n\n见 @methods";
+    let source = format!("{first}\n\n{second}\n");
+    let heading = inspect_editor(&source).structures.into_iter().find(|s| s.kind == "heading").unwrap();
+    let moved = run(&source, EditIntent::MoveSection { range: heading.range, direction: "down".into() }).unwrap();
+    assert_eq!(moved.source, format!("{second}\n\n{first}\n"));
+    assert_eq!(moved.patches.len(), 1);
+    assert_eq!(moved.selection.from, (second.encode_utf16().count() + 2));
+}
+
+#[test]
+fn moving_a_section_refuses_scope_changes_and_cannot_cross_a_parent() {
+    let source = "= 一\n\n== 二\n\n#let x = 2\n\n= 三";
+    for (title, direction) in [("= 一", "down"), ("== 二", "down")] {
+        let h = inspect_editor(source).structures.into_iter().find(|s| s.range.raw == title).unwrap();
+        assert!(run(source, EditIntent::MoveSection {range: h.range, direction: direction.into()}).is_err());
+    }
+}
