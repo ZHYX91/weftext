@@ -47,6 +47,6 @@ translation_status: source
 
 ### LibreOffice Writer 往返检查
 
-可选 Rust 测试 `libreoffice_round_trip_reimports_comment_and_pending_text_changes` 编译普通笔记，使用生产 DOCX 写入器导出批注和修订替换，在无界面的 Writer 中打开并另存，再通过 WefText 导入和渲染。实测 LibreOfficeDev 26.8.0.0.alpha0 保留原正文、带作者的批注和两条待处理修订记录。将 Writer 加入 PATH 或设置 `WEFTEXT_SOFFICE` 指向可执行文件，然后运行 `cargo test -p weftext-export --lib libreoffice_round_trip -- --ignored`。此项覆盖 Writer 中上述文本与批注场景。
+可选 Rust 测试 `libreoffice_round_trip_reimports_comment_and_pending_text_changes` 编译普通笔记，使用生产 DOCX 写入器导出批注和修订替换，在无界面的 Writer 中打开并另存，再通过 WefText 导入和渲染。实测 LibreOfficeDev 26.8.0.0.alpha0 保留原正文、批注及其作者。重新导入后，待处理的删除精确覆盖 `Original`，插入的 `Revised` 位于已保存文档所示的替换边界。两条修订均保留作者，锚点的 UTF-8 和 UTF-16 位置与原文一致。将 Writer 加入 PATH 或设置 `WEFTEXT_SOFFICE` 指向可执行文件，然后运行 `cargo test -p weftext-export --lib libreoffice_round_trip -- --ignored`。此项覆盖 Writer 中上述文本与批注场景。
 
 在已安装 Microsoft Word 的 Windows 交互会话中，可运行 `cargo test -p weftext-export --lib microsoft_word_round_trip -- --ignored`。该测试在独立 Word 实例中另存并重开临时文档，读取批注及修订数量，再通过同一 WefText 导入器核对作者、批注、原正文和待处理增删。当前候选仍待桌面 Word 实测。

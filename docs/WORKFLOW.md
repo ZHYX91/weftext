@@ -141,6 +141,8 @@ On 2026-11-30, Gallery 0.4.1 and the Weftext development frontend at [`4ccbab6a`
 | Gallery | Wait for the paragraph to become editable, replace the selected word in place, and move focus away. The local `doc.html` contained the new sentence, which remained visible after reload. The first attempt started before editor readiness was established and yielded an incomplete result. Two consecutive runs that waited for the editable paragraph passed. |
 | Weftext | Select the word in continuous reading, activate **Edit here**, verify that the source editor selects only that word, type the replacement, and return to reading. The revised sentence appeared within the viewport. The real workspace frontend used the controlled Core, rendering, and Draft interfaces from `scripts/test_reading_edit_switch_browser.mjs`. Saving and reopening an installed candidate require separate verification. |
 
+On Chromium 158.0.8127.36 the same word replacement was also undone with Ctrl+Z and restored with Ctrl+Shift+Z. Each operation restored the expected full source, and each return to continuous reading kept the paragraph at the original vertical position. This check used the development frontend with the same controlled Core, rendering and Draft interfaces.
+
 An isolated Obsidian 1.15.1 test vault was configured with Dataview 0.5.68, Tasks 8.7.0, and Omnisearch 1.32.0. The host denied Electron's single-instance socket and no interactive window opened. There was no editable Notion test workspace or installed system Chinese input method for this run. These three cases have no same-task result.
 
 ## Release

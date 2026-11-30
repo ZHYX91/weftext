@@ -21,7 +21,7 @@ try {
     const captureId = randomUUID(), mutation = randomUUID(), device = randomUUID();
     const thread = {id:'review',annotationId:'review',purpose:'comment',reviewState:'open',body:'Which edition?',targetResolution:'exact'};
     const requests = [], errors = [];
-    let input, holdRead, unblockRead;
+    let input, holdRead, unblockRead, checkpointInput, checkpointReads = 0, rejectFlush = false;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -44,6 +44,13 @@ try {
             '/api/knowledge/read':{graph:null, headingStructure:null, links:[],diagnostics:null,renderedLinks:[],propertyReferences:{coverage:'complete',items:[],diagnostics:[]},citations:null,mentions:null,annotations:[thread],annotationStatus:'valid',annotationDiagnostics:[],templates:[],trash:[],warnings:[],errors:[]},
             '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
         };
+        if (path === '/api/capture/draft/read' && checkpointInput && ++checkpointReads >= 2) {
+            // The first open read still referred to the full form. Another writer
+            // created an author-only checkpoint before the final mount-time read.
+            Object.assign(fixtures[path], { inputCut:'authorOnly', revision:2, inputRevision:2, currentInput:checkpointInput,
+                lastMutation: {kind:'authorInput',mutationId:mutation,fingerprint:hash,resultingRevision:2} });
+        }
+        if (path === '/api/capture/draft/flush' && rejectFlush) fixtures[path].recordRevision = 0;
         if (path === '/api/capture/draft/read' && holdRead) await holdRead;
         return route.fulfill(path in fixtures ? {json: fixtures[path]} : {status:404,json:{}});
     });
@@ -69,12 +76,39 @@ try {
     await inbox.getByRole('button',{name:'Original capture'}).click();
     await page.waitForFunction(() => [...document.querySelectorAll('dialog textarea')].some(t=>t.value==='Original retained material' && !t.closest('[inert]')));
     const active = page.locator('dialog.home-inbox').last();
+    rejectFlush = true;
+    await active.getByRole('button',{name:'关闭',exact:true}).click();
+    await active.getByRole('status').getByText(/捕获持久化尚未确认/).waitFor();
+    assert.equal(await active.locator('.capture-surface').isVisible(), true);
+    rejectFlush = false;
     await active.getByRole('button',{name:'关闭',exact:true}).click();
     await page.waitForFunction(()=>document.querySelectorAll('dialog.home-inbox[open]').length===1);
     assert.ok(requests.filter(r => r.path==='/api/capture/draft/read').length>reads);
     assert.ok(requests.filter(r => r.path==='/api/capture/draft/read').every(r=>r.body.draftId===captureId));
     assert.ok(requests.some(r => r.path==='/api/capture/draft/flush' && r.body.draftId===captureId));
     assert.ok(!requests.some(r=>r.path==='/api/capture/draft/create'));
+    checkpointInput = await page.evaluate(async () => {
+        const {emptyCaptureInput, captureText} = await import('/src/capture-draft-state.ts');
+        const input = emptyCaptureInput();
+        const proof = text => ({text:captureText(text),provenance:{producerId:crypto.randomUUID(), inputId:crypto.randomUUID(), revision:1}});
+        input.body = captureText('Private prior form value');
+        input.authorTexts.body = [proof('Retained author text')];
+        input.rawInputs = [{fieldId:'date',valuePath:[],controlRole:'text',binding:'exact',text:captureText('Private default'),author:proof('My unfinished date')}];
+        return input;
+    });
+    const writesBefore = requests.filter(r=>r.path.startsWith('/api/capture/draft/') && !r.path.endsWith('/read')).length;
+    for (const closeMode of ['button','escape']) {
+        await inbox.getByRole('button',{name:'Original capture'}).click();
+        const copy = page.getByRole('dialog').last();
+        await copy.getByRole('heading',{name:'已恢复的速记原文（只读）'}).waitFor();
+        assert.deepEqual(await copy.locator('textarea').evaluateAll(controls=>controls.map(t=>[t.value,t.readOnly])), [
+            ['Retained author text',true],['My unfinished date',true]]);
+        assert.equal(await copy.locator('.capture-surface, input, [contenteditable=true]').count(),0);
+        if (closeMode==='button') await copy.getByRole('button',{name:'关闭',exact:true}).click();
+        else await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>document.querySelectorAll('dialog.home-inbox[open]').length===1);
+    }
+    assert.equal(requests.filter(r=>r.path.startsWith('/api/capture/draft/') && !r.path.endsWith('/read')).length,writesBefore);
     await inbox.getByRole('button',{name:'关闭',exact:true}).click();
     await page.getByRole('button',{name:'待处理批注与建议',exact:true}).click();
     const reviews = page.getByRole('dialog',{name:'待处理批注与建议'});
@@ -88,5 +122,5 @@ try {
     await captures.waitFor();
     assert.equal(await page.locator('.document-tab').count(),1);
     assert.deepEqual(errors,[]);
-    console.log('PASS: Home resumes and closes the original Capture draft and opens the live review discussion, retaining its document tab.');
+    console.log('PASS: Home resumes and closes the original Capture draft and opens the live review discussion, retaining its document tab. Read-only checkpoint copies close without writes, while a changed full-draft receipt blocks closing.');
 } finally { await browser?.close(); await server.close(); }

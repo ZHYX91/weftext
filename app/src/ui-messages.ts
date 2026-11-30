@@ -1,5 +1,6 @@
 // Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.
 export const zhCN = {
+  "home.captureCheckpoint": "已恢复的速记原文（只读）",
   "home.title": "首页",
   "home.captureInbox": "本机速记收件箱",
   "home.reviews": "待处理批注与建议",
@@ -10565,6 +10566,7 @@ export const zhCN = {
 
 export type MessageKey = keyof typeof zhCN;
 export interface MessageParamsMap {
+  "home.captureCheckpoint": {  };
   "home.title": {  };
   "home.captureInbox": {  };
   "home.reviews": {  };
@@ -21128,6 +21130,7 @@ export interface MessageParamsMap {
   "personalInput.copyFinished": {  };
 }
 export const messageParamTypes = {
+  "home.captureCheckpoint": {},
   "home.title": {},
   "home.captureInbox": {},
   "home.reviews": {},
@@ -33580,6 +33583,7 @@ export const messageParamTypes = {
 } as const;
 
 export const enUS: Readonly<Record<MessageKey, string>> = {
+  "home.captureCheckpoint": "Recovered capture text (read-only)",
   "home.title": "Home",
   "home.captureInbox": "Local capture inbox",
   "home.reviews": "Open discussions and pending suggestions",

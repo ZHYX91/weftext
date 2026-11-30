@@ -2,7 +2,7 @@ import { action, ui } from "./native-value-form";
 import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError } from "./ui-locale";
 import type { CaptureResultIdentity } from "./capture-local";
 import type { CaptureTransport } from "./capture-draft-state";
-import type { MountedLocalCapture } from "./capture-mount";
+import type { CaptureRecoveryPreview, MountedLocalCapture } from "./capture-mount";
 
 interface InboxDraft { id: string; label: string | null; target: string | null; pending: boolean }
 export interface ReviewItem { id: string; nodeId: string; note: string; excerpt: string; kind: "suggestion" | "discussion" }
@@ -125,10 +125,10 @@ async function resumeCapture(draftId: string, port: HomePort, parent: HTMLDialog
     if (!port.current()) throw new UiError(message("queryHit.changed"));
     const dialog = ui("dialog", "home-inbox"), host = ui("section"), status = ui("p", "data-warning");
     setUiAttr(dialog, "aria-label", message("capture.retainedDraft"));
-    let mounted: MountedLocalCapture | undefined, closing = false;
+    let mounted: MountedLocalCapture | CaptureRecoveryPreview | undefined, closing = false;
     host.inert = true;
     const close = async () => {
-        if (!mounted) { dialog.close(); return; }
+        if (!mounted || "readOnly" in mounted) { dialog.close(); return; }
         if (closing) return;
         closing = true;
         try {
@@ -149,7 +149,7 @@ async function resumeCapture(draftId: string, port: HomePort, parent: HTMLDialog
         void mountLocalCapture(host, {request: port.request, options: {draftId}, deliverCommitted: port.deliver,
             // The initiating form action releases its busy flag after its callback resolves.
             requestClose: async () => { setTimeout(() => { void close(); }, 0); }
-        }).then(result => {
+        }, "previewCheckpoint").then(result => {
             if (!dialog.open) { result.dispose(); return; }
             mounted = result; host.inert = false; setUiText(status, "");
         }).catch(error => { if (dialog.open) setUiText(status, errorUiText(error)); });

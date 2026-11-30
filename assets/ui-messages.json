@@ -6,6 +6,7 @@
     "en-US"
   ],
   "messages": {
+    "home.captureCheckpoint": {"zh-CN":"已恢复的速记原文（只读）","en-US":"Recovered capture text (read-only)","params":{}},
     "home.title": {"zh-CN": "首页", "en-US": "Home", "params": {}},
     "home.captureInbox": {"zh-CN": "本机速记收件箱", "en-US": "Local capture inbox", "params": {}},
     "home.reviews": {"zh-CN": "待处理批注与建议", "en-US": "Open discussions and pending suggestions", "params": {}},

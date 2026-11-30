@@ -2,12 +2,13 @@ import { CaptureForm, type CaptureAdvancedControls } from "./capture-form";
 import { CaptureFields, type CaptureSchemaView } from "./capture-fields";
 import { CaptureCloseGuard } from "./capture-close";
 import { LocalCaptureSession, type LocalCaptureOptions, type CaptureResultIdentity } from "./capture-local";
-import { captureString, captureText, observeCaptureText, type CaptureInput, type CaptureTransport } from "./capture-draft-state";
+import { captureAuthorInput, captureString, captureText, captureTextSlots, observeCaptureText, type CaptureInput, type CaptureTransport } from "./capture-draft-state";
 import { PersonalControlInput } from "./personal-control-input";
-import { PersonalInputRecovery } from "./personal-input-recovery";
+import { captureTransportInput } from "./capture-author-outbox";
+import { PersonalInputRecovery, type CaptureTransportInput } from "./personal-input-recovery";
 import type { AuthorInputFactory } from "./author-input";
 import { action, ui, type DataSchema } from "./native-value-form";
-import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError } from "./ui-locale";
+import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError, type UiText } from "./ui-locale";
 
 export interface CaptureMountPorts {
   request:CaptureTransport;
@@ -23,9 +24,13 @@ export interface MountedLocalCapture {
   assertCloseReady():void;
   dispose():void;
 }
+export interface CaptureRecoveryPreview { readonly readOnly: true; dispose(): void }
+
 /** Presentation/transport composition. Native lifecycle is injected only after
  * the real host installs this participant; mounting never announces ready. */
-export async function mountLocalCapture(host:HTMLElement,ports:CaptureMountPorts):Promise<MountedLocalCapture> {
+export function mountLocalCapture(host:HTMLElement, ports:CaptureMountPorts): Promise<MountedLocalCapture>;
+export function mountLocalCapture(host:HTMLElement, ports:CaptureMountPorts, recovery: "previewCheckpoint"): Promise<MountedLocalCapture | CaptureRecoveryPreview>;
+export async function mountLocalCapture(host:HTMLElement,ports:CaptureMountPorts, recoveryDisplay?: "previewCheckpoint"):Promise<MountedLocalCapture | CaptureRecoveryPreview> {
   let live=true,form:MountedLocalCapture["form"]|undefined,fields:CaptureFields<import("./capture-draft-state").CaptureDraftRecord>|undefined;
   let closeFrozen=false,pendingActions=0;
   const activity=async<T>(run:()=>Promise<T>):Promise<T>=>{
@@ -36,7 +41,16 @@ export async function mountLocalCapture(host:HTMLElement,ports:CaptureMountPorts
   const assertCloseReady=()=>{if(!live||pendingActions||form?.pendingAction)throw new UiError(message("desktop.unsavedClose"));};
   const recovery=ports.options?.recovery??new PersonalInputRecovery();
   const session=await LocalCaptureSession.open(ports.request,{...ports.options,recovery,changed:state=>{if(live){form?.update(state);ports.options?.changed?.(state);}}});
-  const draftId=session.controller.state.draft.draftId;
+  const draft = session.controller.state.draft;
+  if (recoveryDisplay === "previewCheckpoint" && draft.inputCut === "authorOnly") {
+    // The final Core read controls the presentation. No input producer or mutable
+    // form is mounted for a copy of an already retained private checkpoint.
+    try {
+      renderCaptureCheckpoint(host, captureTransportInput(captureAuthorInput(draft.currentInput)), session.unconfirmed);
+    } finally { session.controller.retire(); }
+    return { readOnly: true, dispose: () => disposeUiTree(host) };
+  }
+  const draftId=draft.draftId;
   const inputListeners=new AbortController();
   const producerDocument={addEventListener(type:string,listener:EventListenerOrEventListenerObject,options?:boolean|AddEventListenerOptions){
     host.ownerDocument.addEventListener(type,listener,{...(typeof options==="object"?options:{capture:options}),signal:inputListeners.signal});
@@ -102,4 +116,28 @@ export async function mountLocalCapture(host:HTMLElement,ports:CaptureMountPorts
     live=false;session.controller.retire();inputListeners.abort();form?.dispose();inputs.clear();fields?.dispose();disposeUiTree(host);
     throw error;
   }
+}
+
+function renderCaptureCheckpoint(host: HTMLElement, saved: CaptureTransportInput, unconfirmed: LocalCaptureSession["unconfirmed"]): void {
+  const preview = ui("section", "capture-recovery");
+  const slots = { name: message("capture.name"), title: message("capture.authorTitle"), body: message("capture.body"),
+    rootInput: message("capture.target"), parentInput: message("capture.parent"), parametersText: message("queryAdvanced.parametersLabel") };
+  preview.append(ui("h2", "", message("home.captureCheckpoint")));
+  const seen = new Set<string>();
+  const append = (label: UiText, text: string, identity: string) => {
+    if (seen.has(identity)) return;
+    seen.add(identity);
+    const field = ui("label", "", label), copy = ui("textarea", "data-input");
+    copy.readOnly = true; copy.value = text; field.append(copy); preview.append(field);
+  };
+  for (const input of [saved, ...unconfirmed.flatMap(row => row.pending ? [row.pending.input, row.input] : [row.input])]) {
+    for (const slot of captureTextSlots) for (const proof of input.texts[slot]) {
+      append(slots[slot], proof.text, JSON.stringify([slot, proof.provenance, proof.text]));
+    }
+    for (const field of [...input.rawInputs, ...input.detachedRawInputs.map(entry => entry.input)]) {
+      append(field.fieldId, field.text, JSON.stringify([field.fieldId, field.valuePath, field.controlRole, field.provenance, field.text]));
+    }
+    if (input.bodyMode) append(message("capture.bodyMode"), input.bodyMode, JSON.stringify(["bodyMode", input.bodyMode]));
+  }
+  replaceUiChildren(host, preview);
 }

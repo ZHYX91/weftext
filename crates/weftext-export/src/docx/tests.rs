@@ -2562,18 +2562,53 @@ fn review_round_trip(
             .any(|row| row["attribution"] == "Casey" && row["body"] == "Confirm the scope."),
         "{records:?}"
     );
-    assert!(
-        records
-            .iter()
-            .any(|row| row["suggestion"]["state"] == "pending"
-                && row["suggestion"]["replacement"] == "Revised"),
-        "{records:?}"
-    );
-    assert!(
-        records
-            .iter()
-            .any(|row| row["suggestion"]["state"] == "pending"
-                && row["suggestion"]["replacement"] == ""),
-        "{records:?}"
-    );
+    let mut revisions = records
+        .iter()
+        .filter(|row| row["purpose"] == "suggestion")
+        .collect::<Vec<_>>();
+    revisions.sort_by_key(|row| row["wordImport"]["revisionKind"].as_str());
+    let [deletion, insertion] = revisions.as_slice() else {
+        panic!("expected one deletion and one insertion: {records:?}");
+    };
+    assert_eq!(deletion["wordImport"]["revisionKind"], "delete");
+    assert_eq!(insertion["wordImport"]["revisionKind"], "insert");
+    let original_start = source.find("Original").unwrap();
+    let original_end = original_start + "Original".len();
+    // Office can serialize either revision first. The independent insertion must
+    // land on the corresponding boundary of the deletion in the pre-change body.
+    let saved_body = xml::parse(&part(&bytes, "word/document.xml"))
+        .unwrap()
+        .text();
+    let insertion_point =
+        if saved_body.find("Revised").unwrap() < saved_body.find("Original").unwrap() {
+            original_start
+        } else {
+            original_end
+        };
+    for (record, replacement) in [(*deletion, ""), (*insertion, "Revised")] {
+        assert_eq!(record["attribution"], "Casey");
+        assert_eq!(record["suggestion"]["state"], "pending");
+        assert_eq!(record["suggestion"]["replacement"], replacement);
+        assert_eq!(record["suggestion"]["requiresReconfirmation"], false);
+        assert_eq!(record["target"]["kind"], "sourceRange");
+        let range = &record["target"]["anchor"]["sourceRange"];
+        let from = range["from"].as_u64().unwrap() as usize;
+        let to = range["to"].as_u64().unwrap() as usize;
+        assert_eq!(range["raw"], &source[from..to]);
+        assert_eq!(range["utf16From"], source[..from].encode_utf16().count());
+        assert_eq!(range["utf16To"], source[..to].encode_utf16().count());
+        if replacement.is_empty() {
+            assert_eq!(
+                (from, to),
+                (original_start, original_end),
+                "{source:?} {record:?}"
+            );
+        } else {
+            assert_eq!(
+                (from, to),
+                (insertion_point, insertion_point),
+                "{source:?} {record:?}"
+            );
+        }
+    }
 }

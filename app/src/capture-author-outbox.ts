@@ -9,7 +9,7 @@ export interface CaptureAuthorPort<R> {
   recovery(record: R): Pick<CaptureAuthorRecovery, "draftId" | "revision" | "inputCut" | "lastMutation">;
   fullInput(record: R): CaptureDraftRecord["currentInput"] | undefined;
 }
-function transport(input: CaptureAuthorInput): CaptureTransportInput {
+export function captureTransportInput(input: CaptureAuthorInput): CaptureTransportInput {
   const raw = (entry: CaptureAuthorInput["rawInputs"][number]) => ({ ...structuredClone(entry), text: captureString(entry.text) });
   const texts = Object.fromEntries(captureTextSlots.map(slot=>[slot,input.texts[slot].map(own=>({text:captureString(own.text),provenance:structuredClone(own.provenance)}))])) as CaptureTransportInput["texts"];
   return { texts, bodyMode: input.bodyMode,
@@ -31,7 +31,7 @@ function author(input: CaptureTransportInput): CaptureAuthorInput {
 export class CaptureAuthorOutbox<R> {
   constructor(private readonly storage: PersonalInputRecovery, private readonly audience: string, private readonly producerId: string, private readonly port: CaptureAuthorPort<R>, private readonly transportFailure: (error: unknown) => void = () => {}) {}
   stageCurrent(draftId: string, baseRevision: number, producerRevision: number, input: CaptureAuthorInput): Promise<unknown> {
-    return this.storage.stageCaptureCurrent(this.audience, { kind: "captureTransport", id: `capture:${draftId}:${this.producerId}`, owner: { kind: "capture", draftId }, producerId: this.producerId, producerRevision, baseRevision, input: transport(structuredClone(input)) });
+    return this.storage.stageCaptureCurrent(this.audience, { kind: "captureTransport", id: `capture:${draftId}:${this.producerId}`, owner: { kind: "capture", draftId }, producerId: this.producerId, producerRevision, baseRevision, input: captureTransportInput(structuredClone(input)) });
   }
   async persist(command: CaptureAuthorCommand, producerRevision: number): Promise<R> {
     const cut=structuredClone(command), fingerprint=await captureAuthorFingerprint(cut.expectedRevision,cut.input);
@@ -53,7 +53,7 @@ export class CaptureAuthorOutbox<R> {
       try {await this.stageCurrent(command.draftId,command.expectedRevision,producerRevision,command.input);}catch(error){this.transportFailure(error);}
     }
     const previous=this.storage.captureTransports(this.audience,command.draftId).find(entry=>entry.id===id)?.pending;
-    const pending={producerRevision,command:{kind,expectedRevision:command.expectedRevision,mutationId:command.mutationId,fingerprint},input:transport(command.input)};
+    const pending={producerRevision,command:{kind,expectedRevision:command.expectedRevision,mutationId:command.mutationId,fingerprint},input:captureTransportInput(command.input)};
     // This synchronous freeze refuses a different outstanding original. An IO
     // failure leaves the same RAM cut; Core remains the persistence authority.
     const staged=this.storage.freezeCaptureMutation(this.audience,id,pending);
