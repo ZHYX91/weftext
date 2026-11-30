@@ -1,3 +1,4 @@
+import { installSelectionReview, type SelectionReview } from "./selection-review";
 import { captureNotes, captureSections, captureTextInsertion } from "./section-capture";
 import { LibraryResume } from "./library-resume";
 import { showProjectRow } from "./project-query-row";
@@ -528,10 +529,12 @@ function showQuickOpen(): void {
     openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), toast, everydayNavigation.recent);
 }
 function everydayCommands(): EverydayCommand[] {
-    const doc = current;
+    const doc = current, selection = reviewCurrentSelection();
     return [
         { id: "quick-open", label: uiMessage("shell.quickOpen"), detail: uiMessage("shell.quickOpenShortcut"), run: showQuickOpen },
         { id: "recent", label: uiMessage("shell.recentVisits"), run: () => showRecent() },
+        { id: "comment-selection", label: uiMessage("selectionReview.comment"), unavailable: !selection ? uiMessage("knowledge.currentExactSelection") : undefined, run: () => selection?.open("comment") },
+        { id: "suggest-selection", label: uiMessage("selectionReview.suggest"), unavailable: !selection ? uiMessage("knowledge.currentExactSelection") : undefined, run: () => selection?.open("suggestion") },
         { id: "append-material", label: uiMessage("sectionCapture.title"), unavailable: !inventory?.workspaceId ? uiMessage("shell.openLibraryFirst") : undefined, run: appendMaterial },
         { id: "new-note", label: uiMessage("shell.newNote"), unavailable: !inventory?.workspaceId ? uiMessage("shell.openLibraryFirst") : undefined, run: createNote },
         { id: "open-file", label: uiMessage("shell.openOutsideTypst"), run: openOutsideFile },
@@ -2576,11 +2579,15 @@ function showReadingActions(doc: LiveDocument): boolean {
         if (valid()) await changeMode("styled", true, { anchor, location });
     }, "text-button");
     tools.append(edit);
-    if (location.to > location.from) tools.append(button(uiMessage("localChrome.annotations"), () => {
-        if (!valid()) return;
-        readingSelection = { sessionId: doc.session.opened.sessionId, serial, selection: { ...location, visibleExcerpt: doc.session.source.slice(location.from, location.to), elementRole: "text" } };
-        workspaceTools.annotateSelection();
-    }, "text-button"));
+    if (location.to > location.from) {
+        const target = { ...location, visibleExcerpt: doc.session.source.slice(location.from, location.to), elementRole: "text" };
+        for (const kind of ["comment","suggestion"] as const) {
+            const label = kind === "comment" ? uiMessage("selectionReview.comment") : uiMessage("selectionReview.suggest");
+            tools.append(button(label, async () => {
+                if (valid()) await workspaceTools.beginSelectionReview(target, kind);
+            }, "text-button"));
+        }
+    }
     tools.onmousedown = event => event.preventDefault();
     tools.onkeydown = event => { if (event.key === "Escape") { event.preventDefault(); tools.remove(); } };
     const rectTarget = range.getBoundingClientRect(), parent = host.getBoundingClientRect();
@@ -2588,6 +2595,26 @@ function showReadingActions(doc: LiveDocument): boolean {
     tools.style.left = Math.max(0, Math.min(rectTarget.left - parent.left, host.clientWidth - 160)) + "px";
     host.append(tools);
     return true;
+}
+function reviewCurrentSelection(range?: Range): SelectionReview | null {
+    const doc = current;
+    if (!doc || bodyCloseFrozen || !sourceConsumersAvailable(doc) || doc.sourceTrashed || !doc.session.opened.nodeId || readOnlySource(doc)) return null;
+    const source = doc.session.source;
+    let selected: KnowledgeContext["selection"] | null = null;
+    const sourceSurface = doc.mode === "source" || doc.mode === "styled" || doc.mode === "focus" && !!doc.editor.revealed;
+    if (sourceSurface && (!range || doc.editor.view.dom.contains(range.startContainer) && doc.editor.view.dom.contains(range.endContainer))) {
+        const { from, to } = doc.editor.selection;
+        if (from < to) selected = { from, to, visibleExcerpt: source.slice(from, to) };
+    } else if (renderedDocument === doc) {
+        selected = readingTextSelection(doc);
+    }
+    if (!selected || selected.visibleExcerpt !== source.slice(selected.from, selected.to)) return null;
+    const target = selected, { serial, inputId, baseId } = doc.session;
+    return { open: async kind => {
+        if (current !== doc || doc.session.source !== source || doc.session.serial !== serial || doc.session.inputId !== inputId || doc.session.baseId !== baseId || !sourceConsumersAvailable(doc))
+            throw new UiError(uiMessage("knowledge.selectionSourceVersionChanged"));
+        await workspaceTools.beginSelectionReview(target, kind);
+    } };
 }
 function readingEditLocation(doc: LiveDocument, anchor: ReadingReturnAnchor | null): SourceSelection | null {
     const projection = doc.session.projection;
@@ -4138,6 +4165,7 @@ function mountWorkspaceRibbon(): void {
     ]);
 }
 mountWorkspaceRibbon();
+installSelectionReview(range => current?.mode === "read" && current.layout === "continuous" ? null : reviewCurrentSelection(range), showError);
 renderSidebar();
 renderContent();
 void bootstrap().then(() => { nativeSurface.markReady(); nativeStartupFinished = true; }).catch(error => { showError(error); nativeSurface.reportFailed(); });

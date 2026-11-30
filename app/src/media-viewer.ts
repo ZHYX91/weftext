@@ -40,6 +40,7 @@ export interface MediaViewerHost {
     list(sessionId: string): Promise<ResourceList>;
     read(sessionId: string, resource: string, revision: string): Promise<Blob>;
     insertCitation?(source: string): Promise<void>;
+    pageChanged?(pageIndex: number): void;
     importResource?(file: File, sessionId: string): Promise<void>;
     notify(message: UiText, error?: boolean): void;
 }
@@ -542,6 +543,7 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
             rendering = null;
             set(restore({ ...base("pdf_region"), pageIndex: index, rotation: facts.rotation, width: facts.width, height: facts.height }));
             drawSurface(canvas, facts.width, facts.height, false);
+            host.pageChanged?.(index);
             const anchor = options.open?.pageIndex === index ? options.open.textRange : undefined;
             if (allowCite || anchor) {
                 const panel = el("details", "media-pdf-text");

@@ -298,7 +298,8 @@ pub fn edit_embedded_query_plan(source: &str, id: &str, plan: &QueryPlan) -> Res
         if before.get(key) == after.get(key) {
             continue;
         }
-        let encoded = crate::query_advanced::saved_plan_native(
+        let encoded = crate::query_advanced::saved_member_native(
+            key,
             after.get(key).unwrap_or(&serde_json::Value::Null),
         )?
         .to_typst()?;

@@ -65,3 +65,5 @@ Windows 全文基准可启用 `--profile`，在同一服务进程和夹具上交
 内置时间点 `fileCreated` 和 `fileModified` 从 Core 捕获源文件的同一文件句柄取得创建、修改时间，支持相对日期筛选、排序与显示。文件系统未提供的时间显示为不可用，未保存的输入不会改变文件时间。托管查询对两项时间分别授权。
 
 使用 `advanced.from` 可把前一级输出作为表格输入。在外层 `where`、`select`、`order` 中直接引用分组指标等结果列，行标识沿用输入。构建器的“筛选与计算查询结果”可增加筛选和命名计算列。[项目任务汇总](examples/query.project-tasks.json)以当前查询选中的笔记作为项目范围，统计关联的活动任务，保留零任务项目并排除范围外项目，显示已完成数及整数完成百分比。零任务项目的两项数值均为零。
+
+Typst 字典可直接命名列，例如 `select: (task: "self", state: "status")`。分组键、去重键也支持同一形式。写 `order: ("-priority", "title")` 表示先按 priority 降序、再按 title 升序，缺失值排在最后。计算排序、自定义空值位置使用显式 `expr`、`descending`、`nulls` 字典。参见[完整原生示例](examples/native-cases/saved-query.typ)。无效配置的诊断会指出具体列名或排序项。

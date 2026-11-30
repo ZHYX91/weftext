@@ -19,7 +19,7 @@ function cel(plan: QueryPlan): string {
 test("visible Query conditions preserve native decimal precision, reference type and existing same-item CEL", () => {
   const original = plan(), fields = queryPlanFields(schema, original);
   const next = addPlanFilter(original, fields.find(field => field.key === "amount")!, ">", { kind: "decimal", value: "9007199254740993.0000000001" }, schema);
-  assert.equal(next.where, '(' + original.where + ') && (field("money/amount") > decimal("9007199254740993.0000000001"))'); assert.equal(original.where, plan().where);
+  assert.equal(next.where, '(' + original.where + ') && (!isAbsent(field("money/amount")) && !isNull(field("money/amount")) && (field("money/amount") > decimal("9007199254740993.0000000001")))'); assert.equal(original.where, plan().where);
   const ref = addPlanFilter(original, fields.find(field => field.key === "project")!, "==", { kind: "text", value: "weftext-node://owner/target" }, schema); assert.ok(cel(ref).includes('nodeRef("weftext-node://owner/target")'));
   assert.throws(() => addPlanFilter(original, fields[0], "bad", { kind: "text", value: "x" }, schema));
 });
@@ -36,12 +36,12 @@ test("the shared filter vocabulary generates exact typed bounds, list membership
     assert.throws(() => addPlanFilter(original, project, op, { kind: "text", value: "x" }, schema));
   }
   const list = { ...project, shape: { kind: "list" as const, min: 0, max: null, items: project.shape! } };
-  assert.ok(cel(addPlanFilter(original, list, "member", { kind: "text", value: "weftext-node://owner/target" }, schema)).endsWith('(nodeRef("weftext-node://owner/target") in field("tasks/project"))'));
+  assert.ok(cel(addPlanFilter(original, list, "member", { kind: "text", value: "weftext-node://owner/target" }, schema)).endsWith('(nodeRef("weftext-node://owner/target") in field("tasks/project")))'));
   for (const [op, predicate] of [["present", "!isAbsent"], ["absent", "isAbsent"], ["null", "isNull"], ["invalid", "isInvalid"], ["unavailable", "isUnavailable"]]) {
     assert.ok(cel(addPlanFilter(original, list, op, { kind: "none" }, schema)).endsWith(`(${predicate}(field("tasks/project")))`));
     assert.throws(() => addPlanFilter(original, title, op, { kind: "none" }, schema));
   }
-  assert.ok(cel(addPlanFilter(original, list, "empty", { kind: "none" }, schema)).endsWith('(size(field("tasks/project")) == 0)'));
+  assert.ok(cel(addPlanFilter(original, list, "empty", { kind: "none" }, schema)).endsWith('(size(field("tasks/project")) == 0))'));
   assert.equal(original.where, plan().where);
 });
 test("row writers require a direct permanent field, and aggregate, computed and producer rows remain read-only", () => {

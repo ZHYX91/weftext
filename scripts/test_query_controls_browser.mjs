@@ -143,7 +143,9 @@ try {
       document.body.append(controls);
       const [, field, operator] = controls.querySelectorAll('section > select');
       const select = (control, value) => { control.value = value; control.dispatchEvent(new Event('change')); };
-      select(field, '1');
+      const price = [...field.options].find(option => option.label === 'price');
+      if (!price) throw Error('Missing price field in the condition builder');
+      select(field, price.value);
       const options = [...operator.options].map(option => [option.value, option.textContent]);
       const add = controls.querySelector('section > button'), source = controls.querySelector('textarea');
       select(operator, '<=');
@@ -158,7 +160,7 @@ try {
     assert.ok(actual.options.some(([value, label]) => value === '<=' && label !== '≤'));
     assert.ok(actual.options.some(([value]) => value === '>='));
     assert.equal(actual.options.some(([value]) => value === 'contains'), false);
-    assert.equal(actual.bound, '(title == "before") && (field("price") <= decimal("9007199254740993.01"))');
+    assert.equal(actual.bound, '(title == "before") && (!isAbsent(field("price")) && !isNull(field("price")) && (field("price") <= decimal("9007199254740993.01")))');
     assert.equal(actual.synced, actual.bound);
     assert.equal(actual.draft, 'title.startsWith("draft")');
     assert.equal(actual.combined, '(' + actual.bound + ') && (isInvalid(field("price")))');
@@ -221,7 +223,7 @@ try {
     assert.equal(await add.count(), 1);
     await relations.evaluate(node => node.remove());
   });
-  await check('bundled task dates generate endpoint-aware filters and sorting', async () => {
+  await check('task endpoint and file instant fields retain distinct filter and sort semantics', async () => {
     const bundled = JSON.parse(await readFile(path.join(repo, 'docs/design/examples/schema.authoring.json'), 'utf8'));
     await page.evaluate(async schema => {
       const { queryPlanControls } = await import('/src/query-plan-controls.ts');
@@ -244,6 +246,16 @@ try {
     await editor.getByRole('combobox', { name: '排序属性' }).selectOption({ label: '截止日期' });
     await editor.getByRole('button', { name: '添加排序' }).click();
     assert.equal(await page.evaluate(() => window.fixture.temporalPlan.order[0].expr), `calendarDayBound(field("tasks/due"), "Asia/Shanghai", 'first')`);
+    await editor.getByRole('combobox', { name: '排序属性' }).selectOption({ label: '文件修改时间' });
+    await editor.getByRole('button', { name: '添加排序' }).click();
+    assert.equal(await page.evaluate(() => window.fixture.temporalPlan.order[1].expr), 'fileModified');
+    const condition = editor.locator('section > .query-date-controls');
+    await condition.getByRole('combobox', { name: '日期字段' }).selectOption('fileCreated');
+    await condition.getByRole('combobox', { name: '日期范围类型' }).selectOption('today');
+    await condition.getByRole('button', { name: '采用日期条件' }).click();
+    assert.deepEqual(await page.evaluate(() => window.fixture.temporalPlan.where.conditions[1]), {
+      field: 'fileCreated', dateKind: 'instant', timeZone: 'Asia/Shanghai', period: { kind: 'today' },
+    });
     await editor.evaluate(node => node.remove());
   });
   await check('typed argument controls preserve exact values, default omission and an independently edited draft', async () => {

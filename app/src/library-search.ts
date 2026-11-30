@@ -15,9 +15,9 @@ export interface LibraryHit {
     to: number | null;
     annotation: string | null;
 }
-export interface SearchPage { hits: LibraryHit[]; complete: boolean }
+export interface SearchPage { hits: LibraryHit[]; complete: boolean; next?: string | null }
 export function decodeSearchPage(page: SearchPage): SearchPage {
-    if (!page || typeof page.complete !== "boolean" || !Array.isArray(page.hits) || page.hits.length > 80 ||
+    if (!page || typeof page.complete !== "boolean" || (page.next != null && (typeof page.next !== "string" || !page.next || page.next.length > 128)) || !Array.isArray(page.hits) || page.hits.length > 80 ||
         page.hits.some(hit => !hit || !kinds.includes(hit.kind) || typeof hit.title !== "string" ||
             typeof hit.entityKey !== "string" || !/^weftext-node:\/\/[^/#?]+\/[^/#?]+$/.test(hit.entityKey) ||
             !/^[a-f0-9]{64}$/.test(hit.sourceHash) || typeof hit.prefix !== "string" || typeof hit.suffix !== "string" ||
@@ -31,7 +31,7 @@ export function searchReference(hit: LibraryHit, needle: string, quote: boolean)
     return quote ? "#quote[" + encodeLiteral(hit.prefix + needle + hit.suffix) + "] " + link : link;
 }
 interface SearchHost {
-    load(needle: string): Promise<SearchPage>;
+    load(needle: string, after?: string): Promise<SearchPage>;
     open(hit: LibraryHit, needle: string): Promise<void>;
     insert?(source: string): Promise<void>;
     remember(needle: string): void;
@@ -60,15 +60,20 @@ export function openLibrarySearch(initial: string, host: SearchHost): void {
         catch (error) { setUiText(status, error instanceof Error ? errorUiText(error) : message("error.invalidResponse")); }
         finally {actionPending = false; form.inert = false; results.inert = false;}
     }
-    async function search() {
+    let partial = false;
+    async function search(after?: string) {
         const needle = input.value.trim(), ticket = ++generation;
-        results.replaceChildren(); status.textContent = "";
+        if (!after) { results.replaceChildren(); partial = false; }
+        else results.querySelector("[data-search-more]")?.remove();
+        status.textContent = "";
         if (!needle) return;
         host.remember(needle); setUiText(status,message("librarySearch.searching"));
         try {
-            const page = decodeSearchPage(await host.load(needle));
+            const page = decodeSearchPage(await host.load(needle, after));
             if (generation !== ticket || !dialog.isConnected) return;
-            setUiText(status, !page.complete ? message("librarySearch.partial") : page.hits.length ? "" : message("queryHit.empty"));
+            partial ||= !page.complete;
+            if (page.next && after && page.next <= after) throw new UiError(message("error.invalidResponse"));
+            setUiText(status, partial ? message("librarySearch.partial") : (page.hits.length || results.childElementCount || page.next) ? "" : message("queryHit.empty"));
             for (const hit of page.hits) {
                 const card = ui("article","knowledge-card");
                 const heading = ui("header"), excerpt = ui("p","knowledge-excerpt");
@@ -79,6 +84,11 @@ export function openLibrarySearch(initial: string, host: SearchHost): void {
                     card.append(action(quote ? message("librarySearch.quote") : message("librarySearch.link"),
                         () => runAction(()=>host.insert!(searchReference(hit,needle,quote)),true)));
                 results.append(card);
+            }
+            if (page.next) {
+                const cursor = page.next;
+                const more = action(message("librarySearch.more"), () => search(cursor));
+                more.dataset.searchMore = ""; results.append(more);
             }
         } catch(error) {
             if (ticket === generation && dialog.isConnected) setUiText(status,error instanceof Error ? errorUiText(error) : message("error.invalidResponse"));

@@ -2430,3 +2430,103 @@ fn readonly_native_literal_discussions_keep_escaped_and_wrapped_display_scopes()
         loss.code == "word-review-unmapped" && loss.location.as_deref() == Some("repeated-source")
     }));
 }
+
+/// Exercise Writer's real DOCX reader and writer. Run explicitly with an installed office.
+#[test]
+#[ignore = "requires LibreOffice Writer (WEFTEXT_SOFFICE or soffice on PATH)"]
+fn libreoffice_round_trip_reimports_comment_and_pending_text_changes() {
+    let dir = TempDir::new().unwrap();
+    let source = "Scope note.\n\nOriginal text.";
+    let output = render(source, &dir);
+    let review = |id: &str, term: &str, body: &str, replacement: Option<&str>| {
+        let from = source.find(term).unwrap();
+        DocxReview {
+            id: id.into(),
+            parent: None,
+            author: "Casey".into(),
+            date: Some("2025-01-12T12:34:56Z".into()),
+            body: body.into(),
+            resolved: false,
+            range: Some((from, from + term.len())),
+            whole_document: false,
+            replacement: replacement.map(str::to_owned),
+            downgrade_reason: None,
+            empty_body_point: false,
+        }
+    };
+    let exported = export_reviewed_docx(
+        DocxInput {
+            render: &output,
+            template: None,
+            bindings: &BTreeMap::new(),
+            options: DocxOptions::default(),
+        },
+        &[
+            review("comment", "Scope", "Confirm the scope.", None),
+            review("edit", "Original", "Use updated wording.", Some("Revised")),
+        ],
+    )
+    .unwrap();
+    let original = dir.path().join("review.docx");
+    let saved = dir.path().join("writer");
+    std::fs::create_dir(&saved).unwrap();
+    std::fs::write(&original, exported.bytes).unwrap();
+    let office = std::env::var_os("WEFTEXT_SOFFICE").unwrap_or_else(|| "soffice".into());
+    let result = std::process::Command::new(office)
+        .args([
+            "--headless",
+            "--convert-to",
+            "docx:Office Open XML Text",
+            "--outdir",
+        ])
+        .arg(&saved)
+        .arg(&original)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bytes = std::fs::read(saved.join("review.docx")).unwrap_or_else(|e| {
+        panic!(
+            "{e}: {} {}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        )
+    });
+    let native = build_docx_native_package(
+        &bytes,
+        include_str!("../../../../docs/design/examples/schema.authoring.json"),
+        "40fa8a18-d063-435a-a962-5be0b218d453",
+    )
+    .unwrap();
+    let source = std::str::from_utf8(&native.files["document/document.typ"]).unwrap();
+    let imported_render = render(source, &dir);
+    let rendered_body = document(&artifact(&imported_render)).text();
+    assert!(rendered_body.contains("Original text."), "{rendered_body}");
+    assert!(!rendered_body.contains("Revised"), "{rendered_body}");
+    let sidecar: serde_json::Value =
+        serde_json::from_slice(&native.files["document/weftext.annotations.json"]).unwrap();
+    let records = sidecar["annotations"].as_array().unwrap();
+    assert!(
+        records
+            .iter()
+            .any(|row| row["attribution"] == "Casey" && row["body"] == "Confirm the scope."),
+        "{records:?}"
+    );
+    assert!(
+        records
+            .iter()
+            .any(|row| row["suggestion"]["state"] == "pending"
+                && row["suggestion"]["replacement"] == "Revised"),
+        "{records:?}"
+    );
+    assert!(
+        records
+            .iter()
+            .any(|row| row["suggestion"]["state"] == "pending"
+                && row["suggestion"]["replacement"] == ""),
+        "{records:?}"
+    );
+}

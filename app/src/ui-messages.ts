@@ -1,6 +1,7 @@
 // Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.
 export const zhCN = {
   "librarySearch.title": "搜索全库原文与批注",
+  "librarySearch.more": "继续搜索其余笔记",
   "librarySearch.run": "搜索",
   "librarySearch.query": "查找标题、章节、正文、字段值或批注",
   "librarySearch.searching": "正在搜索…",
@@ -754,6 +755,15 @@ export const zhCN = {
   "queryView.pin": "置顶",
   "queryShortcut.addRow": "加到快捷入口",
   "queryEdit.inlineDisclosure": "就地编辑真实属性",
+  "selectionReview.queue": "审阅列表",
+  "selectionReview.queueCount": "{label}（{count}）",
+  "selectionReview.all": "全部",
+  "selectionReview.pending": "待处理的建议",
+  "selectionReview.location": "需核对位置",
+  "selectionReview.empty": "此列表当前没有批注。",
+  "selectionReview.comment": "批注选区",
+  "selectionReview.suggest": "建议修改",
+  "selectionReview.existingDraft": "请先处理当前批注草稿或待确认的审阅操作。",
   "projectTemplate.project": "项目页",
   "projectTemplate.meeting": "会议记录",
   "projectTemplate.person": "人物笔记",
@@ -820,6 +830,8 @@ export const zhCN = {
   "queryValidation.containsTextValueRequired": "包含仅支持文字值",
   "queryPlan.fileCreated": "文件创建时间",
   "queryPlan.fileModified": "文件修改时间",
+  "error.data.query.compactColumn": "列 {column} 需要非空 CEL 文本，例如 title: \"title\"。",
+  "error.data.query.compactSort": "排序项 {term} 需要列名或 -列名。计算排序及空值位置请使用含 expr、descending、nulls 的排序项。",
   "error.data.query.fileTimeUnavailable": "此快照没有所请求的文件时间。",
   "queryPlan.resultStage": "筛选与计算查询结果",
   "queryPlan.stageWhere": "结果筛选（CEL，可选）",
@@ -830,6 +842,7 @@ export const zhCN = {
   "queryPlan.projectTasks": "按项目统计任务",
   "queryPlan.projectOwnerHelp": "当前查询的每篇笔记作为一个项目，汇总整个库的活动任务、已完成数与完成率，保留零任务项目。",
   "queryPlan.projectOwnerQuery": "请先选择返回项目笔记的普通查询。",
+  "queryPlan.missingPolicy": "比较值时，缺失字段和显式空值不匹配。要筛选这些笔记，请选择相应的字段状态。",
   "queryPlan.noteTypes": "笔记类型",
   "queryPlan.typeLabel": "查询类型：{p0}",
   "queryPlan.removeCondition": "移除现有条件",
@@ -2094,7 +2107,7 @@ export const zhCN = {
   "media.exactVersionMissing": "资源尚无准确已接纳版本。",
   "media.loadingExactVersion": "正在读取并解码准确资源版本…",
   "media.deliveryManifestMismatch": "资源交付与清单不一致，请重新打开。",
-  "pdfEvidence.citingNotes": "引用此材料的已保存笔记",
+  "pdfEvidence.citingNotes": "引用当前位置的笔记",
   "pdfEvidence.none": "未发现指向此材料的原生链接。",
   "pdfEvidence.partial": "仅显示已核实的引用；此次扫描不完整。",
   "pdfEvidence.pageText": "本页文字（选择原句以摘录）",
@@ -10534,6 +10547,7 @@ export const zhCN = {
 export type MessageKey = keyof typeof zhCN;
 export interface MessageParamsMap {
   "librarySearch.title": {  };
+  "librarySearch.more": {  };
   "librarySearch.run": {  };
   "librarySearch.query": {  };
   "librarySearch.searching": {  };
@@ -11287,6 +11301,15 @@ export interface MessageParamsMap {
   "queryView.pin": {  };
   "queryShortcut.addRow": {  };
   "queryEdit.inlineDisclosure": {  };
+  "selectionReview.queue": {  };
+  "selectionReview.queueCount": { label: string; count: number };
+  "selectionReview.all": {  };
+  "selectionReview.pending": {  };
+  "selectionReview.location": {  };
+  "selectionReview.empty": {  };
+  "selectionReview.comment": {  };
+  "selectionReview.suggest": {  };
+  "selectionReview.existingDraft": {  };
   "projectTemplate.project": {  };
   "projectTemplate.meeting": {  };
   "projectTemplate.person": {  };
@@ -11353,6 +11376,8 @@ export interface MessageParamsMap {
   "queryValidation.containsTextValueRequired": {  };
   "queryPlan.fileCreated": {  };
   "queryPlan.fileModified": {  };
+  "error.data.query.compactColumn": { column: string };
+  "error.data.query.compactSort": { term: string };
   "error.data.query.fileTimeUnavailable": {  };
   "queryPlan.resultStage": {  };
   "queryPlan.stageWhere": {  };
@@ -11363,6 +11388,7 @@ export interface MessageParamsMap {
   "queryPlan.projectTasks": {  };
   "queryPlan.projectOwnerHelp": {  };
   "queryPlan.projectOwnerQuery": {  };
+  "queryPlan.missingPolicy": {  };
   "queryPlan.noteTypes": {  };
   "queryPlan.typeLabel": { p0: string };
   "queryPlan.removeCondition": {  };
@@ -21065,6 +21091,7 @@ export interface MessageParamsMap {
 }
 export const messageParamTypes = {
   "librarySearch.title": {},
+  "librarySearch.more": {},
   "librarySearch.run": {},
   "librarySearch.query": {},
   "librarySearch.searching": {},
@@ -22036,6 +22063,18 @@ export const messageParamTypes = {
   "queryView.pin": {},
   "queryShortcut.addRow": {},
   "queryEdit.inlineDisclosure": {},
+  "selectionReview.queue": {},
+  "selectionReview.queueCount": {
+    "label": "text",
+    "count": "integer"
+  },
+  "selectionReview.all": {},
+  "selectionReview.pending": {},
+  "selectionReview.location": {},
+  "selectionReview.empty": {},
+  "selectionReview.comment": {},
+  "selectionReview.suggest": {},
+  "selectionReview.existingDraft": {},
   "projectTemplate.project": {},
   "projectTemplate.meeting": {},
   "projectTemplate.person": {},
@@ -22127,6 +22166,12 @@ export const messageParamTypes = {
   "queryValidation.containsTextValueRequired": {},
   "queryPlan.fileCreated": {},
   "queryPlan.fileModified": {},
+  "error.data.query.compactColumn": {
+    "column": "text"
+  },
+  "error.data.query.compactSort": {
+    "term": "text"
+  },
   "error.data.query.fileTimeUnavailable": {},
   "queryPlan.resultStage": {},
   "queryPlan.stageWhere": {},
@@ -22137,6 +22182,7 @@ export const messageParamTypes = {
   "queryPlan.projectTasks": {},
   "queryPlan.projectOwnerHelp": {},
   "queryPlan.projectOwnerQuery": {},
+  "queryPlan.missingPolicy": {},
   "queryPlan.noteTypes": {},
   "queryPlan.typeLabel": {
     "p0": "text"
@@ -33478,6 +33524,7 @@ export const messageParamTypes = {
 
 export const enUS: Readonly<Record<MessageKey, string>> = {
   "librarySearch.title": "Search library text and annotations",
+  "librarySearch.more": "Search remaining notes",
   "librarySearch.run": "Search",
   "librarySearch.query": "Find a title, heading, body passage, field value, or annotation",
   "librarySearch.searching": "Searching…",
@@ -34231,6 +34278,15 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryView.pin": "Pin",
   "queryShortcut.addRow": "Add to shortcuts",
   "queryEdit.inlineDisclosure": "Edit actual properties in place",
+  "selectionReview.queue": "Review queue",
+  "selectionReview.queueCount": "{label} ({count})",
+  "selectionReview.all": "All",
+  "selectionReview.pending": "Pending suggestions",
+  "selectionReview.location": "Check location",
+  "selectionReview.empty": "No annotations in this queue.",
+  "selectionReview.comment": "Comment on selection",
+  "selectionReview.suggest": "Suggest a change",
+  "selectionReview.existingDraft": "Finish the current annotation draft or pending review operation first.",
   "projectTemplate.project": "Project page",
   "projectTemplate.meeting": "Meeting notes",
   "projectTemplate.person": "Person profile",
@@ -34297,6 +34353,8 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryValidation.containsTextValueRequired": "Contains supports text values only",
   "queryPlan.fileCreated": "File created",
   "queryPlan.fileModified": "File modified",
+  "error.data.query.compactColumn": "Column {column} needs a nonempty CEL string, for example title: \"title\".",
+  "error.data.query.compactSort": "Sort term {term} needs a column name or -name. For expressions or null placement, use an order term with expr, descending and nulls.",
   "error.data.query.fileTimeUnavailable": "The requested file timestamp is unavailable in this snapshot.",
   "queryPlan.resultStage": "Filter and calculate result rows",
   "queryPlan.stageWhere": "Result filter (CEL, optional)",
@@ -34307,6 +34365,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryPlan.projectTasks": "Summarize tasks per project",
   "queryPlan.projectOwnerHelp": "Use each note in this query as a project. Count tasks in live notes across the library, including projects with zero tasks.",
   "queryPlan.projectOwnerQuery": "Choose an ordinary query that returns project notes.",
+  "queryPlan.missingPolicy": "Value comparisons skip missing fields and explicit nulls. Choose a field state to find those notes.",
   "queryPlan.noteTypes": "Note types",
   "queryPlan.typeLabel": "Query type: {p0}",
   "queryPlan.removeCondition": "Remove existing condition",
@@ -35571,7 +35630,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "media.exactVersionMissing": "The resource has no exact admitted version yet.",
   "media.loadingExactVersion": "Reading and decoding the exact resource version…",
   "media.deliveryManifestMismatch": "Resource delivery does not match the manifest. Reopen the resource.",
-  "pdfEvidence.citingNotes": "Saved notes that cite this material",
+  "pdfEvidence.citingNotes": "Notes citing this location",
   "pdfEvidence.none": "No authored link to this material was found.",
   "pdfEvidence.partial": "Showing verified citations from a partial scan.",
   "pdfEvidence.pageText": "Page text (select a passage to quote)",

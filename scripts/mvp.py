@@ -32,6 +32,7 @@ BROWSER_CHECK_SCRIPTS = (
     'test_outline_search_browser.mjs',
     'test_reading_edit_switch_browser.mjs',
     'test_citation_live_selection_browser.mjs',
+    'test_selection_review_browser.mjs',
     'test_source_goto_line_browser.mjs',
     'test_table_boundary_app_browser.mjs',
     'test_work_panel_app_browser.mjs',

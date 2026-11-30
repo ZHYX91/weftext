@@ -2744,6 +2744,9 @@ fn transform(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SavedSlot {
     Plan,
+    Group,
+    Columns,
+    Order,
     Advanced,
     Related,
     Parameter,
@@ -2754,6 +2757,11 @@ impl SavedSlot {
     fn member(self, key: &str) -> Self {
         match (self, key) {
             (Self::Plan, "parameters") => Self::Parameter,
+            (Self::Plan, "select") | (Self::Group, "keys") | (Self::Advanced, "distinct") => {
+                Self::Columns
+            }
+            (Self::Plan, "group") => Self::Group,
+            (Self::Plan, "order") => Self::Order,
             (Self::Plan, "advanced") => Self::Advanced,
             (Self::Advanced, "unionAll" | "from") | (Self::Related, "from") => Self::Plan,
             (Self::Advanced, "related") => Self::Related,
@@ -2762,9 +2770,30 @@ impl SavedSlot {
     }
 }
 
+fn simple_column_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_'))
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 pub(crate) fn saved_plan_json(value: &NativeValue) -> Result<serde_json::Value> {
     fn convert(v: &NativeValue, slot: SavedSlot) -> Result<serde_json::Value> {
         Ok(match v {
+            NativeValue::Record(members) if slot == SavedSlot::Columns => {
+                let columns = members.iter().map(|column| {
+                    let expression = column.value.text().filter(|s| !s.trim().is_empty()).ok_or_else(||
+                        DataError::new(UiMessage::error_data_query_compact_column(weftext_messages::params::ErrorDataQueryCompactColumn { column: column.key.clone() })))?;
+                    Ok(serde_json::json!({ "name": column.key, "expr": expression }))
+                }).collect::<Result<Vec<_>>>()?;
+                serde_json::Value::Array(columns)
+            }
+            NativeValue::Text(value) if slot == SavedSlot::Order => {
+                let name = value.strip_prefix('-').unwrap_or(value);
+                if !simple_column_name(name) {
+                    return Err(DataError::new(UiMessage::error_data_query_compact_sort(weftext_messages::params::ErrorDataQueryCompactSort { term: value.clone() })));
+                }
+                serde_json::json!({"expr":name,"descending":value.starts_with('-'),"nulls":"last"})
+            }
             NativeValue::Record(m) => serde_json::Value::Object(
                 m.iter()
                     .map(|m| {
@@ -2781,7 +2810,7 @@ pub(crate) fn saved_plan_json(value: &NativeValue) -> Result<serde_json::Value> 
             ),
             NativeValue::Array(a) => serde_json::Value::Array(
                 a.iter()
-                    .map(|v| convert(v, slot))
+                    .map(|v| convert(v, if slot == SavedSlot::Columns { SavedSlot::Plain } else { slot }))
                     .collect::<Result<_>>()?,
             ),
             NativeValue::None => serde_json::Value::Null,
@@ -2799,28 +2828,71 @@ pub(crate) fn saved_plan_json(value: &NativeValue) -> Result<serde_json::Value> 
     convert(value, SavedSlot::Plan)
 }
 pub(crate) fn saved_plan_native(value: &serde_json::Value) -> Result<NativeValue> {
-    fn convert(v: &serde_json::Value, slot: SavedSlot) -> Result<NativeValue> {
-        Ok(match v {
-            serde_json::Value::Object(m) => NativeValue::Record(
-                m.iter()
-                    .filter(|(_, v)| !v.is_null())
-                    .map(|(k, v)| {
-                        Ok(NativeMember {
-                            key: k.clone(),
-                            value: if slot == SavedSlot::Parameter && k == "default" {
-                                serde_json::from_value(v.clone())?
-                            } else {
-                                convert(v, slot.member(k))?
-                            },
-                        })
+    encode_saved_slot(value, SavedSlot::Plan)
+}
+
+pub(crate) fn saved_member_native(key: &str, value: &serde_json::Value) -> Result<NativeValue> {
+    encode_saved_slot(value, SavedSlot::Plan.member(key))
+}
+
+fn encode_saved_slot(v: &serde_json::Value, slot: SavedSlot) -> Result<NativeValue> {
+    Ok(match v {
+        serde_json::Value::Array(columns) if slot == SavedSlot::Columns => {
+            let columns: Vec<QueryColumn> =
+                serde_json::from_value(serde_json::Value::Array(columns.clone()))?;
+            NativeValue::Record(
+                columns
+                    .into_iter()
+                    .map(|c| NativeMember {
+                        key: c.name,
+                        value: NativeValue::Text(c.expr),
                     })
-                    .collect::<Result<_>>()?,
-            ),
-            serde_json::Value::Array(a) => {
-                NativeValue::Array(a.iter().map(|v| convert(v, slot)).collect::<Result<_>>()?)
-            }
-            _ => json_native(v)?,
-        })
-    }
-    convert(value, SavedSlot::Plan)
+                    .collect(),
+            )
+        }
+        serde_json::Value::Object(order)
+            if slot == SavedSlot::Order
+                && order
+                    .get("expr")
+                    .and_then(|e| e.as_str())
+                    .is_some_and(simple_column_name)
+                && order
+                    .get("nulls")
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("last")
+                    == "last" =>
+        {
+            let prefix = if order
+                .get("descending")
+                .and_then(|d| d.as_bool())
+                .unwrap_or(false)
+            {
+                "-"
+            } else {
+                ""
+            };
+            NativeValue::Text(format!("{prefix}{}", order["expr"].as_str().unwrap()))
+        }
+        serde_json::Value::Object(m) => NativeValue::Record(
+            m.iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| {
+                    Ok(NativeMember {
+                        key: k.clone(),
+                        value: if slot == SavedSlot::Parameter && k == "default" {
+                            serde_json::from_value(v.clone())?
+                        } else {
+                            encode_saved_slot(v, slot.member(k))?
+                        },
+                    })
+                })
+                .collect::<Result<_>>()?,
+        ),
+        serde_json::Value::Array(a) => NativeValue::Array(
+            a.iter()
+                .map(|v| encode_saved_slot(v, slot))
+                .collect::<Result<_>>()?,
+        ),
+        _ => json_native(v)?,
+    })
 }

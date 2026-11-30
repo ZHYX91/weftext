@@ -164,3 +164,39 @@ fn commented_values_are_preserved_by_rejecting_lossy_builder_edits() {
     plan.types = vec![];
     assert!(edit_embedded_query_plan(&source, &found[0].source.id, &plan).is_err());
 }
+
+#[test]
+fn compact_authored_columns_and_sort_survive_edits_and_report_the_offending_member() {
+    let source = query(KEY, "compact", "order: (\"-title\",),").replace(
+        "select: ((name: \"task\", expr: \"self\"),)",
+        "select: (task: \"self\", title: \"title\")",
+    );
+    let original = embedded_queries(&source).remove(0);
+    let mut plan = original.plan.clone().unwrap();
+    assert_eq!(plan.select[0].name, "task");
+    assert_eq!(plan.select[1].expr, "title");
+    assert!(plan.order[0].descending);
+    plan.take = Some(4);
+    let edited = edit_embedded_query_plan(&source, &original.source.id, &plan).unwrap();
+    assert!(
+        edited
+            .source
+            .contains("select: (task: \"self\", title: \"title\")")
+    );
+    assert!(edited.source.contains("order: (\"-title\",)"));
+    plan.select.reverse();
+    let reordered = edit_embedded_query_plan(&source, &original.source.id, &plan).unwrap();
+    assert_eq!(
+        embedded_queries(&reordered.source)[0]
+            .plan
+            .as_ref()
+            .unwrap()
+            .select[0]
+            .name,
+        "title"
+    );
+    let invalid = embedded_queries(&source.replace("title: \"title\"", "title: 9")).remove(0);
+    assert!(!invalid.runnable && invalid.writable);
+    let reason = invalid.control_reason.unwrap().explanation;
+    assert_eq!(reason.key(), "error.data.query.compactColumn");
+}

@@ -7,6 +7,7 @@
   ],
   "messages": {
     "librarySearch.title": {"zh-CN": "搜索全库原文与批注", "en-US": "Search library text and annotations", "params": {}},
+    "librarySearch.more": {"zh-CN":"继续搜索其余笔记","en-US":"Search remaining notes","params":{}},
     "librarySearch.run": {"zh-CN": "搜索", "en-US": "Search", "params": {}},
     "librarySearch.query": {"zh-CN": "查找标题、章节、正文、字段值或批注", "en-US": "Find a title, heading, body passage, field value, or annotation", "params": {}},
     "librarySearch.searching": {"zh-CN": "正在搜索…", "en-US": "Searching…", "params": {}},
@@ -3812,6 +3813,15 @@
       "en-US": "Edit actual properties in place",
       "params": {}
     },
+    "selectionReview.queue": {"zh-CN": "审阅列表", "en-US": "Review queue", "params": {}},
+    "selectionReview.queueCount": {"zh-CN": "{label}（{count}）", "en-US": "{label} ({count})", "params": {"label":"text","count":"integer"}},
+    "selectionReview.all": {"zh-CN": "全部", "en-US": "All", "params": {}},
+    "selectionReview.pending": {"zh-CN": "待处理的建议", "en-US": "Pending suggestions", "params": {}},
+    "selectionReview.location": {"zh-CN": "需核对位置", "en-US": "Check location", "params": {}},
+    "selectionReview.empty": {"zh-CN": "此列表当前没有批注。", "en-US": "No annotations in this queue.", "params": {}},
+    "selectionReview.comment": {"zh-CN": "批注选区", "en-US": "Comment on selection", "params": {}},
+    "selectionReview.suggest": {"zh-CN": "建议修改", "en-US": "Suggest a change", "params": {}},
+    "selectionReview.existingDraft": {"zh-CN": "请先处理当前批注草稿或待确认的审阅操作。", "en-US": "Finish the current annotation draft or pending review operation first.", "params": {}},
     "projectTemplate.project": {"zh-CN": "项目页", "en-US": "Project page", "params": {}},
     "projectTemplate.meeting": {"zh-CN": "会议记录", "en-US": "Meeting notes", "params": {}},
     "projectTemplate.person": {"zh-CN": "人物笔记", "en-US": "Person profile", "params": {}},
@@ -4071,6 +4081,16 @@
       "en-US": "File modified",
       "params": {}
     },
+    "error.data.query.compactColumn": {
+      "zh-CN": "列 {column} 需要非空 CEL 文本，例如 title: \"title\"。",
+      "en-US": "Column {column} needs a nonempty CEL string, for example title: \"title\".",
+      "params": {"column": "text"}
+    },
+    "error.data.query.compactSort": {
+      "zh-CN": "排序项 {term} 需要列名或 -列名。计算排序及空值位置请使用含 expr、descending、nulls 的排序项。",
+      "en-US": "Sort term {term} needs a column name or -name. For expressions or null placement, use an order term with expr, descending and nulls.",
+      "params": {"term": "text"}
+    },
     "error.data.query.fileTimeUnavailable": {
       "zh-CN": "此快照没有所请求的文件时间。",
       "en-US": "The requested file timestamp is unavailable in this snapshot.",
@@ -4119,6 +4139,11 @@
     "queryPlan.projectOwnerQuery": {
       "zh-CN": "请先选择返回项目笔记的普通查询。",
       "en-US": "Choose an ordinary query that returns project notes.",
+      "params": {}
+    },
+    "queryPlan.missingPolicy": {
+      "zh-CN": "比较值时，缺失字段和显式空值不匹配。要筛选这些笔记，请选择相应的字段状态。",
+      "en-US": "Value comparisons skip missing fields and explicit nulls. Choose a field state to find those notes.",
       "params": {}
     },
     "queryPlan.noteTypes": {
@@ -10614,7 +10639,7 @@
       "en-US": "Resource delivery does not match the manifest. Reopen the resource.",
       "params": {}
     },
-    "pdfEvidence.citingNotes": {"zh-CN": "引用此材料的已保存笔记", "en-US": "Saved notes that cite this material", "params": {}},
+    "pdfEvidence.citingNotes": {"zh-CN": "引用当前位置的笔记", "en-US": "Notes citing this location", "params": {}},
     "pdfEvidence.none": {"zh-CN": "未发现指向此材料的原生链接。", "en-US": "No authored link to this material was found.", "params": {}},
     "pdfEvidence.partial": {"zh-CN": "仅显示已核实的引用；此次扫描不完整。", "en-US": "Showing verified citations from a partial scan.", "params": {}},
     "pdfEvidence.pageText": {"zh-CN": "本页文字（选择原句以摘录）", "en-US": "Page text (select a passage to quote)", "params": {}},

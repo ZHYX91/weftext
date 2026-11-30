@@ -3,7 +3,7 @@
 use super::*;
 use crate::media_api::source_matches::find_hits;
 
-const NOTE_LIMIT: usize = 128;
+const NOTE_LIMIT: usize = 48;
 const HIT_LIMIT: usize = 80;
 const BYTE_LIMIT: usize = 16 * 1024 * 1024;
 
@@ -12,62 +12,80 @@ const BYTE_LIMIT: usize = 16 * 1024 * 1024;
 pub(super) struct Request {
     root: PathBuf,
     needle: String,
+    after: Option<String>,
 }
 
 pub(super) async fn search(
     State(state): State<AppState>,
     RequestJson(request): RequestJson<Request>,
 ) -> ApiResult {
-    if request.needle.trim().is_empty() || request.needle.len() > 2048 {
+    if request.needle.trim().is_empty()
+        || request.needle.len() > 2048
+        || request
+            .after
+            .as_ref()
+            .is_some_and(|n| n.is_empty() || n.len() > 128)
+    {
         return Err(ApiError::bad(UiMessage::query_hit_invalid_needle()));
     }
-    let ((cut, annotations, complete), _evidence) = capture_readonly(&state, move |capture| {
-        let cut = capture.admitted_snapshot(&request.root)?;
-        let mut complete = cut.complete && cut.files.len() <= NOTE_LIMIT;
-        let paths: Vec<_> = cut
-            .files
-            .iter()
-            .take(NOTE_LIMIT)
-            .filter_map(|f| {
-                Path::new(&f.path).parent().map(|p| {
-                    p.join("weftext.annotations.json")
-                        .to_string_lossy()
-                        .into_owned()
+    let ((cut, annotations, complete, next), _evidence) =
+        capture_readonly(&state, move |capture| {
+            let mut cut = capture.admitted_snapshot(&request.root)?;
+            let mut complete = cut.complete && cut.files.iter().all(|file| file.node_id.is_some());
+            cut.files.retain(|file| {
+                file.node_id
+                    .as_ref()
+                    .is_some_and(|id| request.after.as_ref().is_none_or(|after| id > after))
+            });
+            cut.files.sort_by(|a, b| a.node_id.cmp(&b.node_id));
+            let more = cut.files.len() > NOTE_LIMIT;
+            cut.files.truncate(NOTE_LIMIT);
+            let next = more
+                .then(|| cut.files.last().and_then(|file| file.node_id.clone()))
+                .flatten();
+            let paths: Vec<_> = cut
+                .files
+                .iter()
+                .take(NOTE_LIMIT)
+                .filter_map(|f| {
+                    Path::new(&f.path).parent().map(|p| {
+                        p.join("weftext.annotations.json")
+                            .to_string_lossy()
+                            .into_owned()
+                    })
                 })
-            })
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let mut annotations = BTreeMap::new();
-        let mut bytes_left = BYTE_LIMIT;
-        for group in paths.chunks(32) {
-            match capture.read_snapshot(&request.root, group) {
-                Ok(set) => {
-                    complete &= set.complete;
-                    for side in set.files {
-                        if let Some(bytes) = side.bytes {
-                            if bytes.len() > bytes_left {
-                                complete = false;
-                                continue;
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let mut annotations = BTreeMap::new();
+            let mut bytes_left = BYTE_LIMIT;
+            for group in paths.chunks(32) {
+                match capture.read_snapshot(&request.root, group) {
+                    Ok(set) => {
+                        complete &= set.complete;
+                        for side in set.files {
+                            if let Some(bytes) = side.bytes {
+                                if bytes.len() > bytes_left {
+                                    complete = false;
+                                    continue;
+                                }
+                                bytes_left -= bytes.len();
+                                annotations.insert(side.path, bytes);
                             }
-                            bytes_left -= bytes.len();
-                            annotations.insert(side.path, bytes);
                         }
                     }
+                    Err(_) => complete = false,
                 }
-                Err(_) => complete = false,
             }
-        }
-        Ok((cut, annotations, complete))
-    })
-    .await?;
+            Ok((cut, annotations, complete, next))
+        })
+        .await?;
     let needle = request.needle;
-    let result =
-        crate::work::spawn_blocking(move || collect_hits(cut, annotations, complete, &needle))
-            .await
-            .map_err(|_| {
-                ApiError::internal(UiMessage::error_api_knowledge_body_snapshot_missing())
-            })??;
+    let result = crate::work::spawn_blocking(move || {
+        collect_hits(cut, annotations, complete, &needle, next)
+    })
+    .await
+    .map_err(|_| ApiError::internal(UiMessage::error_api_knowledge_body_snapshot_missing()))??;
     Ok(Json(result))
 }
 fn collect_hits(
@@ -75,6 +93,7 @@ fn collect_hits(
     annotations: BTreeMap<String, Vec<u8>>,
     mut complete: bool,
     needle: &str,
+    next: Option<String>,
 ) -> Result<Value, ApiError> {
     let workspace =
         cut.inventory.workspace_id.as_deref().ok_or_else(|| {
@@ -159,7 +178,7 @@ fn collect_hits(
                     "body"
                 };
                 if !push(kind, h.prefix, h.suffix, Some((h.from, h.to)), None) {
-                    return Ok(json!({"complete":false,"hits":hits}));
+                    return Ok(json!({"complete":false,"hits":hits,"next":node}));
                 }
             }
         }
@@ -167,7 +186,7 @@ fn collect_hits(
             && let Some(h) = find_hits(title, needle, 1).0.first()
             && !push("title", h.prefix, h.suffix, None, None)
         {
-            return Ok(json!({"complete":false,"hits":hits}));
+            return Ok(json!({"complete":false,"hits":hits,"next":node}));
         }
         let sidecar = annotations_path(Path::new(&entry.path))?;
         if let Some(data) = annotations.get(&sidecar) {
@@ -194,13 +213,13 @@ fn collect_hits(
                         range,
                         Some(&record.annotation_id),
                     ) {
-                        return Ok(json!({"complete":false,"hits":hits}));
+                        return Ok(json!({"complete":false,"hits":hits,"next":node}));
                     }
                 }
             }
         }
     }
-    Ok(json!({"complete":complete,"hits":hits}))
+    Ok(json!({"complete":complete,"hits":hits,"next":next}))
 }
 
 #[cfg(test)]
@@ -270,7 +289,7 @@ mod tests {
         )]
         .into_iter()
         .collect();
-        let result = collect_hits(cut, annotations, true, "open").unwrap();
+        let result = collect_hits(cut, annotations, true, "open", None).unwrap();
         assert_eq!(result["complete"], true);
         let hits = result["hits"].as_array().unwrap();
         assert_eq!(

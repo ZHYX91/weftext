@@ -64,26 +64,29 @@ export function filterOperandShape(op: string, shape: Shape, schema: DataSchema)
 export function queryPredicate(expr: string, shape: Shape, schema: DataSchema, directField: boolean, op: string, value?: NativeValue): string {
     if (!filterOperators(shape, schema, directField).some(option => option.value === op))
         throw new UiError(message("queryValidation.unsupportedOperator"));
+    const compare = (condition: string) => directField
+        ? `!isAbsent(${expr}) && !isNull(${expr}) && (${condition})`
+        : condition;
     switch (op) {
         case "present": return `!isAbsent(${expr})`;
         case "absent": return `isAbsent(${expr})`;
         case "null": return `isNull(${expr})`;
         case "invalid": return `isInvalid(${expr})`;
         case "unavailable": return `isUnavailable(${expr})`;
-        case "empty": return `size(${expr}) == 0`;
+        case "empty": return compare(`size(${expr}) == 0`);
     }
     const operand = filterOperandShape(op, shape, schema);
     if (!operand || !value) throw new UiError(message("queryValidation.scalarRepresentationMismatch"));
     if (["contains", "startsWith", "endsWith"].includes(op)) {
         if (value.kind !== "text") throw new UiError(message("queryValidation.containsTextValueRequired"));
-        return `${expr}.${op}(${JSON.stringify(value.value)})`;
+        return compare(`${expr}.${op}(${JSON.stringify(value.value)})`);
     }
     if (Object.hasOwn(queryTextModes, op)) {
         if (value.kind !== "text") throw new UiError(message("queryValidation.containsTextValueRequired"));
-        return queryTextPredicate(expr, value.value, op as QueryTextMode);
+        return compare(queryTextPredicate(expr, value.value, op as QueryTextMode));
     }
     const literal = shapedQueryLiteral(operand, schema, value);
-    return op === "member" ? `${literal} in ${expr}` : `${expr} ${op} ${literal}`;
+    return compare(op === "member" ? `${literal} in ${expr}` : `${expr} ${op} ${literal}`);
 }
 
 export function scalarQueryLiteral(value: NativeValue): string {

@@ -255,7 +255,7 @@ export interface KnowledgePanel {
     refresh(): Promise<void>;
     selectTab(tab: KnowledgePanelTab): void;
     revealAnnotation(id: string): void;
-    captureAnnotationSelection(): void;
+    beginSelectionReview(basis: KnowledgeContext, kind: "comment" | "suggestion"): void;
     attachSurface(surface: HTMLElement | null, mappings?: KnowledgeTextMapping[]): void;
     dispose(): void;
 }
@@ -408,6 +408,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         receipt?: KnowledgeReceipt;
     } | null = null;
     let disposed = false, busy = false, loading = false;
+    let reviewFilter: "all" | "open" | "pending" | "location" | "resolved" = "all";
     let annotationBody = "", suggestionReplacement = "", annotationKind = "comment", annotationTarget = "whole_document";
     let annotationSelection: KnowledgeContext["selection"];
     let annotationSelectionBasis: KnowledgeContext | null = null;
@@ -1297,6 +1298,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         kind.onchange = () => { annotationKind = kind.value; render(); };
         create.append(field(uiMessage("knowledge.purpose"), kind));
         const entry = textarea(annotationBody, uiMessage("knowledge.discussionPlaceholder"));
+        entry.dataset.selectionReviewBody = "";
         entry.oninput = () => { annotationBody = entry.value; };
         create.append(field(uiMessage("hostedReview.bodyLabel"), entry));
         if (annotationKind === "suggestion") {
@@ -1342,9 +1344,26 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         }, "knowledge-button primary"));
         const threads = section(uiMessage("knowledge.discussionsAndSuggestions"));
         body.append(threads);
-        if (!snapshot?.annotations?.length)
-            threads.append(element("p", "knowledge-empty", uiMessage("knowledge.noReadableAnnotations")));
-        for (const annotation of snapshot?.annotations ?? []) {
+        const annotations = snapshot?.annotations ?? [];
+        const queues = {
+            all: annotations,
+            open: annotations.filter(row => row.reviewState !== "resolved"),
+            pending: annotations.filter(row => row.purpose === "suggestion" && row.suggestionState === "pending"),
+            location: annotations.filter(row => row.targetResolution !== "exact" && row.targetResolution !== "mapped"),
+            resolved: annotations.filter(row => row.reviewState === "resolved"),
+        };
+        if (annotations.length) {
+            const labels = { all: uiMessage("selectionReview.all"), open: uiMessage("hostedReview.discussionUnresolved"), pending: uiMessage("selectionReview.pending"),
+                location: uiMessage("selectionReview.location"), resolved: uiMessage("hostedReview.discussionResolved") };
+            const filters = select((Object.keys(labels) as (keyof typeof labels)[]).map(key =>
+                [key, displayMessage("selectionReview.queueCount", { label: uiDisplayParameter(labels[key]), count: queues[key].length })] as const));
+            filters.value = reviewFilter;
+            filters.onchange = () => { reviewFilter = filters.value as keyof typeof queues; render(); };
+            threads.append(field(uiMessage("selectionReview.queue"), filters));
+        }
+        if (!queues[reviewFilter].length)
+            threads.append(element("p", "knowledge-empty", annotations.length ? uiMessage("selectionReview.empty") : uiMessage("knowledge.noReadableAnnotations")));
+        for (const annotation of queues[reviewFilter]) {
             const id = annotation.annotationId ?? annotation.id;
             const card = element("article", "knowledge-card");
             if (id) card.dataset.annotationId = id;
@@ -2092,22 +2111,26 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         contextChanged,
         environmentChanged,
         refresh,
+        beginSelectionReview(basis, kind) {
+            closeGuard.assertMutable();
+            if (!basis.selection || !sameKnowledgeBasis(basis, host.context()))
+                throw new UiError(uiMessage("knowledge.selectionSourceVersionChanged"));
+            if (busy || pendingPreparation || pendingPlan || annotationBody || suggestionReplacement)
+                throw new UiError(uiMessage("selectionReview.existingDraft"));
+            annotationSelectionBasis = basis;
+            annotationSelection = { ...basis.selection };
+            annotationTarget = "source_range";
+            annotationKind = kind;
+            tab = "annotations";
+            render();
+            container.querySelector<HTMLTextAreaElement>("[data-selection-review-body]")?.focus();
+        },
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
         revealAnnotation(id) {
-            closeGuard.assertMutable(); tab = "annotations"; render();
+            closeGuard.assertMutable(); tab = "annotations"; reviewFilter = "all"; render();
             const card = Array.from(container.querySelectorAll<HTMLElement>("[data-annotation-id]")).find(item => item.dataset.annotationId === id);
             if (!card) throw new UiError(uiMessage("queryHit.changed"));
             requestAnimationFrame(() => { if (card.isConnected) { card.focus(); card.scrollIntoView({block:"nearest"}); } });
-        },
-        captureAnnotationSelection() {
-            closeGuard.assertMutable();
-            const context = host.context();
-            if (!context?.selection) throw new UiError(uiMessage("knowledge.selectExactSourceRange"));
-            annotationTarget = "source_range";
-            annotationSelectionBasis = context;
-            annotationSelection = { ...context.selection };
-            tab = "annotations";
-            render();
         },
         attachSurface(next, nextMappings = []) {
             closeGuard.assertMutable();

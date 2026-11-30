@@ -308,8 +308,8 @@ export class WorkspaceTools {
         openLibrarySearch(text || (this.lastLibrarySearch?.root === root ? this.lastLibrarySearch.needle : ""), {
             end,
             remember: needle => { this.lastLibrarySearch = {root, needle}; },
-            load: async needle => {
-                const page = await api<SearchPage>("/api/knowledge/search", {root, needle});
+            load: async (needle,after) => {
+                const page = await api<SearchPage>("/api/knowledge/search", {root, needle, after});
                 if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
                 return page;
             },
@@ -361,9 +361,14 @@ export class WorkspaceTools {
         // A read-only resource view owns the exact resolved session, independently
         // of a conflicting editor Draft or a later active-tab change.
         const writing = this.host.getDocument(), insertion = this.host.sourceInsertionRange();
-        let inserted = false;
+        let inserted = false, pageIndex = target.pageIndex, citationGeneration = 0;
+        const citations = document.createElement("details"), summary = document.createElement("summary"), rows = document.createElement("div");
         const controller = mountResourceViewer(container, {
             context: () => ({ sessionId: documentBasis.sessionId }),
+            pageChanged: index => {
+                pageIndex = index; citationGeneration++; rows.replaceChildren();
+                if (citations.open) void loadCitations();
+            },
             list: async (sessionId) => decodeResourceList(await api("/api/resources/list", { sessionId })),
             read: (sessionId, resource, revision) => apiBlob("/api/resources/read", { sessionId, resource, revision }),
             insertCitation: writing && insertion && this.host.canEditSource() ? async source => {
@@ -374,17 +379,15 @@ export class WorkspaceTools {
             notify: this.host.notify,
         }, target);
         const close = (): void => { controller.dispose(); dialog.close(); dialog.remove(); release?.(); end(); };
-        const citations = document.createElement("details"), summary = document.createElement("summary"), rows = document.createElement("div");
         setUiText(summary, uiMessage("pdfEvidence.citingNotes"));
         citations.append(summary, rows);
-        let pending = false;
-        citations.ontoggle = async () => {
-            if (!citations.open || pending) return;
-            pending = true;
+        const loadCitations = async () => {
+            if (!citations.open) return;
+            const ticket = ++citationGeneration;
             try {
-                const result = await api<{ complete: boolean; hits: {entityKey:string; sourceHash:string; label:string; from:number; to:number; target:string}[] }>("/api/knowledge/resource-citations",
-                    {sessionId:documentBasis.sessionId, resource:target.resource, revision:target.revision});
-                if (!dialog.isConnected) return;
+                const result = await api<{ complete: boolean; hits: {entityKey:string; sourceHash:string; label:string; from:number; to:number; target:string; excerpt:string}[] }>("/api/knowledge/resource-citations",
+                    {sessionId:documentBasis.sessionId, resource:target.resource, revision:target.revision, pageIndex});
+                if (ticket !== citationGeneration || !dialog.isConnected) return;
                 rows.replaceChildren();
                 for (const hit of result.hits) {
                     const link = this.button(hit.label, async () => {
@@ -399,7 +402,9 @@ export class WorkspaceTools {
                         close();
                         this.host.selectSource(hit.from, hit.to);
                     });
-                    rows.append(link);
+                    const excerpt = document.createElement("p");
+                    excerpt.textContent = hit.excerpt;
+                    rows.append(link, excerpt);
                 }
                 if (!result.hits.length || !result.complete) {
                     const note = document.createElement("p");
@@ -407,8 +412,8 @@ export class WorkspaceTools {
                     rows.append(note);
                 }
             } catch(e) { if (dialog.isConnected) this.host.notify(e instanceof Error ? errorUiText(e) : uiMessage("error.invalidResponse"), true); }
-            finally { pending = false; }
         };
+        citations.ontoggle = loadCitations;
         dialog.append(title, container, citations, this.button(uiMessage("common.close"), close));
         dialog.oncancel = event => { event.preventDefault(); close(); };
         document.body.append(dialog);
@@ -457,12 +462,16 @@ export class WorkspaceTools {
                 await this.knowledgePanel.refresh();
         });
     }
-    annotateSelection(): void {
-        if (this.closeGuard.frozen) return;
-        this.knowledgePanel.captureAnnotationSelection();
-        const visible = this.viewVisible("knowledge");
-        this.presentation?.reveal("knowledge");
-        if (!visible) void this.refreshView("knowledge").catch(error => this.host.notify(errorUiText(error), true));
+    async annotateSelection(): Promise<void> {
+        const selection = this.context()?.selection;
+        if (!selection) throw new UiError(uiMessage("knowledge.selectExactSourceRange"));
+        await this.beginSelectionReview(selection, "comment");
+    }
+    async beginSelectionReview(selection: NonNullable<KnowledgeContext["selection"]>, kind: "comment" | "suggestion"): Promise<void> {
+        const basis = this.context();
+        if (!basis) throw new UiError(uiMessage("shell.openNoteFirst"));
+        await this.show("knowledge");
+        this.knowledgePanel.beginSelectionReview({ ...basis, selection }, kind);
     }
     selectKnowledgeTab(tab: import("./knowledge-panel").KnowledgePanelTab): void {
         if (this.closeGuard.frozen) return;
