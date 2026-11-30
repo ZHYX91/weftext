@@ -377,13 +377,48 @@ try {
     const editor = controls.locator('textarea[aria-label="Complete CEL condition proposal"]');
     await editor.locator('xpath=..').locator('summary').first().click();
     const original = 'title == "😀" && pri > 0';
+    const picker = controls.locator('.query-expression-fields');
+    const options = picker.getByRole('combobox', { name: 'Fields and parameters (Ctrl+Space)' });
     await editor.fill(original);
-    await editor.evaluate(el => { const at = el.value.indexOf(' >'); el.setSelectionRange(at, at); });
-    await editor.press('Control+Space');
-    const options = controls.getByRole('combobox', { name: 'Fields and parameters (Ctrl+Space)' });
-    assert.deepEqual(await options.locator('option').allTextContents(), ['price · decimal · field("budget/price")']);
-    await options.press('Enter');
-    assert.equal(await editor.inputValue(), 'title == "😀" && field("budget/price") > 0');
+    await editor.focus();
+    await editor.evaluate(el => {
+      const at = el.value.indexOf(' >'); el.setSelectionRange(at, at);
+      window.fixture.completionKeys = [];
+      el.addEventListener('keydown', e => window.fixture.completionKeys.push({
+        key: e.key, code: e.code, ctrl: e.ctrlKey, composing: e.isComposing,
+        start: el.selectionStart, end: el.selectionEnd, active: document.activeElement === el,
+      }));
+    });
+    try {
+      await page.keyboard.press('Control+Space');
+      await options.waitFor({ state: 'visible', timeout: 5000 });
+      assert.deepEqual(await options.locator('option').allTextContents(), ['price · decimal · field("budget/price")']);
+      assert.equal(await options.evaluate(el => document.activeElement === el), true);
+      await options.press('Escape');
+      assert.equal(await editor.inputValue(), original);
+      // Manual activation must also work immediately after a shortcut close.
+      await picker.getByRole('button', { name: 'Fields and parameters (Ctrl+Space)' }).click();
+      await options.waitFor({ state: 'visible' });
+      assert.ok((await options.locator('option').count()) > 1);
+      await picker.getByRole('button', { name: 'Fields and parameters (Ctrl+Space)' }).click();
+      await editor.focus();
+      await editor.evaluate(el => {
+        const at = el.value.indexOf(' >'); el.setSelectionRange(at, at);
+        // Layouts can report a non-printing key for a modified physical Space.
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', code: 'Space', ctrlKey: true, bubbles: true, cancelable: true }));
+      });
+      await options.waitFor({ state: 'visible' });
+      assert.deepEqual(await options.locator('option').allTextContents(), ['price · decimal · field("budget/price")']);
+      await options.press('Enter');
+      assert.equal(await editor.inputValue(), 'title == "😀" && field("budget/price") > 0');
+    } catch (failure) {
+      result.completionEvidence = await picker.evaluate(el => ({
+        keys: window.fixture.completionKeys, expanded: el.querySelector('button')?.getAttribute('aria-expanded'), focus: document.activeElement?.tagName,
+        options: Array.from(el.querySelectorAll('option'), option => option.textContent),
+        label: el.querySelector('select')?.getAttribute('aria-label'),
+      }));
+      throw failure;
+    }
     await controls.getByRole('button', { name: 'Adopt complete condition' }).click();
     assert.equal(await page.evaluate(() => window.fixture.groupPlan.where), await editor.inputValue());
     await controls.evaluate(el => el.remove());
