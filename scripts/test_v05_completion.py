@@ -546,6 +546,7 @@ class V05Completion(features.LocalFeatures):
 
     def test_11_complex_duplicate_invalid_and_ordinary_query_boundaries_preserve_source(self):
         root, _, _, doc, _ = self.query_fixture()
+        self.capture(root, '第二条未完成任务', ['task'], {'tasks/status': features.text('open')})
         grouped_plan = {'types': ['task'], 'group': {
             'keys': [{'name': 'status', 'expr': 'status'}],
             'aggregates': [{'name': 'count', 'op': 'count'}]}}
@@ -557,8 +558,6 @@ class V05Completion(features.LocalFeatures):
             plan={**grouped_query['plan'], 'take': 10}, serial=2)
         self.assert_patches(doc['source'], grouped_edit, data=True)
         self.assertEqual(Path(doc['path']).read_bytes(), doc['source'].encode())
-        # Simple grouping is now supported. A distinct producer remains an
-        # advanced source-only plan, preserving this negative boundary.
         complex_plan = {**self.status_plan(), 'advanced': {
             'distinct': [{'name': 'status', 'expr': 'status'}]}}
         saved = self.definition(doc, complex_plan, 'weftext-query-complex', serial=2, next_serial=3)
@@ -566,34 +565,69 @@ class V05Completion(features.LocalFeatures):
         original = Path(doc['path']).read_bytes()
         discovery = self.discover(doc, serial=3)
         complex_query = self.occurrence(discovery, 'weftext-query-complex')
-        self.assertFalse(complex_query['builderSupported'])
+        self.assertTrue(complex_query['builderSupported'])
         self.assertTrue(complex_query['runnable'])
-        self.assertTrue(complex_query['controlReason'])
+        self.assertIsNone(complex_query.get('controlReason'))
         actual = self.run_embedded(doc, doc['source'], complex_query['id'], serial=3)
         direct = self.api('/api/query/run', {'root': str(root), 'plan': complex_query['plan']})
         self.assert_result_parity(actual['result'], direct)
-        refusal = self.edit_embedded(doc, doc['source'], complex_query['id'],
-                                     plan=self.status_plan(), status=409, serial=3)
+        self.assertEqual([row['cells']['status']['value'] for row in actual['result']['rows']],
+                         [features.text('open')])
+        # Changing only the outer predicate must preserve the entire distinct
+        # producer, its spelling, and the surrounding document byte for byte.
+        plan = {**complex_query['plan'], 'where': "status == 'done'"}
+        before = json.dumps(complex_query['plan']['where'])
+        after = json.dumps(plan['where'])
+        carrier = complex_query['range']['raw']
+        self.assertEqual(carrier.count(before), 1)
+        edited = self.edit_embedded(doc, doc['source'], complex_query['id'], plan=plan, serial=3)
+        self.assert_patches(doc['source'], edited, data=True)
+        self.assertEqual(edited['source'], doc['source'].replace(carrier, carrier.replace(before, after), 1))
+        changed = self.occurrence(self.discover(doc, edited['source'], serial=4), complex_query['label'])
+        self.assertEqual(changed['plan'], plan)
+        actual = self.run_embedded(doc, edited['source'], changed['id'], serial=4)
+        direct = self.api('/api/query/run', {'root': str(root), 'plan': plan})
+        self.assert_result_parity(actual['result'], direct)
+        self.assertEqual([row['cells']['status']['value'] for row in actual['result']['rows']],
+                         [features.text('done')])
+        # The outer controls cannot remove the nested producer.
+        simplified = dict(plan)
+        del simplified['advanced']
+        refusal = self.edit_embedded(doc, edited['source'], changed['id'],
+                                     plan=simplified, status=409, serial=4)
+        self.assertEqual(refusal['error']['code'], 'embeddedQueryUnavailable')
+        # A computed predicate is valid Typst, but has no static builder plan.
+        computed = carrier.replace(before, f'str({before})')
+        authored = doc['source'].replace(carrier, computed, 1)
+        inspected = self.discover(doc, authored, serial=5)
+        self.assertTrue(inspected['syntaxValid'])
+        unavailable = self.occurrence(inspected, complex_query['label'])
+        self.assertEqual(unavailable['range']['raw'], computed)
+        self.assertTrue(unavailable['writable'])
+        self.assertFalse(unavailable['builderSupported'])
+        self.assertFalse(unavailable['runnable'])
+        self.assertTrue(unavailable['controlReason'])
+        refusal = self.edit_embedded(doc, authored, unavailable['id'], plan=plan, status=409, serial=5)
         self.assertEqual(refusal['error']['code'], 'embeddedQueryBuilderUnsupported')
         # Duplicate native keys with different labels do not create a guessed
         # source target or silently rewrite either occurrence.
         simple = self.occurrence(discovery, 'weftext-query-first')
         duplicate = simple['range']['raw'].replace('weftext-query-first', 'weftext-query-duplicate')
         duplicate_source = doc['source'] + '\n' + duplicate + '\n'
-        duplicated = self.discover(doc, duplicate_source, serial=4)
+        duplicated = self.discover(doc, duplicate_source, serial=6)
         targets = [item for item in duplicated['occurrences'] if item['key'] == simple['key']]
         self.assertEqual(len(targets), 2)
         self.assertTrue(all(not item['writable'] and not item['runnable'] for item in targets))
-        refusal = self.edit_embedded(doc, duplicate_source, targets[0]['id'], serial=4,
+        refusal = self.edit_embedded(doc, duplicate_source, targets[0]['id'], serial=6,
                                      replacement=targets[0]['range']['raw'], status=409)
         self.assertEqual(refusal['error']['code'], 'embeddedQueryUnavailable')
         invalid_source = doc['source'] + '\n#let incomplete = ('
-        invalid = self.discover(doc, invalid_source, serial=5)
+        invalid = self.discover(doc, invalid_source, serial=7)
         self.assertFalse(invalid['syntaxValid'])
         self.assertTrue(all(not item['writable'] for item in invalid['occurrences']))
         self.assertEqual(invalid['source'], invalid_source)
         invalid_target = self.occurrence(invalid, 'weftext-query-first')
-        failure = self.run_embedded(doc, invalid_source, invalid_target['id'], serial=5, status=409)
+        failure = self.run_embedded(doc, invalid_source, invalid_target['id'], serial=7, status=409)
         self.assertEqual(failure['error']['code'], 'embeddedQueryUnavailable')
         ordinary = self.ordinary(doc['source'])
         plain = self.discover(ordinary, serial=1)
