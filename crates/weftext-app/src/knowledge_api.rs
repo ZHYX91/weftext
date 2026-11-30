@@ -5103,6 +5103,17 @@ mod tests {
         observe(&state, &context).unwrap();
         let facts = bundle(&state, &context).await.unwrap();
         let template_id = plan["preview"]["templateAfter"]["id"].as_str().unwrap();
+        let registered_template_available = |bundle: &Bundle| {
+            let catalog = template_catalog(bundle).unwrap();
+            let registered = catalog
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["id"] == template_id)
+                .expect("registered template must remain in the catalog");
+            registered["available"].as_bool().unwrap()
+        };
+        assert!(registered_template_available(&facts));
         let (source, original) = configured_template_source(
             &json!({"templateId":template_id,"parameters":{"body":"#panic(\"user\")"}}),
             &facts,
@@ -5182,8 +5193,7 @@ mod tests {
             )
             .is_err()
         );
-        let catalog = template_catalog(&changed).unwrap();
-        assert_eq!(catalog[1]["available"], false);
+        assert!(!registered_template_available(&changed));
     }
     #[cfg(windows)]
     #[tokio::test]
