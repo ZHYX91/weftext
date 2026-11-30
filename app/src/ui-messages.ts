@@ -2215,6 +2215,13 @@ export const zhCN = {
   "history.selectRecordHelp": "选择一条已保存记录，查看准确的只读 Typst 源码。保存时间来自提交时设备时钟；列表按记录的保存时间浏览，实际提交顺序另列；设备时钟回拨不改变原提交关系。",
   "history.sourceMetadata": "{p0} · {p1} 字节 · {p2}",
   "history.selectedSavedSourceHeading": "所选已保存版本 · 只读准确源码",
+  "reviewChange.previous": "上一处差异",
+  "reviewChange.next": "下一处差异",
+  "reviewChange.draft": "此处保留草稿",
+  "reviewChange.disk": "此处采用磁盘内容",
+  "reviewChange.position": "差异 {index} / {count}",
+  "reviewChange.sources": "查看完整基线与磁盘原文",
+  "reviewChange.manual": "手动编辑了合并稿。还原这些手动改动后可继续逐处选择。",
   "history.sourceOnlyHelp": "准确源码保持可读。当前仅提供源码查看；原配置或依赖缺失时不以当前设置替代旧版语义与排版。",
   "history.fixedSavedHeading": "当前已保存版本 · 本次读取固定",
   "history.fixedDraftHeading": "当前草稿快照 · 草稿 {p0} · 本次点击固定",
@@ -12651,6 +12658,13 @@ export interface MessageParamsMap {
   "history.selectRecordHelp": {  };
   "history.sourceMetadata": { p0: string; p1: string; p2: string };
   "history.selectedSavedSourceHeading": {  };
+  "reviewChange.previous": {  };
+  "reviewChange.next": {  };
+  "reviewChange.draft": {  };
+  "reviewChange.disk": {  };
+  "reviewChange.position": { index: number; count: number };
+  "reviewChange.sources": {  };
+  "reviewChange.manual": {  };
   "history.sourceOnlyHelp": {  };
   "history.fixedSavedHeading": {  };
   "history.fixedDraftHeading": { p0: number };
@@ -23803,6 +23817,16 @@ export const messageParamTypes = {
     "p2": "text"
   },
   "history.selectedSavedSourceHeading": {},
+  "reviewChange.previous": {},
+  "reviewChange.next": {},
+  "reviewChange.draft": {},
+  "reviewChange.disk": {},
+  "reviewChange.position": {
+    "index": "integer",
+    "count": "integer"
+  },
+  "reviewChange.sources": {},
+  "reviewChange.manual": {},
   "history.sourceOnlyHelp": {},
   "history.fixedSavedHeading": {},
   "history.fixedDraftHeading": {
@@ -35395,6 +35419,13 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "history.selectRecordHelp": "Select a saved record to view exact read-only Typst source. Save times come from the device clock at commit; the list browses recorded save times and shows actual commit order separately. Clock rollback does not change the original commit relationships.",
   "history.sourceMetadata": "{p0} · {p1} bytes · {p2}",
   "history.selectedSavedSourceHeading": "Selected saved version · exact read-only source",
+  "reviewChange.previous": "Previous change",
+  "reviewChange.next": "Next change",
+  "reviewChange.draft": "Keep draft here",
+  "reviewChange.disk": "Use disk here",
+  "reviewChange.position": "Change {index} of {count}",
+  "reviewChange.sources": "View complete base and disk sources",
+  "reviewChange.manual": "The merge contains manual edits. Undo those edits to resume choosing individual changes.",
   "history.sourceOnlyHelp": "Exact source remains readable. This view currently provides source only; missing original configuration or dependencies are not replaced with current settings to represent old semantics or layout.",
   "history.fixedSavedHeading": "Current saved version · fixed for this read",
   "history.fixedDraftHeading": "Current draft snapshot · draft {p0} · fixed at this click",

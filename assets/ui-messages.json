@@ -11477,6 +11477,13 @@
       "en-US": "Selected saved version · exact read-only source",
       "params": {}
     },
+    "reviewChange.previous": {"zh-CN": "上一处差异", "en-US": "Previous change", "params": {}},
+    "reviewChange.next": {"zh-CN": "下一处差异", "en-US": "Next change", "params": {}},
+    "reviewChange.draft": {"zh-CN": "此处保留草稿", "en-US": "Keep draft here", "params": {}},
+    "reviewChange.disk": {"zh-CN": "此处采用磁盘内容", "en-US": "Use disk here", "params": {}},
+    "reviewChange.position": {"zh-CN": "差异 {index} / {count}", "en-US": "Change {index} of {count}", "params": {"index": "integer", "count": "integer"}},
+    "reviewChange.sources": {"zh-CN": "查看完整基线与磁盘原文", "en-US": "View complete base and disk sources", "params": {}},
+    "reviewChange.manual": {"zh-CN": "手动编辑了合并稿。还原这些手动改动后可继续逐处选择。", "en-US": "The merge contains manual edits. Undo those edits to resume choosing individual changes.", "params": {}},
     "history.sourceOnlyHelp": {
       "zh-CN": "准确源码保持可读。当前仅提供源码查看；原配置或依赖缺失时不以当前设置替代旧版语义与排版。",
       "en-US": "Exact source remains readable. This view currently provides source only; missing original configuration or dependencies are not replaced with current settings to represent old semantics or layout.",

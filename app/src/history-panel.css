@@ -66,3 +66,8 @@
   .history-sidebar { border-right: 0; border-bottom: 1px solid var(--border, #d6dfd7); padding: 0 0 14px; }
   .history-versions { max-height: 25vh; }
 }
+
+.source-changes .history-actions { margin: 0 0 0.75rem; }
+.source-changes .review-current { outline: 2px solid currentColor; outline-offset: 1px; }
+.source-changes .review-current:empty { display: inline-block; width: 2px; height: 1em; vertical-align: text-bottom; }
+.source-changes .history-button[aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }

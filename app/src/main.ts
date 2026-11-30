@@ -30,6 +30,7 @@ import { everydayWritingCommands } from "./everyday-writing";
 import { EmbeddedQueryController, queryBasisWire } from "./embedded-query";
 import "./embedded-query.css";
 import { HistoryPanel } from "./history-panel";
+import { compareSourceChanges } from "./review-changes-view";
 import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import { DocumentSession, encodeLiteral, canRebindSaveAs, rebindCommittedSave, sourceConsumerNeedsComparison, sourceMoveComparisonMessage, uniqueRetainedDrafts } from "./session";
 import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingRange } from "./writing";
@@ -3315,7 +3316,9 @@ async function showDraftComparison(doc = current): Promise<void> {
                 pane.append(text);
                 columns.append(pane);
             }
-            form.append(columns);
+            const fullSources = el("details", "recovery-member");
+            fullSources.append(el("summary", "", uiMessage("reviewChange.sources")), columns);
+            form.append(fullSources);
             const variants = [...(doc.session.opened.recoveredDraftVariants ?? []), ...(fresh.recoveredDraftVariants ?? [])];
             for (const candidate of [doc.session.opened, fresh]) {
                 if (candidate.recoveredDraft != null && candidate.recoveredDraft !== initialMergeSource)
@@ -3347,10 +3350,24 @@ async function showDraftComparison(doc = current): Promise<void> {
             const merged = el("textarea", "text-input comparison-source");
             merged.value = initialMergeSource;
             merged.rows = 10;
+            let chosenSource = initialMergeSource;
+            const manual = el("p", "field-help", uiMessage("reviewChange.manual"));
+            manual.hidden = true;
+            const comparison = compareSourceChanges(initialMergeSource, fresh.source, uiMessage("history.currentDraftChoice"), uiMessage("shell.currentDiskContent"), source => {
+                chosenSource = source;
+                merged.value = source;
+            });
+            merged.addEventListener("input", () => {
+                const same = textareaSourceDraft(chosenSource, merged.value) === chosenSource;
+                comparison.setEditable(same);
+                manual.hidden = same;
+            });
+            form.prepend(comparison.element);
+            mergeLabel.append(manual);
             mergeLabel.append(merged);
             form.append(mergeLabel);
             const actions = el("div", "modal-actions");
-            actions.append(button(uiMessage("shell.closeKeepDraft"), () => close(null), "button-secondary"), button(uiMessage("shell.useDiskVersion"), () => close({ action: "discardRecovered", source: fresh.source }), "button-secondary"), button(uiMessage("shell.applyMergedDraft"), () => close({ action: "mergeRecovered", source: textareaSourceDraft(initialMergeSource, merged.value) }), "button-primary"));
+            actions.append(button(uiMessage("shell.closeKeepDraft"), () => close(null), "button-secondary"), button(uiMessage("shell.useDiskVersion"), () => close({ action: "discardRecovered", source: fresh.source }), "button-secondary"), button(uiMessage("shell.applyMergedDraft"), () => close({ action: "mergeRecovered", source: textareaSourceDraft(chosenSource, merged.value) }), "button-primary"));
             form.append(actions);
         });
         if (!result) {

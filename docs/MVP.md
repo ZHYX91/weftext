@@ -82,6 +82,8 @@ Hosted fragment navigation uses the exact retained target editor’s Draft seria
 
 Final-candidate real-system IME and the original 0.6.1 candidate-K cross-view Undo anomaly still require human revalidation. Automated regressions establish neither its original form/root cause nor real IME acceptance. Fixed Structural Tables, Number Suite and DocWen Assistant versions have partial earlier host observations, retaining original coverage and failures. Other reference plugins still have source/design review only; whole-version same-task comparisons and complete assistive-technology acceptance remain incomplete, without a parity claim. Existing verified 0.6.2 recognition/Office scope and limits remain intact.
 
+Saved-version comparisons support previous and next change. When a recovered draft differs from disk, each change can retain the draft or use the disk version before the author edits and explicitly applies the merge. Manual input suspends per-change replacement to protect edits.
+
 ## Launch and files
 
 The 0.7 host batch is being integrated. The following is its unified entry contract; native windows, preservation on close and installation acceptance remain incomplete. Windows UI uses `weftext.exe`, and the formal console uses `weftext-cli.exe`. Local UI and CLI share the one Core for the same physical profile, without a cloud account. An ordinary launch or repeated application activation opens Library; `--capture` opens only the independent Capture window. Local browser service requires explicit CLI `serve`. Controlled multiuser service uses its `--server-config`; see [Server](SERVER.md) and [CLI](CLI.md).
