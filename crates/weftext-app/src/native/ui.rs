@@ -820,6 +820,9 @@ impl Reducer {
                     return Err(failed());
                 }
                 self.admission_epoch = admission_epoch;
+                if !self.tray.accepts_callbacks() {
+                    self.tray.request_restore(Instant::now());
+                }
                 let key = id(kind);
                 if let Some(surface) = self.surfaces.get_mut(&key) {
                     if surface.initial_readiness.expired() {
@@ -1101,6 +1104,7 @@ impl Reducer {
         }
         if self.core_retirement.is_none() {
             self.core_retirement = Some(Instant::now());
+            self.tray.retire();
             if self.native_notice.close().is_err() {
                 self.fatal = true;
                 self.wake.fail();
@@ -1657,6 +1661,9 @@ impl Reducer {
             }
             Event::ExternalUrl(uri) => self.notice(Notice::ExternalUrl(uri))?,
             Event::Tray(code) => {
+                if !self.tray.accepts_callbacks() {
+                    return Ok(());
+                }
                 // shellapi.h defines NIN_KEYSELECT as NIN_SELECT | NINF_KEY(1).
                 if code == windows::Win32::UI::Shell::NIN_SELECT
                     || code == (windows::Win32::UI::Shell::NIN_SELECT | 1)
@@ -1671,7 +1678,7 @@ impl Reducer {
                     self.notice(Notice::Action(action))?;
                 }
             }
-            Event::TaskbarCreated => self.tray.restore()?,
+            Event::TaskbarCreated => self.tray.request_restore(Instant::now()),
             Event::Quit => self.notice(Notice::Action(Action::Exit))?,
         }
         Ok(())
@@ -1772,6 +1779,13 @@ fn run(
         }
         if wake.failed() {
             reducer.fatal = true;
+        }
+        if !reducer.fatal
+            && terminal.accepts_commands()
+            && !reducer.owner_lifetime.is_closing()
+            && reducer.visibility.accepts_exposure()
+        {
+            reducer.tray.advance_restore(Instant::now());
         }
         if let Some(stopped) = reducer.core_retirement {
             if pending.get() == 0 {
