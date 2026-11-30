@@ -2431,10 +2431,68 @@ fn readonly_native_literal_discussions_keep_escaped_and_wrapped_display_scopes()
     }));
 }
 
-/// Exercise Writer's real DOCX reader and writer. Run explicitly with an installed office.
 #[test]
 #[ignore = "requires LibreOffice Writer (WEFTEXT_SOFFICE or soffice on PATH)"]
 fn libreoffice_round_trip_reimports_comment_and_pending_text_changes() {
+    review_round_trip(|original, saved| {
+        std::process::Command::new(
+            std::env::var_os("WEFTEXT_SOFFICE").unwrap_or_else(|| "soffice".into()),
+        )
+        .args([
+            "--headless",
+            "--convert-to",
+            "docx:Office Open XML Text",
+            "--outdir",
+        ])
+        .arg(saved)
+        .arg(original)
+        .output()
+        .unwrap()
+    });
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires installed desktop Microsoft Word in an interactive Windows user session"]
+fn microsoft_word_round_trip_reimports_comment_and_pending_text_changes() {
+    review_round_trip(|original, saved| {
+        // A new automation instance opens only the temporary exported copy.
+        std::process::Command::new("powershell.exe")
+            .env("WEFTEXT_WORD_INPUT", original)
+            .env("WEFTEXT_WORD_SAVED", saved.join("review.docx"))
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                r#"
+$ErrorActionPreference = 'Stop'
+$word = New-Object -ComObject Word.Application
+try {
+    $word.Visible = $false
+    $word.DisplayAlerts = 0
+    $word.AutomationSecurity = 3
+    $doc = $word.Documents.Open($env:WEFTEXT_WORD_INPUT, $false, $true, $false)
+    try {
+        $missing = [Type]::Missing
+        $doc.SaveAs2($env:WEFTEXT_WORD_SAVED, 16, $missing, $missing, $false)
+    } finally { $doc.Close(0) }
+    $saved = $word.Documents.Open($env:WEFTEXT_WORD_SAVED, $false, $true, $false)
+    try {
+        if ($saved.Comments.Count -lt 1 -or $saved.Revisions.Count -lt 2) {
+            throw 'The reopened Word document is missing comments or tracked changes.'
+        }
+    } finally { $saved.Close(0) }
+} finally { $word.Quit(0) }
+"#,
+            ])
+            .output()
+            .unwrap()
+    });
+}
+
+fn review_round_trip(
+    save_in_office: impl FnOnce(&std::path::Path, &std::path::Path) -> std::process::Output,
+) {
     let dir = TempDir::new().unwrap();
     let source = "Scope note.\n\nOriginal text.";
     let output = render(source, &dir);
@@ -2468,21 +2526,10 @@ fn libreoffice_round_trip_reimports_comment_and_pending_text_changes() {
     )
     .unwrap();
     let original = dir.path().join("review.docx");
-    let saved = dir.path().join("writer");
+    let saved = dir.path().join("saved");
     std::fs::create_dir(&saved).unwrap();
     std::fs::write(&original, exported.bytes).unwrap();
-    let office = std::env::var_os("WEFTEXT_SOFFICE").unwrap_or_else(|| "soffice".into());
-    let result = std::process::Command::new(office)
-        .args([
-            "--headless",
-            "--convert-to",
-            "docx:Office Open XML Text",
-            "--outdir",
-        ])
-        .arg(&saved)
-        .arg(&original)
-        .output()
-        .unwrap();
+    let result = save_in_office(&original, &saved);
     assert!(
         result.status.success(),
         "{}",

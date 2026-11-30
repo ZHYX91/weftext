@@ -1,5 +1,14 @@
 // Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.
 export const zhCN = {
+  "home.title": "首页",
+  "home.captureInbox": "本机速记收件箱",
+  "home.reviews": "待处理批注与建议",
+  "home.loading": "正在读取…",
+  "home.emptyInbox": "没有待处理的速记草稿。",
+  "home.emptyReviews": "当前资料库没有待处理的讨论或建议。",
+  "home.reviewPartial": "部分批注文件未能读取。",
+  "home.more": "继续查看",
+  "home.refresh": "刷新列表",
   "librarySearch.title": "搜索全库原文与批注",
   "librarySearch.more": "继续搜索其余笔记",
   "librarySearch.run": "搜索",
@@ -924,16 +933,26 @@ export const zhCN = {
   "queryPlan.sortFieldLabel": "排序属性",
   "queryPlan.sortDirectionLabel": "排序方向",
   "queryPlan.addSort": "添加排序",
+  "queryPlan.groupSortHelp": "分组后按输出列排序。原有排序表达式会保留，引用原笔记字段的项可移除后重新添加。",
+  "queryPlan.nullPlacement": "空值位置",
+  "queryPlan.metric": "汇总指标",
+  "queryPlan.groupKey": "分组键",
+  "queryPlan.outputName": "输出列名",
+  "queryPlan.removeColumn": "移除此列",
+  "queryPlan.addKey": "仅添加分组键",
+  "queryPlan.editFunction": "此指标的汇总方式",
+  "queryPlan.noNewKey": "不添加分组键",
+  "queryPlan.expressionField": "字段与参数（Ctrl+空格）",
+  "queryPlan.insertField": "插入到表达式",
+  "queryPlan.invalidGroup": "分组需要键和指标列表，每列都需要名称和有效表达式。",
   "queryPlan.groupingDisclosure": "分组与汇总（作者查询）",
   "queryPlan.groupFieldLabel": "汇总分组属性",
-  "queryPlan.aggregateAllRows": "所有行汇总",
   "queryPlan.aggregateFunctionLabel": "汇总方式",
   "queryAggregate.count": "计数",
   "queryAggregate.minimumValue": "最小值",
   "queryAggregate.maximumValue": "最大值",
   "queryPlan.aggregateFieldLabel": "汇总值属性",
-  "queryPlan.adoptGroupingHelp": "采用后替换当前分组／汇总；结果没有原字段写入目标。这里只改本次作者查询，个人视图分组在“视图”中设置。",
-  "queryPlan.adoptGrouping": "采用分组汇总",
+  "queryPlan.adoptGrouping": "添加分组和指标",
   "queryPlan.removeGrouping": "移除作者分组汇总",
   "queryPlan.takeLabel": "查询显示上限",
   "queryCall.ownerHelp": "共享定义归属：{p0}；只修改本次调用，不修改归属笔记。",
@@ -10546,6 +10565,15 @@ export const zhCN = {
 
 export type MessageKey = keyof typeof zhCN;
 export interface MessageParamsMap {
+  "home.title": {  };
+  "home.captureInbox": {  };
+  "home.reviews": {  };
+  "home.loading": {  };
+  "home.emptyInbox": {  };
+  "home.emptyReviews": {  };
+  "home.reviewPartial": {  };
+  "home.more": {  };
+  "home.refresh": {  };
   "librarySearch.title": {  };
   "librarySearch.more": {  };
   "librarySearch.run": {  };
@@ -11470,15 +11498,25 @@ export interface MessageParamsMap {
   "queryPlan.sortFieldLabel": {  };
   "queryPlan.sortDirectionLabel": {  };
   "queryPlan.addSort": {  };
+  "queryPlan.groupSortHelp": {  };
+  "queryPlan.nullPlacement": {  };
+  "queryPlan.metric": {  };
+  "queryPlan.groupKey": {  };
+  "queryPlan.outputName": {  };
+  "queryPlan.removeColumn": {  };
+  "queryPlan.addKey": {  };
+  "queryPlan.editFunction": {  };
+  "queryPlan.noNewKey": {  };
+  "queryPlan.expressionField": {  };
+  "queryPlan.insertField": {  };
+  "queryPlan.invalidGroup": {  };
   "queryPlan.groupingDisclosure": {  };
   "queryPlan.groupFieldLabel": {  };
-  "queryPlan.aggregateAllRows": {  };
   "queryPlan.aggregateFunctionLabel": {  };
   "queryAggregate.count": {  };
   "queryAggregate.minimumValue": {  };
   "queryAggregate.maximumValue": {  };
   "queryPlan.aggregateFieldLabel": {  };
-  "queryPlan.adoptGroupingHelp": {  };
   "queryPlan.adoptGrouping": {  };
   "queryPlan.removeGrouping": {  };
   "queryPlan.takeLabel": {  };
@@ -21090,6 +21128,15 @@ export interface MessageParamsMap {
   "personalInput.copyFinished": {  };
 }
 export const messageParamTypes = {
+  "home.title": {},
+  "home.captureInbox": {},
+  "home.reviews": {},
+  "home.loading": {},
+  "home.emptyInbox": {},
+  "home.emptyReviews": {},
+  "home.reviewPartial": {},
+  "home.more": {},
+  "home.refresh": {},
   "librarySearch.title": {},
   "librarySearch.more": {},
   "librarySearch.run": {},
@@ -22278,15 +22325,25 @@ export const messageParamTypes = {
   "queryPlan.sortFieldLabel": {},
   "queryPlan.sortDirectionLabel": {},
   "queryPlan.addSort": {},
+  "queryPlan.groupSortHelp": {},
+  "queryPlan.nullPlacement": {},
+  "queryPlan.metric": {},
+  "queryPlan.groupKey": {},
+  "queryPlan.outputName": {},
+  "queryPlan.removeColumn": {},
+  "queryPlan.addKey": {},
+  "queryPlan.editFunction": {},
+  "queryPlan.noNewKey": {},
+  "queryPlan.expressionField": {},
+  "queryPlan.insertField": {},
+  "queryPlan.invalidGroup": {},
   "queryPlan.groupingDisclosure": {},
   "queryPlan.groupFieldLabel": {},
-  "queryPlan.aggregateAllRows": {},
   "queryPlan.aggregateFunctionLabel": {},
   "queryAggregate.count": {},
   "queryAggregate.minimumValue": {},
   "queryAggregate.maximumValue": {},
   "queryPlan.aggregateFieldLabel": {},
-  "queryPlan.adoptGroupingHelp": {},
   "queryPlan.adoptGrouping": {},
   "queryPlan.removeGrouping": {},
   "queryPlan.takeLabel": {},
@@ -33523,6 +33580,15 @@ export const messageParamTypes = {
 } as const;
 
 export const enUS: Readonly<Record<MessageKey, string>> = {
+  "home.title": "Home",
+  "home.captureInbox": "Local capture inbox",
+  "home.reviews": "Open discussions and pending suggestions",
+  "home.loading": "Loading…",
+  "home.emptyInbox": "No capture drafts need attention.",
+  "home.emptyReviews": "This library has no open discussions or pending suggestions.",
+  "home.reviewPartial": "Some annotation files could not be read.",
+  "home.more": "Show more",
+  "home.refresh": "Refresh list",
   "librarySearch.title": "Search library text and annotations",
   "librarySearch.more": "Search remaining notes",
   "librarySearch.run": "Search",
@@ -34447,16 +34513,26 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "queryPlan.sortFieldLabel": "Sort property",
   "queryPlan.sortDirectionLabel": "Sort direction",
   "queryPlan.addSort": "Add sort",
+  "queryPlan.groupSortHelp": "Grouped rows sort by output columns. Existing sort expressions are preserved. Remove and re-add any terms that still reference note fields.",
+  "queryPlan.nullPlacement": "Null placement",
+  "queryPlan.metric": "Aggregate metric",
+  "queryPlan.groupKey": "Group key",
+  "queryPlan.outputName": "Output column name",
+  "queryPlan.removeColumn": "Remove column",
+  "queryPlan.addKey": "Add group key only",
+  "queryPlan.editFunction": "Function for this metric",
+  "queryPlan.noNewKey": "No additional group key",
+  "queryPlan.expressionField": "Fields and parameters (Ctrl+Space)",
+  "queryPlan.insertField": "Insert into expression",
+  "queryPlan.invalidGroup": "A group needs key and metric lists with named columns and valid expressions.",
   "queryPlan.groupingDisclosure": "Grouping and aggregates (author's query)",
   "queryPlan.groupFieldLabel": "Aggregate grouping property",
-  "queryPlan.aggregateAllRows": "Aggregate all rows",
   "queryPlan.aggregateFunctionLabel": "Aggregate function",
   "queryAggregate.count": "Count",
   "queryAggregate.minimumValue": "Minimum",
   "queryAggregate.maximumValue": "Maximum",
   "queryPlan.aggregateFieldLabel": "Aggregate value property",
-  "queryPlan.adoptGroupingHelp": "Adopting replaces the current grouping / aggregates; results have no original field write target. This changes only this author's query. Set personal view grouping under View.",
-  "queryPlan.adoptGrouping": "Adopt grouping and aggregates",
+  "queryPlan.adoptGrouping": "Add grouping and metric",
   "queryPlan.removeGrouping": "Remove author's grouping and aggregates",
   "queryPlan.takeLabel": "Query display limit",
   "queryCall.ownerHelp": "Shared definition owner: {p0}. Only this invocation is changed, not the owning note.",

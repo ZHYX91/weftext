@@ -254,7 +254,7 @@ export interface KnowledgePanel {
     environmentChanged(root: string): void;
     refresh(): Promise<void>;
     selectTab(tab: KnowledgePanelTab): void;
-    revealAnnotation(id: string): void;
+    revealAnnotation(id: string, pendingOnly?: boolean): void;
     beginSelectionReview(basis: KnowledgeContext, kind: "comment" | "suggestion"): void;
     attachSurface(surface: HTMLElement | null, mappings?: KnowledgeTextMapping[]): void;
     dispose(): void;
@@ -2126,7 +2126,11 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             container.querySelector<HTMLTextAreaElement>("[data-selection-review-body]")?.focus();
         },
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
-        revealAnnotation(id) {
+        revealAnnotation(id, pendingOnly) {
+            if (pendingOnly && !snapshot?.annotations?.some(row => (row.id === id || row.annotationId === id) &&
+                (row.reviewState === "open" || row.purpose === "suggestion" && row.suggestionState === "pending"))) {
+                throw new UiError(uiMessage("queryHit.changed"));
+            }
             closeGuard.assertMutable(); tab = "annotations"; reviewFilter = "all"; render();
             const card = Array.from(container.querySelectorAll<HTMLElement>("[data-annotation-id]")).find(item => item.dataset.annotationId === id);
             if (!card) throw new UiError(uiMessage("queryHit.changed"));

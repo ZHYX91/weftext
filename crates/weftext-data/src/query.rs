@@ -140,6 +140,24 @@ pub struct QueryGroup {
     pub keys: Vec<QueryColumn>,
     pub aggregates: Vec<QueryAggregate>,
 }
+impl QueryGroup {
+    pub(crate) fn validate_output_names(&self) -> Result<()> {
+        let mut seen = BTreeSet::new();
+        for name in self
+            .keys
+            .iter()
+            .map(|k| &k.name)
+            .chain(self.aggregates.iter().map(|a| &a.name))
+        {
+            if name.is_empty() || !seen.insert(name) {
+                return Err(DataError::new(
+                    UiMessage::error_data_query_advanced_duplicate_group_column(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryPlan {
@@ -2652,6 +2670,7 @@ pub(crate) fn execute_query_leaf_traced(
         })
         .collect::<Result<Vec<_>>>()?;
     let (group_keys, aggregates) = if let Some(g) = &plan.group {
+        g.validate_output_names()?;
         let k = g
             .keys
             .iter()
@@ -3978,21 +3997,15 @@ fn upsert_saved_query_impl(
                 DataError::new(weftext_messages::UiMessage::error_data_query_definition_insertion_requires_qualified_root())
             })?;
         if let Some(at) = insertion {
+            let unavailable = || {
+                DataError::unavailable(UiMessage::error_engine_editor_body_insertion_unavailable())
+            };
             if at < root.to {
-                return Err(DataError::unavailable(
-                    weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(),
-                ));
+                return Err(unavailable());
             }
-            let text = weftext_engine::format_body_insertion(
-                source,
-                at,
-                &format!("#{declaration}"),
-            )
-            .map_err(|_| {
-                DataError::unavailable(
-                    weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(),
-                )
-            })?;
+            let text =
+                weftext_engine::format_body_insertion(source, at, &format!("#{declaration}"))
+                    .map_err(|_| unavailable())?;
             (at, at, text)
         } else {
             let from = root.to;

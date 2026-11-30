@@ -73,3 +73,23 @@ test("personal columns cannot silently bind the same output name after schema re
   assert.notEqual(occurrenceProjection(plan, "replacement-field-domain"), retained);
   assert.notEqual(occurrenceProjection({ ...plan, select: [{ name: "status", expr: "title" }] }, "original-field-domain"), retained);
 });
+
+test("aggregate additions preserve raw expressions and aliases, choose distinct output names and check known types", async () => {
+  const { extendQueryGroup, supportsAggregate, groupWithKey } = await import("./query-grouping");
+  const { parseQueryPlan } = await import("./query-plan");
+  const before = { keys: [{ name: "price", expr: "custom(a + b)" }], aggregates: [{ name: "count", op: "count" as const }] };
+  const field = { key: "price", expr: 'field("money/amount")' };
+  const once = groupWithKey(before, field);
+  assert.deepEqual(once.keys.map(key => key.name), ["price", "price_2"]);
+  const { group } = extendQueryGroup(once, field, "avg", field);
+  assert.deepEqual(group.aggregates, [{ name: "count", op: "count" }, { name: "avg_price", op: "avg", expr: field.expr }]);
+  assert.deepEqual(extendQueryGroup(group, field, "avg", field).group, group);
+  assert.equal(before.keys.length, 1);
+  assert.ok(supportsAggregate("avg", {kind:"scalar", semantic:"decimal"}, schema));
+  assert.ok(!supportsAggregate("avg", {kind:"scalar", semantic:"text"}, schema));
+  assert.ok(supportsAggregate("countDistinct", {kind:"scalar", semantic:"text"}, schema));
+  assert.deepEqual(parseQueryPlan(JSON.stringify({ group })).group, group);
+  assert.throws(() => parseQueryPlan(JSON.stringify({group: {keys: group.keys, aggregates: [{name:"price",op:"count"}]}})));
+  assert.throws(() => parseQueryPlan('{"group":{"keys":[],"aggregates":[{"name":"n","op":"count","expr":"title"}]}}'));
+  assert.throws(() => parseQueryPlan('{"group":{"keys":[],"aggregates":[{"name":"n","op":"sum"}]}}'));
+});

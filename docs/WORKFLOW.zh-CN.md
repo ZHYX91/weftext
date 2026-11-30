@@ -132,6 +132,17 @@ Windows 作业总预算为 150 分钟，容纳顺序执行的完整 CLI、Rust �
 
 `scripts/test_everyday_browser.mjs` 的本地及托管日常任务通过实际功能区进入相应命令；托管文档返回检查使用中央画布和源码编辑器各自的非零滚动位置，不以页面的 `window.scrollY` 代替画布位置。
 
+### 正文选词改写对照
+
+2026-11-30，在 Linux、Chromium 158.0.8127.0、1120 × 760 视口中，对 Gallery 0.4.1 和 Weftext 开发前端 [`4ccbab6a`](https://github.com/ZHYX91/weftext/commit/4ccbab6a841d91a3074c0d775e0b1d2affea22f1) 使用相同的人造段落。复现时，打开含有 `Paragraph 45 before the chapter.` 的文档，双击选中 `before`，用键盘输入 `after`，再核对整句及阅读位置。
+
+| 环境 | 操作与实测结果 |
+| --- | --- |
+| Gallery | 等待段落可编辑后，在正文原地替换选词并移开焦点。核对本地 `doc.html` 已写入新句，重新加载后仍能读到。首次运行未确认段落已可编辑，未取得完整结果。随后等待可编辑段落就绪，连续两轮通过。 |
+| Weftext | 在连续阅读中选词，点击“编辑此处”，确认源码编辑器仅选中该词，再键入替换词并返回阅读。新句出现在当前可见区域。使用真实工作区前端和 `scripts/test_reading_edit_switch_browser.mjs` 的受控 Core、渲染与 Draft 接口，安装版保存和重开另行验收。 |
+
+另在独立测试库为 Obsidian 1.15.1 配置了 Dataview 0.5.68、Tasks 8.7.0 和 Omnisearch 1.32.0。系统拒绝 Electron 创建单实例套接字，未进入可交互窗口。本次没有可编辑的 Notion 测试工作区，也没有已安装的系统中文输入法，三项均未取得同任务结果。
+
 ## 发布
 
 当前 `python scripts/mvp.py check` 检查本地实现，`package` 生成带源码和声明的本地候选，不上传发布。正式发布复用已验收的同一产物，不在发布步骤重新构建另一份。发布前明确目标版本、平台、未通过项和用户授权；发布后核对下载内容及最小运行场景。

@@ -2,6 +2,7 @@
 //! proposals; all persistent changes enter the existing Core operation journal.
 mod library_search;
 mod resource_citations;
+mod review_queue;
 
 use super::{ApiError, ApiResult, AppState, core_call, location, remember, value};
 #[cfg(test)]
@@ -30,6 +31,7 @@ pub(crate) fn router() -> Router<AppState> {
             post(resource_citations::citations),
         )
         .route("/api/knowledge/search", post(library_search::search))
+        .route("/api/knowledge/review-queue", post(review_queue::read))
         .route("/api/knowledge/read", post(read))
         .route("/api/knowledge/proofread", post(proofread))
         .route("/api/knowledge/prepare", post(prepare))

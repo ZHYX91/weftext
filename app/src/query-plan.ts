@@ -82,6 +82,7 @@ export function validateQueryPredicate(predicate: unknown): void {
     visit(predicate, 0);
 }
 
+export const aggregateOps = ["count", "countValues", "countDistinct", "sum", "avg", "min", "max"] as const;
 export interface QueryPlan {
     scope: {
         directory?: string;
@@ -107,7 +108,7 @@ export interface QueryPlan {
         }[];
         aggregates: {
             name: string;
-            op: "count" | "sum" | "min" | "max" | "avg" | "countDistinct" | "countValues";
+            op: typeof aggregateOps[number];
             expr?: string;
         }[];
     };
@@ -217,6 +218,30 @@ export function parseQueryJson(source: string): unknown {
     value(0);
     return parsed;
 }
+/** Keep incomplete group edits visible in the draft; reject them before adopting a plan. */
+export function validateQueryGroup(value: unknown): void {
+    const invalid = () => new UiError(message("queryPlan.invalidGroup"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
+    const group = value as Record<string, unknown>;
+    if (!Array.isArray(group.keys) || !Array.isArray(group.aggregates) || Object.keys(group).some(k => k !== "keys" && k !== "aggregates"))
+        throw invalid();
+    const names = new Set<string>();
+    for (const [kind, list] of [["keys", group.keys], ["aggregates", group.aggregates]] as const) {
+        for (const item of list) {
+            if (!item || typeof item !== "object" || Array.isArray(item) || typeof item.name !== "string" || !item.name.length)
+                throw invalid();
+            if (names.has(item.name)) throw new UiError(message("error.data.queryAdvanced.duplicateGroupColumn"));
+            names.add(item.name);
+            const metric = kind === "aggregates";
+            if (Object.keys(item).some(k => k !== "name" && k !== "expr" && !(metric && k === "op"))) throw invalid();
+            if (metric && !aggregateOps.includes(item.op)) throw new UiError(message("error.data.query.unknownAggregate"));
+            if (metric && item.op === "count") {
+                if (item.expr != null) throw new UiError(message("error.data.query.rowCountAggregateRejectsExpression"));
+            } else if (typeof item.expr !== "string" || !item.expr.trim()) throw invalid();
+        }
+    }
+}
+
 /** Structural checks only; the shared compiler owns CEL, schema and producer validation. */
 export function parseQueryPlan(source: string): QueryPlan {
     const parsed = parseQueryJson(source);
@@ -258,6 +283,7 @@ export function parseQueryPlan(source: string): QueryPlan {
             if (plan[key] != null && (!Array.isArray(plan[key]) || (plan[key] as unknown[]).some(item => !item || typeof item !== "object" || typeof (item as Record<string, unknown>).expr !== "string")))
                 throw new UiError(displayMessage("queryValidation.expressionArrayRequired", { p0: uiDisplayParameter(key) }));
         if (plan.where != null) validateQueryPredicate(plan.where);
+        if (plan.group != null) validateQueryGroup(plan.group);
         if (plan.take != null && (!Number.isSafeInteger(plan.take) || Number(plan.take) < 1))
             throw new UiError(message("queryValidation.invalidWhereOrTake"));
         const advanced = plan.advanced as QueryPlan["advanced"];

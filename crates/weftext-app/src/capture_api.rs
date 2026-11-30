@@ -12,6 +12,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/capture/draft/create", post(create))
         .route("/api/capture/draft/read", post(read))
         .route("/api/capture/draft/list", post(list))
+        .route("/api/capture/inbox", post(inbox))
         .route("/api/capture/draft/storage", post(storage))
         .route("/api/capture/draft/input", post(input))
         .route("/api/capture/draft/input-mutation", post(input_mutation))
@@ -319,6 +320,78 @@ async fn resolve(State(state): State<AppState>, RequestJson(req): RequestJson<Re
         })
         .await?,
     )?))
+}
+/// A device-owner view of retained drafts. Never send full private form inputs,
+/// frozen wires or other authors' recovery fields into the Library welcome view.
+async fn inbox(State(state): State<AppState>, RequestJson(_req): RequestJson<Empty>) -> ApiResult {
+    let items = core_call(&state, |core| {
+        Ok(core.list_capture_drafts()?.iter().filter_map(|draft| {
+            let label = inbox_preview(&draft.current_input, draft.input_cut, draft.pending.is_some())?;
+            Some(serde_json::json!({"id":draft.draft_id,"label":label,
+                "target":draft.target.as_ref().map(|t| &t.root_hint),"pending":draft.pending.is_some()}))
+        }).collect::<Vec<_>>())
+    }).await?;
+    Ok(Json(serde_json::json!(items)))
+}
+
+fn inbox_preview(
+    input: &CaptureInput,
+    cut: weftext_core::CaptureInputCut,
+    pending: bool,
+) -> Option<Option<String>> {
+    if cut == weftext_core::CaptureInputCut::AuthorOnly {
+        return Some(None);
+    }
+    let text = [&input.title, &input.name, &input.body];
+    // After a successful capture, Core retains the destination, template and types
+    // as preferences. Only an original pending effect or unconsumed input belongs here.
+    if !pending
+        && text.iter().all(|t| t.utf16.is_empty())
+        && input.fields.is_empty()
+        && input.raw_inputs.is_empty()
+        && input.detached_raw_inputs.is_empty()
+        && input.parameters_text.utf16.is_empty()
+    {
+        return None;
+    }
+    Some(text.iter().find_map(|text| {
+        let preview = String::from_utf16_lossy(&text.utf16[..text.utf16.len().min(160)]);
+        preview
+            .lines()
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .map(str::to_owned)
+    }))
+}
+
+#[cfg(test)]
+mod inbox_tests {
+    use super::*;
+    use weftext_core::{CaptureInputCut, CaptureText};
+
+    #[test]
+    fn retained_preferences_alone_are_empty_and_author_only_recovery_never_previews_form_contents()
+    {
+        let mut input = CaptureInput {
+            template_id: Some("Meeting".into()),
+            type_ids: vec!["task".into()],
+            ..Default::default()
+        };
+        assert_eq!(inbox_preview(&input, CaptureInputCut::Full, false), None);
+        assert_eq!(
+            inbox_preview(&input, CaptureInputCut::Full, true),
+            Some(None)
+        );
+        input.body = CaptureText::from_text("手写材料\nOther line");
+        assert_eq!(
+            inbox_preview(&input, CaptureInputCut::Full, false),
+            Some(Some("手写材料".into()))
+        );
+        assert_eq!(
+            inbox_preview(&input, CaptureInputCut::AuthorOnly, false),
+            Some(None)
+        );
+    }
 }
 async fn list(State(state): State<AppState>, RequestJson(_req): RequestJson<Empty>) -> ApiResult {
     Ok(Json(value(

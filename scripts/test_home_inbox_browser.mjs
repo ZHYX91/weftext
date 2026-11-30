@@ -1,0 +1,92 @@
+// Mount the local product Home, Capture form and annotation panel. The HTTP
+// fixture owns only the Core records; no native host or real user data is used.
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { chromium } from './_browser_runtime.mjs';
+import { createServer } from '../app/node_modules/vite/dist/node/index.js';
+
+const root = fileURLToPath(new URL('../app/', import.meta.url));
+const server = await createServer({root, configFile: false, server: {host: '127.0.0.1', port: 0, hmr: false}});
+let browser;
+try {
+    await server.listen();
+    browser = await chromium.launch({executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE});
+    const page = await browser.newPage({locale: 'zh-CN'});
+    page.setDefaultTimeout(10000);
+    const source = 'Review me', hash = createHash('sha256').update(source).digest('hex');
+    const doc = {sessionId:'session',viewInputId:'input',root:'/fixture',path:'/fixture/Doc/Doc.typ',workspaceId:'library',nodeId:'node',kind:'managed',source,baseId:hash};
+    // The note was admitted after the old sidebar snapshot.
+    const inventory = {root:doc.root,workspaceId:doc.workspaceId,status:'ready',complete:true,entries:[],warnings:[]};
+    const captureId = randomUUID(), mutation = randomUUID(), device = randomUUID();
+    const thread = {id:'review',annotationId:'review',purpose:'comment',reviewState:'open',body:'Which edition?',targetResolution:'exact'};
+    const requests = [], errors = [];
+    let input, holdRead, unblockRead;
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/api/**', async route => {
+        const path = new URL(route.request().url()).pathname;
+        const body = route.request().postDataJSON() ?? {};
+        requests.push({path, body});
+        const absent = {status:'absent',text:null,range:null,construct:null,encoding:null};
+        const fixtures = {
+            '/api/bootstrap':{inventory,initialDocument:null,recoveries:[]},
+            '/api/library/open':inventory,
+            '/api/capture/inbox':[{id:captureId, label:'Original capture',target:null,pending:false}],
+            '/api/capture/identity':{id:device,isCurrent:true},
+            '/api/capture/draft/read':{version:2,draftId:captureId,revision:1,inputRevision:1,inputCut:'full',pending:null,target:null,currentInput:input,lastMutation:{kind:'create',mutationId:mutation,fingerprint:hash,resultingRevision:1}},
+            '/api/capture/draft/flush':{draftId:captureId,recordRevision:1,inputRevision:1,inputCut:'full',lastMutationId:mutation,pendingOperationId:null,recordDigest:hash},
+            '/api/knowledge/review-queue':{items:[{id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion'}],complete:true,next:null},
+            '/api/data/open':doc, '/api/open':doc,
+            '/api/navigation/tags':{baseId:'tags',complete:true,tags:[]},
+            '/api/editor-map':{sourceHash:hash,serial:body.serial,syntaxValid:true,literalRegions:[],structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,notes:{sourceHash:hash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash:hash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]},
+            '/api/render':{ok:false,tree:null,diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source},
+            '/api/query/embedded/discover':{serial:body.serial,source,sourceHash:hash,syntaxValid:true,occurrences:[]},
+            '/api/knowledge/read':{graph:null, headingStructure:null, links:[],diagnostics:null,renderedLinks:[],propertyReferences:{coverage:'complete',items:[],diagnostics:[]},citations:null,mentions:null,annotations:[thread],annotationStatus:'valid',annotationDiagnostics:[],templates:[],trash:[],warnings:[],errors:[]},
+            '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
+        };
+        if (path === '/api/capture/draft/read' && holdRead) await holdRead;
+        return route.fulfill(path in fixtures ? {json: fixtures[path]} : {status:404,json:{}});
+    });
+    await page.goto('http://127.0.0.1:' + server.httpServer.address().port);
+    input = await page.evaluate(async () => {
+        const {emptyCaptureInput, captureText} = await import('/src/capture-draft-state.ts');
+        const input = emptyCaptureInput();
+        input.body = captureText('Original retained material');
+        return input;
+    });
+    const captures = page.getByRole('button',{name:'本机速记收件箱',exact:true});
+    await captures.waitFor();
+    assert.equal(requests.some(r=>r.path==='/api/capture/inbox' || r.path==='/api/knowledge/review-queue'), false);
+    await captures.click();
+    const inbox = page.getByRole('dialog',{name:'本机速记收件箱'});
+    holdRead = new Promise(resolve => {unblockRead=resolve;});
+    await inbox.getByRole('button',{name:'Original capture'}).click();
+    const loading = page.locator('dialog.home-inbox').last();
+    await loading.getByRole('status').getByText('正在读取…').waitFor();
+    await loading.getByRole('button',{name:'关闭',exact:true}).click();
+    const reads = requests.filter(r => r.path==='/api/capture/draft/read').length;
+    holdRead = null; unblockRead();
+    await inbox.getByRole('button',{name:'Original capture'}).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('dialog textarea')].some(t=>t.value==='Original retained material' && !t.closest('[inert]')));
+    const active = page.locator('dialog.home-inbox').last();
+    await active.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelectorAll('dialog.home-inbox[open]').length===1);
+    assert.ok(requests.filter(r => r.path==='/api/capture/draft/read').length>reads);
+    assert.ok(requests.filter(r => r.path==='/api/capture/draft/read').every(r=>r.body.draftId===captureId));
+    assert.ok(requests.some(r => r.path==='/api/capture/draft/flush' && r.body.draftId===captureId));
+    assert.ok(!requests.some(r=>r.path==='/api/capture/draft/create'));
+    await inbox.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByRole('button',{name:'待处理批注与建议',exact:true}).click();
+    const reviews = page.getByRole('dialog',{name:'待处理批注与建议'});
+    await reviews.getByRole('button',{name:'Which edition?'}).click();
+    const card = page.locator('[data-annotation-id="review"]');
+    await card.waitFor({state:'visible'}).catch(async error=>{ console.error(await page.locator('dialog[open]').allTextContents(), requests.map(r=>r.path).slice(-40),errors);throw error; });
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-annotation-id')==='review');
+    assert.equal(await card.getByRole('button',{name:'解决',exact:true}).count(),1);
+    assert.ok(requests.some(r=>r.path==='/api/data/open' && r.body.entityKey==='weftext-node://library/node'));
+    await page.getByRole('button',{name:'首页',exact:true}).click();
+    await captures.waitFor();
+    assert.equal(await page.locator('.document-tab').count(),1);
+    assert.deepEqual(errors,[]);
+    console.log('PASS: Home resumes and closes the original Capture draft and opens the live review discussion, retaining its document tab.');
+} finally { await browser?.close(); await server.close(); }

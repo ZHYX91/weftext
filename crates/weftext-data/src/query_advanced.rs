@@ -2440,19 +2440,7 @@ fn transform(
             .iter()
             .map(|metric| compile_aggregate(metric, schema, &vars))
             .collect::<Result<Vec<_>>>()?;
-        let mut names = BTreeSet::new();
-        for name in group
-            .keys
-            .iter()
-            .map(|k| &k.name)
-            .chain(group.aggregates.iter().map(|a| &a.name))
-        {
-            if name.is_empty() || !names.insert(name) {
-                return Err(DataError::new(
-                    weftext_messages::UiMessage::error_data_query_advanced_duplicate_group_column(),
-                ));
-            }
-        }
+        group.validate_output_names()?;
         (keys, aggs)
     } else {
         (vec![], vec![])

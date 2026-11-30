@@ -473,6 +473,13 @@ export class WorkspaceTools {
         await this.show("knowledge");
         this.knowledgePanel.beginSelectionReview({ ...basis, selection }, kind);
     }
+    async revealReview(workspaceId: string, nodeId: string, id: string): Promise<void> {
+        const active = this.host.getDocument();
+        if (!active || active.workspaceId !== workspaceId || active.nodeId !== nodeId) throw new UiError(uiMessage("queryHit.changed"));
+        await this.show("knowledge");
+        if (this.host.getDocument()?.sessionId !== active.sessionId) throw new UiError(uiMessage("queryHit.changed"));
+        this.knowledgePanel.revealAnnotation(id, true);
+    }
     selectKnowledgeTab(tab: import("./knowledge-panel").KnowledgePanelTab): void {
         if (this.closeGuard.frozen) return;
         const visible = this.viewVisible("knowledge");

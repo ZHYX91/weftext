@@ -6,6 +6,15 @@
     "en-US"
   ],
   "messages": {
+    "home.title": {"zh-CN": "首页", "en-US": "Home", "params": {}},
+    "home.captureInbox": {"zh-CN": "本机速记收件箱", "en-US": "Local capture inbox", "params": {}},
+    "home.reviews": {"zh-CN": "待处理批注与建议", "en-US": "Open discussions and pending suggestions", "params": {}},
+    "home.loading": {"zh-CN": "正在读取…", "en-US": "Loading…", "params": {}},
+    "home.emptyInbox": {"zh-CN": "没有待处理的速记草稿。", "en-US": "No capture drafts need attention.", "params": {}},
+    "home.emptyReviews": {"zh-CN": "当前资料库没有待处理的讨论或建议。", "en-US": "This library has no open discussions or pending suggestions.", "params": {}},
+    "home.reviewPartial": {"zh-CN": "部分批注文件未能读取。", "en-US": "Some annotation files could not be read.", "params": {}},
+    "home.more": {"zh-CN": "继续查看", "en-US": "Show more", "params": {}},
+    "home.refresh": {"zh-CN": "刷新列表", "en-US": "Refresh list", "params": {}},
     "librarySearch.title": {"zh-CN": "搜索全库原文与批注", "en-US": "Search library text and annotations", "params": {}},
     "librarySearch.more": {"zh-CN":"继续搜索其余笔记","en-US":"Search remaining notes","params":{}},
     "librarySearch.run": {"zh-CN": "搜索", "en-US": "Search", "params": {}},
@@ -4337,6 +4346,18 @@
       "en-US": "Add sort",
       "params": {}
     },
+    "queryPlan.groupSortHelp": {"zh-CN": "分组后按输出列排序。原有排序表达式会保留，引用原笔记字段的项可移除后重新添加。", "en-US": "Grouped rows sort by output columns. Existing sort expressions are preserved. Remove and re-add any terms that still reference note fields.", "params": {}},
+    "queryPlan.nullPlacement": {"zh-CN": "空值位置", "en-US": "Null placement", "params": {}},
+    "queryPlan.metric": {"zh-CN": "汇总指标", "en-US": "Aggregate metric", "params": {}},
+    "queryPlan.groupKey": {"zh-CN": "分组键", "en-US": "Group key", "params": {}},
+    "queryPlan.outputName": {"zh-CN": "输出列名", "en-US": "Output column name", "params": {}},
+    "queryPlan.removeColumn": {"zh-CN": "移除此列", "en-US": "Remove column", "params": {}},
+    "queryPlan.addKey": {"zh-CN": "仅添加分组键", "en-US": "Add group key only", "params": {}},
+    "queryPlan.editFunction": {"zh-CN": "此指标的汇总方式", "en-US": "Function for this metric", "params": {}},
+    "queryPlan.noNewKey": {"zh-CN": "不添加分组键", "en-US": "No additional group key", "params": {}},
+    "queryPlan.expressionField": {"zh-CN": "字段与参数（Ctrl+空格）", "en-US": "Fields and parameters (Ctrl+Space)", "params": {}},
+    "queryPlan.insertField": {"zh-CN": "插入到表达式", "en-US": "Insert into expression", "params": {}},
+    "queryPlan.invalidGroup": {"zh-CN": "分组需要键和指标列表，每列都需要名称和有效表达式。", "en-US": "A group needs key and metric lists with named columns and valid expressions.", "params": {}},
     "queryPlan.groupingDisclosure": {
       "zh-CN": "分组与汇总（作者查询）",
       "en-US": "Grouping and aggregates (author's query)",
@@ -4345,11 +4366,6 @@
     "queryPlan.groupFieldLabel": {
       "zh-CN": "汇总分组属性",
       "en-US": "Aggregate grouping property",
-      "params": {}
-    },
-    "queryPlan.aggregateAllRows": {
-      "zh-CN": "所有行汇总",
-      "en-US": "Aggregate all rows",
       "params": {}
     },
     "queryPlan.aggregateFunctionLabel": {
@@ -4377,14 +4393,9 @@
       "en-US": "Aggregate value property",
       "params": {}
     },
-    "queryPlan.adoptGroupingHelp": {
-      "zh-CN": "采用后替换当前分组／汇总；结果没有原字段写入目标。这里只改本次作者查询，个人视图分组在“视图”中设置。",
-      "en-US": "Adopting replaces the current grouping / aggregates; results have no original field write target. This changes only this author's query. Set personal view grouping under View.",
-      "params": {}
-    },
     "queryPlan.adoptGrouping": {
-      "zh-CN": "采用分组汇总",
-      "en-US": "Adopt grouping and aggregates",
+      "zh-CN": "添加分组和指标",
+      "en-US": "Add grouping and metric",
       "params": {}
     },
     "queryPlan.removeGrouping": {

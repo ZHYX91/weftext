@@ -40,3 +40,10 @@
 .query-source-matches summary { cursor: pointer; }
 .query-source-hit { display: block; width: 100%; text-align: start; padding: .4em; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; background: transparent; border: 0; cursor: pointer; }
 .query-source-hit mark { color: inherit; background: color-mix(in srgb, var(--accent, #39805a) 23%, transparent); }
+
+.home-inbox-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
+.home-inbox { box-sizing: border-box; inline-size: min(42rem, 94vw); max-block-size: 85vh; overflow: auto; padding: 1.25rem; color: var(--text); background: var(--panel, white); border: 1px solid var(--line); border-radius: .5rem; }
+.home-inbox h2 { margin-block-start: 0; }
+.home-inbox-items { padding: 0; list-style: none; }
+.home-inbox-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.home-inbox-items li button { max-inline-size: 100%; text-align: start; white-space: normal; }

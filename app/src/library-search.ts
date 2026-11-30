@@ -64,7 +64,8 @@ export function openLibrarySearch(initial: string, host: SearchHost): void {
     async function search(after?: string) {
         const needle = input.value.trim(), ticket = ++generation;
         if (!after) { results.replaceChildren(); partial = false; }
-        else results.querySelector("[data-search-more]")?.remove();
+        const moreButton = results.querySelector<HTMLButtonElement>("[data-search-more]");
+        if (moreButton) moreButton.disabled = true;
         status.textContent = "";
         if (!needle) return;
         host.remember(needle); setUiText(status,message("librarySearch.searching"));
@@ -73,6 +74,7 @@ export function openLibrarySearch(initial: string, host: SearchHost): void {
             if (generation !== ticket || !dialog.isConnected) return;
             partial ||= !page.complete;
             if (page.next && after && page.next <= after) throw new UiError(message("error.invalidResponse"));
+            moreButton?.remove();
             setUiText(status, partial ? message("librarySearch.partial") : (page.hits.length || results.childElementCount || page.next) ? "" : message("queryHit.empty"));
             for (const hit of page.hits) {
                 const card = ui("article","knowledge-card");
@@ -91,7 +93,10 @@ export function openLibrarySearch(initial: string, host: SearchHost): void {
                 more.dataset.searchMore = ""; results.append(more);
             }
         } catch(error) {
-            if (ticket === generation && dialog.isConnected) setUiText(status,error instanceof Error ? errorUiText(error) : message("error.invalidResponse"));
+            if (ticket === generation && dialog.isConnected) {
+                if (moreButton) moreButton.disabled = false;
+                setUiText(status, error instanceof Error ? errorUiText(error) : message("error.invalidResponse"));
+            }
         }
     }
     form.onsubmit = event => {event.preventDefault(); void search();};

@@ -23,7 +23,9 @@ import { tagCancellationStatus, tagOperationStatus } from "./tag-navigation-stat
 import { QueryRefreshQueue, queryRefreshKey } from "./query-refresh";
 import { updateQueryChoices, type QueryChoice } from "./query-control-state";
 import { andPredicates, parseQueryPlan, parseQueryParameters, type QueryPlan } from "./query-plan";
-import { queryPlanControls } from "./query-plan-controls";
+import { extendQueryGroup, supportsAggregate, type AggregateOp } from "./query-grouping";
+import { queryExpressionFields } from "./query-expression-fields";
+import { queryPlanControls, queryPlanFields } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 export interface QueryPanelHost extends PanelHost {
     selectSource?(from: number, to: number): void;
@@ -1701,7 +1703,12 @@ export class QueryPanel {
         setUiAttr(expression, "placeholder", 'phones.exists(p, p.number == "138…" && p.label == "工作")');
         setUiAttr(expression, "aria-label", message("queryFilter.advancedDisclosure"));
         const updateExpression = this.draftInput(expression, () => this.expression, input => { this.expression = input; this.draftFlags.add("expression"); });
-        builder.append(labeled(message("queryFilter.celLabel"), expression), this.action(message("queryFilter.applyCel"), () => this.refresh()), this.action(message("common.cancel"), () => { this.expression = ""; expression.value = ""; this.draftFlags.delete("expression"); }));
+        const expressionFields = queryExpressionFields(expression, () => {
+            if (!this.schema || this.savedSelection || this.exactPlan) return;
+            const plan = this.getPlan();
+            return { plan, schema: this.schema, fields: queryPlanFields(this.schema, plan) };
+        });
+        builder.append(labeled(message("queryFilter.celLabel"), expression), expressionFields, this.action(message("queryFilter.applyCel"), () => this.refresh()), this.action(message("common.cancel"), () => { this.expression = ""; expression.value = ""; this.draftFlags.delete("expression"); }));
         const columns = ui("fieldset", "query-columns");
         columns.append(ui("legend", "", message("queryFilter.projectionLabel")));
         const columnRows = new Map<string, {
@@ -1734,8 +1741,10 @@ export class QueryPanel {
                 return;
             }
             this.draftFlags.delete("aggregate");
-            this.group = { keys: groupField ? [{ name: groupField.key, expr: fieldExpr(groupField.id) }] : [], aggregates: [{ name: op.value === "count" ? "count" : "amount", op: op.value as "count", ...(op.value === "count" ? {} : { expr: fieldExpr(amountField!.id) }) }] };
-            this.preference.chartField = op.value === "count" ? "count" : "amount";
+            const column = (field: SchemaField | undefined) => field && { key: field.key, expr: fieldExpr(field.id) };
+            const next = extendQueryGroup(this.group, column(groupField), op.value as AggregateOp, column(amountField));
+            this.group = next.group;
+            this.preference.chartField = next.metric;
             this.renderControls();
             void this.refresh();
         };
@@ -1771,7 +1780,7 @@ export class QueryPanel {
             }
             updateQueryChoices(type, [{ value: "", label: message("queryFilter.addTypePlaceholder") }, ...(schema?.types.map(item => { const alias = Object.entries(schema.aliases).find(([, id]) => id === item.id)?.[0] ?? item.id; return { value: item.id, label: typeNames[alias] ?? alias }; }) ?? [])]);
             const choices = fields.map(item => ({ value: item.id, label: fieldNames[item.key] ?? item.key }));
-            const fieldValid = updateQueryChoices(field, choices), groupValid = updateQueryChoices(groupKey, [{ value: "", label: message("queryAggregate.noFieldGrouping") }, ...choices]), amountValid = updateQueryChoices(amount, choices);
+            const fieldValid = updateQueryChoices(field, choices), groupValid = updateQueryChoices(groupKey, [{ value: "", label: message("queryAggregate.noFieldGrouping") }, ...choices]), amountValid = updateQueryChoices(amount, schema ? fields.filter(item => supportsAggregate(op.value as AggregateOp, item.shape, schema)).map(item => ({ value: item.id, label: fieldNames[item.key] ?? item.key })) : []);
             updateBranch(reset);
             const selected = fields.find(item => item.id === field.value);
             const shape = selected && schema ? selectedFilterShape(selected.shape, schema) ?? selected.shape : undefined;

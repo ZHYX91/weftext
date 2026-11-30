@@ -1,5 +1,7 @@
 import { installSelectionReview, type SelectionReview } from "./selection-review";
 import { captureNotes, captureSections, captureTextInsertion } from "./section-capture";
+import { showHomeInbox, type ReviewItem } from "./home-inbox";
+import "./capture.css";
 import { LibraryResume } from "./library-resume";
 import { showProjectRow } from "./project-query-row";
 import type { SchemaRead } from "./native-value-form";
@@ -203,7 +205,7 @@ headerSidebarToggle.type = "button";
 headerSidebarToggle.append(icon("menu"));
 const everydayBar = el("nav", "everyday-bar header-navigation");
 setUiAttr(everydayBar, "aria-label", uiMessage("shell.everydayNavigation"));
-const headerHome = el("span", "home-label", "Weftext");
+const headerHome = button(uiMessage("home.title"), showHome, "text-button home-label", "book");
 const headerActions = el("div", "top-actions");
 const headerSaveState = el("span", "save-state");
 const headerSave = button(uiMessage("common.save"), () => current ? saveDocument(current) : undefined, "button-primary compact", "save");
@@ -416,27 +418,27 @@ function everydayEntries(): EverydayEntry[] {
     return [...entries.values()];
 }
 async function openInventoryEntry(entry: InventoryEntry, root: string, workspaceId?: string): Promise<void> {
-    const finishNativeActivity = libraryCloseActivity.begin();
-    try {
-        if (!entry.nodeId || !workspaceId) {
-            await openDocument(entry.path, root);
-            return;
-        }
+    if (entry.nodeId && workspaceId) await openAdmittedNote(entry.nodeId, root, workspaceId);
+    else await openDocument(entry.path, root);
+}
+async function openAdmittedNote(nodeId: string, root: string, workspaceId: string): Promise<boolean> {
+    return libraryCloseActivity.run(async () => {
         const generation = ++navigationGeneration;
         await prepareSwitch();
-        if (generation !== navigationGeneration)
-            return;
-        const opened = await api<OpenedDocument>("/api/data/open", { root, entityKey: `weftext-node://${workspaceId}/${entry.nodeId}` });
+        if (generation !== navigationGeneration) return false;
+        const opened = await api<OpenedDocument>("/api/data/open", { root, entityKey: `weftext-node://${workspaceId}/${nodeId}` });
         if (generation !== navigationGeneration) {
             await releaseOpenedSession(opened.sessionId);
-            return;
+            return false;
         }
-        if (opened.nodeId !== entry.nodeId || opened.workspaceId !== workspaceId) {
+        if (opened.nodeId !== nodeId || opened.workspaceId !== workspaceId) {
             await releaseOpenedSession(opened.sessionId);
             throw new UiError(uiMessage("shell.returnTargetMismatch"));
         }
-        await acceptResolvedDocument(opened);
-    } finally { finishNativeActivity(); }
+        let accepted = false;
+        await acceptResolvedDocument(opened, value => { accepted = value; });
+        return accepted;
+    });
 }
 async function withBackgroundNote<T>(root: string, entityKey: string, contextCurrent: () => boolean,
     action: (target: LiveDocument, available: () => boolean) => Promise<T>): Promise<T> {
@@ -1748,7 +1750,7 @@ function renderNodeContents(host: HTMLElement, folder: string): void {
 function renderTopbar(): void {
     // These action nodes survive author blur/state acknowledgements. File paths
     // are tab tooltips, rather than a second permanent document identity row.
-    headerHome.hidden = documents.length > 0;
+    headerHome.setAttribute("aria-current", current ? "false" : "page");
     headerSaveState.hidden = !current;
     headerSave.disabled = !current || saveBusy(current);
     if (current) {
@@ -1841,6 +1843,36 @@ function renderStatus(): void {
     else if (session.dirty && session.lastDraftSource === session.source)
         right.append(el("span", "", uiMessage("shell.recoveryDraftRetained")));
 }
+async function showHome(): Promise<void> {
+    if (!current) return;
+    await libraryCloseActivity.run(async () => {
+        const generation = ++navigationGeneration;
+        await prepareSwitch();
+        if (generation !== navigationGeneration) return;
+        current = null;
+        workspaceTools.documentChanged();
+        renderContent();
+    });
+}
+function openHomeQueue(kind: "capture" | "reviews"): Promise<void> {
+    const library = inventory;
+    const sameLibrary = () => inventory?.root === library?.root && inventory?.workspaceId === library?.workspaceId;
+    return libraryCloseActivity.run(() => showHomeInbox(kind, {
+        request: api, current: sameLibrary,
+        scope: library?.workspaceId ? {root: library.root, workspaceId: library.workspaceId} : null,
+        deliver: async original => {
+            const opened = await api<OpenedDocument>("/api/capture/draft/open-result", original);
+            let accepted = false;
+            await acceptResolvedDocument(opened, value => { accepted = value; });
+            if (!accepted) throw new UiError(uiMessage("capture.pending"));
+        },
+        openReview: async (item: ReviewItem) => {
+            if (!library?.workspaceId || !sameLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+            if (!await openAdmittedNote(item.nodeId, library.root, library.workspaceId)) throw new UiError(uiMessage("queryHit.changed"));
+            await workspaceTools.revealReview(library.workspaceId, item.nodeId, item.id);
+        },
+    }));
+}
 function renderWelcome(): void {
     const welcome = el("section", "welcome");
     const eyebrow = el("div", "eyebrow", uiMessage("shell.yourWritingSpaceEyebrow"));
@@ -1859,7 +1891,10 @@ function renderWelcome(): void {
         card.append(cardIcon, text, icon("arrow"));
         cards.append(card);
     }
-    welcome.append(cards);
+    const inbox = el("div", "home-inbox-actions");
+    inbox.append(button(uiMessage("home.captureInbox"), () => openHomeQueue("capture"), "button-secondary"));
+    if (inventory?.workspaceId) inbox.append(button(uiMessage("home.reviews"), () => openHomeQueue("reviews"), "button-secondary"));
+    welcome.append(cards, inbox);
     if (startupError) {
         const error = el("div", "startup-error");
         error.append(icon("alert"), el("p", "", startupError), button(uiMessage("shell.retryConnection"), bootstrap, "button-secondary"));

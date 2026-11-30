@@ -1645,6 +1645,29 @@ fn metrics_count_only_filled_values_and_preserve_exact_typed_equality() {
 }
 
 #[test]
+fn grouping_cannot_overwrite_a_key_with_an_aggregate_alias() {
+    let schema = Schema::bundled().unwrap();
+    let plan = QueryPlan {
+        group: Some(QueryGroup {
+            keys: vec![column("total", "title")],
+            aggregates: vec![QueryAggregate {
+                name: "total".into(),
+                op: "count".into(),
+                expr: None,
+            }],
+        }),
+        ..Default::default()
+    };
+    let frozen = input(vec![note(A, "task", "")]);
+    assert!(validate_query_plan(&plan, &schema).is_err());
+    let error = execute_query(&frozen, &plan, &schema).unwrap_err();
+    assert_eq!(
+        error.description().explanation.key(),
+        "error.data.queryAdvanced.duplicateGroupColumn"
+    );
+}
+
+#[test]
 fn group_sort_compiles_terminal_aliases_and_precedes_author_take() {
     let frozen = input(vec![
         note(A, "task", ", status: \"open\", priority: \"high\""),

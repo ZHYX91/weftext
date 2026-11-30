@@ -132,6 +132,17 @@ Run `node scripts/test_ribbon_dock_view_browser.mjs` with development app depend
 
 The local and hosted tasks in `scripts/test_everyday_browser.mjs` reach commands through the actual ribbon. Hosted return-navigation checks use nonzero positions in the central canvas and source editor separately; page `window.scrollY` does not stand in for canvas position.
 
+### Revising a word in a paragraph
+
+On 2026-11-30, Gallery 0.4.1 and the Weftext development frontend at [`4ccbab6a`](https://github.com/ZHYX91/weftext/commit/4ccbab6a841d91a3074c0d775e0b1d2affea22f1) used the same synthetic paragraph on Linux in Chromium 158.0.8127.0 with a 1120 × 760 viewport. To reproduce, open a document containing `Paragraph 45 before the chapter.`, double-click `before`, type `after`, and check the sentence and reading position.
+
+| Environment | Actions and observed result |
+| --- | --- |
+| Gallery | Wait for the paragraph to become editable, replace the selected word in place, and move focus away. The local `doc.html` contained the new sentence, which remained visible after reload. The first attempt started before editor readiness was established and yielded an incomplete result. Two consecutive runs that waited for the editable paragraph passed. |
+| Weftext | Select the word in continuous reading, activate **Edit here**, verify that the source editor selects only that word, type the replacement, and return to reading. The revised sentence appeared within the viewport. The real workspace frontend used the controlled Core, rendering, and Draft interfaces from `scripts/test_reading_edit_switch_browser.mjs`. Saving and reopening an installed candidate require separate verification. |
+
+An isolated Obsidian 1.15.1 test vault was configured with Dataview 0.5.68, Tasks 8.7.0, and Omnisearch 1.32.0. The host denied Electron's single-instance socket and no interactive window opened. There was no editable Notion test workspace or installed system Chinese input method for this run. These three cases have no same-task result.
+
 ## Release
 
 `python scripts/mvp.py check` checks the current local implementation; `package` generates a local candidate with source and notices without uploading or publishing it. Release the same accepted artifact without rebuilding different bytes. Establish version, platforms, failures and user authorization before publication, then verify the download and a minimal runtime scenario.

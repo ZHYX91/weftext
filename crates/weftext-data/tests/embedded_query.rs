@@ -195,6 +195,22 @@ fn compact_authored_columns_and_sort_survive_edits_and_report_the_offending_memb
             .name,
         "title"
     );
+    // Explicit null placement cannot use the compact order string. Updating
+    // this slot must preserve the original named columns and author comment.
+    plan.select.reverse();
+    plan.order[0].nulls = "first".into();
+    let with_nulls = edit_embedded_query_plan(&source, &original.source.id, &plan).unwrap();
+    assert!(
+        with_nulls
+            .source
+            .contains("select: (task: \"self\", title: \"title\")")
+    );
+    assert!(with_nulls.source.contains("/* preserve comment */"));
+    let readback = embedded_queries(&with_nulls.source).remove(0).plan.unwrap();
+    assert_eq!(
+        serde_json::to_value(readback).unwrap(),
+        serde_json::to_value(&plan).unwrap()
+    );
     let invalid = embedded_queries(&source.replace("title: \"title\"", "title: 9")).remove(0);
     assert!(!invalid.runnable && invalid.writable);
     let reason = invalid.control_reason.unwrap().explanation;

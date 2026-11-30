@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel component', developmentOnly: true,
   limits: ['Bounded host returns schema, registry and a strict local Query result; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
@@ -329,6 +329,64 @@ try {
     assert.equal(actual.route, '/api/query/definition/run');
     assert.deepEqual(actual.body.parameters, parameters);
     assert.deepEqual(actual.body.selection, routes[0].body.selection);
+  });
+  await check('group edits preserve authored columns and use typed metrics, ordered keys and chosen null placement', async () => {
+    await page.evaluate(async () => {
+      window.fixture.locale.set('en-US');
+      const { queryPlanControls } = await import('/src/query-plan-controls.ts');
+      const { parseQueryPlan } = await import('/src/query-plan.ts');
+      const plan = parseQueryPlan(JSON.stringify({ group: {
+        keys: [{ name: 'kept', expr: 'title.startsWith("A")' }],
+        aggregates: [{ name: 'existing', op: 'count' }],
+      } }));
+      const schema = { definitions: {}, aliases: {}, types: [], fields: [
+        { id: 'budget/price', key: 'price', shape: { kind: 'scalar', semantic: 'decimal' }, nullable: true },
+      ] };
+      const controls = queryPlanControls(plan, schema, () => {});
+      controls.id = 'author-group-test'; document.body.append(controls);
+      window.fixture.groupPlan = plan;
+    });
+    const controls = page.locator('#author-group-test');
+    await controls.getByText("Grouping and aggregates (author's query)", { exact: true }).click();
+    await controls.getByLabel('Aggregate grouping property').selectOption('title');
+    await controls.getByLabel('Aggregate function').selectOption('sum');
+    const value = controls.getByLabel('Aggregate value property');
+    assert.deepEqual(await value.locator('option').allTextContents(), ['price']);
+    await controls.getByRole('button', { name: 'Add grouping and metric' }).click();
+    let model = await page.evaluate(() => window.fixture.groupPlan.group);
+    assert.deepEqual(model.keys, [{ name: 'kept', expr: 'title.startsWith("A")' }, { name: 'title', expr: 'title' }]);
+    assert.deepEqual(model.aggregates, [{ name: 'existing', op: 'count' }, { name: 'sum_price', op: 'sum', expr: 'field("budget/price")' }]);
+    const rows = controls.locator('.query-group-column');
+    await rows.nth(3).getByLabel('Output column name').fill('kept');
+    assert.ok((await controls.locator('.query-group-columns + [role=status]').innerText()).length);
+    await rows.nth(3).getByLabel('Output column name').fill('price_sum');
+    await rows.nth(3).getByRole('button', { name: 'Move up' }).click();
+    await rows.nth(1).getByRole('button', { name: 'Remove column' }).click();
+    const sort = controls.getByLabel('Sort property');
+    assert.deepEqual(await sort.locator('option').allTextContents(), ['kept', 'price_sum', 'existing']);
+    await sort.selectOption('price_sum');
+    await controls.getByLabel('Null placement').selectOption('first');
+    await controls.getByRole('button', { name: 'Add sort', exact: true }).click();
+    model = await page.evaluate(() => window.fixture.groupPlan);
+    assert.deepEqual(model.group.keys, [{ name: 'kept', expr: 'title.startsWith("A")' }]);
+    assert.deepEqual(model.group.aggregates.map(item => item.name), ['price_sum', 'existing']);
+    assert.deepEqual(model.order, [{expr: 'price_sum', descending: false, nulls: 'first'}]);
+  });
+  await check('Ctrl+Space completes a real schema field at the caret and leaves the surrounding CEL unchanged', async () => {
+    const controls = page.locator('#author-group-test');
+    const editor = controls.locator('textarea[aria-label="Complete CEL condition proposal"]');
+    await editor.locator('xpath=..').locator('summary').first().click();
+    const original = 'title == "😀" && pri > 0';
+    await editor.fill(original);
+    await editor.evaluate(el => { const at = el.value.indexOf(' >'); el.setSelectionRange(at, at); });
+    await editor.press('Control+Space');
+    const options = controls.getByRole('combobox', { name: 'Fields and parameters (Ctrl+Space)' });
+    assert.deepEqual(await options.locator('option').allTextContents(), ['price · decimal · field("budget/price")']);
+    await options.press('Enter');
+    assert.equal(await editor.inputValue(), 'title == "😀" && field("budget/price") > 0');
+    await controls.getByRole('button', { name: 'Adopt complete condition' }).click();
+    assert.equal(await page.evaluate(() => window.fixture.groupPlan.where), await editor.inputValue());
+    await controls.evaluate(el => el.remove());
   });
   result.requests = await page.evaluate(() => window.fixture.calls);
   result.notifications = await page.evaluate(() => window.fixture.notifications);

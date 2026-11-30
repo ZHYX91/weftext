@@ -114,7 +114,7 @@ fn collect_hits(
         .collect();
     let mut hits = Vec::new();
     let mut bytes_left = BYTE_LIMIT;
-    for file in cut.files.iter().take(NOTE_LIMIT) {
+    for (index, file) in cut.files.iter().take(NOTE_LIMIT).enumerate() {
         let (Some(entry), Some(node), Some(bytes)) = (
             entries.get(file.path.as_str()),
             file.node_id.as_ref(),
@@ -124,6 +124,10 @@ fn collect_hits(
             continue;
         };
         if bytes.len() > bytes_left {
+            if bytes.len() <= BYTE_LIMIT && index > 0 {
+                let previous = cut.files[index - 1].node_id.as_deref();
+                return Ok(json!({"complete":complete,"hits":hits,"next":previous}));
+            }
             complete = false;
             continue;
         }
@@ -135,6 +139,19 @@ fn collect_hits(
         let key = format!("weftext-node://{workspace}/{node}");
         let title = entry.title.as_deref().unwrap_or(&entry.name);
         let hash = std::cell::OnceCell::new();
+        // A node cursor can only resume between notes. If the page fills within
+        // a note, return that whole note on the next page.
+        let note_start = hits.len();
+        let finish_page = |mut hits: Vec<Value>, complete: bool| {
+            if note_start > 0 {
+                hits.truncate(note_start);
+                let previous = cut.files[index - 1].node_id.as_deref();
+                json!({"complete":complete,"hits":hits,"next":previous})
+            } else {
+                // One note alone exceeded the hit budget.
+                json!({"complete":false,"hits":hits,"next":node})
+            }
+        };
         let mut push = |kind: &str,
                         prefix: &str,
                         suffix: &str,
@@ -178,7 +195,7 @@ fn collect_hits(
                     "body"
                 };
                 if !push(kind, h.prefix, h.suffix, Some((h.from, h.to)), None) {
-                    return Ok(json!({"complete":false,"hits":hits,"next":node}));
+                    return Ok(finish_page(hits, complete));
                 }
             }
         }
@@ -186,7 +203,7 @@ fn collect_hits(
             && let Some(h) = find_hits(title, needle, 1).0.first()
             && !push("title", h.prefix, h.suffix, None, None)
         {
-            return Ok(json!({"complete":false,"hits":hits,"next":node}));
+            return Ok(finish_page(hits, complete));
         }
         let sidecar = annotations_path(Path::new(&entry.path))?;
         if let Some(data) = annotations.get(&sidecar) {
@@ -213,7 +230,7 @@ fn collect_hits(
                         range,
                         Some(&record.annotation_id),
                     ) {
-                        return Ok(json!({"complete":false,"hits":hits,"next":node}));
+                        return Ok(finish_page(hits, complete));
                     }
                 }
             }
@@ -227,8 +244,7 @@ mod tests {
     use super::*;
     use weftext_core::{AdmittedSnapshot, Inventory, InventoryEntry};
 
-    #[test]
-    fn saved_sources_and_review_ledgers_keep_their_own_coordinates() {
+    fn search_fixture() -> (AdmittedSnapshot, BTreeMap<String, Vec<u8>>) {
         let root = std::env::temp_dir().join("library-search-fixture");
         let path = root
             .join("Paper")
@@ -289,6 +305,41 @@ mod tests {
         )]
         .into_iter()
         .collect();
+        (cut, annotations)
+    }
+
+    #[test]
+    fn a_page_break_replays_the_entire_unfinished_note() {
+        let (mut cut, _) = search_fixture();
+        let mut file = cut.files.pop().unwrap();
+        let mut entry = cut.inventory.entries.pop().unwrap();
+        for n in 1..=6 {
+            let id = format!("n{n}");
+            let path = format!("{}/{id}/{id}.typ", cut.inventory.root);
+            file.node_id = Some(id.clone());
+            file.path = path.clone();
+            file.bytes = Some("sample ".repeat(17).into_bytes());
+            entry.node_id = Some(id);
+            entry.path = path;
+            cut.files.push(file.clone());
+            cut.inventory.entries.push(entry.clone());
+        }
+        let first = collect_hits(cut.clone(), BTreeMap::new(), true, "sample", None).unwrap();
+        assert_eq!(first["complete"], true);
+        assert_eq!(first["hits"].as_array().unwrap().len(), 68);
+        let cursor = first["next"].as_str().unwrap();
+        assert_eq!(cursor, "n4");
+        cut.files.retain(|f| f.node_id.as_deref().unwrap() > cursor);
+        let second = collect_hits(cut, BTreeMap::new(), true, "sample", None).unwrap();
+        assert!(second["next"].is_null());
+        assert_eq!(second["hits"].as_array().unwrap().len(), 34);
+        assert_eq!(second["hits"][0]["entityKey"], "weftext-node://ws/n5");
+    }
+
+    #[test]
+    fn saved_sources_and_review_ledgers_keep_their_own_coordinates() {
+        let (cut, annotations) = search_fixture();
+        let source = String::from_utf8(cut.files[0].bytes.clone().unwrap()).unwrap();
         let result = collect_hits(cut, annotations, true, "open", None).unwrap();
         assert_eq!(result["complete"], true);
         let hits = result["hits"].as_array().unwrap();
@@ -302,7 +353,7 @@ mod tests {
         );
         for hit in hits {
             assert_eq!(hit["entityKey"], "weftext-node://ws/note");
-            assert_eq!(hit["sourceHash"], weftext_engine::source_hash(source));
+            assert_eq!(hit["sourceHash"], weftext_engine::source_hash(&source));
             if hit["kind"] == "annotation" {
                 assert!(hit["from"].is_null());
                 assert_eq!(hit["annotation"], "a1");

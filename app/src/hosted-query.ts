@@ -442,7 +442,8 @@ export class HostedQuery {
                     setUiText(this.message, message("hostedQuery.controlProposalSuperseded"));
                     return;
                 }
-                this.writePlan(parseQueryPlan(JSON.stringify(proposal)));
+                try { this.writePlan(parseQueryPlan(JSON.stringify(proposal))); }
+                catch (error) { setUiText(this.message, error instanceof Error ? errorUiText(error) : String(error)); }
             }));
             visual.append(controls);
         }

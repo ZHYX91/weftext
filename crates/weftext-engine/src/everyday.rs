@@ -89,10 +89,10 @@ pub(super) fn insertion_allowed(source: &str, map: &EditorMap, at: usize) -> boo
     {
         return false;
     }
-    if let Some(end) = &map.body_insertion {
-        if at >= end.from {
-            return at == end.from;
-        }
+    if let Some(end) = &map.body_insertion
+        && at >= end.from
+    {
+        return at == end.from;
     }
     if map
         .body_blocks
