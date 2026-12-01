@@ -102,11 +102,13 @@ fn collect_citations(
             library_path: entry.relative_path.clone(),
             revision_id: file.revision.clone().unwrap_or_default(),
             source,
-            title: Path::new(&file.path)
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
+            title: Some(
+                Path::new(&file.path)
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
             aliases: vec![],
             labels: vec![],
             labels_complete: false,
@@ -303,6 +305,7 @@ mod tests {
                 format!("weftext-node://{WORKSPACE}/{NOTE}")
             );
             assert_eq!(hit["sourceHash"], weftext_engine::source_hash(&source));
+            assert_eq!(hit["label"], "Paper");
             let from = hit["from"].as_u64().unwrap() as usize;
             let to = hit["to"].as_u64().unwrap() as usize;
             let selected = String::from_utf16(&units[from..to]).unwrap();
