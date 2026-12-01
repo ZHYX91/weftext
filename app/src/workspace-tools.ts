@@ -342,8 +342,8 @@ export class WorkspaceTools {
                     // The annotation ledger can change while the note's source digest stays the same.
                     const annotation = this.knowledgePanel.currentAnnotation(hit.annotation);
                     if (!annotation?.body.includes(needle)) throw new UiError(uiMessage("queryHit.changed"));
-                    range = annotation.targetResolution === "exact" || annotation.targetResolution === "mapped"
-                        ? annotation.sourceLocation : undefined;
+                    range = annotation.thread.targetResolution === "exact" || annotation.thread.targetResolution === "mapped"
+                        ? annotation.thread.sourceLocation : undefined;
                 }
                 if (range && (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 0 ||
                     range.to < range.from || range.to > active.source.length || (!hit.annotation && active.source.slice(range.from,range.to) !== needle)))

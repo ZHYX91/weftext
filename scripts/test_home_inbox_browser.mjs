@@ -19,7 +19,8 @@ try {
     // The note was admitted after the old sidebar snapshot.
     const inventory = {root:doc.root,workspaceId:doc.workspaceId,status:'ready',complete:true,entries:[],warnings:[]};
     const captureId = randomUUID(), mutation = randomUUID(), device = randomUUID();
-    const thread = {id:'review',annotationId:'review',purpose:'comment',reviewState:'open',body:'Which edition?',targetResolution:'exact'};
+    const reply = {id:'reply',body:'Check the revised edition'};
+    const thread = {id:'review',annotationId:'review',purpose:'comment',reviewState:'open',body:'Which edition?',targetResolution:'exact',replies:[reply]};
     const needle = '青石定位样本';
     const paragraphs = Array.from({length:120}, (_, i) => `记录 ${i+1}。😀 ${i===3 || i===93 ? needle : '本段保留原文'}。`);
     const longSource = paragraphs.join('\n\n'), from = longSource.lastIndexOf(needle);
@@ -33,8 +34,9 @@ try {
     }));
     const annotationHit = {entityKey:'weftext-node://library/node', title:'Doc', kind:'annotation', sourceHash:hash,
         from:5, to:7, prefix:'Which ', suffix:'?', annotation:thread.id};
+    const replyHit = {...annotationHit, prefix:'Check the ', suffix:' edition', annotation:reply.id};
     const requests = [], errors = [];
-    let input, holdRead, unblockRead, checkpointInput, checkpointReads = 0, rejectFlush = false;
+    let input, holdRead, unblockRead, holdOpen, unblockOpen, checkpointInput, checkpointReads = 0, rejectFlush = false, failReviewOpen = false;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -51,7 +53,7 @@ try {
             '/api/knowledge/review-queue':{items:[{id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion'}],complete:true,next:null},
             '/api/data/open':body.entityKey===longKey ? longDoc : doc,
             '/api/open':body.sessionId===longDoc.sessionId ? longDoc : doc,
-            '/api/knowledge/search':{hits:body.needle===needle ? hits : body.needle==='edition' ? [annotationHit] : [], complete:true, next:null},
+            '/api/knowledge/search':{hits:body.needle===needle ? hits : body.needle==='edition' ? [annotationHit] : body.needle==='revised' ? [replyHit] : [], complete:true, next:null},
             '/api/navigation/tags':{baseId:'tags',complete:true,tags:[]},
             '/api/editor-map':{sourceHash:hash,serial:body.serial,syntaxValid:true,literalRegions:[],structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,notes:{sourceHash:hash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash:hash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]},
             '/api/render':{ok:false,tree:null,diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source},
@@ -67,6 +69,8 @@ try {
         }
         if (path === '/api/capture/draft/flush' && rejectFlush) fixtures[path].recordRevision = 0;
         if (path === '/api/capture/draft/read' && holdRead) await holdRead;
+        if (path === '/api/data/open' && failReviewOpen) return route.fulfill({status:409,json:{error:{code:'changed',explanation:{key:'queryHit.changed',params:{}},diagnostics:[],causes:[]}}});
+        if (path === '/api/data/open' && holdOpen) await holdOpen;
         return route.fulfill(path in fixtures ? {json: fixtures[path]} : {status:404,json:{}});
     });
     await page.goto('http://127.0.0.1:' + server.httpServer.address().port);
@@ -127,7 +131,22 @@ try {
     await inbox.getByRole('button',{name:'关闭',exact:true}).click();
     await page.getByRole('button',{name:'待处理批注与建议',exact:true}).click();
     const reviews = page.getByRole('dialog',{name:'待处理批注与建议'});
+    failReviewOpen = true;
     await reviews.getByRole('button',{name:'Which edition?'}).click();
+    await reviews.getByRole('status').getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    assert.equal(await reviews.getByRole('button',{name:'关闭',exact:true}).isEnabled(),true);
+    assert.equal(await reviews.locator('.home-inbox-items').evaluate(el=>el.inert),false);
+    failReviewOpen = false;
+    // Opening a review owns the dialog until the original note has been adopted.
+    // A slow open must not release the close participant and later navigate behind Home.
+    holdOpen = new Promise(resolve => {unblockOpen=resolve;});
+    const reviewOpen = page.waitForRequest(req=>new URL(req.url()).pathname==='/api/data/open');
+    await reviews.getByRole('button',{name:'Which edition?'}).click();
+    await reviewOpen;
+    await page.keyboard.press('Escape');
+    assert.equal(await reviews.isVisible(),true);
+    assert.equal(await reviews.getByRole('button',{name:'关闭',exact:true}).isDisabled(),true);
+    holdOpen = null; unblockOpen();
     const card = page.locator('[data-annotation-id="review"]');
     await card.waitFor({state:'visible'}).catch(async error=>{ console.error(await page.locator('dialog[open]').allTextContents(), requests.map(r=>r.path).slice(-40),errors);throw error; });
     await page.waitForFunction(()=>document.activeElement?.getAttribute('data-annotation-id')==='review');
@@ -167,15 +186,28 @@ try {
         });
         assert.deepEqual(evidence,{focused:true,selected:needle,line:paragraphs[93],inView:true});
     }
-    async function openAnnotationResult() {
+    async function openAnnotationResult(text = 'edition') {
         await startSearch.click();
         const input = search.getByRole('searchbox');
-        await input.fill('edition');
+        await input.fill(text);
         await input.press('Enter');
         await search.locator('article.knowledge-card').getByRole('button',{name:'打开',exact:true}).click();
     }
     // The annotation sidecar changed without changing the note's source digest.
     thread.sourceLocation = {from:0,to:6};
+    // Search identifies the actual reply record, whose body may differ from its root.
+    await openAnnotationResult('revised');
+    await search.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-annotation-id')==='reply');
+    assert.equal(await page.locator('[data-annotation-id="reply"]').innerText(),reply.body);
+    await editor.focus();
+    assert.equal(await page.evaluate(()=>window.getSelection().toString()),'Review');
+    // Text elsewhere in the thread cannot qualify an outdated hit on this reply.
+    thread.body = 'Which revised edition?';
+    reply.body = 'Changed reply';
+    await openAnnotationResult('revised');
+    await search.getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await search.getByRole('button',{name:'关闭',exact:true}).click();
     await openAnnotationResult();
     await search.waitFor({state:'hidden'});
     await page.waitForFunction(()=>document.activeElement?.getAttribute('data-annotation-id')==='review');
@@ -203,5 +235,5 @@ try {
     await search.getByRole('button',{name:'关闭',exact:true}).click();
     assert.ok(requests.some(r=>r.path==='/api/draft' && r.body.source.includes('校订完成。')));
     assert.deepEqual(errors,[]);
-    console.log('PASS: Library search opens the exact visible range on a long note, leaves keyboard focus in source and rejects stale draft ranges. Home resumes and closes the original Capture draft and opens the live review discussion, retaining its document tab. Read-only checkpoint copies close without writes, while a changed full-draft receipt blocks closing.');
+    console.log('PASS: Library search opens the exact visible range on a long note, focuses matching annotation replies and rejects stale source or reply hits. Home resumes and closes the original Capture draft, keeps review opening owned through delayed delivery and unlocks after failure. Read-only checkpoint copies close without writes, while a changed full-draft receipt blocks closing.');
 } finally { await browser?.close(); await server.close(); }

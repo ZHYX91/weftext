@@ -5,6 +5,29 @@ import { resolveShape, type Shape, type DataSchema } from "./native-value-form";
 export type QueryGroup = NonNullable<QueryPlan["group"]>;
 export type AggregateOp = QueryGroup["aggregates"][number]["op"];
 type Field = { key: string; expr: string };
+type GroupColumn = QueryGroup["keys"][number] | QueryGroup["aggregates"][number];
+
+/** Keep direct sorts attached to their output while a name is being edited. */
+export function groupColumnRenamer(plan: QueryPlan): (column: GroupColumn, name: string) => void {
+    const bindings = new WeakMap<QueryPlan["order"][number], GroupColumn>();
+    return (column, name) => {
+        const columns = [...plan.group?.keys ?? [], ...plan.group?.aggregates ?? []];
+        for (const order of plan.order) {
+            const bound = bindings.get(order);
+            if (bound && (!columns.includes(bound) || order.expr !== bound.name)) bindings.delete(order);
+            if (!bindings.has(order)) {
+                const matches = columns.filter(candidate => candidate.name === order.expr);
+                if (matches.length === 1 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(order.expr))
+                    bindings.set(order, matches[0]);
+            }
+        }
+        // Preserve bindings through an incomplete or temporarily duplicate name.
+        // Computed author CEL is not a direct column reference and stays intact.
+        for (const order of plan.order)
+            if (bindings.get(order) === column) order.expr = name;
+        column.name = name;
+    };
+}
 
 /** Mirrors compile_aggregate for known shapes. Computed expressions remain for Core to check. */
 export function supportsAggregate(op: AggregateOp, shape: Shape | undefined, schema: DataSchema): boolean {

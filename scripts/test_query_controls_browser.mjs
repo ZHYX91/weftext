@@ -371,6 +371,20 @@ try {
     assert.deepEqual(model.group.keys, [{ name: 'kept', expr: 'title.startsWith("A")' }]);
     assert.deepEqual(model.group.aggregates.map(item => item.name), ['price_sum', 'existing']);
     assert.deepEqual(model.order, [{expr: 'price_sum', descending: false, nulls: 'first'}]);
+    await sort.selectOption('kept');
+    await controls.getByRole('button', { name: 'Add sort', exact: true }).click();
+    const metricName = rows.nth(1).getByLabel('Output column name');
+    // Typing a new name may pass through a collision and an empty value. Each
+    // direct sort must stay bound to its original output column throughout.
+    await metricName.fill('kept');
+    await metricName.fill('');
+    await metricName.fill('price_total');
+    model = await page.evaluate(() => window.fixture.groupPlan);
+    assert.deepEqual(model.order, [
+      { expr: 'price_total', descending: false, nulls: 'first' },
+      { expr: 'kept', descending: false, nulls: 'first' },
+    ]);
+    assert.match(await controls.locator('section').last().innerText(), /price_total/);
   });
   await check('Ctrl+Space completes a real schema field at the caret and leaves the surrounding CEL unchanged', async () => {
     const controls = page.locator('#author-group-test');

@@ -55,7 +55,7 @@ export async function showHomeInbox(kind: "capture" | "reviews", port: HomePort)
     setUiAttr(dialog, "aria-label", label);
     const status = ui("p", "data-help"), list = ui("ul", "home-inbox-items");
     status.setAttribute("role", "status");
-    let cursor: ReviewCursor | null = null, partial = false, busy = false;
+    let cursor: ReviewCursor | null = null, partial = false, busy = false, openingReview = false;
     const seen = new Set<string>();
     const run = async (op: () => Promise<void>) => {
         if (busy) return;
@@ -96,8 +96,13 @@ export async function showHomeInbox(kind: "capture" | "reviews", port: HomePort)
                 row.append(ui("span", "knowledge-badge", item.kind === "suggestion" ? message("selectionReview.pending") : message("hostedReview.discussionUnresolved")),
                     action(item.excerpt || item.id, () => run(async () => {
                         if (!port.current()) throw new UiError(message("queryHit.changed"));
-                        await port.openReview(item);
-                        if (dialog.open) dialog.close();
+                        // Keep the close participant until the original open has
+                        // finished; a dismissed queue must not navigate later.
+                        openingReview = true; closeButton.disabled = true; list.inert = true;
+                        try {
+                            await port.openReview(item);
+                            if (dialog.open) dialog.close();
+                        } finally { openingReview = false; closeButton.disabled = false; list.inert = false; }
                     })), ui("span", "", item.note));
                 list.append(row);
             }
@@ -107,8 +112,10 @@ export async function showHomeInbox(kind: "capture" | "reviews", port: HomePort)
             kind === "capture" ? message("home.emptyInbox") : message("home.emptyReviews"));
     };
     const more = action(message("home.more"), () => run(() => load(true)));
+    const closeButton = action(message("common.close"), () => { if (!openingReview) dialog.close(); });
     more.hidden = true;
-    dialog.append(ui("h2", "", label), action(message("common.close"), () => dialog.close()),
+    dialog.addEventListener("cancel", event => { if (openingReview) event.preventDefault(); });
+    dialog.append(ui("h2", "", label), closeButton,
         action(message("home.refresh"), () => run(() => load(false))), status, list, more);
     document.body.append(dialog);
     try {

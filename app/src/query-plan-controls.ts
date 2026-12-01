@@ -7,7 +7,7 @@ import { action, fieldNames, typeNames, ui, valueEditor, emptyNativeValue, type 
 import { andPredicates, validateQueryGroup, validateQueryPredicate, type QueryBoolean, type QueryPlan, type QueryPredicate, type QueryPredicateGroup } from "./query-plan";
 import { filterOperandShape, filterOperators, queryPredicate } from "./query-predicate";
 import { updateQueryChoices } from "./query-control-state";
-import { extendQueryGroup, groupWithKey, supportsAggregate, type AggregateOp } from "./query-grouping";
+import { extendQueryGroup, groupColumnRenamer, groupWithKey, supportsAggregate, type AggregateOp } from "./query-grouping";
 import { queryExpressionFields } from "./query-expression-fields";
 import { queryResultStageControls } from "./query-result-stage";
 import { queryRelationControls } from "./query-relation-controls";
@@ -69,6 +69,7 @@ function groupingControls(plan: QueryPlan, fields: PlanField[], actualSchema: Da
     };
     const rowSlots = new Set<string>();
     const previousOperands = new WeakMap<object, string>();
+    const renameColumn = groupColumnRenamer(plan);
     const drawGroup = () => {
         for (const slot of rowSlots) inputs?.invalidate(slot);
         rowSlots.clear();
@@ -87,7 +88,7 @@ function groupingControls(plan: QueryPlan, fields: PlanField[], actualSchema: Da
                 const slot = `plan-group-${kind}-${index}`;
                 rowSlots.add(slot + "-name");
                 inputs?.bind(name, slot + "-name");
-                name.oninput = () => { column.name = name.value; groupChanged(); };
+                name.oninput = () => { renameColumn(column, name.value); groupChanged(); };
                 row.append(labeled(message("queryPlan.outputName"), name));
                 if (metric) {
                     const op = select(message("queryPlan.editFunction"), metricChoices, column.op);
@@ -437,7 +438,7 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     sorting.append(ui("h4", "", message("queryPanel.sortLabel")), orderList, sortHint, sort, direction,
         labeled(message("queryPlan.nullPlacement"), nulls), addSort);
     host.append(sorting);
-    host.append(groupingControls(plan, fields, actualSchema, () => { changed(); updateSortFields(); }, safely, inputs));
+    host.append(groupingControls(plan, fields, actualSchema, () => { changed(); updateSortFields(); drawOrder(); }, safely, inputs));
     const limit = ui("input", "data-input");
     limit.type = "number";
     limit.min = "1";

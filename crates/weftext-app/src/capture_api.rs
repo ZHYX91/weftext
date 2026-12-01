@@ -355,7 +355,10 @@ fn inbox_preview(
         return None;
     }
     Some(text.iter().find_map(|text| {
-        let preview = String::from_utf16_lossy(&text.utf16[..text.utf16.len().min(160)]);
+        let preview: String = char::decode_utf16(text.utf16.iter().copied())
+            .take(160)
+            .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect();
         preview
             .lines()
             .map(str::trim)
@@ -368,6 +371,19 @@ fn inbox_preview(
 mod inbox_tests {
     use super::*;
     use weftext_core::{CaptureInputCut, CaptureText};
+
+    #[test]
+    fn capture_preview_never_turns_a_valid_surrogate_pair_into_replacement_text() {
+        let prefix = "a".repeat(159);
+        let input = CaptureInput {
+            title: CaptureText::from_text(&format!("{prefix}😀标题")),
+            ..Default::default()
+        };
+        assert_eq!(
+            inbox_preview(&input, CaptureInputCut::Full, false),
+            Some(Some(format!("{prefix}😀")))
+        );
+    }
 
     #[test]
     fn retained_preferences_alone_are_empty_and_author_only_recovery_never_previews_form_contents()

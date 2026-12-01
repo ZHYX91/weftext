@@ -89,6 +89,10 @@ export interface KnowledgeAnnotation {
     }[];
     target?: unknown;
 }
+export interface KnowledgeAnnotationMatch {
+    thread: KnowledgeAnnotation;
+    body: string;
+}
 export type KnowledgeTemplate = {
     titleMessage?: unknown;
     id: string;
@@ -98,6 +102,7 @@ export type KnowledgeTemplate = {
     parameters?: {
         name: string;
         title?: string;
+        titleMessage?: unknown;
         type?: string;
         kind?: "markup" | "string" | "bool" | "int";
         required?: boolean;
@@ -253,7 +258,7 @@ export interface KnowledgePanel {
     environmentChanged(root: string): void;
     refresh(): Promise<void>;
     selectTab(tab: KnowledgePanelTab): void;
-    currentAnnotation(id: string): KnowledgeAnnotation | undefined;
+    currentAnnotation(id: string): KnowledgeAnnotationMatch | undefined;
     revealAnnotation(id: string, pendingOnly?: boolean): void;
     beginSelectionReview(basis: KnowledgeContext, kind: "comment" | "suggestion"): void;
     attachSurface(surface: HTMLElement | null, mappings?: KnowledgeTextMapping[]): void;
@@ -1469,6 +1474,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             card.append(controls);
             for (const reply of annotation.replies ?? []) {
                 const value = element("div", "knowledge-reply");
+                if (reply.id) { value.dataset.annotationId = reply.id; value.tabIndex = -1; }
                 value.append(element("p", "knowledge-annotation-body", reply.body));
                 if (reply.author || reply.createdAt)
                     value.append(element("small", "", [reply.author, reply.createdAt].filter(Boolean).join(" · ")));
@@ -1753,6 +1759,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             };
             for (const parameter of template.parameters ?? []) {
                 const mode = draft.presence[parameter.name] ?? "omitted";
+                const label = template.builtin && parameter.titleMessage ? (parseUiMessage(parameter.titleMessage) ?? parameter.name) : parameter.title ?? parameter.name;
                 const control = templateValueControl(parameter.kind ?? "markup", parameter.name in parameters ? parameters[parameter.name] : mode === "omitted" ? parameter.default : undefined, value => { parameters[parameter.name] = value; });
                 control.required = Boolean(parameter.required);
                 control.disabled = mode !== "value";
@@ -1768,16 +1775,16 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 if (choices.length > 1) {
                     const presence = select(choices);
                     presence.value = mode;
-                    setUiAttr(presence, "aria-label", displayMessage("knowledge.parameterInputMode", { p0: uiDisplayParameter(parameter.title ?? parameter.name) }));
+                    setUiAttr(presence, "aria-label", displayMessage("knowledge.parameterInputMode", { p0: uiDisplayParameter(label) }));
                     presence.onchange = () => {
                         draft!.presence[parameter.name] = presence.value as "omitted" | "value" | "none";
                         control.disabled = presence.value !== "value";
                         if (presence.value === "value" && !(parameter.name in parameters))
                             parameters[parameter.name] = parameter.kind === "bool" ? control.value === "true" : control.value;
                     };
-                    card.append(field(parameter.title ?? parameter.name, presence));
+                    card.append(field(label, presence));
                 }
-                card.append(field(choices.length > 1 ? uiMessage("knowledge.parameterValue") : parameter.title ?? parameter.name, control));
+                card.append(field(choices.length > 1 ? uiMessage("knowledge.parameterValue") : label, control));
             }
             const preview = element("div", "knowledge-template-preview");
             if (template.builtin) {
@@ -2104,9 +2111,14 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         else
             render();
     }
-    function currentAnnotation(id: string): KnowledgeAnnotation | undefined {
+    function currentAnnotation(id: string): KnowledgeAnnotationMatch | undefined {
         if (!sameKnowledgeBasis(snapshotBasis, host.context())) return undefined;
-        return snapshot?.annotations?.find(row => (row.annotationId ?? row.id) === id);
+        for (const thread of snapshot?.annotations ?? []) {
+            if ((thread.annotationId ?? thread.id) === id) return {thread, body: thread.body};
+            const reply = thread.replies?.find(reply => reply.id === id);
+            if (reply) return {thread, body: reply.body};
+        }
+        return undefined;
     }
     render();
     return {
@@ -2131,7 +2143,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         },
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
         revealAnnotation(id, pendingOnly) {
-            const annotation = currentAnnotation(id);
+            const annotation = currentAnnotation(id)?.thread;
             if (!annotation || (pendingOnly && annotation.reviewState !== "open" &&
                 !(annotation.purpose === "suggestion" && annotation.suggestionState === "pending"))) {
                 throw new UiError(uiMessage("queryHit.changed"));

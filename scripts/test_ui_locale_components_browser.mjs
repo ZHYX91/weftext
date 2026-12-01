@@ -280,8 +280,11 @@ try {
     const templateOwner = { sessionId:'template-session', nodeId:'note', workspaceId:'library', root:'r', path:'r/n.typ', source:'note', serial:0, inputId:'input', baseId:'base', dirty:false };
     const templateReads = [], templateErrors = [];
     const templates = [
-      {id:'custom-id', title:'My template', sourceNode:{workspaceId:'library',nodeId:'other',title:authored}, sourceRevision:'registered', available:false, parameters:[]},
-      {id:'native-project', title:'Project', builtin:true, sourceByLocale:{'zh-CN':rawZh,'en-US':rawEn}, parameters:[]},
+      {id:'custom-id', title:'My template', sourceNode:{workspaceId:'library',nodeId:'other',title:authored}, sourceRevision:'registered', available:false, parameters:[{name:'topic',title:'作者的参数标签',kind:'string',required:true}]},
+      {id:'native-project', title:'Project', builtin:true, sourceByLocale:{'zh-CN':rawZh,'en-US':rawEn}, parameters:[
+        {name:'title',titleMessage:{key:'writing.title',params:{}},required:true},
+        {name:'body',titleMessage:{key:'capture.body',params:{}},default:''},
+      ]},
     ];
     const templatePanel = mountKnowledgePanel(host, {
       context:()=>templateOwner, sourceInsertionRange:()=>undefined, navigate(){}, notify:value=>templateErrors.push(value),
@@ -297,18 +300,32 @@ try {
     const rawSource = host.querySelector('details .knowledge-template-source');
     const project = rawSource.closest('section'), details = rawSource.closest('details');
     const authorLink = host.querySelector('button.knowledge-link-title');
+    const [titleValue, bodyValue] = project.querySelectorAll('textarea');
+    const titleLabel = titleValue.closest('label').querySelector('span');
+    const bodyMode = project.querySelector('select'), bodyLabel = bodyMode.closest('label').querySelector('span');
+    titleValue.value='作者标题🙂'; titleValue.dispatchEvent(new Event('input',{bubbles:true}));
+    bodyMode.value='value'; bodyMode.dispatchEvent(new Event('change',{bubbles:true}));
+    bodyValue.value='原始正文'; bodyValue.dispatchEvent(new Event('input',{bubbles:true}));
     details.open = true;
     const name = project.querySelector('input'); name.value='First draft'; name.focus();
     check(authorLink.textContent.includes(authored) && rawSource.textContent===rawZh,'custom templates link to the registered source note and built-ins display the matching catalog text');
+    check(titleLabel.textContent==='标题' && bodyLabel.textContent==='正文' && bodyMode.getAttribute('aria-label')==='正文的输入方式', 'built-in parameter labels use the catalog language in visible and accessible text');
     locale.set('en-US');
     check(authorLink.textContent.includes(authored) && rawSource.textContent===rawEn && details.open &&
       name===document.activeElement && name.value==='First draft','open built-in template source follows interface language in place and preserves the current form and author source');
+    check(titleLabel.textContent==='Title' && bodyLabel.textContent==='Body' && bodyMode.getAttribute('aria-label')==='Input mode for Body' &&
+      titleValue.value==='作者标题🙂' && bodyValue.value==='原始正文' && !bodyValue.disabled &&
+      authorLink.closest('section').textContent.includes('作者的参数标签'), 'built-in parameter labels follow language without changing author values, presence, or custom parameter labels');
     const previewButton = [...project.querySelectorAll('button')].find(button=>button.textContent==='Preview template');
     previewButton.click(); await tick();
     check(templateReads.length===1 && templateReads[0].id==='native-project' && templateReads[0].parameters.sectionLanguage==='en-US' &&
+      templateReads[0].parameters.title==='作者标题🙂' && templateReads[0].parameters.body==='原始正文' &&
       project.querySelector('.knowledge-template-preview pre').textContent===rawEn,'the template preview uses the same language shown by the built-in source');
     locale.set('zh-CN');
-    check(rawSource.textContent===rawZh && authorLink.textContent.includes(authored) && !templateErrors.length,'returning to Chinese restores the catalog source without translating author content');
+    check(rawSource.textContent===rawZh && titleLabel.textContent==='标题' && bodyLabel.textContent==='正文' &&
+      bodyMode.getAttribute('aria-label')==='正文的输入方式' && authorLink.textContent.includes(authored) && !templateErrors.length,'returning to Chinese restores the catalog source and parameter labels without translating author content');
+    check(!templatePanel.freezeForClose(), 'language changes preserve the edited template draft close guard');
+    queryButton(host,'processingSettings.discardInput').click();
     templatePanel.dispose();
     return { passed, expectedReconnectErrors: expectedErrors };
   });

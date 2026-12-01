@@ -3710,7 +3710,7 @@ fn builtin_template_catalog() -> Value {
     let entries: Vec<_> = BUILTIN_TEMPLATES.iter().map(|template| {
         json!({"id":template.id,"title":(template.title)().render(weftext_messages::UiLocale::ZhCn),"titleMessage":(template.title)(),
             "builtin":true,"sourceByLocale":{"zh-CN":template.source(false),"en-US":template.source(true)},
-            "parameters":[{"name":"title","title":"标题","type":"text","required":true},{"name":"body","title":"正文","type":"text","default":""}]})
+            "parameters":[{"name":"title","titleMessage":UiMessage::writing_title(),"type":"text","required":true},{"name":"body","titleMessage":UiMessage::capture_body(),"type":"text","default":""}]})
     }).collect();
     json!(entries)
 }
@@ -4550,6 +4550,14 @@ mod tests {
     fn builtin_note_templates_use_native_headings_and_preserve_literal_slots() {
         let catalog = builtin_template_catalog();
         for entry in catalog.as_array().unwrap() {
+            for parameter in entry["parameters"].as_array().unwrap() {
+                let label: UiMessage =
+                    serde_json::from_value(parameter["titleMessage"].clone()).unwrap();
+                assert_ne!(
+                    label.render(weftext_messages::UiLocale::ZhCn),
+                    label.render(weftext_messages::UiLocale::EnUs)
+                );
+            }
             for locale in ["zh-CN", "en-US"] {
                 let mut parameters = json!({"title":"标题","body":"正文"});
                 if entry["id"] != "native-note" {
