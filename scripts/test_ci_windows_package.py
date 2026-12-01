@@ -170,6 +170,10 @@ class ReceiptChildRouting(unittest.TestCase):
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(ci, 'ROOT', self.root))
         stack.enter_context(patch.object(ci.mvp, 'ROOT', self.root))
+        # Only the entry's platform decision is simulated: every native build,
+        # SDK and package action below is a fixture. Do not change os.name on
+        # the shared module, which would also change pathlib's host paths.
+        stack.enter_context(patch.object(ci.mvp, 'os', SimpleNamespace(name='nt')))
         stack.enter_context(patch.object(ci.mvp, 'require_checkout'))
         stack.enter_context(patch.object(ci.mvp, 'sdk_tools', return_value={'qualified': 'fixture'}))
         stack.enter_context(patch.object(ci.mvp, 'freeze_materials', return_value={

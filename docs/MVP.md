@@ -86,6 +86,8 @@ For a local body search in list view, expand a result to see exact source matche
 
 Opening a resource from a local draft keeps the draft in place. A PDF page, scan rectangle or text excerpt can be cited using a native Typst link bound to the resource revision. Reopening verifies the page and location. In source and styled editing, the citation can be inserted at the original draft position. The material viewer can also list saved notes with authored links to the resource.
 
+After following a link in a local document, switching notes or choosing another link supersedes the earlier navigation. Leaving and returning to the same note does not revive it. Late resolution results cannot open an old target or external-link prompt. A fragment applies only to the target actually opened by that navigation, and an already open note retains its draft.
+
 Saved-version comparisons support previous and next change. When a recovered draft differs from disk, each change can retain the draft or use the disk version before the author edits and explicitly applies the merge. Manual input suspends per-change replacement to protect edits.
 
 ### Project-note task rows

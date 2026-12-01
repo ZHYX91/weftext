@@ -3133,12 +3133,12 @@ async function prepareSwitch(): Promise<void> {
             await persistDraft(current);
     } finally { finishNativeActivity(); }
 }
-async function openDocument(path: string, root?: string): Promise<void> {
+async function openDocument(path: string, root?: string, accepted?: (doc: LiveDocument) => void): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         const existing = documents.find(doc => normalize(doc.session.path) === normalize(path));
         if (existing && !existing.sourceTrashed) {
-            await activateDocument(existing);
+            await activateDocument(existing, accepted);
             return;
         }
         const generation = ++navigationGeneration;
@@ -3151,9 +3151,9 @@ async function openDocument(path: string, root?: string): Promise<void> {
             return;
         }
         if (opened.kind === "managed" && documents.some(doc => doc.sourceTrashed && doc.session.opened.nodeId === opened.nodeId && doc.session.opened.workspaceId === opened.workspaceId))
-            await acceptResolvedDocument(opened);
+            await acceptResolvedDocument(opened, adopted => { if (adopted && current) accepted?.(current); });
         else {
-            try { addDocument(opened); }
+            try { const doc = addDocument(opened); accepted?.(doc); }
             finally { if (!ownsOpenedSession(opened.sessionId)) await releaseOpenedSession(opened.sessionId); }
         }
     } finally { finishNativeActivity(); }
@@ -3342,7 +3342,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     } else renderTabs();
     return doc;
 }
-async function activateDocument(doc: LiveDocument): Promise<void> {
+async function activateDocument(doc: LiveDocument, accepted?: (doc: LiveDocument) => void): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     let fresh: OpenedDocument | null = null;
     try {
@@ -3352,11 +3352,16 @@ async function activateDocument(doc: LiveDocument): Promise<void> {
         const activeLibrary = inventory;
         if (doc.sourceTrashed && activeLibrary && activeLibrary.workspaceId === doc.session.opened.workspaceId && activeLibrary.entries.some(entry => entry.identityStatus === "admitted" && entry.nodeId === doc.session.opened.nodeId)) {
             await prepareSwitch();
-            await acceptResolvedDocument(await api<OpenedDocument>("/api/data/open", { root: activeLibrary.root, entityKey: `weftext-node://${doc.session.opened.workspaceId}/${doc.session.opened.nodeId}` }));
+            if (generation !== navigationGeneration) return;
+            const opened = await api<OpenedDocument>("/api/data/open", { root: activeLibrary.root, entityKey: `weftext-node://${doc.session.opened.workspaceId}/${doc.session.opened.nodeId}` });
+            if (generation !== navigationGeneration) { await releaseOpenedSession(opened.sessionId); return; }
+            await acceptResolvedDocument(opened, adopted => { if (adopted && current) accepted?.(current); });
             return;
         }
-        if (current === doc)
+        if (current === doc) {
+            accepted?.(doc);
             return;
+        }
         await prepareSwitch();
         if (generation !== navigationGeneration)
             return;
@@ -3422,6 +3427,7 @@ async function activateDocument(doc: LiveDocument): Promise<void> {
             doc.editor.view.focus();
         if (!doc.session.projectionCurrent)
             scheduleRender(doc, 0);
+        accepted?.(doc);
     } finally {
         try { if (fresh && !ownsOpenedSession(fresh.sessionId)) await releaseOpenedSession(fresh.sessionId); }
         finally { finishNativeActivity(); }
@@ -3934,6 +3940,13 @@ async function navigateLink(target: string): Promise<void> {
     try {
         if (!current)
             return;
+        const originatingDocument = current, generation = ++navigationGeneration;
+        const stillCurrent = () => current === originatingDocument && navigationGeneration === generation;
+        const revealFragment = (doc: LiveDocument, fragment?: string) => {
+            if (!fragment) return;
+            doc.pendingFragment = fragment;
+            scrollFragment(doc);
+        };
         if (target.startsWith("#")) {
             const anchor = renderHost?.querySelector(`#${CSS.escape(`native-${target.slice(1)}`)}`);
             if (anchor) {
@@ -3943,7 +3956,6 @@ async function navigateLink(target: string): Promise<void> {
             }
             throw new UiError(uiMessage("shell.previewAnchorMissing"));
         }
-        const originatingDocument = current;
         const result = await api<{
             path?: string;
             root?: string;
@@ -3960,6 +3972,7 @@ async function navigateLink(target: string): Promise<void> {
                 textRange?: {from: number; to: number};
             };
         }>("/api/link/resolve", { sessionId: current.session.opened.sessionId, target });
+        if (!stillCurrent()) return;
         if (result.externalUrl) {
             await modal<void>(uiMessage("shell.openExternalLink"), result.externalUrl, (form, close) => { const link = el("a", "button-primary", uiMessage("shell.openInBrowser")); link.href = result.externalUrl!; link.target = "_blank"; link.rel = "noopener noreferrer"; form.append(link, button(uiMessage("common.cancel"), () => close(null), "button-secondary")); });
         }
@@ -3968,27 +3981,19 @@ async function navigateLink(target: string): Promise<void> {
                 throw new UiError(uiMessage("shell.resourceLinkExactIdentityMissing"));
             if (result.fragment && result.resourceFragment?.status !== "found")
                 throw new UiError(uiMessage("mediaSelection.exactPdfPageUnavailable"));
-            if (current !== originatingDocument) return;
             const owner = await api<OpenedDocument>("/api/data/open", { root: result.root, entityKey: result.ownerEntityKey });
-            if (current !== originatingDocument) { retireUnownedSessions(owner.sessionId); return; }
+            if (!stillCurrent()) { await releaseOpenedSession(owner.sessionId); return; }
             try {
                 workspaceTools.openResource(owner, { resource: result.resourceRef, revision: result.revision, ...(result.resourceFragment?.status === "found" ? {pageIndex: result.resourceFragment.pageIndex, rectangle: result.resourceFragment.rectangle, textRange: result.resourceFragment.textRange} : {}) }, () => retireUnownedSessions(owner.sessionId));
             } catch (error) { retireUnownedSessions(owner.sessionId); throw error; }
         }
         else if (result.entityKey) {
             const opened = await api<OpenedDocument>("/api/data/open", { root: result.root, entityKey: result.entityKey });
-            await acceptResolvedDocument(opened);
-            if (current && result.fragment) {
-                current.pendingFragment = result.fragment;
-                scrollFragment(current);
-            }
+            if (!stillCurrent()) { await releaseOpenedSession(opened.sessionId); return; }
+            await acceptResolvedDocument(opened, accepted => { if (accepted && current) revealFragment(current, result.fragment); });
         }
         else if (result.path) {
-            await openDocument(result.path, result.root);
-            if (current && result.fragment) {
-                current.pendingFragment = result.fragment;
-                scrollFragment(current);
-            }
+            await openDocument(result.path, result.root, doc => revealFragment(doc, result.fragment));
         }
     } finally { finishNativeActivity(); }
 }

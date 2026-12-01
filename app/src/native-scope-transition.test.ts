@@ -211,6 +211,30 @@ test("activateDocument rechecks deferred inventory without adopting an unrelated
   assert.deepEqual(f.effects, []); assert.deepEqual(f.released, []);
 });
 
+for (const stage of ["prepare", "open"]) test(`a restored tab cannot reopen after navigation changes during ${stage}`, async () => {
+  const f = fixture(), { doc, prior } = f.target(), waiting = deferred<void>(), entered = deferred<void>();
+  doc.sourceTrashed = true;
+  f.context.inventory = { ...f.next, entries: [{ identityStatus: "admitted", nodeId: prior.nodeId }] };
+  const current = f.context.current;
+  const opened = { ...prior, sessionId: "restored-temporary" };
+  let reads = 0, adopted = false, confirmed = false;
+  f.context.prepareSwitch = async () => { if (stage === "prepare") { entered.resolve(); await waiting.promise; } };
+  f.context.api = async (route: string) => {
+    assert.equal(route, "/api/data/open"); reads++;
+    if (stage === "open") { entered.resolve(); await waiting.promise; }
+    return opened;
+  };
+  f.context.acceptResolvedDocument = async () => { adopted = true; };
+  const navigation = f.context.activateDocument(doc, () => { confirmed = true; });
+  await entered.promise;
+  ++f.context.navigationGeneration;
+  waiting.resolve(); await navigation;
+  assert.equal(adopted, false); assert.equal(confirmed, false);
+  assert.equal(f.context.current, current); assert.equal(doc.session.opened, prior);
+  assert.equal(reads, stage === "open" ? 1 : 0);
+  assert.deepEqual(f.released, stage === "open" ? [opened.sessionId] : []);
+});
+
 test("renderSidebar rejects a context mismatch before disposing the current contents or changing navigation layout", () => {
   const f = fixture(), originalContents = f.context.nodeContents;
   f.context.inventory = f.next; f.query.draftFlags.add("advanced");

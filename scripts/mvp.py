@@ -29,7 +29,10 @@ CHECK_GROUPS = ('source', 'scripts', 'frontend', 'browser', 'cli', 'rust', 'http
 # requiring a compiled candidate or a dedicated environment remain explicit.
 BROWSER_CHECK_SCRIPTS = (
     'test_local_link_diagnostic_jump_browser.mjs',
+    'test_local_link_navigation_browser.mjs',
     'test_outline_search_browser.mjs',
+    'test_source_composition_browser.mjs',
+    'test_source_history_browser.mjs',
     'test_reading_edit_switch_browser.mjs',
     'test_citation_live_selection_browser.mjs',
     'test_selection_review_browser.mjs',
@@ -252,7 +255,9 @@ def run_browser_checks(node, root, environment, report):
     for script in BROWSER_CHECK_SCRIPTS:
         component_reports = {'test_work_panel_browser.mjs': 'work-panel',
                              'test_query_controls_browser.mjs': 'query-controls',
-                             'test_ui_locale_components_browser.mjs': 'locale-components'}
+                             'test_ui_locale_components_browser.mjs': 'locale-components',
+                             'test_source_composition_browser.mjs': 'source-composition',
+                             'test_source_history_browser.mjs': 'source-history'}
         output = [report / component_reports[script]] if script in component_reports else []
         command = [str(value) for value in (node, 'scripts/' + script, *output)]
         stem = Path(script).stem

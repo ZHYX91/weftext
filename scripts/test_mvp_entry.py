@@ -259,7 +259,8 @@ class EntrySelection(unittest.TestCase):
             report = Path(directory) / 'reports'
             root.mkdir()
             report.mkdir()
-            scripts = ('test_query_controls_browser.mjs', 'test_ui_locale_components_browser.mjs')
+            scripts = ('test_query_controls_browser.mjs', 'test_ui_locale_components_browser.mjs',
+                       'test_source_composition_browser.mjs', 'test_source_history_browser.mjs')
             def completed(command, **options):
                 return subprocess.CompletedProcess(command, 0)
             with patch.object(mvp, 'BROWSER_CHECK_SCRIPTS', scripts), \
@@ -269,6 +270,8 @@ class EntrySelection(unittest.TestCase):
             self.assertEqual([call.args[0] for call in runner.call_args_list], [
                 ['selected-node', 'scripts/test_query_controls_browser.mjs', str(report / 'query-controls')],
                 ['selected-node', 'scripts/test_ui_locale_components_browser.mjs', str(report / 'locale-components')],
+                ['selected-node', 'scripts/test_source_composition_browser.mjs', str(report / 'source-composition')],
+                ['selected-node', 'scripts/test_source_history_browser.mjs', str(report / 'source-history')],
             ])
 
     def test_browser_report_rejects_source_or_existing_output_without_overwriting(self):
@@ -772,6 +775,10 @@ class PackageFinalization(unittest.TestCase):
         from package_inputs import snapshot
         import windows_package
         self.packaging = windows_package
+        # Exercise the packaging branch with native execution mocked below;
+        # keep real host paths and traversal without changing the shared os.
+        self.enterContext(patch.object(windows_package, 'os',
+            SimpleNamespace(name='nt', walk=windows_package.os.walk)))
         self.temp = tempfile.TemporaryDirectory(prefix='weftext-package-phase-')
         self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name).resolve()

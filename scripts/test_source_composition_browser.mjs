@@ -6,9 +6,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from './_browser_runtime.mjs';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if (!process.argv[2]) throw new Error('Usage: node scripts/test_source_composition_browser.mjs NEW_OWNED_OUTPUT_DIRECTORY');
 const out = path.resolve(process.argv[2]);
