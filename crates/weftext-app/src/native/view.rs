@@ -94,7 +94,8 @@ impl NavigationPolicy {
     }
     pub fn permits(&self, address: &str) -> bool {
         url::Url::parse(address).is_ok_and(|address| {
-            address.origin() == self.origin
+            address.scheme() == "http"
+                && address.origin() == self.origin
                 && address.path() == self.path
                 && address.query() == self.query.as_deref()
                 && address.username().is_empty()

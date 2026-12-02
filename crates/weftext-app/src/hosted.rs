@@ -1409,8 +1409,8 @@ impl HostedService {
             None => return Err("Non-loopback binding requires an explicit origin".into()),
         };
         let parsed = url::Url::parse(&origin)?;
-        if parsed.origin().ascii_serialization() != origin
-            || !matches!(parsed.scheme(), "http" | "https")
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.origin().ascii_serialization() != origin
             || (!address.ip().is_loopback()
                 && parsed.scheme() == "http"
                 && !config.allow_insecure_http)
