@@ -182,7 +182,7 @@ async function numberingWithEndnote(page, isHosted) {
 }
 async function hostedAPI(route, body, actor = 'alice') { const response = await fetch(hosted.base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + fixture.tokens[actor], 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value; }
 try {
-  execFileSync(python, [path.join(repo, 'scripts', '_notes_numbering_fixture.py'), exe, out], { windowsHide: true }); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8'));
+  execFileSync(python, ['-B', path.join(repo, 'scripts', '_notes_numbering_fixture.py'), exe, out], { windowsHide: true }); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8'));
   browser = await chromium.launch({ headless: true, ...(process.env.WEFTEXT_CHROMIUM ? { executablePath: process.env.WEFTEXT_CHROMIUM } : { channel: 'chrome' }) });
   local = await start(['--data-dir', fixture.localData, '--open', fixture.localPath, '--root', fixture.localRoot], false);
   const page = await observedPage('local');

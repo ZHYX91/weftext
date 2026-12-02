@@ -75,7 +75,7 @@ async function releaseQuery(holder, query, before, focusName, keepWatching = fal
 try {
   await start(); await api('/api/library/create', { path: root, operationId: randomUUID() }); const anchor = createdDocument(await api('/api/note/create', { root, parent: root, name: 'Anchor', operationId: randomUUID() }));
   const schema = await api('/api/data/schema', { root }); await writeFile(path.join(out, 'schema.json'), schema.source);
-  execFileSync(python, [path.join(repo, 'scripts', '_native_tag_fixture.py'), out], { windowsHide: true, timeout: 60000 });
+  execFileSync(python, ['-B', path.join(repo, 'scripts', '_native_tag_fixture.py'), out], { windowsHide: true, timeout: 60000 });
   const uploaded = await readFile(path.join(out, 'chain-5000.weftext')), beforeImport = performance.now();
   const imported = await api('/api/exchange/prepare', { root, parent: root, name: 'FiveThousand', format: 'native', bytesBase64: uploaded.toString('base64'), sessionId: anchor.sessionId, baseId: anchor.baseId, operationId: randomUUID() }); assert.equal(imported.kind, 'importNative');
   assert.equal((await api('/api/exchange/commit', { operationId: imported.operationId, planId: imported.planId, acceptLosses: true })).status, 'committed');

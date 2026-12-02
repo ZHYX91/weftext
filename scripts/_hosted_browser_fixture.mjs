@@ -15,7 +15,7 @@ export async function prepareHostedFixture(python, executable, evidence, scenari
   try {
     // The fixture bounds its HTTP and owner-control calls. Let it complete verified
     // shutdown even after an error, so the process controller retains ownership.
-    output = await execute(python, [provision, scenario, phase, executable, evidence], {
+    output = await execute(python, ['-B', provision, scenario, phase, executable, evidence], {
       windowsHide: true,
       env: { ...process.env, PYTHONUTF8: '1' },
     });
