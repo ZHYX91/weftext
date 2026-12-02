@@ -122,6 +122,7 @@ fn collect_citations(
         nodes,
         resources: vec![resource.clone()],
     };
+    let resolver = knowledge::LinkResolver::new(&inventory);
     let mut hits = Vec::new();
     let mut edges_left = 20_000usize;
     for node in &inventory.nodes {
@@ -135,7 +136,7 @@ fn collect_citations(
         edges_left = edges_left.saturating_sub(scan.links.len());
         let source_hash = std::cell::OnceCell::new();
         for link in scan.links {
-            let resolution = knowledge::resolve_link(&link.target, node, &inventory);
+            let resolution = resolver.resolve(&link.target, node);
             if resolution.resource.as_deref() != Some(resource.key.as_str()) {
                 continue;
             }

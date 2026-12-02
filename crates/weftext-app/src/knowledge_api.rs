@@ -290,13 +290,16 @@ pub(crate) fn resource_fragment_metadata(
     }
     location
 }
-fn resource_qualifications(bundle: &Bundle) -> Vec<knowledge::ResourceFragmentQualification> {
+fn resource_qualifications(
+    bundle: &Bundle,
+    resolver: &knowledge::LinkResolver<'_>,
+) -> Vec<knowledge::ResourceFragmentQualification> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     let mut metadata = BTreeMap::new();
     for node in std::iter::once(&bundle.selected) {
         for link in knowledge::native_links_bounded(&node.source, 20_000, 4 * 1024 * 1024).links {
-            let resolution = knowledge::resolve_link(&link.target, node, &bundle.inventory);
+            let resolution = resolver.resolve(&link.target, node);
             let (Some(resource), Some(fragment)) = (resolution.resource, resolution.fragment)
             else {
                 continue;
@@ -1168,8 +1171,9 @@ async fn read(
     if fragment_incoming {
         populate_labels(&state, &request.context, &mut bundle, &selected).await?;
     }
-    let mut index = knowledge::link_index(&bundle.inventory, &bundle.selected.owner);
-    let resource_fragments = resource_qualifications(&bundle);
+    let resolver = knowledge::LinkResolver::new(&bundle.inventory);
+    let mut index = resolver.index(&bundle.selected.owner);
+    let resource_fragments = resource_qualifications(&bundle, &resolver);
     let draft_links =
         knowledge::native_links_bounded(&bundle.selected.source, 20_000, 4 * 1024 * 1024);
     if !draft_links.complete
@@ -1185,10 +1189,9 @@ async fn read(
         .into_iter()
         .map(|occurrence| knowledge::LinkEdge {
             source: bundle.selected.owner.clone(),
-            resolution: knowledge::resolve_link_with_resource_fragments(
+            resolution: resolver.resolve_with_resource_fragments(
                 &occurrence.target,
                 &bundle.selected,
-                &bundle.inventory,
                 &resource_fragments,
             ),
             occurrence,
@@ -1201,17 +1204,23 @@ async fn read(
             .push(UiMessage::error_api_knowledge_draft_outgoing_syntax_partial().into());
     }
     let mut links = value(index)?;
+    let mut sources_by_id = BTreeMap::new();
+    for node in &bundle.inventory.nodes {
+        sources_by_id
+            .entry(node.owner.node_id.as_str())
+            .or_insert(node);
+    }
     for group in ["outgoing", "incomingId", "incomingPath"] {
         if let Some(edges) = links[group].as_array_mut() {
             for edge in edges {
-                enrich_ref(&mut edge["source"], &bundle.inventory);
-                enrich_ref(&mut edge["resolution"]["target"], &bundle.inventory);
+                enrich_ref(&mut edge["source"], &resolver);
+                enrich_ref(&mut edge["resolution"]["target"], &resolver);
                 if let Some(source) = if group == "outgoing" {
                     Some(&bundle.selected)
                 } else {
-                    bundle.inventory.nodes.iter().find(|node| {
-                        edge["source"]["nodeId"].as_str() == Some(node.owner.node_id.as_str())
-                    })
+                    edge["source"]["nodeId"]
+                        .as_str()
+                        .and_then(|node_id| sources_by_id.get(node_id).copied())
                 } && let (Some(from), Some(to)) = (
                     edge["occurrence"]["from"].as_u64(),
                     edge["occurrence"]["to"].as_u64(),
@@ -1240,12 +1249,12 @@ async fn read(
                 for hit in hits {
                     if let Some(targets) = hit["targets"].as_array_mut() {
                         for target in targets {
-                            enrich_ref(target, &bundle.inventory);
+                            enrich_ref(target, &resolver);
                         }
                     }
                     if let Some(candidates) = hit["candidates"].as_array_mut() {
                         for candidate in candidates {
-                            enrich_ref(&mut candidate["target"], &bundle.inventory);
+                            enrich_ref(&mut candidate["target"], &resolver);
                         }
                     }
                 }
@@ -1318,8 +1327,8 @@ async fn read(
     ))?;
     if let Some(items) = properties.as_array_mut() {
         for item in items {
-            enrich_ref(&mut item["source"], &bundle.inventory);
-            enrich_ref(&mut item["resolution"]["target"], &bundle.inventory);
+            enrich_ref(&mut item["source"], &resolver);
+            enrich_ref(&mut item["resolution"]["target"], &resolver);
         }
     }
     let property_references = json!({"coverage":if property_complete {"complete"} else {"partial"},"items":properties,"diagnostics":property_diagnostics});
@@ -1362,27 +1371,35 @@ async fn read(
         20_000,
     ))?;
     if let Some(issues) = link_diagnostics["issues"].as_array_mut() {
+        let mut diagnostic_sources_by_id = BTreeMap::new();
+        for node in &diagnostic_inventory.nodes {
+            diagnostic_sources_by_id
+                .entry(node.owner.node_id.as_str())
+                .or_insert(node);
+        }
+        let mut source_hashes = BTreeMap::new();
         for edge in issues {
-            enrich_ref(&mut edge["source"], &bundle.inventory);
-            enrich_ref(&mut edge["resolution"]["target"], &bundle.inventory);
-            if let Some(node) = diagnostic_inventory
-                .nodes
-                .iter()
-                .find(|n| edge["source"]["nodeId"] == n.owner.node_id)
+            enrich_ref(&mut edge["source"], &resolver);
+            enrich_ref(&mut edge["resolution"]["target"], &resolver);
+            if let Some(node_id) = edge["source"]["nodeId"].as_str()
+                && let Some(node) = diagnostic_sources_by_id.get(node_id)
             {
-                edge["sourceHash"] = json!(weftext_engine::source_hash(&node.source));
+                let hash = source_hashes
+                    .entry(node.owner.node_id.as_str())
+                    .or_insert_with(|| weftext_engine::source_hash(&node.source));
+                edge["sourceHash"] = json!(hash);
             }
         }
     }
     if let Some(nodes) = link_diagnostics["nodes"].as_array_mut() {
         for node in nodes {
-            enrich_ref(&mut node["node"], &bundle.inventory);
+            enrich_ref(&mut node["node"], &resolver);
         }
     }
     if let Some(items) = link_diagnostics["propertyIssues"].as_array_mut() {
         for item in items {
-            enrich_ref(&mut item["source"], &bundle.inventory);
-            enrich_ref(&mut item["resolution"]["target"], &bundle.inventory);
+            enrich_ref(&mut item["source"], &resolver);
+            enrich_ref(&mut item["resolution"]["target"], &resolver);
         }
     }
     let tree = render_tree(&state, &request.context, &bundle.style_generation)?;
@@ -1407,7 +1424,7 @@ async fn read(
         &request.context.source,
         5_000,
     );
-    let mut citations = citation_catalog(&bundle, citation_tree.as_ref());
+    let mut citations = citation_catalog(&bundle, citation_tree.as_ref(), &resolver);
     crate::citation_api::classify_reference_controls(
         &mut citations["editor"],
         citation_tree.as_ref(),
@@ -1664,20 +1681,31 @@ pub(crate) fn target_from_resource_metadata(
     knowledge::validate_resource_target(&target, &facts).map_err(knowledge_error)?;
     Ok(target)
 }
-fn enrich_ref(reference: &mut Value, inventory: &knowledge::InventorySnapshot) {
-    let Some(node) = inventory.nodes.iter().find(|node| {
-        reference["workspaceId"].as_str() == Some(node.owner.workspace_id.as_str())
-            && reference["nodeId"].as_str() == Some(node.owner.node_id.as_str())
-    }) else {
+fn enrich_ref(reference: &mut Value, resolver: &knowledge::LinkResolver<'_>) {
+    let (Some(workspace), Some(node)) = (
+        reference["workspaceId"].as_str(),
+        reference["nodeId"].as_str(),
+    ) else {
         return;
     };
+    let Some(node) = resolver.first_node_by_id(workspace, node) else {
+        return;
+    };
+    enrich_node(reference, node);
+}
+
+fn enrich_node(reference: &mut Value, node: &knowledge::NodeSnapshot) {
     reference["title"] = json!(node.title);
     if let Ok(path) = file_path(&node.path) {
         reference["path"] = json!(path);
     }
 }
 
-fn citation_catalog(bundle: &Bundle, tree: Option<&weftext_engine::RenderNode>) -> Value {
+fn citation_catalog(
+    bundle: &Bundle,
+    tree: Option<&weftext_engine::RenderNode>,
+    resolver: &knowledge::LinkResolver<'_>,
+) -> Value {
     let selected = &bundle.selected;
     let mut citation_complete = bundle.inventory.coverage == knowledge::Coverage::Complete
         && tree.is_some()
@@ -1787,7 +1815,7 @@ fn citation_catalog(bundle: &Bundle, tree: Option<&weftext_engine::RenderNode>) 
     let displayed = tree
         .map(crate::citation_api::displayed_citations)
         .unwrap_or_default();
-    let links=knowledge::native_links(&selected.source).into_iter().filter(|link|link.kind=="native").map(|link|{let resolution=knowledge::resolve_link(&link.target,selected,&bundle.inventory);let title=resolution.target.and_then(|target|bundle.inventory.nodes.iter().find(|node|node.owner==target)).and_then(|node|node.title.clone());json!({"range":{"from":link.from,"to":link.to,"utf16From":link.utf16_from,"utf16To":link.utf16_to,"raw":selected.source.get(link.from..link.to).unwrap_or(""),"writable":true},"target":link.target,"editable":title.is_some()&&link.body_explicit,"title":title,"reason":if title.is_some()&&link.body_explicit {None} else {Some(weftext_messages::ErrorDescription::from(UiMessage::error_api_knowledge_native_link_title_unavailable()))}})}).collect::<Vec<_>>();
+    let links=knowledge::native_links(&selected.source).into_iter().filter(|link|link.kind=="native").map(|link|{let resolution=resolver.resolve(&link.target,selected);let title=resolution.target.and_then(|target|resolver.first_node(&target)).and_then(|node|node.title.clone());json!({"range":{"from":link.from,"to":link.to,"utf16From":link.utf16_from,"utf16To":link.utf16_to,"raw":selected.source.get(link.from..link.to).unwrap_or(""),"writable":true},"target":link.target,"editable":title.is_some()&&link.body_explicit,"title":title,"reason":if title.is_some()&&link.body_explicit {None} else {Some(weftext_messages::ErrorDescription::from(UiMessage::error_api_knowledge_native_link_title_unavailable()))}})}).collect::<Vec<_>>();
     json!({"generation":bundle.inventory.generation,"coverage":if citation_complete{"complete"}else{"partial"},"choices":choices,"editor":editor,"bindings":groups,"incoming":incoming,"displayed":displayed,"links":links,"bibliographyOwnership":if bundle.citation_rename_available && crate::citation_api::owns_single_virtual_bibliography(&selected.source){"singleVirtual"}else{"unavailable"},"displayStatus":if tree.is_some(){"nativeCompileAvailable"}else{"unavailable"},"displayExplanation":UiMessage::error_api_knowledge_citation_display_boundary()})
 }
 
@@ -2463,7 +2491,7 @@ async fn prepare(
                 &bundle.inventory,
                 from,
                 form,
-                &resource_qualifications(&bundle),
+                &resource_qualifications(&bundle, &knowledge::LinkResolver::new(&bundle.inventory)),
             )
             .map_err(knowledge_error)?
         } else {
@@ -3331,13 +3359,10 @@ async fn link_copy(
         .source
         .get(start..link.to)
         .ok_or_else(|| ApiError::bad(UiMessage::error_api_knowledge_link_range_changed()))?;
-    let fragments = resource_qualifications(&bundle);
-    let resolution = knowledge::resolve_link_with_resource_fragments(
-        &link.target,
-        &bundle.selected,
-        &bundle.inventory,
-        &fragments,
-    );
+    let resolver = knowledge::LinkResolver::new(&bundle.inventory);
+    let fragments = resource_qualifications(&bundle, &resolver);
+    let resolution =
+        resolver.resolve_with_resource_fragments(&link.target, &bundle.selected, &fragments);
     if resolution.status != "resolved" {
         exact(&state, &request.context)?;
         return Ok(Json(
@@ -3365,12 +3390,7 @@ async fn link_copy(
         .find(|item| item.from == link.from || item.from == start + 1)
         .ok_or_else(|| ApiError::bad(UiMessage::error_api_knowledge_copy_link_address_missing()))?;
     let address = converted.target;
-    let proof = knowledge::resolve_link_with_resource_fragments(
-        &address,
-        &bundle.selected,
-        &bundle.inventory,
-        &fragments,
-    );
+    let proof = resolver.resolve_with_resource_fragments(&address, &bundle.selected, &fragments);
     if proof.status != "resolved"
         || proof.target != resolution.target
         || proof.resource != resolution.resource
@@ -3858,15 +3878,13 @@ pub(crate) fn template_value(value: &knowledge::TemplateValue) -> Value {
 }
 fn template_dto(
     definition: &knowledge::TemplateDefinition,
-    inventory: &knowledge::InventorySnapshot,
+    node: Option<&knowledge::NodeSnapshot>,
 ) -> Value {
     let mut source_node = json!(definition.source_node);
-    enrich_ref(&mut source_node, inventory);
-    let available = inventory
-        .nodes
-        .iter()
-        .find(|node| node.owner == definition.source_node)
-        .is_some_and(|node| knowledge::validate_template_definition(definition, node).is_ok());
+    let available = node.is_some_and(|node| {
+        enrich_node(&mut source_node, node);
+        knowledge::validate_template_definition(definition, node).is_ok()
+    });
     let parameters:Vec<_>=definition.slots.iter().map(|slot|{let mut parameter=json!({"name":slot.name,"kind":slot.kind,"nullable":slot.nullable,"required":slot.default.is_none(),"from":slot.range.utf16_from,"to":slot.range.utf16_to});if let Some(default)=&slot.default {parameter["default"]=template_value(default);}parameter}).collect();
     json!({"id":definition.id,"title":definition.title,"description":definition.description,"sourceNode":source_node,"sourceRevision":definition.source_revision,"available":available,"parameters":parameters})
 }
@@ -3876,10 +3894,11 @@ fn template_catalog(bundle: &Bundle) -> Result<Value, ApiError> {
         .as_array()
         .cloned()
         .unwrap_or_default();
+    let resolver = knowledge::LinkResolver::new(&bundle.inventory);
     catalog.extend(
-        definitions
-            .iter()
-            .map(|definition| template_dto(definition, &bundle.inventory)),
+        definitions.iter().map(|definition| {
+            template_dto(definition, resolver.first_node(&definition.source_node))
+        }),
     );
     Ok(json!(catalog))
 }
@@ -4009,7 +4028,17 @@ async fn register_template(
     };
     knowledge::validate_template_definition(&definition, &bundle.committed)
         .map_err(knowledge_error)?;
-    let before = existing.map(|index| template_dto(&definitions[index], &bundle.inventory));
+    let before = existing.map(|index| {
+        let previous = &definitions[index];
+        template_dto(
+            previous,
+            bundle
+                .inventory
+                .nodes
+                .iter()
+                .find(|node| node.owner == previous.source_node),
+        )
+    });
     let mut preview_inventory = bundle.inventory.clone();
     if let Some(node) = preview_inventory
         .nodes
@@ -4018,7 +4047,13 @@ async fn register_template(
     {
         *node = bundle.committed.clone();
     }
-    let after = template_dto(&definition, &preview_inventory);
+    let after = template_dto(
+        &definition,
+        preview_inventory
+            .nodes
+            .iter()
+            .find(|node| node.owner == definition.source_node),
+    );
     if let Some(index) = existing {
         definitions[index] = definition;
     } else {

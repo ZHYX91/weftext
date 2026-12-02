@@ -1,5 +1,11 @@
 use crate::*;
 use serde::{Deserialize, Serialize};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 use typst_syntax::{
     LinkedNode, Source,
     ast::{self, AstNode},
@@ -311,7 +317,7 @@ fn fragment_split(raw: &str) -> Result<(&str, Option<String>)> {
     }
 }
 fn node_resolution(
-    nodes: Vec<&NodeSnapshot>,
+    nodes: &[&NodeSnapshot],
     fragment: Option<String>,
     form: LinkForm,
     coverage: Coverage,
@@ -319,7 +325,7 @@ fn node_resolution(
     let mut result = LinkResolution::status("resolved");
     result.form = Some(form);
     result.fragment = fragment;
-    let [node] = nodes.as_slice() else {
+    let [node] = nodes else {
         result.status = if nodes.is_empty() {
             if coverage == Coverage::Complete {
                 "missing"
@@ -360,7 +366,7 @@ fn unresolved_case_alias(fragment: Option<String>, form: LinkForm) -> LinkResolu
 }
 
 fn resource_resolution(
-    resources: Vec<&ResourceSnapshot>,
+    resources: &[&ResourceSnapshot],
     fragment: Option<String>,
     form: LinkForm,
     coverage: Coverage,
@@ -384,8 +390,8 @@ fn resource_resolution(
 }
 
 fn located_resolution(
-    nodes: Vec<&NodeSnapshot>,
-    resources: Vec<&ResourceSnapshot>,
+    nodes: &[&NodeSnapshot],
+    resources: &[&ResourceSnapshot],
     fragment: Option<String>,
     form: LinkForm,
     coverage: Coverage,
@@ -419,8 +425,17 @@ fn resource_library_path_from(
     if resource_workspace(resource)? != source.owner.workspace_id {
         return None;
     }
-    let source_file = Url::parse(&source.path).ok()?.to_file_path().ok()?;
-    let target_file = Url::parse(&resource.path).ok()?.to_file_path().ok()?;
+    let root = library_root(source)?;
+    let target = file_path(&resource.path)?;
+    relative_resource_path(&target, &root)
+}
+
+fn file_path(path: &str) -> Option<PathBuf> {
+    Url::parse(path).ok()?.to_file_path().ok()
+}
+
+fn library_root(source: &NodeSnapshot) -> Option<PathBuf> {
+    let mut root = file_path(&source.path)?;
     let parts: Vec<_> = source.library_path.split('/').collect();
     if parts.iter().any(|p| {
         p.is_empty()
@@ -430,13 +445,16 @@ fn resource_library_path_from(
     }) {
         return None;
     }
-    let mut root = source_file;
     for part in parts.iter().rev() {
         if root.file_name()?.to_str()? != *part || !root.pop() {
             return None;
         }
     }
-    let relative = target_file.strip_prefix(root).ok()?;
+    Some(root)
+}
+
+fn relative_resource_path(target: &Path, root: &Path) -> Option<String> {
+    let relative = target.strip_prefix(root).ok()?;
     let mut target_parts = vec![];
     for component in relative.components() {
         let std::path::Component::Normal(part) = component else {
@@ -486,168 +504,531 @@ pub fn resolve_link_with_resource_fragments(
     inventory: &InventorySnapshot,
     fragments: &[ResourceFragmentQualification],
 ) -> LinkResolution {
-    let mut resolution = resolve_link(raw, source, inventory);
-    if resolution.status != "unavailable" {
-        return resolution;
-    }
-    let (Some(resource), Some(fragment)) = (&resolution.resource, &resolution.fragment) else {
-        return resolution;
-    };
-    let Some(snapshot) = inventory.resources.iter().find(|r| &r.key == resource) else {
-        return resolution;
-    };
-    let matches: Vec<_> = fragments
-        .iter()
-        .filter(|q| {
-            &q.resource == resource
-                && &q.fragment == fragment
-                && q.revision_id == snapshot.revision_id
-        })
-        .collect();
-    resolution.status = match matches.as_slice() {
-        [qualification] => match qualification.status {
-            ResourceFragmentStatus::Found => "resolved",
-            ResourceFragmentStatus::Missing => "fragmentMissing",
-            ResourceFragmentStatus::Ambiguous => "ambiguous",
-            ResourceFragmentStatus::Unavailable => "unavailable",
-        },
-        [] => "unavailable",
-        _ => "ambiguous",
-    }
-    .into();
-    resolution
+    LinkResolver::single(inventory).resolve_with_resource_fragments(raw, source, fragments)
 }
 
-/// Resolves only the frozen, already authorized inventory. A missing object in a
-/// partial inventory is unavailable, without implying workspace-wide absence.
+/// Resolves one address against the frozen, already authorized inventory.
 pub fn resolve_link(
     raw: &str,
     source: &NodeSnapshot,
     inventory: &InventorySnapshot,
 ) -> LinkResolution {
-    let normalized = normalized_uri_scheme(raw);
-    let raw = normalized.as_ref();
-    let run = || -> Result<LinkResolution> {
-        let (address, fragment) = fragment_split(raw)?;
-        if address.is_empty() && fragment.is_some() {
-            let mut result = LinkResolution::status("inDocument");
-            result.fragment = fragment;
-            return Ok(result);
+    LinkResolver::single(inventory).resolve(raw, source)
+}
+
+struct Paths<K, T> {
+    exact: HashMap<K, Vec<T>>,
+    folded: HashSet<String>,
+}
+
+impl<K: Eq + std::hash::Hash, T> Default for Paths<K, T> {
+    fn default() -> Self {
+        Self {
+            exact: HashMap::new(),
+            folded: HashSet::new(),
         }
-        if let Some(rest) = address.strip_prefix("weftext-node://") {
-            let parts = path_components(rest)?;
-            let [workspace, node] = parts.as_slice() else {
-                return Err(KnowledgeError::new(
+    }
+}
+
+impl<T> Paths<String, T> {
+    fn insert(&mut self, path: String, value: T) {
+        self.folded.insert(path.to_ascii_lowercase());
+        self.exact.entry(path).or_default().push(value);
+    }
+}
+
+impl<T> Paths<PathBuf, T> {
+    fn insert(&mut self, path: PathBuf, value: T) {
+        self.folded
+            .insert(path.to_string_lossy().to_ascii_lowercase());
+        self.exact.entry(path).or_default().push(value);
+    }
+}
+
+type WorkspacePaths<'a, T> = HashMap<&'a str, Paths<String, T>>;
+type ResourcePaths<'a> = WorkspacePaths<'a, &'a ResourceSnapshot>;
+type ResourceRoots<'a> = HashMap<&'a str, HashMap<PathBuf, Paths<String, &'a ResourceSnapshot>>>;
+type SourceRoots<'a> = HashMap<(&'a str, &'a str), Option<PathBuf>>;
+type NodeIds<'a> = HashMap<(&'a str, &'a str), Vec<&'a NodeSnapshot>>;
+type ResourceIds<'a> = HashMap<&'a str, Vec<&'a ResourceSnapshot>>;
+
+struct LibraryResources<'a> {
+    workspace: ResourcePaths<'a>,
+    relative: ResourceRoots<'a>,
+}
+
+/// Reuses address lookups within a frozen authorized inventory. Each address
+/// family builds its index on first use and retains the inventory's order and
+/// multiplicity. A missing object in a partial inventory remains unavailable.
+pub struct LinkResolver<'a> {
+    inventory: &'a InventorySnapshot,
+    indexed: bool,
+    node_ids: OnceLock<NodeIds<'a>>,
+    resource_ids: OnceLock<ResourceIds<'a>>,
+    node_paths: OnceLock<WorkspacePaths<'a, &'a NodeSnapshot>>,
+    library_resources: OnceLock<LibraryResources<'a>>,
+    node_files: OnceLock<Paths<PathBuf, &'a NodeSnapshot>>,
+    resource_files: OnceLock<Paths<PathBuf, &'a ResourceSnapshot>>,
+    source_roots: OnceLock<SourceRoots<'a>>,
+}
+
+impl<'a> LinkResolver<'a> {
+    pub fn new(inventory: &'a InventorySnapshot) -> Self {
+        Self::with_indexing(inventory, true)
+    }
+
+    fn single(inventory: &'a InventorySnapshot) -> Self {
+        Self::with_indexing(inventory, false)
+    }
+
+    fn with_indexing(inventory: &'a InventorySnapshot, indexed: bool) -> Self {
+        Self {
+            inventory,
+            indexed,
+            node_ids: OnceLock::new(),
+            resource_ids: OnceLock::new(),
+            node_paths: OnceLock::new(),
+            library_resources: OnceLock::new(),
+            node_files: OnceLock::new(),
+            resource_files: OnceLock::new(),
+            source_roots: OnceLock::new(),
+        }
+    }
+
+    pub fn first_node(&self, owner: &NodeRef) -> Option<&'a NodeSnapshot> {
+        self.first_node_by_id(&owner.workspace_id, &owner.node_id)
+    }
+
+    pub fn first_node_by_id(&self, workspace: &str, node: &str) -> Option<&'a NodeSnapshot> {
+        self.nodes_by_id()
+            .get(&(workspace, node))
+            .and_then(|nodes| nodes.first().copied())
+    }
+
+    fn nodes_by_id(&self) -> &NodeIds<'a> {
+        self.node_ids.get_or_init(|| {
+            let mut ids = NodeIds::new();
+            for node in &self.inventory.nodes {
+                ids.entry((&node.owner.workspace_id, &node.owner.node_id))
+                    .or_default()
+                    .push(node);
+            }
+            ids
+        })
+    }
+
+    fn node_candidates<'lookup>(
+        &'lookup self,
+        workspace: &'lookup str,
+        node_id: &'lookup str,
+    ) -> Cow<'lookup, [&'a NodeSnapshot]> {
+        if self.indexed {
+            return Cow::Borrowed(borrowed_candidates(
+                self.nodes_by_id().get(&(workspace, node_id)),
+            ));
+        }
+        Cow::Owned(
+            self.inventory
+                .nodes
+                .iter()
+                .filter(|node| {
+                    node.owner.workspace_id == workspace && node.owner.node_id == node_id
+                })
+                .collect(),
+        )
+    }
+
+    fn resource_candidates(&self, key: &str) -> Cow<'_, [&'a ResourceSnapshot]> {
+        if self.indexed {
+            return Cow::Borrowed(borrowed_candidates(self.resources_by_id().get(key)));
+        }
+        Cow::Owned(
+            self.inventory
+                .resources
+                .iter()
+                .filter(|resource| resource.key == key)
+                .collect(),
+        )
+    }
+
+    fn resources_by_id(&self) -> &ResourceIds<'a> {
+        self.resource_ids.get_or_init(|| {
+            let mut ids = ResourceIds::new();
+            for resource in &self.inventory.resources {
+                ids.entry(&resource.key).or_default().push(resource);
+            }
+            ids
+        })
+    }
+
+    fn source_roots(&self) -> &SourceRoots<'a> {
+        self.source_roots.get_or_init(|| {
+            let mut roots = SourceRoots::new();
+            for node in &self.inventory.nodes {
+                roots
+                    .entry((node.path.as_str(), node.library_path.as_str()))
+                    .or_insert_with(|| library_root(node));
+            }
+            roots
+        })
+    }
+
+    fn root_for<'lookup>(
+        &'lookup self,
+        source: &'lookup NodeSnapshot,
+    ) -> Option<Cow<'lookup, Path>> {
+        if self.inventory.resources.is_empty() {
+            return None;
+        }
+        if self.indexed {
+            let key = (source.path.as_str(), source.library_path.as_str());
+            if let Some(root) = self.source_roots().get(&key) {
+                return root.as_deref().map(Cow::Borrowed);
+            }
+        }
+        library_root(source).map(Cow::Owned)
+    }
+
+    fn library_resources(&self) -> &LibraryResources<'a> {
+        self.library_resources.get_or_init(|| {
+            let mut workspace_paths = ResourcePaths::new();
+            let mut relative_paths = ResourceRoots::new();
+            if self.inventory.resources.is_empty() {
+                return LibraryResources {
+                    workspace: workspace_paths,
+                    relative: relative_paths,
+                };
+            }
+            let mut roots = HashMap::<&str, HashSet<PathBuf>>::new();
+            for node in &self.inventory.nodes {
+                let key = (node.path.as_str(), node.library_path.as_str());
+                if let Some(root) = self.source_roots().get(&key).and_then(Option::as_ref) {
+                    roots
+                        .entry(&node.owner.workspace_id)
+                        .or_default()
+                        .insert(root.clone());
+                }
+            }
+            for (&workspace, admitted_roots) in &roots {
+                let paths = relative_paths.entry(workspace).or_default();
+                for root in admitted_roots {
+                    paths.insert(root.clone(), Paths::default());
+                }
+            }
+            for resource in &self.inventory.resources {
+                let (Some(workspace), Some(target)) =
+                    (resource_workspace(resource), file_path(&resource.path))
+                else {
+                    continue;
+                };
+                let mut workspace_path = None;
+                let mut ambiguous = false;
+                // A resource's only possible qualified roots are its ancestors.
+                // Workspace addresses require agreement among admitted roots.
+                for root in target.ancestors().skip(1) {
+                    if !roots
+                        .get(workspace)
+                        .is_some_and(|roots| roots.contains(root))
+                    {
+                        continue;
+                    }
+                    let Some(path) = relative_resource_path(&target, root) else {
+                        continue;
+                    };
+                    ambiguous |= workspace_path.as_ref().is_some_and(|known| known != &path);
+                    workspace_path = Some(path.clone());
+                    relative_paths
+                        .entry(workspace)
+                        .or_default()
+                        .entry(root.to_owned())
+                        .or_default()
+                        .insert(path, resource);
+                }
+                if let Some(path) = workspace_path.filter(|_| !ambiguous) {
+                    workspace_paths
+                        .entry(workspace)
+                        .or_default()
+                        .insert(path, resource);
+                }
+            }
+            LibraryResources {
+                workspace: workspace_paths,
+                relative: relative_paths,
+            }
+        })
+    }
+
+    fn resolve_library_path(
+        &self,
+        workspace: &str,
+        path: &str,
+        resource_paths: Option<&Paths<String, &'a ResourceSnapshot>>,
+        fragment: Option<String>,
+        form: LinkForm,
+    ) -> LinkResolution {
+        if !self.indexed {
+            let nodes: Vec<_> = self
+                .inventory
+                .nodes
+                .iter()
+                .filter(|node| node.owner.workspace_id == workspace && node.library_path == path)
+                .collect();
+            let resources =
+                borrowed_candidates(resource_paths.and_then(|paths| paths.exact.get(path)));
+            if nodes.is_empty()
+                && resources.is_empty()
+                && (self.inventory.nodes.iter().any(|node| {
+                    node.owner.workspace_id == workspace
+                        && node.library_path.eq_ignore_ascii_case(path)
+                }) || resource_paths
+                    .is_some_and(|paths| paths.folded.contains(&path.to_ascii_lowercase())))
+            {
+                return unresolved_case_alias(fragment, form);
+            }
+            return located_resolution(&nodes, resources, fragment, form, self.inventory.coverage);
+        }
+        let node_paths = self
+            .node_paths
+            .get_or_init(|| {
+                let mut paths = WorkspacePaths::new();
+                for node in &self.inventory.nodes {
+                    paths
+                        .entry(&node.owner.workspace_id)
+                        .or_default()
+                        .insert(node.library_path.clone(), node);
+                }
+                paths
+            })
+            .get(workspace);
+        let nodes = node_paths.and_then(|paths| paths.exact.get(path));
+        let resources = resource_paths.and_then(|paths| paths.exact.get(path));
+        if nodes.is_none() && resources.is_none() {
+            let folded = path.to_ascii_lowercase();
+            if node_paths.is_some_and(|paths| paths.folded.contains(&folded))
+                || resource_paths.is_some_and(|paths| paths.folded.contains(&folded))
+            {
+                return unresolved_case_alias(fragment, form);
+            }
+        }
+        located_resolution(
+            borrowed_candidates(nodes),
+            borrowed_candidates(resources),
+            fragment,
+            form,
+            self.inventory.coverage,
+        )
+    }
+
+    fn resolve_file_path(&self, path: &Path, fragment: Option<String>) -> LinkResolution {
+        if !self.indexed {
+            let is_exact =
+                |candidate: &str| file_path(candidate).is_some_and(|candidate| candidate == path);
+            let nodes: Vec<_> = self
+                .inventory
+                .nodes
+                .iter()
+                .filter(|node| is_exact(&node.path))
+                .collect();
+            let resources: Vec<_> = self
+                .inventory
+                .resources
+                .iter()
+                .filter(|resource| is_exact(&resource.path))
+                .collect();
+            if nodes.is_empty() && resources.is_empty() {
+                let requested = path.to_string_lossy();
+                if self
+                    .inventory
+                    .nodes
+                    .iter()
+                    .map(|node| node.path.as_str())
+                    .chain(
+                        self.inventory
+                            .resources
+                            .iter()
+                            .map(|resource| resource.path.as_str()),
+                    )
+                    .filter_map(file_path)
+                    .any(|candidate| candidate.to_string_lossy().eq_ignore_ascii_case(&requested))
+                {
+                    return unresolved_case_alias(fragment, LinkForm::File);
+                }
+            }
+            return located_resolution(
+                &nodes,
+                &resources,
+                fragment,
+                LinkForm::File,
+                self.inventory.coverage,
+            );
+        }
+        let node_paths = self.node_files.get_or_init(|| {
+            let mut paths = Paths::<PathBuf, _>::default();
+            for node in &self.inventory.nodes {
+                if let Some(path) = file_path(&node.path) {
+                    paths.insert(path, node);
+                }
+            }
+            paths
+        });
+        let resource_paths = self.resource_files.get_or_init(|| {
+            let mut paths = Paths::<PathBuf, _>::default();
+            for resource in &self.inventory.resources {
+                if let Some(path) = file_path(&resource.path) {
+                    paths.insert(path, resource);
+                }
+            }
+            paths
+        });
+        let nodes = node_paths.exact.get(path);
+        let resources = resource_paths.exact.get(path);
+        if nodes.is_none() && resources.is_none() {
+            let folded = path.to_string_lossy().to_ascii_lowercase();
+            if node_paths.folded.contains(&folded) || resource_paths.folded.contains(&folded) {
+                return unresolved_case_alias(fragment, LinkForm::File);
+            }
+        }
+        located_resolution(
+            borrowed_candidates(nodes),
+            borrowed_candidates(resources),
+            fragment,
+            LinkForm::File,
+            self.inventory.coverage,
+        )
+    }
+
+    pub fn resolve_with_resource_fragments(
+        &self,
+        raw: &str,
+        source: &NodeSnapshot,
+        fragments: &[ResourceFragmentQualification],
+    ) -> LinkResolution {
+        let mut resolution = self.resolve(raw, source);
+        if resolution.status != "unavailable" {
+            return resolution;
+        }
+        let (Some(resource), Some(fragment)) = (&resolution.resource, &resolution.fragment) else {
+            return resolution;
+        };
+        let candidates = self.resource_candidates(resource);
+        let Some(snapshot) = candidates.first() else {
+            return resolution;
+        };
+        let matches: Vec<_> = fragments
+            .iter()
+            .filter(|q| {
+                &q.resource == resource
+                    && &q.fragment == fragment
+                    && q.revision_id == snapshot.revision_id
+            })
+            .collect();
+        resolution.status = match matches.as_slice() {
+            [qualification] => match qualification.status {
+                ResourceFragmentStatus::Found => "resolved",
+                ResourceFragmentStatus::Missing => "fragmentMissing",
+                ResourceFragmentStatus::Ambiguous => "ambiguous",
+                ResourceFragmentStatus::Unavailable => "unavailable",
+            },
+            [] => "unavailable",
+            _ => "ambiguous",
+        }
+        .into();
+        resolution
+    }
+
+    pub fn resolve(&self, raw: &str, source: &NodeSnapshot) -> LinkResolution {
+        let inventory = self.inventory;
+        let normalized = normalized_uri_scheme(raw);
+        let raw = normalized.as_ref();
+        let run = || -> Result<LinkResolution> {
+            let (address, fragment) = fragment_split(raw)?;
+            if address.is_empty() && fragment.is_some() {
+                let mut result = LinkResolution::status("inDocument");
+                result.fragment = fragment;
+                return Ok(result);
+            }
+            if let Some(rest) = address.strip_prefix("weftext-node://") {
+                let parts = path_components(rest)?;
+                let [workspace, node] = parts.as_slice() else {
+                    return Err(KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(
                         weftext_messages::UiMessage::error_knowledge_links_full_node_identity_required(),
                     ),
                 ));
-            };
-            if uuid::Uuid::parse_str(workspace).is_err() || uuid::Uuid::parse_str(node).is_err() {
-                return Err(KnowledgeError::new(
-                    "invalidUri",
-                    weftext_messages::ErrorDescription::new(
-                        weftext_messages::UiMessage::error_knowledge_links_uuid_required(),
-                    ),
+                };
+                if uuid::Uuid::parse_str(workspace).is_err() || uuid::Uuid::parse_str(node).is_err()
+                {
+                    return Err(KnowledgeError::new(
+                        "invalidUri",
+                        weftext_messages::ErrorDescription::new(
+                            weftext_messages::UiMessage::error_knowledge_links_uuid_required(),
+                        ),
+                    ));
+                }
+                return Ok(node_resolution(
+                    &self.node_candidates(workspace, node),
+                    fragment,
+                    LinkForm::Id,
+                    inventory.coverage,
                 ));
             }
-            return Ok(node_resolution(
-                inventory
-                    .nodes
-                    .iter()
-                    .filter(|n| n.owner.workspace_id == *workspace && n.owner.node_id == *node)
-                    .collect(),
-                fragment,
-                LinkForm::Id,
-                inventory.coverage,
-            ));
-        }
-        if let Some(rest) = address.strip_prefix("weftext-resource://") {
-            let parts = path_components(rest)?;
-            let [workspace, resource] = parts.as_slice() else {
-                return Err(KnowledgeError::new(
+            if let Some(rest) = address.strip_prefix("weftext-resource://") {
+                let parts = path_components(rest)?;
+                let [workspace, resource] = parts.as_slice() else {
+                    return Err(KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(weftext_messages::UiMessage::error_knowledge_links_full_resource_identity_required()),
                 ));
-            };
-            if uuid::Uuid::parse_str(workspace).is_err() || uuid::Uuid::parse_str(resource).is_err()
-            {
-                return Err(KnowledgeError::new(
+                };
+                if uuid::Uuid::parse_str(workspace).is_err()
+                    || uuid::Uuid::parse_str(resource).is_err()
+                {
+                    return Err(KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(
                         weftext_messages::UiMessage::error_knowledge_links_resource_identity_invalid(),
                     ),
                 ));
+                }
+                let key = format!("weftext-resource://{workspace}/{resource}");
+                return Ok(resource_resolution(
+                    &self.resource_candidates(&key),
+                    fragment,
+                    LinkForm::Id,
+                    inventory.coverage,
+                ));
             }
-            let key = format!("weftext-resource://{workspace}/{resource}");
-            return Ok(resource_resolution(
-                inventory
-                    .resources
-                    .iter()
-                    .filter(|r| r.key == key)
-                    .collect(),
-                fragment,
-                LinkForm::Id,
-                inventory.coverage,
-            ));
-        }
-        if let Some(rest) = address.strip_prefix("weftext-workspace://") {
-            let (workspace, path) = rest.split_once('/').ok_or_else(|| {
-                KnowledgeError::new(
+            if let Some(rest) = address.strip_prefix("weftext-workspace://") {
+                let (workspace, path) = rest.split_once('/').ok_or_else(|| {
+                    KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(
                         weftext_messages::UiMessage::error_knowledge_links_workspace_path_required(
                         ),
                     ),
                 )
-            })?;
-            let workspace = decode_component(workspace)?;
-            if uuid::Uuid::parse_str(&workspace).is_err() {
-                return Err(KnowledgeError::new(
+                })?;
+                let workspace = decode_component(workspace)?;
+                if uuid::Uuid::parse_str(&workspace).is_err() {
+                    return Err(KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(
                         weftext_messages::UiMessage::error_knowledge_links_workspace_authority_unknown(),
                     ),
                 ));
+                }
+                let path = canonical_library_path(path)?.join("/");
+                return Ok(self.resolve_library_path(
+                    &workspace,
+                    &path,
+                    self.library_resources().workspace.get(workspace.as_str()),
+                    fragment,
+                    LinkForm::Workspace,
+                ));
             }
-            let path = canonical_library_path(path)?.join("/");
-            let nodes: Vec<_> = inventory
-                .nodes
-                .iter()
-                .filter(|n| n.owner.workspace_id == workspace && n.library_path == path)
-                .collect();
-            let resource_paths: Vec<_> = inventory
-                .resources
-                .iter()
-                .filter(|r| resource_workspace(r) == Some(workspace.as_str()))
-                .filter_map(|r| resource_library_path(r, inventory).map(|p| (r, p)))
-                .collect();
-            let resources: Vec<_> = resource_paths
-                .iter()
-                .filter(|(_, p)| p == &path)
-                .map(|(r, _)| *r)
-                .collect();
-            if nodes.is_empty()
-                && resources.is_empty()
-                && (inventory.nodes.iter().any(|n| {
-                    n.owner.workspace_id == workspace && n.library_path.eq_ignore_ascii_case(&path)
-                }) || resource_paths
-                    .iter()
-                    .any(|(_, p)| p.eq_ignore_ascii_case(&path)))
-            {
-                return Ok(unresolved_case_alias(fragment, LinkForm::Workspace));
-            }
-            return Ok(located_resolution(
-                nodes,
-                resources,
-                fragment,
-                LinkForm::Workspace,
-                inventory.coverage,
-            ));
-        }
-        if address.starts_with("file:") {
-            let url = Url::parse(address).map_err(|_| {
+            if address.starts_with("file:") {
+                let url = Url::parse(address).map_err(|_| {
                 KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(
@@ -655,170 +1036,138 @@ pub fn resolve_link(
                     ),
                 )
             })?;
-            if url.scheme() != "file"
-                || url.host_str().is_some_and(|host| !host.is_empty())
-                || url.query().is_some()
-            {
-                return Err(KnowledgeError::new(
+                if url.scheme() != "file"
+                    || url.host_str().is_some_and(|host| !host.is_empty())
+                    || url.query().is_some()
+                {
+                    return Err(KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(
                         weftext_messages::UiMessage::error_knowledge_links_local_file_url_required(
                         ),
                     ),
                 ));
-            }
-            for component in address.split('/') {
-                if matches!(decode_component(component)?.as_str(), "." | "..") {
-                    return Err(KnowledgeError::new(
+                }
+                for component in address.split('/') {
+                    if matches!(decode_component(component)?.as_str(), "." | "..") {
+                        return Err(KnowledgeError::new(
                         "invalidUri",
                         weftext_messages::ErrorDescription::new(weftext_messages::UiMessage::error_knowledge_links_file_alias_canonicalization_required()),
                     ));
+                    }
                 }
-            }
-            if url
-                .path_segments()
-                .is_some_and(|parts| parts.clone().any(|p| p == "." || p == ".."))
-                || address.contains("/../")
-                || address.contains("/./")
-            {
-                return Err(KnowledgeError::new(
+                if url
+                    .path_segments()
+                    .is_some_and(|parts| parts.clone().any(|p| p == "." || p == ".."))
+                    || address.contains("/../")
+                    || address.contains("/./")
+                {
+                    return Err(KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(weftext_messages::UiMessage::error_knowledge_links_file_alias_canonicalization_required()),
                 ));
-            }
-            let requested_path = url.to_file_path().map_err(|_| {
-                KnowledgeError::new(
+                }
+                let requested_path = url.to_file_path().map_err(|_| {
+                    KnowledgeError::new(
                     "invalidUri",
                     weftext_messages::ErrorDescription::new(
                         weftext_messages::UiMessage::error_knowledge_links_file_url_not_local_path(
                         ),
                     ),
                 )
-            })?;
-            let same_path = |candidate: &str| {
-                Url::parse(candidate)
-                    .ok()
-                    .and_then(|url| url.to_file_path().ok())
-                    .is_some_and(|path| path == requested_path)
-            };
-            let nodes: Vec<_> = inventory
-                .nodes
-                .iter()
-                .filter(|n| same_path(&n.path))
-                .collect();
-            let resources: Vec<_> = inventory
-                .resources
-                .iter()
-                .filter(|r| same_path(&r.path))
-                .collect();
-            if nodes.is_empty()
-                && resources.is_empty()
-                && inventory
-                    .nodes
-                    .iter()
-                    .map(|n| n.path.as_str())
-                    .chain(inventory.resources.iter().map(|r| r.path.as_str()))
-                    .any(|candidate| {
-                        Url::parse(candidate)
-                            .ok()
-                            .and_then(|u| u.to_file_path().ok())
-                            .is_some_and(|path| {
-                                path.to_string_lossy()
-                                    .eq_ignore_ascii_case(&requested_path.to_string_lossy())
-                            })
-                    })
-            {
-                return Ok(unresolved_case_alias(fragment, LinkForm::File));
+                })?;
+                return Ok(self.resolve_file_path(&requested_path, fragment));
             }
-            return Ok(located_resolution(
-                nodes,
-                resources,
-                fragment,
-                LinkForm::File,
-                inventory.coverage,
-            ));
-        }
-        if address.contains(':') {
-            return Ok(LinkResolution::status(
-                if address.starts_with("http://")
-                    || address.starts_with("https://")
-                    || address.starts_with("mailto:")
-                {
-                    "external"
-                } else {
-                    "invalid"
-                },
-            ));
-        }
-        if address.starts_with('/') || address.contains('?') || address.is_empty() {
-            return Err(KnowledgeError::new(
-                "invalidUri",
-                weftext_messages::ErrorDescription::new(
-                    weftext_messages::UiMessage::error_knowledge_links_relative_path_required(),
-                ),
-            ));
-        }
-        let mut source_parts: Vec<_> = source.library_path.split('/').map(str::to_owned).collect();
-        source_parts.pop();
-        for component in path_components(address)? {
-            match component.as_str() {
-                "." => {}
-                ".." => {
-                    if source_parts.pop().is_none() {
-                        return Err(KnowledgeError::new(
+            if address.contains(':') {
+                return Ok(LinkResolution::status(
+                    if address.starts_with("http://")
+                        || address.starts_with("https://")
+                        || address.starts_with("mailto:")
+                    {
+                        "external"
+                    } else {
+                        "invalid"
+                    },
+                ));
+            }
+            if address.starts_with('/') || address.contains('?') || address.is_empty() {
+                return Err(KnowledgeError::new(
+                    "invalidUri",
+                    weftext_messages::ErrorDescription::new(
+                        weftext_messages::UiMessage::error_knowledge_links_relative_path_required(),
+                    ),
+                ));
+            }
+            let mut source_parts: Vec<_> =
+                source.library_path.split('/').map(str::to_owned).collect();
+            source_parts.pop();
+            for component in path_components(address)? {
+                match component.as_str() {
+                    "." => {}
+                    ".." => {
+                        if source_parts.pop().is_none() {
+                            return Err(KnowledgeError::new(
                             "outsideRoot",
                             weftext_messages::ErrorDescription::new(weftext_messages::UiMessage::error_knowledge_links_relative_path_escapes_library()),
                         ));
+                        }
                     }
-                }
-                "" => {
-                    return Err(KnowledgeError::new(
+                    "" => {
+                        return Err(KnowledgeError::new(
                         "invalidUri",
                         weftext_messages::ErrorDescription::new(
                             weftext_messages::UiMessage::error_knowledge_links_path_component_empty(
                             ),
                         ),
                     ));
+                    }
+                    _ => source_parts.push(component),
                 }
-                _ => source_parts.push(component),
             }
-        }
-        let path = source_parts.join("/");
-        let nodes: Vec<_> = inventory
-            .nodes
-            .iter()
-            .filter(|n| n.owner.workspace_id == source.owner.workspace_id && n.library_path == path)
-            .collect();
-        let resource_paths: Vec<_> = inventory
-            .resources
-            .iter()
-            .filter_map(|r| resource_library_path_from(source, r).map(|p| (r, p)))
-            .collect();
-        let resources: Vec<_> = resource_paths
-            .iter()
-            .filter(|(_, p)| p == &path)
-            .map(|(r, _)| *r)
-            .collect();
-        if nodes.is_empty()
-            && resources.is_empty()
-            && (inventory.nodes.iter().any(|n| {
-                n.owner.workspace_id == source.owner.workspace_id
-                    && n.library_path.eq_ignore_ascii_case(&path)
-            }) || resource_paths
-                .iter()
-                .any(|(_, p)| p.eq_ignore_ascii_case(&path)))
-        {
-            return Ok(unresolved_case_alias(fragment, LinkForm::Relative));
-        }
-        Ok(located_resolution(
-            nodes,
-            resources,
-            fragment,
-            LinkForm::Relative,
-            inventory.coverage,
-        ))
-    };
-    run().unwrap_or_else(|_| LinkResolution::status("invalid"))
+            let path = source_parts.join("/");
+            let workspace = source.owner.workspace_id.as_str();
+            let root = self.root_for(source);
+            let indexed_paths = if self.indexed {
+                root.as_ref().and_then(|root| {
+                    self.library_resources()
+                        .relative
+                        .get(workspace)?
+                        .get(root.as_ref())
+                })
+            } else {
+                None
+            };
+            let fallback = indexed_paths.is_none().then(|| {
+                let mut paths = Paths::<String, _>::default();
+                if let Some(root) = root {
+                    for resource in &self.inventory.resources {
+                        if resource_workspace(resource) != Some(workspace) {
+                            continue;
+                        }
+                        if let Some(qualified) = file_path(&resource.path)
+                            .and_then(|target| relative_resource_path(&target, &root))
+                            .filter(|qualified| qualified.eq_ignore_ascii_case(&path))
+                        {
+                            paths.insert(qualified, resource);
+                        }
+                    }
+                }
+                paths
+            });
+            Ok(self.resolve_library_path(
+                workspace,
+                &path,
+                indexed_paths.or(fallback.as_ref()),
+                fragment,
+                LinkForm::Relative,
+            ))
+        };
+        run().unwrap_or_else(|_| LinkResolution::status("invalid"))
+    }
+}
+
+fn borrowed_candidates<T>(candidates: Option<&Vec<T>>) -> &[T] {
+    candidates.map_or(&[], Vec::as_slice)
 }
 
 pub fn target_address(
@@ -1207,7 +1556,7 @@ pub fn source_link_projection_complete(source: &str, links: &[NativeLink]) -> bo
 }
 
 pub fn link_index(inventory: &InventorySnapshot, selected: &NodeRef) -> LinkIndex {
-    link_index_bounded(inventory, selected, 20_000, 8 * 1024 * 1024)
+    LinkResolver::new(inventory).index(selected)
 }
 
 /// Budgets count scanned occurrences and their potential output, including
@@ -1219,59 +1568,76 @@ pub fn link_index_bounded(
     edge_budget: usize,
     output_budget: usize,
 ) -> LinkIndex {
-    let mut result = LinkIndex {
-        generation: inventory.generation.clone(),
-        coverage: inventory.coverage,
-        outgoing: vec![],
-        incoming_id: vec![],
-        incoming_path: vec![],
-    };
-    let mut scanned = 0usize;
-    let mut estimated_bytes = 0usize;
-    let sources = inventory
-        .nodes
-        .iter()
-        .filter(|n| &n.owner == selected)
-        .chain(inventory.nodes.iter().filter(|n| &n.owner != selected));
-    for source in sources {
-        // An edge can appear in both outgoing and incoming projections. Reserve
-        // for those two copies and the resolution/owner DTO before collecting.
-        let scan = native_links_bounded(
-            &source.source,
-            edge_budget.saturating_sub(scanned),
-            output_budget.saturating_sub(estimated_bytes) / 2,
-        );
-        scanned = scanned.saturating_add(scan.links.len());
-        estimated_bytes = estimated_bytes.saturating_add(scan.estimated_bytes.saturating_mul(2));
-        if !scan.complete || !source_link_projection_complete(&source.source, &scan.links) {
-            result.coverage = Coverage::Partial;
-        }
-        for occurrence in scan.links {
-            let resolution = resolve_link(&occurrence.target, source, inventory);
-            if matches!(resolution.status.as_str(), "unavailable" | "ambiguous") {
+    LinkResolver::new(inventory).index_bounded(selected, edge_budget, output_budget)
+}
+
+impl LinkResolver<'_> {
+    pub fn index(&self, selected: &NodeRef) -> LinkIndex {
+        self.index_bounded(selected, 20_000, 8 * 1024 * 1024)
+    }
+
+    pub fn index_bounded(
+        &self,
+        selected: &NodeRef,
+        edge_budget: usize,
+        output_budget: usize,
+    ) -> LinkIndex {
+        let inventory = self.inventory;
+        let mut result = LinkIndex {
+            generation: inventory.generation.clone(),
+            coverage: inventory.coverage,
+            outgoing: vec![],
+            incoming_id: vec![],
+            incoming_path: vec![],
+        };
+        let mut scanned = 0usize;
+        let mut estimated_bytes = 0usize;
+        let sources = inventory
+            .nodes
+            .iter()
+            .filter(|n| &n.owner == selected)
+            .chain(inventory.nodes.iter().filter(|n| &n.owner != selected));
+        for source in sources {
+            // An edge can appear in both outgoing and incoming projections. Reserve
+            // for those two copies and the resolution/owner DTO before collecting.
+            let scan = native_links_bounded(
+                &source.source,
+                edge_budget.saturating_sub(scanned),
+                output_budget.saturating_sub(estimated_bytes) / 2,
+            );
+            scanned = scanned.saturating_add(scan.links.len());
+            estimated_bytes =
+                estimated_bytes.saturating_add(scan.estimated_bytes.saturating_mul(2));
+            if !scan.complete || !source_link_projection_complete(&source.source, &scan.links) {
                 result.coverage = Coverage::Partial;
             }
-            let edge = LinkEdge {
-                source: source.owner.clone(),
-                occurrence,
-                resolution,
-            };
-            if &source.owner == selected {
-                result.outgoing.push(edge.clone());
-            }
-            if edge.resolution.target.as_ref() == Some(selected) && edge.source != *selected {
-                if edge.resolution.form == Some(LinkForm::Id) {
-                    result.incoming_id.push(edge);
-                } else {
-                    result.incoming_path.push(edge);
+            for occurrence in scan.links {
+                let resolution = self.resolve(&occurrence.target, source);
+                if matches!(resolution.status.as_str(), "unavailable" | "ambiguous") {
+                    result.coverage = Coverage::Partial;
+                }
+                let edge = LinkEdge {
+                    source: source.owner.clone(),
+                    occurrence,
+                    resolution,
+                };
+                if &source.owner == selected {
+                    result.outgoing.push(edge.clone());
+                }
+                if edge.resolution.target.as_ref() == Some(selected) && edge.source != *selected {
+                    if edge.resolution.form == Some(LinkForm::Id) {
+                        result.incoming_id.push(edge);
+                    } else {
+                        result.incoming_path.push(edge);
+                    }
                 }
             }
+            if !scan.complete {
+                break;
+            }
         }
-        if !scan.complete {
-            break;
-        }
+        result
     }
-    result
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1344,19 +1710,84 @@ pub fn property_references(
     inventory: &InventorySnapshot,
     inputs: &[PropertyReferenceInput],
 ) -> Vec<PropertyReference> {
+    let resolver = LinkResolver::new(inventory);
     inputs
         .iter()
         .filter_map(|input| {
-            let source = inventory
-                .nodes
-                .iter()
-                .find(|node| node.owner == input.source)?;
+            let source = resolver.first_node(&input.source)?;
             Some(PropertyReference {
                 source: input.source.clone(),
                 field_id: input.field_id.clone(),
                 item_path: input.item_path.clone(),
-                resolution: resolve_link(&input.target, source, inventory),
+                resolution: resolver.resolve(&input.target, source),
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod resolver_tests {
+    use super::*;
+    use std::{hint::black_box, time::Instant};
+
+    #[test]
+    fn request_local_resolution_candidate_work() {
+        const NOTES: usize = 2_000;
+        const EDGES: usize = 4_000;
+        let workspace = "58c47256-bfce-4d29-a037-b83a3a644fb0";
+        let inventory = InventorySnapshot {
+            generation: "synthetic".into(),
+            coverage: Coverage::Complete,
+            resources: vec![],
+            nodes: (0..NOTES)
+                .map(|index| NodeSnapshot {
+                    owner: NodeRef {
+                        workspace_id: workspace.into(),
+                        node_id: format!("00000000-0000-4000-8000-{index:012x}"),
+                    },
+                    path: format!("file:///D:/notes/{index}.typ"),
+                    library_path: format!("{index}.typ"),
+                    revision_id: "synthetic".into(),
+                    source: String::new(),
+                    title: None,
+                    aliases: vec![],
+                    labels: vec![],
+                    labels_complete: true,
+                })
+                .collect(),
+        };
+        let addresses = (0..EDGES)
+            .map(|edge| {
+                let id = &inventory.nodes[(edge * 37) % NOTES].owner.node_id;
+                format!("weftext-node://{workspace}/{id}")
+            })
+            .collect::<Vec<_>>();
+
+        let run = |resolver: &LinkResolver<'_>| {
+            addresses
+                .iter()
+                .map(|address| resolver.resolve(black_box(address), &inventory.nodes[0]))
+                .collect::<Vec<_>>()
+        };
+        let started = Instant::now();
+        let linear_results = run(&LinkResolver::single(black_box(&inventory)));
+        let linear = started.elapsed();
+
+        let started = Instant::now();
+        let resolver = LinkResolver::new(black_box(&inventory));
+        let indexed_results = run(&resolver);
+        let indexed = started.elapsed();
+
+        let inspected = NOTES * EDGES;
+        let index = resolver.node_ids.get().unwrap();
+        assert_eq!(index.len(), NOTES);
+        assert_eq!(index.values().map(Vec::len).sum::<usize>(), NOTES);
+        assert_eq!(
+            serde_json::to_value(linear_results).unwrap(),
+            serde_json::to_value(indexed_results).unwrap()
+        );
+        eprintln!(
+            "{NOTES} notes, {EDGES} ID resolutions: linear inspected {inspected} candidates in {linear:?}; indexed admitted {NOTES} candidates once and performed {EDGES} lookups in {indexed:?} (including URI parsing on both paths)"
+        );
+    }
 }
