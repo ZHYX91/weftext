@@ -72,6 +72,9 @@ export class DataPanel {
                     this.pendingRender = false;
                     this.render();
                 }
+                else if (!this.composing && this.basis && !this.projection && this.element.hasAttribute("aria-busy")) {
+                    this.showLoading();
+                }
             });
         });
     }
@@ -105,6 +108,16 @@ export class DataPanel {
         if (this.closeGuard.frozen) return;
         return this.closeGuard.run(() => this.refreshOwned());
     }
+    private retireRenderedOwner(): void {
+        this.renderedIdentity = null;
+        this.reminderDisposers.splice(0).forEach(dispose => dispose());
+        this.reminderDevice.retire();
+    }
+    private showLoading(): void {
+        this.retireRenderedOwner();
+        this.element.replaceChildren(ui("p", "data-help", uiMessage("home.loading")));
+        if (this.reminderDevice.hasPending()) this.element.append(this.reminderDevice.element);
+    }
     private async refreshOwned(): Promise<void> {
         this.rememberInputs();
         const selected = this.host.getDocument();
@@ -117,15 +130,17 @@ export class DataPanel {
                 this.draftCache.set(identity(this.basis), this.drafts);
             this.basis = null;
             this.projection = null;
-            this.draftIdentity = this.renderedIdentity = null;
-            this.reminderDisposers.splice(0).forEach(dispose => dispose());
-            this.reminderDevice.retire();
+            this.draftIdentity = null;
+            this.retireRenderedOwner();
+            this.element.removeAttribute("aria-busy");
             this.element.replaceChildren(ui("p", "data-empty", uiMessage("dataPanel.openNoteHelp")));
             if (this.hasUnresolved()) this.element.append(this.discardAllButton());
             if (this.reminderDevice.hasPending()) this.element.append(this.reminderDevice.element);
             return;
         }
-        if (!this.basis || identity(this.basis) !== identity(basis)) {
+        const changedNote = !this.basis || identity(this.basis) !== identity(basis);
+        const changedSession = this.basis?.sessionId !== basis.sessionId;
+        if (changedNote) {
             if (this.basis)
                 this.draftCache.set(identity(this.basis), this.drafts);
             this.drafts = this.draftCache.get(identity(basis)) ?? new Map();
@@ -133,6 +148,11 @@ export class DataPanel {
         this.draftIdentity = identity(basis);
         this.basis = { ...basis };
         this.element.setAttribute("aria-busy", "true");
+        if (changedNote || changedSession) {
+            this.projection = null;
+            this.pendingRender = false;
+            if (!this.composing) this.showLoading();
+        }
         try {
             const schemaResult = await this.host.request<SchemaRead>("/api/data/schema", { root: basis.root });
             if (!current()) return;

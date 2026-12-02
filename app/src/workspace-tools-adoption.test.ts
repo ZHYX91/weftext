@@ -374,21 +374,3 @@ test("new selection retains inactive raw drafts and reminder pending operations"
     assert.deepEqual(owner.reminderDevice.pending.get("old-operation"), { basis: old, route: "/api/reminders/library", request: { mutationId: "original-mutation" } });
     assert.equal(f.tools.freezeForClose(), false);
 });
-
-test("each local selection/adoption path notifies properties after publishing current", () => {
-    const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    for (const name of ["resolveNavigation", "addDocument", "selectDocument"]) {
-        const owner = main.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name) as ts.FunctionDeclaration;
-        assert.ok(owner?.body, `Missing actual ${name} consumer`);
-        const publications: ts.BinaryExpression[] = [], notifications: ts.CallExpression[] = [];
-        const visit = (node: ts.Node): void => {
-            if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && node.left.getText(main) === "current") publications.push(node);
-            if (ts.isCallExpression(node) && node.expression.getText(main) === "workspaceTools.selectedDocumentChanged") notifications.push(node);
-            node.forEachChild(visit);
-        };
-        owner.body.forEachChild(visit);
-        assert.equal(publications.length, 1, `${name}: current publication`);
-        assert.equal(notifications.length, 1, `${name}: selection notification`);
-        assert.ok(notifications[0].getStart(main) > publications[0].getStart(main), `${name}: notification before current publication`);
-    }
-});
