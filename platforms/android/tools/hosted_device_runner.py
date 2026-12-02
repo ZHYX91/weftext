@@ -96,8 +96,49 @@ def listening_pids(port: int) -> set[int]:
     return pids
 
 
-def available_pids() -> set[int]:
-    return {int(entry.name) for entry in Path("/proc").iterdir() if entry.name.isdecimal() and int(entry.name) != os.getpid()}
+def namespace_processes() -> list[dict]:
+    processes = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdecimal() or int(entry.name) == os.getpid():
+            continue
+        try:
+            stat_line = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        fields = stat_line.rpartition(")")[2].split()
+        if len(fields) < 4:
+            raise ValueError("Malformed hosted namespace process state")
+        processes.append({"pid": int(entry.name), "state": fields[0], "parentPid": int(fields[1]),
+                          "processGroup": int(fields[2]), "session": int(fields[3])})
+    return sorted(processes, key=lambda process: process["pid"])
+
+
+def drain_adopted_children(tracked: set[int], seconds: int = 25) -> tuple[list[dict], list[dict]]:
+    if os.getpid() != 1:
+        raise ValueError("Hosted child reaping requires the original private PID namespace init")
+    cutoff = time.monotonic() + seconds
+    reaped = []
+    while True:
+        remaining = namespace_processes()
+        reaped_this_pass = False
+        for process in remaining:
+            pid = process["pid"]
+            # Popen owns the original leaders' wait receipts. PID 1 only
+            # adopts and waits for an observed terminal child outside that set.
+            if pid in tracked or process["parentPid"] != 1 or process["state"] != "Z":
+                continue
+            try:
+                waited, status = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                continue
+            if waited == pid:
+                reaped.append({**process, "waitStatus": status, "exitCode": os.waitstatus_to_exitcode(status)})
+                reaped_this_pass = True
+        if reaped_this_pass:
+            remaining = namespace_processes()
+        if not remaining or time.monotonic() >= cutoff:
+            return reaped, remaining
+        time.sleep(0.1)
 
 
 def require_device_list(output: str) -> bool:
@@ -194,13 +235,15 @@ class EmulatorRun:
                 os.killpg(child.pid, signal.SIGTERM)
                 child.wait(timeout=12)
             except ProcessLookupError:
-                pass
+                child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 forced.append(label)
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait(timeout=5)
-        return {"exits": {name: child.poll() for name, child in self.processes.items()}, "forcedKill": forced,
-                "remainingPids": sorted(available_pids()),
+        reaped, remaining = drain_adopted_children({process.pid for process in self.processes.values()})
+        exits = {name: child.poll() for name, child in self.processes.items()}
+        return {"exits": exits, "forcedKill": forced, "reapedChildren": reaped,
+                "remainingProcesses": remaining, "remainingPids": [process["pid"] for process in remaining],
                 "remainingListeners": {str(port): sorted(listening_pids(port)) for port in (ADB_PORT, CONSOLE_PORT, DEVICE_PORT)}}
 
 
@@ -293,7 +336,8 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
             try:
                 cleanup = owner.stop()
                 record["cleanup"] = cleanup
-                if cleanup["remainingPids"] or any(cleanup["remainingListeners"].values()):
+                if (any(status is None for status in cleanup["exits"].values()) or cleanup["remainingPids"] or
+                        any(cleanup["remainingListeners"].values())):
                     raise ValueError("Hosted Android process or listener cleanup did not drain")
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 code = 125

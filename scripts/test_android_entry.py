@@ -202,6 +202,28 @@ class AndroidEntryTests(unittest.TestCase):
                          "weftext-no-usb-weftext-17-2", "-L", "tcp:localhost:5047", "nodaemon", "server"])
         self.assertEqual(owner.env["ADB_SERVER_SOCKET"], "tcp:127.0.0.1:5047")
 
+    def test_hosted_namespace_reaps_only_observed_terminal_adopted_children(self):
+        adopted = {"pid": 402, "state": "Z", "parentPid": 1, "processGroup": 92, "session": 92}
+        with (patch.object(hosted_runner.os, "getpid", return_value=1),
+              patch.object(hosted_runner, "namespace_processes", side_effect=[[adopted], []]),
+              patch.object(hosted_runner.os, "WNOHANG", 1, create=True),
+              patch.object(hosted_runner.os, "waitpid", return_value=(402, 15)) as wait,
+              patch.object(hosted_runner.os, "waitstatus_to_exitcode", return_value=-15, create=True) as exit_code):
+            reaped, remaining = hosted_runner.drain_adopted_children({81, 92}, seconds=0)
+            wait.assert_called_once_with(402, 1)
+            exit_code.assert_called_once_with(15)
+            self.assertEqual(reaped, [{**adopted, "waitStatus": 15, "exitCode": -15}])
+            self.assertEqual(remaining, [])
+
+    def test_hosted_namespace_reports_live_foreign_and_original_leader_states(self):
+        pending = [{"pid": 81, "state": "Z", "parentPid": 1}, {"pid": 402, "state": "S", "parentPid": 1},
+                   {"pid": 403, "state": "Z", "parentPid": 402}]
+        with (patch.object(hosted_runner.os, "getpid", return_value=1),
+              patch.object(hosted_runner, "namespace_processes", return_value=pending),
+              patch.object(hosted_runner.os, "waitpid") as wait):
+            self.assertEqual(hosted_runner.drain_adopted_children({81, 92}, seconds=0), ([], pending))
+            wait.assert_not_called()
+
     def test_hosted_fixture_is_same_attempt_source_and_apk(self):
         fixture = self.root / "fixture"
         fixture.mkdir()
