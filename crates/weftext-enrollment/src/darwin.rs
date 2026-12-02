@@ -4,6 +4,9 @@ use std::mem::{MaybeUninit, size_of};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 
+mod placement;
+pub use placement::{DarwinApfsReadDirectory, DarwinApfsReadLeaf};
+
 const ATTRIBUTE_HEADER: usize = size_of::<u32>() + size_of::<libc::attribute_set_t>();
 const VOLUME_UUID_OFFSET: usize = ATTRIBUTE_HEADER + size_of::<libc::vol_capabilities_attr_t>();
 
