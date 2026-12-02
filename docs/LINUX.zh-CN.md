@@ -34,3 +34,9 @@ let core = weftext_core::Core::with_backend(private_data_directory, backend)?;
 受控 CLI 绑定后在 stdout 输出一行 JSON `ready`，记录真实 URL、存储权限和每轮独有的 `serviceRunId`。正常信号关闭排空已接纳作业并释放最后一份 Core 后，stdout 输出同一轮、同一权限的 `stopped` 行。终态行缺失或不匹配时，应用收尾保持未知。
 
 受控服务 QA 可调用 `python scripts/probe_linux_controlled_service.py --fixture ABSOLUTE_FIXTURE`，使用管理员准备的合成部署及已核准程序摘要。探针要求真实的专用服务身份、Linux pidfd、未配置公开 origin 的回环监听，以及登记文件系统根外的证据目录。它核对 Core 打开、渲染及原生注释提案，全程不保存；通过持有的 pidfd 只向本次原子进程发信号，并核对终态、原 Ready 和进程退出。客体、worker 与预算归还各自需要原生证明。
+
+## 源码检查与部署验收
+
+[Product checks](../.github/workflows/product.yml) 中的 Linux 作业在 Ubuntu 24.04 上构建内嵌前端、检查 App 的两个二进制入口，并运行 enrollment、broker、Linux Core 后端及 App 编译 worker 的普通测试。它覆盖实际 Linux 上的 socket、匿名管道、worker 回执和普通路径拒绝；需要管理员登记或专用账号的测试保留在部署验收中。仅改文档、样式或已登记浏览器测试夹具的 PR 可跳过 Rust 作业，主分支和手动运行保留。
+
+受控服务部署使用与真实服务、worker 分离的普通客户端账号，在后台部署实际接纳的 ext4／XFS 根和具备所需控制器的 cgroup v2 子树。先用专属服务身份验证 Core 持久操作与同步，再在同一候选上验证真实 Render、Notes、撤权和服务关闭。由管理该环境的原生所有者核对每项 worker 回收、cgroup 归零以及所属环境关闭。Linux 桌面的安装、日常文件存取和系统输入另须使用实际桌面候选逐项验收。

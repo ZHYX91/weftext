@@ -33,6 +33,7 @@ jobs:
       - name: Check Linux service receipts and build paths
         run: |
           python -B scripts/test_linux_controlled_serve.py
+          python -B scripts/test_linux_controlled_probe.py
           python -B scripts/test_build_receipt.py ReceiptBoundary.test_cargo_target_canonicalizes_parent_alias_but_not_leaf
 
   frontend:
@@ -63,6 +64,39 @@ jobs:
           path: ${{ runner.temp }}/weftext-frontend-browser
           if-no-files-found: ignore
           retention-days: 7
+
+  linux-source:
+    name: Linux source and unit checks
+    needs: check-scope
+    if: ${{ !cancelled() && (needs.check-scope.result != 'success' || needs.check-scope.outputs.windows_required != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build embedded frontend
+        run: |
+          npm --prefix app ci --ignore-scripts
+          npm --prefix app run build
+      - name: Check native Linux app and CLI targets
+        run: cargo check --locked -p weftext-app --bins
+      - name: Test Linux enrollment, backend and compiler workers
+        run: |
+          cargo test --locked -p weftext-enrollment -p weftext-worker-broker
+          cargo test --locked -p weftext-core --lib backend::platform::tests::
+          cargo test --locked -p weftext-app --lib compiler_worker -- --test-threads=1
+      - run: python scripts/check_ci_checkout.py
 
   windows-product:
     name: Windows product gate
