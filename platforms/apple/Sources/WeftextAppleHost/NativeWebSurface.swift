@@ -1,14 +1,93 @@
+import CoreFoundation
 import Foundation
 import WebKit
 
-/// Required composition-root port into the single Rust Host. No default/local HTTP executor exists.
-/// The implementation validates the canonical shared envelope and fixed call registry, authorizes
-/// before body decoding and returns the exact typed reply bytes. UI retirement is not cancellation.
+/// Correlation metadata from the trusted native owner. The opaque owner-issued
+/// document capability stays in the composition root and is never given to JavaScript.
+public struct AppleLocalContract: Encodable, Sendable {
+    public struct Binding: Encodable, Sendable {
+        public let ownerId: String
+        public let ownerGeneration: String
+        public let surfaceId: String
+        public let surfaceEpoch: String
+
+        fileprivate init?(_ fields: [String: String]) {
+            guard fields.count == 4, let ownerId = fields["ownerId"],
+                  let ownerGeneration = fields["ownerGeneration"], let surfaceId = fields["surfaceId"],
+                  let surfaceEpoch = fields["surfaceEpoch"],
+                  [ownerId, ownerGeneration, surfaceId, surfaceEpoch].allSatisfy({ value in
+                      UUID(uuidString: value)?.uuidString.lowercased() == value &&
+                          value.dropFirst(14).first == "4" &&
+                          value.dropFirst(19).first.map { "89ab".contains($0) } == true
+                  }) else { return nil }
+            self.ownerId = ownerId
+            self.ownerGeneration = ownerGeneration
+            self.surfaceId = surfaceId
+            self.surfaceEpoch = surfaceEpoch
+        }
+    }
+
+    public enum Method: String, Encodable, Sendable { case get, post }
+
+    public struct Call: Encodable, Sendable {
+        public let kind: String
+        public let method: Method
+        public let path: String
+
+        fileprivate init?(_ fields: [String: String]) {
+            guard fields.count == 3, let kind = fields["kind"], let path = fields["path"],
+                  let method = fields["method"].flatMap(Method.init(rawValue:)),
+                  kind.utf8.count <= 128, path.utf8.count <= 256,
+                  kind.range(of: #"\A[a-z][A-Za-z0-9]*\z"#, options: .regularExpression) != nil,
+                  path.range(of: #"\A/api/(?:[a-z-]+/)*[a-z-]+\z"#, options: .regularExpression) != nil
+            else { return nil }
+            self.kind = kind
+            self.method = method
+            self.path = path
+        }
+    }
+
+    public let schemaVersion = 1
+    public let binding: Binding
+    public let calls: [Call]
+
+    /// Decode the metadata produced by the real Rust owner's surface contract.
+    /// This parser is separate from the byte-preserving business transport.
+    public init(ownerJSON: Data) throws {
+        guard ownerJSON.count <= 64 * 1024,
+              let fields = try JSONSerialization.jsonObject(with: ownerJSON) as? [String: Any],
+              fields.count == 3, let version = fields["schemaVersion"] as? NSNumber,
+              CFGetTypeID(version) != CFBooleanGetTypeID(), version.doubleValue == 1,
+              let bindingFields = fields["binding"] as? [String: String], let binding = Binding(bindingFields),
+              let callFields = fields["calls"] as? [[String: String]],
+              !callFields.isEmpty, callFields.count <= 64 else { throw AppleHostFailure.invalidEnvelope }
+        let calls = callFields.compactMap(Call.init)
+        guard calls.count == callFields.count, Set(calls.map(\.path)).count == calls.count else {
+            throw AppleHostFailure.invalidEnvelope
+        }
+        self.binding = binding
+        self.calls = calls
+    }
+}
+
+/// An adapter holds this document's original Rust NativeSurface and retains
+/// accepted work independently of UI delivery. The owner supplies the call catalog.
+@MainActor
+public protocol AppleHostDocument: AnyObject {
+    var localContract: AppleLocalContract { get }
+    func dispatch(originalEnvelope: Data) async throws -> Data
+    func retireDelivery()
+}
+
+/// Required composition-root port into the single Rust Host. Document issuance
+/// ties the real owner's capability and catalog to the actual physical view and generation.
+@MainActor
 public protocol AppleHostPort: AnyObject {
-    func dispatch(originalEnvelope: Data, surface: UUID) async throws -> Data
+    func issueDocument(physicalSurface: UUID, documentGeneration: UUID) throws -> any AppleHostDocument
 }
 
 /// Main-thread owned WKWebView surface, common to AppKit and UIKit containers.
+@MainActor
 public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     public enum LoadFailure: Error, Equatable {
         case notStarted
@@ -30,6 +109,7 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
     /// The callback itself grants no replacement-document or author-input permission.
     public var onNavigationRejected: ((URL?) -> Void)?
     private let host: AppleHostPort
+    private var ownerDocument: (any AppleHostDocument)?
     private let assets: AssetSchemeHandler
     private var gate = SurfaceGate()
     private static let handler = "weftext"
@@ -57,8 +137,17 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
         guard loadState == .idle || loadState == .failed(.notStarted) else {
             throw AppleHostFailure.documentAlreadyActive
         }
+        let generation = gate.beginDocument()
+        let contractBase64: String
+        do {
+            let issued = try host.issueDocument(physicalSurface: gate.surface, documentGeneration: generation)
+            ownerDocument = issued
+            contractBase64 = try JSONEncoder().encode(issued.localContract).base64EncodedString()
+        } catch {
+            stopDelivery()
+            throw error
+        }
         loadState = .requested
-        let generation = gate.beginDocument().uuidString.lowercased()
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: Self.handler, contentWorld: .page)
         controller.removeAllUserScripts()
@@ -66,13 +155,18 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
         let script = """
         (() => {
           const originalDocument = window.document;
+          const localContract = JSON.parse(atob('\(contractBase64)'));
+          Object.freeze(localContract.binding);
+          for (const call of localContract.calls) Object.freeze(call);
+          Object.freeze(localContract.calls);
+          Object.freeze(localContract);
           Object.defineProperty(window, 'weftextNative', { configurable: false, writable: false,
-            value: Object.freeze({ call: (wireBase64) => new Promise((resolve, reject) => {
+            value: Object.freeze({ localContract, call: (wireBase64) => new Promise((resolve, reject) => {
               // WindowProxy can refer to a replacement document even while an
               // original Promise callback is still runnable. Fence both paths.
               if (window.document !== originalDocument) return;
               window.webkit.messageHandlers.weftext.postMessage({
-                generation: '\(generation)', wireBase64 }).then(
+                generation: '\(generation.uuidString.lowercased())', wireBase64 }).then(
                   value => { if (window.document === originalDocument) resolve(value); },
                   error => { if (window.document === originalDocument) reject(error); });
             }) }) });
@@ -105,10 +199,13 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
     private func stopDelivery() {
         trustedNavigation = nil
         gate.retire()
+        let retired = ownerDocument
+        ownerDocument = nil
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: Self.handler, contentWorld: .page)
         controller.removeAllUserScripts()
         webView.stopLoading()
+        retired?.retireDelivery()
     }
 
     public func userContentController(_ userContentController: WKUserContentController,
@@ -130,14 +227,16 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
               bytes.count <= Self.maximumWire, bytes.base64EncodedString() == base64 else {
             replyHandler(nil, AppleHostFailure.invalidEnvelope.rawValue); return
         }
+        guard let document = ownerDocument else {
+            replyHandler(nil, AppleHostFailure.retiredSurface.rawValue); return
+        }
         let ticket: SurfaceTicket
         do { ticket = try gate.admit(generation: generation) }
         catch { replyHandler(nil, failureCode(error)); return }
-        // Keep the accepted Host operation alive independently of this surface's delivery lease.
-        let host = self.host
+        // Keep this original document port for the call, including when a new page opens.
         Task { @MainActor [weak self] in
             let outcome: Result<Data, Error>
-            do { outcome = .success(try await host.dispatch(originalEnvelope: bytes, surface: ticket.surface)) }
+            do { outcome = .success(try await document.dispatch(originalEnvelope: bytes)) }
             catch { outcome = .failure(error) }
             guard let self, self.gate.finish(ticket) else {
                 replyHandler(nil, AppleHostFailure.retiredSurface.rawValue); return

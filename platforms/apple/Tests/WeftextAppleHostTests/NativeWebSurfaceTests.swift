@@ -14,16 +14,54 @@ private final class RecordingHost: AppleHostPort {
     struct Call {
         let bytes: Data
         let surface: UUID
+        let generation: UUID
     }
+    struct Issued {
+        let surface: UUID
+        let generation: UUID
+        let contract: AppleLocalContract
+        let ownerJSON: Data
+    }
+    private let ownerId = UUID()
+    private let ownerGeneration = UUID()
+    private(set) var issued: [Issued] = []
+    private(set) var retired: [UUID] = []
+    var issueFailure: AppleHostFailure?
     var calls: [Call] = []
     var hold = false
     var completed = 0
     private(set) var pending: [CheckedContinuation<Data, Error>] = []
     let reply = Data(" \r\n{\"fixture\":\"exact reply\"}\r\n".utf8)
 
-    func dispatch(originalEnvelope: Data, surface: UUID) async throws -> Data {
-        print("WK fixture host dispatch admitted surface=\(surface) call=\(calls.count + 1)")
-        calls.append(Call(bytes: originalEnvelope, surface: surface))
+    func issueDocument(physicalSurface: UUID, documentGeneration: UUID) throws -> any AppleHostDocument {
+        if let issueFailure { throw issueFailure }
+        let ownerMetadata = try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": 1,
+            "binding": [
+                "ownerId": ownerId.uuidString.lowercased(),
+                "ownerGeneration": ownerGeneration.uuidString.lowercased(),
+                "surfaceId": UUID().uuidString.lowercased(),
+                "surfaceEpoch": UUID().uuidString.lowercased()
+            ],
+            "calls": [
+                ["kind": "capabilities", "method": "get", "path": "/api/bootstrap"],
+                ["kind": "open", "method": "post", "path": "/api/open"]
+            ]
+        ])
+        let contract = try AppleLocalContract(ownerJSON: ownerMetadata)
+        let issued = Issued(surface: physicalSurface, generation: documentGeneration,
+                            contract: contract, ownerJSON: ownerMetadata)
+        self.issued.append(issued)
+        return RecordingDocument(host: self, issued: issued)
+    }
+
+    func noteRetired(_ generation: UUID) {
+        retired.append(generation)
+    }
+
+    func dispatch(originalEnvelope: Data, document: Issued) async throws -> Data {
+        print("WK fixture host dispatch admitted surface=\(document.surface) call=\(calls.count + 1)")
+        calls.append(Call(bytes: originalEnvelope, surface: document.surface, generation: document.generation))
         defer {
             completed += 1
             print("WK fixture host dispatch completed count=\(completed)")
@@ -39,6 +77,30 @@ private final class RecordingHost: AppleHostPort {
         pending.removeAll()
         print("WK fixture host finishing pending=\(held.count)")
         for continuation in held { continuation.resume(returning: reply) }
+    }
+}
+
+@MainActor
+private final class RecordingDocument: AppleHostDocument {
+    private let host: RecordingHost
+    private let issued: RecordingHost.Issued
+    private var retired = false
+
+    init(host: RecordingHost, issued: RecordingHost.Issued) {
+        self.host = host
+        self.issued = issued
+    }
+
+    var localContract: AppleLocalContract { issued.contract }
+
+    func dispatch(originalEnvelope: Data) async throws -> Data {
+        guard !retired else { throw AppleHostFailure.retiredSurface }
+        return try await host.dispatch(originalEnvelope: originalEnvelope, document: issued)
+    }
+
+    func retireDelivery() {
+        retired = true
+        host.noteRetired(issued.generation)
     }
 }
 
@@ -241,6 +303,69 @@ final class NativeWebSurfaceTests: XCTestCase {
     }
 
     @MainActor
+    func testOwnerContractExistsAtDocumentStartAndItsEntireMetadataIsImmutable() async throws {
+        let host = RecordingHost()
+        let fixture = try makeFixture(host, resources: [
+            "/assets/owner-contract.js": (
+                "window.originalOwnerContract = window.weftextNative?.localContract;", "text/javascript"
+            )
+        ], head: #"<script src="/assets/owner-contract.js"></script>"#)
+        defer { fixture.close() }
+        try await ready(fixture)
+        let issued = try XCTUnwrap(host.issued.first)
+        let result = try await javascript("""
+            const port = window.weftextNative;
+            const contract = window.originalOwnerContract;
+            const descriptor = Object.getOwnPropertyDescriptor(window, 'weftextNative');
+            if (!contract || contract !== port.localContract || descriptor.configurable || descriptor.writable ||
+                !Object.isFrozen(port) || !Object.isFrozen(contract) || !Object.isFrozen(contract.binding) ||
+                !Object.isFrozen(contract.calls) || !contract.calls.every(call => Object.isFrozen(call))) {
+              return '';
+            }
+            return JSON.stringify(contract);
+            """, in: fixture.surface)
+        let json = try XCTUnwrap(result as? String)
+        let observed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
+        let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: issued.ownerJSON) as? NSDictionary)
+        XCTAssertEqual(observed, expected)
+        XCTAssertTrue(host.calls.isEmpty)
+    }
+
+    @MainActor
+    func testOwnerContractRejectsWrongShapeAndAmbiguousRoutes() throws {
+        let host = RecordingHost()
+        _ = try host.issueDocument(physicalSurface: UUID(), documentGeneration: UUID())
+        let ownerJSON = try XCTUnwrap(host.issued.first?.ownerJSON)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: ownerJSON) as? [String: Any])
+        var invalid = raw
+        invalid["schemaVersion"] = true
+        XCTAssertThrowsError(try AppleLocalContract(ownerJSON: JSONSerialization.data(withJSONObject: invalid)))
+        invalid = raw
+        invalid["other"] = "unexpected"
+        XCTAssertThrowsError(try AppleLocalContract(ownerJSON: JSONSerialization.data(withJSONObject: invalid)))
+        let calls = try XCTUnwrap(raw["calls"] as? [[String: String]])
+        let call = try XCTUnwrap(calls.first)
+        invalid = raw
+        invalid["calls"] = [call, call]
+        XCTAssertThrowsError(try AppleLocalContract(ownerJSON: JSONSerialization.data(withJSONObject: invalid)))
+        invalid["calls"] = [["kind": "open", "method": "post", "path": "/api/open?alternate"]]
+        XCTAssertThrowsError(try AppleLocalContract(ownerJSON: JSONSerialization.data(withJSONObject: invalid)))
+    }
+
+    @MainActor
+    func testOwnerIssuanceFailureLeavesTrustedNavigationUnstarted() throws {
+        let host = RecordingHost()
+        host.issueFailure = .unknownCall
+        let fixture = try makeFixture(host)
+        defer { fixture.close() }
+        XCTAssertThrowsError(try fixture.surface.loadTrustedDocument())
+        XCTAssertEqual(fixture.surface.loadState, .idle)
+        XCTAssertNil(fixture.surface.webView.url)
+        XCTAssertTrue(fixture.surface.webView.configuration.userContentController.userScripts.isEmpty)
+        XCTAssertTrue(host.issued.isEmpty)
+    }
+
+    @MainActor
     func testOriginalNavigationFailureRequiresExplicitRetirementBeforeRetry() async throws {
         let host = RecordingHost()
         let original: WKNavigation
@@ -393,7 +518,10 @@ final class NativeWebSurfaceTests: XCTestCase {
             """, arguments: ["witness": UUID().uuidString], in: surface)
         try await until("original host admission") { _ in host.calls.count == 1 && host.pending.count == 1 }
         let originalSurface = host.calls[0].surface
+        let originalGeneration = host.calls[0].generation
+        let originalEpoch = try XCTUnwrap(host.issued.first?.contract.binding.surfaceEpoch)
         surface.retire()
+        XCTAssertEqual(host.retired, [originalGeneration])
         // This fixture has no author input; the production caller still needs its actual close proof.
         try surface.loadTrustedDocument()
         // load() is asynchronous. The old complete document also has weftextNative until commit.
@@ -418,6 +546,11 @@ final class NativeWebSurfaceTests: XCTestCase {
         XCTAssertEqual(reply, host.reply.base64EncodedString())
         XCTAssertEqual(host.calls.count, 2)
         XCTAssertEqual(host.calls[1].surface, originalSurface)
+        XCTAssertNotEqual(host.calls[1].generation, originalGeneration)
+        let epoch = try await javascript("return window.weftextNative.localContract.binding.surfaceEpoch;",
+                                         in: surface) as? String
+        XCTAssertNotEqual(epoch, originalEpoch)
+        XCTAssertEqual(epoch, host.issued.last?.contract.binding.surfaceEpoch)
     }
 
     @MainActor
