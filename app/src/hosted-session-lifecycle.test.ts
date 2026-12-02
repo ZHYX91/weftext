@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { HostedError } from "./hosted-request-lifecycle";
 import { PersonalInputRecovery } from "./personal-input-recovery";
 import { PersonalInputStoreConflict } from "./personal-input-storage";
-import { applySaveResult, hostedOpenedDraft, hostedDocumentDraft } from "./hosted-state";
+import { hostedDocumentDraft } from "./hosted-state";
 
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
@@ -191,21 +191,32 @@ test("alias recovery queries only the frozen resource, retains unknown input and
     let rebound = 0, installed = 0, acknowledged = 0;
     c.source.rebindResourceAlias = (resource: string) => { assert.equal(resource, "Alias"); rebound++; };
     c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc.sessionId, source: c.source.value, serial: 1 });
-    c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-    c.cached = () => undefined; c.hostedOpenedDraft = hostedOpenedDraft; c.applySaveResult = applySaveResult;
-    c.finishPersonalOperation = (id: string, state: string) => { assert.equal(id, operation); assert.equal(state, "committed"); acknowledged++; };
-    c.scheduleCurrentDraft = () => {};
-    c.installDocument = (opened: any, draft: any, stableReference: string, recovered: boolean, staged: boolean, alias: boolean) => { assert.equal(stableReference, reference); assert.equal(draft.reference, reference); assert.equal(recovered, true); assert.equal(staged, true); assert.equal(alias, true); c.source.rebindResourceAlias(opened.resource); assert.equal(draft.source, "later input Y"); assert.equal(draft.baseSource, "submitted X"); assert.equal(draft.pending, undefined); assert.equal(draft.basis, undefined, "alias recovery must not borrow the alias open's new Base"); c.doc = opened; c.draft = draft; installed++; };
+      c.source.settlePersonalSave = (id: string, committed: boolean) => {
+      assert.equal(id, operation); assert.equal(committed, true); acknowledged++;
+    };
+    c.source.open = (sessionId: string, resource: string, value: string) => {
+      assert.equal(sessionId, "new-alias-session"); assert.equal(resource, "Alias");
+      assert.equal(value, "later input Y"); assert.equal(c.personalReferences.get(resource), reference);
+      c.source.value = value;
+      installed++;
+    };
     const requests: { path: string; data: any }[] = [];
     c.requestJson = async (path: string, data?: any) => {
       requests.push({ path, data });
       if (path === "me") return c.identity;
-      if (path === "open") return { resource: "Alias", sessionId: "new-alias-session", baseId: "unrelated-alias-base", source: terminal ? "submitted X" : "base B", rights: { read: true, write: true } };
+      if (path === "open") return { title: "Alias", resource: "Alias", sessionId: "new-alias-session", baseId: "unrelated-alias-base", source: terminal ? "submitted X" : "base B", rights: { read: true, write: true } };
       if (path === "navigation/ref") return { resource: "Alias", reference };
       if (path === "operation") { assert.deepEqual(JSON.parse(JSON.stringify(data)), { resource: "Shared", operationId: operation }); return { resource: "Shared", operationId: operation, status: terminal ? "committed" : "recoveryPending", baseId: "save-base" }; }
       throw new Error("unexpected author request: " + path);
     };
-    if (terminal) await c.open("Alias");
+    if (terminal) {
+      await c.open("Alias");
+      assert.equal(c.doc.resource, "Alias");
+      assert.equal(c.draft.reference, reference); assert.equal(c.stableReference.reference, reference);
+      assert.equal(c.draft.source, "later input Y"); assert.equal(c.draft.baseSource, "submitted X");
+      assert.equal(c.draft.pending, undefined);
+      assert.equal(c.draft.basis, undefined, "alias recovery must not borrow the alias open's new Base");
+    }
     else { await assert.rejects(c.open("Alias"), /原别名保存尚未终结/); assert.equal(c.doc, originalDoc); assert.equal(c.draft, retained); assert.equal(retained.pending.resource, "Shared"); }
     assert.equal(installed, terminal ? 1 : 0); assert.equal(rebound, terminal ? 1 : 0); assert.equal(acknowledged, terminal ? 1 : 0);
     assert.equal(c.source.value, "later input Y");
@@ -228,8 +239,6 @@ async function navigationReferenceFixture() {
     },
   });
   c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc?.sessionId, source: c.source.value, serial: c.source.serial, inputId: c.source.authorInputId });
-  c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-  c.cached = (resource: string) => c.draftCache.read(resource);
   c.queries.authorChanged = () => {}; c.history.documentChanged = () => {}; c.knowledgeAuthorChanged = () => {};
   c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; policy?: string }) => {
     requests.push({ path, data, options });
@@ -299,9 +308,12 @@ test("failed or malformed staged references preserve A and close B using its ori
 });
 
 test("a final retention failure after target qualification does not publish B or replace A's producer", async () => {
-  const f = await navigationReferenceFixture(), c = f.context, retainOriginal = c.retain;
+  const f = await navigationReferenceFixture(), c = f.context, write = c.draftCache.write.bind(c.draftCache);
   let qualified = false;
-  c.retain = () => { if (qualified) return Promise.reject(new Error("final retention failed")); return retainOriginal(); };
+  c.draftCache.write = (resource: string, draft: unknown) => {
+    if (qualified && resource === f.original.resource) throw new Error("final retention failed");
+    return write(resource, draft);
+  };
   const pending = c.open(f.opened.resource), rejected = assert.rejects(pending, /final retention failed/);
   await f.started.promise; qualified = true; f.reply.resolve({ resource: f.opened.resource, reference: f.reference }); await rejected;
   assert.equal(c.doc, f.original); assert.equal(c.draft, f.originalDraft); assert.equal(c.source.value, "unsaved draft"); assert.deepEqual(f.producers, []);
@@ -385,10 +397,8 @@ test("history comparison needs a qualified reread only when the comparison came 
     c.knowledgeAuthorChanged = () => {};
     c.queries.authorChanged = () => {};
     c.queries.refreshCatalog = async () => {};
-    c.cached = (resource: string) => c.draftCache.read(resource);
-    c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc?.sessionId, source: source.value, serial: source.serial });
-    c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-    c.requestJson = async (path: string, body: any) => {
+      c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc?.sessionId, source: source.value, serial: source.serial });
+      c.requestJson = async (path: string, body: any) => {
       requests.push({ path, body });
       if (path === "me") return c.identity;
       if (path === "open") {
@@ -850,7 +860,7 @@ test("the actual normal Save consumer advances its confirmed Base while late Y r
   Object.assign(selected, { sessionId: crypto.randomUUID(), baseId: baseB, source: "B" });
   c.draft = { source: "X", baseSource: "B", basis: { sessionId: selected.sessionId, baseId: selected.baseId }, inputId: inputX };
   Object.assign(c.source, { value: "X", serial: 1, authorInputId: inputX, flush: async () => {}, beginPersonalSave: async () => {}, settlePersonalSave() {}, refreshQueries() {} });
-  c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.history.hasPending = () => false; c.knowledgeAuthorChanged = () => {}; c.finishPersonalOperation = async () => {};
+  c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.history.hasPending = () => false; c.knowledgeAuthorChanged = () => {};
   const started = deferred<any>(), committed = deferred<any>(), inputs: any[] = [];
   c.requestJson = async (path: string, wire: any) => {
     if (path === "draft") { inputs.push(structuredClone(wire)); return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision }; }

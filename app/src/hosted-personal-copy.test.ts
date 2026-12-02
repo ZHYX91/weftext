@@ -1,3 +1,4 @@
+import { installHostedSaveRecoveryFixture } from "./hosted-lifecycle-ports.test-support";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -41,7 +42,7 @@ function deferred() {
     return { promise, resolve };
 }
 const file = ts.createSourceFile("hosted.ts", readFileSync(new URL("./hosted.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["personalAudience", "observePersonalWrite", "personalCopyCurrent", "retirePersonalCopy", "editPersonalCopy", "finishPersonalCopy", "showPersonalInputs", "verifyPersonalIdentity", "discardRetiredPersonalProducer", "restorePersonalInput"]);
+const names = new Set(["personalCopyCurrent", "retirePersonalCopy", "editPersonalCopy", "finishPersonalCopy", "showPersonalInputs", "discardRetiredPersonalProducer", "restorePersonalInput"]);
 const functions = file.statements.filter(node => ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text));
 assert.equal(functions.length, names.size, "every selected hosted copy owner function must be the production function");
 const compiled = ts.transpileModule(functions.map(node => node.getText(file)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
@@ -76,6 +77,7 @@ async function fixture(run: (f: Awaited<ReturnType<typeof setup>>) => Promise<vo
         context.requestJson = async (path: string, body?: unknown) => { requests.push({ path, body }); assert.equal(path, "me", "copy editing does not call an author effect API"); return { ...context.identity }; };
         const collector = new PersonalControlInput(document as unknown as Document, value => value.audience === context.personalAudience() && value.epoch === context.authorizationEpoch, () => { throw new Error("copy must use its explicit sink"); });
         context.personalControls = collector;
+        installHostedSaveRecoveryFixture(context);
         vm.createContext(context); vm.runInContext(compiled, context);
         context.showPersonalInputs();
         const closeGuard = vm.runInContext(ts.transpileModule(`(${unloadCallback})`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText, context);

@@ -1,3 +1,5 @@
+import { createHostedDocumentWorkflow } from "./hosted-document-workflow";
+import { createHostedSaveRecovery } from "./hosted-save-recovery";
 import { createHostedHistoryDelivery } from "./hosted-history-delivery";
 import { createHostedSessionLifecycle } from "./hosted-session-lifecycle";
 
@@ -46,4 +48,66 @@ export function installHostedHistoryDeliveryFixture(context: any, session: Retur
       context.publishDocumentReference(target, reference);
     },
   }));
+}
+
+export function installHostedSaveRecoveryFixture(context: any) {
+  const recovery = createHostedSaveRecovery({
+    state: context,
+    editor: () => context.source,
+    personalInputs: () => context.personalInputs,
+    requestJson: (path, body, options) => context.requestJson(path, body, options),
+    authorizationsChanged: (reason, identity) => context.authorizationsChanged(reason, identity),
+    status: text => context.status(text),
+    controls: () => context.controls(),
+  });
+  Object.assign(context, recovery);
+  return recovery;
+}
+
+export function installHostedDocumentWorkflowFixture(
+    context: any,
+    session: ReturnType<typeof createHostedSessionLifecycle>,
+    recovery: ReturnType<typeof createHostedSaveRecovery>,
+) {
+  const workflow = createHostedDocumentWorkflow({
+    state: context,
+    editor: () => context.source,
+    session,
+    recovery,
+    requestJson: (path, body, options) => context.requestJson(path, body, options),
+    draftCache: {
+      read: resource => context.draftCache.read(resource),
+      write: (resource, draft) => context.draftCache.write(resource, draft),
+    },
+    readDocumentReference: selected => context.readDocumentReference(selected),
+    nodeAudience: () => context.nodeAudience(),
+    authorizationsChanged: (reason, identity) => context.authorizationsChanged(reason, identity),
+    list: () => context.list(),
+    clearNodeNavigation: () => context.clearNodeNavigation(),
+    scheduleCurrentDraft: () => context.scheduleCurrentDraft(),
+    historyPending: resource => context.history.hasPending(resource),
+    status: text => context.status(text),
+    controls: () => context.controls(),
+    showStableReference: reference => {
+      context.el("node-reference").value = reference;
+      context.el("stable-link").hidden = false;
+    },
+    showTitle: title => context.setUiText(context.el("title"), title),
+    showComparison: (required, current) => {
+      context.el("comparison").hidden = !required;
+      context.setUiText(context.el("current"), required ? current : "");
+    },
+    documentChanged: () => context.history.documentChanged(),
+    hidePreview: () => {
+      context.el("render").srcdoc = "";
+      context.el("render").hidden = true;
+    },
+    authorChanged: settled => {
+      context.queries.authorChanged(settled);
+      context.knowledgeAuthorChanged();
+    },
+    refreshCatalog: () => { void context.queries.refreshCatalog(); },
+  });
+  Object.assign(context, workflow);
+  return workflow;
 }

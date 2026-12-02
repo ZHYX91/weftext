@@ -1,5 +1,5 @@
 // Invoked by scripts/test_hosted_history.py against its disposable hosted server.
-// Run the production session and history owners through the shared shell fixture.
+// Exercise the imported production document, recovery, session and history owners.
 // Requests cross the real hosted authorization boundary.
 import "./ui-locale-default";
 import assert from "node:assert/strict";
@@ -7,12 +7,12 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { UiError, message as uiMessage, uiTextValue } from "./ui-locale";
 import { bindHostedDraftReference, hostedDocumentDraft } from "./hosted-state";
-import { hostedSessionFixture } from "./hosted-session-lifecycle.test-support";
+import { hostedDocumentWorkflowFixture } from "./hosted-document-workflow.test-support";
 
 const config = JSON.parse(readFileSync(0, "utf8"));
 
 async function fixture() {
-  const { context: c } = await hostedSessionFixture();
+  const { context: c } = await hostedDocumentWorkflowFixture();
   const identity = await api("me");
   Object.assign(c, { token: config.token, identity, verifiedPersonalAudience: JSON.stringify([identity.deployment, identity.actor]) });
   await c.personalInputs.open(c.verifiedPersonalAudience);
@@ -26,14 +26,6 @@ async function fixture() {
     open(_sessionId: string, _resource: string, value: string, inputId?: string) { this.value = value; this.serial = 0; this.authorInputId = inputId ?? crypto.randomUUID(); },
     beginPersonalSave: async () => {}, settlePersonalSave() {}, refreshQueries() {},
   });
-  c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc.sessionId, source: c.source.value, serial: c.source.serial });
-  c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-  c.cached = () => undefined;
-  c.controls = () => {};
-  c.knowledgeAuthorChanged = () => {};
-  c.queries.authorChanged = () => {};
-  c.queries.refreshCatalog = async () => {};
-  c.history.documentChanged = () => {};
   // Establish the initial editor identity through the same real qualified read.
   // No fixture-created stable reference can stand in for this HTTP receipt.
   c.requestJson = (path: string, body?: unknown) => api(path, body);

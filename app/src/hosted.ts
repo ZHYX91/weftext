@@ -25,12 +25,13 @@ import { HostedEditor } from "./hosted-editor";
 import { HostedQuery } from "./hosted-query";
 import { HostedHistory } from "./hosted-history";
 import { createHostedHistoryDelivery } from "./hosted-history-delivery";
-import { PersonalInputRecovery, PERSONAL_COPY_ONLY_SLOT, isPersonalCopy, personalInputText, type BrowserProposalAck, type PersonalInputRecord, type PersonalOriginalRouteProof } from "./personal-input-recovery";
+import { createHostedDocumentWorkflow } from "./hosted-document-workflow";
+import { createHostedSaveRecovery, type HostedStableReference } from "./hosted-save-recovery";
+import { PersonalInputRecovery, PERSONAL_COPY_ONLY_SLOT, isPersonalCopy, personalInputText, type BrowserProposalAck, type PersonalInputRecord } from "./personal-input-recovery";
 import { renderPersonalInputs } from "./personal-input-panel";
 import { replayPersonalInput } from "./source-input-origin";
 import { PersonalControlInput } from "./personal-control-input";
 import type { AuthorInputFactory, AuthorInputSession, AuthorProducerState } from "./author-input";
-import { freezeOriginalAttempt } from "./original-operation";
 import { HostedLibrary } from "./hosted-library";
 import { HostedMedia } from "./hosted-media";
 import { HostedStructure } from "./hosted-structure";
@@ -52,20 +53,9 @@ import type { StructureReceipt, StructureRequest } from "./hosted-structure-stat
 import { nodeFragmentOrigin, nodeReferenceParts, nodeSourceHash, nodeTargetDraft, sameHostedNodeAudience, type HostedNodeAudience, type HostedNodeBasis, type HostedNodeFragmentResult, type HostedNodeResolution } from "./hosted-navigation-state";
 import type { HostedQueryRow } from "./hosted-query-state";
 import { LazyRecognitionPanel } from "./lazy-recognition-panel";
-import { bindHostedDraftReference, draftDisposition, applySaveResult, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft, type HostedDocument as Doc } from "./hosted-state";
-type SaveStatus = {
-    status: string;
-    operationId: string;
-    resource?: string;
-    baseId?: string;
-};
+import { bindHostedDraftReference, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft, type HostedDocument as Doc } from "./hosted-state";
 // Only an actual install establishes adoption of the reviewed recovery primary.
 const recoveryContinuations = new WeakMap<Doc, Promise<void> | null>();
-function checkedSaveStatus(result: SaveStatus, operationId: string, resource: string): SaveStatus {
-    if (!result || typeof result !== "object" || result.operationId !== operationId || !["committed", "cancelled", "resolved", "recoveryPending", "notCommitted", "notRegistered"].includes(result.status) || result.status !== "notRegistered" && result.resource !== resource || result.status === "committed" && (typeof result.baseId !== "string" || !result.baseId))
-        throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
-    return result;
-}
 const { requestJson, requestBytes, runQuery: runHostedQuery } = createHostedRequestLifecycle({
     audience: () => ({ requestEpoch, epoch: authorizationEpoch, credential: token, actor: identity?.actor,
         deployment: identity?.deployment, generation: identity?.generation, sessionId: doc?.sessionId, queryVersion: queries.version }),
@@ -513,7 +503,7 @@ const authoringHost = createHostedAuthoringHost({
     editable: authoringEditable,
     authorInputs,
     request: requestJson,
-    retain,
+    retain: () => retain(),
     notify: message => status(message),
 });
 const latexAuthoring = new LatexInsertionPanel({ ...authoringHost, selection: () => source.selection, editable: authoringEditable });
@@ -535,6 +525,22 @@ const {
     sessionAudience, sessionAudienceCurrent, closeOwnedSession, releaseViewSessions, retryHostedRetirements,
     queueHostedWriterRetirement, acknowledgedHostedInput, persistHostedDraft,
 } = hostedSessions;
+const saveRecovery = createHostedSaveRecovery({
+    state: {
+        get identity() { return identity; },
+        get verifiedPersonalAudience() { return verifiedPersonalAudience; },
+        get token() { return token; },
+        get authorizationEpoch() { return authorizationEpoch; },
+        get stableReference() { return stableReference; },
+    },
+    editor: () => source,
+    personalInputs: () => personalInputs,
+    requestJson,
+    authorizationsChanged,
+    status: text => status(text),
+    controls,
+});
+const { personalAudience, unresolvedPersonalSave, observePersonalWrite, persistPersonalInputs, verifyPersonalIdentity, recoverPersonalOperation } = saveRecovery;
 const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = createHostedHistoryDelivery({
     request: requestJson,
     session: hostedSessions,
@@ -545,7 +551,7 @@ const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = 
     personalAudience,
     verifyPersonalIdentity,
     installStatus: (record, incoming) => history.installStatus(record, incoming),
-    retain,
+    retain: () => retain(),
     requireComparisonReread: selected => { comparisonRereadRequired.add(selected); },
     selectDocument: target => { doc = target; },
     showDraft: (next, replaceClean, fresh) => {
@@ -563,6 +569,52 @@ const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = 
         void queries.refreshCatalog();
         publishDocumentReference(target, reference);
     },
+});
+const { open, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
+    state: {
+        get doc() { return doc; }, set doc(value) { doc = value; },
+        get draft() { return draft; }, set draft(value) { draft = value; },
+        get identity() { return identity; },
+        get stableReference() { return stableReference; }, set stableReference(value) { stableReference = value; },
+        get requestEpoch() { return requestEpoch; }, set requestEpoch(value) { requestEpoch = value; },
+        get compareRequired() { return compareRequired; }, set compareRequired(value) { compareRequired = value; },
+        comparisonRereadRequired,
+        get installingDocument() { return installingDocument; }, set installingDocument(value) { installingDocument = value; },
+        recoveryContinuations,
+    },
+    editor: () => source,
+    session: hostedSessions,
+    recovery: saveRecovery,
+    requestJson,
+    draftCache,
+    readDocumentReference,
+    nodeAudience,
+    clearNodeNavigation,
+    authorizationsChanged,
+    list,
+    scheduleCurrentDraft,
+    historyPending: resource => history.hasPending(resource),
+    status: text => status(text),
+    controls,
+    showStableReference: reference => {
+        el<HTMLInputElement>("node-reference").value = reference;
+        el("stable-link").hidden = false;
+    },
+    showTitle: title => setUiText(el("title"), title),
+    showComparison: (required, current) => {
+        el("comparison").hidden = !required;
+        setUiText(el("current"), required ? current : "");
+    },
+    documentChanged: () => history.documentChanged(),
+    hidePreview: () => {
+        el<HTMLIFrameElement>("render").srcdoc = "";
+        el("render").hidden = true;
+    },
+    authorChanged: settled => {
+        queries.authorChanged(settled);
+        knowledgeAuthorChanged();
+    },
+    refreshCatalog: () => { void queries.refreshCatalog(); },
 });
 async function refreshOpenSession() {
     const selected = doc, captured = sessionAudience();
@@ -813,11 +865,7 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
             await closeOwnedSession(fresh.sessionId, audience);
     }
 }
-let stableReference: {
-    resource: string;
-    sessionId: string;
-    reference: string;
-} | undefined;
+let stableReference: HostedStableReference | undefined;
 let nodeNavigationVersion = 0;
 function clearNodeNavigation() { nodeNavigationVersion++; el("node-navigation").replaceChildren(); el("node-navigation").hidden = true; }
 function nodeAudience(): HostedNodeAudience { return { epoch: requestEpoch, authorization: authorizationEpoch, credential: token, actor: identity?.actor, deployment: identity?.deployment, generation: identity?.generation, sessionId: doc?.sessionId, source: source.value, serial: source.serial, navigation: nodeNavigationVersion }; }
@@ -964,12 +1012,6 @@ async function navigateReference(reference: string) {
     }
 }
 /** Read only the staged session. No producer, draft or visible owner is changed. */
-function publishDocumentReference(selected: Doc, reference: string): void {
-    stableReference = { resource: selected.resource, sessionId: selected.sessionId, reference };
-    el<HTMLInputElement>("node-reference").value = reference;
-    el("stable-link").hidden = false;
-    controls();
-}
 async function openQueryResource(resource: string) {
     const epoch = requestEpoch;
     await source.flush();
@@ -1115,17 +1157,6 @@ function controls() {
     reread.disabled = busy || !rereadComparison;
     el<HTMLButtonElement>("copy-reference").disabled = busy || !stableReference || stableReference.sessionId !== doc?.sessionId;
 }
-function retain(): Promise<BrowserProposalAck | undefined> {
-    if (!doc || !draft)
-        return Promise.resolve(undefined);
-    draft.source = source.value;
-    draft.inputId = source.authorInputId;
-    // Storage failure is visible and prevents a save request that could lose an
-    // unknown operation receipt on reload.
-    const write = persistPersonalInputs();
-    draftCache.write(doc.resource, draft);
-    return write;
-}
 async function confirmIdentity(next: Me): Promise<void> {
     identity = next;
     verifiedPersonalAudience = "";
@@ -1142,64 +1173,6 @@ async function confirmIdentity(next: Me): Promise<void> {
     verifiedPersonalAudience = audience;
     sessionStorage.setItem("weftext-hosted-identity", JSON.stringify(next));
     controls();
-}
-function personalAudience(): string | null { const current = identity ? JSON.stringify([identity.deployment, identity.actor]) : ""; return current && current === verifiedPersonalAudience ? current : null; }
-/** A known route is not a terminal operation result. A fresh session identity
- * can exclude a separately proved node, never guess an alias. */
-function unresolvedPersonalSave(selected: Doc, preparedOperationId?: string): boolean {
-    const audience = personalAudience();
-    if (!audience)
-        return false;
-    const reference = stableReference?.resource === selected.resource && stableReference.sessionId === selected.sessionId ? stableReference.reference : undefined;
-    return personalInputs.list(audience).some(record => {
-        const pending = record.pending;
-        if (!pending || pending.status !== "unresolved")
-            return false;
-        // This exact newly prepared request has not been sent yet. Every older
-        // operation remains a barrier, including one recovered after logout.
-        if (pending.operationId === preparedOperationId && pending.route === "known" && pending.resource === selected.resource)
-            return false;
-        return record.owner.kind !== "body" || !record.owner.reference || !reference || record.owner.resource === selected.resource || record.owner.reference === reference || pending.route === "known" && pending.resource === selected.resource;
-    });
-}
-function observePersonalWrite(write: Promise<BrowserProposalAck>, audience: string): Promise<BrowserProposalAck> {
-    void write.catch(error => {
-        if (personalAudience() === audience) {
-            status(errorUiText(error));
-            controls();
-        }
-    });
-    return write;
-}
-function persistPersonalInputs(): Promise<BrowserProposalAck | undefined> {
-    const audience = personalAudience();
-    if (!audience)
-        return Promise.resolve(undefined);
-    const updates = source.personalInputRecords();
-    return observePersonalWrite(personalInputs.update(audience, updates), audience);
-}
-async function qualifyPersonalOriginalRoute(proof: PersonalOriginalRouteProof): Promise<void> {
-    const audience = personalAudience(), epoch = authorizationEpoch, credential = token;
-    if (!audience || proof.audience !== audience)
-        throw new UiError(uiMessage("hostedShell.reauthenticateOriginalAccount"));
-    const operationId = proof.kind === "hostedDraft" ? proof.pending.operationId : proof.receipt.operationId;
-    const original = personalInputs.list(audience).find(record => record.pending?.operationId === operationId && record.pending.route === "unknownOriginalRoute");
-    if (!original)
-        return;
-    await observePersonalWrite(personalInputs.proveOriginalRoute(audience, original, proof), audience);
-    if (personalAudience() !== audience || epoch !== authorizationEpoch || credential !== token)
-        throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
-}
-async function finishPersonalOperation(operationId: string, terminal: "committed" | "cancelled" | "resolved", receipt: SaveStatus): Promise<void> {
-    const audience = personalAudience(), epoch = authorizationEpoch, credential = token;
-    if (!audience || typeof receipt.resource !== "string" || receipt.status !== terminal)
-        throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
-    checkedSaveStatus(receipt, operationId, receipt.resource);
-    await qualifyPersonalOriginalRoute({ kind: "coreReceipt", audience, receipt: { operationId, resource: receipt.resource, status: terminal } });
-    if (personalAudience() !== audience || epoch !== authorizationEpoch || credential !== token)
-        throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
-    source.settlePersonalSave(operationId, terminal === "committed");
-    await Promise.all(personalInputs.list(audience).filter(record => record.pending?.operationId === operationId).map(record => observePersonalWrite(personalInputs.settle(audience, record, terminal), audience)));
 }
 function showPersonalInputs(): void {
     const audience = personalAudience();
@@ -1353,38 +1326,6 @@ async function discardRetiredPersonalProducer(producer: AuthorProducerState, aud
     if (!personalControls.acknowledge(producer, "discarded"))
         throw new Error("原退休表单已变化，未采用较早的处置。");
 }
-async function verifyPersonalIdentity(audience: string, epoch: number): Promise<void> {
-    const next = await requestJson<Me>("me", undefined, { policy: "identity" });
-    if (authorizationEpoch !== epoch || personalAudience() !== audience)
-        throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
-    if (!identity || next.actor !== identity.actor || next.deployment !== identity.deployment || next.generation !== identity.generation) {
-        authorizationsChanged(uiMessage("hostedShell.authorizationChangedNewInputRetained"), next);
-        throw new UiError(uiMessage("hostedShell.reopenOriginalUnderNewAuthorization"));
-    }
-}
-async function recoverPersonalOperation(record: PersonalInputRecord, audience: string): Promise<void> {
-    const epoch = authorizationEpoch;
-    await verifyPersonalIdentity(audience, epoch);
-    record = personalInputs.current(audience, record);
-    if (!record.pending || record.owner.kind !== "body")
-        throw new UiError(uiMessage("hostedShell.bodySaveOperationMissing"));
-    if (record.pending.route !== "known")
-        throw new UiError(uiMessage("personalInput.unknownOriginalRoute"));
-    const resource = record.pending.resource;
-    let outcome = await requestJson<SaveStatus>("operation", { resource, operationId: record.pending.operationId }, { policy: "scoped" });
-    if (authorizationEpoch !== epoch || personalAudience() !== audience)
-        return;
-    checkedSaveStatus(outcome, record.pending.operationId, resource);
-    if (["notRegistered", "notCommitted"].includes(outcome.status))
-        outcome = await requestJson<SaveStatus>("operation/settle", { resource, operationId: record.pending.operationId }, { policy: "scoped" });
-    if (authorizationEpoch !== epoch || personalAudience() !== audience)
-        return;
-    personalInputs.current(audience, record);
-    checkedSaveStatus(outcome, record.pending.operationId, resource);
-    if (!["committed", "cancelled", "resolved"].includes(outcome.status))
-        throw new UiError(uiMessage("hostedShell.originalSaveUnknownIdRetained"));
-    await finishPersonalOperation(record.pending.operationId, outcome.status as "committed" | "cancelled" | "resolved", outcome);
-}
 async function restorePersonalInput(record: PersonalInputRecord, audience: string): Promise<void> {
     record = personalInputs.current(audience, record);
     if (isPersonalCopy(record))
@@ -1501,153 +1442,6 @@ async function list(term?: string) {
     if (rows)
         status(rows.complete ? displayMessage("hostedShell.accessibleSearchCount", { p0: items.length }) : displayMessage("hostedShell.searchIncompleteCount", { p0: items.length }));
 }
-async function open(resource: string) {
-    source.checkNavigationCapacity(resource);
-    clearNodeNavigation();
-    const prior = doc, captured = nodeAudience();
-    const current = () => doc === prior && sameHostedNodeAudience(captured, nodeAudience());
-    const sameIdentity = () => sessionAudienceCurrent(captured);
-    const authority = async () => {
-        if (!sameIdentity())
-            return false;
-        const next = await requestJson<Me>("me", undefined, { policy: "identity" });
-        if (!sameIdentity())
-            return false;
-        if (next.actor !== captured.actor || next.deployment !== captured.deployment || next.generation !== captured.generation) {
-            authorizationsChanged(uiMessage("hostedShell.authorizationUpdatedReselectDocument"), next);
-            return false;
-        }
-        return true;
-    };
-    await source.flush();
-    if (!current())
-        return;
-    retain();
-    status(uiMessage("hostedShell.verifyingTargetKeepDraftUndo"));
-    const currentIdentity = await requestJson<Me>("me", undefined, { policy: "identity" });
-    if (!sameIdentity())
-        return;
-    if (identity && (currentIdentity.generation !== identity.generation || currentIdentity.actor !== identity.actor || currentIdentity.deployment !== identity.deployment)) {
-        authorizationsChanged(uiMessage("hostedShell.authorizationUpdatedReselectDocument"), currentIdentity);
-        await list();
-        return;
-    }
-    if (!current())
-        return;
-    let opened: Doc | undefined, adopted = false;
-    try {
-        opened = await requestJson<Doc>("open", { resource }, { policy: "scoped" });
-        if (!await authority() || !current())
-            return;
-        if (opened.resource !== resource)
-            throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
-        const reference = await readDocumentReference(opened);
-        if (!await authority() || !current())
-            return;
-        let targetDraft = cached(resource) ?? hostedDocumentDraft(opened);
-        let alias = false, recoveredSave = false;
-        if (prior && draft?.reference && source.pausedSession && prior.resource !== resource) {
-            if (reference === draft.reference) {
-                targetDraft = { ...draft, source: source.value };
-                alias = true;
-            }
-        }
-        if (targetDraft.pending) {
-            const originalResource = targetDraft.pending.resource;
-            const audience = personalAudience();
-            if (targetDraft.pending.request && audience) {
-                await qualifyPersonalOriginalRoute({ kind: "hostedDraft", audience, pending: { operationId: targetDraft.pending.operationId, resource: originalResource, request: targetDraft.pending.request } });
-                if (!current())
-                    return;
-            }
-            let outcome = await requestJson<SaveStatus>("operation", { resource: originalResource, operationId: targetDraft.pending.operationId }, { policy: "scoped" });
-            if (!current())
-                return;
-            checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
-            if (["notRegistered", "notCommitted"].includes(outcome.status))
-                outcome = await requestJson<SaveStatus>("operation/settle", { resource: originalResource, operationId: targetDraft.pending.operationId }, { policy: "scoped" });
-            if (!current())
-                return;
-            checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
-            if (outcome.status === "committed") {
-                await finishPersonalOperation(targetDraft.pending.operationId, "committed", outcome);
-                targetDraft = applySaveResult(targetDraft, targetDraft.pending.source, null);
-                recoveredSave = true;
-            }
-            else if (["cancelled", "resolved"].includes(outcome.status)) {
-                await finishPersonalOperation(targetDraft.pending.operationId, outcome.status as "cancelled" | "resolved", outcome);
-                delete targetDraft.pending;
-            }
-        }
-        if (alias && targetDraft.pending)
-            throw new Error("原别名保存尚未终结；原编号、resource、输入和 Undo 保留，没有将待核对提案重绑到新别名。");
-        if (!await authority() || !current())
-            return;
-        await retain();
-        if (!current())
-            return;
-        targetDraft = bindHostedDraftReference(hostedOpenedDraft(opened.source, qualifyHostedDraft(opened, targetDraft)), reference);
-        // A quota failure must happen while the original editor and session still
-        // exist. This exact prepared cache is not written again during install.
-        try {
-            draftCache.write(opened.resource, targetDraft);
-        }
-        catch {
-            throw new UiError(uiMessage("hostedShell.targetRecoveryNotDurableNoSwitch"));
-        }
-        // Install only after every target qualification/recovery succeeds. Closing
-        // the former session uses its captured actor and cannot clear the new view.
-        installDocument(opened, targetDraft, reference, recoveredSave, true, alias);
-        adopted = true;
-        if (alias)
-            scheduleCurrentDraft();
-        if (prior)
-            await closeOwnedSession(prior.sessionId, captured);
-    }
-    finally {
-        if (opened && !adopted)
-            await closeOwnedSession(opened.sessionId, captured);
-    }
-}
-function installDocument(opened: Doc, retainedDraft: HostedDraft, reference: string, recoveredSave = false, stagedCache = false, rebindAlias = false) {
-    if (!rebindAlias)
-        source.checkNavigationCapacity(opened.resource);
-    const qualified = bindHostedDraftReference(qualifyHostedDraft(opened, retainedDraft), reference);
-    source.personalInputReference(opened.resource, reference);
-    if (rebindAlias)
-        source.rebindResourceAlias(opened.resource);
-    clearNodeNavigation();
-    requestEpoch++;
-    doc = opened;
-    draft = stagedCache ? qualified : hostedOpenedDraft(opened.source, qualified);
-    installingDocument = true;
-    if (opened.recoveredDraft != null && opened.recoveredDraftWitness && draft.source === opened.recoveredDraft)
-        recoveryContinuations.set(opened, null);
-    try {
-        source.open(opened.sessionId, opened.resource, draft.source, draft.inputId);
-        source.disabled = !opened.rights.write;
-    }
-    finally {
-        installingDocument = false;
-    }
-    setUiText(el("title"), opened.title);
-    comparisonRereadRequired.delete(opened);
-    compareRequired = opened.recoveredDraftConflict || draftDisposition(opened.source, draft) === "compare";
-    el("comparison").hidden = !compareRequired;
-    setUiText(el("current"), compareRequired ? opened.source : "");
-    history.documentChanged();
-    el<HTMLIFrameElement>("render").srcdoc = "";
-    el("render").hidden = true;
-    if (!stagedCache)
-        retain();
-    controls();
-    queries.authorChanged(true);
-    knowledgeAuthorChanged();
-    publishDocumentReference(opened, reference);
-    if (recoveredSave)
-        void queries.refreshCatalog();
-    status(draft.pending ? uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain") : compareRequired ? uiMessage("hostedShell.bothDraftsRetainedCompareMerge") : draft.source !== opened.source ? uiMessage("hostedShell.personalDraftRecoveredBodyUnsaved") : uiMessage("hostedShell.currentDraftRead"));
-}
 document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || source.composing || !identity || busy || event.target instanceof Element && event.target.closest("dialog"))
         return;
@@ -1663,105 +1457,6 @@ document.addEventListener("keydown", event => {
         void run(() => stepNavigation(event.key === "ArrowLeft" ? -1 : 1));
     }
 });
-async function hostedHistoryBasis(settle: boolean) {
-    const selected = doc, epoch = requestEpoch;
-    const basis = await source.historyBasis(settle);
-    if (!selected || selected !== doc || epoch !== requestEpoch) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    await persistHostedDraft(selected, basis.source);
-    if (selected !== doc || epoch !== requestEpoch || acknowledgedHostedInput(selected) === undefined) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    return basis;
-}
-async function save() {
-    if (!doc || !draft || draft.pending || compareRequired || history.hasPending(doc.resource))
-        return;
-    if (unresolvedPersonalSave(doc)) {
-        status(uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain"));
-        return;
-    }
-    await source.flush();
-    if (!doc || !draft || draft.pending || compareRequired || history.hasPending(doc.resource))
-        return;
-    if (unresolvedPersonalSave(doc)) {
-        status(uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain"));
-        return;
-    }
-    draft.source = source.value;
-    const epoch = requestEpoch;
-    const selected = doc;
-    const sent = source.value;
-    const inputRevision = await persistHostedDraft(selected, sent);
-    if (epoch !== requestEpoch || doc !== selected || acknowledgedHostedInput(selected) !== inputRevision) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    const op = crypto.randomUUID();
-    // Freeze the exact wire independently of the mutable editor before hashing.
-    const frozen = freezeOriginalAttempt(freezeHostedSave({ ...draft, source: sent }, selected.sessionId, selected.baseId, op, inputRevision), "save");
-    const exactRequest = JSON.parse(frozen.wire);
-    await source.beginPersonalSave(op, sent);
-    if (epoch !== requestEpoch || doc !== selected || !draft) {
-        source.settlePersonalSave(op, false);
-        return;
-    }
-    draft.source = source.value;
-    draft.pending = { resource: selected.resource, operationId: op, source: sent, request: exactRequest };
-    await retain();
-    if (epoch !== requestEpoch || doc !== selected || !draft)
-        return;
-    if (unresolvedPersonalSave(selected, op)) {
-        controls();
-        status(uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain"));
-        return;
-    }
-    controls();
-    queries.authorChanged();
-    knowledgeAuthorChanged();
-    try {
-        const result = await requestJson<SaveStatus>("save", exactRequest, { policy: "currentDocument" });
-        if (epoch !== requestEpoch || doc !== selected || !draft)
-            return;
-        checkedSaveStatus(result, op, selected.resource);
-        if (result.status !== "committed") {
-            status(uiMessage("hostedShell.saveUnconfirmedCheckOriginal"));
-            return;
-        }
-        doc.baseId = result.baseId!;
-        doc.source = sent;
-        await finishPersonalOperation(op, "committed", result);
-        if (epoch !== requestEpoch || doc !== selected || !draft)
-            return;
-        draft = applySaveResult(draft, sent, {sessionId:selected.sessionId,baseId:result.baseId!});
-        retain();
-        source.refreshQueries();
-        queries.authorChanged(true);
-        knowledgeAuthorChanged();
-        void queries.refreshCatalog();
-        const laterInputRetained = draft.source !== sent;
-        status(() => uiTextValue(uiMessage("shell.savedSentence")) + uiTextValue(laterInputRetained ? uiMessage("hostedShell.newInputStillInDraft") : ""));
-    }
-    catch (error) {
-        if (epoch !== requestEpoch || !draft)
-            throw error;
-        // Network/unknown failure keeps the exact original ID until status lookup.
-        if (error instanceof HostedError && error.http === 409) {
-            let result = await requestJson<SaveStatus>("operation", { resource: selected.resource, operationId: op }, { policy: "scoped" });
-            if (epoch !== requestEpoch || doc !== selected || !draft)
-                throw error;
-            checkedSaveStatus(result, op, selected.resource);
-            if (["notRegistered", "notCommitted"].includes(result.status))
-                result = await requestJson<SaveStatus>("operation/settle", { resource: selected.resource, operationId: op }, { policy: "scoped" });
-            if (epoch !== requestEpoch || doc !== selected || !draft)
-                throw error;
-            checkedSaveStatus(result, op, selected.resource);
-            if (result.status === "cancelled") {
-                await finishPersonalOperation(op, "cancelled", result);
-                if (epoch !== requestEpoch || doc !== selected || !draft)
-                    return;
-                delete draft.pending;
-                compareRequired = true;
-            }
-        }
-        retain();
-        throw error;
-    }
-}
 async function run(action: () => Promise<void>) {
     if (busy)
         return;
