@@ -2470,19 +2470,11 @@ fn transform(
     'input: for row in std::mem::take(&mut result.rows) {
         let mut cells = row.cells.clone();
         cells.extend(parameters.clone());
-        let expanded = if let (Some(u), Some(c)) = (&plan.unnest, &unnest) {
+        let mut expanded = if let (Some(u), Some(c)) = (&plan.unnest, &unnest) {
             match evaluate(c, &cells, schema, remaining, &env) {
                 Ok(Cell::Value {
                     value: NativeValue::Array(a),
-                }) => a
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, v)| {
-                        let mut cells = cells.clone();
-                        cells.insert(u.binding.clone(), Cell::value(v));
-                        (format!("{}/item/{i}", row.key), cells)
-                    })
-                    .collect(),
+                }) => RowExpansion::array(&row.key, &u.binding, a),
                 _ => {
                     mark_partial(
                         &mut result,
@@ -2493,18 +2485,21 @@ fn transform(
                 }
             }
         } else {
-            vec![(row.key.clone(), cells)]
+            RowExpansion::single(&row.key)
         };
-        for (key, cells) in expanded {
-            crate::query_checkpoint()?;
-            if rows.len() >= limits.max_rows {
-                mark_partial(
-                    &mut result,
-                    weftext_messages::UiMessage::error_data_query_advanced_host_budget_exhausted()
-                        .into(),
-                );
-                break 'input;
-            }
+        loop {
+            let key = match expanded.advance(&mut cells, rows.len(), limits.max_rows)? {
+                RowExpansionStep::Row(key) => key,
+                RowExpansionStep::Done => break,
+                RowExpansionStep::BudgetExhausted => {
+                    mark_partial(
+                        &mut result,
+                        weftext_messages::UiMessage::error_data_query_advanced_host_budget_exhausted()
+                            .into(),
+                    );
+                    break 'input;
+                }
+            };
             if let Some(p) = &predicate {
                 match evaluate(p, &cells, schema, remaining, &env) {
                     Ok(Cell::Value {
@@ -2564,17 +2559,26 @@ fn transform(
                         .into(),
                 );
             }
-            let mut output = row.clone();
-            output.key = key;
-            output.read_only |= plan.unnest.is_some();
-            if !plan.select.is_empty() {
-                output.cells = plan
-                    .select
+            let output_cells = if plan.group.is_some() {
+                BTreeMap::new()
+            } else if plan.select.is_empty() {
+                row.cells.clone()
+            } else {
+                plan.select
                     .iter()
                     .zip(values)
                     .map(|(c, v)| (c.name.clone(), v))
-                    .collect();
-            }
+                    .collect()
+            };
+            let output = QueryRow {
+                key,
+                entity_key: row.entity_key.clone(),
+                path: row.path.clone(),
+                revision: row.revision.clone(),
+                cells: output_cells,
+                read_only: row.read_only || plan.unnest.is_some(),
+                lifecycle: row.lifecycle.clone(),
+            };
             rows.push((output, order, keys, aggs));
         }
     }

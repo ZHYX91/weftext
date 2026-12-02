@@ -51,6 +51,8 @@ The Windows full-text benchmark accepts `--profile` to alternate scalar and warm
 
 Enforce budgets for steps, time, input/decoded bytes, rows, result size, memory, nesting and fan-out where work or allocation occurs. Observe cancellation during scan, evaluation, sort, aggregate, index and serialization. Keep editing and navigation responsive and distinguish progress, interruption and partial results. Measure and remove quadratic paths, per-row registration, repeated parsing/cloning and unbounded materialization.
 
+Ordinary and advanced queries share item-by-item expansion. Each input row evaluates its array once, checks cancellation and the row budget before binding the next item, and reuses the remaining fields. Expanded row identities retain array positions. Filtering and grouping stay in their existing stages, and `take` applies to the result.
+
 Indexes are rebuildable projections. Define version, coverage, freshness, incremental updates, crash recovery and permission filtering. Measure size, write amplification, update latency and query benefit separately for full-text, common scalar, type, tag and relation indexes.
 
 Local, saved and embedded queries support cancellation while running. The client reserves a short-lived, single-use ticket at the authenticated `query/prepare` endpoint and passes it in the `X-Weftext-Query-Run` header. The `query/cancel` endpoint matches the original credential and ticket, and waits for active reads and native processes to finish. Once result delivery begins, cancellation returns unavailable.
