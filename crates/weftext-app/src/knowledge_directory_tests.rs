@@ -342,7 +342,8 @@ async fn local_citation_reasons_have_one_error_description_contract_and_keep_aut
     // Exercise the computed coverage failure at the serializer boundary; it is
     // not new authority and does not change any author or Core operation.
     captured.citation_rename_available = false;
-    let catalog = citation_catalog(&captured, None);
+    let resolver = knowledge::LinkResolver::new(&captured.inventory);
+    let catalog = citation_catalog(&captured, None, &resolver);
     let unready = catalog["choices"]
         .as_array()
         .unwrap()
