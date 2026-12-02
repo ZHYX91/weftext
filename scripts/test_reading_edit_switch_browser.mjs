@@ -6,7 +6,17 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const app = fileURLToPath(new URL('../app/', import.meta.url));
-const vite = await createServer({root:app,configFile:false,server:{host:'127.0.0.1',port:0,hmr:false}});
+const vite = await createServer({root:app,configFile:false,server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
+ name:'controlled-author-fixture-origin',
+ enforce:'pre',
+ transform(code,id) {
+   if (!id.endsWith('/src/native-host.ts')) return;
+   // Retain the actual surface-role/port requirements; Chromium cannot serve the GTK-only URI scheme.
+   const exactAddress = 'view.location.href === "weftext-bundle://app/index.html"';
+   assert.ok(code.includes(exactAddress));
+   return code.replace(exactAddress,`(${exactAddress} || view.location.search === "?controlled-author-fixture")`);
+ },
+}]});
 const browser=await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
 try {
  await vite.listen();
@@ -26,6 +36,8 @@ try {
  const from=source.indexOf(title),to=from+title.length;
  const doc={sessionId:'reading-fixture',viewInputId:'input-one',path:'/tmp/synthetic/reading.typ',root:'/tmp/synthetic',workspaceId:'synthetic-workspace',nodeId:'synthetic-node',kind:'managed',source,baseId:sourceHash};
  const inventory={root:doc.root,status:'ready',workspaceId:doc.workspaceId,entries:[],warnings:[],complete:true};
+ const noteBody='Controlled footnote remains readable.';
+ const noteLine=`#footnote[${noteBody}]`;
  const text=(currentSource,key,str)=>{
    const start=currentSource.indexOf(str),end=start+str.length;
    assert.ok(start>=0 && currentSource.lastIndexOf(str)===start,'rendered fixture text must have one exact source origin');
@@ -35,23 +47,34 @@ try {
  const project = currentSource => {
    const start=currentSource.indexOf(title);
    const heading={key:'test-heading',kind:'heading',text:title,level:1,generated:false,range:{utf16From:start,utf16To:start+title.length}};
-   const children=currentSource.trim().split('\n\n').map((str,i)=>str===`= ${title}`
-     ? element(heading.key,'h1',[text(currentSource,'heading-text',title)],{'data-weftext-role':'heading','data-weftext-level':'1'})
-     : element('p'+i,'p',[text(currentSource,'t'+i,str)]));
+   const children=currentSource.trim().split('\n\n').map((str,i)=>{
+     if (str===`= ${title}`) return element(heading.key,'h1',[text(currentSource,'heading-text',title)],{'data-weftext-role':'heading','data-weftext-level':'1'});
+     if (str===noteLine) return element('footnote-body','div',[text(currentSource,'note-text',noteBody)],{
+       'role':'doc-footnote','data-weftext-role':'footnote-body','data-weftext-note-id':'test-footnote',
+     });
+     return element('p'+i,'p',[text(currentSource,'t'+i,str)]);
+   });
    return {heading,tree:element('doc','div',children)};
  };
  const role={status:'absent',text:null,range:null,construct:null,encoding:null};
  const map={sourceHash,syntaxValid:true,literalRegions:[],structures:[],title:role,subtitle:role,bodyInsertion:null,unavailableReason:null,notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]};
  let holdRender = null;
- await page.route('**/api/**',async route=>{
+ async function installFixture(target, controlled) {
+ const currentDocument=controlled ? {...doc,source:source+'\n'+noteLine+'\n',baseId:createHash('sha256').update(source+'\n'+noteLine+'\n').digest('hex')} : doc;
+ const unavailable=[];
+ await target.route('**/api/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    const body=route.request().postDataJSON()??{};
-   const currentSource=body.source??source;
+   if (controlled && !['/api/bootstrap','/api/render','/api/editor-map','/api/draft','/api/draft/resume','/api/query/embedded/discover'].includes(path)) {
+     unavailable.push(path);
+     return route.fulfill({status:403,json:{}});
+   }
+   const currentSource=body.source??currentDocument.source;
    if (path==='/api/render' && currentSource===holdRender?.source) await holdRender.promise;
    const currentHash=createHash('sha256').update(currentSource).digest('hex');
    const {heading,tree}=project(currentSource);
    const fixtures={
-    '/api/bootstrap':{inventory,initialDocument:doc,recoveries:[]},
+    '/api/bootstrap':{inventory,initialDocument:currentDocument,recoveries:[]},
     '/api/library/open':inventory,
     '/api/render':{ok:true,html:'',tree,diagnostics:[],sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]},dependencies:[],fontFamilies:[],compilerVersion:'injected outline browser fixture',serial:body.serial,source:body.source,headingStructure:{coverage:'complete',truncated:false,items:[heading]}},
     '/api/editor/preview':{ok:true,source:body.proposalSource,serial:body.serial,tree},
@@ -62,6 +85,9 @@ try {
    };
    return route.fulfill(path in fixtures ? {json:fixtures[path]}:{status:404,json:{}});
  });
+ return {currentDocument,unavailable};
+ }
+ await installFixture(page,false);
  await page.goto(url);
  await page.locator('.mode-read .flow-document [data-document-node-key="test-heading"]').waitFor();
  const ribbon=page.locator('.workspace-ribbon');
@@ -319,4 +345,44 @@ try {
  assert.equal(await edit.evaluate(e=>e.getBoundingClientRect().right<=window.innerWidth),true);
  assert.deepEqual(errors,[]);
  console.log('PASS actual workspace: direct edit uses focused heading, selected text, or the paragraph in the viewport; returning retains the same text after edits above it and falls back after deletion');
+
+ const nativePage=await browser.newPage({viewport:{width:1120,height:760},locale:'zh-CN'});
+ const nativeErrors=[];
+ nativePage.on('pageerror',error=>nativeErrors.push(error.message));
+ await nativePage.addInitScript(()=>{
+   window.weftextNative={viewerRole:'linuxControlledAuthor',closePort:{
+     postMessage(){},addEventListener(){},prepareDocumentClose(){throw new Error('Cleanup is outside this browser fixture');},
+   }};
+ });
+ const native=await installFixture(nativePage,true);
+ await nativePage.goto(url+'/index.html?controlled-author-fixture');
+ await nativePage.locator('.document-controls [data-document-control="mode:read"]').click();
+ const nativeReader=nativePage.locator('.mode-read .flow-document');
+ const footnote=nativeReader.locator('[data-document-node-key="footnote-body"]');
+ await footnote.getByText(noteBody,{exact:true}).waitFor();
+ assert.equal(await footnote.getByRole('button').count(),0,'Draft-only footnotes have no Notes command');
+ const wordNode=nativeReader.getByText(paragraphText,{exact:true});
+ await wordNode.scrollIntoViewIfNeeded();
+ const wordPoint=await wordNode.evaluate((element,offset)=>{
+   const range=document.createRange();
+   range.setStart(element.firstChild,offset);range.setEnd(element.firstChild,offset+'before'.length);
+   const box=range.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};
+ },word);
+ await nativePage.mouse.dblclick(wordPoint.x,wordPoint.y);
+ assert.equal(await nativePage.evaluate(()=>getSelection().toString()),'before');
+ const actions=nativeReader.locator('.reading-selection-tools');
+ const nativeEdit=actions.getByRole('button',{name:'编辑此处',exact:true});
+ await nativeEdit.waitFor();
+ assert.equal(await actions.getByRole('button').count(),1,'Draft-only selection must omit collaboration actions');
+ await nativeEdit.click();
+ const nativeEditor=nativePage.locator('.mode-source .cm-content');
+ const nativePosition=await nativeEditor.evaluate(element=>{
+   const view=element.cmTile.root.view, {from,to}=view.state.selection.main;
+   return {from,to,active:document.activeElement===element,source:view.state.doc.toString()};
+ });
+ assert.deepEqual(nativePosition,{from:paragraphStart+word,to:paragraphStart+word+6,active:true,source:native.currentDocument.source});
+ assert.equal(await nativePage.locator('.mode-styled').count(),0);
+ assert.deepEqual(native.unavailable,[]);
+ assert.deepEqual(nativeErrors,[]);
+ console.log('PASS controlled Draft UI: footnotes stay readable, exact reading selection opens bare source, and no unsupported command or request is offered');
 } finally {await browser.close(); await vite.close();}

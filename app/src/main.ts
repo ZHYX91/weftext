@@ -1031,11 +1031,11 @@ const workspaceTools = new WorkspaceTools({
 
     }),
 });
-const interfaceLocale = new InterfaceLocaleControl(localLocalePreferences(api), () => nativeSurface.confirmLocale());
+const interfaceLocale = linuxControlledAuthor ? undefined : new InterfaceLocaleControl(localLocalePreferences(api), () => nativeSurface.confirmLocale());
 document.documentElement.lang = locale.current;
 locale.subscribe(value => { document.documentElement.lang = value; });
 window.addEventListener("pagehide", event => { if (!event.persisted)
-    interfaceLocale.dispose(); });
+    interfaceLocale?.dispose(); });
 const navigationLayout = installNavigationLayout({ shell, sidebar: dock.left, workspaceBody, inspector: dock.right, toolbar: ribbon.element, notify: toast });
 function historyContext(doc: LiveDocument | null): HistoryContext | null {
   if (!doc) return null;
@@ -2333,7 +2333,7 @@ function renderProjection(doc: LiveDocument): void {
             actions.append(button(semanticRole === "equation" ? uiMessage("shell.equationNumberCaption") : uiMessage("shell.objectCaptionNumbering"), () => openDocumentNotes(documentNotesHost(localAuthoringEnvironment(doc)), "caption", targetId), "text-button"));
             element.append(actions);
         }
-        if (projectionCurrent && typeof noteId === "string" && ["footnote-body", "endnote-body"].includes(String(semanticRole)))
+        if (!linuxControlledAuthor && projectionCurrent && typeof noteId === "string" && ["footnote-body", "endnote-body"].includes(String(semanticRole)))
             element.append(button(uiMessage("shell.viewBodyMarkersNotes"), () => openDocumentNotes(documentNotesHost(localAuthoringEnvironment(doc)), semanticRole === "endnote-body" ? "endnote" : "footnote", noteId), "text-button"));
         const empty = emptySlots.get(node.key);
         if (doc.mode === "write" && !readOnlySource(doc) && empty) {
@@ -2390,7 +2390,8 @@ function renderProjection(doc: LiveDocument): void {
     };
     host.onmouseup = readActions;
     host.onkeyup = readActions;
-    void workspaceTools.projectionChanged(host, projectionMappings).catch(showError);
+    if (!linuxControlledAuthor)
+        void workspaceTools.projectionChanged(host, projectionMappings).catch(showError);
     if (doc.mode === "write" && !readOnlySource(doc)) {
         if (doc.session.projectionCurrent && doc.writing.map?.bodyInsertion?.writable) {
             const input = el("textarea", "literal-input append-input");
@@ -2489,10 +2490,10 @@ function showReadingActions(doc: LiveDocument): boolean {
     const tools = el("div", "reading-selection-tools");
     tools.setAttribute("role", "toolbar");
     const edit = button(uiMessage("writing.editHere"), async () => {
-        if (valid()) await changeMode("styled", true, { anchor, location });
+        if (valid()) await changeMode(linuxControlledAuthor ? "source" : "styled", true, { anchor, location });
     }, "text-button");
     tools.append(edit);
-    if (location.to > location.from) {
+    if (!linuxControlledAuthor && location.to > location.from) {
         const target = { ...location, visibleExcerpt: doc.session.source.slice(location.from, location.to), elementRole: "text" };
         for (const kind of ["comment","suggestion"] as const) {
             const label = kind === "comment" ? uiMessage("selectionReview.comment") : uiMessage("selectionReview.suggest");
@@ -3869,7 +3870,7 @@ async function bootstrap(): Promise<void> {
         }
         renderSidebar();
         renderContent();
-        if (!startupError)
+        if (!startupError && !linuxControlledAuthor)
             void ensureOfflineFonts().catch(error => toast(displayMessage("shell.offlineFontsIncomplete", { p0: uiDisplayParameter(error instanceof Error ? errorUiText(error) : String(error)) }), true));
     } finally { finishNativeActivity(); }
 }
@@ -4028,7 +4029,7 @@ function mountWorkspaceRibbon(): void {
         timeline: button(uiMessage("shell.timeline"), () => historyPanel.open(), "text-button"),
     };
     ribbon.setGroup("file", "document", uiMessage("localChrome.document"), [documentFileControls.saveAs, documentFileControls.recognition, documentFileControls.timeline, button(uiMessage("shell.recoveryRecords"), showRecovery, "text-button", "undo")]);
-    ribbon.setGroup("file", "preferences", uiMessage("localChrome.preferences"), [interfaceLocale.element]);
+    if (interfaceLocale) ribbon.setGroup("file", "preferences", uiMessage("localChrome.preferences"), [interfaceLocale.element]);
     ribbon.setGroup("view", "layouts", uiMessage("projectRow.layouts"), [
         button(uiMessage("projectRow.writingLayout"), () => dock.applyLayout("writing"), "text-button"),
         button(uiMessage("projectRow.researchLayout"), () => dock.applyLayout("research"), "text-button"),
