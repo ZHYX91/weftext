@@ -21,6 +21,8 @@ android {
     sourceSets.getByName("androidTest").assets.setSrcDirs(
         listOf(file(providers.gradleProperty("weftextEngineFixtureRoot").get()))
     )
+    // The isolated process maps the exact compiler font members of the APK.
+    androidResources.noCompress += listOf("otf", "ttf")
     // Packaging must retain the exact qualified Rust binaries in both containers.
     packaging.jniLibs.keepDebugSymbols += "**/libweftext_frozen_worker_ffi.so"
     // Compress the dual-ABI test APK on disk without rewriting either ELF.

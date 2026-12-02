@@ -14,7 +14,7 @@ use typst::{
     utils::LazyHash,
 };
 use typst_html::{HtmlDocument, HtmlNode};
-use typst_kit::fonts::{self, FontStore};
+use typst_kit::fonts::FontStore;
 use typst_syntax::{DiagSpanKind, FileId, Span};
 
 pub struct Engine {
@@ -46,15 +46,22 @@ impl Engine {
         Self::new_with_system_fonts(true)
     }
 
+    #[cfg(not(target_os = "android"))]
     pub fn new_with_system_fonts(system_fonts: bool) -> Result<Self, EngineError> {
         let mut fonts = crate::fonts::distribution_store(
             |asset| crate::fonts::bundled_font_asset(asset.file()),
             false,
         )?;
         if system_fonts {
-            fonts.extend(fonts::system());
+            fonts.extend(typst_kit::fonts::system());
         }
         Ok(Self::with_font_store(fonts))
+    }
+
+    /// A mobile worker must supply the qualified installed distribution.
+    #[cfg(target_os = "android")]
+    pub fn new_with_system_fonts(_system_fonts: bool) -> Result<Self, EngineError> {
+        Err(crate::fonts::invalid_distribution())
     }
 
     /// Use the exact native font set from the owned platform resource package.

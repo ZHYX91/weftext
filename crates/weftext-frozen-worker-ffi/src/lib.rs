@@ -30,6 +30,30 @@ pub unsafe extern "C" fn weftext_frozen_worker_v1(
     context: *mut c_void,
     write: Option<Output>,
 ) -> u32 {
+    // SAFETY: forwarded with the same pointer and callback contract.
+    unsafe {
+        dispatch(
+            abi,
+            role,
+            input,
+            length,
+            context,
+            write,
+            |role, original, writer| frozen_worker::run(role, original, writer),
+        )
+    }
+}
+
+unsafe fn dispatch(
+    abi: u32,
+    role: u32,
+    input: *const u8,
+    length: usize,
+    context: *mut c_void,
+    write: Option<Output>,
+    run: impl FnOnce(Role, &[u8], &mut Writer) -> Result<(), Box<dyn std::error::Error>>
+    + std::panic::UnwindSafe,
+) -> u32 {
     if abi != ABI || input.is_null() || !(1..=MAX_INPUT_BYTES).contains(&length) {
         return INVALID;
     }
@@ -49,7 +73,7 @@ pub unsafe extern "C" fn weftext_frozen_worker_v1(
             context,
             failed: false,
         };
-        match frozen_worker::run(role, input, &mut writer) {
+        match run(role, input, &mut writer) {
             _ if writer.failed => OUTPUT_FAILED,
             Ok(()) => OK,
             Err(_) => FAILED,
@@ -88,24 +112,7 @@ impl Write for Writer {
 }
 
 #[cfg(target_os = "android")]
-unsafe extern "C" {
-    fn weftext_worker_android_register(vm: *mut c_void) -> c_int;
-}
-
-/// Android calls this only when loading the isolated Engine library.
-///
-/// # Safety
-///
-/// The VM pointer must be the original JNI VM passed by Android.
-#[cfg(target_os = "android")]
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn JNI_OnLoad(vm: *mut c_void, _reserved: *mut c_void) -> c_int {
-    if vm.is_null() {
-        return -1;
-    }
-    // SAFETY: the C shim receives the original JVM pointer from Android.
-    unsafe { weftext_worker_android_register(vm) }
-}
+mod android;
 
 #[cfg(test)]
 mod tests;

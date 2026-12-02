@@ -32,7 +32,6 @@ pub struct DistributionFont {
     file: String,
     byte_length: usize,
     sha256: String,
-    embedded_index: Option<usize>,
 }
 
 impl DistributionFont {
@@ -63,20 +62,20 @@ fn product_fonts() -> &'static [DistributionFont] {
         let mut fonts = Vec::new();
         for (index, entry) in builtin["fonts"].as_array().unwrap().iter().enumerate() {
             assert_eq!(entry["embeddedIndex"].as_u64(), Some(index as u64));
-            fonts.push(font_spec(entry, Some(index)));
+            fonts.push(font_spec(entry));
         }
         for file in CJK_ORDER {
             let entry = cjk
                 .iter()
                 .find(|entry| entry["file"] == file)
                 .expect("CJK registration names a distributed font");
-            fonts.push(font_spec(entry, None));
+            fonts.push(font_spec(entry));
         }
         fonts
     })
 }
 
-fn font_spec(entry: &Value, embedded_index: Option<usize>) -> DistributionFont {
+fn font_spec(entry: &Value) -> DistributionFont {
     let file = entry["file"].as_str().unwrap();
     assert!(file.ends_with(".otf") || file.ends_with(".ttf"));
     assert!(
@@ -96,7 +95,6 @@ fn font_spec(entry: &Value, embedded_index: Option<usize>) -> DistributionFont {
         file: file.to_owned(),
         byte_length,
         sha256: sha256.to_owned(),
-        embedded_index,
     }
 }
 
@@ -139,10 +137,12 @@ where
     }))
 }
 
-fn invalid_distribution() -> EngineError {
+pub(crate) fn invalid_distribution() -> EngineError {
     EngineError::new(UiMessage::font_readiness_manifest_invalid())
 }
 
+/// Distribution bytes embedded by non-Android build owners.
+#[cfg(not(target_os = "android"))]
 pub fn bundled_font_asset(name: &str) -> Option<&'static [u8]> {
     macro_rules! font {
         ($file:literal) => {
@@ -175,11 +175,16 @@ pub fn bundled_font_asset(name: &str) -> Option<&'static [u8]> {
         _ => {
             let index = product_fonts()
                 .iter()
-                .find(|entry| entry.file == name)?
-                .embedded_index?;
+                .position(|entry| entry.file == name)?;
             typst_assets::fonts().nth(index)?
         }
     })
+}
+
+/// Android receives these bytes from its qualified installed asset package.
+#[cfg(target_os = "android")]
+pub fn bundled_font_asset(_name: &str) -> Option<&'static [u8]> {
+    None
 }
 
 pub fn bundled_font_manifest() -> Value {
@@ -213,11 +218,21 @@ mod tests {
             file: "synthetic.otf".into(),
             byte_length: invalid.len(),
             sha256: format!("{:x}", Sha256::digest(invalid)),
-            embedded_index: None,
         };
         assert!(qualified_faces(&spec, invalid.as_slice(), true).is_err());
     }
 
+    #[cfg(target_os = "android")]
+    #[test]
+    fn android_requires_the_installed_distribution_and_has_no_embedded_fallback() {
+        for asset in product_fonts() {
+            assert!(bundled_font_asset(asset.file()).is_none());
+        }
+        assert!(crate::Engine::new().is_err());
+        assert!(crate::Engine::new_with_system_fonts(false).is_err());
+    }
+
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn browser_derivatives_keep_the_exact_original_native_fonts_and_actual_delivery_identity() {
         let manifest = bundled_font_manifest();

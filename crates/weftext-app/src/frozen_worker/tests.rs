@@ -30,6 +30,47 @@ fn has_dependency(product: &Value, path: &str, status: &str) -> bool {
 }
 
 #[test]
+fn all_products_fail_closed_when_their_exact_distribution_font_is_unavailable() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let document = render_request(root, json!({}));
+    let query = json!({
+        "root": root,
+        "style": null,
+        "frozenFiles": {},
+        "querySources": [{"source": SOURCE, "path": root.join("note.typ")}]
+    });
+    let notes = json!({
+        "input": document,
+        "request": {"sourceHash": weftext_engine::source_hash(SOURCE),
+                    "intent": {"kind": "setTitle", "text": "Notes fixture"}}
+    });
+    for (role, original) in [
+        (Role::Render, document),
+        (Role::Render, query),
+        (Role::Notes, notes),
+    ] {
+        let mut provider_calls = 0;
+        let mut output = Vec::new();
+        let original = serde_json::to_vec(&original).unwrap();
+        let result = run_with_distribution_fonts(role, &original, &mut output, |font| {
+            assert_eq!(font.file(), "LibertinusSerif-Regular.otf");
+            provider_calls += 1;
+            None::<Vec<u8>>
+        });
+        assert_eq!(provider_calls, 1);
+        if role == Role::Render {
+            result.unwrap();
+            let error = crate::decode_compiler_worker_output(&output, false).unwrap_err();
+            assert_eq!(error.code, "worker_product_error");
+        } else {
+            assert!(result.unwrap_err().downcast_ref::<EngineError>().is_some());
+            assert!(output.is_empty());
+        }
+    }
+}
+
+#[test]
 fn frozen_dynamic_render_and_query_use_only_admitted_bytes() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();

@@ -10,6 +10,30 @@ import hosted_device_runner
 
 
 class ArtifactReadback(unittest.TestCase):
+    def test_font_must_be_the_uncompressed_original_apk_member_and_absent_from_elf(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            font = b"schema-qualified test font bytes"
+            leaf = "Example.otf"
+            facts = {leaf: {"bytes": len(font), "sha256": hashlib.sha256(font).hexdigest()}}
+            (root / "fonts").mkdir()
+            (root / "fonts" / leaf).write_bytes(font)
+            binary = root / "binary"
+            binary.write_bytes(b"unrelated synthetic ELF bytes")
+            engine_build.reject_embedded_fonts(binary, root, facts)
+            binary.write_bytes(b"header " + font + b" footer")
+            with self.assertRaisesRegex(ValueError, "embeds"):
+                engine_build.reject_embedded_fonts(binary, root, facts)
+            apk = root / "fixture.apk"
+            member = "assets/weftext/fonts/" + leaf
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr(member, font)
+            engine_build.verify_compiler_fonts(apk, facts)
+            with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(member, font)
+            with self.assertRaisesRegex(ValueError, "compressed"):
+                engine_build.verify_compiler_fonts(apk, facts)
+
     def test_cargo_qualifies_the_original_emitted_worker_path(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

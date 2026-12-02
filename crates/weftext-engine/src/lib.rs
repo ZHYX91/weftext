@@ -6,7 +6,7 @@ mod embedded_query;
 pub use citations::*;
 pub use embedded_query::*;
 mod editor_types;
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod font_tests;
 mod fonts;
 mod frozen;

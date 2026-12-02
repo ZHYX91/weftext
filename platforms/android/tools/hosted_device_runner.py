@@ -83,6 +83,7 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
                 native[abi].get("target") != target or native[abi].get("machine") != machine
                 or native[abi].get("api") != 30 or native[abi].get("exitCode") != 0
                 or native[abi].get("exports") != sorted(engine.EXPORTS)
+                or native[abi].get("embeddedCompilerFonts") is not False
                 for abi, (target, machine) in engine.ABIS.items())):
             raise ValueError("Hosted Engine build does not qualify both original native ABIs")
         if manifest["package"] != "org.weftext.android.engine.test":
@@ -94,6 +95,7 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
         if set(assets) != set(engine.FIXTURES):
             raise ValueError("Hosted Engine fixture assets are incomplete")
         engine.verify_fixture_assets(apk, assets)
+        engine.verify_compiler_fonts(apk, build.get("engineFonts", {}))
         observed["engineLibraries"] = libraries
     return apk, manifest, observed
 

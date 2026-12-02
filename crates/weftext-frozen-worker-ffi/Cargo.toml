@@ -7,5 +7,8 @@ license = "AGPL-3.0-or-later"
 [dependencies]
 weftext-app = { path = "../weftext-app" }
 
+[target.'cfg(target_os = "android")'.dependencies]
+memmap2 = "0.9"
+
 [build-dependencies]
 cc = "1"

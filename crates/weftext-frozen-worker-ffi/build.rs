@@ -9,5 +9,6 @@ fn main() {
             .flag("-fvisibility=hidden")
             .warnings_into_errors(true)
             .compile("weftext_frozen_worker_android");
+        println!("cargo:rustc-link-lib=android");
     }
 }

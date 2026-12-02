@@ -454,6 +454,7 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
                 record["engineAarLibraries"] = engine_builder.verify_packaged(built[0], "jni", record["engineNative"])
                 record["engineApkLibraries"] = engine_builder.verify_packaged(apks[0], "lib", record["engineNative"])
                 engine_builder.verify_fixture_assets(apks[0], record["engineFixtures"])
+                engine_builder.verify_compiler_fonts(apks[0], record["engineFonts"])
                 record["artifactRoles"]["engineAar"] = {
                     "path": built[0].relative_to(run).as_posix(), "sha256": digest(built[0])}
             else:

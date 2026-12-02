@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -17,10 +18,9 @@ ABIS = {
     "arm64-v8a": ("aarch64-linux-android", 183),
 }
 MAX_LIBRARY = 192 * 1024 * 1024
-# Each Engine test ELF still carries the complete native offline font set.
-# Only the opt-in Engine qualification uses these allowances.
-MAX_ENGINE_LIBRARY = 384 * 1024 * 1024
-MAX_INSTRUMENTATION_APK = 2 * MAX_ENGINE_LIBRARY + 32 * 1024 * 1024
+MAX_ENGINE_LIBRARY = 192 * 1024 * 1024
+# The fixture contains both binaries and a single native resource pack.
+MAX_INSTRUMENTATION_APK = 2 * MAX_ENGINE_LIBRARY + 256 * 1024 * 1024
 EXPORTS = {"JNI_OnLoad", "weftext_frozen_worker_v1"}
 RUST_VERSION = "1.99.1"
 FIXTURES = {
@@ -98,6 +98,65 @@ def qualify_elf(path: Path, machine: int, reader: Path, environment: dict[str, s
             "exports": sorted(symbols), "symbolLogSha256": digest(log)}
 
 
+def stage_compiler_fonts(root: Path, pack: Path) -> dict[str, dict]:
+    native = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))["files"]
+    fonts = {}
+    for filename in ("builtin-manifest.json", "manifest.json"):
+        manifest = json.loads((root / "resources/fonts" / filename).read_text(encoding="utf-8"))
+        for item in manifest["fonts"]:
+            leaf, length, sha = item["file"], item["bytes"], item["sha256"]
+            if not re.fullmatch(r"[A-Za-z0-9._-]+[.](otf|ttf)", leaf) or leaf in fonts:
+                raise ValueError("Native compiler font manifest contains an invalid or duplicate entry")
+            exported = native.get("/fonts/" + leaf, {})
+            asset = pack / "fonts" / leaf
+            if (exported.get("byteLength") != length or exported.get("sha256") != sha
+                    or asset.is_symlink() or not asset.is_file() or asset.stat().st_size != length
+                    or digest(asset) != sha):
+                raise ValueError(f"Native Engine font differs from its original manifest: {leaf}")
+            fonts[leaf] = {"bytes": length, "sha256": sha}
+    if not fonts:
+        raise ValueError("The native compiler font inventory is empty")
+    return fonts
+
+
+def reject_embedded_fonts(library: Path, pack: Path, fonts: dict[str, dict]) -> None:
+    with library.open("rb") as binary, mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as image:
+        for leaf, fact in fonts.items():
+            with (pack / "fonts" / leaf).open("rb") as original:
+                prefix = original.read(1024)
+            position = image.find(prefix)
+            length = fact["bytes"]
+            while position >= 0 and position + length <= len(image):
+                member = memoryview(image)[position:position + length]
+                try:
+                    if hashlib.sha256(member).hexdigest() == fact["sha256"]:
+                        raise ValueError(f"Native ELF still embeds a complete compiler font: {leaf}")
+                finally:
+                    member.release()
+                position = image.find(prefix, position + 1)
+
+
+def verify_compiler_fonts(apk: Path, expected: dict[str, dict]) -> None:
+    if not expected:
+        raise ValueError("The Engine compile receipt has no original native fonts")
+    paths = {"assets/weftext/fonts/" + leaf: fact for leaf, fact in expected.items()}
+    seen = set()
+    with zipfile.ZipFile(apk) as archive:
+        for entry in archive.infolist():
+            if entry.filename not in paths:
+                continue
+            fact = paths[entry.filename]
+            if (entry.filename in seen or entry.compress_type != zipfile.ZIP_STORED
+                    or entry.file_size != fact["bytes"]):
+                raise ValueError("Engine font is duplicated, compressed or has wrong length")
+            with archive.open(entry) as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != fact["sha256"]:
+                    raise ValueError("Engine APK font bytes differ from the original")
+            seen.add(entry.filename)
+    if seen != set(paths):
+        raise ValueError("Engine APK has missing compiler fonts")
+
+
 def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment: dict[str, str],
                  record: dict, allow_downloads: bool, run_compile) -> None:
     from package_inputs import inventory, snapshot
@@ -130,17 +189,33 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
         with source.open("rb") as original, destination.open("xb") as staged:
             shutil.copyfileobj(original, staged)
         record["engineFixtures"][leaf] = digest(destination)
+    base_env = {key: value for key, value in environment.items()
+                if not key.startswith(("CARGO_", "RUST", "CC_", "CFLAGS_", "AR_"))
+                and key not in {"CC", "AR", "CFLAGS"}}
+    base_env.update(
+            CARGO_HOME=str(cargo_home), CARGO_BUILD_JOBS="2", RUSTC=str(rustc),
+            PATH=os.pathsep.join((str(rust_bin), str(clang.parent), base_env["PATH"])))
+    pack = fixtures / "weftext"
+    export = [str(cargo), "run", "--locked", "--release", "--manifest-path", str(root / "Cargo.toml"),
+              "--target-dir", str(native_root), "-p", "weftext-app", "--features", "native-asset-tool",
+              "--bin", "weftext-native-assets"]
+    if not allow_downloads:
+        export.append("--offline")
+    export.extend(("--", str(pack)))
+    asset_facts = {"argv": export}
+    record["engineAssetExport"] = asset_facts
+    log_path = run / "native-assets.log"
+    with log_path.open("xb") as log:
+        code = run_compile(export, base_env, log, asset_facts, timeout=3600, pid_field="cargoPid")
+    asset_facts.update(exitCode=code, logSha256=digest(log_path))
+    if code != 0:
+        raise ValueError("Original product asset export failed")
+    asset_facts["manifestSha256"] = digest(pack / "manifest.json")
+    record["engineFonts"] = stage_compiler_fonts(root, pack)
     record["engineNative"] = {}
     for abi, (target, machine) in ABIS.items():
         target_key = target.replace("-", "_")
-        native_env = {key: value for key, value in environment.items()
-                      if not key.startswith(("CARGO_", "RUST", "CC_", "CFLAGS_", "AR_"))
-                      and key not in {"CC", "AR", "CFLAGS"}}
-        native_env.update(
-            CARGO_HOME=str(cargo_home), CARGO_BUILD_JOBS="2", RUSTC=str(rustc),
-            PATH=os.pathsep.join((str(rust_bin), str(clang.parent), native_env["PATH"])),
-            CARGO_ENCODED_RUSTFLAGS="-Clink-arg=--target=" + target + "30",
-        )
+        native_env = dict(base_env, CARGO_ENCODED_RUSTFLAGS="-Clink-arg=--target=" + target + "30")
         native_env.update({f"CC_{target_key}": str(clang), f"AR_{target_key}": str(ar),
                            f"CFLAGS_{target_key}": "--target=" + target + "30",
                            f"CARGO_TARGET_{target_key.upper()}_LINKER": str(clang)})
@@ -166,6 +241,8 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
         facts["cargoArtifact"] = {"path": str(library), "regular": regular,
                                   "bytes": library.stat().st_size if regular else None}
         facts.update(qualify_elf(library, machine, reader, native_env, run / f"elf-{abi}.log"))
+        reject_embedded_fonts(library, pack, record["engineFonts"])
+        facts["embeddedCompilerFonts"] = False
         destination = jni / abi / LIBRARY
         destination.parent.mkdir(exist_ok=False)
         with library.open("rb") as original, destination.open("xb") as output:

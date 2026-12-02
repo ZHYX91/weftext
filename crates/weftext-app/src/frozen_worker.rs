@@ -10,7 +10,7 @@ use std::{
     error::Error,
     io::{self, Write},
 };
-use weftext_engine::{Engine, FrozenRenderRequest};
+use weftext_engine::{DistributionFont, Engine, EngineError, FrozenRenderRequest};
 use weftext_messages::{DiagnosticOrigin, ErrorDescription, UiMessage};
 
 pub const MAX_INPUT_BYTES: usize = 96 * 1024 * 1024;
@@ -30,8 +30,37 @@ pub enum Role {
 /// receipt. An error means the writer's bytes must not be delivered as a
 /// successful response. This function does not open any Core or author file.
 pub fn run(role: Role, original: &[u8], writer: &mut impl Write) -> Result<(), Box<dyn Error>> {
+    run_with_engine(role, original, writer, embedded_engine)
+}
+
+/// Uses the original native Engine fonts from an approved read-only platform
+/// resource pack. Every product selects this same Engine factory.
+pub fn run_with_distribution_fonts<B>(
+    role: Role,
+    original: &[u8],
+    writer: &mut impl Write,
+    source: impl FnMut(&DistributionFont) -> Option<B>,
+) -> Result<(), Box<dyn Error>>
+where
+    B: AsRef<[u8]> + Send + Sync + 'static,
+{
+    run_with_engine(role, original, writer, || {
+        Engine::new_with_distribution_fonts(source)
+    })
+}
+
+fn embedded_engine() -> Result<Engine, EngineError> {
+    Engine::new_with_system_fonts(false)
+}
+
+fn run_with_engine(
+    role: Role,
+    original: &[u8],
+    writer: &mut impl Write,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<(), Box<dyn Error>> {
     let mut output = Output::new(writer, MAX_OUTPUT_BYTES);
-    let result = execute(role, original, &mut output);
+    let result = execute_with_engine(role, original, &mut output, engine);
     if let Err(error) = result {
         if role == Role::Render && output.is_unused() {
             return write_render_worker_failure(error, &mut output);
@@ -49,6 +78,15 @@ pub(super) fn execute(
     original: &[u8],
     writer: &mut impl Write,
 ) -> Result<(), Box<dyn Error>> {
+    execute_with_engine(role, original, writer, embedded_engine)
+}
+
+fn execute_with_engine(
+    role: Role,
+    original: &[u8],
+    writer: &mut impl Write,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<(), Box<dyn Error>> {
     if original.len() > MAX_INPUT_BYTES {
         let message = match role {
             Role::Render => UiMessage::error_api_worker_render_input_budget(),
@@ -57,12 +95,16 @@ pub(super) fn execute(
         return Err(ErrorDescription::new(message).into());
     }
     match role {
-        Role::Render => render(original, writer),
-        Role::Notes => notes(original, writer),
+        Role::Render => render(original, writer, engine),
+        Role::Notes => notes(original, writer, engine),
     }
 }
 
-fn render(original: &[u8], writer: &mut impl Write) -> Result<(), Box<dyn Error>> {
+fn render(
+    original: &[u8],
+    writer: &mut impl Write,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<(), Box<dyn Error>> {
     // The established render pipe reads valid UTF-8 before interpreting JSON.
     let text = std::str::from_utf8(original).map_err(|_| {
         io::Error::new(
@@ -73,7 +115,7 @@ fn render(original: &[u8], writer: &mut impl Write) -> Result<(), Box<dyn Error>
     let input = match serde_json::from_str::<RenderWorkerInput>(text)? {
         RenderWorkerInput::Document(input) => input,
         RenderWorkerInput::Query(batch) => {
-            let output = batch.render()?;
+            let output = batch.render(engine)?;
             serde_json::to_writer(writer, &output)?;
             return Ok(());
         }
@@ -81,7 +123,7 @@ fn render(original: &[u8], writer: &mut impl Write) -> Result<(), Box<dyn Error>
     if input.source.len() > weftext_core::MAX_SOURCE_BYTES {
         return Err("Compile source exceeds the local budget".into());
     }
-    let engine = Engine::new_with_system_fonts(false)?;
+    let engine = engine()?;
     let paged = input.paged;
     let request = frozen_request(input, Role::Render)?;
     let output = if paged {
@@ -94,7 +136,11 @@ fn render(original: &[u8], writer: &mut impl Write) -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-fn notes(original: &[u8], writer: &mut impl Write) -> Result<(), Box<dyn Error>> {
+fn notes(
+    original: &[u8],
+    writer: &mut impl Write,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<(), Box<dyn Error>> {
     let NotesWorkerRequest { input, request } =
         serde_json::from_slice(original).map_err(|error| {
             ErrorDescription::new(UiMessage::error_api_worker_request_invalid())
@@ -106,7 +152,7 @@ fn notes(original: &[u8], writer: &mut impl Write) -> Result<(), Box<dyn Error>>
             ErrorDescription::new(UiMessage::error_api_worker_notes_source_budget()).into(),
         );
     }
-    let engine = Engine::new_with_system_fonts(false)?;
+    let engine = engine()?;
     let output = engine.edit_notes_frozen_with_dependencies(&input, &request)?;
     drop(input);
     let output = serde_json::to_vec(&json!({

@@ -1,5 +1,6 @@
 package org.weftext.android.engine
 
+import android.content.res.AssetManager
 import android.os.Process
 import org.weftext.android.host.FrozenWorkKind
 import org.weftext.android.host.FrozenWorkerService
@@ -12,7 +13,7 @@ class IsolatedEngineWorkerService : FrozenWorkerService() {
         check(exactWire.isDirect && exactWire.isReadOnly && exactWire.position() == 0 &&
             exactWire.limit() == exactWire.capacity()) { "engineWorkerInputView" }
         return try {
-            NativeEngine.execute(kind, exactWire)
+            NativeEngine.execute(kind, exactWire, applicationContext.assets)
         } catch (error: LinkageError) {
             throw IllegalStateException("engineWorkerLibraryUnavailable", error)
         }
@@ -22,13 +23,13 @@ class IsolatedEngineWorkerService : FrozenWorkerService() {
 private object NativeEngine {
     init { System.loadLibrary("weftext_frozen_worker_ffi") }
 
-    fun execute(kind: FrozenWorkKind, exactWire: ByteBuffer): ByteArray {
+    fun execute(kind: FrozenWorkKind, exactWire: ByteBuffer, assets: AssetManager): ByteArray {
         val role = when (kind) {
             FrozenWorkKind.RENDER -> 1
             FrozenWorkKind.NOTES -> 2
         }
-        return checkNotNull(nativeExecute(role, exactWire)) { "engineWorkerExecutionFailed" }
+        return checkNotNull(nativeExecute(role, exactWire, assets)) { "engineWorkerExecutionFailed" }
     }
 
-    private external fun nativeExecute(role: Int, exactWire: ByteBuffer): ByteArray?
+    private external fun nativeExecute(role: Int, exactWire: ByteBuffer, assets: AssetManager): ByteArray?
 }
