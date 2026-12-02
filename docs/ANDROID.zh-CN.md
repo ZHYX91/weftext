@@ -66,9 +66,13 @@ Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份
 
 通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。四项测试分别通过六个原 worker 覆盖动态冻结渲染、缺失文件、Query、中文分页渲染、原模块 Notes 和类型化失败。分页用例核对 PDF 内嵌中文字体子集，并用 Android PDF 渲染器从两页分别读回预期中文。每次调用记录原 Binder 的 PID 和 UID、回复摘要、已确认的进程退出，以及从冷调用开始到回复和退出的耗时。回执还记录现有 30 秒看门狗预算减去冷调用回复耗时的带符号差值。看门狗从受理时启动，冷调用耗时还包含绑定。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
 
+2026-12-03，API 35 x86_64 模拟器上的 `13df340` 安装版 Engine 夹具通过全部四项用例。Android 用实际 Noto Serif CJK SC 子集渲染并核对了两页中文。六个原 Binder worker 均已退出，含绑定的冷回复为 1,032–4,783 毫秒。两个 ABI 在 APK 共用一份 209,472,148 字节的原字体。按准确内嵌基线 `cd970d7` 和候选 `13df340` 核对，测试 APK 从 401,999,107 降至 256,494,336 字节，AAR 从 390,778,051 降至 34,036,820 字节，x86_64 和 arm64 ELF 分别缩小 82.25% 和 83.51%。内嵌基线未记录逐次冷调用耗时。 [内嵌基线](https://github.com/ZHYX91/weftext/actions/runs/46978848210) · [Engine 设备结果](https://github.com/ZHYX91/weftext/actions/runs/46991271362/job/143880567051)
+
 选择 `run_storage_capability` 或把包含工作流关注路径变更的准确候选推到 `test/android-storage-capability-*`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。
 
 夹具先创建一次性对象，再调用实际 Core 的 Android 只读接口。它检查独立的根目录租约、同挂载点内按 FD 相对打开、目录和文件原令牌读回、无效路径段和符号链接拒绝，并区分同名同字节替代件与保留的原件。系统允许创建硬链接时，夹具核验 Core 拒绝存在多个硬链接的文件。系统以 `EACCES` 或 `EPERM` 拒绝创建时，夹具记录原始 errno，并核验硬链接名称不存在。释放首个租约后，它在同一进程重新取得租约并再次读取原件。已部署 Core Profile、生产写入、设备重启、断电行为与 arm64 真机各有独立验收条件。
+
+API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`5c85456` 的 App 桥接夹具另在 Android 核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 
