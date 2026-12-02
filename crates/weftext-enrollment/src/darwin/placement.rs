@@ -133,7 +133,7 @@ impl Directory {
         if qualify_apfs_read_descriptor(&self.file)? != self.identity {
             return Err(changed());
         }
-        let observed = exact_entry_id(&self.file, leaf, directory_entry_budget)?;
+        let observed = exact_entry_id(&self.file, leaf, libc::DT_REG, directory_entry_budget)?;
         let file = open_relative(&self.file, leaf, libc::O_NONBLOCK)?;
         let identity = qualify_apfs_read_descriptor(&file)?;
         if file.metadata()?.dev() != self.device
@@ -191,7 +191,12 @@ impl Drop for DirectoryEntries {
     }
 }
 
-fn exact_entry_id(directory: &File, leaf: &CStr, mut remaining: usize) -> io::Result<u64> {
+pub(super) fn exact_entry_id(
+    directory: &File,
+    leaf: &CStr,
+    expected_kind: u8,
+    mut remaining: usize,
+) -> io::Result<u64> {
     let entries = DirectoryEntries::open(directory)?;
     loop {
         // SAFETY: the stream exclusively owns its iterator and errno is per-thread.
@@ -243,10 +248,10 @@ fn exact_entry_id(directory: &File, leaf: &CStr, mut remaining: usize) -> io::Re
             )
         })?;
         if name == leaf.to_bytes() {
-            if kind != libc::DT_REG || number == 0 {
+            if kind != expected_kind || number == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "exact APFS directory entry is not a regular file",
+                    "unexpected kind or identity of exact APFS directory entry",
                 ));
             }
             return Ok(number);

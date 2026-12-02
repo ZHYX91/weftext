@@ -42,6 +42,17 @@ jobs:
             rustup show active-toolchain &&
               TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$output-cargo" cargo test --locked -p weftext-enrollment
           } 2>&1 | tee "$output-rust-tests.log"
+      - name: Observe the synthetic private profile on the same APFS volume
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          output="$RUNNER_TEMP/weftext-apple-apfs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export WEFTEXT_APFS_PRIVATE_PROFILE_RUN="$(cd "$output" && pwd -P)"
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$output-cargo"
+          cargo test --locked -p weftext-enrollment --lib \
+            darwin::private_profile_probe::private_profile_observes_original_lock_and_exclusive_publication \
+            -- --exact --ignored --nocapture 2>&1 | tee "$output-private-profile.log"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored' "$output-private-profile.log"
       - run: python scripts/check_ci_checkout.py
       - name: Archive the original fixture tree
         if: always()
@@ -59,6 +70,7 @@ jobs:
           path: |
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-command.log
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-rust-tests.log
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-private-profile.log
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-fixtures.tar
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/result.json
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/*.log

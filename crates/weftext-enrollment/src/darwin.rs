@@ -7,6 +7,9 @@ use std::os::unix::fs::MetadataExt;
 mod placement;
 pub use placement::{DarwinApfsReadDirectory, DarwinApfsReadLeaf};
 
+#[cfg(test)]
+mod private_profile_probe;
+
 const ATTRIBUTE_HEADER: usize = size_of::<u32>() + size_of::<libc::attribute_set_t>();
 const VOLUME_UUID_OFFSET: usize = ATTRIBUTE_HEADER + size_of::<libc::vol_capabilities_attr_t>();
 
