@@ -1,0 +1,59 @@
+name: macOS APFS storage probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test/apple-apfs-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-simulator-runtime
+  cancel-in-progress: false
+
+jobs:
+  apfs-probe:
+    name: Observe APFS on macOS
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Exercise APFS in a fresh owned directory
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          output="$RUNNER_TEMP/weftext-apple-apfs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python scripts/apple.py probe-apfs --state-root "$output" --developer-dir "$DEVELOPER_DIR" 2>&1 | tee "$output-command.log"
+      - run: python scripts/check_ci_checkout.py
+      - name: Archive the original fixture tree
+        if: always()
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/weftext-apple-apfs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if test -d "$output/fixtures"; then
+            /usr/bin/tar -cf "$output-fixtures.tar" -C "$output" fixtures
+          fi
+      - name: Preserve original APFS probe records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-command.log
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-fixtures.tar
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/result.json
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/apfs-probe
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/apfs-probe-source.c
+          if-no-files-found: error
+          retention-days: 7

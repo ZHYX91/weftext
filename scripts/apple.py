@@ -20,6 +20,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "platforms" / "apple"
+APFS_PROBE = PACKAGE / "StorageProbe" / "main.c"
 SIMULATOR_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
 SIMULATOR_DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
 
@@ -40,7 +41,7 @@ def static_check() -> None:
                 "Tests/WeftextAppleHostTests/NativeWebSurfaceTests.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiter.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiterTests.swift",
-                "HarnessTests/test_simulator.py"]
+                "HarnessTests/test_simulator.py", "StorageProbe/main.c"]
     for relative in required:
         if not (PACKAGE / relative).is_file():
             raise ValueError(f"Missing Apple host source: {relative}")
@@ -602,6 +603,74 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) 
             save(run, record)
 
 
+def qualify_apfs_receipts(exercise: dict, reopen: dict) -> None:
+    volume = exercise.get("volumeUuid")
+    if not isinstance(volume, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", volume):
+        raise ValueError("The original APFS volume UUID is missing")
+    if reopen.get("volumeUuid") != volume:
+        raise ValueError("The reopened fixture belongs to a different APFS volume")
+    for key in ("rootObject", "directoryObject", "publishedObject"):
+        identity = exercise.get(key)
+        if (not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{16}", identity)
+                or identity == "0" * 16 or reopen.get(key) != identity):
+            raise ValueError(f"The reopened APFS fixture changed identity: {key}")
+    sync = exercise.get("syncErrnos")
+    if sync != {"file": 0, "fullFile": 0, "directory": 0, "root": 0}:
+        raise ValueError("One or more APFS file or directory sync calls did not succeed")
+
+
+def probe_apfs(state_root: Path, developer_dir: Path) -> int:
+    if sys.platform != "darwin":
+        raise ValueError("APFS qualification requires actual macOS")
+    if not state_root.is_absolute() or not developer_dir.is_absolute():
+        raise ValueError("APFS output and DEVELOPER_DIR must be explicit absolute paths")
+    if not (developer_dir / "usr" / "bin" / "xcodebuild").is_file():
+        raise ValueError("The selected installed Xcode is unavailable")
+    parent = state_root.parent.resolve(strict=True)
+    if any(directory.samefile(ROOT) for directory in (parent, *parent.parents)):
+        raise ValueError("APFS probe output must be outside the source checkout")
+    run = parent / state_root.name
+    run.mkdir(mode=0o700, exist_ok=False)
+    identity = run.stat(follow_symlinks=False)
+    env = {**os.environ, "DEVELOPER_DIR": str(developer_dir)}
+    record = {"schemaVersion": 1, "kind": "appleApfsStorageProbe", "state": "running",
+              "startedUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "developerDirectory": str(developer_dir), "output": str(run),
+              "outputDevice": identity.st_dev, "outputInode": identity.st_ino, "commands": [],
+              "runtimeValidated": False, "productValidated": False}
+    save(run, record)
+    print(run, flush=True)
+    try:
+        data = APFS_PROBE.read_bytes()
+        record["sourceSha256"] = hashlib.sha256(data).hexdigest()
+        source = run / "apfs-probe-source.c"
+        with source.open("xb") as output:
+            output.write(data)
+        executable = run / "apfs-probe"
+        run_command(["/usr/bin/sw_vers"], run, "apfs-os", env, 30, record, run)
+        run_command(["/usr/bin/xcodebuild", "-version"], run, "apfs-xcode", env, 30, record, run)
+        run_command(["/usr/bin/xcodebuild", "-checkFirstLaunchStatus"], run, "apfs-first-launch", env, 30, record, run)
+        run_command(["/usr/bin/xcrun", "--sdk", "macosx", "clang", "-std=c17", "-Wall", "-Wextra", "-Werror",
+                     str(source), "-o", str(executable)], run, "apfs-probe-compile", env, 60, record, run)
+        record["executableSha256"] = hashlib.sha256(executable.read_bytes()).hexdigest()
+        command = [str(executable), str(run), str(identity.st_dev), str(identity.st_ino)]
+        for phase in ("exercise", "reopen"):
+            record[phase] = strict_inventory(run_command(command + [phase], run, "apfs-probe-" + phase,
+                                                         env, 60, record, run))
+            save(run, record)
+        qualify_apfs_receipts(record["exercise"], record["reopen"])
+        if (APFS_PROBE.read_bytes() != data or source.read_bytes() != data or
+                hashlib.sha256(executable.read_bytes()).hexdigest() != record["executableSha256"]):
+            raise ValueError("APFS probe source or executable changed")
+        record["state"] = "passed"
+        return 0
+    except BaseException as failure:
+        record.update(state="failed", failure=f"{type(failure).__name__}: {failure}")
+        raise
+    finally:
+        save(run, record)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -611,6 +680,9 @@ def main() -> int:
     compile_parser.add_argument("--developer-dir", type=Path, required=True)
     compile_parser.add_argument("--run-simulator-tests", action="store_true",
                                 help="Create one owned installed-iOS18.5 Simulator and run the same actual XCTest cases")
+    probe_parser = commands.add_parser("probe-apfs", help="Observe storage primitives on an actual APFS volume")
+    probe_parser.add_argument("--state-root", type=Path, required=True, help="Fresh absolute output directory")
+    probe_parser.add_argument("--developer-dir", type=Path, required=True)
     args = parser.parse_args()
     static_check()
     if args.command == "check":
@@ -625,6 +697,8 @@ def main() -> int:
             value = getattr(signal, name, None)
             if value is not None:
                 previous[value] = signal.signal(value, terminate)
+        if args.command == "probe-apfs":
+            return probe_apfs(args.state_root, args.developer_dir)
         return build(args.state_root, args.developer_dir, args.run_simulator_tests)
     finally:
         for value, handler in previous.items():

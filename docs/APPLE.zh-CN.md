@@ -44,4 +44,14 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 正式 Core 的 Darwin／iOS 存储资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及安装流程仍未接齐。外部 picker／bookmark 只能授予具体文件能力，不能冒充 Core 的物理文件身份或事务后端；原件必须保留，导入／导出需原操作记录。未交付能力不显示为可用。
 
+## APFS 存储探针
+
+```text
+python scripts/apple.py probe-apfs --state-root <APFS 上全新的绝对目录> --developer-dir /Applications/Xcode_16.4.app/Contents/Developer
+```
+
+此探针需要真实 macOS、已安装的 Xcode，以及检出目录外、父目录已存在的新路径。它独占创建指定的私有目录，并在其中保留夹具、原始日志、源码及可执行文件摘要和结果。探针观察卷 UUID 与能力、同卷重命名前后的原生 64 位对象标识，以及另一进程对准确已发布路径的重开。它验证碰撞拒绝，观察符号链接、硬链接、不同拼写，以及文件或父目录被替换的情况。结果分别记录文件同步、完整文件同步和目录同步。通过仅覆盖该卷上的上述观察，实际断电恢复、Darwin Core 事务、iOS 和文件提供者须独立验收。
+
+[macOS APFS 存储探针工作流](../.github/workflows/apple-apfs.yml) 使用 `macos-15` 和其已安装的 Xcode 16.4 验证准确提交。工作流进入默认分支后，可针对所选 ref 手动触发。合并前可显式推送准确候选提交到 `test/apple-apfs-*` 触发同一任务。APFS 和 iOS Simulator 任务串行执行。工作流以 tar 保留原夹具树，并独立保存日志和回执。
+
 依据：[WebKit 带回复消息](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply)、[页面来源](https://developer.apple.com/documentation/webkit/wkframeinfo)、[Apple 目录能力](https://developer.apple.com/documentation/uikit/providing-access-to-directories)、[Xcode 的 Swift package](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode)。

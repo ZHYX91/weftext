@@ -44,4 +44,14 @@ Run the cross-platform build qualification and ownership checks with `python pla
 
 Formal Darwin/iOS Core storage qualification, the common Host C ABI, system file capabilities, macOS sandboxed XPC frozen workers, iOS WebContent/Wasm Engine, application lifecycle/input preservation, notifications and installation remain unconnected. An external picker/bookmark grants a particular file capability, not Core physical identity or a transactional backend. Preserve originals and use original-operation records for imports/exports. Undelivered capabilities must not appear available.
 
+## APFS storage probe
+
+```text
+python scripts/apple.py probe-apfs --state-root <fresh-absolute-directory-on-APFS> --developer-dir /Applications/Xcode_16.4.app/Contents/Developer
+```
+
+The probe requires actual macOS, installed Xcode and a path with an existing parent outside the checkout. It exclusively creates the named private output directory and retains all fixtures, logs, source and executable digests, and the result there. It observes the volume UUID and capabilities, native 64-bit object IDs before and after same-volume rename, and a separate process reopening the exact published path. It exercises collision refusal, symbolic and hard links, alternate spellings and replacements of a file or its parent. The result also records independent file, full-file, and directory sync calls. Passing would qualify these observations on that volume. Power-loss recovery, Darwin Core transactions, iOS and file-provider behavior require their own acceptance.
+
+The [macOS APFS storage probe workflow](../.github/workflows/apple-apfs.yml) runs one exact commit on `macos-15` with installed Xcode 16.4. Dispatch it on the desired ref after the workflow enters the default branch. A push of the exact candidate commit to `test/apple-apfs-*` enables the same job before merge. The APFS and iOS Simulator jobs run one at a time. The workflow preserves the original fixture tree in a tar archive, with separate logs and a receipt.
+
 References: [WebKit reply messages](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply), [frame origins](https://developer.apple.com/documentation/webkit/wkframeinfo), [Apple directory capabilities](https://developer.apple.com/documentation/uikit/providing-access-to-directories), [Xcode Swift packages](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode).

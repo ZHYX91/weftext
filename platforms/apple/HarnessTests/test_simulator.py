@@ -136,6 +136,35 @@ class SimulatorQualificationTests(unittest.TestCase):
                 ENTRY.simulator_test_environment(runtime, environment)
 
 
+class ApfsProbeTests(unittest.TestCase):
+    def test_apfs_reopen_needs_original_volume_parent_leaf_and_independent_syncs(self):
+        exercise = {"volumeUuid": "a1642e97-fc21-4e4b-b384-da49aeac78bf", "rootObject": "0100000000000000",
+                    "directoryObject": "0200000000000000", "publishedObject": "0300000000000000",
+                    "syncErrnos": {"file": 0, "fullFile": 0, "directory": 0, "root": 0}}
+        ENTRY.qualify_apfs_receipts(exercise, dict(exercise))
+        for key in ("volumeUuid", "rootObject", "directoryObject", "publishedObject"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ENTRY.qualify_apfs_receipts(exercise, {**exercise, key: None})
+        for key in exercise["syncErrnos"]:
+            failed = {**exercise, "syncErrnos": {**exercise["syncErrnos"], key: errno.ENOTSUP}}
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ENTRY.qualify_apfs_receipts(failed, dict(exercise))
+
+    def test_existing_output_is_rejected_before_any_apple_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory).resolve()
+            tool = temporary / "Developer" / "usr" / "bin" / "xcodebuild"
+            tool.parent.mkdir(parents=True)
+            tool.touch()
+            original = temporary / "existing"
+            original.mkdir()
+            with patch.object(ENTRY.sys, "platform", "darwin"), \
+                    patch.object(ENTRY, "run_command") as command, self.assertRaises(FileExistsError):
+                ENTRY.probe_apfs(original, temporary / "Developer")
+            command.assert_not_called()
+            self.assertEqual(list(original.iterdir()), [])
+
+
 class BuildQualificationTests(unittest.TestCase):
     def test_runtime_inventory_only_required_for_requested_simulator_execution(self):
         for simulator_tests in (False, True):
