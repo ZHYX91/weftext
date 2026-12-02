@@ -187,7 +187,7 @@ jobs:
           ANDROID_USER_HOME="$tools/manager-home" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$tools/sdk" --channel=0 --install 'platform-tools' 'emulator' 'build-tools;35.0.0' \
             'cmdline-tools;12.0' 'system-images;android-35;google_apis;x86_64' </dev/null
-      - name: Run exactly seven probes as an unprivileged owner in private namespaces
+      - name: Run host probes and fresh-process storage in private namespaces
         run: |
           tools="$RUNNER_TEMP/weftext-android-emulator-sdk-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           fixture="$RUNNER_TEMP/weftext-android-emulator-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

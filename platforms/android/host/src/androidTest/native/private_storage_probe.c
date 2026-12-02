@@ -260,3 +260,106 @@ JNIEXPORT jstring JNICALL Java_org_weftext_android_host_NativePrivateStorageProb
              result.token_phase ? result.token_phase : result.token_observed ? "complete" : "notMeasured", result.token_error);
     return (*env)->NewStringUTF(env, reply);
 }
+
+struct reopen_result {
+    const char *phase;
+    int error;
+    uint64_t mount_id;
+};
+
+static bool mount_identity(int fd, uint64_t *identity) {
+    struct statx info = {0};
+    if (statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &info) < 0) return false;
+    if (!(info.stx_mask & STATX_MNT_ID) || info.stx_mnt_id == 0) {
+        errno = ENOTSUP;
+        return false;
+    }
+    *identity = info.stx_mnt_id;
+    return true;
+}
+
+static bool same_mount(int fd, uint64_t root_identity) {
+    uint64_t identity;
+    if (!mount_identity(fd, &identity)) return false;
+    if (identity == root_identity) return true;
+    errno = EXDEV;
+    return false;
+}
+
+static struct reopen_result reopen_probe(int root, const char *leaf, bool seed) {
+    struct reopen_result result = {0};
+    int dir = -1, source = -1, replacement = -1, replacement_dir = -1;
+    struct stat root_fact, dir_fact, tied, replacement_dir_fact;
+    char directory_token[48], source_token[48], retained[64];
+    CHECK_FACT(fixture_leaf(leaf), "invalidFixtureName");
+    const char *nonce = leaf + sizeof(fixture_prefix) - 1;
+    snprintf(directory_token, sizeof(directory_token), "directory-%s", nonce);
+    snprintf(source_token, sizeof(source_token), "source-%s", nonce);
+    snprintf(retained, sizeof(retained), "%s-retained", leaf);
+    CHECK_OS(fstat(root, &root_fact) == 0 && mount_identity(root, &result.mount_id), "rootFdMount");
+    CHECK_FACT(S_ISDIR(root_fact.st_mode) && root_fact.st_uid == geteuid() && !(root_fact.st_mode & S_IWOTH),
+               "rootFdOwnership");
+    CHECK_OS(absence(root, retained), "retainedNameAlreadyUsed");
+    if (seed) {
+        CHECK_OS(absence(root, leaf) && mkdirat(root, leaf, 0700) == 0 && fsync(root) == 0, "createFreshSyntheticRoot");
+    }
+    dir = openat(root, leaf, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    CHECK_OS(dir >= 0 && fstat(dir, &dir_fact) == 0 && same_mount(dir, result.mount_id), "openSyntheticRoot");
+    CHECK_FACT(dir_fact.st_uid == geteuid() && (dir_fact.st_mode & 0777) == 0700, "syntheticRootOwnership");
+    if (seed) {
+        CHECK_OS(install_token(dir, directory_token), "persistDirectoryToken");
+        source = create_file(dir, "source.staged", original_bytes);
+        CHECK_OS(source >= 0 && same_mount(source, result.mount_id) && install_token(source, source_token), "persistSourceAndToken");
+        CHECK_OS(renameat2(dir, "source.staged", dir, "source.typ", RENAME_NOREPLACE) == 0 && fsync(dir) == 0 &&
+                 absence(dir, "source.staged"), "publishAndSyncSource");
+        goto done;
+    }
+
+    CHECK_OS(exact_token(dir, directory_token), "reopenExactDirectoryToken");
+    source = openat(dir, "source.typ", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    CHECK_OS(source >= 0 && fstat(source, &tied) == 0 && same_mount(source, result.mount_id), "reopenSourceFd");
+    CHECK_FACT(S_ISREG(tied.st_mode) && tied.st_uid == geteuid() && tied.st_nlink == 1, "reopenSourceOwnership");
+    CHECK_OS(exact_bytes(source, original_bytes) && exact_token(source, source_token), "reopenExactSourceAndToken");
+
+    CHECK_OS(renameat2(dir, "source.typ", dir, "source.retained", RENAME_NOREPLACE) == 0 && fsync(dir) == 0,
+             "retainOriginalSource");
+    replacement = create_file(dir, "source.typ", original_bytes);
+    CHECK_OS(replacement >= 0 && same_mount(replacement, result.mount_id) && fsync(dir) == 0 &&
+             exact_bytes(replacement, original_bytes) && token_absent(replacement) && exact_token(source, source_token),
+             "sameByteSourceReplacementDoesNotInheritToken");
+
+    CHECK_OS(renameat2(root, leaf, root, retained, RENAME_NOREPLACE) == 0 && fsync(root) == 0 && absence(root, leaf),
+             "retainOriginalDirectory");
+    CHECK_OS(mkdirat(root, leaf, 0700) == 0 && fsync(root) == 0, "createSameNameDirectoryReplacement");
+    replacement_dir = openat(root, leaf, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    CHECK_OS(replacement_dir >= 0 && fstat(replacement_dir, &replacement_dir_fact) == 0 &&
+             same_mount(replacement_dir, result.mount_id) && token_absent(replacement_dir) &&
+             exact_token(dir, directory_token), "directoryReplacementDoesNotInheritToken");
+    CHECK_OS(fstatat(root, retained, &tied, AT_SYMLINK_NOFOLLOW) == 0, "retainedDirectoryReadback");
+    CHECK_FACT(same_object(&dir_fact, &tied) && !same_object(&dir_fact, &replacement_dir_fact), "replacementRootIsDistinct");
+
+    CHECK_OS(unlinkat(dir, "source.typ", 0) == 0 && unlinkat(dir, "source.retained", 0) == 0 && fsync(dir) == 0 &&
+             unlinkat(root, leaf, AT_REMOVEDIR) == 0 && unlinkat(root, retained, AT_REMOVEDIR) == 0 && fsync(root) == 0 &&
+             absence(root, leaf) && absence(root, retained), "cleanupExactSyntheticRoots");
+done:
+    if (replacement_dir >= 0) close(replacement_dir);
+    if (replacement >= 0) close(replacement);
+    if (source >= 0) close(source);
+    if (dir >= 0) close(dir);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL Java_org_weftext_android_host_NativePrivateStorageReopen_observe(
+        JNIEnv *env, jobject self, jint root, jstring fixture, jboolean seed) {
+    (void)self;
+    const char *leaf = (*env)->GetStringUTFChars(env, fixture, NULL);
+    if (!leaf) return NULL;
+    struct reopen_result result = reopen_probe(root, leaf, seed == JNI_TRUE);
+    (*env)->ReleaseStringUTFChars(env, fixture, leaf);
+    char reply[384];
+    snprintf(reply, sizeof(reply), "{\"abi\":\"%s\",\"mechanismsObserved\":%s,\"phase\":\"%s\",\"errno\":%d,"
+             "\"mountId\":%" PRIu64 ",\"qualifiedCoreIdentity\":false,\"powerLossVerified\":false}",
+             PROBE_ABI, result.phase ? "false" : "true", result.phase ? result.phase : "complete", result.error,
+             result.mount_id);
+    return (*env)->NewStringUTF(env, reply);
+}

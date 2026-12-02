@@ -70,4 +70,6 @@ Windows SDK 本身仍读取当前用户已初始化的通用 console token 与 A
 
 实际阶段须分别记录：源静态检查；AAR/单元/lint；自有 headless AVD 的 OS 负例；真实 Core/JNI 离线编辑、原号恢复和导入导出；系统 IME 组合/选区/撤销、键盘、旋转、返回、进程重建、权限撤销、unknown 交付；双语实际 UI 与无障碍。未运行的阶段保持未验。模拟器须本工作区独占配置，不复用其他项目 AVD。
 
+托管模拟器由 `test/android-emulator-*` 或手动 `run_emulator` 启用。独立设备作业绑定同次编译 APK，并核对实际 KVM、原 AVD、ADB 所有者、卸载和清退。`6de1a66` 在 API 35 x86_64 上通过七项探针及原进程清退。新增长期存储资格测试在同一测试 APK 上独立记录旧进程消失和同 UID 新进程的目录／文件身份读回、同名替换及测试原件清退。设备重启、断电和 Core 持久身份另有验收条件。 [原始托管运行](https://github.com/ZHYX91/weftext/actions/runs/46966657279)
+
 依据：[Android 原生桥安全](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)、[SAF](https://developer.android.com/training/data-storage/shared/documents-files)、[SharedMemory](https://developer.android.com/reference/kotlin/android/os/SharedMemory)、[独立隔离绑定](https://developer.android.com/reference/android/content/Context#bindIsolatedService(android.content.Intent,int,java.lang.String,java.util.concurrent.Executor,android.content.ServiceConnection))、[AGP 8.13](https://developer.android.com/build/releases/agp-8-13-0-release-notes)、[NDK Clang 目标](https://developer.android.com/ndk/guides/other_build_systems)、[Android 15 Bionic App 系统调用规则生成器](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/libc/tools/genseccomp.py)。

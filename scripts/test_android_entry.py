@@ -7,7 +7,7 @@ import struct
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 import android
@@ -223,6 +223,46 @@ class AndroidEntryTests(unittest.TestCase):
               patch.object(hosted_runner.os, "waitpid") as wait):
             self.assertEqual(hosted_runner.drain_adopted_children({81, 92}, seconds=0), ([], pending))
             wait.assert_not_called()
+
+    def test_storage_restart_requires_old_process_absence_then_same_uid_new_process(self):
+        manifest = {"package": "org.weftext.android.host.test", "runner": "androidx.test.runner.AndroidJUnitRunner"}
+        identifier = "a" * 32
+        fixture = "weftext-storage-" + identifier
+        fields = {"fixture": fixture, "phase": "complete", "mountId": 218, "uid": 10201}
+        seed = {**fields, "stage": "seed", "pid": 55}
+        verified = {**fields, "stage": "verify", "pid": 87, "mountId": 309}
+        evidence = {"expectedUid": 10201, "passed": False}
+        owner = SimpleNamespace(adb_call=Mock(side_effect=["seed", "", "PID\n1\n68", "verify"]))
+        shared = SimpleNamespace(_instrumentation=Mock(side_effect=[{"privateStorage": seed}, {"privateStorage": verified}]))
+        with patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=identifier)):
+            hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
+        self.assertEqual(evidence, {"expectedUid": 10201, "passed": True, "seed": seed, "verify": verified,
+                                    "seedProcessAbsentAfterExactPackageStop": True})
+        calls = [call.args for call in owner.adb_call.call_args_list]
+        self.assertEqual(calls[1], ("storage-stop-original", "shell", "am", "force-stop", "--user", "0", manifest["package"]))
+        self.assertEqual(calls[2], ("storage-original-process-readback", "shell", "ps", "-A", "-o", "PID"))
+        self.assertIn(fixture, calls[0])
+        self.assertIn(fixture, calls[3])
+        for conflicting in ({**verified, "pid": 55}, {**verified, "uid": 10202}):
+            with self.assertRaisesRegex(ValueError, "fresh process running as the original app UID"):
+                hosted_runner.storage_reopen_facts({"privateStorage": conflicting}, "verify", fixture, seed)
+
+        owner.adb_call = Mock(side_effect=["seed", "", "PID\n1\n55"])
+        evidence = {"expectedUid": 10201, "passed": False}
+        shared._instrumentation = Mock(return_value={"privateStorage": seed})
+        with (patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=identifier)),
+              self.assertRaisesRegex(ValueError, "remains present")):
+            hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
+        self.assertFalse(evidence["passed"])
+        self.assertEqual(owner.adb_call.call_count, 3)
+
+        owner.adb_call = Mock(side_effect=["seed", "", "PID\n1\n87", "verify"])
+        evidence = {"expectedUid": 10201, "passed": False}
+        shared._instrumentation = Mock(side_effect=[{"privateStorage": seed}, {"privateStorage": verified}])
+        with (patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=identifier)),
+              self.assertRaisesRegex(ValueError, "already existed")):
+            hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
+        self.assertFalse(evidence["passed"])
 
     def test_hosted_fixture_is_same_attempt_source_and_apk(self):
         fixture = self.root / "fixture"

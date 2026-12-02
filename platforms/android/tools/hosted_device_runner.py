@@ -11,6 +11,7 @@ import socket
 import stat
 import subprocess
 import time
+import uuid
 
 
 IMAGE = "system-images;android-35;google_apis;x86_64"
@@ -19,6 +20,7 @@ SDK_REVISIONS = {"platform-tools": "37.0.3", "emulator": "37.3.10", "build-tools
                  "cmdline-tools/12.0": "12.0", IMAGE_DIR: "9"}
 ADB_PORT, CONSOLE_PORT, DEVICE_PORT = 5047, 5580, 5581
 SERIAL = f"emulator-{CONSOLE_PORT}"
+STORAGE_REOPEN_CLASS = "org.weftext.android.host.NativePrivateStorageReopenTest"
 
 
 def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
@@ -153,6 +155,16 @@ def require_device_list(output: str) -> bool:
     return rows[0][1] == "device"
 
 
+def storage_reopen_facts(report: dict, stage: str, fixture: str, previous: dict | None = None) -> dict:
+    facts = report["privateStorage"]
+    if (facts.get("stage") != stage or facts.get("fixture") != fixture or facts.get("phase") != "complete" or
+            any(type(facts.get(key)) is not int or facts[key] <= 0 for key in ("pid", "uid", "mountId"))):
+        raise ValueError("The storage probe did not identify its exact phase, fixture, process and mount")
+    if previous is not None and (facts["pid"] == previous["pid"] or facts["uid"] != previous["uid"]):
+        raise ValueError("Storage readback requires a fresh process running as the original app UID")
+    return facts
+
+
 class EmulatorRun:
     def __init__(self, state: Path, sdk: Path, java: Path, inherited_unset: tuple[str, ...]):
         self.state = state
@@ -247,6 +259,35 @@ class EmulatorRun:
                 "remainingListeners": {str(port): sorted(listening_pids(port)) for port in (ADB_PORT, CONSOLE_PORT, DEVICE_PORT)}}
 
 
+def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence: dict) -> None:
+    package = manifest["package"]
+    fixture = "weftext-storage-" + uuid.uuid4().hex
+    seeded = None
+    after_seed_stop = set()
+    for stage in ("seed", "verify"):
+        output = owner.adb_call("storage-" + stage, "shell", "am", "instrument", "-w", "-r", "-e", "class",
+                                STORAGE_REOPEN_CLASS, "-e", "weftextStoragePhase", stage, "-e", "weftextStorageFixture",
+                                fixture, package + "/" + manifest["runner"], seconds=90)
+        report = shared._instrumentation(output, STORAGE_REOPEN_CLASS, 1)
+        facts = storage_reopen_facts(report, stage, fixture, seeded)
+        if facts["uid"] != evidence["expectedUid"]:
+            raise ValueError("Storage probe does not share the original seven-case fixture UID")
+        if stage == "verify" and facts["pid"] in after_seed_stop:
+            raise ValueError("Verify instrumentation process already existed before the fresh launch")
+        evidence[stage] = facts
+        if stage == "seed":
+            seeded = facts
+            owner.adb_call("storage-stop-original", "shell", "am", "force-stop", "--user", "0", package)
+            observed = owner.adb_call("storage-original-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
+            if len(observed) < 2 or observed[0].strip() != "PID" or any(not value.strip().isdigit() for value in observed[1:]):
+                raise ValueError("Malformed guest process listing after storage seed")
+            after_seed_stop = {int(value) for value in observed[1:]}
+            if facts["pid"] in after_seed_stop:
+                raise ValueError("Seed instrumentation process remains present after the exact package stop")
+            evidence["seedProcessAbsentAfterExactPackageStop"] = True
+    evidence["passed"] = True
+
+
 def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, fixture: Path,
         current_sources: dict, entry_sha: str, shared, test_class: str, test_count: int) -> int:
     state.mkdir(exist_ok=False)
@@ -322,6 +363,13 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
             report = owner.adb_call("instrument", "shell", "am", "instrument", "-w", "-r", "-e", "class", test_class,
                                     manifest["package"] + "/" + manifest["runner"], seconds=300)
             record["tests"] = shared._instrumentation(report, test_class, test_count)
+            storage_reopen = {"scope": "sameUidFreshProcessStorageMechanisms", "package": manifest["package"],
+                              "apkSha256": receipt["apkSha256"], "avd": identity["ro.boot.qemu.avd_name"],
+                              "expectedUid": record["tests"]["privateStorage"]["uid"],
+                              "qualifiedCoreIdentity": False, "rebootVerified": False, "powerLossVerified": False,
+                              "passed": False}
+            record["storageProcessReopen"] = storage_reopen
+            exercise_storage_reopen(owner, shared, manifest, storage_reopen)
         finally:
             uninstalled = (owner.adb_call("uninstall", "uninstall", manifest["package"], seconds=30) == "Success" and
                            not owner.adb_call("after-uninstall", "shell", "pm", "list", "packages", "--user", "0", manifest["package"]))
