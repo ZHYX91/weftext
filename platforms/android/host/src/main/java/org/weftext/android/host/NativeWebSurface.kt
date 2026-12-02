@@ -13,6 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.util.concurrent.atomic.AtomicBoolean
@@ -22,7 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger
 interface NativeSurfaceHost {
     /** Trusted package input from the exact App asset export; never read from the WebView. */
     val nativeAssetManifestSha256: String
-    fun opened(generation: String, messageObject: String)
+    /** Issues the exact Rust surface for this platform document and reads its actual contract. */
+    fun opened(generation: String, messageObject: String): NativeLocalSurface
     /** Exact UTF-8, never JNI modified-UTF8 String or a normalized/reencoded Core body. */
     fun dispatch(message: ByteArray, reply: (ByteArray) -> Unit)
     /** Call permitted only after the real owner has retained/qualified its current draft. */
@@ -41,7 +43,10 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
     private val inflight = AtomicInteger()
     private val entryPending = AtomicBoolean()
     private val entryVerified = AtomicBoolean()
+    private var publication: LocalContractPublication? = null
+    private var documentScript: ScriptHandler? = null
     private var loadRequested = false
+    private var ownerRequested = false
     private var loaded = false
     private var pendingScroll: Pair<Int, Int>? = null
     init {
@@ -129,8 +134,9 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
                     return
                 loaded = true
                 pendingScroll?.let { (x, y) -> view.scrollTo(x, y) }; pendingScroll = null
-                v.evaluateJavascript("window.dispatchEvent(new CustomEvent('weftext-native-surface'," +
-                    "{detail:{objectName:'${guard.objectName}',generation:'${guard.generation}'}}));", null)
+                publication?.let { v.evaluateJavascript(it.publishScript, null) }
+                runCatching { documentScript?.remove() }
+                documentScript = null
             }
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
                 retire(); host.transportFailure(if (detail.didCrash()) "webContentCrashed" else "webContentKilled")
@@ -142,14 +148,27 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
             val ime = insets.getInsets(WindowInsets.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom)); insets
         }
-        host.opened(guard.generation, guard.objectName)
     }
     fun load() {
         check(Looper.myLooper() == Looper.getMainLooper())
         check(guard.current() && !loadRequested)
         loadRequested = true
-        entryPending.set(true)
-        view.loadUrl(SurfaceGuard.ORIGIN + ASSET_ENTRY)
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                throw IllegalStateException("webDocumentStartUnavailable")
+            ownerRequested = true
+            val contract = LocalContractPublication.prepare(guard, host.opened(guard.generation, guard.objectName))
+            documentScript = WebViewCompat.addDocumentStartJavaScript(view, contract.documentStartScript,
+                setOf(SurfaceGuard.ORIGIN))
+            publication = contract
+            entryPending.set(true)
+            view.loadUrl(SurfaceGuard.ORIGIN + ASSET_ENTRY)
+        } catch (error: Exception) {
+            try { host.transportFailure("nativeLocalContractUnavailable") }
+            catch (notification: Exception) { error.addSuppressed(notification) }
+            try { retire() } catch (cleanup: Exception) { error.addSuppressed(cleanup) }
+            throw error
+        }
     }
     fun requestBack(onPermitted: () -> Unit) {
         if (guard.current()) host.requestClose { view.post { if (guard.current()) onPermitted() } }
@@ -164,12 +183,15 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
         guard.retire() // retire before removing listeners or notifying the owner.
         entryPending.set(false)
         entryVerified.set(false)
+        publication = null
+        runCatching { documentScript?.remove() }
+        documentScript = null
         try {
             runCatching {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
                     WebViewCompat.removeWebMessageListener(view, guard.objectName)
             }
-            host.retired(guard.generation)
+            if (ownerRequested) host.retired(guard.generation)
         } finally { // accepted Core work is not cancelled.
             (view.parent as? ViewGroup)?.removeView(view)
             runCatching { view.stopLoading() }; view.destroy()

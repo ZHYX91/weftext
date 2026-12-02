@@ -7,7 +7,7 @@ translation_status: source
 
 # 原生 WebView 资源
 
-原生宿主从同一份不可变产品资源包读取本机页面和静态资源。 `weftext_app::native_assets::NativeAssetPack` 使用现有本地 App 已嵌入的同次 Vite 构建与 Engine 实际交付字节。包里包括 `/index.html`、Vite 平铺的 `/assets/` 目录，以及 Engine 的原生和浏览器字体清单声明的准确 `/fonts/` 成员和随附通知。字体大小与摘要须符合其原清单。本地 HTTP App 和原生资源包共用 Engine 字体／通知查找和 MIME 类型。Vite 的 `.mjs` worker 在原生资源包中使用明确的 JavaScript MIME 类型。
+原生宿主从同一份不可变产品资源包读取本机页面和静态资源。 `weftext_app::native_assets::NativeAssetPack` 使用现有本地 App 已嵌入的同次 Vite 构建与 Engine 实际交付字节。包里包括 `/index.html`、Vite 平铺的 `/assets/` 目录，以及 Engine 的原生和浏览器字体清单声明的准确 `/fonts/` 成员和随附通知。索引沿用 Engine 清单中的字体长度和摘要。Rust 读取端在首次交付该字体时校验字节。完整暂存在创建输出目录前核对全部字体。本地 HTTP App 和原生资源包共用 Engine 字体／通知查找和 MIME 类型。Vite 的 `.mjs` worker 在原生资源包中使用明确的 JavaScript MIME 类型。
 
 ## 构建和读取
 
@@ -27,6 +27,6 @@ cargo run --release --locked -p weftext-app --features native-asset-tool --bin w
 
 ## Android 打包
 
-把选定成员和 `manifest.json` 放入 APK 的 `assets/weftext/` 根目录。由原生应用组装入口通过 `NativeSurfaceHost.nativeAssetManifestSha256` 提供原构建固定的摘要。读取端先按摘要核对有上限的清单。每次请求只打开一次对应的 APK 成员，分块核对完整 SHA-256 和长度，再将同一个 `AssetInputStream` 回卷交给 WebView。无法回卷、与清单不符，或超出准确 origin 和路径的资源返回阻止响应。字体随请求读取。主文档只能使用宿主原先明确发起的加载，入口字节核验通过后才启用消息桥。实际 Android 真机或模拟器上的包内资源加载另行验收。
+把选定成员和 `manifest.json` 放入 APK 的 `assets/weftext/` 根目录。由原生应用组装入口通过 `NativeSurfaceHost.nativeAssetManifestSha256` 提供原构建固定的摘要。读取端先按摘要核对有上限的清单。每次请求只打开一次对应的 APK 成员，分块核对完整 SHA-256 和长度，再将同一个 `AssetInputStream` 回卷交给 WebView。无法回卷、与清单不符，或超出准确 origin 和路径的资源返回阻止响应。字体随请求读取。主文档只能使用宿主原先明确发起的加载，入口字节核验通过后才启用消息桥。应用所有者通过 `NativeSurfaceHost.opened` 签发真实 Rust 页面能力，分别提供该能力的绑定和可用调用合同。Android 宿主核对两份绑定和原 Android 代次完全匹配。AndroidX 文档起始脚本负责在原主文档冻结准确合同。已核验入口加载完成后，原有 `weftext-native-surface` 事件以 `detail.localContract` 发布冻结合同，并带原随机消息对象和 Android 代次。原 Rust 所有者继续负责授权和执行。实际 Android 真机或模拟器上的包内资源与消息桥加载另行验收。
 
 平台所有者与验收范围见 [Apple](APPLE.zh-CN.md) 和 [Android](ANDROID.zh-CN.md)。

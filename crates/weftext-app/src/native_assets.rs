@@ -31,6 +31,8 @@ pub struct NativeAsset {
     sha256: String,
     #[serde(skip)]
     bytes: &'static [u8],
+    #[serde(skip)]
+    font_verification: Option<OnceLock<bool>>,
 }
 
 impl NativeAsset {
@@ -40,6 +42,12 @@ impl NativeAsset {
 
     pub fn media_type(&self) -> &'static str {
         self.media_type
+    }
+
+    fn verified(&self) -> bool {
+        self.font_verification
+            .as_ref()
+            .is_none_or(|result| *result.get_or_init(|| sha256(self.bytes) == self.sha256))
     }
 }
 
@@ -73,8 +81,11 @@ impl NativeAssetPack {
     /// Takes an exact origin-relative URL path. The root alias is explicit;
     /// percent escapes, case variants, alternate documents and extras have
     /// no entry. This convenience alias does not grant document navigation.
+    /// A declared font is unavailable until its bytes pass verification.
     pub fn get(&self, path: &str) -> Option<&NativeAsset> {
-        self.files.get(if path == "/" { ENTRY } else { path })
+        self.files
+            .get(if path == "/" { ENTRY } else { path })
+            .filter(|asset| asset.verified())
     }
 
     pub fn manifest(&self) -> &[u8] {
@@ -86,9 +97,16 @@ impl NativeAssetPack {
         &self.manifest_sha256
     }
 
-    /// Stage members into a new build directory. Write the manifest only
-    /// after every member has been written and flushed.
+    /// Verify and stage members into a new build directory. Write the
+    /// manifest only after every member has been written and flushed.
     pub fn stage(&self, output: &Path) -> io::Result<()> {
+        for (path, asset) in &self.files {
+            if !asset.verified() {
+                return Err(invalid(format!(
+                    "Engine font bytes do not match its manifest: {path}"
+                )));
+            }
+        }
         fs::create_dir(output)?;
         fs::create_dir(output.join("assets"))?;
         fs::create_dir(output.join("fonts"))?;
@@ -132,7 +150,8 @@ impl NativeAssetPack {
             }
         }
         for name in std::mem::take(&mut builder.font_licenses) {
-            builder.add_engine_asset(&name)?;
+            let (mime, bytes) = engine_asset(&name)?;
+            builder.add(format!("/fonts/{name}"), mime, bytes)?;
         }
         builder.finish()
     }
@@ -170,7 +189,17 @@ impl PackBuilder {
         path: String,
         media_type: &'static str,
         bytes: &'static [u8],
-    ) -> io::Result<&NativeAsset> {
+    ) -> io::Result<()> {
+        self.insert(path, media_type, bytes, None)
+    }
+
+    fn insert(
+        &mut self,
+        path: String,
+        media_type: &'static str,
+        bytes: &'static [u8],
+        declared_digest: Option<&str>,
+    ) -> io::Result<()> {
         if self.files.len() == MAX_FILES
             || bytes.is_empty()
             || bytes.len() > MAX_FILE_BYTES
@@ -184,35 +213,53 @@ impl PackBuilder {
             return Err(invalid(format!("Duplicate native asset path: {path}")));
         }
         self.total_bytes += bytes.len();
-        Ok(self.files.entry(path).or_insert_with(|| NativeAsset {
-            media_type,
-            byte_length: bytes.len(),
-            sha256: sha256(bytes),
-            bytes,
-        }))
+        self.files.insert(
+            path,
+            NativeAsset {
+                media_type,
+                byte_length: bytes.len(),
+                sha256: declared_digest.map_or_else(|| sha256(bytes), str::to_owned),
+                bytes,
+                font_verification: declared_digest.map(|_| OnceLock::new()),
+            },
+        );
+        Ok(())
     }
 
-    fn add_engine_asset(&mut self, name: &str) -> io::Result<&NativeAsset> {
-        if !valid_leaf(name) {
-            return Err(invalid("Invalid Engine asset name"));
-        }
-        let (mime, bytes) = writing_api::font_asset_parts(name)
-            .ok_or_else(|| invalid(format!("Missing distribution font asset: {name}")))?;
-        self.add(format!("/fonts/{name}"), mime, bytes)
+    fn add_declared_font(
+        &mut self,
+        name: &str,
+        mime: &'static str,
+        bytes: &'static [u8],
+        byte_length: Option<u64>,
+        digest: Option<&str>,
+    ) -> io::Result<()> {
+        let digest = digest
+            .filter(|digest| {
+                byte_length == Some(bytes.len() as u64)
+                    && digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+            })
+            .ok_or_else(|| invalid(format!("Invalid Engine font metadata: {name}")))?;
+        // The embedded bytes are immutable. Defer the hash until the font's
+        // first delivery, or verify it when staging the complete pack.
+        self.insert(format!("/fonts/{name}"), mime, bytes, Some(digest))
     }
 
     fn add_font(&mut self, font: &serde_json::Value) -> io::Result<()> {
         let name = font["file"]
             .as_str()
             .ok_or_else(|| invalid("Missing Engine font file name"))?;
-        let asset = self.add_engine_asset(name)?;
-        if font["bytes"].as_u64() != Some(asset.byte_length as u64)
-            || font["sha256"].as_str() != Some(asset.sha256.as_str())
-        {
-            return Err(invalid(format!(
-                "Engine font bytes do not match its manifest: {name}"
-            )));
-        }
+        let (mime, bytes) = engine_asset(name)?;
+        self.add_declared_font(
+            name,
+            mime,
+            bytes,
+            font["bytes"].as_u64(),
+            font["sha256"].as_str(),
+        )?;
         if let Some(license) = font.get("licenseFile") {
             self.add_license(license)?;
         }
@@ -235,6 +282,14 @@ impl PackBuilder {
         self.font_licenses.insert(name.into());
         Ok(())
     }
+}
+
+fn engine_asset(name: &str) -> io::Result<(&'static str, &'static [u8])> {
+    if !valid_leaf(name) {
+        return Err(invalid("Invalid Engine asset name"));
+    }
+    writing_api::font_asset_parts(name)
+        .ok_or_else(|| invalid(format!("Missing distribution font asset: {name}")))
 }
 
 fn frontend_mime(name: &str) -> Option<&'static str> {
@@ -295,6 +350,93 @@ mod tests {
         body::{Body, to_bytes},
         http::{Request, StatusCode, header},
     };
+
+    #[test]
+    fn entry_and_manifest_lookup_leave_fonts_unverified_until_delivery_or_staging() {
+        let mut builder = PackBuilder::default();
+        builder.add(ENTRY.into(), "text/html", b"entry").unwrap();
+        let digest = sha256(b"font");
+        assert!(
+            builder
+                .add_declared_font(
+                    "wrong-length.woff2",
+                    "font/woff2",
+                    b"font",
+                    Some(5),
+                    Some(&digest)
+                )
+                .is_err()
+        );
+        for name in ["first.woff2", "second.woff2"] {
+            builder
+                .add_declared_font(name, "font/woff2", b"font", Some(4), Some(&digest))
+                .unwrap();
+        }
+        let pack = builder.finish().unwrap();
+        let first = "/fonts/first.woff2";
+        let second = "/fonts/second.woff2";
+        let verified = |path: &str| {
+            pack.files[path]
+                .font_verification
+                .as_ref()
+                .unwrap()
+                .get()
+                .copied()
+        };
+        assert_eq!(pack.get("/").unwrap().bytes(), b"entry");
+        let manifest: serde_json::Value = serde_json::from_slice(pack.manifest()).unwrap();
+        assert_eq!(manifest["files"][first]["byteLength"], 4);
+        assert_eq!(manifest["files"][first]["sha256"], digest);
+        assert_eq!(verified(first), None);
+        assert_eq!(verified(second), None);
+        assert_eq!(pack.get(first).unwrap().bytes(), b"font");
+        assert_eq!(verified(first), Some(true));
+        assert_eq!(verified(second), None);
+
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("pack");
+        pack.stage(&output).unwrap();
+        assert_eq!(verified(second), Some(true));
+        assert_eq!(
+            fs::read(output.join("fonts/second.woff2")).unwrap(),
+            b"font"
+        );
+    }
+
+    #[test]
+    fn a_same_size_corrupt_font_is_withheld_and_cannot_be_staged() {
+        let path = "/fonts/corrupt.woff2";
+        let make_pack = || {
+            let mut builder = PackBuilder::default();
+            builder.add(ENTRY.into(), "text/html", b"entry").unwrap();
+            builder
+                .add_declared_font(
+                    "corrupt.woff2",
+                    "font/woff2",
+                    b"evil",
+                    Some(4),
+                    Some(&sha256(b"font")),
+                )
+                .unwrap();
+            builder.finish().unwrap()
+        };
+        let served = make_pack();
+        assert_eq!(served.get("/").unwrap().bytes(), b"entry");
+        assert!(served.get(path).is_none());
+        assert!(served.get(path).is_none());
+        assert_eq!(
+            served.files[path].font_verification.as_ref().unwrap().get(),
+            Some(&false)
+        );
+
+        let staged = make_pack();
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("pack");
+        let error = staged.stage(&output).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains(path));
+        assert!(!output.exists());
+    }
 
     #[test]
     fn staging_records_exact_bytes_and_preserves_existing_output() {
