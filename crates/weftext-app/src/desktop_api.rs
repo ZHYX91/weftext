@@ -229,8 +229,8 @@ mod tests {
         // Stage the real same-Session Open result as if its handler were
         // suspended after Core returned and before the shared publisher ran.
         let earlier_id = id.to_owned();
-        let earlier = value(
-            core_call(&state, move |core| core.reopen_local_session(&earlier_id))
+        let earlier = crate::value(
+            crate::core_call(&state, move |core| core.reopen_local_session(&earlier_id))
                 .await
                 .unwrap(),
         )
