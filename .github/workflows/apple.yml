@@ -40,7 +40,7 @@ jobs:
         run: python scripts/apple.py build --state-root "$RUNNER_TEMP/weftext-apple-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --developer-dir "$DEVELOPER_DIR"
       - name: Check build paths through macOS temporary directory aliases
         run: python -B scripts/test_build_receipt.py ReceiptBoundary.test_cargo_target_canonicalizes_parent_alias_but_not_leaf
-      - run: git diff --exit-code
+      - run: python scripts/check_ci_checkout.py
       - name: Preserve original Apple build records
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -54,7 +54,7 @@ jobs:
       - run: python scripts/mvp.py check --group frontend --group browser
         env:
           WEFTEXT_BROWSER_REPORT: ${{ runner.temp }}/weftext-frontend-browser
-      - run: git diff --exit-code
+      - run: python scripts/check_ci_checkout.py
       - name: Preserve failed browser evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -134,6 +134,8 @@ jobs:
       - name: Initialize this attempt's original evidence without building
         id: evidence
         run: python scripts/ci_windows_package.py init
+      - name: Verify the original CI checkout before packaging
+        run: python scripts/check_ci_checkout.py
       - name: Build the canonical release package, verify its receipt independently and run every original check
         id: package
         env:
@@ -142,7 +144,7 @@ jobs:
           TEMP: ${{ steps.evidence.outputs.temp }}
           TMP: ${{ steps.evidence.outputs.temp }}
         run: python scripts/ci_windows_package.py package --evidence "$env:WEFTEXT_CI_EVIDENCE" --preparation "$env:WEFTEXT_CI_PREPARATION"
-      - run: git diff --exit-code
+      - run: python scripts/check_ci_checkout.py
       - name: Retain original controls and exact new package identities
         id: collect
         if: always() && steps.evidence.outputs.evidence != ''

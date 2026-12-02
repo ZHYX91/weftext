@@ -41,7 +41,7 @@ Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser
 
 源码插入范围与批注选区分别传递。引用、普通笔记链接与 LaTeX 使用按钮操作时的实时 UTF-16 编辑范围，折叠光标也是有效插入点；提交给原生引用 API 前才转换成 UTF-8 字节位置。没有编辑光标时保留获权阅读选区或文末插入策略，移动光标与取消预览不产生 Draft 编辑或保存。业务准备仍经既有 Core 确认；浏览器夹具中的 ACK 请求计数不证明物理 Draft 写入。
 
-PR 的检查范围由 `scripts/ci_product_scope.py` 保守选择。明确的前端 TypeScript／CSS、已登记浏览器夹具或 Markdown 文档改动运行 Frontend／browser 和 Design 门，Windows job 记为跳过，不代表原生验收通过。共享类型、Rust／Core、依赖、打包、CI 自身和未知路径仍运行完整 Windows 门。选择器不可用、取差异失败或结果缺失时也运行完整门；文件改名同时核删除和新增路径。`main` 推送与手动任务始终生成并检查完整 Windows 候选，并发设置继续取消过时的同分支运行。最终主线完整包及原生验收各自保留真实结论。
+`scripts/ci_product_scope.py` 保守选择 PR 检查范围。只有 `app/src` 下的 `*.test.ts` 或 CSS、已登记的默认浏览器夹具或文档 Markdown 改动时，运行 Frontend／browser 和 Design 门，Windows 产品门记为跳过。生产前端模块及 HTML 入口共同进入原生宿主嵌入包，因此与共享类型、Rust／Core、构建配置、依赖、打包、CI 和未知路径一样，运行完整 Windows 产品门。选择器不可用、取差异失败或结果缺失时也运行完整门。文件改名同时核对删除和新增路径。`main` 推送与手动任务始终生成并检查完整 Windows 候选，并发设置继续取消过时的同分支运行。
 
 Rust 组保留原 workspace／all-targets Clippy，随后依次运行：
 
@@ -53,7 +53,7 @@ cargo test --locked -p weftext-app --message-format=json-render-diagnostics -- -
 
 首条测试命令保留其他 Core／workspace 用例的默认并行度与全部默认目标，只把完整名称匹配的真实 64 成员许可用例交给第二条独立运行；[固定 Rust 1.99.1 的 libtest 实现](https://github.com/rust-lang/rust/blob/1.99.1/library/test/src/lib.rs#L498-L537)对 `--exact --skip` 采用完整名称相等，不排除名称带此前缀的新增用例。第二条仍使用真实单调时钟、原 5 秒硬期限和全部容量／授权断言，作为隔离时间基准；不缩减 setup、放宽期限或省略用例。第三条运行完整 App 默认目标。三条合计覆盖原 workspace 的全部默认 lib／bin／doctests，并保留当前 manifest 的默认 feature 选择；Core 当前没有可选 feature。独立 App Core／HTTP fixture 共享进程级后台 producer registry，服务退出必须排空该 registry，因此 App 用例之间串行调度。每个用例内部的 Tokio 多线程运行时、并发 HTTP、真实容量、退出排空及原截止时间保持不变。直接运行 App 测试或带名称筛选时也使用 `-- --test-threads=1`，不依赖私有环境变量。隔离时间基准通过不代表并行 I/O 压力下仍满足期限；此前并行压力失败保留为该次实际结果，不能用隔离通过改写。
 
-App 中的编译器场景会启动真实 worker。优先使用 `mvp.py check --group rust`，由入口绑定同批 CLI；单独运行 App 测试时，须将 `WEFTEXT_TEST_EXECUTABLE` 明确指向当前源码构建的同批 CLI，并保留串行测试参数。缺映像的 setup 失败不代表编译场景已验证，不借旧程序或在测试中隐式构建兜底。
+App 中的编译器场景会启动真实 worker。优先使用 `mvp.py check --group rust`，由入口绑定同批 CLI；单独运行 App 测试时，须将 `WEFTEXT_TEST_EXECUTABLE` 明确指向当前源码构建的同批 CLI，并保留串行测试参数。缺映像的 setup 失败不代表编译场景已验证，不借旧程序或在测试中隐式构建兜底。渲染、PDF、Query 和原生 Notes 编译的并发名额由后台 worker 持有。HTTP 等待结束后，原 worker 仍负责进程收尾。本机编译等待名额，托管预览在名额占用时返回 429。对应的异步回归用受控的后台任务核对等待方退出后的名额归属。
 
 Windows 构建在固定双角色批次旁生成 `build-input-receipt.json`。`check --artifacts ABSOLUTE_RECEIPT` 在该回执记录的同一源码根执行，可用于实际 Git 检出或规范打包拥有的固定源码副本；它只复用这批产物字节，所选检查每次重新执行，不读取旧 PASS。回执严格绑定准确源码根／target／profile、完整公开源码与前端、双角色和原 catalog、实际顶层 Rust／Cargo／Node／npm 与所列明确构建配置；源码中的脚本、文档或 fixture 变化也要求新批次。每组边界及最终重新核输入；源根改变、缺失或未完成回执、非法路径、角色／字节／配置不一致均拒绝。资格观察要求外部 Cargo home、明确工具／SDK 路径及工具搜索目录为绝对路径；Cargo 配置中的自定义工具须以直接环境覆盖明确选择，未解析的 include、条件 linker 与 `[env]` 工具选择均拒绝，不猜测实际工具。它不证明所有隐式 SDK、系统库及传递依赖相同，也不证明可重现构建或整版验收。普通 `build` 继续支持没有 Git 元数据的解压 `source.zip`；`package` 仍要求实际 Git 产品检出，拒绝分组和外部回执，并在固定源码副本执行原完整检查与打包。
 
@@ -79,7 +79,7 @@ CLI 合同入口保留业务用例与唯一报告，Win32／ConPTY、受控 rela
 
 受控 Linux 编译传输另须在 Linux 上执行既有 `cargo test --locked -p weftext-worker-broker` 及 `cargo test --locked -p weftext-app compiler_worker -- --test-threads=1`。Windows 执行仅覆盖共用严格帧／回执校验，不覆盖 Linux socket、取消、匿名管道取消或终局状态映射。显式运行的 `scripts/test_linux_worker_broker.py` 要求已独立审查的 root 所有部署，不得替换为无约束进程或省略失败的内核条件。宣称产品集成前，须对 broker 准确批准的产品映像执行托管渲染／编辑／引用授权及原操作回归。
 
-Pull Request 和 main 更新还运行 [Product checks](../.github/workflows/product.yml)：Linux 使用 Python 3.11 调用同一 `check --group frontend`，按锁执行 TypeScript 测试、类型检查和 Vite 构建；Windows 使用固定 Node.js 24.19.0、Rust 1.99.1 和 Python 3.11，在一次完整规范 release 打包的同批固定源码产物上执行上述独立进程回执检查。原 Design checks 继续独立运行，产品作业没有允许失败或跳过断言的后备路径。CI 不发布，也不代替真实桌面输入、系统 IME、辅助技术、NAS 或其他操作系统的产品验收。
+GitHub 的 Frontend 作业在 Linux 上使用 Python 3.11，执行上述前端和浏览器组。按前述范围运行的 Windows 产品门使用固定 Node.js 24.19.0、Rust 1.99.1 和 Python 3.11，在同批固定源码的规范 release 包上执行独立进程回执检查。打包启动前和 CI 作业的最终检出检查会核对 GitHub 指定的提交，并报告暂存、未暂存和未跟踪的路径，遵循 Git 忽略规则。Design checks 继续独立运行。实际桌面输入、系统 IME、辅助技术、NAS、其他系统的产品验收和正式发布分别记证。作业定义见 [Product checks](../.github/workflows/product.yml)。
 
 Windows 作业总预算为 150 分钟，容纳顺序执行的完整 CLI、Rust 与 HTTP 脚本。CLI 合同先于较长的 Rust 检查运行；失败时立即输出有界、脱敏的原异常和本用例近期子进程／relay 诊断，并标明本轮新建的结果目录与产物目录，避免把缓存中的旧结果当成当前通过。产品操作和各用例本身的截止时间保持不变。
 

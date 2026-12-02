@@ -11,4 +11,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: python scripts/check.py --models
-      - run: git diff --exit-code
+      - run: python scripts/check_ci_checkout.py

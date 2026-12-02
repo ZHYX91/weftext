@@ -19,13 +19,13 @@ def needs_windows(paths, *, frontend_browser_paths=None):
     for path in paths:
         if not path or path.startswith('/') or '\\' in path or any(part in ('.', '..', '') for part in path.split('/')):
             return True
-        suffix = PurePosixPath(path).suffix
-        if path in ROOT_DOCUMENTS or path.startswith('docs/') and suffix == '.md':
+        if path in ROOT_DOCUMENTS or path.startswith('docs/') and PurePosixPath(path).suffix == '.md':
             continue
-        if path in frontend_browser_paths or path == 'app/index.html':
+        if path in frontend_browser_paths:
             continue
-        # Shared wire types are a contract even though they live in the UI tree.
-        if path.startswith('app/src/') and suffix in ('.ts', '.css') and path != 'app/src/types.ts':
+        # The hosted Linux job runs unit tests and builds the styles. Production
+        # modules and application entry points also feed the embedded native bundle.
+        if path.startswith('app/src/') and path.endswith(('.test.ts', '.css')):
             continue
         return True
     return False
@@ -42,8 +42,9 @@ def select_scope(event_name, event, changed_paths):
             raise ValueError('Invalid PR commit identity')
         paths = changed_paths(base, head)
         required = needs_windows(paths, frontend_browser_paths=frontend_browser_paths)
-        return required, ('Native, dependency, CI, contract or unknown changes' if required
-                          else 'Frontend/browser fixtures or documentation only; native Windows acceptance was not run')
+        return required, ('Runtime, dependency, CI, Windows packaging or unknown changes' if required
+                          else 'Frontend tests, styles, default browser fixtures or documentation only; '
+                               'Windows product gate was not run')
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         return True, 'PR diff unavailable; retain the full Windows gate'
 
