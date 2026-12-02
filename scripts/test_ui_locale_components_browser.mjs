@@ -42,6 +42,7 @@ try {
     label.prepend(checkbox); label.append(input, icon); host.append(label); input.focus(); input.setSelectionRange(1, 5, 'backward');
     let edits = 0; label.addEventListener('input', () => edits++); label.addEventListener('change', () => edits++);
     const before = { value: input.value, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+    await api.prepareUiLocale('en-US');
     locale.set('en-US');
     check(label.firstChild === checkbox && checkbox.isConnected && checkbox.checked && label.contains(input) && label.contains(icon), 'element labels retain appended/prepended controls and icons');
     check(document.activeElement === input && input.value === before.value && input.selectionStart === before.start && input.selectionEnd === before.end && input.selectionDirection === before.direction && edits === 0, 'locale refresh preserves raw UTF-16, focus, selection and author input event count');

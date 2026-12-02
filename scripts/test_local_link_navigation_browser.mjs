@@ -20,7 +20,7 @@ try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture() {
+    async function fixture({targetDraft} = {}) {
         const page = await browser.newPage({locale:'zh-CN',viewport:{width:1100,height:760}});
         page.setDefaultTimeout(10000);
         await page.addInitScript(() => {
@@ -34,11 +34,15 @@ try {
         });
         const errors = [], requests = [], sessions = new Map(), gates = [];
         page.on('pageerror',error=>errors.push(error.message));
-        let sequence = 0;
+        let sequence = 0, recoveredTarget = false;
         const document = (name, sessionId = `${name}-${++sequence}`) => {
             const source = `Document ${name}.`;
             const doc = {sessionId,viewInputId:`input-${sessionId}`,path:`/fixture/${name}/${name}.typ`,root:'/fixture',
                 workspaceId:'library',nodeId:name,kind:'managed',source,baseId:digest(source)};
+            if (name === 'B' && targetDraft && !recoveredTarget) {
+                doc.recoveredDraft = targetDraft;
+                recoveredTarget = true;
+            }
             sessions.set(sessionId,doc);
             return doc;
         };
@@ -47,8 +51,9 @@ try {
         const absent = {status:'absent',text:null,range:null,construct:null,encoding:null};
         const text = (key,value) => ({key,kind:'text',tag:null,text:value,children:[],attrs:{},origin:null,writable:false});
         const node = (key,tag,children,attrs={}) => ({key,kind:'element',tag,text:null,children,attrs,origin:null,writable:false});
-        const projection = name => node(`${name}-root`,'div',[
+        const projection = (name, source) => node(`${name}-root`,'div',[
             node(`${name}-title`,'h1',[text(`${name}-title-text`,`Document ${name}`)]),
+            ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
             ...[['native-note','Native B'],['path-note','Path B'],['native-fast','Native C'],['external','External'],['#target','Local target']]
                 .map(([href,label])=>node(`${name}-${href}`,'p',[node(`${name}-${label}`,'a',[text(`${name}-${label}-text`,label)],{href})])),
             ...Array.from({length:55},(_,i)=>node(`${name}-p${i}`,'p',[text(`${name}-t${i}`,`Paragraph ${i+1} in ${name}.`)])),
@@ -73,7 +78,7 @@ try {
                 '/api/library/open':inventory,
                 '/api/link/resolve':resolutions[body.target],
                 '/api/session/release':{sessionId:body.sessionId,released:true},
-                '/api/render':{ok:true,html:'',tree:projection(current.nodeId),diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source,
+                '/api/render':{ok:true,html:'',tree:projection(current.nodeId,source),diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source,
                     sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]}},
                 '/api/editor-map':{sourceHash,serial:body.serial,syntaxValid:true,literalRegions:[],structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
                     notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]},
@@ -176,6 +181,26 @@ try {
         await f.click(second); await f.visible('B'); await f.idle();
         assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
         assert.equal(await f.page.locator('.document-tab').count(),2,'reuse the already open target writer');
+        await f.finish();
+    }
+
+    // A second open of the same node keeps the existing draft producer,
+    // including its visible content and exact native fragment.
+    {
+        const targetDraft = 'Retained unsaved B draft';
+        const f = await fixture({targetDraft});
+        await f.click('Path B'); await f.visible('B'); await f.idle();
+        const draft = f.page.locator('.flow-document').getByText(targetDraft,{exact:true});
+        await draft.waitFor();
+        const writer = f.requests.find(request=>request.path === '/api/render' && request.body.source === targetDraft).body.sessionId;
+        await f.backToA(); await f.page.evaluate(()=>{window.linkScrolls=[];});
+        await f.click('Native B'); await f.visible('B'); await f.idle();
+        await draft.waitFor();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
+        const releases = f.requests.filter(request=>request.path === '/api/session/release').map(request=>request.body.sessionId);
+        assert.equal(releases.length,1);
+        assert.notEqual(releases[0],writer);
+        assert.equal(f.requests.filter(request=>request.path === '/api/render' && request.body.source === targetDraft).at(-1).body.sessionId,writer);
         await f.finish();
     }
 

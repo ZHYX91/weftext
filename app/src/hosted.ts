@@ -1,3 +1,4 @@
+import "./ui-locale-default";
 import { cancellableQuery } from "./cancellable-query";
 import { OrderedDraft, type OrderedDraftTransmission } from "./ordered-draft";
 import { WorkspaceRibbon, type RibbonTab } from "./workspace-chrome";
@@ -51,7 +52,7 @@ import { nodeFragmentOrigin, nodeReferenceParts, nodeSourceHash, nodeTargetDraft
 import { currentHostedHistoryResult, unavailableCommittedHistory, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
 import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import type { HostedQueryRow } from "./hosted-query-state";
-import { RecognitionPanel } from "./recognition-panel";
+import { LazyRecognitionPanel } from "./lazy-recognition-panel";
 import { bindHostedDraftReference, draftDisposition, applySaveResult, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, sameHostedQueryAudience, sameHostedQueryIdentity, type HostedDraft } from "./hosted-state";
 type Rights = {
     read: boolean;
@@ -692,7 +693,7 @@ const citations = new HostedCitations(el("citations"), requestJson, {
 function knowledgeAuthorChanged() { knowledgeLinks.documentChanged(); citations.documentChanged(); }
 const navigationRegistry = new HostedNavigationRegistry(el("navigation-registry"), requestJson, { authorInputs, identity: hostedIdentity, authorizationChanged: authorizationsChanged, registryChanged: () => queries.environmentChanged(uiMessage("hostedShell.tagStructureChangedQueryMustRerun")) });
 const contentImport = new HostedContentImport(el("content-import"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged, open: openQueryResource });
-const recognitionPanel = new RecognitionPanel({
+const recognitionPanel = new LazyRecognitionPanel({
     request: (path, body) => requestJson(`recognition${path}`, body),
     identity: () => identity ? JSON.stringify([identity.deployment, identity.actor, identity.generation]) : null,
     target: () => null,

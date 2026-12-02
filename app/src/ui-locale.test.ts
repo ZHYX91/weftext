@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enUS, zhCN } from "./ui-messages";
+import { zhCN } from "./ui-messages.zh-CN";
+import { enUS } from "./ui-messages.en-US";
 import { LocaleScope, locale, message, displayMessage, normalizeUiLocale, parseUiMessage, renderUiMessage, t, type UiLocale } from "./ui-locale";
 
 test("interface templates preserve every semantic parameter in both delivered languages", () => {

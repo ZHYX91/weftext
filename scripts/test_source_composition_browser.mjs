@@ -26,6 +26,7 @@ const result = {
 const importSource = name => '/@fs/' + path.join(repo, name).replaceAll('\\', '/');
 await writeFile(path.join(fixture, 'index.html'), '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Owned SourceEditor composition timing regression</title><style>body{margin:20px}#host{height:420px;border:1px solid #bbb}</style><div id="host"></div><script type="module" src="/fixture.js"></script></html>');
 await writeFile(path.join(fixture, 'fixture.js'), `
+import ${JSON.stringify(importSource('app/src/ui-locale-default.ts'))};
 import { SourceEditor } from ${JSON.stringify(importSource('app/src/editor.ts'))};
 import { sourceStyles, sourceTokensEffect } from ${JSON.stringify(importSource('app/src/source-style.ts'))};
 

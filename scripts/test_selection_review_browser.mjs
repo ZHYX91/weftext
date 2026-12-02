@@ -16,7 +16,8 @@ try {
     await page.evaluate(async () => {
         const { installSelectionReview } = await import('/src/selection-review.ts')
         const { mountKnowledgePanel } = await import('/src/knowledge-panel.ts')
-        const { locale } = await import('/src/ui-locale.ts')
+        const { locale, prepareUiLocale } = await import('/src/ui-locale.ts')
+        await prepareUiLocale('en-US')
         locale.set('en-US')
         const target = document.querySelector('p'), root = document.querySelector('aside')
         const basis = { sessionId: 'session', serial: 1, inputId: 'input', baseId: 'base', path: 'project.typ', root: '/lib', workspaceId: 'workspace', nodeId: 'note', dirty: false, source: 'Scope note' }

@@ -11,10 +11,7 @@ import type { ErrorDescription } from "./ui-diagnostics";
 import { descriptionUiText } from "./ui-diagnostics";
 import type { MediaPage, ResourceMetadata } from "./media-wire";
 export type { MediaPage, ResourceMetadata } from "./media-wire";
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-GlobalWorkerOptions.workerSrc = workerUrl;
 export interface MediaResource {
     resourceId: string;
     resource: string;
@@ -93,7 +90,10 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
                 const data = new Uint8Array(await blob.arrayBuffer());
                 if (disposed)
                     return;
-                const task = getDocument({ data, useSystemFonts: false, disableAutoFetch: true, useWasm: false });
+                const { openPdf } = await import("./pdf-display");
+                if (disposed)
+                    return;
+                const task = openPdf(data);
                 loading = task;
                 const document = await task.promise;
                 if (disposed)
@@ -493,7 +493,10 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
         const data = new Uint8Array(await blob.arrayBuffer());
         if (!active(ticket))
             return;
-        const task = getDocument({ data, useSystemFonts: false, disableAutoFetch: true, useWasm: false });
+        const { openPdf } = await import("./pdf-display");
+        if (!active(ticket))
+            return;
+        const task = openPdf(data);
         loading = task;
         const loaded = await task.promise;
         if (!active(ticket)) {

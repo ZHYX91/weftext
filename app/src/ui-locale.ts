@@ -1,8 +1,27 @@
-import { enUS, zhCN, messageParamTypes, type MessageKey, type MessageParamsMap } from "./ui-messages";
+import { messageParamTypes, type MessageKey, type MessageParamsMap } from "./ui-messages";
 import { parseStrictJson } from "./strict-json";
 export type UiLocale = "zh-CN" | "en-US";
 export type { MessageKey } from "./ui-messages";
 export type MessageParams<K extends MessageKey> = MessageParamsMap[K];
+type MessageCatalog = Readonly<Partial<Record<MessageKey, string>>>;
+const catalogs = new Map<UiLocale, Readonly<Record<MessageKey, string>>>();
+const loading = new Map<UiLocale, Promise<void>>();
+
+export function installDefaultUiCatalog(catalog: Readonly<Record<MessageKey, string>>): void {
+    catalogs.set("zh-CN", catalog);
+}
+
+export function prepareUiLocale(value: UiLocale): Promise<void> {
+    if (catalogs.has(value)) return Promise.resolve();
+    const pending = loading.get(value);
+    if (pending) return pending;
+    const request = value === "zh-CN" ? import("./ui-messages.zh-CN").then(module => module.zhCN) :
+        import("./ui-messages.en-US").then(module => module.enUS);
+    const prepared = request.then(catalog => { catalogs.set(value, catalog); })
+        .finally(() => { loading.delete(value); });
+    loading.set(value, prepared);
+    return prepared;
+}
 type MessageArgs<K extends MessageKey> = {
     [P in K]: [
         keyof MessageParams<P>
@@ -115,7 +134,7 @@ export function parseUiMessage(value: unknown): UiMessage | undefined {
     })[LOCAL_DISPLAY])
         return;
     const wire = value as Record<string, unknown>;
-    if (Object.keys(wire).sort().join(",") !== "key,params" || typeof wire.key !== "string" || !Object.hasOwn(zhCN, wire.key) || !wire.params || typeof wire.params !== "object" || Array.isArray(wire.params))
+    if (Object.keys(wire).sort().join(",") !== "key,params" || typeof wire.key !== "string" || !Object.hasOwn(messageParamTypes, wire.key) || !wire.params || typeof wire.params !== "object" || Array.isArray(wire.params))
         return;
     const key = wire.key as MessageKey, params = wire.params as Record<string, unknown>;
     const expected: Readonly<Record<string, string>> = messageParamTypes[key];
@@ -160,8 +179,12 @@ export function normalizeUiLocale(value: unknown): UiLocale {
     return value === "en-US" ? "en-US" : "zh-CN";
 }
 /** Pure template resolution: unknown languages and absent translations use the Chinese source. */
-export function renderUiMessage(locale: unknown, spec: UiDisplayMessage, translations: Readonly<Partial<Record<MessageKey, string>>> = enUS): string {
-    const template = normalizeUiLocale(locale) === "en-US" ? translations[spec.key] ?? zhCN[spec.key] : zhCN[spec.key];
+export function renderUiMessage(locale: unknown, spec: UiDisplayMessage, translations?: MessageCatalog): string {
+    const language = normalizeUiLocale(locale);
+    const catalog = language === "zh-CN" ? catalogs.get(language) : translations ?? catalogs.get(language);
+    const template = catalog?.[spec.key] ?? catalogs.get("zh-CN")?.[spec.key];
+    if (!template)
+        throw new Error(`UI locale catalog is unavailable: ${language}`);
     return renderUiTemplate(template, (key: string) => {
         const value = (spec.params as Readonly<Record<string, UiText | number>>)[key];
         if (value === undefined)
@@ -177,6 +200,8 @@ class UiLocaleContext {
     set(value: UiLocale): void {
         if (value !== "zh-CN" && value !== "en-US")
             throw new Error("Unsupported UI locale");
+        if (!catalogs.has(value))
+            throw new Error("UI locale catalog is unavailable");
         if (this.value === value)
             return;
         this.value = value;

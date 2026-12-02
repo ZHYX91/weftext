@@ -45,9 +45,7 @@ export interface WorkspaceToolsHost {
     getOutlineSnapshot(): OutlineSnapshot | null;
     applyPatch(patch: SourcePatch, basis: DocumentBasis): Promise<void>;
     openDocument(path: string, root?: string): Promise<void>;
-    openResolved(document: OpenedDocument): Promise<void>;
-    openResolvedConfirmed(document: OpenedDocument): Promise<boolean>;
-    releaseOpenedSession(sessionId: string): Promise<void>;
+    openResolved: NonNullable<PanelHost["openResolved"]>;
     created(document: OpenedDocument, operationId: string | undefined): Promise<void>;
     applyReceipt(receipt: KnowledgeReceipt, context: KnowledgeContext): Promise<void>;
     savedDefinition(result: unknown, basis: DocumentBasis): Promise<void>;
@@ -98,7 +96,9 @@ export class WorkspaceTools {
     }
     thawAfterClose(): void { this.closeGuard.thaw(); for (const owner of this.closeOwners()) owner.thawAfterClose(); }
     openReminders(): void { this.closeGuard.assertMutable(); openReminderOverview(this.dataHost); }
-    activateReminder(activationKey: string): Promise<void> { return this.closeGuard.run(() => activateReminderNotification(this.dataHost, activationKey)); }
+    activateReminder(activationKey: string, current: () => boolean): Promise<void> {
+        return this.closeGuard.run(() => activateReminderNotification(this.dataHost, activationKey, current));
+    }
     private readonly commandGroups: { tab: RibbonTab; id: string; label: UiText; nodes: HTMLElement[] }[] = [];
     /** Stable content owners. Dock layout only moves these elements. */
     readonly views: Readonly<Record<WorkspaceViewKind, HTMLElement>>;
@@ -127,7 +127,7 @@ export class WorkspaceTools {
             selectSource: host.selectSource,
             canEdit: host.canEditSource,
             request: api, runQuery: queryApi, requestBlob: apiBlob, getDocument: host.getDocument, applyPatch: host.applyPatch,
-            openDocument: host.openDocument, openResolved: host.openResolved, openResolvedConfirmed: host.openResolvedConfirmed, releaseOpenedSession: host.releaseOpenedSession, notify: host.notify,
+            openDocument: host.openDocument, openResolved: host.openResolved, notify: host.notify,
             environmentChanged: root => this.invalidateLibraryEnvironment(root),
             savedDefinition: host.savedDefinition,
             applyOperationReceipt: (receipt, basis) => host.applyReceipt(receipt as KnowledgeReceipt, { ...basis, dirty: basis.dirty ?? false }),
@@ -321,20 +321,22 @@ export class WorkspaceTools {
             open: async (hit, needle, dismiss) => {
                 const origin = this.host.getDocument();
                 if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
-                const opened = await api<OpenedDocument>("/api/data/open", {root,entityKey:hit.entityKey});
-                const digest = await sourceDigest(opened.source);
-                const current = this.host.getDocument();
-                if (!currentLibrary() || current?.sessionId !== origin?.sessionId || current?.inputId !== origin?.inputId ||
-                    digest !== hit.sourceHash || opened.workspaceId !== library.workspaceId ||
-                    hit.entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`) {
-                    await this.host.releaseOpenedSession(opened.sessionId);
-                    throw new UiError(uiMessage("queryHit.changed"));
-                }
-                if (!await this.host.openResolvedConfirmed(opened)) return;
-                const adopted = this.host.getDocument();
+                const receipt = await this.host.openResolved(() => api<OpenedDocument>("/api/data/open", {root,entityKey:hit.entityKey}), {
+                    current: currentLibrary,
+                    validate: async opened => {
+                        const digest = await sourceDigest(opened.source);
+                        const current = this.host.getDocument();
+                        if (current?.sessionId !== origin?.sessionId || current?.inputId !== origin?.inputId ||
+                            digest !== hit.sourceHash || opened.workspaceId !== library.workspaceId ||
+                            hit.entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`)
+                            throw new UiError(uiMessage("queryHit.changed"));
+                    },
+                });
+                if (!receipt?.isCurrent()) return;
+                const { opened } = receipt;
                 if (hit.annotation) await this.show("knowledge");
                 const active = this.host.getDocument();
-                if (!currentLibrary() || !active || active.sessionId !== adopted?.sessionId || active.source !== opened.source ||
+                if (!receipt.isCurrent() || !currentLibrary() || !active || active.source !== opened.source ||
                     active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId)
                     throw new UiError(uiMessage("queryHit.changed"));
                 let range = hit.from === null || hit.to === null ? undefined : {from:hit.from, to:hit.to};
@@ -406,10 +408,14 @@ export class WorkspaceTools {
                 rows.replaceChildren();
                 for (const hit of result.hits) {
                     const link = this.button(hit.label, async () => {
-                        const opened = await api<OpenedDocument>("/api/data/open", {root:documentBasis.root,entityKey:hit.entityKey});
-                        if (!dialog.isConnected) { await this.host.releaseOpenedSession(opened.sessionId); return; }
-                        if (await sourceDigest(opened.source) !== hit.sourceHash) { await this.host.releaseOpenedSession(opened.sessionId); throw new UiError(uiMessage("queryHit.changed")); }
-                        if (!await this.host.openResolvedConfirmed(opened)) return;
+                        const receipt = await this.host.openResolved(() => api<OpenedDocument>("/api/data/open", {root:documentBasis.root,entityKey:hit.entityKey}), {
+                            current: () => dialog.isConnected,
+                            validate: async opened => {
+                                if (await sourceDigest(opened.source) !== hit.sourceHash) throw new UiError(uiMessage("queryHit.changed"));
+                            },
+                        });
+                        if (!receipt?.isCurrent()) return;
+                        const { opened } = receipt;
                         const active = this.host.getDocument();
                         if (!active || active.source !== opened.source || active.nodeId !== opened.nodeId
                             || active.workspaceId !== opened.workspaceId || hit.from < 0 || hit.to > active.source.length)

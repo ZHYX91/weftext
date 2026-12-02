@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const source = path.join(root, "assets/ui-messages.json");
 const target = path.join(root, "app/src/ui-messages.ts");
+const chineseTarget = path.join(root, "app/src/ui-messages.zh-CN.ts");
+const englishTarget = path.join(root, "app/src/ui-messages.en-US.ts");
 const catalog = JSON.parse(fs.readFileSync(source, "utf8"));
 const expectedKeys = (value, keys, description) => {
   if (!value || Array.isArray(value) || typeof value !== "object" || Object.keys(value).sort().join("\0") !== [...keys].sort().join("\0")) throw new Error(`Invalid ${description}`);
@@ -27,7 +29,12 @@ for (const [key, entry] of Object.entries(catalog.messages)) {
   parameterTypes[key] = entry.params;
   params.push(`  ${JSON.stringify(key)}: { ${Object.entries(entry.params).map(([name, type]) => `${name}: ${type === "text" ? "string" : "number"}`).join("; ")} };`);
 }
-const generated = `// Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.\nexport const zhCN = ${JSON.stringify(zh, null, 2)} as const;\n\nexport type MessageKey = keyof typeof zhCN;\nexport interface MessageParamsMap {\n${params.join("\n")}\n}\nexport const messageParamTypes = ${JSON.stringify(parameterTypes, null, 2)} as const;\n\nexport const enUS: Readonly<Record<MessageKey, string>> = ${JSON.stringify(en, null, 2)};\n`;
-if (process.argv.includes("--check")) {
-  if (!fs.existsSync(target) || fs.readFileSync(target, "utf8") !== generated) throw new Error("Generated UI messages are stale; run node scripts/generate_ui_messages.mjs");
-} else fs.writeFileSync(target, generated);
+const header = "// Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.\n";
+const generated = `${header}export type MessageKey = keyof MessageParamsMap;\nexport interface MessageParamsMap {\n${params.join("\n")}\n}\nexport const messageParamTypes = ${JSON.stringify(parameterTypes, null, 2)} as const;\n`;
+const chinese = `${header}import type { MessageKey } from "./ui-messages";\n\nexport const zhCN: Readonly<Record<MessageKey, string>> = ${JSON.stringify(zh, null, 2)};\n`;
+const english = `${header}import type { MessageKey } from "./ui-messages";\n\nexport const enUS: Readonly<Record<MessageKey, string>> = ${JSON.stringify(en, null, 2)};\n`;
+for (const [file, content] of [[target, generated], [chineseTarget, chinese], [englishTarget, english]]) {
+  if (process.argv.includes("--check")) {
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== content) throw new Error(`Generated UI messages are stale: ${path.basename(file)}; run node scripts/generate_ui_messages.mjs`);
+  } else fs.writeFileSync(file, content);
+}

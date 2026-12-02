@@ -60,7 +60,7 @@ try {
   assert(malformed.invalidAria === 'true' && !malformed.inputValid)
   assert(malformed.descriptions && malformed.message?.includes('正则表达式不完整或有误'))
   assert(!malformed.nextEnabled && !malformed.replaceEnabled)
-  await page.evaluate(async () => (await import('/src/ui-locale.browser.ts')).localeApi.locale.set('en-US'))
+  await page.evaluate(async () => { const { localeApi: { locale, prepareUiLocale } } = await import('/src/ui-locale.browser.ts'); await prepareUiLocale('en-US'); locale.set('en-US'); })
   const translated = await state()
   assert(translated.focusRetained && translated.descriptions === malformed.descriptions)
   assert(translated.message?.startsWith('This regular expression is incomplete or invalid.'))

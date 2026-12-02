@@ -15,6 +15,7 @@ try{
   await vite.listen();browser=await chromium.launch({headless:true,...(process.env.WEFTEXT_BROWSER_EXECUTABLE?{executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE}:{channel:'chrome'})});result.browser=browser.version();page=await browser.newPage({viewport:{width:1100,height:1000}});page.on('pageerror',error=>result.pageErrors.push(String(error)));
   await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/__node-contents-test__');
   await page.evaluate(async()=>{
+    await import('/src/ui-locale-default.ts');
     const {mountNodeContents}=await import('/src/node-contents.ts');await import('/src/everyday.css');
     const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444'];
     const root='D:/Owned/Library',folder=root+'/Parent',ref=id=>'weftext-node://'+ids[0]+'/'+id,parentRef=ref(ids[1]),a=ref(ids[2]),b=ref(ids[3]);

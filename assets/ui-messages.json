@@ -531,6 +531,11 @@
       "en-US": "We cannot read the saved interface language. The current display language is unchanged. Reload the saved language before choosing again.",
       "params": {}
     },
+    "locale.catalogUnavailable": {
+      "zh-CN": "无法加载所选语言的界面文字，继续使用当前显示语言。可选择其他语言，或重新打开此窗口以再次尝试加载已保存的语言。",
+      "en-US": "The selected language could not be loaded. The current display language is unchanged. Choose a different language, or reopen this window to try the saved language again.",
+      "params": {}
+    },
     "locale.reloadSaved": {
       "zh-CN": "重新读取已保存的语言",
       "en-US": "Reload saved language",

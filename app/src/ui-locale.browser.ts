@@ -1,4 +1,5 @@
 /** Component-check entry keeps one dependency graph even when Vite has recent HMR versions. */
+import "./ui-locale-default";
 export * as localeApi from "./ui-locale";
 export { ui, valueEditor, nativeFormControls, nativeControlAddress, nativeControlKey } from "./data-panel";
 export { graphCanvas } from "./knowledge-graph-canvas";

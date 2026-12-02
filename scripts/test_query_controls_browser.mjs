@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel component', developmentOnly: true,
   limits: ['Bounded host returns schema, registry and a strict local Query result; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
@@ -25,7 +25,8 @@ try {
   server = await createServer({ root: path.join(repo, 'app'), configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] } }, plugins: [{ name: 'query-controls-fixture', configureServer(server) { server.middlewares.use('/__query_controls_check', (_request, response) => {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/src/data-view.css"><style>html,body{height:100%;margin:0;font:14px sans-serif}main{height:100%;display:flex}.query-panel{flex:1;min-height:0}</style><main></main><script type="module">
-      import {QueryPanel} from '/src/query-panel.ts';import {locale,uiTextValue} from '/src/ui-locale.ts';import {localQueryResult} from '/src/query-result.test-support.ts';
+      import '/src/ui-locale-default.ts';
+      import {QueryPanel} from '/src/query-panel.ts';import {locale,prepareUiLocale,uiTextValue} from '/src/ui-locale.ts';import {localQueryResult} from '/src/query-result.test-support.ts';
       const calls=[],notifications=[],root='D:/query-component',workspaceId='query-fixture',tagRef='weftext-tag://query-fixture/root',tagLabel='研究 😀';
       const schema={definitions:{},aliases:{},types:[],fields:[{id:'tags-field',key:'tags',shape:{kind:'list',items:{kind:'scalar',semantic:'tag_ref'},min:0,max:null},nullable:false}]};
       const host={getDocument:()=>null,async applyPatch(){throw Error('No author writer in this component check')},async openDocument(){throw Error('No author navigation in this component check')},notify(text,error){notifications.push({text:uiTextValue(text),error:!!error})},async runQuery(route,body){ return this.request(route,body); },async request(route,body){
@@ -43,7 +44,7 @@ try {
         throw Error('Unexpected component route '+route);
       }};
       locale.set('zh-CN');const panel=new QueryPanel(host);document.querySelector('main').append(panel.element);
-      window.fixture={panel,locale,calls,notifications,tagRef,tagLabel};panel.setLibrary({root,workspaceId});window.fixtureReady=true;
+      window.fixture={panel,locale,prepareUiLocale,calls,notifications,tagRef,tagLabel};panel.setLibrary({root,workspaceId});window.fixtureReady=true;
     </script>`);
   }); } }] });
   await server.listen();
@@ -97,7 +98,7 @@ try {
     await search.fill('中文 😀 retained');
     await search.evaluate(element => { element.setSelectionRange(3, 5); window.originalQueryInput = element; window.originalChip = document.querySelector('.query-chip'); });
     const count = await queryCount();
-    await page.evaluate(() => { window.fixture.locale.set('en-US'); window.fixture.panel.documentChanged(); });
+    await page.evaluate(async () => { await window.fixture.prepareUiLocale('en-US'); window.fixture.locale.set('en-US'); window.fixture.panel.documentChanged(); });
     assert.match(await chips.innerText(), /Tag:.*研究 😀.*This tag only/);
     assert.equal(await search.evaluate(element => element === window.originalQueryInput && element === document.activeElement && document.querySelector('.query-chip') === window.originalChip), true);
     assert.deepEqual(await search.evaluate(element => [element.value, element.selectionStart, element.selectionEnd]), ['中文 😀 retained', 3, 5]);

@@ -11,6 +11,7 @@ await mkdir(out, { recursive: false });
 const { createServer } = await import(pathToFileURL(path.join(repo, 'app/node_modules/vite/dist/node/index.js')).href);
 const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>TEST recognition component</title><body><p>TEST ONLY · Recognition component contract</p><script type="module">
 import '/src/style.css';
+import '/src/ui-locale-default.ts';
 import { RecognitionPanel } from '/src/recognition-panel.ts';
 window.TEST={identity:'TEST-local-generation1',hosted:false,created:[],messages:[]};
 const host={identity:()=>TEST.identity,target:()=>TEST.hosted?{slot:'TEST-slot'}:{sessionId:'TEST-session',parent:'TEST',name:'TEST资料'},request:async(path,body)=>{const r=await fetch('/__recognition'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error.message),data.error);return data;},created:r=>TEST.created.push(r),notify:(m,e)=>TEST.messages.push({m,e})};

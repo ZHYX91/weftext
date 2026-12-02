@@ -19,7 +19,8 @@ try{
  const page=await browser.newPage();await page.route("**/capture-fields-fixture",route=>route.fulfill({contentType:"text/html",body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/src/data-view.css"><link rel="stylesheet" href="/src/capture.css"><main id="capture"></main>'}));await page.goto(base+"/capture-fields-fixture");
  result.browser=await page.evaluate(()=>navigator.userAgent);
  await page.evaluate(async()=>{
-  const [{CaptureFields},{CaptureController},state,{PersonalControlInput},{nativeControlAddress},{locale}]=await Promise.all([import("/src/capture-fields.ts"),import("/src/capture-controller.ts"),import("/src/capture-draft-state.ts"),import("/src/personal-control-input.ts"),import("/src/native-control-identity.ts"),import("/src/ui-locale.ts")]);
+  await import("/src/ui-locale-default.ts");
+  const [{CaptureFields},{CaptureController},state,{PersonalControlInput},{nativeControlAddress},{locale,prepareUiLocale}]=await Promise.all([import("/src/capture-fields.ts"),import("/src/capture-controller.ts"),import("/src/capture-draft-state.ts"),import("/src/personal-control-input.ts"),import("/src/native-control-identity.ts"),import("/src/ui-locale.ts")]);
   const assert=(value,why)=>{if(!value)throw new Error(why);},host=document.getElementById("capture"),basis={schemaRef:"weftext-config://fixture/schema",semanticDigest:"a".repeat(64)};
   let fixture;
   window.mountCaptureFieldFixture=async(kind)=>{
@@ -40,7 +41,7 @@ try{
    await controller.drain();return {id,keys:[...host.querySelectorAll("input,select,textarea")].filter(control=>!control.readOnly).map(control=>{try{return nativeControlAddress(control);}catch{return null;}}).filter(Boolean)};
   };
   window.captureFieldState=()=>{const {controller,fields,inputs}=fixture;let submittable=true;try{fields.assertSubmittable();}catch{submittable=false;}return {state:controller.state,registry:inputs.inspect(),submittable};};
-  window.captureFixtureLocale=()=>locale.set("en-US");
+  window.captureFixtureLocale=async()=>{ await prepareUiLocale("en-US"); locale.set("en-US"); };
  });
  const control=key=>page.locator('[data-control-key='+JSON.stringify(key)+']');
  let mounted=await page.evaluate(()=>window.mountCaptureFieldFixture("number"));

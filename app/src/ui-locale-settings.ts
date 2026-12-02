@@ -1,5 +1,5 @@
 import { parseStrictJson } from "./strict-json";
-import { locale, message, LocaleScope, disposeUiTree, UiError, type UiLocale } from "./ui-locale";
+import { locale, prepareUiLocale, message, LocaleScope, disposeUiTree, UiError, type UiLocale } from "./ui-locale";
 
 export interface ClientPreferenceSnapshot { revision: number; preferences: { uiLocale: UiLocale } }
 export interface LocalePreferenceAdapter {
@@ -66,14 +66,16 @@ export class InterfaceLocaleControl {
   private disposed = false;
   private version = 0;
   private pending = 0;
+  private refreshing = false;
   private unconfirmed = false;
+  private catalogUnavailable = false;
   private unbindStatus?: () => void;
   private queue: Promise<void> = Promise.resolve();
   private readonly unsubscribe: () => void;
   private confirmedCut?: string;
   private readonly timer: ReturnType<typeof setInterval>;
 
-  constructor(private readonly adapter: LocalePreferenceAdapter, private readonly confirmed?: () => void) {
+  constructor(private readonly adapter: LocalePreferenceAdapter, private readonly confirmed?: () => void, private readonly prepare = prepareUiLocale) {
     this.element.className = "interface-locale";
     const label = document.createElement("label"), title = document.createElement("span");
     this.scope.bindText(title, message("locale.label")); label.append(title, this.select);
@@ -86,9 +88,43 @@ export class InterfaceLocaleControl {
     this.retry.onclick = () => { void this.refresh(true); };
     this.element.append(label, this.status, this.retry);
     this.unsubscribe = locale.subscribe(value => { this.select.value = value; });
-    this.select.onchange = () => { const chosen = this.select.value as UiLocale, version = ++this.version; locale.set(chosen); this.unconfirmed = true; this.pending++; this.display(); this.queue = this.queue.then(() => this.persist(chosen, version)).finally(() => { this.pending--; this.display(); }); };
+    this.select.onchange = () => { void this.choose(this.select.value as UiLocale); };
     void this.refresh();
     this.timer = setInterval(() => { if (!this.disposed && !this.pending && !this.unconfirmed && document.visibilityState === "visible") void this.refresh(); }, 2500);
+  }
+
+  private async choose(chosen: UiLocale): Promise<void> {
+    const version = ++this.version;
+    this.select.value = locale.current;
+    this.select.disabled = true;
+    this.pending++;
+    try {
+      if (!await this.prepareChoice(chosen, version)) return;
+      if (this.disposed || version !== this.version) return;
+      locale.set(chosen);
+      this.unconfirmed = true;
+      this.select.disabled = false;
+      this.display();
+      const persist = this.queue.then(() => this.persist(chosen, version));
+      this.queue = persist;
+      await persist;
+    } catch {
+      if (!this.disposed && version === this.version) this.unconfirmed = true;
+    } finally {
+      this.pending--;
+      if (!this.disposed && version === this.version) this.select.disabled = false;
+      this.display();
+    }
+  }
+
+  private async prepareChoice(value: UiLocale, version: number): Promise<boolean> {
+    let loaded: boolean;
+    try { await this.prepare(value); loaded = true; }
+    catch { loaded = false; }
+    if (this.disposed || version !== this.version) return false;
+    this.catalogUnavailable = !loaded;
+    if (!loaded) this.unconfirmed = true;
+    return loaded;
   }
 
   private confirm(actual: ClientPreferenceSnapshot): void {
@@ -102,19 +138,28 @@ export class InterfaceLocaleControl {
     if (this.disposed) return;
     this.unbindStatus?.(); this.unbindStatus = undefined; this.status.replaceChildren();
     this.status.hidden = !this.unconfirmed;
-    if (this.unconfirmed) this.unbindStatus = this.scope.bindText(this.status, message(this.snapshot ? "locale.unsaved" : "locale.unavailable"));
-    this.retry.hidden = !this.unconfirmed || !!this.pending;
+    if (this.unconfirmed) this.unbindStatus = this.scope.bindText(this.status,
+      message(this.catalogUnavailable ? "locale.catalogUnavailable" : this.snapshot ? "locale.unsaved" : "locale.unavailable"));
+    this.retry.hidden = !this.unconfirmed || this.catalogUnavailable || !!this.pending;
   }
 
   async refresh(explicit = false): Promise<void> {
+    if (this.disposed || this.refreshing) return;
+    this.refreshing = true;
     const version = this.version;
     try {
       const actual = await this.adapter.read();
       if (this.disposed || version !== this.version || this.pending) return;
       this.snapshot = actual;
-      if (!this.unconfirmed || explicit) { this.unconfirmed = false; locale.set(actual.preferences.uiLocale); this.confirm(actual); }
-    } catch { if (!this.disposed && version === this.version) this.unconfirmed = true; }
-    this.display();
+      if (!this.unconfirmed || explicit) {
+        if (!await this.prepareChoice(actual.preferences.uiLocale, version)) return;
+        if (this.disposed || version !== this.version || this.pending) return;
+        locale.set(actual.preferences.uiLocale);
+        this.unconfirmed = false;
+        this.confirm(actual);
+      }
+    } catch { if (!this.disposed && version === this.version) { this.unconfirmed = true; this.catalogUnavailable = false; } }
+    finally { this.refreshing = false; this.display(); }
   }
 
   private async persist(chosen: UiLocale, version: number): Promise<void> {

@@ -10,8 +10,8 @@ import { WritingController, writingRange, type WritingBuffer, type WritingMap } 
 // Execute the actual main owner port. Only the HTTP, message rendering and DOM
 // presentation boundaries are substituted; Core/auth are tested by desktop_api.
 const source = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const ports = source.statements.filter(node => ts.isFunctionDeclaration(node) && ["releaseOpenedSession","ownsOpenedSession","acceptResolvedDocument"].includes(node.name?.text ?? ""));
-assert.equal(ports.length,3);
+const ports = source.statements.filter(node => ts.isFunctionDeclaration(node) && ["releaseOpenedSession","ownsOpenedSession"].includes(node.name?.text ?? ""));
+assert.equal(ports.length,2);
 const compiled = ts.transpileModule(ports.map(node=>node.getText(source)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 function fixture() {
   const calls: { path: string; body: { sessionId: string } }[] = [];
@@ -25,12 +25,8 @@ function fixture() {
     button: (_text: string, action: () => void) => ({ action, setAttribute() {} }),
     toastHost: { append(item: any) { errors.push(item); } },
     api: async (path: string, body: { sessionId: string }) => { calls.push({ path, body }); return { released: true, sessionId: body.sessionId }; },
-    navigationGeneration: 0,
     current: null,
     inventory: null,
-    workspaceTools: { assertLibraryChange() {}, selectedDocumentChanged: async () => {} },
-    showError: (error: unknown) => { throw error; },
-    prepareSwitch: async () => undefined,
     readOnlySource: () => false,
     shell: { classList: { remove() {} } },
   };
@@ -44,19 +40,6 @@ test("an adopted document cannot be released as a temporary OpenResult", async (
   assert.equal(f.context.documents[0].session.opened.sessionId, "adopted-original");
 });
 
-test("native close waits through the actual open-result adoption caller", async () => {
-  const f = fixture();
-  let continueSwitch!: () => void;
-  f.context.prepareSwitch = () => new Promise<void>(resolve => { continueSwitch = resolve; });
-  f.context.addDocument = (opened: any) => { const document = { session: { opened } }; f.context.documents.push(document); f.context.current = document; };
-  const adoption = f.context.acceptResolvedDocument({ sessionId: "newly-delivered", source: "body", baseId: "base", path: "note.typ", root: "library" });
-  assert.throws(() => f.context.libraryCloseActivity.checkpoint());
-  continueSwitch();
-  await adoption;
-  assert.equal(f.context.ownsOpenedSession("newly-delivered"), true);
-  assert.equal(f.context.libraryCloseActivity.freeze(f.context.libraryCloseActivity.checkpoint()), true);
-  assert.equal(f.calls.length, 0);
-});
 test("a comparison target is also owned by the live document and cannot be released", async () => {
   const f=fixture();
   f.context.documents[0].comparisonTarget={sessionId:"comparison-open-result"};
@@ -95,56 +78,6 @@ test("a mismatched acknowledgement cannot manufacture a successful session relea
   assert.equal(f.errors.length, 1);
   assert.match(f.errors[0].text, /original-session/);
 });
-test("the main owner releases its fresh result after a later navigation wins during prepare", async () => {
-  const f = fixture(); let resume!: () => void;
-  f.context.prepareSwitch = () => new Promise<void>(resolve => { resume = resolve; });
-  const pending = f.context.acceptResolvedDocument({sessionId: "late-open", source: "S"});
-  ++f.context.navigationGeneration;
-  resume(); await pending;
-  assert.deepEqual(f.calls.map(call => call.body.sessionId), ["late-open"]);
-  assert.equal(f.context.documents[0].session.opened.sessionId, "adopted-original");
-});
-test("the main owner cannot adopt a late result after the existing writer retired during settlement", async () => {
-  const f = fixture(); let resume!: () => void, entered!: () => void;
-  const settling = new Promise<void>(resolve => { entered = resolve; });
-  const existing = {session: {opened: {sessionId: "old-session", nodeId: "node", workspaceId: "workspace"}, source: "author Y"}, writing: {settleForSessionChange: () => new Promise<void>(resolve => {resume = resolve; entered();})}};
-  f.context.documents = [existing];
-  const pending = f.context.acceptResolvedDocument({sessionId: "fresh-result", nodeId: "node", workspaceId: "workspace", source: "S"});
-  await settling;
-  f.context.documents = []; resume(); await pending;
-  assert.deepEqual(f.calls.map(call => call.body.sessionId), ["fresh-result"]);
-  assert.equal(existing.session.opened.sessionId, "old-session");
-  assert.equal(existing.session.source, "author Y");
-});
-
-test("notification acceptance confirms the original existing writer even when new disk content opens a comparison", async () => {
-  const f = fixture();
-  const existing = {session: {opened: {sessionId:"original",nodeId:"node",workspaceId:"workspace"},source:"unsaved author input",baseSource:"old saved"},writing:{settleForSessionChange:async()=>{}}};
-  f.context.documents=[existing]; f.context.current=existing;
-  f.context.pendingSave=()=>true;
-  f.context.setComparisonTarget=(document:any,result:any)=>{document.comparisonTarget=result;};
-  f.context.renderContent=()=>{}; f.context.renderSidebar=()=>{};
-  let accepted: boolean | undefined;
-  const fresh={sessionId:"new-comparison",nodeId:"node",workspaceId:"workspace",source:"changed disk"};
-  await f.context.acceptResolvedDocument(fresh,(value:boolean)=>{accepted=value;});
-  assert.equal(accepted,true); assert.equal(f.context.current,existing);
-  assert.equal(existing.session.source,"unsaved author input");
-  assert.equal((existing as any).comparisonTarget,fresh); assert.equal(f.calls.length,0);
-});
-
-test("same-node ABA navigation never confirms the retired notification attempt", async () => {
-  const f=fixture(); let resume!:()=>void;
-  const existing={session:{opened:{sessionId:"original",nodeId:"node",workspaceId:"workspace"}}};
-  f.context.documents=[existing]; f.context.current=existing;
-  f.context.prepareSwitch=()=>new Promise<void>(resolve=>{resume=resolve;});
-  let accepted:boolean|undefined;
-  const pending=f.context.acceptResolvedDocument({sessionId:"retired-attempt",nodeId:"node",workspaceId:"workspace",source:"disk"},(value:boolean)=>{accepted=value;});
-  f.context.navigationGeneration+=2;
-  resume(); await pending;
-  assert.equal(accepted,false); assert.equal(f.context.current,existing);
-  assert.deepEqual(f.calls.map(call=>call.body.sessionId),["retired-attempt"]);
-});
-
 const bodyCloseNames = new Set(["bodyCloseFrozen", "bodyOwners", "preparedBody", "frozenBodyRenders", "bodyCloseParticipant"]);
 const bodyClosePorts = source.statements.filter(node =>
   ts.isFunctionDeclaration(node) && ["bodySnapshot", "currentBody", "thawBodyClose"].includes(node.name?.text ?? "") ||

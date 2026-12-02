@@ -25,6 +25,8 @@ translation_status: source
 
 在 Windows 运行 `python scripts/benchmark_query_http.py 候选CLI 新证据目录 --notes 1000 --samples 20`，可测量本地筛选、排序和分组。基准通过 Core 导入合成原生包，核对结果覆盖及计数，并记录程序摘要、各新服务进程的首次请求、后续请求 p50/p95 和服务进程峰值工作集。操作系统文件缓存可能已预热。证据目录放在源码树之外。当前清单中笔记和所在文件夹分别占用条目，此基准允许最多 2,000 篇笔记。
 
+查询数组展开的定向分配基准使用 `cargo test --locked -p weftext-data --test query_expansion query_expansion_allocations -- --ignored --nocapture`。在基线和候选上用相同测试源码和 Rust 配置运行。基准分别走普通查询与高级查询，在 1,000 个别名、256 KiB 正文和一行预算下，统计执行线程请求的累计分配字节。进程峰值工作集另由 HTTP 基准记录。
+
 纯文档改动运行 `python scripts/check.py`。涉及 schema、类型/时间算法或模型时运行 `python scripts/check.py --models`。实现切片增加自己的格式、静态分析和必要测试；跨平台、文件故障、权限、编辑和 Office 输出按真实影响选场景。失败记录实际原因；不通过删断言或改期望掩盖问题。
 
 `python scripts/mvp.py check` 运行全部检查，也可用重复的 `--group` 选择 `source`、`scripts`、`frontend`、`browser`、`cli`、`rust`、`http`。分组不推断改动影响，也不授予未运行组通过。`source` 不要求 Cargo 或 Node；`scripts` 运行脚本合同；`frontend` 安装锁定依赖、测试并构建；`browser` 用已安装的 Chrome／Chromium 运行明确登记的开发前端回归，无需构建 Rust 程序。后三组消费同批冻结产品角色。默认完整入口包括 `browser`，保留原 CLI 在较长 Rust 检查之前的次序，以及全部 HTTP 脚本。真实容量测试集中于 `reminder_device_state::integration_tests::capacity`，仍由完整 Rust 组逐项执行；64／65 成员、1024／1025 输入、合法 ledger 容量和真实 5 秒 permit 均不缩减。
@@ -89,6 +91,8 @@ Windows 作业总预算为 150 分钟，容纳顺序执行的完整 CLI、Rust �
 开发 profile 仅将 `sha2` 依赖以 `opt-level = 3` 编译，测试 profile 继承此设置，避免每条 CLI 命令对大型调试程序做完整身份校验时执行未优化的哈希内环。其余开发代码仍沿用原设置；SHA-256 算法、原文件句柄上的完整读取、owner 资格和所有期限均不变，不缓存或省略校验。发布 profile 独立保持原设置。
 
 ## 按影响选择验证环境
+
+独立 Capture 的浏览器回归检查保存的语言只请求对应消息目录。所选目录载入失败时回退到中文，切换语言须待新目录就绪，并保留当前输入及选区。用相同锁定依赖和构建配置比较主页面、Hosted 与 Capture 的首屏资源时，跟随各入口的静态 JavaScript 导入，按文件记录原始字节与 gzip 字节。原生启动耗时另在同一合格 Windows/WebView2 环境测量。
 
 常规改动优先使用纯引擎、HTTP 和可用的无头／后台浏览器，避免占用宿主焦点。按本轮改动和实际消费者选择下表中的最小范围；仅有窄屏视口不算 Mobile，HTTP 或 DOM 赋值也不算真实输入法、触屏或辅助技术操作。
 

@@ -45,6 +45,7 @@ BROWSER_CHECK_SCRIPTS = (
     'test_source_search_pattern_browser.mjs',
     'test_query_controls_browser.mjs',
     'test_ui_locale_components_browser.mjs',
+    'test_capture_startup_locale_browser.mjs',
 )
 CHECK_SCRIPTS = [
     'test_mvp.py', 'test_commit_delivery.py', 'test_local_features.py', 'test_outputs.py',

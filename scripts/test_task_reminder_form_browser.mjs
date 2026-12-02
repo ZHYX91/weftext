@@ -14,7 +14,7 @@ const out = path.resolve(process.argv[2]);
 await mkdir(out, { recursive: false });
 const schema = JSON.parse(await readFile(path.join(repo, 'docs/design/examples/schema.json'), 'utf8'));
 const result = { mode: 'actual reminder form and B1 controls in a browser; no Core or OS acceptance', sourceHashes: {}, browser: null, cases: [], pageErrors: [], completed: false };
-for (const relative of ['scripts/test_task_reminder_form_browser.mjs', 'app/src/reminder-form.ts', 'app/src/reminder-values.ts', 'app/src/native-control-identity.ts', 'app/src/author-input.ts', 'app/src/personal-control-input.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/style.css', 'app/src/data-view.css', 'docs/design/examples/schema.json']) result.sourceHashes[relative] = createHash('sha256').update(await readFile(path.join(repo, relative))).digest('hex');
+for (const relative of ['scripts/test_task_reminder_form_browser.mjs', 'app/src/reminder-form.ts', 'app/src/reminder-values.ts', 'app/src/native-control-identity.ts', 'app/src/author-input.ts', 'app/src/personal-control-input.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/src/style.css', 'app/src/data-view.css', 'docs/design/examples/schema.json']) result.sourceHashes[relative] = createHash('sha256').update(await readFile(path.join(repo, relative))).digest('hex');
 let vite, browser, page, controlKeys;
 const key = (members, role) => { const value = controlKeys[JSON.stringify([members, role])]; assert.ok(value, 'known actual producer address'); return value; };
 const control = (members, role) => page.locator(`[data-control-key=${JSON.stringify(key(members, role))}]`);
@@ -28,7 +28,7 @@ try {
   await vite.listen();
   browser = await chromium.launch({ headless: true, ...(process.env.WEFTEXT_BROWSER_EXECUTABLE ? { executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE } : {}) }); result.browser = await browser.version();
   page = await browser.newPage(); page.on('pageerror', error => result.pageErrors.push(error.message)); await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/reminder-test.html`);
-  await page.evaluate(async()=>{await import('/src/style.css');await import('/src/data-view.css');document.querySelector('#test').className='data-panel';});
+  await page.evaluate(async()=>{await import('/src/ui-locale-default.ts');await import('/src/style.css');await import('/src/data-view.css');document.querySelector('#test').className='data-panel';});
   controlKeys = await page.evaluate(async () => { const { nativeControlKey } = await import('/src/native-control-identity.ts'); const roles = [[['kind'], 'select-kind'], [['at'], 'minute-helper'], [['at'], 'explicit-offset'], [['at'], 'exact-instant'], [['before'], 'exact-seconds'], [['before'], 'minute-helper'], [['clock', 'time'], 'exact-clock'], [['clock', 'time'], 'minute-helper'], [['clock', 'fraction'], 'exact-fraction'], [['zone'], 'installed-zone-version'], [['fold'], 'explicit-fold']]; return Object.fromEntries(roles.map(([members, role]) => [JSON.stringify([members, role]), nativeControlKey({ fieldId: 'tasks/reminder', path: members.map(key => ({ kind: 'member', key })) }, role)])); });
   await page.evaluate(async schema => { const { reminderForm } = await import('/src/reminder-form.ts'); const { newReminder } = await import('/src/reminder-values.ts'); window.reminderValue = newReminder('absolute'); window.form = reminderForm(window.reminderValue, schema, value => { window.reminderValue = value; }, { fieldId: 'tasks/reminder', path: [] }); document.querySelector('#test').append(window.form.element); }, schema);
   await caseCheck('new absolute minute selection requires an explicit offset', async () => {
@@ -45,7 +45,7 @@ try {
   await caseCheck('locale changes retain exact input, selection, invalid raw state and identity', async () => {
     const original = await current(); await control(['at'], 'explicit-offset').fill('unfinished offset'); await control(['at'], 'explicit-offset').evaluate(input => { input.focus(); input.setSelectionRange(2, 6); });
     const before = await control(['at'], 'explicit-offset').evaluate(input => ({ value: input.value, from: input.selectionStart, to: input.selectionEnd, message: input.validationMessage }));
-    await page.evaluate(async () => { (await import('/src/ui-locale.ts')).locale.set('en-US'); });
+    await page.evaluate(async () => { const { locale, prepareUiLocale } = await import('/src/ui-locale.ts'); await prepareUiLocale('en-US'); locale.set('en-US'); });
     const after = await control(['at'], 'explicit-offset').evaluate(input => ({ value: input.value, from: input.selectionStart, to: input.selectionEnd, message: input.validationMessage, focused: document.activeElement === input }));
     assert.equal(after.value, before.value); assert.equal(after.from, before.from); assert.equal(after.to, before.to); assert.equal(after.focused, true); assert.notEqual(after.message, before.message); assert.deepEqual(await current(), original);
     await control(['at'], 'explicit-offset').fill('+05:30');

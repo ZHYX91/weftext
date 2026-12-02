@@ -29,6 +29,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/history-fixture`);
   await page.evaluate(async () => {
+    await import('/src/ui-locale-default.ts');
     const { HistoryPanel } = await import('/src/history-panel.ts');
     const note = Object.freeze({
       inputId: 'owned-input', sessionId: 'session', root: '/owned', path: '/owned/note.typ',

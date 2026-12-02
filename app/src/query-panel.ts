@@ -162,16 +162,15 @@ export class PeriodNavigator {
                         if (this.closeGuard.frozen) return;
                         const endOpen = this.closeGuard.begin();
                         try {
-                            await this.host.prepareAction?.();
-                            if (this.closeGuard.frozen) return;
                             if (row.entityKey) {
                                 if (!this.host.openResolved)
                                     throw new UiError(message("queryValidation.stableOpenRequired"));
-                                const opened = await this.host.request<OpenedDocument>("/api/data/open", { root: this.root, entityKey: row.entityKey });
-                                if (this.closeGuard.frozen) return;
-                                await this.host.openResolved(opened);
+                                await this.host.openResolved(async current => {
+                                    await this.host.prepareAction?.();
+                                    if (current()) return this.host.request<OpenedDocument>("/api/data/open", { root: this.root, entityKey: row.entityKey });
+                                }, { current: () => !this.closeGuard.frozen });
                             }
-                            else if (row.path)
+                            else if (row.path && !this.closeGuard.frozen)
                                 await this.host.openDocument(row.path, this.root);
                             else
                                 throw new UiError(message("periodNavigation.existingTargetUnavailable"));
@@ -2459,7 +2458,7 @@ export class QueryPanel {
                     throw new UiError(message("queryValidation.rowLifecycleMissing"));
                 let path = row.path;
                 if (row.entityKey) {
-                    const opened = await this.openStrong(row.entityKey, lifecycle, row.revision ?? undefined);
+                    const { opened } = await this.openStrong(row.entityKey, lifecycle, row.revision ?? undefined);
                     path = opened.path;
                 }
                 else {
@@ -2562,10 +2561,10 @@ export class QueryPanel {
                     () => this.host.request("/api/query/source-matches", {root, entityKey, revision, needle}),
                     async (hash, from, to) => {
                         if (this.root !== root || this.search.trim() !== needle) return;
-                        const opened = await this.openStrong(entityKey);
+                        const { opened, isCurrent } = await this.openStrong(entityKey);
                         if (await sourceDigest(opened.source) !== hash) throw new UiError(message("queryHit.changed"));
                         const active = this.host.getDocument();
-                        if (!active || active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId
+                        if (!isCurrent() || !active || active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId
                             || active.source !== opened.source
                             || active.source.slice(from, to) !== needle)
                             throw new UiError(message("queryHit.changed"));
@@ -2747,15 +2746,15 @@ export class QueryPanel {
                 return;
             }
             try {
-                await this.host.prepareAction?.();
-                const target = row.entityKey ? await this.openStrong(row.entityKey) : { path: row.path, nodeId: undefined };
+                const receipt = row.entityKey ? await this.openStrong(row.entityKey) : undefined;
+                const target = receipt?.opened ?? { path: row.path, nodeId: undefined };
                 if (!row.entityKey)
                     await this.host.openDocument(target.path, this.root ?? undefined);
                 const selected = this.host.getDocument();
-                if (!selected || (target.nodeId ? selected.nodeId !== target.nodeId : selected.path !== target.path))
+                if ((receipt && !receipt.isCurrent()) || !selected || (target.nodeId ? selected.nodeId !== target.nodeId : selected.path !== target.path))
                     throw new UiError(message("queryEdit.documentIdentityMismatch"));
                 const basis = { ...selected }, generation = this.generation;
-                const current = () => generation === this.generation && this.host.canEdit?.() !== false && sameProjectionInput(this.host.getDocument(), basis);
+                const current = () => (receipt?.isCurrent() ?? true) && generation === this.generation && this.host.canEdit?.() !== false && sameProjectionInput(this.host.getDocument(), basis);
                 const projection = await readNoteProjection(this.host.request.bind(this.host), basis);
                 if (!current()) throw new UiError(message("queryEdit.documentIdentityMismatch"));
                 const projected = projection.fields.find(field => field.key === key);
@@ -2800,15 +2799,16 @@ export class QueryPanel {
             }
         });
     }
-    private async openStrong(entityKey: string, lifecycle: "live" | "trash" = "live", revision?: string): Promise<OpenedDocument> {
+    private async openStrong(entityKey: string, lifecycle: "live" | "trash" = "live", revision?: string): Promise<import("./local-navigation").ResolvedNavigationReceipt> {
         return this.closeGuard.run(async () => {
             if (!this.host.openResolved)
                 throw new UiError(message("queryValidation.stableOpenUnavailable"));
             if (lifecycle === "trash" && !revision)
                 throw new UiError(message("queryValidation.trashSourceBasisMissing"));
-            const opened = await this.host.request<OpenedDocument>("/api/data/open", { root: this.root, entityKey, lifecycle, ...(lifecycle === "trash" ? { revision } : {}) });
-            await this.host.openResolved(opened);
-            return opened;
+            const receipt = await this.host.openResolved(() =>
+                this.host.request<OpenedDocument>("/api/data/open", { root: this.root, entityKey, lifecycle, ...(lifecycle === "trash" ? { revision } : {}) }));
+            if (!receipt?.isCurrent()) throw new UiError(message("queryHit.changed"));
+            return receipt;
         });
     }
     private async confirmChange(key: string, before: NativeValue | undefined, after: NativeValue): Promise<boolean> {

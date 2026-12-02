@@ -24,6 +24,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/outline-test`);
   await page.evaluate(async () => {
+    await import('/src/ui-locale-default.ts');
     const { HeadingStructureView } = await import('/src/heading-structure-view.ts');
     const view = new HeadingStructureView();
     window.jumps = [];

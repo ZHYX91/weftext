@@ -250,9 +250,10 @@ export class ReminderOverview {
           if (library) this.detail(row, this.recordsScope, library.root);
           this.detail(row, this.recordsScope, record.triggerInstant); this.delivery(row, this.recordsScope, record.status);
           if (this.host.openResolved) row.append(this.button(row, this.recordsScope, "reminder.openTask", async current => {
-            await this.host.prepareAction?.(); if (!current()) return;
-            const document = await this.host.request<OpenedDocument>("/api/reminders/open", { executionKey: record.status.executionKey });
-            await this.host.openResolved!(document);
+            await this.host.openResolved!(async available => {
+              await this.host.prepareAction?.();
+              if (available()) return this.host.request<OpenedDocument>("/api/reminders/open", { executionKey: record.status.executionKey });
+            }, { current });
           }));
           this.recordsHost.append(row);
         }

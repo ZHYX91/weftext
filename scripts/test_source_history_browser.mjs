@@ -24,6 +24,7 @@ const result = { scope: 'Current SourceEditor, WritingController and CodeMirror 
 const modulePath = name => '/@fs/' + path.join(repo, name).replaceAll('\\', '/');
 await writeFile(path.join(fixture, 'index.html'), '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><title>Owned source history regression</title><div id="host" style="height:420px"></div><script type="module" src="/fixture.js"></script></html>');
 await writeFile(path.join(fixture, 'fixture.js'), `
+import ${JSON.stringify(modulePath('app/src/ui-locale-default.ts'))};
 import { SourceEditor } from ${JSON.stringify(modulePath('app/src/editor.ts'))};
 import { WritingController } from ${JSON.stringify(modulePath('app/src/writing.ts'))};
 import { nativeElement } from ${JSON.stringify(modulePath('app/src/native-node.ts'))};

@@ -377,7 +377,7 @@ test("new selection retains inactive raw drafts and reminder pending operations"
 
 test("each local selection/adoption path notifies properties after publishing current", () => {
     const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    for (const name of ["acceptResolvedDocument", "addDocument", "activateDocument"]) {
+    for (const name of ["resolveNavigation", "addDocument", "selectDocument"]) {
         const owner = main.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name) as ts.FunctionDeclaration;
         assert.ok(owner?.body, `Missing actual ${name} consumer`);
         const publications: ts.BinaryExpression[] = [], notifications: ts.CallExpression[] = [];

@@ -5,6 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { QueryPanel } from "./query-panel";
 import { ProposalCloseGuard } from "./proposal-close-guard";
+import { LocalNavigation } from "./local-navigation";
 import { LibraryCloseActivity } from "./library-native-close";
 import { message, UiError, errorUiText, uiTextValue, displayMessage, uiDisplayParameter, joinUiText } from "./ui-locale";
 import { ApiError } from "./api-error";
@@ -16,7 +17,7 @@ import { originalCommitted, submitOriginal, TerminatedAttempt } from "./original
 // Exercise the actual main consumers and WorkspaceTools methods. Substitute
 // transport, rendered DOM and editor construction, not transition decisions.
 const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ["chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "renderSidebar", "addDocument", "ownsOpenedSession", "retireUnownedSessions", "retireHandedOffWriters", "setComparisonTarget", "saveDocument", "pendingSave", "historyContext", "showDraftComparison"];
+const names = ["chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "runLocalNavigation", "renderSidebar", "addDocument", "ownsOpenedSession", "retireUnownedSessions", "retireHandedOffWriters", "setComparisonTarget", "saveDocument", "pendingSave", "historyContext", "showDraftComparison"];
 const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ""));
 assert.equal(functions.length, names.length);
 const workspaceSource = ts.createSourceFile("workspace-tools.ts", readFileSync(new URL("./workspace-tools.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -62,7 +63,7 @@ function fixture() {
     libraryCloseActivity: new LibraryCloseActivity(), uiMessage: message, UiError, displayMessage, uiDisplayParameter, uniqueRetainedDrafts, restoreBufferDisposition,
     inventory: original, query: "original filter", selectedFolder: "C:/original/folder",
     collapsed: new Set(["original-collapsed"]), contentSelections: new Set(["original-selection"]),
-    navigationContexts: new Map(), navigationGeneration: 0, documents: [current], current,
+    navigationContexts: new Map(), documents: [current], current,
     activeSourceOrigin: "original-origin", bodyCloseFrozen: false, sidebarComposing: false,
     libraryResume: { remember() {} },
     pathDialog: async () => next.root, flushLiteral: async () => {}, prepareSwitch: async () => {},
@@ -85,6 +86,10 @@ function fixture() {
     structuredClone,
   };
   vm.createContext(context); vm.runInContext(compiled, context);
+  context.localNavigation = new LocalNavigation({
+    current: () => context.current, live: doc => context.documents.includes(doc),
+    owns: id => context.ownsOpenedSession(id), release: id => context.releaseOpenedSession(id),
+  });
   const workspace: any = new context.WorkspaceScopePort();
   Object.assign(workspace, {
     closeGuard: new ProposalCloseGuard(), queryPanel: query, library: original,
@@ -224,10 +229,10 @@ for (const stage of ["prepare", "open"]) test(`a restored tab cannot reopen afte
     if (stage === "open") { entered.resolve(); await waiting.promise; }
     return opened;
   };
-  f.context.acceptResolvedDocument = async () => { adopted = true; };
-  const navigation = f.context.activateDocument(doc, () => { confirmed = true; });
+  f.context.resolveNavigation = async () => { adopted = true; };
+  const navigation = f.context.runLocalNavigation((attempt: any) => f.context.selectDocument(attempt, doc), () => { confirmed = true; });
   await entered.promise;
-  ++f.context.navigationGeneration;
+  f.context.localNavigation.begin();
   waiting.resolve(); await navigation;
   assert.equal(adopted, false); assert.equal(confirmed, false);
   assert.equal(f.context.current, current); assert.equal(doc.session.opened, prior);
