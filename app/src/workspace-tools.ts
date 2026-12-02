@@ -28,6 +28,7 @@ import { decodeKnowledgeDelivery, sameKnowledgeBasis, type KnowledgeNodeRef } fr
 import { openLibraryStylePanel, type NativeStyleController } from "./style-panel";
 import { LatexInsertionPanel } from "./latex-insertion";
 import { DiagramPanel } from "./diagram-ui";
+import "./diagram.css";
 import { openProcessingSettingsPanel, decodeProcessingDocument, type ProcessingRead } from "./processing-settings-panel";
 import type { OpenedDocument } from "./types";
 import type { FrozenQuery, EmbeddedQuerySelection } from "./export-state";

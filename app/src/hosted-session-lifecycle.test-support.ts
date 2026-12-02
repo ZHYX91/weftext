@@ -1,3 +1,5 @@
+import { bindHostedSessionDeparture } from "./hosted-session-lifecycle";
+import { installHostedHistoryDeliveryFixture, installHostedSessionFixture } from "./hosted-lifecycle-ports.test-support";
 import { HostedError } from "./hosted-request-lifecycle";
 import { ApiError } from "./api-error";
 import { TestDocument } from "./dom.test-support";
@@ -10,20 +12,14 @@ import ts from "typescript";
 import { HostedDraftCache } from "./hosted-draft-cache";
 import { PersonalInputRecovery } from "./personal-input-recovery";
 import type { PersonalInputBackend, PersonalInputBundle } from "./personal-input-storage";
-import { OrderedDraft } from "./ordered-draft";
 import { applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft } from "./hosted-state";
 import { freezeOriginalAttempt } from "./original-operation";
-import { currentHostedHistoryResult, hostedHistoryStatus, unavailableCommittedHistory } from "./hosted-history-state";
-import { restoreBufferDisposition } from "./history-state";
 
-// Execute the production lifecycle functions and their actual logout/pagehide
-// registrations. DOM/editor panels and HTTP are the only substituted boundaries.
+// Exercise the remaining shell actions with lightweight DOM/editor ports.
 const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(new URL("./hosted.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["sessionAudience", "sessionAudienceCurrent", "previewCurrentDocument", "closeOwnedSession", "confirmHostedRetirementCuts", "confirmDraftBasis", "rereadDraftComparison", "releaseViewSessions", "retryHostedRetirements", "capturedDraftAck", "queueHostedWriterRetirement", "retireHostedWriters", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "persistHostedDraft", "hostedHistoryBasis", "acknowledgeHistory", "finishUnavailableHistory", "save", "refreshOpenSession", "clearDisplay", "retirePersonalCopy", "controls", "retain", "personalAudience", "unresolvedPersonalSave", "observePersonalWrite", "persistPersonalInputs", "open", "checkedSaveStatus", "readDocumentReference", "publishDocumentReference", "installDocument", "verifyPersonalIdentity", "recoverPersonalOperation", "qualifyPersonalOriginalRoute", "finishPersonalOperation"]);
-const statements = sourceFile.statements.filter(node =>
-  ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text)
-  || ts.isExpressionStatement(node) && (node.getText(sourceFile).startsWith('el("logout").onclick') || node.getText(sourceFile).startsWith('window.addEventListener("pagehide"')));
-assert.equal(statements.filter(ts.isFunctionDeclaration).length, names.size, "The selected production lifecycle functions must exist");
+const names = new Set(["previewCurrentDocument", "confirmDraftBasis", "rereadDraftComparison", "hostedHistoryBasis", "save", "refreshOpenSession", "clearDisplay", "retirePersonalCopy", "controls", "retain", "personalAudience", "unresolvedPersonalSave", "observePersonalWrite", "persistPersonalInputs", "open", "checkedSaveStatus", "publishDocumentReference", "installDocument", "verifyPersonalIdentity", "recoverPersonalOperation", "qualifyPersonalOriginalRoute", "finishPersonalOperation"]);
+const statements = sourceFile.statements.filter(node => ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text));
+assert.equal(statements.length, names.size, "The selected production shell actions must exist");
 const compiled = ts.transpileModule(statements.map(node => node.getText(sourceFile)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 export async function hostedSessionFixture() {
   const testDocument = new TestDocument();
@@ -36,8 +32,8 @@ export async function hostedSessionFixture() {
     return nodes.get(id);
   };
   const context: any = {
-    hostedWriterRetirements: new Map(), orderedDrafts:new WeakMap(), OrderedDraft, hostedDocumentDraft, hostedOpenedDraft, qualifyHostedDraft,
-    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, currentHostedHistoryResult, hostedHistoryStatus, unavailableCommittedHistory, restoreBufferDisposition, crypto,
+    hostedDocumentDraft, hostedOpenedDraft, qualifyHostedDraft,
+    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, crypto,
     HostedError, ApiError, UiError, uiMessage, locale, uiTextValue, setUiText, setUiAttr, parseUiMessage, decodeRawDiagnostics, decodeErrorCauses, descriptionUiText, errorUiText, displayMessage, uiDisplayParameter, localeDisposals: 0, interfaceLocale: { dispose() { context.localeDisposals++; } }, mountInterfaceLocale() {},
     el, window: { addEventListener(name: string, listener: (event: any) => void) { const prior = listeners.get(name); listeners.set(name, event => { prior?.(event); listener(event); }); } },
     document: { querySelectorAll() { return []; } },
@@ -80,6 +76,15 @@ export async function hostedSessionFixture() {
   await context.personalInputs.open(context.verifiedPersonalAudience);
   context.source.personalInputRecords = () => [];
   context.source.personalInputReference = (resource: string, reference: string) => { context.personalReferences ??= new Map(); context.personalReferences.set(resource, reference); };
+  const session = installHostedSessionFixture(context);
   vm.createContext(context); vm.runInContext(compiled, context);
+  installHostedHistoryDeliveryFixture(context, session);
+  bindHostedSessionDeparture({
+    logout: el("logout"), credential: el("token"), page: context.window,
+    clearDisplay: (reason, clearToken) => context.clearDisplay(reason, clearToken),
+    disposeInterfaceLocale: () => context.interfaceLocale?.dispose(),
+    retain: () => context.retain(),
+    releaseViewSessions: session.releaseViewSessions,
+  });
   return { context, nodes, listeners, calls, storage, cleared, proposals, proposalBackend };
 }

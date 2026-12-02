@@ -1,6 +1,6 @@
 import "./ui-locale-default";
 import { createHostedRequestLifecycle, HostedError, type HostedIdentity as Me } from "./hosted-request-lifecycle";
-import { OrderedDraft, type OrderedDraftTransmission } from "./ordered-draft";
+import { bindHostedSessionDeparture, createHostedSessionLifecycle } from "./hosted-session-lifecycle";
 import { WorkspaceRibbon, type RibbonTab } from "./workspace-chrome";
 import "./workspace-chrome.css";
 import { parseUiMessage, disposeUiTree } from "./ui-locale";
@@ -23,7 +23,8 @@ import { HostedReview } from "./hosted-review";
 import { HostedOffice } from "./hosted-office";
 import { HostedEditor } from "./hosted-editor";
 import { HostedQuery } from "./hosted-query";
-import { HostedHistory, type HostedHistoryUnavailableReview } from "./hosted-history";
+import { HostedHistory } from "./hosted-history";
+import { createHostedHistoryDelivery } from "./hosted-history-delivery";
 import { PersonalInputRecovery, PERSONAL_COPY_ONLY_SLOT, isPersonalCopy, personalInputText, type BrowserProposalAck, type PersonalInputRecord, type PersonalOriginalRouteProof } from "./personal-input-recovery";
 import { renderPersonalInputs } from "./personal-input-panel";
 import { replayPersonalInput } from "./source-input-origin";
@@ -44,34 +45,14 @@ import { HostedContentImport } from "./hosted-content-import";
 import { HostedOwnerBackup } from "./hosted-owner-backup";
 import { LatexInsertionPanel } from "./latex-insertion";
 import { DiagramPanel } from "./diagram-ui";
-import type { PanelHost } from "./data-panel";
+import "./diagram.css";
+import { createHostedAuthoringHost } from "./hosted-authoring-host";
 import { decodeProcessingDocument } from "./processing-settings-panel";
 import type { StructureReceipt, StructureRequest } from "./hosted-structure-state";
 import { nodeFragmentOrigin, nodeReferenceParts, nodeSourceHash, nodeTargetDraft, sameHostedNodeAudience, type HostedNodeAudience, type HostedNodeBasis, type HostedNodeFragmentResult, type HostedNodeResolution } from "./hosted-navigation-state";
-import { currentHostedHistoryResult, hostedHistoryStatus, unavailableCommittedHistory, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
-import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import type { HostedQueryRow } from "./hosted-query-state";
 import { LazyRecognitionPanel } from "./lazy-recognition-panel";
-import { bindHostedDraftReference, draftDisposition, applySaveResult, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft } from "./hosted-state";
-type Rights = {
-    read: boolean;
-    write: boolean;
-    history: boolean;
-    download: boolean;
-};
-type Doc = {
-    viewInputId?: string;
-    resource: string;
-    title: string;
-    sessionId: string;
-    baseId: string;
-    source: string;
-    recoveredDraft?: string;
-    recoveredDraftBaseSource?: string;
-    recoveredDraftWitness?: string;
-    recoveredDraftConflict: boolean;
-    rights: Rights;
-};
+import { bindHostedDraftReference, draftDisposition, applySaveResult, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft, type HostedDocument as Doc } from "./hosted-state";
 type SaveStatus = {
     status: string;
     operationId: string;
@@ -161,10 +142,6 @@ function mountInterfaceLocale(audience?: {
 mountInterfaceLocale();
 document.documentElement.lang = locale.current;
 locale.subscribe(value => { document.documentElement.lang = value; });
-window.addEventListener("pagehide", event => {
-    if (!event.persisted)
-        interfaceLocale?.dispose();
-});
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const everydayNavigation = new EverydayNavigation();
 let navigatingHistory = false;
@@ -528,111 +505,65 @@ let installingDocument = false;
 let draftTimer: ReturnType<typeof setTimeout> | undefined;
 let expiredSessionId: string | undefined;
 const authoringEditable = (): boolean => !!doc?.rights.write && !busy && !source.pausedSession && source.viewMode !== "read" && !compareRequired && !draft?.pending && !history.hasPending(doc.resource);
-const authoringHost: PanelHost = {
-    authorInputs: basis => { const selected = doc; return selected ? authorInputs({ kind: "body", resource: selected.resource, reference: draft?.reference }, () => doc === selected && doc.sessionId === basis.sessionId && !source.pausedSession, undefined, () => source.serial) : undefined; },
-    request: <T>(path: string, body?: unknown): Promise<T> => {
-        if (path !== "/api/editor/preview")
-            return Promise.reject(new UiError(uiMessage("hostedShell.writingControlReadEndpointUnavailable")));
-        return requestJson<T>("editor/preview", body, { policy: "currentDocument" });
-    },
-    getDocument: () => doc && identity && !source.pausedSession ? { sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, baseId: doc.baseId, path: `resource:${doc.resource}`, root: "", dirty: source.value !== doc.source } : null,
-    applyPatch: async (patch, basis) => {
-        await source.flush();
-        if (!authoringEditable() || doc?.sessionId !== basis.sessionId || doc.baseId !== basis.baseId || source.value !== basis.source || source.serial !== basis.serial || source.authorInputId !== basis.inputId)
-            throw new UiError(uiMessage("hostedShell.hostedProposalBasisChanged"));
-        retain();
-        await source.applyQueryPatches([{ from: patch.from, to: patch.to, insert: patch.text, expected: basis.source.slice(patch.from, patch.to) }], basis, "input.authoring.proposal");
-    },
-    openDocument: async () => { throw new UiError(uiMessage("hostedShell.cannotOpenHostPath")); },
-    notify: message => status(message), prepareAction: async () => {
-        await source.flush();
-        if (!authoringEditable())
-            throw new UiError(uiMessage("hostedShell.checkDraftSaveBeforeEditing"));
-        retain();
-    },
-};
+const authoringHost = createHostedAuthoringHost({
+    document: () => doc,
+    authenticated: () => !!identity,
+    draftReference: () => draft?.reference,
+    editor: source,
+    editable: authoringEditable,
+    authorInputs,
+    request: requestJson,
+    retain,
+    notify: message => status(message),
+});
 const latexAuthoring = new LatexInsertionPanel({ ...authoringHost, selection: () => source.selection, editable: authoringEditable });
 const diagramAuthoring = new DiagramPanel(authoringHost, authoringEditable);
 el<HTMLButtonElement>("latex").onclick = () => { void latexAuthoring.open().catch(error => status(error instanceof Error ? errorUiText(error) : String(error))); };
 el<HTMLButtonElement>("diagram").onclick = () => { void diagramAuthoring.open().catch(error => status(error instanceof Error ? errorUiText(error) : String(error))); };
 const retiredStructureSessions = new Set<string>();
 const retiredStructureSources = new Set<string>();
-function sessionAudience() { return { authorization: authorizationEpoch, credential: token, actor: identity?.actor, generation: identity?.generation, deployment: identity?.deployment }; }
-type HostedSessionAudience = Pick<HostedNodeAudience, "authorization" | "credential" | "actor" | "generation" | "deployment">;
-function sessionAudienceCurrent(captured: HostedSessionAudience): boolean {
-    const current = sessionAudience();
-    return (["authorization", "credential", "actor", "generation", "deployment"] as const).every(key => captured[key] === current[key]);
-}
-async function closeOwnedSession(sessionId: string, captured: HostedSessionAudience): Promise<void> {
-    const entry = hostedWriterRetirements.get(sessionId) ?? { sessionId, audience: captured };
-    hostedWriterRetirements.set(sessionId, entry);
-    if (entry.closing) return entry.closing;
-    const closing = (async () => {
-        if (Array.from(hostedWriterRetirements.values()).some(item => item.waitFor?.target.sessionId === sessionId))
-            await confirmHostedRetirementCuts(sessionId);
-        if (entry.waitFor) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        if (!entry.audience.credential) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        const response = await fetch("/api/hosted/close", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${entry.audience.credential}` }, body: JSON.stringify({ sessionId }), cache: "no-store", keepalive: true, signal: AbortSignal.timeout(10000) });
-        if (response.status === 410) await response.arrayBuffer();
-        else if (!response.ok || (await response.json()).closed !== true) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        if (hostedWriterRetirements.get(sessionId) === entry) hostedWriterRetirements.delete(sessionId);
-    })();
-    entry.closing = closing;
-    try { await closing; } finally { if (entry.closing === closing) entry.closing = undefined; }
-}
-function releaseViewSessions() {
-    const captured = sessionAudience(), selected = doc;
-    const waiting = selected && Array.from(hostedWriterRetirements.values()).some(entry => entry.waitFor?.target.sessionId === selected.sessionId);
-    const input = selected && waiting ? hostedInput(selected) : undefined;
-    const transmission = selected && input ? draftOrder(selected).issued(input) : undefined;
-    const sessions = new Set(retiredStructureSessions);
-    if (selected) sessions.add(selected.sessionId);
-    for (const id of sessions) {
-        const entry = hostedWriterRetirements.get(id) ?? {sessionId:id,audience:captured};
-        if (selected && input) entry.waitFor = {target:selected,input,audience:captured,transmission};
-        hostedWriterRetirements.set(id,entry);
-    }
-    if (selected && input) {
-        if (transmission) bindHostedTransmission(selected,transmission);
-        else if (selected.rights.write) {
-            // Departure is an actual current-input checkpoint. Capture it once;
-            // all subsequent cleanup reuses this original transmission.
-            const issued = issueHostedInput(selected,input,wire=>capturedDraftAck(wire,captured));
-            void issued.result.then(()=>retireHostedWriters(selected,issued.transmission)).catch(()=>{});
-        }
-    }
-    void retryHostedRetirements().catch(()=>{});
-}
-async function confirmHostedRetirementCuts(sessionId: string): Promise<void> {
-    for (const entry of Array.from(hostedWriterRetirements.values())) {
-        while (entry.waitFor?.target.sessionId === sessionId) {
-            const pending = entry.waitFor, transmission = pending.transmission;
-            if (!transmission) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-            const order = draftOrder(pending.target);
-            await order.retry(transmission,wire=>capturedDraftAck(wire,pending.audience));
-            await order.settled();
-            if (entry.waitFor === pending && pending.transmission === transmission) entry.waitFor = undefined;
-        }
-    }
-    if (Array.from(hostedWriterRetirements.values()).some(entry=>entry.waitFor?.target.sessionId===sessionId))
-        throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-}
-async function retryHostedRetirements(): Promise<void> {
-    const waiting = new Set(Array.from(hostedWriterRetirements.values()).flatMap(entry => entry.waitFor ? [entry.waitFor.target.sessionId] : []));
-    for (const id of waiting) {
-        try { await confirmHostedRetirementCuts(id); } catch { /* Keep the exact target cut and both handles. */ }
-    }
-    for (const entry of Array.from(hostedWriterRetirements.values())) if (!entry.waitFor) {
-        try { await closeOwnedSession(entry.sessionId, entry.audience); } catch { /* retain for the next owned cleanup */ }
-    }
-}
-async function capturedDraftAck(wire: Parameters<Parameters<OrderedDraft["persist"]>[1]>[0], captured: HostedSessionAudience): Promise<{ inputRevision: number }> {
-    const response = await fetch("/api/hosted/draft", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${captured.credential}` }, body: JSON.stringify(wire), cache: "no-store", keepalive: true, signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    const ack = await response.json();
-    if (ack.status !== "inputAcknowledged" || !["authorDraft","savedView"].includes(ack.evidence) || ack.inputRevision !== wire.inputRevision) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    return ack;
-}
+const hostedSessions = createHostedSessionLifecycle({
+    audience: () => ({ authorization: authorizationEpoch, credential: token, actor: identity?.actor, generation: identity?.generation, deployment: identity?.deployment }),
+    document: () => doc,
+    draft: () => draft,
+    input: () => source,
+    retiredSessions: () => retiredStructureSessions,
+    request: requestJson,
+    fetch: (path, init) => fetch(path, init),
+});
+const {
+    sessionAudience, sessionAudienceCurrent, closeOwnedSession, releaseViewSessions, retryHostedRetirements,
+    queueHostedWriterRetirement, acknowledgedHostedInput, persistHostedDraft,
+} = hostedSessions;
+const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = createHostedHistoryDelivery({
+    request: requestJson,
+    session: hostedSessions,
+    editor: source,
+    document: () => doc,
+    draft: () => draft,
+    requestEpoch: () => requestEpoch,
+    personalAudience,
+    verifyPersonalIdentity,
+    installStatus: (record, incoming) => history.installStatus(record, incoming),
+    retain,
+    requireComparisonReread: selected => { comparisonRereadRequired.add(selected); },
+    selectDocument: target => { doc = target; },
+    showDraft: (next, replaceClean, fresh) => {
+        draft = next;
+        compareRequired = !replaceClean;
+        el("comparison").hidden = replaceClean;
+        setUiText(el("current"), replaceClean ? "" : fresh.source);
+        setUiText(el("title"), fresh.title);
+    },
+    publishRestore: (target, reference) => {
+        history.documentChanged();
+        controls();
+        queries.authorChanged(true);
+        knowledgeAuthorChanged();
+        void queries.refreshCatalog();
+        publishDocumentReference(target, reference);
+    },
+});
 async function refreshOpenSession() {
     const selected = doc, captured = sessionAudience();
     if (!selected || !identity || selected.sessionId === expiredSessionId)
@@ -742,7 +673,7 @@ recognitionButton.onclick = () => { void recognitionPanel.open().catch(error => 
 el("workspace").querySelector("article > .actions")!.append(recognitionButton);
 const ownerBackup = new HostedOwnerBackup(el("owner-backup"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged });
 const history = new HostedHistory(el("history-list"), requestJson, {
-    context: () => doc && draft ? { resource: doc.resource, sessionId: doc.sessionId, path: `resource:${doc.resource}`, root: "", baseId: doc.baseId, baseSource: doc.source, source: source.value, serial: source.serial, inputId: source.authorInputId, inputRevision: draftOrder(doc).acknowledged(hostedInput(doc)), dirty: source.value !== doc.source, readOnly: !doc.rights.write || source.viewMode === "read", savePending: !!draft.pending, unresolvedSave: compareRequired } : null,
+    context: () => doc && draft ? { resource: doc.resource, sessionId: doc.sessionId, path: `resource:${doc.resource}`, root: "", baseId: doc.baseId, baseSource: doc.source, source: source.value, serial: source.serial, inputId: source.authorInputId, inputRevision: acknowledgedHostedInput(doc), dirty: source.value !== doc.source, readOnly: !doc.rights.write || source.viewMode === "read", savePending: !!draft.pending, unresolvedSave: compareRequired } : null,
     basis: hostedHistoryBasis, pendingChanged: scope => {
         controls();
         if (scope === "readOnly")
@@ -1033,117 +964,11 @@ async function navigateReference(reference: string) {
     }
 }
 /** Read only the staged session. No producer, draft or visible owner is changed. */
-async function readDocumentReference(selected: Doc): Promise<string> {
-    const result = await requestJson<{ resource: string; reference: string }>("navigation/ref", { sessionId: selected.sessionId }, { policy: "scoped", signal: AbortSignal.timeout(10000) });
-    if (result.resource !== selected.resource || typeof result.reference !== "string" || !/^weftext-node:\/\//.test(result.reference))
-        throw new UiError(uiMessage("hostedShell.noteAuthorizedStableIdentityMissing"));
-    return result.reference;
-}
 function publishDocumentReference(selected: Doc, reference: string): void {
     stableReference = { resource: selected.resource, sessionId: selected.sessionId, reference };
     el<HTMLInputElement>("node-reference").value = reference;
     el("stable-link").hidden = false;
     controls();
-}
-async function acknowledgeHistory(record: HostedHistoryRecord): Promise<"applied" | "superseded"> {
-    const selected = doc, epoch = requestEpoch, audience = sessionAudience();
-    if (!selected || !draft || selected.resource !== record.request.resource || !record.status?.result)
-        throw new UiError(uiMessage("hostedShell.openOriginalForRestoreReceipt"));
-    await source.flush();
-    if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-        throw new UiError(uiMessage("hostedShell.objectChangedRestoreReceiptRetained"));
-    const fresh = await requestJson<Doc>("open", { resource: selected.resource, sessionId: selected.sessionId }, { policy: "scoped" });
-    let adopted = false;
-    try {
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        const target = fresh.sessionId === selected.sessionId ? fresh : selected;
-        const reference = await readDocumentReference(target);
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId }, { policy: "currentDocument" });
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        const accepted = history.installStatus(record, confirmed);
-        if (!accepted.result)
-            throw new UiError(uiMessage("hostedShell.restoreResultNoCurrentDeliveryRight"));
-        await retain();
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        source.personalInputReference(target.resource, reference);
-        const installed = currentHostedHistoryResult(record, fresh.source, accepted), buffer = { sessionId: selected.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId };
-        const current: HistoryContext = { ...buffer, path: `resource:${selected.resource}`, root: "", baseId: selected.baseId, baseSource: selected.source, dirty: buffer.source !== selected.source, nodeId: record.basis.nodeId, workspaceId: record.basis.workspaceId };
-        const replaceClean = installed && fresh.sessionId === selected.sessionId && !fresh.recoveredDraftConflict && restoreBufferDisposition(record.basis, current) === "replaceClean";
-        if (replaceClean) source.applyHistorySource(accepted.result.source, buffer);
-        const retainedSource = source.value, originalDraftBase = draft.baseSource;
-        // Keep the initiating producer. A returned comparison never grants
-        // a different writer permission to adopt this editor's later input.
-        if (target !== selected) orderedDrafts.set(target, draftOrder(selected));
-        if (fresh.sessionId !== selected.sessionId) comparisonRereadRequired.add(selected);
-        doc = target;
-        source.open(target.sessionId, target.resource, retainedSource);
-        source.disabled = !target.rights.write;
-        draft = { ...draft, source: retainedSource, baseSource: replaceClean ? fresh.source : originalDraftBase,
-            basis: replaceClean ? { sessionId: target.sessionId, baseId: target.baseId } : draft.basis };
-        compareRequired = !replaceClean;
-        el("comparison").hidden = replaceClean;
-        setUiText(el("current"), replaceClean ? "" : fresh.source);
-        setUiText(el("title"), fresh.title);
-        adopted = target === fresh;
-        retain();
-        history.documentChanged();
-        controls();
-        queries.authorChanged(true);
-        knowledgeAuthorChanged();
-        void queries.refreshCatalog();
-        publishDocumentReference(target, reference);
-        if (target.rights.write) await persistHostedDraft(target,retainedSource);
-        return replaceClean ? "applied" : "superseded";
-    }
-    finally {
-        if (!adopted && fresh.sessionId !== selected.sessionId) {
-            try {
-                await closeOwnedSession(fresh.sessionId, audience);
-            }
-            catch { /* Keep the original receipt even if session cleanup became unavailable. */ }
-        }
-    }
-}
-async function finishUnavailableHistory(record: HostedHistoryRecord): Promise<HostedHistoryUnavailableReview> {
-    const audience = personalAudience(), captured = sessionAudience();
-    if (!unavailableCommittedHistory(record))
-        throw new UiError(uiMessage("hostedHistory.finishDeliveryUnavailable"));
-    if (!audience)
-        throw new UiError(uiMessage("hostedShell.reauthenticateOriginalAccount"));
-    const current = () => {
-        if (!sessionAudienceCurrent(captured) || personalAudience() !== audience)
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-    };
-    const { resource, operationId } = record.request;
-    const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource, operationId }, { policy: "scoped" });
-    current();
-    const status = hostedHistoryStatus(record, confirmed);
-    if (status.guardReason || !unavailableCommittedHistory({ ...record, status }))
-        throw new UiError(uiMessage("hostedShell.originalDeliveryStatusChanged"));
-    const fresh = await requestJson<Doc>("open", { resource }, { policy: "scoped" });
-    if (!fresh || typeof fresh.sessionId !== "string" || !fresh.sessionId)
-        throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
-    let reference: string;
-    try {
-        current();
-        if (fresh.resource !== resource || fresh.rights?.read !== true || typeof fresh.source !== "string" || typeof fresh.title !== "string")
-            throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
-        reference = await readDocumentReference(fresh);
-        current();
-    }
-    finally {
-        try { await closeOwnedSession(fresh.sessionId, captured); }
-        catch { /* Retry only the temporary session's owned cleanup. */ }
-    }
-    current();
-    await verifyPersonalIdentity(audience, captured.authorization);
-    current();
-    return { status, reference, source: fresh.source, title: fresh.title };
 }
 async function openQueryResource(resource: string) {
     const epoch = requestEpoch;
@@ -1681,7 +1506,7 @@ async function open(resource: string) {
     clearNodeNavigation();
     const prior = doc, captured = nodeAudience();
     const current = () => doc === prior && sameHostedNodeAudience(captured, nodeAudience());
-    const sameIdentity = () => { const now = sessionAudience(); return (["authorization", "credential", "actor", "generation", "deployment"] as const).every(key => captured[key] === now[key]); };
+    const sameIdentity = () => sessionAudienceCurrent(captured);
     const authority = async () => {
         if (!sameIdentity())
             return false;
@@ -1838,61 +1663,12 @@ document.addEventListener("keydown", event => {
         void run(() => stepNavigation(event.key === "ArrowLeft" ? -1 : 1));
     }
 });
-const orderedDrafts = new WeakMap<Doc, OrderedDraft>();
-type HostedSessionRetirement = {
-    sessionId: string;
-    audience: HostedSessionAudience;
-    waitFor?: { target: Doc; input: ReturnType<typeof hostedInput>; audience: HostedSessionAudience; transmission?: OrderedDraftTransmission };
-    closing?: Promise<void>;
-};
-const hostedWriterRetirements = new Map<string, HostedSessionRetirement>();
-function queueHostedWriterRetirement(previous: Doc, target: Doc): void {
-    if (previous.sessionId === target.sessionId) return;
-    const input = hostedInput(target);
-    const cut = {target,input,audience:sessionAudience(),transmission:draftOrder(target).issued(input)};
-    for (const entry of hostedWriterRetirements.values()) if (entry.waitFor?.target.sessionId === previous.sessionId) entry.waitFor = cut;
-    hostedWriterRetirements.set(previous.sessionId,{sessionId:previous.sessionId,audience:sessionAudience(),waitFor:cut});
-}
-async function retireHostedWriters(selected: Doc, transmission: OrderedDraftTransmission): Promise<void> {
-    if (draftOrder(selected).acknowledged(transmission) !== transmission.inputRevision) return;
-    for (const entry of hostedWriterRetirements.values()) if (entry.waitFor?.target.sessionId === selected.sessionId && entry.waitFor.transmission === transmission) entry.waitFor = undefined;
-    for (const entry of Array.from(hostedWriterRetirements.values())) if (!entry.waitFor) await closeOwnedSession(entry.sessionId,entry.audience);
-}
-
-function draftOrder(selected: Doc): OrderedDraft { let order = orderedDrafts.get(selected); if (!order) { order = new OrderedDraft(); orderedDrafts.set(selected, order); } return order; }
-function hostedInput(selected: Doc, value = source.value) {
-    return { sessionId: selected.sessionId, source: value, serial: source.serial, inputId: source.authorInputId,
-        ...(doc === selected && draft ? draft.basis?.sessionId === selected.sessionId ? { baseId: draft.basis.baseId } : { retainedBaseSource: draft.baseSource } : { baseId: selected.baseId }) };
-}
-function bindHostedTransmission(selected: Doc, transmission: OrderedDraftTransmission): void {
-    for (const entry of hostedWriterRetirements.values()) if (entry.waitFor?.target.sessionId === selected.sessionId) {
-        entry.waitFor.input = transmission;
-        entry.waitFor.transmission = transmission;
-    }
-}
-function issueHostedInput(selected: Doc, input: ReturnType<typeof hostedInput>, send: Parameters<OrderedDraft["persist"]>[1]) {
-    let transmission!: OrderedDraftTransmission;
-    const result = draftOrder(selected).persist(input,send,cut=>{transmission=cut;bindHostedTransmission(selected,cut);});
-    return {transmission,result};
-}
-async function persistHostedDraft(selected: Doc, value = source.value): Promise<number> {
-    const audience = sessionAudience();
-    const issued = issueHostedInput(selected,hostedInput(selected,value),async wire=>{
-        if (!sessionAudienceCurrent(audience)) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        const ack = await requestJson<{status:string;inputRevision:number;evidence:"authorDraft"|"savedView"}>("draft",wire, { policy: "draftInput" });
-        if (ack.status !== "inputAcknowledged" || !["authorDraft","savedView"].includes(ack.evidence)) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        return ack;
-    });
-    const revision = await issued.result;
-    await retireHostedWriters(selected,issued.transmission);
-    return revision;
-}
 async function hostedHistoryBasis(settle: boolean) {
     const selected = doc, epoch = requestEpoch;
     const basis = await source.historyBasis(settle);
     if (!selected || selected !== doc || epoch !== requestEpoch) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     await persistHostedDraft(selected, basis.source);
-    if (selected !== doc || epoch !== requestEpoch || draftOrder(selected).acknowledged(hostedInput(selected)) === undefined) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
+    if (selected !== doc || epoch !== requestEpoch || acknowledgedHostedInput(selected) === undefined) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     return basis;
 }
 async function save() {
@@ -1912,10 +1688,9 @@ async function save() {
     draft.source = source.value;
     const epoch = requestEpoch;
     const selected = doc;
-    const input = hostedInput(selected);
-    const inputRevision = await persistHostedDraft(selected, input.source);
-    if (epoch !== requestEpoch || doc !== selected || draftOrder(selected).acknowledged(hostedInput(selected)) !== inputRevision) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    const sent = input.source;
+    const sent = source.value;
+    const inputRevision = await persistHostedDraft(selected, sent);
+    if (epoch !== requestEpoch || doc !== selected || acknowledgedHostedInput(selected) !== inputRevision) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     const op = crypto.randomUUID();
     // Freeze the exact wire independently of the mutable editor before hashing.
     const frozen = freezeOriginalAttempt(freezeHostedSave({ ...draft, source: sent }, selected.sessionId, selected.baseId, op, inputRevision), "save");
@@ -2036,7 +1811,10 @@ function scheduleCurrentDraft() {
     }, 800);
 }
 el<HTMLFormElement>("login").onsubmit = e => { e.preventDefault(); token = el<HTMLInputElement>("token").value.trim(); void run(connect); };
-el("logout").onclick = () => { clearDisplay(uiMessage("hostedShell.signedOut"), true); el<HTMLInputElement>("token").value = ""; };
+bindHostedSessionDeparture({
+    logout: el<HTMLButtonElement>("logout"), credential: el<HTMLInputElement>("token"), page: window,
+    clearDisplay, disposeInterfaceLocale: () => interfaceLocale?.dispose(), retain, releaseViewSessions,
+});
 el("refresh").onclick = () => void run(async () => {
     const epoch = requestEpoch, current = await requestJson<Me>("me", undefined, { policy: "identity" });
     if (epoch !== requestEpoch)
@@ -2182,15 +1960,6 @@ window.addEventListener("beforeunload", e => {
     if (personalInputs.pending() || personalControls.inspect().producers.some(producer => producer.unapplied || producer.nativePending || producer.pendingDeliveries) || structures.hasPending || media.hasPending || library.hasPending || history.hasPending() || draft && (draft.pending || draft.source !== draft.baseSource)) {
         e.preventDefault();
     }
-});
-window.addEventListener("pagehide", e => {
-    if (e.persisted)
-        return;
-    try {
-        retain();
-    }
-    catch { /* A storage refusal must not prevent session release. */ }
-    releaseViewSessions();
 });
 setInterval(() => {
     if (!identity || busy)

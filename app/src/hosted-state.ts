@@ -10,6 +10,25 @@ export interface HostedSaveRequest {
     source: string;
     definitionReservations?: string[];
 }
+type Rights = {
+    read: boolean;
+    write: boolean;
+    history: boolean;
+    download: boolean;
+};
+export type HostedDocument = {
+    viewInputId?: string;
+    resource: string;
+    title: string;
+    sessionId: string;
+    baseId: string;
+    source: string;
+    recoveredDraft?: string;
+    recoveredDraftBaseSource?: string;
+    recoveredDraftWitness?: string;
+    recoveredDraftConflict: boolean;
+    rights: Rights;
+};
 export interface HostedDraft {
     /** Exact live producer and original Base; absent means retained/unknown. */
     basis?: { sessionId: string; baseId: string };

@@ -20,6 +20,7 @@ try {
   server.middlewares.use('/__diagram_acceptance', (_, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(`<!doctype html><meta charset="utf-8"><body><script type="module">
     import '/src/ui-locale-default.ts';
     import { DiagramPanel } from '/src/diagram-ui.ts';
+    import '/src/diagram.css';
     import { diagramOccurrences } from '/src/diagram-state.ts';
     import { renderDiagramPng } from '/src/diagram-render.ts';
     window.basis = { sessionId:'owned',baseId:'base',serial:1,path:'owned.typ',root:'owned',source:'原稿\\n' };

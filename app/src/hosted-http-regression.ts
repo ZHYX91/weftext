@@ -1,6 +1,6 @@
 // Invoked by scripts/test_hosted_history.py against its disposable hosted server.
-// Production functions and OrderedDraft run unchanged; only DOM/editor boundaries
-// use the existing lifecycle fixture. HTTP always crosses hosted authorization.
+// Run the production session and history owners through the shared shell fixture.
+// Requests cross the real hosted authorization boundary.
 import "./ui-locale-default";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
