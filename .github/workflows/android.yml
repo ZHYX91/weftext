@@ -1,0 +1,77 @@
+name: Android host compile checks
+
+on:
+  push:
+    branches: [main, 'test/android-host-*']
+    paths: &android_paths
+      - 'platforms/android/**'
+      - 'scripts/android.py'
+      - 'scripts/test_android_entry.py'
+      - 'scripts/check_ci_checkout.py'
+      - 'docs/ANDROID*'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths: *android_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-host-compile:
+    name: AAR, lint, JVM tests and two-ABI instrumentation compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7'
+          verify-signature: true
+      - name: Verify Android entry contracts and sources
+        run: |
+          python -B scripts/test_android_entry.py
+          python -B scripts/android.py check
+      - name: Provision exact Android SDK packages and verified Gradle
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$tools"
+          mkdir "$tools/sdk"
+          cp -a "$ANDROID_HOME/licenses" "$tools/sdk/licenses"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" --sdk_root="$tools/sdk" --channel=0 --install \
+            'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' </dev/null
+          archive="$tools/gradle-8.13-bin.zip"
+          curl --fail --silent --show-error --location --retry 2 \
+            https://services.gradle.org/distributions/gradle-8.13-bin.zip --output "$archive"
+          printf '%s  %s\n' '20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78' "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$tools"
+      - name: Compile Android host and instrumentation
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -B scripts/android.py ci-build \
+            --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" \
+            --ndk "$tools/sdk/ndk/28.2.13676358" \
+            --state-root "$RUNNER_TEMP/weftext-android-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --allow-dependency-downloads
+      - run: python -B scripts/check_ci_checkout.py
+      - name: Preserve compile receipt and log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
+            ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/gradle.log
+          if-no-files-found: ignore
+          retention-days: 7

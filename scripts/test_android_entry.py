@@ -1,0 +1,187 @@
+"""Android checkout, receipt and manifest checks without SDK/guest side effects."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import android
+
+
+runner = android.device_module()
+
+
+class AndroidEntryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.workspace = self.root / "project"
+        self.primary = self.workspace / "repos" / "weftext"
+        self.common = self.primary / ".git"
+        (self.common / "objects").mkdir(parents=True)
+        (self.primary / "README.md").write_text("Weftext", encoding="utf-8")
+
+    def test_primary_and_reciprocal_linked_checkout_select_same_workspace(self):
+        checkout = self.root / "elsewhere" / "candidate"
+        checkout.mkdir(parents=True)
+        registration = self.common / "worktrees" / "candidate"
+        registration.mkdir(parents=True)
+        (registration / "commondir").write_text("../..\n", encoding="utf-8")
+        (registration / "gitdir").write_text(str(checkout / ".git") + "\n", encoding="utf-8")
+        (checkout / ".git").write_text("gitdir: " + str(registration) + "\n", encoding="utf-8")
+
+        self.assertEqual(runner.workspace_for(self.primary), self.workspace)
+        self.assertEqual(runner.workspace_for(checkout), self.workspace)
+
+        copied = self.root / "copy"
+        copied.mkdir()
+        (copied / ".git").write_bytes((checkout / ".git").read_bytes())
+        with self.assertRaisesRegex(ValueError, "not reciprocal"):
+            runner.workspace_for(copied)
+
+    def test_android_state_is_confined_to_current_build_tree(self):
+        allowed = self.workspace / "runtime" / "build"
+        child = allowed / "android"
+        self.assertEqual(runner.owned_build_path(self.workspace, child, exists=False), child)
+        self.assertFalse(child.exists())
+        for rejected in (allowed, self.workspace / ".workspace" / "build" / "android", self.root / "android"):
+            with self.subTest(rejected=rejected), self.assertRaisesRegex(ValueError, "runtime/build"):
+                runner.owned_build_path(self.workspace, rejected, exists=False)
+
+    def test_ci_compile_requires_exact_hosted_checkout_and_fresh_attempt_path(self):
+        checkout = self.primary
+        temp = self.root / "runner-temp"
+        temp.mkdir()
+        attempt = temp / "weftext-android-18-2"
+        environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_ARCH": "X64",
+                       "GITHUB_WORKSPACE": str(checkout), "GITHUB_SHA": "a" * 40, "RUNNER_TEMP": str(temp),
+                       "GITHUB_RUN_ID": "18", "GITHUB_RUN_ATTEMPT": "2"}
+        with (patch.dict(os.environ, environment, clear=True), patch.object(android.sys, "platform", "linux"),
+              patch.object(android, "ROOT", checkout), patch.object(Path, "cwd", return_value=checkout),
+              patch("check_ci_checkout.main", return_value=0) as verify_checkout):
+            self.assertEqual(android.github_compile_state(str(attempt)), (attempt, "a" * 40))
+            verify_checkout.assert_called_once_with()
+            self.assertFalse(attempt.exists())
+
+            with self.assertRaisesRegex(ValueError, "per-attempt RUNNER_TEMP"):
+                android.github_compile_state(str(temp / "weftext-android-18-1"))
+            attempt.mkdir()
+            with self.assertRaisesRegex(ValueError, "must be fresh"):
+                android.github_compile_state(str(attempt))
+            with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), self.assertRaisesRegex(ValueError, "GitHub-hosted"):
+                android.github_compile_state(str(attempt))
+
+    def test_build_result_requires_origin_checkout_and_exact_instrumentation_role(self):
+        run = self.workspace / "runtime" / "build" / "android" / "run"
+        run.mkdir(parents=True)
+        receipt = run / "result.json"
+        apk = run / "fixture.apk"
+        apk.write_bytes(b"artifact-role-placeholder")
+        apk_sha = android.digest(apk)
+        entry_sha = android.digest(android.ROOT / "scripts" / "android.py")
+        result = {"kind": "androidHostBuild", "workspace": str(self.workspace), "repository": str(android.ROOT),
+                  "runDirectory": str(run), "state": "passed", "exitCode": 0, "sourcesUnchanged": True,
+                  "entrySha256": entry_sha, "sources": {"scripts/android.py": entry_sha},
+                  "tasks": [":host:assembleDebugAndroidTest"], "artifacts": {apk.name: apk_sha},
+                  "artifactRoles": {"osInstrumentation": {"path": apk.name, "sha256": apk_sha}}}
+        receipt.write_text(json.dumps(result), encoding="utf-8")
+        self.assertEqual(runner._build_proof(receipt, self.workspace), (result, apk, apk_sha))
+
+        result["repository"] = str(self.primary)
+        receipt.write_text(json.dumps(result), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "immutable actual Android build"):
+            runner._build_proof(receipt, self.workspace)
+
+        result["repository"] = str(android.ROOT)
+        result["kind"] = "androidHostedCompile"
+        receipt.write_text(json.dumps(result), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "immutable actual Android build"):
+            runner._build_proof(receipt, self.workspace)
+
+        result["kind"] = "androidHostBuild"
+        result["artifactRoles"]["osInstrumentation"]["sha256"] = "0" * 64
+        receipt.write_text(json.dumps(result), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "actual build artifact map"):
+            runner._build_proof(receipt, self.workspace)
+
+    def test_driver_does_not_parse_changed_plan_bytes(self):
+        plan = self.root / "plan.json"
+        plan.write_bytes(b"{}"); original_sha = hashlib.sha256(b"{}").hexdigest()
+        plan.write_bytes(b"{malformed")
+        with self.assertRaisesRegex(ValueError, "exact SHA256"):
+            runner.validate_plan(plan, original_sha, allow_supervisor_files=True)
+
+    def test_aapt2_manifest_observation_requires_target_sdk_35(self):
+        aapt = '''  E: manifest (line=2)
+    A: package="org.weftext.android.host.test" (Raw: "org.weftext.android.host.test")
+      E: uses-sdk (line=5)
+        A: http://schemas.android.com/apk/res/android:minSdkVersion(0x0101020c)=30
+        A: http://schemas.android.com/apk/res/android:targetSdkVersion(0x01010270)=35
+      E: instrumentation (line=11)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.test.runner.AndroidJUnitRunner"
+        A: http://schemas.android.com/apk/res/android:targetPackage(0x01010021)="org.weftext.android.host.test"
+'''
+        expected = {"package": "org.weftext.android.host.test", "runner": "androidx.test.runner.AndroidJUnitRunner",
+                    "targetPackage": "org.weftext.android.host.test", "minSdkVersion": 30, "targetSdkVersion": 35}
+        runner._verify_dump(aapt, expected)
+        with self.assertRaisesRegex(ValueError, "Manifest observation disagrees"):
+            runner._verify_dump(aapt.replace("=35", "=30"), expected)
+
+    def test_native_probe_artifact_roles_verify_both_elf_machines_and_exclude_aar(self):
+        apk = self.root / "fixture.apk"
+        aar = self.root / "host.aar"
+        native = "libweftext_storage_probe.so"
+
+        def header(machine):
+            image = bytearray(64)
+            image[:7] = b"\x7fELF\x02\x01\x01"
+            struct.pack_into("<HH", image, 16, 3, machine)
+            return image
+
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr(f"lib/x86_64/{native}", header(62))
+            archive.writestr(f"lib/arm64-v8a/{native}", header(183))
+        with zipfile.ZipFile(aar, "w") as archive:
+            archive.writestr("AndroidManifest.xml", b"library manifest")
+        self.assertEqual(runner.instrumentation_probe_libraries(apk, aar), {
+            "x86_64": hashlib.sha256(header(62)).hexdigest(),
+            "arm64-v8a": hashlib.sha256(header(183)).hexdigest(),
+        })
+
+        with zipfile.ZipFile(aar, "a") as archive:
+            archive.writestr(f"jni/arm64-v8a/{native}", header(183))
+        with self.assertRaisesRegex(ValueError, "must never ship in the host AAR"):
+            runner.instrumentation_probe_libraries(apk, aar)
+
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr(f"lib/x86_64/{native}", header(183))
+        with self.assertRaisesRegex(ValueError, "ELF ABI mismatch"):
+            runner.instrumentation_probe_libraries(apk)
+
+    def test_emulator_probe_evidence_is_separate_from_persistent_identity(self):
+        test_class = "org.weftext.android.host.FrozenWorkerBoundaryTest"
+        storage = {"abi": "x86_64", "mechanismsObserved": True,
+                   "qualifiedCoreIdentity": False, "powerLossVerified": False,
+                   "exclusiveFileTokenObserved": False, "fileTokenErrno": 95}
+
+        def output(facts):
+            return (f"INSTRUMENTATION_STATUS: weftextPrivateStorageFacts={json.dumps(facts)}\n"
+                    "INSTRUMENTATION_STATUS_CODE: 2\n"
+                    f"INSTRUMENTATION_STATUS: class={test_class}\n"
+                    "INSTRUMENTATION_STATUS: test=measureNativeAppPrivateStorageMechanisms\n"
+                    "INSTRUMENTATION_STATUS: numtests=1\n"
+                    "INSTRUMENTATION_STATUS_CODE: 0\n"
+                    "INSTRUMENTATION_CODE: -1\n")
+
+        self.assertEqual(runner._instrumentation(output(storage), test_class, 1)["privateStorage"], storage)
+        with self.assertRaisesRegex(ValueError, "reviewed x86_64 mechanisms"):
+            runner._instrumentation(output(dict(storage, qualifiedCoreIdentity=True)), test_class, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

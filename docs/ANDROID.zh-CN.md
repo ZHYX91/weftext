@@ -33,18 +33,28 @@ worker→owner Binder 回调绑定原任务号，owner 读取内核 calling PID/
 
 `androidTest` 的六项 Probe 测试只测隔离 UID、私有文件/网络拒绝、取消/watchdog、32 MiB 完整回复摘要、实际身份已观测后立即死亡连续三次及 app-private 文件系统/进程事实，明确不是 Engine 实现或产品功能验收。Java 没有提供的 birth/opaque 资格保持未测，不把 inode 当 Core 持久身份；祖先 FD 拒绝也按原错误记录。
 
+私有文件探针由 App 独占创建原件，跨隔离调用持有原 FD，并从同一路径重开核对设备、inode、长度与字节。实际 `ENOENT` 记录为隔离进程视图下的路径不可见，`EACCES`／`EPERM` 记录为权限拒绝。成功打开或其他错误使测试失败。网络探针只接受实际 `EACCES`／`EPERM`。
+
+第七项是单独的 NDK 存储探针，只进入 instrumentation APK。它从 Android 提供的 `noBackupFilesDir` 实际 FD 开始。已有真机探针记录过 `/data/user/0` 的符号链接和更高祖先的访问拒绝。原生探针对单个自有目录验证 FD 相对操作、同设备、拒绝符号链接、独占创建和相斥 `flock`、`renameat2(RENAME_NOREPLACE)` 的碰撞和发布、文件和目录 `fsync`、精确字节重开及清理后缺失；任一必需操作失败将记录阶段及 errno 并使该用例失败。
+
+`statx` 分别记录出生时间在重开与替换对象间的关系。独立的可选分支使用 `XATTR_CREATE` 写入 `user.*` 测试令牌，核验拒绝覆盖、重命名、全部数据文件 FD 关闭后重开，以及同名同字节重建后令牌未继承。xattr 不可用或观察不符时保留独立阶段和 errno。探针不执行 Android 15／16 App 系统调用名单外的原始 `openat2` 或 `name_to_handle_at`。该测试不建立跨进程重启、设备重启或实际断电的可靠性，也不授予 Core 持久身份资格。SAF 文件仍由明示导入与交付接入。正式 Android Core 只能落到其合格的应用私有库。
+
 ## 构建与验收
 
 单一入口：
 
 ```text
 python scripts/android.py check
-python scripts/android.py build --gradle-home <绝对Gradle8.13目录> --sdk <绝对SDK目录> --java-home <绝对JDK目录> --state-root <本工作区.workspace/build下独占目录>
+python scripts/android.py build --gradle-home <绝对Gradle8.13目录> --sdk <绝对SDK目录> --java-home <绝对JDK目录> --ndk <绝对NDK-r28c目录> --state-root <本工作区runtime/build下独占目录>
 ```
 
-默认离线；首次依赖下载须显式加 `--allow-dependency-downloads`。要求 SDK 35、build-tools 35.0.0、JDK 21、Gradle 8.13；固定 AGP 8.13.2、Kotlin 2.3.21、AndroidX Webkit 1.14.0，minSdk 30。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
+默认离线；首次依赖下载须显式加 `--allow-dependency-downloads`。要求 SDK 35、build-tools 35.0.0、JDK 21、Gradle 8.13 和 NDK r28c（28.2.13676358）；固定 AGP 8.13.2、Kotlin 2.3.21、AndroidX Webkit 1.14.0，minSdk 30。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
 
-实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`；后两项编制 OS instrumentation fixture APK，不运行或安装设备 APK。
+Windows 构建和设备入口接受工作区 `repos/weftext` 主检出或 Git 双向登记指向它的 linked worktree。状态、构建回执和设备计划归该工作区的 `runtime/build`。计划使用当前同一检出的成功 Windows 构建回执，并核对其源码和 APK 摘要。
+
+实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`。最后两项编制 OS instrumentation fixture APK。构建核验实际 APK 的 `minSdkVersion=30`、`targetSdkVersion=35`、instrumentation 身份及 x86_64／arm64-v8a NDK 库，且核对宿主 AAR 未包含该探针。设备入口在安装前用固定 SDK 的 `aapt2` 独立复核清单。
+
+GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产物检查。它核对 `GITHUB_SHA` 的干净检出，使用每次尝试的新 `RUNNER_TEMP` 目录、通过 SHA-256 核验的 Gradle 8.13、Temurin 21.0.10+7、Android Platform 35 revision 2、build-tools 35.0.0 和 NDK r28c。独立验证 Android 候选时，将包含 Android 工作流路径变更的准确提交推到 `test/android-host-*` 分支，回执绑定该次 push 的 `GITHUB_SHA`。回执和日志记录 AAR、JVM、lint 与双 ABI instrumentation 编译。设备验收仍走独立 Windows 原生设备入口。
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 
@@ -56,4 +66,4 @@ Windows SDK 本身仍读取当前用户已初始化的通用 console token 与 A
 
 实际阶段须分别记录：源静态检查；AAR/单元/lint；自有 headless AVD 的 OS 负例；真实 Core/JNI 离线编辑、原号恢复和导入导出；系统 IME 组合/选区/撤销、键盘、旋转、返回、进程重建、权限撤销、unknown 交付；双语实际 UI 与无障碍。未运行的阶段保持未验。模拟器须本工作区独占配置，不复用其他项目 AVD。
 
-依据：[Android 原生桥安全](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)、[SAF](https://developer.android.com/training/data-storage/shared/documents-files)、[SharedMemory](https://developer.android.com/reference/kotlin/android/os/SharedMemory)、[独立隔离绑定](https://developer.android.com/reference/android/content/Context#bindIsolatedService(android.content.Intent,int,java.lang.String,java.util.concurrent.Executor,android.content.ServiceConnection))、[AGP 8.13](https://developer.android.com/build/releases/agp-8-13-0-release-notes)。
+依据：[Android 原生桥安全](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)、[SAF](https://developer.android.com/training/data-storage/shared/documents-files)、[SharedMemory](https://developer.android.com/reference/kotlin/android/os/SharedMemory)、[独立隔离绑定](https://developer.android.com/reference/android/content/Context#bindIsolatedService(android.content.Intent,int,java.lang.String,java.util.concurrent.Executor,android.content.ServiceConnection))、[AGP 8.13](https://developer.android.com/build/releases/agp-8-13-0-release-notes)、[NDK Clang 目标](https://developer.android.com/ndk/guides/other_build_systems)、[Android 15 Bionic App 系统调用规则生成器](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/libc/tools/genseccomp.py)。

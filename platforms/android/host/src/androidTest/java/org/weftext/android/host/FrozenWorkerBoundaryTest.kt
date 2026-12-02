@@ -4,13 +4,17 @@ import android.content.ComponentName
 import android.os.Process
 import android.os.Bundle
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.DataInputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
@@ -32,20 +36,20 @@ class ProbeFrozenWorkerService : FrozenWorkerService() {
         }
         if (input == "facts") return strictUtf8(systemFacts().toString())
         if (input.startsWith("private:")) {
-            val denied = try {
+            val privateErrno = try {
                 val file = Os.open(input.removePrefix("private:"), OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
-                Os.close(file); false
+                Os.close(file); 0
             } catch (error: ErrnoException) {
-                error.errno == OsConstants.EACCES || error.errno == OsConstants.EPERM
+                error.errno
             }
-            check(denied) { "probePrivateFileReadable" }
-            val networkDenied = try {
+            val socketErrno = try {
                 val socket = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_STREAM, 0)
-                Os.close(socket); false
+                Os.close(socket); 0
             } catch (error: ErrnoException) {
-                error.errno == OsConstants.EACCES || error.errno == OsConstants.EPERM
+                error.errno
             }
-            check(networkDenied) { "probeNetworkNotDenied" }
+            return strictUtf8(JSONObject().put("privateErrno", privateErrno)
+                .put("socketErrno", socketErrno).toString())
         }
         return exactWire // Explicitly tests byte transport, not frozen Engine JSON execution.
     }
@@ -58,15 +62,50 @@ class FrozenWorkerBoundaryTest {
 
     @Test fun isolatedUidCannotReadOwnerOrCreateNetworkSocket() {
         val marker = File(context.noBackupFilesDir, "worker-probe-${UUID.randomUUID()}")
-        marker.outputStream().use { it.write("owner-private".toByteArray()) }
+        val expected = strictUtf8("owner-private")
+        val readFlags = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW
+        val created = Os.open(marker.path, OsConstants.O_WRONLY or OsConstants.O_CREAT or
+            OsConstants.O_EXCL or OsConstants.O_NOFOLLOW, 0x180)
         try {
-            val bytes = strictUtf8("private:" + marker.absolutePath)
-            val job = client().start(FrozenWorkKind.RENDER, bytes, 5_000)
-            val result = job.result.get(10, TimeUnit.SECONDS)
-            assertArrayEquals(bytes, result.bytes)
-            assertNotEquals(Process.myUid(), result.identity.uid)
-            assertNotEquals(Process.myPid(), result.identity.pid)
-            job.terminated.get(10, TimeUnit.SECONDS)
+            FileOutputStream(created).use { it.write(expected); created.sync() }
+            val original = Os.open(marker.path, readFlags, 0)
+            FileInputStream(original).use { source ->
+                val before = Os.fstat(original)
+                assertTrue(OsConstants.S_ISREG(before.st_mode))
+                assertEquals(expected.size.toLong(), before.st_size)
+                assertFixtureBytes(expected, source)
+
+                val job = client().start(FrozenWorkKind.RENDER, strictUtf8("private:" + marker.absolutePath), 5_000)
+                val result = job.result.get(10, TimeUnit.SECONDS)
+                job.terminated.get(10, TimeUnit.SECONDS)
+                assertNotEquals(Process.myUid(), result.identity.uid)
+                assertNotEquals(Process.myPid(), result.identity.pid)
+
+                val reopened = Os.open(marker.path, readFlags, 0)
+                FileInputStream(reopened).use { stream ->
+                    val after = Os.fstat(reopened)
+                    assertEquals(before.st_dev, after.st_dev)
+                    assertEquals(before.st_ino, after.st_ino)
+                    assertEquals(before.st_size, after.st_size)
+                    assertFixtureBytes(expected, stream)
+                }
+                val observation = JSONObject(strictText(result.bytes))
+                val privateErrno = observation.getInt("privateErrno")
+                val socketErrno = observation.getInt("socketErrno")
+                val privateObservation = when (privateErrno) {
+                    OsConstants.ENOENT -> "invisiblePath"
+                    OsConstants.EACCES, OsConstants.EPERM -> "permissionDenied"
+                    0 -> "opened"
+                    else -> "unexpectedError"
+                }
+                reportProbe("privateAndNetworkDenied", result.identity, observation
+                    .put("privateObservation", privateObservation)
+                    .put("ownerFixtureUnchanged", true).put("terminatedObserved", true))
+                assertTrue("Private open errno $privateErrno ($privateObservation)",
+                    privateObservation == "invisiblePath" || privateObservation == "permissionDenied")
+                assertTrue("Network socket errno $socketErrno", socketErrno == OsConstants.EACCES ||
+                    socketErrno == OsConstants.EPERM)
+            }
         } finally { check(marker.delete()) { "ownedProbeCleanup" } }
     }
 
@@ -174,6 +213,36 @@ class FrozenWorkerBoundaryTest {
             java.nio.file.Files.delete(directory.toPath())
         }
     }
+
+    @Test fun measureNativeAppPrivateStorageMechanisms() {
+        val fixture = "weftext-storage-${UUID.randomUUID().toString().replace("-", "")}"
+        val fd = Os.open(context.noBackupFilesDir.path,
+            OsConstants.O_RDONLY or OsConstants.O_DIRECTORY or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC, 0)
+        val report = try {
+            ParcelFileDescriptor.dup(fd).use { root ->
+                JSONObject(NativePrivateStorageProbe.inspect(root.fd, fixture))
+            }
+        } finally { Os.close(fd) }
+        report.put("sdk", Build.VERSION.SDK_INT).put("uid", Process.myUid()).put("fixture", fixture)
+        InstrumentationRegistry.getInstrumentation().sendStatus(2,
+            Bundle().apply { putString("weftextPrivateStorageFacts", report.toString()) })
+        assertTrue("ABI did not load for the actual device", Build.SUPPORTED_64_BIT_ABIS.contains(report.getString("abi")))
+        assertTrue("Storage qualification probe failed: $report", report.getBoolean("mechanismsObserved"))
+        assertFalse(report.getBoolean("qualifiedCoreIdentity"))
+        assertFalse(report.getBoolean("powerLossVerified"))
+    }
+}
+
+private object NativePrivateStorageProbe {
+    init { System.loadLibrary("weftext_storage_probe") }
+    external fun inspect(rootFd: Int, fixtureName: String): String
+}
+
+private fun assertFixtureBytes(expected: ByteArray, stream: FileInputStream) {
+    val actual = ByteArray(expected.size)
+    DataInputStream(stream).readFully(actual)
+    assertEquals(-1, stream.read())
+    assertArrayEquals(expected, actual)
 }
 
 private fun systemFacts(): JSONObject {
