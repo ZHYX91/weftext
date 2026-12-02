@@ -3967,7 +3967,7 @@ mod tests {
                 base_id: Some(document.base_id.clone()),
                 retained_base_source: None,
             };
-            let draft = crate::draft(State(state.clone()), RequestJson(request));
+            let draft = crate::draft(State(state.clone()), None, RequestJson(request));
             tokio::pin!(draft);
             assert!(poll_fn(|cx| Poll::Ready(draft.as_mut().poll(cx).is_pending())).await);
             query_continue.send(()).unwrap();
