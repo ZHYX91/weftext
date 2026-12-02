@@ -1,0 +1,302 @@
+//! Read authority for an Android app-private storage descriptor.
+//!
+//! The trusted Application supplies an FD opened from its own
+//! `noBackupFilesDir`. Kernel ownership and mount evidence constrain each
+//! subsequent open. The advisory lease coordinates other instances of this
+//! same owner. The API does not enroll a Core profile or mutate storage.
+
+use std::ffi::{CStr, CString, OsStr};
+use std::fs::{File, Metadata};
+use std::io::{self, Read};
+use std::mem::MaybeUninit;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+
+// Android filesystem app IDs, including secondary users and work profiles.
+const APP_ID_OFFSET: u32 = 100_000;
+const FIRST_APP_ID: u32 = 10_000;
+const LAST_APP_ID: u32 = 19_999;
+const OBJECT_TOKEN_ATTRIBUTE: &CStr = c"user.weftext.app-private-object-v1";
+const TOKEN_BYTES: usize = 16;
+const MAX_COMPONENT_BYTES: usize = 255;
+const MAX_RELATIVE_PATH_BYTES: usize = 4095;
+
+/// An expected object token supplied by the trusted owner.
+/// Its value is an identity witness. Directory and process authorization
+/// come from the descriptor and the enclosing application scope.
+#[derive(Clone, Copy)]
+pub struct AndroidStorageToken([u8; TOKEN_BYTES]);
+
+impl AndroidStorageToken {
+    pub fn from_bytes(bytes: [u8; TOKEN_BYTES]) -> io::Result<Self> {
+        if bytes == [0; TOKEN_BYTES] {
+            return Err(invalid_input("An Android storage token must be nonzero"));
+        }
+        Ok(Self(bytes))
+    }
+}
+
+/// A held Android app-private directory and an independent exclusive lease.
+/// The mount ID qualifies this live scope only.
+pub struct AndroidPrivateStorage {
+    root: File,
+    uid: u32,
+    mount: u64,
+}
+
+impl AndroidPrivateStorage {
+    /// The Application supplies its actual framework `noBackupFilesDir` FD.
+    /// This constructor deliberately has no path-based or renderer entry point.
+    pub fn qualify(no_backup: OwnedFd) -> io::Result<Self> {
+        // SAFETY: getuid and geteuid only observe the current process credentials.
+        let (real_uid, uid) = unsafe { (libc::getuid(), libc::geteuid()) };
+        if uid != real_uid || !(FIRST_APP_ID..=LAST_APP_ID).contains(&(uid % APP_ID_OFFSET)) {
+            return Err(denied(
+                "Android storage requires the application process UID",
+            ));
+        }
+
+        let original = File::from(no_backup);
+        let original_metadata = qualify_metadata(&original, uid, Kind::Directory)?;
+        let mount = observed_mount(&original)?;
+        // A dup would share the existing open-file description and its lock.
+        // The new description is private to this capability for its lifetime.
+        let root = open_relative(&original, c".", Kind::Directory)?;
+        let reopened_metadata = qualify_metadata(&root, uid, Kind::Directory)?;
+        require_mount(&root, mount)?;
+        if reopened_metadata.dev() != original_metadata.dev()
+            || reopened_metadata.ino() != original_metadata.ino()
+        {
+            return Err(denied("The reopened Android lease directory changed"));
+        }
+        // SAFETY: root owns the live FD and retains it until the lease ends.
+        if unsafe { libc::flock(root.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self { root, uid, mount })
+    }
+
+    /// Open an existing directory by canonical, UTF-8 components under the held
+    /// root. Its original token must already be attached to the selected FD.
+    pub fn open_original_directory(
+        &self,
+        relative: &Path,
+        expected: AndroidStorageToken,
+    ) -> io::Result<AndroidOriginalDirectory<'_>> {
+        let bytes = relative.as_os_str().as_bytes();
+        if bytes.len() > MAX_RELATIVE_PATH_BYTES {
+            return Err(invalid_input(
+                "Android storage relative path exceeds its byte limit",
+            ));
+        }
+        let components = bytes
+            .split(|byte| *byte == b'/')
+            .map(name_component)
+            .collect::<io::Result<Vec<_>>>()?;
+        let mut directory = self.root.try_clone()?;
+        for component in components {
+            directory = self.open_owned(&directory, &component, Kind::Directory)?;
+        }
+        require_original_token(&directory, expected)?;
+        Ok(AndroidOriginalDirectory {
+            directory,
+            owner: self,
+        })
+    }
+
+    fn open_owned(&self, parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
+        let opened = open_relative(parent, name, kind)?;
+        qualify_metadata(&opened, self.uid, kind)?;
+        require_mount(&opened, self.mount)?;
+        Ok(opened)
+    }
+}
+
+/// The original directory, tied to its live `noBackupFilesDir` owner and lease.
+pub struct AndroidOriginalDirectory<'owner> {
+    directory: File,
+    owner: &'owner AndroidPrivateStorage,
+}
+
+impl AndroidOriginalDirectory<'_> {
+    /// Read an existing single-link regular file relative to the original
+    /// directory. This method accepts one exact entry name.
+    pub fn open_original_file(
+        &self,
+        leaf: &OsStr,
+        expected: AndroidStorageToken,
+    ) -> io::Result<AndroidOriginalFile<'_>> {
+        let name = name_component(leaf.as_bytes())?;
+        let file = self.owner.open_owned(&self.directory, &name, Kind::File)?;
+        require_original_token(&file, expected)?;
+        Ok(AndroidOriginalFile {
+            file,
+            _owner: self.owner,
+        })
+    }
+}
+
+/// A read-only original file. It cannot escape its directory owner's lease.
+pub struct AndroidOriginalFile<'owner> {
+    file: File,
+    _owner: &'owner AndroidPrivateStorage,
+}
+
+impl Read for AndroidOriginalFile<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buffer)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Directory,
+    File,
+}
+
+fn invalid_input(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn denied(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, message)
+}
+
+fn name_component(bytes: &[u8]) -> io::Result<CString> {
+    if bytes.is_empty()
+        || bytes.len() > MAX_COMPONENT_BYTES
+        || bytes == b"."
+        || bytes == b".."
+        || bytes.contains(&b'/')
+        || std::str::from_utf8(bytes).is_err()
+    {
+        return Err(invalid_input("Invalid Android storage name component"));
+    }
+    CString::new(bytes).map_err(|_| invalid_input("Android storage name contains NUL"))
+}
+
+fn open_relative(parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
+    let kind_flags = match kind {
+        Kind::Directory => libc::O_DIRECTORY,
+        Kind::File => libc::O_NONBLOCK,
+    };
+    // SAFETY: name is terminated and parent remains open across the call.
+    // The flags cannot create, truncate or follow a symlink at this leaf.
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | kind_flags,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful openat returned a new descriptor owned by the caller.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+fn qualify_metadata(file: &File, uid: u32, kind: Kind) -> io::Result<Metadata> {
+    let metadata = file.metadata()?;
+    let matching_kind = match kind {
+        Kind::Directory => metadata.is_dir(),
+        Kind::File => metadata.is_file() && metadata.nlink() == 1,
+    };
+    let mode = metadata.mode();
+    if !matching_kind
+        || metadata.uid() != uid
+        || mode & libc::S_IWOTH != 0
+        || (mode & libc::S_IWGRP != 0 && metadata.gid() != uid)
+    {
+        return Err(denied(
+            "Android storage object has unqualified type, owner or mode",
+        ));
+    }
+    Ok(metadata)
+}
+
+fn observed_mount(file: &File) -> io::Result<u64> {
+    let mut observation = MaybeUninit::<libc::statx>::zeroed();
+    // SAFETY: the FD is live, the empty path selects that exact FD and the
+    // output points to a full writable statx buffer for the pinned Android ABI.
+    let status = unsafe {
+        libc::statx(
+            file.as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH,
+            libc::STATX_MNT_ID,
+            observation.as_mut_ptr(),
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: statx succeeded, and unreported integer fields started at zero.
+    let observation = unsafe { observation.assume_init() };
+    if observation.stx_mask & libc::STATX_MNT_ID == 0 || observation.stx_mnt_id == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Android storage mount identity is unavailable",
+        ));
+    }
+    Ok(observation.stx_mnt_id)
+}
+
+fn require_mount(file: &File, expected: u64) -> io::Result<()> {
+    if observed_mount(file)? != expected {
+        return Err(io::Error::from_raw_os_error(libc::EXDEV));
+    }
+    Ok(())
+}
+
+fn require_original_token(file: &File, expected: AndroidStorageToken) -> io::Result<()> {
+    let mut actual = [0; TOKEN_BYTES];
+    // SAFETY: the FD and C string live across the call and the buffer is
+    // writable for the exact length passed to fgetxattr.
+    let size = unsafe {
+        libc::fgetxattr(
+            file.as_raw_fd(),
+            OBJECT_TOKEN_ATTRIBUTE.as_ptr(),
+            actual.as_mut_ptr().cast(),
+            actual.len(),
+        )
+    };
+    if size < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if size as usize != TOKEN_BYTES || actual != expected.0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Android storage original token changed",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_components_require_an_exact_utf8_name() {
+        assert_eq!(
+            name_component("笔记.typ".as_bytes()).unwrap().to_bytes(),
+            "笔记.typ".as_bytes()
+        );
+        for invalid in [b"".as_slice(), b".", b"..", b"a/b", b"x\0y", b"\xff"] {
+            assert_eq!(
+                name_component(invalid).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        assert!(name_component(&[b'a'; MAX_COMPONENT_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn the_empty_object_token_is_unsupported() {
+        assert!(AndroidStorageToken::from_bytes([0; TOKEN_BYTES]).is_err());
+        assert!(AndroidStorageToken::from_bytes([1; TOKEN_BYTES]).is_ok());
+    }
+}

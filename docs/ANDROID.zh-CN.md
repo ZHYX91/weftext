@@ -60,6 +60,10 @@ GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产�
 
 通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。`IsolatedEngineWorkerTest` 以三个用例执行五个原 worker，记录动态冻结渲染、缺失文件、Query、原模块 Notes 与类型化失败对应的 Binder PID／UID、回复摘要和终态。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
 
+选择 `run_storage_capability` 或把包含工作流关注路径变更的准确候选推到 `test/android-storage-capability-*`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。
+
+夹具先创建一次性对象，再调用实际 Core 的 Android 只读接口。它检查独立的根目录租约、同挂载点内按 FD 相对打开、目录和文件原令牌读回、无效路径段和符号链接拒绝、多硬链接文件拒绝，并区分同名同字节替代件与保留的原件。释放首个租约后，它在同一进程重新取得租约并再次读取原件。已部署 Core Profile、生产写入、设备重启、断电行为与 arm64 真机各有独立验收条件。
+
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 
 Windows SDK 本身仍读取当前用户已初始化的通用 console token 与 ADB user key；这些路径不能靠 `ANDROID_USER_HOME` 或伪造 `USERPROFILE` 搬迁。入口只取文件属性，绑定卷/文件 ID、长度与修改时间，以 `FILE_READ_ATTRIBUTES` / `FILE_SHARE_READ` 持现存 handle 跨整个 owned Job，禁止本轮写入或删除共享，结束再核元数据。凭据内容只允许同一官方 SDK 内部只读，不进入模型、日志或计划；缺失、空、reparse 或改变则停止，不自动初始化或放宽共享。全局 `adbkey.pub` 与 `adb_known_hosts.pb` 必须前后均不存在；本轮不配对、连接或信任其他设备。

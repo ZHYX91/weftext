@@ -2,7 +2,7 @@ name: Android host compile checks
 
 on:
   push:
-    branches: [main, 'test/android-host-*', 'test/android-emulator-*', 'test/android-engine-*']
+    branches: [main, 'test/android-host-*', 'test/android-emulator-*', 'test/android-engine-*', 'test/android-storage-capability-*']
     paths: &android_paths
       - 'platforms/android/**'
       - 'scripts/android.py'
@@ -13,6 +13,8 @@ on:
       - 'crates/weftext-frozen-worker-ffi/**'
       - 'crates/weftext-app/src/frozen_worker.rs'
       - 'crates/weftext-app/src/frozen_worker/**'
+      - 'crates/weftext-core/src/backend/android.rs'
+      - 'crates/weftext-core/examples/android_storage_capability.rs'
   pull_request:
     paths: *android_paths
   workflow_dispatch:
@@ -27,6 +29,10 @@ on:
         default: false
       run_engine_emulator:
         description: Build and exercise the isolated Engine fixture on a fresh API 35 x86_64 emulator
+        type: boolean
+        default: false
+      run_storage_capability:
+        description: Exercise the Core read capability on a fresh API 35 x86_64 emulator
         type: boolean
         default: false
 
@@ -129,7 +135,8 @@ jobs:
         run: |
           npm --prefix app ci --ignore-scripts
           npm --prefix app run build
-      - name: Provision the selected Rust compiler and Android targets
+      - &android_rust
+        name: Provision the selected Rust compiler and Android targets
         run: |
           export RUSTUP_HOME="$RUNNER_TEMP/weftext-android-rustup-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir "$RUSTUP_HOME"
@@ -181,6 +188,44 @@ jobs:
             ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/*.log
             ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/build/engine/outputs/**/*.aar
             ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/build/engine/outputs/**/*.apk
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android-storage-capability-compile:
+    name: Android Core read capability and two-ABI instrumentation APK
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_storage_capability) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - *android_checkout
+      - *android_python
+      - *android_java
+      - *android_tools
+      - *android_rust
+      - name: Build the original Cargo Core and package the disposable instrumentation fixture
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -B scripts/android.py ci-storage-capability-build \
+            --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" \
+            --ndk "$tools/sdk/ndk/28.2.13676358" --rust-bin "$WEFTEXT_ANDROID_RUST_BIN" \
+            --state-root "$RUNNER_TEMP/weftext-android-storage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --retain-device-fixture --allow-dependency-downloads
+      - run: python -B scripts/check_ci_checkout.py
+      - name: Transfer the exact Core capability instrumentation APK and receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-storage-capability-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-storage-${{ github.run_id }}-${{ github.run_attempt }}/device-fixture/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Preserve Core capability build facts and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-storage-capability-compile-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-android-storage-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
+            ${{ runner.temp }}/weftext-android-storage-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/*.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -296,6 +341,30 @@ jobs:
         with:
           name: android-engine-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/weftext-android-engine-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
+      - *android_emulator_tools
+      - *android_emulator_run
+      - *android_emulator_checkout
+      - *android_emulator_report
+
+  android-storage-capability-emulator:
+    name: Android Core read capability on the owned API 35 x86_64 AVD
+    needs: android-storage-capability-compile
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_storage_capability) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_RUNTIME_PROFILE: storage
+      ANDROID_RUNTIME_STATE_DIR: weftext-android-storage-device
+      ANDROID_RUNTIME_FIXTURE_DIR: weftext-android-storage-capability-input
+      ANDROID_RUNTIME_RESULT_NAME: android-storage-capability-emulator
+    steps:
+      - *android_checkout
+      - *android_python
+      - *android_java
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-storage-capability-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-storage-capability-input-${{ github.run_id }}-${{ github.run_attempt }}
       - *android_emulator_tools
       - *android_emulator_run
       - *android_emulator_checkout

@@ -104,6 +104,8 @@ mod error_contract_tests;
 mod recovery_tests;
 
 pub use backend::BackendContext;
+#[cfg(target_os = "android")]
+pub use backend::android as android_storage;
 use backend::{FileIdentity, FileStamp, ParentGuard, stamp};
 pub use inventory::validate_library_rules;
 pub use inventory::{Inventory, InventoryEntry, InventoryResource};

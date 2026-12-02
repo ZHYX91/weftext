@@ -1,0 +1,296 @@
+#![cfg(target_os = "android")]
+
+use std::ffi::{CStr, OsStr};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, RawFd};
+use std::path::Path;
+use weftext_core::android_storage::{AndroidPrivateStorage, AndroidStorageToken};
+
+const FIXTURE: &CStr = c"weftext-core-capability-fixture";
+const LEAF: &CStr = c"profile";
+const SOURCE: &CStr = c"original.typ";
+const RETAINED: &CStr = c"retained.typ";
+const HARD_LINK: &CStr = c"hard-link";
+const SYMLINK: &CStr = c"file-link";
+const DIRECTORY_LINK: &CStr = c"directory-link";
+const TOKEN_ATTRIBUTE: &CStr = c"user.weftext.app-private-object-v1";
+const DIRECTORY_TOKEN: [u8; 16] = [0x33; 16];
+const FILE_TOKEN: [u8; 16] = [0x5a; 16];
+const OTHER_TOKEN: [u8; 16] = [0x69; 16];
+const ORIGINAL: &[u8] = b"Original storage capability fixture.\n";
+
+fn syscall(status: i32) -> io::Result<()> {
+    if status < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+fn create_dir(parent: RawFd, name: &CStr) -> io::Result<File> {
+    // SAFETY: parent is held by the test and name is a terminated leaf.
+    syscall(unsafe { libc::mkdirat(parent, name.as_ptr(), 0o700) })?;
+    // SAFETY: as above. A failed open cannot be mistaken for an owned FD.
+    let fd = unsafe {
+        libc::openat(
+            parent,
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    syscall(fd)?;
+    // SAFETY: successful openat created a new owned descriptor.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+fn create_file(parent: RawFd, name: &CStr) -> io::Result<File> {
+    // SAFETY: parent is held by the test and name is a terminated leaf.
+    let fd = unsafe {
+        libc::openat(
+            parent,
+            name.as_ptr(),
+            libc::O_RDWR | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_CREAT | libc::O_EXCL,
+            0o600,
+        )
+    };
+    syscall(fd)?;
+    // SAFETY: successful openat created a new owned descriptor.
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    file.write_all(ORIGINAL)?;
+    Ok(file)
+}
+
+fn seed_token(file: &File, token: &[u8; 16]) -> io::Result<()> {
+    // SAFETY: file, nul-terminated attribute and fixed-size input remain live.
+    syscall(unsafe {
+        libc::fsetxattr(
+            file.as_raw_fd(),
+            TOKEN_ATTRIBUTE.as_ptr(),
+            token.as_ptr().cast(),
+            token.len(),
+            libc::XATTR_CREATE,
+        )
+    })?;
+    file.sync_all()
+}
+
+struct Fixture {
+    root: RawFd,
+    outer: File,
+    profile: Option<File>,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if let Some(profile) = &self.profile {
+            for name in [SOURCE, RETAINED, SYMLINK, HARD_LINK] {
+                // SAFETY: exact synthetic names in this run's own directory.
+                unsafe { libc::unlinkat(profile.as_raw_fd(), name.as_ptr(), 0) };
+            }
+        }
+        // SAFETY: exact synthetic names beneath the original live descriptors.
+        unsafe {
+            libc::unlinkat(self.outer.as_raw_fd(), DIRECTORY_LINK.as_ptr(), 0);
+            libc::unlinkat(self.outer.as_raw_fd(), LEAF.as_ptr(), libc::AT_REMOVEDIR);
+            libc::unlinkat(self.root, FIXTURE.as_ptr(), libc::AT_REMOVEDIR);
+        }
+    }
+}
+
+fn checked<T>(result: io::Result<T>, stage: i32) -> Result<T, i32> {
+    result.map_err(|error| stage * 4096 + error.raw_os_error().unwrap_or(0))
+}
+
+fn require(condition: bool, stage: i32) -> Result<(), i32> {
+    if condition { Ok(()) } else { Err(stage * 4096) }
+}
+
+fn directory_path() -> &'static Path {
+    Path::new("weftext-core-capability-fixture/profile")
+}
+
+fn original_bytes(
+    owner: &AndroidPrivateStorage,
+    leaf: &str,
+    directory_token: AndroidStorageToken,
+    file_token: AndroidStorageToken,
+) -> io::Result<Vec<u8>> {
+    let directory = owner.open_original_directory(directory_path(), directory_token)?;
+    let mut bytes = Vec::new();
+    directory
+        .open_original_file(OsStr::new(leaf), file_token)?
+        .take((ORIGINAL.len() + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn exercise(root: BorrowedFd<'_>) -> Result<(), i32> {
+    let owner = checked(
+        root.try_clone_to_owned()
+            .and_then(AndroidPrivateStorage::qualify),
+        1,
+    )?;
+    let second = checked(root.try_clone_to_owned(), 2)?;
+    require(
+        AndroidPrivateStorage::qualify(second)
+            .err()
+            .and_then(|error| error.raw_os_error())
+            == Some(libc::EWOULDBLOCK),
+        2,
+    )?;
+
+    // This exact fixture path must be absent. All mutations below belong
+    // exclusively to the disposable instrumentation package.
+    let mut fixture = Fixture {
+        root: root.as_raw_fd(),
+        outer: checked(create_dir(root.as_raw_fd(), FIXTURE), 3)?,
+        profile: None,
+    };
+    let outer = fixture.outer.as_raw_fd();
+    let profile = fixture.profile.insert(checked(create_dir(outer, LEAF), 4)?);
+    checked(seed_token(profile, &DIRECTORY_TOKEN), 5)?;
+    let profile = profile.as_raw_fd();
+    let file = checked(create_file(profile, SOURCE), 6)?;
+    checked(seed_token(&file, &FILE_TOKEN), 7)?;
+    drop(file);
+
+    let directory_token = checked(AndroidStorageToken::from_bytes(DIRECTORY_TOKEN), 8)?;
+    let file_token = checked(AndroidStorageToken::from_bytes(FILE_TOKEN), 8)?;
+    let other_token = checked(AndroidStorageToken::from_bytes(OTHER_TOKEN), 8)?;
+    require(
+        checked(
+            original_bytes(&owner, "original.typ", directory_token, file_token),
+            9,
+        )? == ORIGINAL,
+        9,
+    )?;
+    require(
+        owner
+            .open_original_directory(directory_path(), other_token)
+            .err()
+            .is_some_and(|error| error.kind() == io::ErrorKind::InvalidData),
+        10,
+    )?;
+    require(
+        original_bytes(&owner, "original.typ", directory_token, other_token)
+            .err()
+            .is_some_and(|error| error.kind() == io::ErrorKind::InvalidData),
+        11,
+    )?;
+    require(
+        owner
+            .open_original_directory(
+                Path::new("weftext-core-capability-fixture/../profile"),
+                directory_token,
+            )
+            .err()
+            .is_some_and(|error| error.kind() == io::ErrorKind::InvalidInput),
+        12,
+    )?;
+    require(
+        original_bytes(&owner, "../original.typ", directory_token, file_token)
+            .err()
+            .is_some_and(|error| error.kind() == io::ErrorKind::InvalidInput),
+        13,
+    )?;
+
+    // SAFETY: each symlink is explicitly created within the disposable fixture.
+    checked(
+        syscall(unsafe { libc::symlinkat(LEAF.as_ptr(), outer, DIRECTORY_LINK.as_ptr()) }),
+        14,
+    )?;
+    require(
+        owner
+            .open_original_directory(
+                Path::new("weftext-core-capability-fixture/directory-link"),
+                directory_token,
+            )
+            .err()
+            .and_then(|error| error.raw_os_error())
+            .is_some_and(|error| [libc::ENOTDIR, libc::ELOOP].contains(&error)),
+        14,
+    )?;
+    // SAFETY: each relative leaf is terminated and profile is still held.
+    checked(
+        syscall(unsafe { libc::symlinkat(SOURCE.as_ptr(), profile, SYMLINK.as_ptr()) }),
+        15,
+    )?;
+    require(
+        original_bytes(&owner, "file-link", directory_token, file_token)
+            .err()
+            .and_then(|error| error.raw_os_error())
+            == Some(libc::ELOOP),
+        15,
+    )?;
+    // SAFETY: both names are fixture leaves beneath one held descriptor.
+    checked(
+        syscall(unsafe { libc::linkat(profile, SOURCE.as_ptr(), profile, HARD_LINK.as_ptr(), 0) }),
+        16,
+    )?;
+    require(
+        original_bytes(&owner, "original.typ", directory_token, file_token)
+            .err()
+            .is_some_and(|error| error.kind() == io::ErrorKind::PermissionDenied),
+        16,
+    )?;
+    // SAFETY: this exact link was created above in the fixture.
+    checked(
+        syscall(unsafe { libc::unlinkat(profile, HARD_LINK.as_ptr(), 0) }),
+        16,
+    )?;
+
+    // SAFETY: both names are fixture leaves beneath one held descriptor.
+    checked(
+        syscall(unsafe { libc::renameat(profile, SOURCE.as_ptr(), profile, RETAINED.as_ptr()) }),
+        17,
+    )?;
+    let replacement = checked(create_file(profile, SOURCE), 18)?;
+    checked(replacement.sync_all(), 18)?;
+    let absent = original_bytes(&owner, "original.typ", directory_token, file_token)
+        .err()
+        .and_then(|error| error.raw_os_error());
+    require(absent == Some(libc::ENODATA), 19)?;
+    require(
+        checked(
+            original_bytes(&owner, "retained.typ", directory_token, file_token),
+            20,
+        )? == ORIGINAL,
+        20,
+    )?;
+
+    drop(owner);
+    let owner = checked(
+        root.try_clone_to_owned()
+            .and_then(AndroidPrivateStorage::qualify),
+        21,
+    )?;
+    require(
+        checked(
+            original_bytes(&owner, "retained.typ", directory_token, file_token),
+            22,
+        )? == ORIGINAL,
+        22,
+    )
+}
+
+/// JNI entry used only by the disposable Android instrumentation APK.
+///
+/// # Safety
+/// The test must hold `root_fd` open for the duration of this synchronous call.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_org_weftext_android_storage_NativeCoreStorageCapability_exercise(
+    _env: *mut core::ffi::c_void,
+    _instance: *mut core::ffi::c_void,
+    root_fd: i32,
+) -> i32 {
+    if root_fd < 0 {
+        return -1;
+    }
+    // SAFETY: the test holds the ParcelFileDescriptor through this call.
+    let root = unsafe { BorrowedFd::borrow_raw(root_fd) };
+    match exercise(root) {
+        Ok(()) => 0,
+        Err(stage) => stage,
+    }
+}

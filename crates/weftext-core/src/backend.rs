@@ -2216,6 +2216,9 @@ mod platform {
 #[path = "backend/linux.rs"]
 mod platform;
 
+#[cfg(target_os = "android")]
+pub mod android;
+
 #[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use super::*;

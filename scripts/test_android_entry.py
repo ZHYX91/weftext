@@ -15,6 +15,8 @@ import android
 
 runner = android.device_module()
 hosted_runner = android.device_module("hosted_device_runner")
+storage_build = android.device_module("storage_build")
+engine_build = android.device_module("engine_build")
 
 
 class AndroidEntryTests(unittest.TestCase):
@@ -291,6 +293,61 @@ class AndroidEntryTests(unittest.TestCase):
         apk.write_bytes(b"different APK")
         with self.assertRaisesRegex(ValueError, "APK digest mismatch"):
             hosted_runner.fixture_identity(fixture, "a" * 40, "17", "2", sources, "entry", shared)
+
+    def test_core_storage_apk_binds_both_original_libraries_and_exact_cargo_source(self):
+        fixture = self.root / "core-fixture"
+        fixture.mkdir()
+        apk = fixture / "fixture.apk"
+        expected = {}
+        with zipfile.ZipFile(apk, "w") as archive:
+            for abi, (target, machine) in engine_build.ABIS.items():
+                header = b"\x7fELF\x02\x01\x01" + b"\0" * 9 + struct.pack("<HH", 3, machine) + b"\0" * 44
+                archive.writestr(f"lib/{abi}/{storage_build.LIBRARY}", header)
+                expected[abi] = {"target": target, "machine": machine, "api": 30, "exitCode": 0,
+                                 "exports": sorted(storage_build.EXPORTS), "bytes": len(header),
+                                 "sha256": hashlib.sha256(header).hexdigest()}
+        apk_sha = android.digest(apk)
+        manifest = {"package": storage_build.PACKAGE}
+        libraries = {abi: item["sha256"] for abi, item in expected.items()}
+        android_sources = {"platforms/android/example": "digest"}
+        cargo_sources = {"crates/weftext-core/src/backend/android.rs": "core-digest"}
+        build = {"kind": storage_build.KIND, "scope": storage_build.SCOPE, "state": "passed", "exitCode": 0,
+                 "sourceCommit": "b" * 40, "workflowRunId": "17", "workflowRunAttempt": "2", "sourcesUnchanged": True,
+                 "sources": android_sources, "entrySha256": "entry", "runtimeValidated": False,
+                 "artifactRoles": {storage_build.ROLE: {"path": "build/fixture.apk", "sha256": apk_sha}},
+                 "artifacts": {"build/fixture.apk": apk_sha}, "instrumentationManifest": manifest,
+                 "storageSources": cargo_sources, "storageNative": expected, "storageApkLibraries": libraries}
+        (fixture / "result.json").write_text(json.dumps(build), encoding="utf-8")
+        shared = SimpleNamespace(_sha=android.digest, instrumentation_manifest=lambda _: manifest)
+        arguments = (fixture, "b" * 40, "17", "2", android_sources, "entry", shared, engine_build, storage_build)
+        _, _, proof = hosted_runner.fixture_identity(*arguments, storage_sources=cargo_sources)
+        self.assertEqual(proof["storageLibraries"], libraries)
+        with self.assertRaisesRegex(ValueError, "exact Cargo source"):
+            hosted_runner.fixture_identity(*arguments, storage_sources={"wrong": "source"})
+        with zipfile.ZipFile(apk, "a") as archive:
+            archive.writestr("lib/x86_64/foreign.so", b"foreign")
+        with self.assertRaisesRegex(ValueError, "Unexpected or duplicate"):
+            storage_build.verify_packaged(apk, expected, engine_build)
+
+    def test_core_storage_facts_require_exact_test_and_installed_application_uid(self):
+        package = storage_build.PACKAGE
+        self.assertEqual(hosted_runner.installed_storage_uid(f"package:{package} uid:10210", package), 10210)
+        for text in (f"package:{package} uid:99001", f"package:{package}.foreign uid:10210",
+                     f"package:{package} uid:10210\npackage:foreign uid:10211"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "No unique application UID"):
+                hosted_runner.installed_storage_uid(text, package)
+        fact = {"package": package, "api": 35, "abi": "x86_64", "pid": 302, "uid": 10210, "result": 0}
+
+        def outcome(value, name=storage_build.TEST_NAME):
+            return {"testNames": [name],
+                    "statusEvents": [{"code": 2, "values": {"weftextAndroidCoreCapability": json.dumps(value)}}]}
+
+        self.assertEqual(hosted_runner.core_storage_facts(outcome(fact), storage_build, 10210), fact)
+        with self.assertRaisesRegex(ValueError, "reviewed Core capability case"):
+            hosted_runner.core_storage_facts(outcome(fact, "other"), storage_build, 10210)
+        for fabricated in ({**fact, "uid": 10211}, {**fact, "abi": "arm64-v8a"}, {**fact, "result": False}):
+            with self.assertRaisesRegex(ValueError, "exact installed app"):
+                hosted_runner.core_storage_facts(outcome(fabricated), storage_build, 10210)
 
 
 if __name__ == "__main__":
