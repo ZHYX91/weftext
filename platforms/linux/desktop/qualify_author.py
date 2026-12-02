@@ -2,7 +2,7 @@
 """Exercise the production GTK author window under an owned X11/D-Bus session.
 
 Run as the enrolled service UID, inside dbus-run-session and xvfb-run. Requires
-Ubuntu packages python3-pyatspi, at-spi2-core, xdotool and openbox. Arguments:
+Ubuntu packages python3-pyatspi, at-spi2-core, xdotool, openbox and x11-utils. Arguments:
   EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT
 All paths must be absolute; EVIDENCE_DIR must already exist and be empty. NOTE
 must be a small, UTF-8 synthetic managed note with LF line endings and without
@@ -21,7 +21,7 @@ import time
 import pyatspi
 
 MARKER = " WEF_GTK_DRAFT_582419"
-SOURCE_NAMES = {"Source", "源码"}
+EDITOR_NAMES = {"Typst source editor", "Typst 源码编辑器"}
 TIMEOUT = 30
 
 
@@ -65,19 +65,39 @@ def visible(node):
     return state.contains(pyatspi.STATE_SHOWING) and state.contains(pyatspi.STATE_VISIBLE)
 
 
-def source_button(pid):
-    matches = [node for node in descendants(pid) if node.name in SOURCE_NAMES
-               and node.getRole() == pyatspi.ROLE_PUSH_BUTTON and visible(node)]
-    require(len(matches) <= 1, "ambiguous Source button")
-    return matches[0] if matches else None
-
-
 def editor(pid):
-    matches = [node for node in descendants(pid) if visible(node)
-               and node.getState().contains(pyatspi.STATE_EDITABLE)
-               and node.getRole() in (pyatspi.ROLE_TEXT, pyatspi.ROLE_ENTRY)]
-    require(len(matches) <= 1, "ambiguous editable text controls")
+    # editor.ts sets editor.source on the CodeMirror contenteditable element.
+    matches = [node for node in descendants(pid) if node.name in EDITOR_NAMES and visible(node)
+               and node.getState().contains(pyatspi.STATE_EDITABLE)]
+    require(len(matches) <= 1, "ambiguous named Source editor")
     return matches[0] if matches else None
+
+
+def tree_diagnostic(path):
+    """Record bounded accessibility metadata, never editable text content."""
+    rows = []
+    states = (("visible", pyatspi.STATE_VISIBLE), ("showing", pyatspi.STATE_SHOWING),
+              ("editable", pyatspi.STATE_EDITABLE), ("focused", pyatspi.STATE_FOCUSED),
+              ("enabled", pyatspi.STATE_ENABLED))
+    def visit(node, depth):
+        if len(rows) >= 300 or depth > 20:
+            return
+        try:
+            state = node.getState()
+            rows.append({"depth": depth, "pid": node.get_process_id(),
+                         "role": str(node.getRoleName())[:100], "name": str(node.name or "")[:160],
+                         "states": [name for name, flag in states if state.contains(flag)]})
+            for child in node:
+                if len(rows) >= 300:
+                    break
+                visit(child, depth + 1)
+        except Exception as error:
+            rows.append({"depth": depth, "error": type(error).__name__})
+    try:
+        visit(pyatspi.Registry.getDesktop(0), 0)
+        path.write_text(json.dumps({"nodes": rows, "limit": 300}, ensure_ascii=True), encoding="utf-8")
+    except Exception as error:
+        path.write_text(json.dumps({"diagnosticError": type(error).__name__}), encoding="utf-8")
 
 
 def contents(node):
@@ -85,18 +105,12 @@ def contents(node):
     return text.getText(0, text.characterCount)
 
 
-def click(node):
-    action = node.queryAction()
-    require(action.nActions == 1, "Source button action is ambiguous")
-    require(action.doAction(0), "Source button action failed")
-
-
 def xdotool(*args):
     return subprocess.run(["xdotool", *args], check=True, capture_output=True, text=True, timeout=8).stdout.strip()
 
 
 def window(pid):
-    result = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Weftext$"],
+    result = subprocess.run(["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", "^Weftext$"],
                             capture_output=True, text=True, timeout=8)
     require(result.returncode in (0, 1), "window lookup failed")
     ids = result.stdout.splitlines()
@@ -146,9 +160,11 @@ def main():
                     return window(app.pid)
                 wid = wait_for(alive, f"{case}: GTK window unavailable")
                 xdotool("windowactivate", "--sync", wid)
-                button = wait_for(lambda: source_button(app.pid), f"{case}: Source button unavailable")
-                click(button)
-                control = wait_for(lambda: editor(app.pid), f"{case}: editable Source unavailable")
+                # Controlled author starts in Source mode (main.ts), with no mode switch.
+                try:
+                    control = wait_for(lambda: editor(app.pid), f"{case}: editable Source unavailable")
+                finally:
+                    tree_diagnostic(evidence / f"{case}.accessibility.json")
                 expected = source + (MARKER if case == "reopen" else "")
                 wait_for(lambda: contents(control) == expected, f"{case}: exact editor content differs")
                 if case == "edit":

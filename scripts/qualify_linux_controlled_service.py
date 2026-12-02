@@ -822,6 +822,7 @@ def evidence(stage):
             if driver.is_dir() and not driver.is_symlink():
                 files.extend(driver / f"{case}.{stream}" for case in ("window-manager", "clean", "edit", "reopen")
                              for stream in ("stdout", "stderr"))
+                files.extend(driver / f"{case}.accessibility.json" for case in ("clean", "edit", "reopen"))
     blocked, filtering_available = [], True
     try:
         tokens = stage / "actor-tokens.json"
