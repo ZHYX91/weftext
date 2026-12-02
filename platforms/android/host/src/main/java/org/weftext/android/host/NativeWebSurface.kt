@@ -26,7 +26,7 @@ interface NativeSurfaceHost {
     /** Issues the exact Rust surface for this platform document and reads its actual contract. */
     fun opened(generation: String, messageObject: String): NativeLocalSurface
     /** Exact UTF-8, never JNI modified-UTF8 String or a normalized/reencoded Core body. */
-    fun dispatch(message: ByteArray, reply: (ByteArray) -> Unit)
+    fun dispatch(message: ByteArray, reply: (Result<ByteArray>) -> Unit)
     /** Call permitted only after the real owner has retained/qualified its current draft. */
     fun requestClose(onPermitted: () -> Unit)
     fun backgrounded()
@@ -85,11 +85,15 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
             }
             val completed = java.util.concurrent.atomic.AtomicBoolean()
             try {
-                host.dispatch(payload) { response ->
+                host.dispatch(payload) { delivered ->
                     if (!completed.compareAndSet(false, true)) return@dispatch
                     inflight.decrementAndGet()
                     view.post {
                         if (guard.current()) {
+                            val response = delivered.getOrElse {
+                                host.transportFailure("bridgeDispatchFailed")
+                                return@post
+                            }
                             if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                                 host.transportFailure("webMessageListenerUnavailable"); return@post
                             }
@@ -172,7 +176,15 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
         }
     }
     fun requestBack(onPermitted: () -> Unit) {
-        if (guard.current()) host.requestClose { view.post { if (guard.current()) onPermitted() } }
+        if (!guard.current()) return
+        host.requestClose {
+            view.post {
+                if (guard.current()) {
+                    try { retire() }
+                    finally { onPermitted() }
+                }
+            }
+        }
     }
     fun backgrounded() { if (guard.current()) host.backgrounded() }
     fun restoreScroll(x: Int, y: Int) {

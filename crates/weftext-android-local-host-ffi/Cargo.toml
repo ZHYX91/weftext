@@ -1,0 +1,13 @@
+[package]
+name = "weftext-android-local-host-ffi"
+version = "0.7.0-rc.11"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+weftext-app = { path = "../weftext-app" }
+
+[build-dependencies]
+cc = "1"

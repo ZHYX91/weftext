@@ -7,7 +7,7 @@ translation_status: source
 
 # Android 原生宿主
 
-`platforms/android/host` 是 Kotlin/系统 WebView 的原生宿主库。它实现平台能力边界。单独的 `:engine` 模块连接共同 Engine 的隔离 JNI 执行。可安装的离线 Weftext 仍须接齐 Android Core 私有存储资格、同一 App Host 的 JNI 及现有 TypeScript 前端的原生传输。AAR 编译和库测试不能关闭 v0.7 Mobile、IM10、LC10 验收。
+`platforms/android/host` 是 Kotlin／系统 WebView 的原生宿主库。单独的 `:engine` 模块连接共同 Engine 的隔离 JNI 执行。`weftext-android-local-host-ffi` 让组合库把 Activity 绑定到自己已接纳的 Rust `NativeLocalHost`。初始合同仅提供 `Capabilities`。原绑定或 Activity 表面退役时，宿主撤销交付。Android 离线编辑仍须接齐已核验的生产 profile、应用入口和设备验收。AAR 编译和库测试各自证明其覆盖范围。
 
 ## WebView 与生命周期
 

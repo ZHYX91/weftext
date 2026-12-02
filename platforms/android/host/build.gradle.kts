@@ -13,7 +13,11 @@ android {
     buildToolsVersion = "35.0.0"
     ndkVersion = "28.2.13676358"
     ndkPath = providers.gradleProperty("weftextProbeNdk").orNull
-    defaultConfig { minSdk = 30; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig {
+        minSdk = 30
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles("consumer-rules.pro")
+    }
     testOptions { targetSdk = 35 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     lint {

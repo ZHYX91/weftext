@@ -8,7 +8,7 @@ translation_status: synced
 
 # Android native host
 
-`platforms/android/host` is the Kotlin and system WebView host library. The separate `:engine` module connects isolated JNI execution to the shared Engine. An installable offline Weftext still needs qualified Android private storage, JNI for the same App Host and the existing TypeScript frontend's native transport. AAR compilation and library tests do not close v0.7 Mobile, IM10 or LC10 acceptance.
+`platforms/android/host` is the Kotlin and system WebView host library. The separate `:engine` module connects isolated JNI execution to the shared Engine. The `weftext-android-local-host-ffi` adapter lets the composition library bind an Activity to its already-admitted Rust `NativeLocalHost`. Its initial contract offers only `Capabilities`. The host revokes delivery when the originating native binding or Activity surface retires. Android still needs a qualified production profile, application integration and device acceptance for offline editing. AAR compilation and library tests establish their own scope.
 
 ## WebView and lifecycle
 
