@@ -15,6 +15,7 @@ mod linux {
     use weftext_core::{BackendContext, Core};
 
     const DRAFT_HEADING: &str = "Native draft recovery witness";
+    const NOTES_IMPORT: &str = "#import \"weftext-endnotes.typ\": endnote, endnote-ref, endnotes\n";
     const QUERY_LABEL: &str = "weftext-query-native-pilot";
     const QUERY_KEY: &str = "f8597b15-6b7f-4a6a-9b52-c2732730fe41";
 
@@ -192,7 +193,7 @@ mod linux {
         draft: &str,
         query: &str,
     ) -> Result<String, Box<dyn Error>> {
-        let cut = json!({"sessionId":document["sessionId"],"source":draft,"serial":2});
+        let cut = json!({"sessionId":document["sessionId"],"source":draft,"serial":3});
         let digest = format!("{:x}", Sha256::digest(draft.as_bytes()));
         let (status, map) =
             call(host, surface, CallKind::EditorSnapshot, Some(cut.clone())).await?;
@@ -660,8 +661,30 @@ mod linux {
         let header = weftext_engine::certify_metadata_declaration(&saved_source, "weftext")
             .ok_or("original note lacks a certified root metadata declaration")?;
         let (head, tail) = saved_source.split_at(header.to);
-        let draft = format!(
+        let imported_draft = format!(
             "{head}\r\n\r\n{}\r\n{tail}{}",
+            editor.query_carrier, editor.draft_suffix
+        );
+        let imported_cut =
+            json!({"sessionId":original["sessionId"],"source":imported_draft,"serial":2});
+        require_query_cut(
+            &reopened,
+            &second,
+            &imported_cut,
+            &editor.query_carrier,
+            false,
+            "unadmitted",
+        )
+        .await?;
+        // Leave the original author file and Hosted Notes fixture intact. The
+        // independent positive Draft removes only this unused import so the
+        // Editor can certify the standard metadata binding in the full cut.
+        let (before_import, after_import) = tail
+            .split_once(NOTES_IMPORT)
+            .filter(|(_, after)| !after.contains(NOTES_IMPORT))
+            .ok_or("expected one original unused Notes import in the draft fixture")?;
+        let draft = format!(
+            "{head}\r\n\r\n{}\r\n{before_import}{after_import}{}",
             editor.query_carrier, editor.draft_suffix
         );
         let continued = format!("{draft}{}", editor.continuation_suffix);
@@ -819,6 +842,8 @@ mod linux {
                     "queryLabel": QUERY_LABEL,
                     "lateQueryState": "unparsed",
                     "lateQueryWritable": false,
+                    "importedHeaderQueryState": "unadmitted",
+                    "importedHeaderQueryWritable": false,
                     "queryState": "unadmitted",
                     "changedWitnessCode": "draftChanged",
                     "continuedInputRevision": 2,

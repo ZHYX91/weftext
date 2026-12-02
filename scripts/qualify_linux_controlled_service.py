@@ -46,6 +46,7 @@ GTK_VIEWER = "weftext-gtk-viewer-qualification"
 GTK_VIEWER_CASES = ("original", "reopened")
 NATIVE_SAVE_SUFFIX = "\r\n\r\nNative original-save recovery · 原稿 😀\r\n".encode("utf-8")
 NATIVE_DRAFT_SUFFIX = "\r\n\r\n= Native draft recovery witness\r\n\r\n未提交草稿，原稿完整 😀\r\n\r\n"
+NATIVE_NOTES_IMPORT = b'#import "weftext-endnotes.typ": endnote, endnote-ref, endnotes\n'
 NATIVE_DRAFT_QUERY = (
     '#metadata((kind: "weftext.query", key: "f8597b15-6b7f-4a6a-9b52-c2732730fe41", '
     'binding: (schema: "weftext-config://58c47256-bfce-4d29-a037-b83a3a644fb0/schema", '
@@ -333,8 +334,11 @@ def populated(group):
 def native_editor_draft_bytes(saved_source):
     head, marker, rest = saved_source.partition(b"<weftext>")
     require(marker and marker not in rest, "Expected one original root metadata label in the synthetic source")
+    before_import, import_line, after_import = rest.partition(NATIVE_NOTES_IMPORT)
+    require(import_line and NATIVE_NOTES_IMPORT not in after_import,
+            "Expected one original unused Notes import in the synthetic source")
     return (head + marker + b"\r\n\r\n" + NATIVE_DRAFT_QUERY.encode("utf-8") + b"\r\n"
-            + rest + NATIVE_DRAFT_SUFFIX.encode("utf-8"))
+            + before_import + after_import + NATIVE_DRAFT_SUFFIX.encode("utf-8"))
 
 
 def service_with_witness(stage):
@@ -570,6 +574,7 @@ def verify_native_host(receipt, source_sha, operation_id, saved_sha, editor_expe
             and re.fullmatch(r"[0-9a-f]{64}", editor["editorRenderedHtmlSha256"])
             and editor.get("queryLabel") == "weftext-query-native-pilot" and editor.get("queryState") == "unadmitted"
             and editor.get("lateQueryState") == "unparsed" and editor.get("lateQueryWritable") is False
+            and editor.get("importedHeaderQueryState") == "unadmitted" and editor.get("importedHeaderQueryWritable") is False
             and editor.get("changedWitnessCode") == "draftChanged"
             and type(editor.get("continuedInputRevision")) is int and editor["continuedInputRevision"] == 2
             and editor.get("savedSourcePreserved") is True,
