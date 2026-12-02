@@ -123,6 +123,73 @@ fn frozen_dynamic_render_and_query_use_only_admitted_bytes() {
 }
 
 #[test]
+fn frozen_worker_renders_custom_csl_file_and_builtin_style() {
+    const STYLE_PATH: &str = "styles/frozen-worker.csl";
+    const BIB_PATH: &str = "works.bib";
+    const CUSTOM_CSL: &str = r#"<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">
+  <info>
+    <title>Frozen Worker Citation Style</title>
+    <id>https://example.org/styles/weftext-frozen-worker</id>
+    <link href="https://example.org/styles/weftext-frozen-worker" rel="self"/>
+    <updated>2026-01-01T00:00:00Z</updated>
+  </info>
+  <citation>
+    <layout prefix="[" suffix="]">
+      <text variable="citation-number" prefix="FrozenCitation "/>
+    </layout>
+  </citation>
+  <bibliography>
+    <layout><text variable="title"/></layout>
+  </bibliography>
+</style>"#;
+    const BIB: &str = "@article{cslfixture,title={Native Work Publication},author={Chen, Ming},year={2026},journal={Native Journal}}";
+
+    let folder = tempfile::tempdir().unwrap();
+    let frozen = json!({
+        (STYLE_PATH): STANDARD.encode(CUSTOM_CSL),
+        (BIB_PATH): STANDARD.encode(BIB),
+    });
+
+    for (style, citation, reads_custom_file) in [
+        (STYLE_PATH, "[FrozenCitation 1]", true),
+        ("ieee", "[1]", false),
+    ] {
+        let mut request = render_request(folder.path(), frozen.clone());
+        request["source"] = json!(format!(
+            "Inline citation @cslfixture.\n\n#bibliography(\"{BIB_PATH}\", style: \"{style}\")"
+        ));
+        let rendered = product(Role::Render, &request);
+        assert_eq!(rendered["ok"], true, "{style}: {rendered}");
+        assert_eq!(rendered["products"]["target"], "html");
+        assert_eq!(rendered["products"]["bodyStatus"], "complete");
+        let body = rendered["products"]["body"].as_str().unwrap();
+        let inline = body.lines().next().unwrap();
+        assert!(inline.contains(citation), "{style}: {inline}");
+        assert_eq!(inline.contains("FrozenCitation"), reads_custom_file);
+        assert!(
+            rendered["html"]
+                .as_str()
+                .unwrap()
+                .contains("Native Work Publication")
+        );
+
+        let dependencies = rendered["dependencies"].as_array().unwrap();
+        assert!(dependencies.contains(&json!({
+            "path": BIB_PATH, "kind": "file", "status": "loaded",
+        })));
+        assert_eq!(
+            dependencies.iter().find(|file| file["path"] == STYLE_PATH),
+            reads_custom_file
+                .then(|| json!({
+                    "path": STYLE_PATH, "kind": "file", "status": "loaded",
+                }))
+                .as_ref(),
+            "{style}: {dependencies:?}"
+        );
+    }
+}
+
+#[test]
 fn notes_reply_contains_exact_edit_and_original_module_evidence() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
