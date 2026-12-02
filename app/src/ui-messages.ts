@@ -10575,13175 +10575,15501 @@ export interface MessageParamsMap {
   "personalInput.copyFinished": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
-export const messageParamsByNamespace: Readonly<Record<string, Readonly<Record<string, MessageParameterTypes | null>>>> = {
+export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
+export const messageDefinitions: Readonly<Record<string, Readonly<Record<string, MessageDefinition>>>> = {
   "home": {
-    "captureCheckpoint": null,
-    "title": null,
-    "captureInbox": null,
-    "reviews": null,
-    "loading": null,
-    "emptyInbox": null,
-    "emptyReviews": null,
-    "reviewPartial": null,
-    "more": null,
-    "refresh": null
+    "captureCheckpoint": 0,
+    "title": 1,
+    "captureInbox": 2,
+    "reviews": 3,
+    "loading": 4,
+    "emptyInbox": 5,
+    "emptyReviews": 6,
+    "reviewPartial": 7,
+    "more": 8,
+    "refresh": 9
   },
   "librarySearch": {
-    "title": null,
-    "more": null,
-    "run": null,
-    "query": null,
-    "searching": null,
-    "partial": null,
-    "heading": null,
-    "body": null,
-    "field": null,
-    "annotation": null,
-    "noteTitle": null,
-    "link": null,
-    "quote": null
+    "title": 10,
+    "more": 11,
+    "run": 12,
+    "query": 13,
+    "searching": 14,
+    "partial": 15,
+    "heading": 16,
+    "body": 17,
+    "field": 18,
+    "annotation": 19,
+    "noteTitle": 20,
+    "link": 21,
+    "quote": 22
   },
   "workspaceViews": {
-    "currentDocumentGraph": null,
-    "parentFolder": null,
-    "files": null,
-    "nodes": null,
-    "outline": null,
-    "timeline": null,
-    "search": null,
-    "calendar": null,
-    "people": null,
-    "followDocument": null,
-    "pinnedFolder": null,
-    "chooseNode": null,
-    "extensionsPending": null,
-    "nodeGraph": null,
-    "refresh": null,
-    "openResource": null,
-    "nodeSearch": null,
-    "resourceScope": null
+    "currentDocumentGraph": 23,
+    "parentFolder": 24,
+    "files": 111,
+    "nodes": 112,
+    "outline": 113,
+    "timeline": 114,
+    "search": 115,
+    "calendar": 116,
+    "people": 117,
+    "followDocument": 118,
+    "pinnedFolder": 119,
+    "chooseNode": 120,
+    "extensionsPending": 121,
+    "nodeGraph": 122,
+    "refresh": 123,
+    "openResource": 124,
+    "nodeSearch": 125,
+    "resourceScope": 126
   },
   "heading": {
-    "waitForCurrentProjection": null,
-    "openDocumentForOutline": null,
-    "outlineBasisChanged": null,
-    "generatedItemSourceUnavailable": null,
-    "outlineMatchCount": {
-      "p0": "integer"
-    },
-    "outlineEntrySummary": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "searchOutline": null,
-    "outlineSearchPlaceholder": null,
-    "outlineSearchKeys": null,
-    "itemNotVisibleInReading": null,
-    "outlineList": null,
-    "mindMap": null,
-    "headingsAndCaptions": null,
-    "headingsOnly": null,
-    "captionsOnly": null,
-    "itemKindHeading": null,
-    "itemKindFigure": null,
-    "itemKindTable": null,
-    "itemKindEquation": null,
-    "itemKindCode": null,
-    "itemKindCaption": null,
-    "readOnlyStructure": null,
-    "refreshNativeHeadings": null,
-    "wholeDocument": null,
-    "selectedSubtree": null,
-    "displayDepth": null,
-    "allLevels": null,
-    "oneLevel": null,
-    "twoLevels": null,
-    "threeLevels": null,
-    "sixLevels": null,
-    "expandAll": null,
-    "searchHeadings": null,
-    "searchPlaceholder": null,
-    "find": null,
-    "previousMatch": null,
-    "nextMatch": null,
-    "matchCount": {
-      "p0": "integer"
-    },
-    "scopeSummary": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "subtree": {
-      "p0": "text"
-    },
-    "unconfirmedCoverage": null,
-    "truncated": null,
-    "canvasLimit": {
-      "p0": "integer"
-    },
-    "rootDescendants": {
-      "p0": "integer"
-    },
-    "levelAndDescendants": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "goToHeading": null,
-    "generatedNoAuthorAddress": null,
-    "navigateExactNativeRange": null,
-    "documentRoot": null,
-    "edgeLabel": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "layoutOnly": null,
-    "itemSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer",
-      "p3": "integer"
-    },
-    "expandBranch": null,
-    "collapseBranch": null,
-    "goTo": null,
-    "documentRootLabel": null
+    "waitForCurrentProjection": 25,
+    "openDocumentForOutline": 26,
+    "outlineBasisChanged": 27,
+    "generatedItemSourceUnavailable": 28,
+    "outlineMatchCount": [
+      29,
+      {
+        "p0": "integer"
+      }
+    ],
+    "outlineEntrySummary": [
+      30,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "searchOutline": 31,
+    "outlineSearchPlaceholder": 32,
+    "outlineSearchKeys": 33,
+    "itemNotVisibleInReading": 34,
+    "outlineList": 83,
+    "mindMap": 84,
+    "headingsAndCaptions": 85,
+    "headingsOnly": 86,
+    "captionsOnly": 87,
+    "itemKindHeading": 88,
+    "itemKindFigure": 89,
+    "itemKindTable": 90,
+    "itemKindEquation": 91,
+    "itemKindCode": 92,
+    "itemKindCaption": 93,
+    "readOnlyStructure": 267,
+    "refreshNativeHeadings": 268,
+    "wholeDocument": 269,
+    "selectedSubtree": 270,
+    "displayDepth": 271,
+    "allLevels": 272,
+    "oneLevel": 273,
+    "twoLevels": 274,
+    "threeLevels": 275,
+    "sixLevels": 276,
+    "expandAll": 277,
+    "searchHeadings": 278,
+    "searchPlaceholder": 279,
+    "find": 280,
+    "previousMatch": 281,
+    "nextMatch": 282,
+    "matchCount": [
+      283,
+      {
+        "p0": "integer"
+      }
+    ],
+    "scopeSummary": [
+      284,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "subtree": [
+      285,
+      {
+        "p0": "text"
+      }
+    ],
+    "unconfirmedCoverage": 286,
+    "truncated": 287,
+    "canvasLimit": [
+      288,
+      {
+        "p0": "integer"
+      }
+    ],
+    "rootDescendants": [
+      289,
+      {
+        "p0": "integer"
+      }
+    ],
+    "levelAndDescendants": [
+      290,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "goToHeading": 291,
+    "generatedNoAuthorAddress": 292,
+    "navigateExactNativeRange": 293,
+    "documentRoot": 294,
+    "edgeLabel": [
+      295,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "layoutOnly": 296,
+    "itemSummary": [
+      297,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer",
+        "p3": "integer"
+      }
+    ],
+    "expandBranch": 298,
+    "collapseBranch": 299,
+    "goTo": 300,
+    "documentRootLabel": 402
   },
   "workPanel": {
-    "cancelled": null,
-    "label": null,
-    "problems": null,
-    "tasks": null,
-    "results": null,
-    "collapse": null,
-    "expand": null,
-    "resize": null,
-    "resizeHint": null,
-    "height": {
-      "p0": "integer"
-    },
-    "status": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "tabCount": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "problemsEmpty": null,
-    "tasksEmpty": null,
-    "resultsEmpty": null,
-    "running": null,
-    "waiting": null,
-    "failed": null,
-    "succeeded": null,
-    "error": null,
-    "warning": null,
-    "info": null,
-    "progress": {
-      "p0": "integer"
-    },
-    "preferenceUnavailable": null
+    "cancelled": 35,
+    "label": 60,
+    "problems": 61,
+    "tasks": 62,
+    "results": 63,
+    "collapse": 64,
+    "expand": 65,
+    "resize": 66,
+    "resizeHint": 67,
+    "height": [
+      68,
+      {
+        "p0": "integer"
+      }
+    ],
+    "status": [
+      69,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "tabCount": [
+      70,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "problemsEmpty": 71,
+    "tasksEmpty": 72,
+    "resultsEmpty": 73,
+    "running": 74,
+    "waiting": 75,
+    "failed": 76,
+    "succeeded": 77,
+    "error": 78,
+    "warning": 79,
+    "info": 80,
+    "progress": [
+      81,
+      {
+        "p0": "integer"
+      }
+    ],
+    "preferenceUnavailable": 82
   },
   "workActivity": {
-    "details": null,
-    "originalUnavailable": null
+    "details": 36,
+    "originalUnavailable": 37
   },
   "navigationLayout": {
-    "restorePaneWidths": null,
-    "preferenceNotPersistent": null,
-    "restorePanelLayout": null,
-    "resizeKeyboardHint": null,
-    "resizeLibraryNavigation": null,
-    "resizeInspector": null,
-    "pixelWidth": {
-      "p0": "text"
-    },
-    "collapseNavigation": null,
-    "showNavigation": null
+    "restorePaneWidths": 38,
+    "preferenceNotPersistent": 8907,
+    "restorePanelLayout": 8908,
+    "resizeKeyboardHint": 8909,
+    "resizeLibraryNavigation": 8910,
+    "resizeInspector": 8911,
+    "pixelWidth": [
+      8912,
+      {
+        "p0": "text"
+      }
+    ],
+    "collapseNavigation": 8913,
+    "showNavigation": 8914
   },
   "workspaceDock": {
-    "leftSidebar": null,
-    "rightSidebar": null,
-    "viewActions": null,
-    "collapseGroup": null,
-    "expandGroup": null,
-    "maximizeGroup": null,
-    "restoreGroups": null,
-    "hideView": null,
-    "moveLeft": null,
-    "moveRight": null,
-    "splitAbove": null,
-    "splitBelow": null,
-    "previousGroup": null,
-    "nextGroup": null,
-    "mergePrevious": null,
-    "mergeNext": null,
-    "resetLayout": null,
-    "waitComposition": null,
-    "emptySide": null,
-    "groupResize": null,
-    "resizeHint": null
+    "leftSidebar": 39,
+    "rightSidebar": 40,
+    "viewActions": 41,
+    "collapseGroup": 42,
+    "expandGroup": 43,
+    "maximizeGroup": 44,
+    "restoreGroups": 45,
+    "hideView": 46,
+    "moveLeft": 47,
+    "moveRight": 48,
+    "splitAbove": 49,
+    "splitBelow": 50,
+    "previousGroup": 51,
+    "nextGroup": 52,
+    "mergePrevious": 53,
+    "mergeNext": 54,
+    "resetLayout": 55,
+    "waitComposition": 56,
+    "emptySide": 57,
+    "groupResize": 58,
+    "resizeHint": 59
   },
   "numberingPanel": {
-    "effectiveSettings": null,
-    "followNativeDocument": null,
-    "personalDefaultShown": null,
-    "personalDefaultHidden": null,
-    "previewOrCompositionPending": null,
-    "nativeRuleNotLosslesslyEditable": null,
-    "checkStartLevelExclusions": null,
-    "cannotPrepareRuleOrInput": null,
-    "bodyPermissionOrInputChanged": null,
-    "viewCurrentPreviewFirst": null,
-    "dialogLabel": null,
-    "title": null,
-    "personalVisibility": null,
-    "followPersonalDefault": null,
-    "showPersonalNumbers": null,
-    "hidePersonalNumbers": null,
-    "showPersonalNumbersByDefault": null,
-    "documentScheme": null,
-    "noNumbering": null,
-    "decimalHierarchy": null,
-    "chineseHierarchy": null,
-    "documentStart": null,
-    "documentMaxLevel": null,
-    "excludedLabelPlaceholder": null,
-    "documentExcludedLabels": null,
-    "finishCompositionFirst": null,
-    "previewDocumentNumbering": null,
-    "applyDocumentDraftChange": null,
-    "appliedToNativeDraft": null,
-    "inputUnapplied": null,
-    "noteOrReadPermissionChanged": null,
-    "endnoteModulePreviewHint": null,
-    "complexRuleRetained": {
-      "p0": "text"
-    },
-    "unknownRule": null,
-    "nativeChangePreview": null,
-    "exactSourceComparison": null,
-    "personalDisplay": null,
-    "personalDisplayDescription": null,
-    "documentNativeOverride": null,
-    "documentNumberingDescription": null
+    "effectiveSettings": 94,
+    "followNativeDocument": 95,
+    "personalDefaultShown": 96,
+    "personalDefaultHidden": 97,
+    "previewOrCompositionPending": 8924,
+    "nativeRuleNotLosslesslyEditable": 8925,
+    "checkStartLevelExclusions": 8926,
+    "cannotPrepareRuleOrInput": 8927,
+    "bodyPermissionOrInputChanged": 8928,
+    "viewCurrentPreviewFirst": 8929,
+    "dialogLabel": 8930,
+    "title": 8931,
+    "personalVisibility": 8932,
+    "followPersonalDefault": 8933,
+    "showPersonalNumbers": 8934,
+    "hidePersonalNumbers": 8935,
+    "showPersonalNumbersByDefault": 8936,
+    "documentScheme": 8937,
+    "noNumbering": 8938,
+    "decimalHierarchy": 8939,
+    "chineseHierarchy": 8940,
+    "documentStart": 8941,
+    "documentMaxLevel": 8942,
+    "excludedLabelPlaceholder": 8943,
+    "documentExcludedLabels": 8944,
+    "finishCompositionFirst": 8945,
+    "previewDocumentNumbering": 8946,
+    "applyDocumentDraftChange": 8947,
+    "appliedToNativeDraft": 8948,
+    "inputUnapplied": 8949,
+    "noteOrReadPermissionChanged": 8950,
+    "endnoteModulePreviewHint": 8951,
+    "complexRuleRetained": [
+      8952,
+      {
+        "p0": "text"
+      }
+    ],
+    "unknownRule": 8953,
+    "nativeChangePreview": 8954,
+    "exactSourceComparison": 8955,
+    "personalDisplay": 8956,
+    "personalDisplayDescription": 8957,
+    "documentNativeOverride": 8958,
+    "documentNumberingDescription": 8959
   },
   "nodeContents": {
-    "childNodes": null,
-    "album": null,
-    "files": null,
-    "emptySection": null,
-    "showMore": null,
-    "resourceUnavailable": null,
-    "readOnlyResource": null,
-    "preferencePersistenceFailed": null,
-    "exactParentMissing": null,
-    "sortLabel": null,
-    "nameOrder": null,
-    "pathOrder": null,
-    "authoredOrder": null,
-    "thumbnailsLabel": null,
-    "summariesLabel": null,
-    "densityLabel": null,
-    "resetPreferences": null,
-    "selectedActions": null,
-    "selectEntryLabel": {
-      "p0": "text"
-    },
-    "bodyEntryUnsupported": null,
-    "directoryKind": null,
-    "preview": null,
-    "summaryUnavailable": null,
-    "thumbnailBasisMissing": null,
-    "thumbnailAuthorityMissing": null,
-    "moveDown": null,
-    "moveLabel": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "noFilterMatch": null,
-    "emptyNode": null,
-    "authoredOrderHelp": null,
-    "personalOrderHelp": null,
-    "parentRegistrationRequired": null,
-    "orderScopeIncomplete": null,
-    "originalOrderStatus": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "inspectOriginalOrder": null,
-    "retryOriginalPrepare": null,
-    "confirmOriginalChanges": null,
-    "cancelOriginalPlan": null,
-    "finishOriginalOperation": null,
-    "orderReceiptMismatch": null,
-    "orderCommitted": null,
-    "orderDialogTitle": null,
-    "unavailableStableObject": null,
-    "parentSummary": {
-      "p0": "text"
-    },
-    "orderWriteScopeHelp": null,
-    "originalOrderHeading": null,
-    "proposedOrderHeading": null,
-    "planChangeSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer"
-    },
-    "checkOriginalPlan": null,
-    "retainWithoutCommit": null,
-    "commitOriginalOrder": null,
-    "prepareOrder": null,
-    "originalChanged": null,
-    "parentBasisChanged": null,
-    "parentReceiptMismatch": null,
-    "preferenceRecoveryFailed": null,
-    "recoveryBlocked": {
-      "p0": "text"
-    }
+    "childNodes": 98,
+    "album": 99,
+    "files": 100,
+    "emptySection": 101,
+    "showMore": 102,
+    "resourceUnavailable": 103,
+    "readOnlyResource": 104,
+    "preferencePersistenceFailed": 1181,
+    "exactParentMissing": 1182,
+    "sortLabel": 1183,
+    "nameOrder": 1184,
+    "pathOrder": 1185,
+    "authoredOrder": 1186,
+    "thumbnailsLabel": 1187,
+    "summariesLabel": 1188,
+    "densityLabel": 1189,
+    "resetPreferences": 1190,
+    "selectedActions": 1191,
+    "selectEntryLabel": [
+      1192,
+      {
+        "p0": "text"
+      }
+    ],
+    "bodyEntryUnsupported": 1193,
+    "directoryKind": 1194,
+    "preview": 1195,
+    "summaryUnavailable": 1196,
+    "thumbnailBasisMissing": 1197,
+    "thumbnailAuthorityMissing": 1198,
+    "moveDown": 1199,
+    "moveLabel": [
+      1200,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "noFilterMatch": 1201,
+    "emptyNode": 1202,
+    "authoredOrderHelp": 1203,
+    "personalOrderHelp": 1204,
+    "parentRegistrationRequired": 1205,
+    "orderScopeIncomplete": 1206,
+    "originalOrderStatus": [
+      1207,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "inspectOriginalOrder": 1208,
+    "retryOriginalPrepare": 1209,
+    "confirmOriginalChanges": 1210,
+    "cancelOriginalPlan": 1211,
+    "finishOriginalOperation": 1212,
+    "orderReceiptMismatch": 1213,
+    "orderCommitted": 1214,
+    "orderDialogTitle": 1215,
+    "unavailableStableObject": 1216,
+    "parentSummary": [
+      1217,
+      {
+        "p0": "text"
+      }
+    ],
+    "orderWriteScopeHelp": 1218,
+    "originalOrderHeading": 1219,
+    "proposedOrderHeading": 1220,
+    "planChangeSummary": [
+      1221,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer"
+      }
+    ],
+    "checkOriginalPlan": 1222,
+    "retainWithoutCommit": 1223,
+    "commitOriginalOrder": 1224,
+    "prepareOrder": 1225,
+    "originalChanged": 1226,
+    "parentBasisChanged": 1227,
+    "parentReceiptMismatch": 1228,
+    "preferenceRecoveryFailed": 1229,
+    "recoveryBlocked": [
+      1230,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "inventory": {
-    "resourceNotListed": null,
-    "resourceReadChanged": null,
-    "resourceVersionChanged": null,
-    "pathUnavailable": {
-      "path": "text"
-    },
-    "directoryEnumerationCapped": {
-      "path": "text"
-    },
-    "entriesCapped": null,
-    "blockedObjectSkipped": {
-      "path": "text"
-    },
-    "sourceBudgetReached": null,
-    "rulesJsonRequired": null,
-    "rulesFormatUnsupported": null,
-    "rulesArrayMissing": {
-      "array": "text"
-    },
-    "rulesPathInvalid": {
-      "array": "text"
-    },
-    "rulesPathUnsupported": {
-      "path": "text"
-    },
-    "rulesInvalid": null
+    "resourceNotListed": 105,
+    "resourceReadChanged": 106,
+    "resourceVersionChanged": 107,
+    "pathUnavailable": [
+      5614,
+      {
+        "path": "text"
+      }
+    ],
+    "directoryEnumerationCapped": [
+      5615,
+      {
+        "path": "text"
+      }
+    ],
+    "entriesCapped": 5616,
+    "blockedObjectSkipped": [
+      5617,
+      {
+        "path": "text"
+      }
+    ],
+    "sourceBudgetReached": 5618,
+    "rulesJsonRequired": 5619,
+    "rulesFormatUnsupported": 5620,
+    "rulesArrayMissing": [
+      5621,
+      {
+        "array": "text"
+      }
+    ],
+    "rulesPathInvalid": [
+      5622,
+      {
+        "array": "text"
+      }
+    ],
+    "rulesPathUnsupported": [
+      5623,
+      {
+        "path": "text"
+      }
+    ],
+    "rulesInvalid": 5624
   },
   "timeline": {
-    "details": null,
-    "scope": null,
-    "retry": null
+    "details": 108,
+    "scope": 109,
+    "retry": 110
   },
   "app": {
-    "title": null,
-    "hostedTitle": null
+    "title": 127,
+    "hostedTitle": 128
   },
   "locale": {
-    "label": null,
-    "zhCN": null,
-    "enUS": null,
-    "unsaved": null,
-    "unavailable": null,
-    "catalogUnavailable": null,
-    "reloadSaved": null
+    "label": 129,
+    "zhCN": 130,
+    "enUS": 131,
+    "unsaved": 132,
+    "unavailable": 133,
+    "catalogUnavailable": 134,
+    "reloadSaved": 135
   },
   "common": {
-    "save": null,
-    "cancel": null,
-    "close": null,
-    "retry": null,
-    "open": null,
-    "unknown": null,
-    "unavailable": null,
-    "originalDiagnostic": null,
-    "operation": {
-      "operationId": "text"
-    },
-    "confirmOriginalOperation": null,
-    "refresh": null
+    "save": 136,
+    "cancel": 137,
+    "close": 138,
+    "retry": 139,
+    "open": 140,
+    "unknown": 141,
+    "unavailable": 142,
+    "originalDiagnostic": 143,
+    "operation": [
+      144,
+      {
+        "operationId": "text"
+      }
+    ],
+    "confirmOriginalOperation": 486,
+    "refresh": 586
   },
   "desktop": {
-    "library": null,
-    "capture": null,
-    "showLibrary": null,
-    "exit": null,
-    "resident": null,
-    "loginStartup": null,
-    "openInterface": null,
-    "unsavedClose": null,
-    "waitingForInput": null,
-    "startupDisabled": null,
-    "startupRequestFailed": null,
-    "startupManaged": null,
-    "preferenceUpdateFailed": null,
-    "sessionAlreadyAdopted": null,
-    "sessionReleaseFailed": {
-      "sessionId": "text"
-    },
-    "cliServiceActive": null,
-    "residentEnabled": null
+    "library": 145,
+    "capture": 146,
+    "showLibrary": 147,
+    "exit": 148,
+    "resident": 149,
+    "loginStartup": 150,
+    "openInterface": 151,
+    "unsavedClose": 152,
+    "waitingForInput": 153,
+    "startupDisabled": 154,
+    "startupRequestFailed": 401,
+    "startupManaged": 9974,
+    "preferenceUpdateFailed": 9975,
+    "sessionAlreadyAdopted": 10007,
+    "sessionReleaseFailed": [
+      10008,
+      {
+        "sessionId": "text"
+      }
+    ],
+    "cliServiceActive": 10204,
+    "residentEnabled": 10521
   },
   "capture": {
-    "title": null,
-    "body": null,
-    "target": null,
-    "saveClose": null,
-    "saveNext": null,
-    "openNote": null,
-    "saved": null,
-    "persisting": null,
-    "pending": null,
-    "closeRetained": null,
-    "name": null,
-    "authorTitle": null,
-    "parent": null,
-    "selectTarget": null,
-    "keepClose": null,
-    "advanced": null,
-    "recoveryCurrent": null,
-    "recoveryPending": null,
-    "discardRecovery": null,
-    "discardRecoveryHelp": null,
-    "recoveryFieldAddress": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "restoreDraft": null,
-    "newDraft": null,
-    "rawRetained": null,
-    "targetRequired": null,
-    "plain": null,
-    "markup": null,
-    "bodyMode": null,
-    "confirmOriginal": null,
-    "draftSaved": null,
-    "createdDocumentDeliveryRequired": null,
-    "uniqueTargetRequired": null,
-    "schemaRequired": null,
-    "deliveryUnavailable": null,
-    "surfaceAddressInvalid": null,
-    "savedDrafts": null,
-    "refreshDrafts": null,
-    "startOtherDraft": null,
-    "newDraftHelp": null,
-    "retainedDraft": null,
-    "unselectedTarget": null
+    "title": 155,
+    "body": 156,
+    "target": 157,
+    "saveClose": 158,
+    "saveNext": 159,
+    "openNote": 160,
+    "saved": 161,
+    "persisting": 162,
+    "pending": 163,
+    "closeRetained": 836,
+    "name": 7815,
+    "authorTitle": 7816,
+    "parent": 7817,
+    "selectTarget": 7818,
+    "keepClose": 7819,
+    "advanced": 7820,
+    "recoveryCurrent": 7821,
+    "recoveryPending": 7822,
+    "discardRecovery": 7823,
+    "discardRecoveryHelp": 7824,
+    "recoveryFieldAddress": [
+      7825,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "restoreDraft": 7826,
+    "newDraft": 7827,
+    "rawRetained": 7828,
+    "targetRequired": 7829,
+    "plain": 7830,
+    "markup": 7831,
+    "bodyMode": 7832,
+    "confirmOriginal": 7833,
+    "draftSaved": 9800,
+    "createdDocumentDeliveryRequired": 10206,
+    "uniqueTargetRequired": 10280,
+    "schemaRequired": 10281,
+    "deliveryUnavailable": 10282,
+    "surfaceAddressInvalid": 10283,
+    "savedDrafts": 10522,
+    "refreshDrafts": 10523,
+    "startOtherDraft": 10524,
+    "newDraftHelp": 10525,
+    "retainedDraft": 10526,
+    "unselectedTarget": 10527
   },
   "reminder": {
-    "label": null,
-    "activationTitle": null,
-    "activationEmpty": null,
-    "activationLimited": null,
-    "activationTask": {
-      "p0": "integer"
-    },
-    "hostStatus": null,
-    "hostStatusLoading": null,
-    "hostStatusUnavailable": null,
-    "desktopInactive": null,
-    "notificationUnavailable": null,
-    "notificationUnknown": null,
-    "notificationEnabled": null,
-    "notificationDisabledForApplication": null,
-    "notificationDisabledForUser": null,
-    "notificationDisabledByPolicy": null,
-    "notificationDisabledByManifest": null,
-    "schedulingInactive": null,
-    "schedulingRunning": null,
-    "schedulingPaused": null,
-    "schedulingRestricted": null,
-    "schedulingStopping": null,
-    "scanIncomplete": null,
-    "scopeIssues": {
-      "count": "integer"
-    },
-    "absolute": null,
-    "beforeDue": null,
-    "dueDay": null,
-    "enabledDevice": null,
-    "submitted": null,
-    "submissionStartedAt": {
-      "at": "text"
-    },
-    "submissionReturnedAt": {
-      "at": "text"
-    },
-    "submissionElapsed": {
-      "nanoseconds": "text"
-    },
-    "submissionReturnedSuccess": null,
-    "submissionReturnedFailure": {
-      "hresult": "integer"
-    },
-    "submissionObservationMissing": null,
-    "ledgerConfirmedAt": {
-      "at": "text"
-    },
-    "unknown": null,
-    "unavailable": null,
-    "missed": {
-      "count": "integer"
-    },
-    "id": null,
-    "at": null,
-    "beforeSeconds": null,
-    "clock": null,
-    "fraction": null,
-    "zone": null,
-    "zoneVersion": null,
-    "fold": null,
-    "foldNone": null,
-    "foldEarlier": null,
-    "foldLater": null,
-    "minuteHelper": null,
-    "saveFirst": null,
-    "libraryEnabled": null,
-    "enable": null,
-    "disable": null,
-    "handled": null,
-    "handle": null,
-    "cancelled": null,
-    "upcoming": null,
-    "due": null,
-    "retryOriginal": null,
-    "pendingResult": null,
-    "settingsPending": null,
-    "refresh": null,
-    "help": null,
-    "invalidInput": null,
-    "mode": null,
-    "minutes": null,
-    "discardPending": null,
-    "pendingDiscardHelp": null,
-    "offset": null,
-    "exactValue": null,
-    "overview": null,
-    "more": null,
-    "noDeliveryRecords": null,
-    "openTask": null,
-    "genericBody": null,
-    "deliveryRecords": null,
-    "noScheduledTasks": null,
-    "failedBeforeCall": null,
-    "inAppOnly": null
+    "label": 164,
+    "activationTitle": 165,
+    "activationEmpty": 166,
+    "activationLimited": 167,
+    "activationTask": [
+      168,
+      {
+        "p0": "integer"
+      }
+    ],
+    "hostStatus": 169,
+    "hostStatusLoading": 170,
+    "hostStatusUnavailable": 171,
+    "desktopInactive": 172,
+    "notificationUnavailable": 173,
+    "notificationUnknown": 174,
+    "notificationEnabled": 175,
+    "notificationDisabledForApplication": 176,
+    "notificationDisabledForUser": 177,
+    "notificationDisabledByPolicy": 178,
+    "notificationDisabledByManifest": 179,
+    "schedulingInactive": 180,
+    "schedulingRunning": 181,
+    "schedulingPaused": 182,
+    "schedulingRestricted": 183,
+    "schedulingStopping": 184,
+    "scanIncomplete": 185,
+    "scopeIssues": [
+      186,
+      {
+        "count": "integer"
+      }
+    ],
+    "absolute": 187,
+    "beforeDue": 188,
+    "dueDay": 189,
+    "enabledDevice": 190,
+    "submitted": 191,
+    "submissionStartedAt": [
+      192,
+      {
+        "at": "text"
+      }
+    ],
+    "submissionReturnedAt": [
+      193,
+      {
+        "at": "text"
+      }
+    ],
+    "submissionElapsed": [
+      194,
+      {
+        "nanoseconds": "text"
+      }
+    ],
+    "submissionReturnedSuccess": 195,
+    "submissionReturnedFailure": [
+      196,
+      {
+        "hresult": "integer"
+      }
+    ],
+    "submissionObservationMissing": 197,
+    "ledgerConfirmedAt": [
+      198,
+      {
+        "at": "text"
+      }
+    ],
+    "unknown": 199,
+    "unavailable": 200,
+    "missed": [
+      201,
+      {
+        "count": "integer"
+      }
+    ],
+    "id": 230,
+    "at": 231,
+    "beforeSeconds": 232,
+    "clock": 233,
+    "fraction": 234,
+    "zone": 235,
+    "zoneVersion": 236,
+    "fold": 237,
+    "foldNone": 238,
+    "foldEarlier": 239,
+    "foldLater": 240,
+    "minuteHelper": 241,
+    "saveFirst": 242,
+    "libraryEnabled": 243,
+    "enable": 244,
+    "disable": 245,
+    "handled": 246,
+    "handle": 247,
+    "cancelled": 248,
+    "upcoming": 249,
+    "due": 250,
+    "retryOriginal": 251,
+    "pendingResult": 252,
+    "settingsPending": 253,
+    "refresh": 254,
+    "help": 255,
+    "invalidInput": 256,
+    "mode": 257,
+    "minutes": 258,
+    "discardPending": 259,
+    "pendingDiscardHelp": 260,
+    "offset": 261,
+    "exactValue": 262,
+    "overview": 263,
+    "more": 264,
+    "noDeliveryRecords": 265,
+    "openTask": 266,
+    "genericBody": 400,
+    "deliveryRecords": 1166,
+    "noScheduledTasks": 1167,
+    "failedBeforeCall": 1168,
+    "inAppOnly": 10188
   },
   "editor": {
-    "source": null,
-    "revealedSource": null,
-    "search": null,
-    "replace": null,
-    "nativeRangeChanged": null,
-    "nativeRangesOverlap": null,
-    "rangeSplitsCharacterOrLineBreak": null,
-    "sourceEditorRangeRetiredLabel": null,
-    "styleUpdatePending": null,
-    "personalRecoveryBaselineMismatch": null,
-    "draftChangedOldProposal": null,
-    "nativeSelectionInvalid": null,
-    "currentConstructSourceLabel": null,
-    "cmFind": null,
-    "cmInvalidPattern": null,
-    "cmReplaceInput": null,
-    "cmNext": null,
-    "cmPrevious": null,
-    "cmAllMatches": null,
-    "cmMatchCase": null,
-    "cmRegexp": null,
-    "cmWholeWord": null,
-    "cmReplaceAction": null,
-    "cmReplaceAll": null,
-    "cmClose": null,
-    "cmGoToLine": null,
-    "cmInvalidLine": null,
-    "cmGo": null,
-    "cmReplacedMatchLine": null,
-    "cmReplacedMatchCount": null,
-    "cmCurrentMatch": null,
-    "cmOnLine": null,
-    "cmSelectionDeleted": null,
-    "savedProposalChanged": null,
-    "retiredSaveBasisRejected": null,
-    "closeRecoveryFrozen": null,
-    "closeBodyFrozen": null,
-    "closeInsertionFrozen": null
+    "source": 202,
+    "revealedSource": 203,
+    "search": 204,
+    "replace": 205,
+    "nativeRangeChanged": 2990,
+    "nativeRangesOverlap": 2991,
+    "rangeSplitsCharacterOrLineBreak": 2992,
+    "sourceEditorRangeRetiredLabel": 2993,
+    "styleUpdatePending": 2994,
+    "personalRecoveryBaselineMismatch": 2995,
+    "draftChangedOldProposal": 2996,
+    "nativeSelectionInvalid": 2997,
+    "currentConstructSourceLabel": 2998,
+    "cmFind": 7792,
+    "cmInvalidPattern": 7793,
+    "cmReplaceInput": 7794,
+    "cmNext": 7795,
+    "cmPrevious": 7796,
+    "cmAllMatches": 7797,
+    "cmMatchCase": 7798,
+    "cmRegexp": 7799,
+    "cmWholeWord": 7800,
+    "cmReplaceAction": 7801,
+    "cmReplaceAll": 7802,
+    "cmClose": 7803,
+    "cmGoToLine": 7804,
+    "cmInvalidLine": 7805,
+    "cmGo": 7806,
+    "cmReplacedMatchLine": 7807,
+    "cmReplacedMatchCount": 7808,
+    "cmCurrentMatch": 7809,
+    "cmOnLine": 7810,
+    "cmSelectionDeleted": 7811,
+    "savedProposalChanged": 10288,
+    "retiredSaveBasisRejected": 10289,
+    "closeRecoveryFrozen": 10290,
+    "closeBodyFrozen": 10291,
+    "closeInsertionFrozen": 10292
   },
   "error": {
-    "request": {
-      "status": "integer"
-    },
-    "resourceRead": null,
-    "invalidResponse": null,
-    "networkRequest": null,
-    "nativeLocalUnavailable": null,
-    "nativeLocalOperationUnavailable": null,
-    "nativeLocalResultUnknown": null,
-    "nativeLocalBusy": null,
-    "reopenSource": null,
-    "openedSourceBasisUnqualified": null,
-    "sourceObjectChangedAfterOpen": null,
-    "sourceOutsideSelectedRoot": null,
-    "reopenFileSession": null,
-    "invalidDraftResolutionAction": null,
-    "reopenFile": null,
-    "reviewedMergeRequired": null,
-    "saveBaseUnknown": null,
-    "recoveredDraftBaseConflict": null,
-    "restoreBeforeSourceEdit": null,
-    "admittedNodeIdentityChanged": null,
-    "sourceChangedOutsideSession": null,
-    "openSourceFirst": null,
-    "saveAsTargetMustBeAbsent": null,
-    "privateCoreInstanceBusy": null,
-    "sourceNotUtf8": null,
-    "sourceByteLimit": null,
-    "sourceReadbackMismatch": null,
-    "nativeSourceFileRequired": null,
-    "invalidNoteName": null,
-    "invalidOperationIdentifier": null,
-    "absolutePathRequired": null,
-    "dotPathComponentsUnsupported": null,
-    "pathContainsNul": null,
-    "pathNamespaceUnsupported": null,
-    "pathAliasUnsupported": null,
-    "clientPreferencesConflict": null,
-    "clientPreferencesRevisionExhausted": null,
-    "clientPreferencesReadbackMismatch": null,
-    "clientPreferencesByteLimit": null,
-    "clientPreferencesRecordUnsupported": null,
-    "deviceNamespaceUnavailable": null,
-    "deviceIdentityMissingWithRecords": null,
-    "deviceBindingRecordInvalid": null,
-    "deviceBindingIdentityMismatch": null,
-    "deviceRecordByteLimit": null,
-    "deviceRecordChangedDuringRead": null,
-    "deviceCasDigestRequired": null,
-    "deviceStateConflict": null,
-    "deviceReadbackMissing": null,
-    "deviceReadbackUnknown": null,
-    "deviceNamespaceMemberLimit": null,
-    "deviceRecordNameNotUnicode": null,
-    "deviceNamespaceMemberUnsupported": null,
-    "deviceIdentityByteLimit": null,
-    "deviceIdentityUuidInvalid": null,
-    "deviceIdentityRecordUnsupported": null,
-    "deviceRecordValidatorUnavailable": null,
-    "deviceBindingPlatformUnsupported": null,
-    "fileServiceUnavailable": null,
-    "fileServiceIncomplete": null,
-    "responseEncodingFailed": null,
-    "fileSessionMissing": null,
-    "filePathMissing": null,
-    "dependencyRootMissing": null,
-    "fileSessionUnavailable": null,
-    "fileSessionExpired": null,
-    "hostAddressDisallowed": null,
-    "localSessionInvalid": null,
-    "launchRootUnavailable": null,
-    "launchPathUnavailable": null,
-    "creationOperationIdRequired": null,
-    "previewSourceByteLimit": null,
-    "compileServiceUnavailable": null,
-    "previewBusy": null,
-    "compileSessionUnavailable": null,
-    "frozenCompileInputLimit": null,
-    "notesFrozenInputLimit": null,
-    "notesDependencyReceiptInvalid": null,
-    "compilerInputUnavailable": null,
-    "compilerOutputUnavailable": null,
-    "compilerDiagnosticUnavailable": null,
-    "previewTimeout": null,
-    "compilerProcessFailed": null,
-    "compilerOutputInvalid": null,
-    "editPreviewStale": null,
-    "bodyInsertionUnavailable": null,
-    "sourceEditRequired": null,
-    "generatedContentReadOnly": null,
-    "editOriginMissing": null,
-    "editOriginBytesChanged": null,
-    "inlineEditOnly": null,
-    "headingLevelRange": null,
-    "bodyInsertionKindUnsupported": null,
-    "editCharacterBoundaryInvalid": null,
-    "linkKindUnsupported": null,
-    "fileLinkInvalid": null,
-    "linkSourcePathInvalid": null,
-    "filePathInvalid": null,
-    "linkTargetMissing": null,
-    "linkDependencyRootUnavailable": null,
-    "linkOutsideProjectRoot": null,
-    "ordinarySourceFileRequired": null,
-    "filePathUnsupported": null,
-    "localDrivePathRequired": null,
-    "compileIsolationCreateFailed": null,
-    "compileProcessHandleUnavailable": null,
-    "compileIsolationUnsupported": null,
-    "previewDisplayTreeBudget": null
+    "request": [
+      206,
+      {
+        "status": "integer"
+      }
+    ],
+    "resourceRead": 207,
+    "invalidResponse": 1169,
+    "networkRequest": 1170,
+    "nativeLocalUnavailable": 1171,
+    "nativeLocalOperationUnavailable": 1172,
+    "nativeLocalResultUnknown": 1173,
+    "nativeLocalBusy": 1174,
+    "reopenSource": 4206,
+    "openedSourceBasisUnqualified": 4207,
+    "sourceObjectChangedAfterOpen": 4208,
+    "sourceOutsideSelectedRoot": 4209,
+    "reopenFileSession": 4210,
+    "invalidDraftResolutionAction": 4211,
+    "reopenFile": 4212,
+    "reviewedMergeRequired": 4213,
+    "saveBaseUnknown": 4214,
+    "recoveredDraftBaseConflict": 4215,
+    "restoreBeforeSourceEdit": 4216,
+    "admittedNodeIdentityChanged": 4217,
+    "sourceChangedOutsideSession": 4218,
+    "openSourceFirst": 4219,
+    "saveAsTargetMustBeAbsent": 4220,
+    "privateCoreInstanceBusy": 4221,
+    "sourceNotUtf8": 4222,
+    "sourceByteLimit": 4223,
+    "sourceReadbackMismatch": 4224,
+    "nativeSourceFileRequired": 4225,
+    "invalidNoteName": 4226,
+    "invalidOperationIdentifier": 4227,
+    "absolutePathRequired": 4228,
+    "dotPathComponentsUnsupported": 4229,
+    "pathContainsNul": 4230,
+    "pathNamespaceUnsupported": 4231,
+    "pathAliasUnsupported": 4232,
+    "clientPreferencesConflict": 4233,
+    "clientPreferencesRevisionExhausted": 4234,
+    "clientPreferencesReadbackMismatch": 4235,
+    "clientPreferencesByteLimit": 4236,
+    "clientPreferencesRecordUnsupported": 4237,
+    "deviceNamespaceUnavailable": 4238,
+    "deviceIdentityMissingWithRecords": 4239,
+    "deviceBindingRecordInvalid": 4240,
+    "deviceBindingIdentityMismatch": 4241,
+    "deviceRecordByteLimit": 4242,
+    "deviceRecordChangedDuringRead": 4243,
+    "deviceCasDigestRequired": 4244,
+    "deviceStateConflict": 4245,
+    "deviceReadbackMissing": 4246,
+    "deviceReadbackUnknown": 4247,
+    "deviceNamespaceMemberLimit": 4248,
+    "deviceRecordNameNotUnicode": 4249,
+    "deviceNamespaceMemberUnsupported": 4250,
+    "deviceIdentityByteLimit": 4251,
+    "deviceIdentityUuidInvalid": 4252,
+    "deviceIdentityRecordUnsupported": 4253,
+    "deviceRecordValidatorUnavailable": 4254,
+    "deviceBindingPlatformUnsupported": 4255,
+    "fileServiceUnavailable": 4256,
+    "fileServiceIncomplete": 4257,
+    "responseEncodingFailed": 4258,
+    "fileSessionMissing": 4259,
+    "filePathMissing": 4260,
+    "dependencyRootMissing": 4261,
+    "fileSessionUnavailable": 4262,
+    "fileSessionExpired": 4263,
+    "hostAddressDisallowed": 4264,
+    "localSessionInvalid": 4265,
+    "launchRootUnavailable": 4266,
+    "launchPathUnavailable": 4267,
+    "creationOperationIdRequired": 4268,
+    "previewSourceByteLimit": 4269,
+    "compileServiceUnavailable": 4270,
+    "previewBusy": 4271,
+    "compileSessionUnavailable": 4272,
+    "frozenCompileInputLimit": 4273,
+    "notesFrozenInputLimit": 4274,
+    "notesDependencyReceiptInvalid": 4275,
+    "compilerInputUnavailable": 4276,
+    "compilerOutputUnavailable": 4277,
+    "compilerDiagnosticUnavailable": 4278,
+    "previewTimeout": 4279,
+    "compilerProcessFailed": 4280,
+    "compilerOutputInvalid": 4281,
+    "editPreviewStale": 4282,
+    "bodyInsertionUnavailable": 4283,
+    "sourceEditRequired": 4284,
+    "generatedContentReadOnly": 4285,
+    "editOriginMissing": 4286,
+    "editOriginBytesChanged": 4287,
+    "inlineEditOnly": 4288,
+    "headingLevelRange": 4289,
+    "bodyInsertionKindUnsupported": 4290,
+    "editCharacterBoundaryInvalid": 4291,
+    "linkKindUnsupported": 4292,
+    "fileLinkInvalid": 4293,
+    "linkSourcePathInvalid": 4294,
+    "filePathInvalid": 4295,
+    "linkTargetMissing": 4296,
+    "linkDependencyRootUnavailable": 4297,
+    "linkOutsideProjectRoot": 4298,
+    "ordinarySourceFileRequired": 4299,
+    "filePathUnsupported": 4300,
+    "localDrivePathRequired": 4301,
+    "compileIsolationCreateFailed": 4302,
+    "compileProcessHandleUnavailable": 4303,
+    "compileIsolationUnsupported": 4304,
+    "previewDisplayTreeBudget": 9315
   },
   "cli": {
-    "description": null,
-    "requestRetained": {
-      "path": "text",
-      "operationId": "text"
-    },
-    "complete": null,
-    "partial": null,
-    "unknown": {
-      "operationId": "text",
-      "path": "text"
-    },
-    "error": {
-      "code": "text"
-    },
-    "deliveryFailed": {
-      "operationId": "text",
-      "path": "text"
-    },
-    "requestFileRequired": null,
-    "invalidInput": null,
-    "invalidEndpoint": null,
-    "credentialsRequired": null,
-    "requestConflict": null,
-    "unsupported": null,
-    "outputExists": {
-      "path": "text"
-    },
-    "helpCommands": null,
-    "usageHeading": null,
-    "commandsHeading": null,
-    "optionsHeading": null,
-    "argumentsHeading": null,
-    "invalidArguments": null,
-    "helpFlag": null,
-    "versionFlag": null
+    "description": 208,
+    "requestRetained": [
+      209,
+      {
+        "path": "text",
+        "operationId": "text"
+      }
+    ],
+    "complete": 210,
+    "partial": 211,
+    "unknown": [
+      212,
+      {
+        "operationId": "text",
+        "path": "text"
+      }
+    ],
+    "error": [
+      213,
+      {
+        "code": "text"
+      }
+    ],
+    "deliveryFailed": [
+      214,
+      {
+        "operationId": "text",
+        "path": "text"
+      }
+    ],
+    "requestFileRequired": 215,
+    "invalidInput": 216,
+    "invalidEndpoint": 217,
+    "credentialsRequired": 218,
+    "requestConflict": 219,
+    "unsupported": 220,
+    "outputExists": [
+      221,
+      {
+        "path": "text"
+      }
+    ],
+    "helpCommands": 222,
+    "usageHeading": 223,
+    "commandsHeading": 224,
+    "optionsHeading": 225,
+    "argumentsHeading": 226,
+    "invalidArguments": 227,
+    "helpFlag": 228,
+    "versionFlag": 229
   },
   "everyday": {
-    "searchWithin": {
-      "p0": "text"
-    },
-    "searchKeyboardHint": null,
-    "noMatches": null,
-    "resultsTitle": {
-      "title": "text"
-    }
+    "searchWithin": [
+      301,
+      {
+        "p0": "text"
+      }
+    ],
+    "searchKeyboardHint": 302,
+    "noMatches": 303,
+    "resultsTitle": [
+      391,
+      {
+        "title": "text"
+      }
+    ]
   },
   "graph": {
-    "title": null,
-    "refreshAuthorizedSnapshot": null,
-    "scope": null,
-    "localScope": null,
-    "libraryScope": null,
-    "direction": null,
-    "bothDirections": null,
-    "outgoing": null,
-    "incoming": null,
-    "neighborhoodDepth": null,
-    "relationshipType": null,
-    "allRelationships": null,
-    "directoryGroup": null,
-    "allDirectories": null,
-    "layout": null,
-    "generalLayout": null,
-    "hierarchicalLayout": null,
-    "familyLayout": null,
-    "clearFilters": null,
-    "tagCondition": null,
-    "tagMatchMode": null,
-    "includeDescendants": null,
-    "exactDirectTag": null,
-    "clearTagCondition": null,
-    "tagTreeUnavailable": null,
-    "tagTreeUnauthorizedOrIncomplete": null,
-    "libraryDirectionHint": null,
-    "tagConditionUnconfirmed": null,
-    "partialTagMembers": null,
-    "scopeSummary": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "localNeighborhood": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "expansionCount": {
-      "p0": "integer"
-    },
-    "authorizedScope": null,
-    "partialSourceCoverage": null,
-    "truncatedRead": null,
-    "searchAria": null,
-    "searchPlaceholder": null,
-    "locateNode": {
-      "p0": "text"
-    },
-    "noMatchesInScope": null,
-    "cycleUsesGeneralLayout": null,
-    "canvasLimit": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "derivedReverseSuffix": null,
-    "keyboardInstructions": null,
-    "openNote": null,
-    "expandNeighborhood": null,
-    "symmetricRelationship": null,
-    "sourceSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "derivedReverseSource": null,
-    "originalAuthoredRelationship": null,
-    "fieldSource": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "nativeContent": null,
-    "openAuthoringSource": null,
-    "readOnlyEditingHint": null,
-    "selectionInstructions": null,
-    "clearSelection": null,
-    "keyboardResults": null,
-    "selectNode": {
-      "p0": "text"
-    },
-    "openNode": {
-      "p0": "text"
-    },
-    "zoomIn": null,
-    "zoomOut": null,
-    "fitViewport": null,
-    "panLeft": null,
-    "panRight": null,
-    "panUp": null,
-    "panDown": null,
-    "nodeKeyboardInstructions": {
-      "p0": "text"
-    }
+    "title": 304,
+    "refreshAuthorizedSnapshot": 305,
+    "scope": 306,
+    "localScope": 307,
+    "libraryScope": 308,
+    "direction": 309,
+    "bothDirections": 310,
+    "outgoing": 311,
+    "incoming": 312,
+    "neighborhoodDepth": 313,
+    "relationshipType": 314,
+    "allRelationships": 315,
+    "directoryGroup": 316,
+    "allDirectories": 317,
+    "layout": 318,
+    "generalLayout": 319,
+    "hierarchicalLayout": 320,
+    "familyLayout": 321,
+    "clearFilters": 322,
+    "tagCondition": 323,
+    "tagMatchMode": 324,
+    "includeDescendants": 325,
+    "exactDirectTag": 326,
+    "clearTagCondition": 327,
+    "tagTreeUnavailable": 328,
+    "tagTreeUnauthorizedOrIncomplete": 329,
+    "libraryDirectionHint": 330,
+    "tagConditionUnconfirmed": 331,
+    "partialTagMembers": 332,
+    "scopeSummary": [
+      333,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "localNeighborhood": [
+      334,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "expansionCount": [
+      335,
+      {
+        "p0": "integer"
+      }
+    ],
+    "authorizedScope": 336,
+    "partialSourceCoverage": 337,
+    "truncatedRead": 338,
+    "searchAria": 339,
+    "searchPlaceholder": 340,
+    "locateNode": [
+      341,
+      {
+        "p0": "text"
+      }
+    ],
+    "noMatchesInScope": 342,
+    "cycleUsesGeneralLayout": 343,
+    "canvasLimit": [
+      344,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "derivedReverseSuffix": 345,
+    "keyboardInstructions": 346,
+    "openNote": 347,
+    "expandNeighborhood": 348,
+    "symmetricRelationship": 349,
+    "sourceSummary": [
+      350,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "derivedReverseSource": 351,
+    "originalAuthoredRelationship": 352,
+    "fieldSource": [
+      353,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "nativeContent": 354,
+    "openAuthoringSource": 355,
+    "readOnlyEditingHint": 356,
+    "selectionInstructions": 357,
+    "clearSelection": 358,
+    "keyboardResults": 359,
+    "selectNode": [
+      360,
+      {
+        "p0": "text"
+      }
+    ],
+    "openNode": [
+      361,
+      {
+        "p0": "text"
+      }
+    ],
+    "zoomIn": 362,
+    "zoomOut": 363,
+    "fitViewport": 364,
+    "panLeft": 365,
+    "panRight": 366,
+    "panUp": 367,
+    "panDown": 368,
+    "nodeKeyboardInstructions": [
+      369,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "tagPicker": {
-    "searchAria": {
-      "p0": "text"
-    },
-    "previousPage": null,
-    "nextPage": null,
-    "fullPath": null,
-    "rootLevel": null,
-    "directTagPlaceholder": null,
-    "currentSelection": {
-      "p0": "text"
-    },
-    "unavailableSelection": null,
-    "pageSummary": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer"
-    }
+    "searchAria": [
+      370,
+      {
+        "p0": "text"
+      }
+    ],
+    "previousPage": 371,
+    "nextPage": 372,
+    "fullPath": 373,
+    "rootLevel": 374,
+    "directTagPlaceholder": 375,
+    "currentSelection": [
+      376,
+      {
+        "p0": "text"
+      }
+    ],
+    "unavailableSelection": 377,
+    "pageSummary": [
+      378,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ]
   },
   "tagTree": {
-    "incompleteTree": null,
-    "budgetExceeded": null,
-    "invalidIdentityOrParent": null,
-    "crossWorkspaceIdentity": null,
-    "invalidParent": null,
-    "cycle": null,
-    "unavailableTag": null,
-    "invalidMatchMode": null,
-    "invalidLegacyShortcut": null,
-    "invalidSavedMode": null,
-    "invalidShortcutCollection": null,
-    "missingShortcutMode": null
+    "incompleteTree": 379,
+    "budgetExceeded": 380,
+    "invalidIdentityOrParent": 381,
+    "crossWorkspaceIdentity": 382,
+    "invalidParent": 383,
+    "cycle": 384,
+    "unavailableTag": 385,
+    "invalidMatchMode": 386,
+    "invalidLegacyShortcut": 387,
+    "invalidSavedMode": 388,
+    "invalidShortcutCollection": 389,
+    "missingShortcutMode": 390
   },
   "native": {
-    "runtimeUnavailable": null,
-    "startupUnavailable": null,
-    "closing": null,
-    "closeBlocked": null,
-    "hostStartFailed": null,
-    "libraryTitle": null,
-    "captureTitle": null,
-    "reminderSettings": null
+    "runtimeUnavailable": 392,
+    "startupUnavailable": 393,
+    "closing": 394,
+    "closeBlocked": 395,
+    "hostStartFailed": 396,
+    "libraryTitle": 397,
+    "captureTitle": 398,
+    "reminderSettings": 399
   },
   "queryView": {
-    "invalidRecoveryRecord": null,
-    "undatedGroup": null,
-    "disclosure": null,
-    "personalDisplayHelp": null,
-    "retainedUnprojectedChoice": {
-      "p0": "text"
-    },
-    "kindLabel": null,
-    "table": null,
-    "list": null,
-    "board": null,
-    "calendar": null,
-    "boardColumnLabel": null,
-    "calendarColumnLabel": null,
-    "visibleColumnLabel": {
-      "p0": "text"
-    },
-    "resetPersonal": null,
-    "missingProjectionColumn": {
-      "p0": "text"
-    },
-    "invalidFieldBinding": {
-      "p0": "text"
-    },
-    "chart": null,
-    "detailedDensity": null,
-    "compactDensity": null,
-    "densityLabel": null,
-    "bodySummaries": null,
-    "thumbnails": null,
-    "resetLocal": null,
-    "boardGroupFieldLabel": null,
-    "calendarDateFieldLabel": null,
-    "chartValueFieldLabel": null,
-    "equivalentTable": null,
-    "filenameFallbackTitle": null,
-    "unpin": null,
-    "pin": null,
-    "filenameFallback": null,
-    "emptyBody": null,
-    "bodySummaryState": {
-      "p0": "text"
-    },
-    "thumbnailLifecycleUnavailable": null,
-    "thumbnailBasisUnavailable": null,
-    "tableCaption": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "partialCaptionScope": null,
-    "currentCaptionScope": null,
-    "boardHelp": {
-      "p0": "text"
-    },
-    "calendarHelp": {
-      "p0": "text"
-    },
-    "undatedCount": {
-      "p0": "integer"
-    },
-    "chartHelp": {
-      "p0": "text"
-    },
-    "noPlottableValues": null,
-    "nonNumericRows": {
-      "p0": "integer"
-    }
+    "invalidRecoveryRecord": 403,
+    "undatedGroup": 409,
+    "disclosure": 410,
+    "personalDisplayHelp": 411,
+    "retainedUnprojectedChoice": [
+      412,
+      {
+        "p0": "text"
+      }
+    ],
+    "kindLabel": 413,
+    "table": 414,
+    "list": 415,
+    "board": 416,
+    "calendar": 417,
+    "boardColumnLabel": 418,
+    "calendarColumnLabel": 419,
+    "visibleColumnLabel": [
+      420,
+      {
+        "p0": "text"
+      }
+    ],
+    "resetPersonal": 421,
+    "missingProjectionColumn": [
+      422,
+      {
+        "p0": "text"
+      }
+    ],
+    "invalidFieldBinding": [
+      565,
+      {
+        "p0": "text"
+      }
+    ],
+    "chart": 598,
+    "detailedDensity": 599,
+    "compactDensity": 600,
+    "densityLabel": 601,
+    "bodySummaries": 603,
+    "thumbnails": 604,
+    "resetLocal": 655,
+    "boardGroupFieldLabel": 662,
+    "calendarDateFieldLabel": 663,
+    "chartValueFieldLabel": 664,
+    "equivalentTable": 757,
+    "filenameFallbackTitle": 761,
+    "unpin": 762,
+    "pin": 763,
+    "filenameFallback": 808,
+    "emptyBody": 809,
+    "bodySummaryState": [
+      810,
+      {
+        "p0": "text"
+      }
+    ],
+    "thumbnailLifecycleUnavailable": 811,
+    "thumbnailBasisUnavailable": 812,
+    "tableCaption": [
+      813,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "partialCaptionScope": 814,
+    "currentCaptionScope": 815,
+    "boardHelp": [
+      818,
+      {
+        "p0": "text"
+      }
+    ],
+    "calendarHelp": [
+      819,
+      {
+        "p0": "text"
+      }
+    ],
+    "undatedCount": [
+      820,
+      {
+        "p0": "integer"
+      }
+    ],
+    "chartHelp": [
+      821,
+      {
+        "p0": "text"
+      }
+    ],
+    "noPlottableValues": 822,
+    "nonNumericRows": [
+      823,
+      {
+        "p0": "integer"
+      }
+    ]
   },
   "queryValue": {
-    "absent": null,
-    "explicitNull": null,
-    "invalid": null,
-    "unavailable": null,
-    "unprojected": null,
-    "aggregateFallback": null,
-    "generatedRowFallback": null
+    "absent": 404,
+    "explicitNull": 405,
+    "invalid": 406,
+    "unavailable": 407,
+    "unprojected": 408,
+    "aggregateFallback": 573,
+    "generatedRowFallback": 1027
   },
   "queryValidation": {
-    "incompleteJsonString": null,
-    "jsonNestingExceeded": null,
-    "duplicateJsonMember": {
-      "p0": "text"
-    },
-    "planBudgetExceeded": null,
-    "planObjectRequired": null,
-    "unknownPlanMember": {
-      "p0": "text"
-    },
-    "scopeObjectRequired": null,
-    "invalidScope": null,
-    "typeArrayRequired": null,
-    "expressionArrayRequired": {
-      "p0": "text"
-    },
-    "invalidWhereOrTake": null,
-    "advancedObjectRequired": null,
-    "unionSourcesRequired": null,
-    "invalidParameterDeclaration": null,
-    "parameterObjectRequired": null,
-    "invalidNativeParameter": null,
-    "stableOpenRequired": null,
-    "nestedLiteralUnsupported": null,
-    "ambiguousValueBranch": null,
-    "scalarRepresentationMismatch": null,
-    "navigationValueMissing": null,
-    "navigationFieldInvalid": null,
-    "navigationBranchAmbiguous": null,
-    "nestedNavigationUnsupported": null,
-    "directoryIdentityUnavailable": null,
-    "libraryIdentityUnavailable": null,
-    "containsTextFieldRequired": null,
-    "tagsFieldUnavailable": null,
-    "frozenOutputIdMissing": null,
-    "generatedRowReadOnly": null,
-    "rowLifecycleMissing": null,
-    "trashRowIdentityMissing": null,
-    "trashTargetIdentityMissing": null,
-    "stableOpenUnavailable": null,
-    "trashSourceBasisMissing": null,
-    "unsupportedOperator": null,
-    "containsTextValueRequired": null
+    "incompleteJsonString": 423,
+    "jsonNestingExceeded": 424,
+    "duplicateJsonMember": [
+      425,
+      {
+        "p0": "text"
+      }
+    ],
+    "planBudgetExceeded": 426,
+    "planObjectRequired": 427,
+    "unknownPlanMember": [
+      428,
+      {
+        "p0": "text"
+      }
+    ],
+    "scopeObjectRequired": 429,
+    "invalidScope": 430,
+    "typeArrayRequired": 431,
+    "expressionArrayRequired": [
+      432,
+      {
+        "p0": "text"
+      }
+    ],
+    "invalidWhereOrTake": 433,
+    "advancedObjectRequired": 434,
+    "unionSourcesRequired": 435,
+    "invalidParameterDeclaration": 436,
+    "parameterObjectRequired": 437,
+    "invalidNativeParameter": 438,
+    "stableOpenRequired": 480,
+    "nestedLiteralUnsupported": 566,
+    "ambiguousValueBranch": 567,
+    "scalarRepresentationMismatch": 568,
+    "navigationValueMissing": 569,
+    "navigationFieldInvalid": 570,
+    "navigationBranchAmbiguous": 571,
+    "nestedNavigationUnsupported": 572,
+    "directoryIdentityUnavailable": 578,
+    "libraryIdentityUnavailable": 579,
+    "containsTextFieldRequired": 639,
+    "tagsFieldUnavailable": 704,
+    "frozenOutputIdMissing": 745,
+    "generatedRowReadOnly": 758,
+    "rowLifecycleMissing": 759,
+    "trashRowIdentityMissing": 760,
+    "trashTargetIdentityMissing": 829,
+    "stableOpenUnavailable": 831,
+    "trashSourceBasisMissing": 832,
+    "unsupportedOperator": 837,
+    "containsTextValueRequired": 838
   },
   "periodNavigation": {
-    "day": null,
-    "week": null,
-    "month": null,
-    "quarter": null,
-    "year": null,
-    "disclosure": null,
-    "seriesPlaceholder": null,
-    "seriesLabel": null,
-    "keyPlaceholder": null,
-    "keyLabel": null,
-    "lookup": null,
-    "series": null,
-    "kind": null,
-    "key": null,
-    "previous": null,
-    "next": null,
-    "explicitPeriodHelp": null,
-    "createDisclosure": null,
-    "parentLabel": null,
-    "namePlaceholder": null,
-    "nameLabel": null,
-    "titleLabel": null,
-    "bodyLabel": null,
-    "createOpen": null,
-    "parent": null,
-    "requiredName": null,
-    "optionalTitle": null,
-    "nativeBody": null,
-    "uniqueSeriesHelp": null,
-    "changedLookup": null,
-    "schemaUnavailable": null,
-    "definitionUnavailable": null,
-    "exactKeyRequired": null,
-    "resolving": null,
-    "resolvedPeriod": {
-      "p0": "text"
-    },
-    "resolvedBounds": {
-      "p0": "text"
-    },
-    "lookupSummary": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "text"
-    },
-    "completeFrozenScope": null,
-    "partialScope": null,
-    "uniqueSeries": null,
-    "multipleSeries": null,
-    "existingTargetUnavailable": null,
-    "completeNoMatch": null,
-    "partialNoMatch": null,
-    "creationLocationRequired": null,
-    "submittedOpenPending": {
-      "p0": "text"
-    },
-    "createdOpened": null,
-    "createdWithNewInput": null,
-    "originalOperationRetained": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "lookupBeforeCreating": null,
-    "confirmPreviousCreation": null
+    "day": 439,
+    "week": 440,
+    "month": 441,
+    "quarter": 442,
+    "year": 443,
+    "disclosure": 444,
+    "seriesPlaceholder": 445,
+    "seriesLabel": 446,
+    "keyPlaceholder": 447,
+    "keyLabel": 448,
+    "lookup": 449,
+    "series": 450,
+    "kind": 451,
+    "key": 452,
+    "previous": 453,
+    "next": 454,
+    "explicitPeriodHelp": 455,
+    "createDisclosure": 456,
+    "parentLabel": 457,
+    "namePlaceholder": 458,
+    "nameLabel": 459,
+    "titleLabel": 460,
+    "bodyLabel": 461,
+    "createOpen": 462,
+    "parent": 463,
+    "requiredName": 464,
+    "optionalTitle": 465,
+    "nativeBody": 466,
+    "uniqueSeriesHelp": 467,
+    "changedLookup": 468,
+    "schemaUnavailable": 469,
+    "definitionUnavailable": 470,
+    "exactKeyRequired": 471,
+    "resolving": 472,
+    "resolvedPeriod": [
+      473,
+      {
+        "p0": "text"
+      }
+    ],
+    "resolvedBounds": [
+      474,
+      {
+        "p0": "text"
+      }
+    ],
+    "lookupSummary": [
+      475,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "text"
+      }
+    ],
+    "completeFrozenScope": 476,
+    "partialScope": 477,
+    "uniqueSeries": 478,
+    "multipleSeries": 479,
+    "existingTargetUnavailable": 481,
+    "completeNoMatch": 482,
+    "partialNoMatch": 483,
+    "creationLocationRequired": 484,
+    "submittedOpenPending": [
+      485,
+      {
+        "p0": "text"
+      }
+    ],
+    "createdOpened": 487,
+    "createdWithNewInput": 488,
+    "originalOperationRetained": [
+      489,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "lookupBeforeCreating": 490,
+    "confirmPreviousCreation": 491
   },
   "tagNavigation": {
-    "disclosure": null,
-    "readRegistry": null,
-    "addCurrentDirectoryShortcut": null,
-    "invalidRecoveryRecord": null,
-    "newNameLabel": null,
-    "createTag": null,
-    "createAssignSaved": null,
-    "confirmOriginal": null,
-    "cancelOriginal": null,
-    "treeScopeHelp": null,
-    "savedNoteRequired": null,
-    "readingRegistry": null,
-    "newParentLabel": null,
-    "sameNameWarning": {
-      "p0": "integer"
-    },
-    "completeRegistryRead": null,
-    "registryUnavailable": {
-      "p0": "text"
-    },
-    "searchLabel": null,
-    "treePageSummary": {
-      "p0": "integer",
-      "p1": "text",
-      "p2": "integer",
-      "p3": "integer",
-      "p4": "integer"
-    },
-    "searchMatches": null,
-    "expandedItems": null,
-    "collapseDescendants": null,
-    "expandDescendants": null,
-    "subtreeEntry": {
-      "p0": "text"
-    },
-    "exactEntry": null,
-    "saveSubtreeShortcut": null,
-    "saveExactShortcut": null,
-    "rename": null,
-    "renamePrompt": null,
-    "changeParent": null,
-    "completePath": null,
-    "previousPage": null,
-    "nextPage": null,
-    "parentDialogTitle": null,
-    "parentLabel": null,
-    "previewParentChange": null,
-    "directoryShortcutAdded": null,
-    "directoryTargetState": {
-      "p0": "text"
-    },
-    "missingTarget": null,
-    "unavailableIdentity": null,
-    "persistenceBeforeSendFailed": {
-      "p0": "text"
-    },
-    "noPendingOperation": null,
-    "preparationMismatch": null,
-    "originalEnded": null,
-    "committedPlanIdMissing": null,
-    "originalPlanIdMissing": null,
-    "cancelCommitUnconfirmed": null,
-    "registrationUnconfirmed": null,
-    "assignmentCommittedSessionChanged": null,
-    "committedWithoutPreparation": null,
-    "registrationComplete": null,
-    "recoveryPersistenceFailed": {
-      "p0": "text"
-    },
-    "originalRetained": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "directoryConfirmationTitle": null,
-    "renameConfirmationTitle": null,
-    "createAssignConfirmationTitle": null,
-    "createConfirmationTitle": null,
-    "directoryConfirmationHelp": null,
-    "assignmentConfirmationHelp": {
-      "p0": "text"
-    },
-    "exactPlanDisclosure": null,
-    "commitPreview": null,
-    "subtreeMode": null
+    "disclosure": 492,
+    "readRegistry": 493,
+    "addCurrentDirectoryShortcut": 494,
+    "invalidRecoveryRecord": 495,
+    "newNameLabel": 496,
+    "createTag": 497,
+    "createAssignSaved": 498,
+    "confirmOriginal": 499,
+    "cancelOriginal": 500,
+    "treeScopeHelp": 501,
+    "savedNoteRequired": 502,
+    "readingRegistry": 503,
+    "newParentLabel": 504,
+    "sameNameWarning": [
+      505,
+      {
+        "p0": "integer"
+      }
+    ],
+    "completeRegistryRead": 506,
+    "registryUnavailable": [
+      507,
+      {
+        "p0": "text"
+      }
+    ],
+    "searchLabel": 508,
+    "treePageSummary": [
+      509,
+      {
+        "p0": "integer",
+        "p1": "text",
+        "p2": "integer",
+        "p3": "integer",
+        "p4": "integer"
+      }
+    ],
+    "searchMatches": 510,
+    "expandedItems": 511,
+    "collapseDescendants": 512,
+    "expandDescendants": 513,
+    "subtreeEntry": [
+      514,
+      {
+        "p0": "text"
+      }
+    ],
+    "exactEntry": 515,
+    "saveSubtreeShortcut": 516,
+    "saveExactShortcut": 517,
+    "rename": 518,
+    "renamePrompt": 519,
+    "changeParent": 520,
+    "completePath": 521,
+    "previousPage": 522,
+    "nextPage": 523,
+    "parentDialogTitle": 524,
+    "parentLabel": 525,
+    "previewParentChange": 526,
+    "directoryShortcutAdded": 527,
+    "directoryTargetState": [
+      528,
+      {
+        "p0": "text"
+      }
+    ],
+    "missingTarget": 529,
+    "unavailableIdentity": 530,
+    "persistenceBeforeSendFailed": [
+      531,
+      {
+        "p0": "text"
+      }
+    ],
+    "noPendingOperation": 532,
+    "preparationMismatch": 533,
+    "originalEnded": 534,
+    "committedPlanIdMissing": 535,
+    "originalPlanIdMissing": 536,
+    "cancelCommitUnconfirmed": 537,
+    "registrationUnconfirmed": 538,
+    "assignmentCommittedSessionChanged": 539,
+    "committedWithoutPreparation": 540,
+    "registrationComplete": 541,
+    "recoveryPersistenceFailed": [
+      542,
+      {
+        "p0": "text"
+      }
+    ],
+    "originalRetained": [
+      543,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "directoryConfirmationTitle": 544,
+    "renameConfirmationTitle": 545,
+    "createAssignConfirmationTitle": 546,
+    "createConfirmationTitle": 547,
+    "directoryConfirmationHelp": 548,
+    "assignmentConfirmationHelp": [
+      549,
+      {
+        "p0": "text"
+      }
+    ],
+    "exactPlanDisclosure": 550,
+    "commitPreview": 551,
+    "subtreeMode": 697
   },
   "queryStatus": {
-    "superseded": null,
-    "frozenSummary": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "completeFrozen": null,
-    "partialFrozen": null,
-    "displayedCountSuffix": {
-      "p0": "integer"
-    },
-    "unconfirmedCurrentnessSuffix": null,
-    "completeFrozenEmptySuffix": null,
-    "stale": null,
-    "partialSummary": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "limitReachedSuffix": null,
-    "limitedCompleteSummary": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "completeSummary": {
-      "p0": "integer"
-    },
-    "completeEmpty": null,
-    "savedDefinitionUpdated": null,
-    "pinnedDefinitionDiffers": null,
-    "selectionLeftResult": null,
-    "selectionCoverageUnknown": null,
-    "readingScope": null,
-    "failed": {
-      "p0": "text"
-    },
-    "readRevision": {
-      "p0": "text"
-    },
-    "perFileSnapshotHelp": null,
-    "exactSnapshotHelp": {
-      "p0": "text"
-    },
-    "frozenSnapshotFallback": null,
-    "pendingAdmissionCount": {
-      "p0": "integer"
-    },
-    "diagnosticCount": {
-      "p0": "integer"
-    },
-    "frozenNoMatchingNotes": null,
-    "currentNoMatchingNotes": null,
-    "partialNoMatchingRows": null,
-    "displayLimitSuffix": null,
-    "externalPendingSuffix": null
+    "superseded": 552,
+    "frozenSummary": [
+      553,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "completeFrozen": 554,
+    "partialFrozen": 555,
+    "displayedCountSuffix": [
+      556,
+      {
+        "p0": "integer"
+      }
+    ],
+    "unconfirmedCurrentnessSuffix": 557,
+    "completeFrozenEmptySuffix": 558,
+    "stale": 559,
+    "partialSummary": [
+      560,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "limitReachedSuffix": 561,
+    "limitedCompleteSummary": [
+      562,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "completeSummary": [
+      563,
+      {
+        "p0": "integer"
+      }
+    ],
+    "completeEmpty": 564,
+    "savedDefinitionUpdated": 580,
+    "pinnedDefinitionDiffers": 581,
+    "selectionLeftResult": 582,
+    "selectionCoverageUnknown": 583,
+    "readingScope": 741,
+    "failed": [
+      742,
+      {
+        "p0": "text"
+      }
+    ],
+    "readRevision": [
+      747,
+      {
+        "p0": "text"
+      }
+    ],
+    "perFileSnapshotHelp": 748,
+    "exactSnapshotHelp": [
+      749,
+      {
+        "p0": "text"
+      }
+    ],
+    "frozenSnapshotFallback": 750,
+    "pendingAdmissionCount": [
+      751,
+      {
+        "p0": "integer"
+      }
+    ],
+    "diagnosticCount": [
+      753,
+      {
+        "p0": "integer"
+      }
+    ],
+    "frozenNoMatchingNotes": 754,
+    "currentNoMatchingNotes": 755,
+    "partialNoMatchingRows": 756,
+    "displayLimitSuffix": 1020,
+    "externalPendingSuffix": 1021
   },
   "queryPanel": {
-    "title": null,
-    "valueNavigationTitle": null,
-    "libraryTitle": null,
-    "copyDefinitionToTemporary": null,
-    "exactPlanHelp": null,
-    "queryDisclosure": null,
-    "searchTitlePlaceholder": null,
-    "searchTitleLabel": null,
-    "wholeLibrary": null,
-    "liveNotes": null,
-    "readOnlyTrash": null,
-    "includeDescendants": null,
-    "searchBody": null,
-    "scopeLabel": null,
-    "sortLabel": null,
-    "savedSelectionSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "pinnedDefinition": null,
-    "currentDefinition": null,
-    "directoryChip": {
-      "p0": "text"
-    },
-    "entireLibrary": null,
-    "typeChip": {
-      "p0": "text"
-    },
-    "switchToExactTag": null,
-    "switchToSubtreeTag": null,
-    "descendingToggle": null,
-    "ascendingToggle": null,
-    "displayLimitLabel": null,
-    "openLibraryHelp": null,
-    "ordinaryFolderHelp": null,
-    "retryQuery": null,
-    "outputResults": null,
-    "outputFallbackLabel": null,
-    "openAuthorizedResource": null,
-    "cancelRun": null
+    "title": 574,
+    "valueNavigationTitle": 575,
+    "libraryTitle": 585,
+    "copyDefinitionToTemporary": 587,
+    "exactPlanHelp": 588,
+    "queryDisclosure": 589,
+    "searchTitlePlaceholder": 590,
+    "searchTitleLabel": 591,
+    "wholeLibrary": 592,
+    "liveNotes": 593,
+    "readOnlyTrash": 594,
+    "includeDescendants": 595,
+    "searchBody": 596,
+    "scopeLabel": 597,
+    "sortLabel": 602,
+    "savedSelectionSummary": [
+      605,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "pinnedDefinition": 606,
+    "currentDefinition": 607,
+    "directoryChip": [
+      608,
+      {
+        "p0": "text"
+      }
+    ],
+    "entireLibrary": 609,
+    "typeChip": [
+      610,
+      {
+        "p0": "text"
+      }
+    ],
+    "switchToExactTag": 611,
+    "switchToSubtreeTag": 612,
+    "descendingToggle": 614,
+    "ascendingToggle": 615,
+    "displayLimitLabel": 654,
+    "openLibraryHelp": 739,
+    "ordinaryFolderHelp": 740,
+    "retryQuery": 743,
+    "outputResults": 744,
+    "outputFallbackLabel": 746,
+    "openAuthorizedResource": 1029,
+    "cancelRun": 6909
   },
   "queryShortcut": {
-    "invalidItem": null,
-    "recoveryFailed": {
-      "p0": "text"
-    },
-    "disclosure": null,
-    "addCurrent": null,
-    "namePrompt": null,
-    "defaultNewName": null,
-    "localStorageHelp": null,
-    "backupResetInvalid": null,
-    "moveUp": null,
-    "remove": null,
-    "recentEntry": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "trashSuffix": null,
-    "originalLibraryRequired": null,
-    "tagModeRequired": null,
-    "stableTargetMissing": null,
-    "targetState": {
-      "p0": "text"
-    },
-    "targetMissing": null,
-    "tagModeMissing": null,
-    "directoryUnavailable": null,
-    "targetUnavailable": {
-      "p0": "text"
-    },
-    "addRow": null,
-    "openTargetUnavailable": {
-      "p0": "text"
-    }
+    "invalidItem": 576,
+    "recoveryFailed": [
+      577,
+      {
+        "p0": "text"
+      }
+    ],
+    "disclosure": 691,
+    "addCurrent": 692,
+    "namePrompt": 693,
+    "defaultNewName": 694,
+    "localStorageHelp": 695,
+    "backupResetInvalid": 696,
+    "moveUp": 698,
+    "remove": 699,
+    "recentEntry": [
+      700,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "trashSuffix": 701,
+    "originalLibraryRequired": 702,
+    "tagModeRequired": 703,
+    "stableTargetMissing": 706,
+    "targetState": [
+      707,
+      {
+        "p0": "text"
+      }
+    ],
+    "targetMissing": 708,
+    "tagModeMissing": 709,
+    "directoryUnavailable": 710,
+    "targetUnavailable": [
+      711,
+      {
+        "p0": "text"
+      }
+    ],
+    "addRow": 764,
+    "openTargetUnavailable": [
+      830,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "queryCapture": {
-    "title": null
+    "title": 584
   },
   "queryColumn": {
-    "title": null,
-    "noteOrRow": null,
-    "actions": null,
-    "note": null
+    "title": 613,
+    "noteOrRow": 816,
+    "actions": 817,
+    "note": 1028
   },
   "queryFilter": {
-    "disclosure": null,
-    "typeLabel": null,
-    "valueTypeLabel": null,
-    "exactValueLabel": null,
-    "exactValue": null,
-    "add": null,
-    "fieldLabel": null,
-    "conditionLabel": null,
-    "unavailableOriginalField": null,
-    "unavailableOriginalBranch": null,
-    "advancedDisclosure": null,
-    "celLabel": null,
-    "applyCel": null,
-    "projectionLabel": null,
-    "addTypePlaceholder": null,
-    "unavailableRetainedValue": null,
-    "unavailableProjection": null,
-    "unavailableProjectionChoice": null,
-    "tagChip": {
-      "p0": "text",
-      "p1": "text"
-    }
+    "disclosure": 616,
+    "typeLabel": 617,
+    "valueTypeLabel": 631,
+    "exactValueLabel": 632,
+    "exactValue": 633,
+    "add": 634,
+    "fieldLabel": 635,
+    "conditionLabel": 636,
+    "unavailableOriginalField": 637,
+    "unavailableOriginalBranch": 638,
+    "advancedDisclosure": 640,
+    "celLabel": 641,
+    "applyCel": 642,
+    "projectionLabel": 643,
+    "addTypePlaceholder": 656,
+    "unavailableRetainedValue": 658,
+    "unavailableProjection": 660,
+    "unavailableProjectionChoice": 661,
+    "tagChip": [
+      705,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ]
   },
   "queryOperator": {
-    "equals": null,
-    "notEquals": null,
-    "greaterThan": null,
-    "atLeast": null,
-    "lessThan": null,
-    "atMost": null,
-    "startsWith": null,
-    "endsWith": null,
-    "hasItem": null,
-    "empty": null,
-    "present": null,
-    "containsText": null,
-    "explicitNone": null
+    "equals": 618,
+    "notEquals": 619,
+    "greaterThan": 620,
+    "atLeast": 621,
+    "lessThan": 622,
+    "atMost": 623,
+    "startsWith": 624,
+    "endsWith": 625,
+    "hasItem": 626,
+    "empty": 627,
+    "present": 628,
+    "containsText": 629,
+    "explicitNone": 630
   },
   "queryAggregate": {
-    "noteCount": null,
-    "sum": null,
-    "minimum": null,
-    "maximum": null,
-    "run": null,
-    "groupLabel": null,
-    "numericFieldLabel": null,
-    "unavailableOriginalField": null,
-    "returnToNotes": null,
-    "partialInputHelp": null,
-    "noFieldGrouping": null,
-    "unavailableRetainedChoice": null,
-    "countOutput": null,
-    "knownInputOnly": null,
-    "countValues": null,
-    "countDistinct": null,
-    "avg": null,
-    "count": null,
-    "minimumValue": null,
-    "maximumValue": null
+    "noteCount": 644,
+    "sum": 645,
+    "minimum": 646,
+    "maximum": 647,
+    "run": 648,
+    "groupLabel": 649,
+    "numericFieldLabel": 650,
+    "unavailableOriginalField": 651,
+    "returnToNotes": 652,
+    "partialInputHelp": 653,
+    "noFieldGrouping": 657,
+    "unavailableRetainedChoice": 659,
+    "countOutput": 665,
+    "knownInputOnly": 752,
+    "countValues": 876,
+    "countDistinct": 877,
+    "avg": 878,
+    "count": 950,
+    "minimumValue": 951,
+    "maximumValue": 952
   },
   "queryAdvanced": {
-    "disclosure": null,
-    "planLabel": null,
-    "parametersLabel": null,
-    "planHelp": null,
-    "loadCurrentPlan": null,
-    "planField": null,
-    "parametersField": null,
-    "runPlan": null,
-    "rerunParameters": null,
-    "returnToVisual": null,
-    "loadUnnestExample": null,
-    "nativeSyntaxHelp": null
+    "disclosure": 666,
+    "planLabel": 667,
+    "parametersLabel": 668,
+    "planHelp": 679,
+    "loadCurrentPlan": 680,
+    "planField": 681,
+    "parametersField": 682,
+    "runPlan": 683,
+    "rerunParameters": 684,
+    "returnToVisual": 685,
+    "loadUnnestExample": 686,
+    "nativeSyntaxHelp": 687
   },
   "queryArguments": {
-    "title": null,
-    "noDeclarations": null,
-    "modeLabel": {
-      "p0": "text"
-    },
-    "chooseValue": null,
-    "enterValue": null,
-    "useDefault": null,
-    "defaultValue": {
-      "p0": "text"
-    },
-    "apply": null,
-    "changed": null,
-    "applied": null
+    "title": 669,
+    "noDeclarations": 670,
+    "modeLabel": [
+      671,
+      {
+        "p0": "text"
+      }
+    ],
+    "chooseValue": 672,
+    "enterValue": 673,
+    "useDefault": 674,
+    "defaultValue": [
+      675,
+      {
+        "p0": "text"
+      }
+    ],
+    "apply": 676,
+    "changed": 677,
+    "applied": 678
   },
   "queryFacets": {
-    "currentScopeTitle": null,
-    "currentScopeKnownTitle": null,
-    "loadedResultsTitle": null
+    "currentScopeTitle": 688,
+    "currentScopeKnownTitle": 689,
+    "loadedResultsTitle": 690
   },
   "queryDefinition": {
-    "openOwnerRequired": null,
-    "disclosure": null,
-    "readCurrentNote": null,
-    "ownerRevision": {
-      "p0": "text"
-    },
-    "noRetainedRevision": null,
-    "pinExactRevision": null,
-    "readModeLabel": null,
-    "pinnedRevisionLabel": null,
-    "openAndQuery": null,
-    "ownerChangedRetained": null,
-    "updateAndSaveNote": null,
-    "ownerChangedBeforeSave": null,
-    "namedRevisionLabel": {
-      "p0": "text"
-    },
-    "unavailableRetainedName": {
-      "p0": "text"
-    },
-    "noSavedDefinitionsSuffix": null,
-    "namePlaceholder": null,
-    "nameLabel": null,
-    "saveQueryAndNote": null,
-    "saveScopeHelp": null,
-    "confirmPreviousSave": null,
-    "saveReceiptUnavailable": null,
-    "noteAndNameRequired": null,
-    "invalidName": null,
-    "saved": null,
-    "originalSaveRetainedSuffix": null,
-    "originalDraftRetainedSuffix": null,
-    "historicalRevisionRequired": null,
-    "periodCommittedReceiptRequired": null,
-    "periodDocumentDeliveryRequired": null
+    "openOwnerRequired": 712,
+    "disclosure": 713,
+    "readCurrentNote": 714,
+    "ownerRevision": [
+      715,
+      {
+        "p0": "text"
+      }
+    ],
+    "noRetainedRevision": 716,
+    "pinExactRevision": 717,
+    "readModeLabel": 718,
+    "pinnedRevisionLabel": 719,
+    "openAndQuery": 720,
+    "ownerChangedRetained": 721,
+    "updateAndSaveNote": 722,
+    "ownerChangedBeforeSave": 723,
+    "namedRevisionLabel": [
+      724,
+      {
+        "p0": "text"
+      }
+    ],
+    "unavailableRetainedName": [
+      725,
+      {
+        "p0": "text"
+      }
+    ],
+    "noSavedDefinitionsSuffix": 726,
+    "namePlaceholder": 727,
+    "nameLabel": 728,
+    "saveQueryAndNote": 729,
+    "saveScopeHelp": 730,
+    "confirmPreviousSave": 731,
+    "saveReceiptUnavailable": 732,
+    "noteAndNameRequired": 733,
+    "invalidName": 734,
+    "saved": 735,
+    "originalSaveRetainedSuffix": 736,
+    "originalDraftRetainedSuffix": 737,
+    "historicalRevisionRequired": 738,
+    "periodCommittedReceiptRequired": 10251,
+    "periodDocumentDeliveryRequired": 10252
   },
   "queryEdit": {
-    "inlineDisclosure": null,
-    "inlineHelp": null,
-    "fieldShapeChanged": null,
-    "discardOldFieldInput": null,
-    "resultFieldLabel": {
-      "p0": "text"
-    },
-    "readTagCatalog": null,
-    "applyField": null,
-    "statusAction": {
-      "p0": "text"
-    },
-    "doneStatus": null,
-    "openStatus": null,
-    "sessionReadOnly": null,
-    "rowWriteTargetMissing": null,
-    "documentIdentityMismatch": null,
-    "fieldIdentityChanged": null,
-    "fieldApplied": {
-      "p0": "text"
-    },
-    "confirmationTitle": {
-      "p0": "text"
-    },
-    "confirmationHelp": null,
-    "applyDraft": null,
-    "discardAllFieldInputs": null
+    "inlineDisclosure": 765,
+    "inlineHelp": 799,
+    "fieldShapeChanged": 800,
+    "discardOldFieldInput": 801,
+    "resultFieldLabel": [
+      802,
+      {
+        "p0": "text"
+      }
+    ],
+    "readTagCatalog": 803,
+    "applyField": 804,
+    "statusAction": [
+      805,
+      {
+        "p0": "text"
+      }
+    ],
+    "doneStatus": 806,
+    "openStatus": 807,
+    "sessionReadOnly": 824,
+    "rowWriteTargetMissing": 825,
+    "documentIdentityMismatch": 826,
+    "fieldIdentityChanged": 827,
+    "fieldApplied": [
+      828,
+      {
+        "p0": "text"
+      }
+    ],
+    "confirmationTitle": [
+      833,
+      {
+        "p0": "text"
+      }
+    ],
+    "confirmationHelp": 834,
+    "applyDraft": 835,
+    "discardAllFieldInputs": 10520
   },
   "selectionReview": {
-    "queue": null,
-    "queueCount": {
-      "label": "text",
-      "count": "integer"
-    },
-    "all": null,
-    "pending": null,
-    "location": null,
-    "empty": null,
-    "comment": null,
-    "suggest": null,
-    "existingDraft": null
+    "queue": 766,
+    "queueCount": [
+      767,
+      {
+        "label": "text",
+        "count": "integer"
+      }
+    ],
+    "all": 768,
+    "pending": 769,
+    "location": 770,
+    "empty": 771,
+    "comment": 772,
+    "suggest": 773,
+    "existingDraft": 774
   },
   "projectTemplate": {
-    "project": null,
-    "meeting": null,
-    "person": null
+    "project": 775,
+    "meeting": 776,
+    "person": 777
   },
   "sectionCapture": {
-    "title": null,
-    "chooseNote": null,
-    "noNote": null,
-    "where": null,
-    "material": null,
-    "bodyEnd": null,
-    "apply": null,
-    "done": null,
-    "noSection": null,
-    "changed": null
+    "title": 778,
+    "chooseNote": 779,
+    "noNote": 780,
+    "where": 781,
+    "material": 782,
+    "bodyEnd": 783,
+    "apply": 784,
+    "done": 785,
+    "noSection": 786,
+    "changed": 787
   },
   "projectRow": {
-    "resume": null,
-    "recentSaves": null,
-    "layouts": null,
-    "writingLayout": null,
-    "researchLayout": null,
-    "addInColumn": null,
-    "noteSource": null,
-    "resultDetails": null,
-    "saveNote": null,
-    "openNote": null,
-    "draftApplied": null
+    "resume": 788,
+    "recentSaves": 789,
+    "layouts": 790,
+    "writingLayout": 791,
+    "researchLayout": 792,
+    "addInColumn": 793,
+    "noteSource": 794,
+    "resultDetails": 795,
+    "saveNote": 796,
+    "openNote": 797,
+    "draftApplied": 798
   },
   "queryPlan": {
-    "fileCreated": null,
-    "fileModified": null,
-    "resultStage": null,
-    "stageWhere": null,
-    "stageName": null,
-    "stageExpression": null,
-    "addStage": null,
-    "invalidStage": null,
-    "projectTasks": null,
-    "projectOwnerHelp": null,
-    "projectOwnerQuery": null,
-    "missingPolicy": null,
-    "noteTypes": null,
-    "typeLabel": {
-      "p0": "text"
-    },
-    "removeCondition": null,
-    "noCondition": null,
-    "filterFieldLabel": null,
-    "filterOperatorLabel": null,
-    "nestedFilterHelp": null,
-    "filterValueLabel": null,
-    "filterTitle": null,
-    "addCondition": null,
-    "advancedCelDisclosure": null,
-    "celProposalLabel": null,
-    "adoptCondition": null,
-    "projectionLegend": null,
-    "projectionFieldLabel": {
-      "p0": "text"
-    },
-    "outputNameConflict": null,
-    "sortSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "descending": null,
-    "ascending": null,
-    "nullsFirst": null,
-    "nullsLast": null,
-    "removeSort": {
-      "p0": "integer"
-    },
-    "sortFieldLabel": null,
-    "sortDirectionLabel": null,
-    "addSort": null,
-    "groupSortHelp": null,
-    "nullPlacement": null,
-    "metric": null,
-    "groupKey": null,
-    "outputName": null,
-    "removeColumn": null,
-    "addKey": null,
-    "editFunction": null,
-    "noNewKey": null,
-    "expressionField": null,
-    "insertField": null,
-    "invalidGroup": null,
-    "groupingDisclosure": null,
-    "groupFieldLabel": null,
-    "aggregateFunctionLabel": null,
-    "aggregateFieldLabel": null,
-    "adoptGrouping": null,
-    "removeGrouping": null,
-    "takeLabel": null
+    "fileCreated": 839,
+    "fileModified": 840,
+    "resultStage": 844,
+    "stageWhere": 845,
+    "stageName": 846,
+    "stageExpression": 847,
+    "addStage": 848,
+    "invalidStage": 849,
+    "projectTasks": 850,
+    "projectOwnerHelp": 851,
+    "projectOwnerQuery": 852,
+    "missingPolicy": 853,
+    "noteTypes": 854,
+    "typeLabel": [
+      855,
+      {
+        "p0": "text"
+      }
+    ],
+    "removeCondition": 856,
+    "noCondition": 857,
+    "filterFieldLabel": 858,
+    "filterOperatorLabel": 859,
+    "nestedFilterHelp": 860,
+    "filterValueLabel": 861,
+    "filterTitle": 918,
+    "addCondition": 919,
+    "advancedCelDisclosure": 920,
+    "celProposalLabel": 921,
+    "adoptCondition": 922,
+    "projectionLegend": 923,
+    "projectionFieldLabel": [
+      924,
+      {
+        "p0": "text"
+      }
+    ],
+    "outputNameConflict": 925,
+    "sortSummary": [
+      926,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "descending": 927,
+    "ascending": 928,
+    "nullsFirst": 929,
+    "nullsLast": 930,
+    "removeSort": [
+      931,
+      {
+        "p0": "integer"
+      }
+    ],
+    "sortFieldLabel": 932,
+    "sortDirectionLabel": 933,
+    "addSort": 934,
+    "groupSortHelp": 935,
+    "nullPlacement": 936,
+    "metric": 937,
+    "groupKey": 938,
+    "outputName": 939,
+    "removeColumn": 940,
+    "addKey": 941,
+    "editFunction": 942,
+    "noNewKey": 943,
+    "expressionField": 944,
+    "insertField": 945,
+    "invalidGroup": 946,
+    "groupingDisclosure": 947,
+    "groupFieldLabel": 948,
+    "aggregateFunctionLabel": 949,
+    "aggregateFieldLabel": 953,
+    "adoptGrouping": 954,
+    "removeGrouping": 955,
+    "takeLabel": 956
   },
   "error.data.query": {
-    "compactColumn": {
-      "column": "text"
-    },
-    "compactSort": {
-      "term": "text"
-    },
-    "fileTimeUnavailable": null,
-    "calendarBoundArguments": null,
-    "numericMetricType": null,
-    "hostNoteRequired": null,
-    "authorizedFieldUnavailable": null,
-    "invalidTagStructureWorkspace": null,
-    "typedTagRefRequired": null,
-    "invalidTagRefIdentity": null,
-    "tagRootUnavailableInFrozenQualifiedTree": null,
-    "schemaFieldConflictsWithReservedQueryProduct": null,
-    "celNestingBudgetExceeded": null,
-    "nonfiniteFloatLiteral": null,
-    "uintAndBytesExcluded": null,
-    "unknownCelSymbol": {
-      "symbol": "text"
-    },
-    "unknownTypedRecordMember": {
-      "memberName": "text"
-    },
-    "listItemTypesDisagree": null,
-    "structValuesExcluded": null,
-    "queryRecordRequiresStringKeys": null,
-    "duplicateCelRecordMember": null,
-    "comprehensionRequiresTypedCollection": null,
-    "fieldRequiresExistingLiteralFieldId": null,
-    "fieldUnavailableInExpressionScope": null,
-    "cellPredicateRequiresDirectField": null,
-    "typedConstructorRequiresLiteralString": null,
-    "tagInSubtreeRequiresTwoTagRefs": null,
-    "tagRootDependsOnRowOrLexicalLocal": null,
-    "tagRootRequiresLiteralOrFrozenParameter": null,
-    "logicalOperandsRequireBool": null,
-    "booleanOperandRequired": null,
-    "conditionalBranchesOrTypesDisagree": null,
-    "implicitScalarNumericDateConversionForbidden": null,
-    "arithmeticTypesDisagree": null,
-    "unaryOperandRequiresNumber": null,
-    "indexArityMismatch": null,
-    "typedRecordIndexRequiresLiteralKey": null,
-    "unknownRecordKey": null,
-    "indexTypeMismatch": null,
-    "inArityMismatch": null,
-    "inOperandTypeMismatch": null,
-    "sizeRequiresStringListOrRecord": null,
-    "stringPredicateRequiresText": null,
-    "recurrenceExpansionInputsRequired": null,
-    "temporalProviderAbsentFromBaseline": null,
-    "temporalProviderRequiresTwoInputs": null,
-    "temporalProviderRequiresOneInput": null,
-    "functionNotRegisteredInCelProfile": {
-      "functionName": "text"
-    },
-    "dynamicAndStructSyntaxExcluded": null,
-    "celSourceBudgetExceeded": null,
-    "nonfiniteFloatResult": null,
-    "resultRecordKeyRequiresText": null,
-    "unsupportedCelResultType": null,
-    "invalidTypedQueryConstant": null,
-    "fieldUnresolved": null,
-    "recordRequiresStaticStringKeys": null,
-    "hostBudgetExhausted": null,
-    "tagInSubtreeArityMismatch": null,
-    "tagInSubtreeRequiresTypedTagRefs": null,
-    "frozenTagStructureUnavailable": null,
-    "invalidInputCoverageOrFreshness": null,
-    "unsupportedLifecycleScope": null,
-    "parameterCollidesWithReservedProductOrField": null,
-    "unnestBindingCollidesWithSymbol": null,
-    "unnestRequiresArray": null,
-    "whereRequiresBooleanResult": null,
-    "sortNullPlacementInvalid": null,
-    "sortRequiresDeclaredScalarComparator": null,
-    "unknownAggregate": null,
-    "rowCountAggregateRejectsExpression": null,
-    "aggregateExpressionRequired": null,
-    "sumRequiresIntegerOrExactDecimal": null,
-    "duplicateProjectionColumn": null,
-    "unknownQueryType": null,
-    "identityNotAuthorized": null,
-    "typesNotAuthorized": null,
-    "qualifiedTitleProductUnavailable": null,
-    "qualifiedBodyProductUnavailable": null,
-    "qualifiedHtmlProductUnavailable": null,
-    "qualifiedHtmlHeadingsUnavailable": null,
-    "exactDecimalExpected": null,
-    "instantExpected": null,
-    "unionEqualityRequiresSelectedSchemaBranch": null,
-    "invalidDecimalKey": null,
-    "invalidInstantKey": null,
-    "aggregateInputUndecided": null,
-    "exactDecimalSumTypeMismatch": null,
-    "decimalSumTypeMismatch": null,
-    "aggregateComparatorUnavailable": null,
-    "savedDefinitionSourceIncomplete": null,
-    "savedQueryBindingUnavailable": null,
-    "queryCallMissing": null,
-    "queryDictionaryMissing": null,
-    "savedQueryRequiresDirectNativeDictionary": null,
-    "savedQueryKeyComputed": null,
-    "savedQueryDictionaryComputed": null,
-    "savedQueryKindAndKeyRequireDirectStrings": null,
-    "savedQueryComputed": null,
-    "savedQueryRequiresDictionary": null,
-    "unknownSavedQueryMember": null,
-    "incorrectQueryRole": null,
-    "savedQueryKeyRequiresUuidV4": null,
-    "duplicateSavedQueryKey": null,
-    "schemaBindingMissing": null,
-    "unsupportedSavedQueryBaselineOrProfile": null,
-    "savedScopeLibraryMustBeCurrentOwner": null,
-    "invalidInteger": null,
-    "savedQueryRequiresNativeStructuralValues": null,
-    "definitionRevisionNotRetainedOrAmbiguous": null,
-    "definitionKeyMissingAtRevision": null,
-    "definitionKeyMustRemainCoreReserved": null,
-    "queryLabelRequiresReservedPrefixAndNativeName": null,
-    "savedQueryRequiresExactSchemaProfileBinding": null,
-    "queryLabelConflictsWithDefinition": null,
-    "selectedDefinitionNotCurrentInSource": null,
-    "definitionWriterBindingUnavailable": null,
-    "definitionKeyAlreadyExists": null,
-    "definitionInsertionRequiresQualifiedRoot": null,
-    "savedQueryOfficialAstReadbackFailed": null,
-    "definitionEditInvalidatedRootQualification": null,
-    "queryNumericValuesRequireI64": null,
-    "textIndexBudget": null,
-    "textIndexArguments": null,
-    "relativeDatePeriod": null,
-    "relativeDateZone": null,
-    "conditionGroupBudget": null,
-    "conditionGroupArity": null,
-    "exactComparisonTypeMismatch": {
-      "actual": "text",
-      "expected": "text"
-    },
-    "exactComparisonUnavailable": null,
-    "recordConstructorInvalid": null,
-    "recordKeyTextRequired": null,
-    "hostDiagnosticBudget": null,
-    "hostExecutionUnavailable": null,
-    "executionUnavailable": null,
-    "providerArityMismatch": null,
-    "providerUnavailable": null,
-    "providerDependencyBudget": null,
-    "recurrenceUnavailable": null,
-    "providerResultInvalid": null,
-    "providerResultNotValue": null,
-    "closedExpressionUnavailable": null,
-    "celSyntaxInvalid": null,
-    "functionRegistrationFailed": {
-      "function": "text"
-    },
-    "noteControlProjectionUnavailable": {
-      "entity": "text"
-    },
-    "noteTypeClosureUnavailable": {
-      "entity": "text"
-    },
-    "unnestInputUndecided": null,
-    "rowFilterUndecided": {
-      "row": "text"
-    },
-    "rowSortInputUndecided": {
-      "row": "text"
-    },
-    "i64SumOverflowOrTypeMismatch": null,
-    "sumSupportsIntegerOrNativeExactDecimal": null
+    "compactColumn": [
+      841,
+      {
+        "column": "text"
+      }
+    ],
+    "compactSort": [
+      842,
+      {
+        "term": "text"
+      }
+    ],
+    "fileTimeUnavailable": 843,
+    "calendarBoundArguments": 870,
+    "numericMetricType": 875,
+    "hostNoteRequired": 879,
+    "authorizedFieldUnavailable": 7941,
+    "invalidTagStructureWorkspace": 7942,
+    "typedTagRefRequired": 7943,
+    "invalidTagRefIdentity": 7944,
+    "tagRootUnavailableInFrozenQualifiedTree": 7945,
+    "schemaFieldConflictsWithReservedQueryProduct": 7946,
+    "celNestingBudgetExceeded": 7947,
+    "nonfiniteFloatLiteral": 7948,
+    "uintAndBytesExcluded": 7949,
+    "unknownCelSymbol": [
+      7950,
+      {
+        "symbol": "text"
+      }
+    ],
+    "unknownTypedRecordMember": [
+      7951,
+      {
+        "memberName": "text"
+      }
+    ],
+    "listItemTypesDisagree": 7952,
+    "structValuesExcluded": 7953,
+    "queryRecordRequiresStringKeys": 7954,
+    "duplicateCelRecordMember": 7955,
+    "comprehensionRequiresTypedCollection": 7956,
+    "fieldRequiresExistingLiteralFieldId": 7957,
+    "fieldUnavailableInExpressionScope": 7958,
+    "cellPredicateRequiresDirectField": 7959,
+    "typedConstructorRequiresLiteralString": 7960,
+    "tagInSubtreeRequiresTwoTagRefs": 7961,
+    "tagRootDependsOnRowOrLexicalLocal": 7962,
+    "tagRootRequiresLiteralOrFrozenParameter": 7963,
+    "logicalOperandsRequireBool": 7964,
+    "booleanOperandRequired": 7965,
+    "conditionalBranchesOrTypesDisagree": 7966,
+    "implicitScalarNumericDateConversionForbidden": 7967,
+    "arithmeticTypesDisagree": 7968,
+    "unaryOperandRequiresNumber": 7969,
+    "indexArityMismatch": 7970,
+    "typedRecordIndexRequiresLiteralKey": 7971,
+    "unknownRecordKey": 7972,
+    "indexTypeMismatch": 7973,
+    "inArityMismatch": 7974,
+    "inOperandTypeMismatch": 7975,
+    "sizeRequiresStringListOrRecord": 7976,
+    "stringPredicateRequiresText": 7977,
+    "recurrenceExpansionInputsRequired": 7978,
+    "temporalProviderAbsentFromBaseline": 7979,
+    "temporalProviderRequiresTwoInputs": 7980,
+    "temporalProviderRequiresOneInput": 7981,
+    "functionNotRegisteredInCelProfile": [
+      7982,
+      {
+        "functionName": "text"
+      }
+    ],
+    "dynamicAndStructSyntaxExcluded": 7983,
+    "celSourceBudgetExceeded": 7984,
+    "nonfiniteFloatResult": 7985,
+    "resultRecordKeyRequiresText": 7986,
+    "unsupportedCelResultType": 7987,
+    "invalidTypedQueryConstant": 7988,
+    "fieldUnresolved": 7989,
+    "recordRequiresStaticStringKeys": 7990,
+    "hostBudgetExhausted": 7991,
+    "tagInSubtreeArityMismatch": 7992,
+    "tagInSubtreeRequiresTypedTagRefs": 7993,
+    "frozenTagStructureUnavailable": 7994,
+    "invalidInputCoverageOrFreshness": 7995,
+    "unsupportedLifecycleScope": 7996,
+    "parameterCollidesWithReservedProductOrField": 7997,
+    "unnestBindingCollidesWithSymbol": 7998,
+    "unnestRequiresArray": 7999,
+    "whereRequiresBooleanResult": 8000,
+    "sortNullPlacementInvalid": 8001,
+    "sortRequiresDeclaredScalarComparator": 8002,
+    "unknownAggregate": 8003,
+    "rowCountAggregateRejectsExpression": 8004,
+    "aggregateExpressionRequired": 8005,
+    "sumRequiresIntegerOrExactDecimal": 8006,
+    "duplicateProjectionColumn": 8007,
+    "unknownQueryType": 8008,
+    "identityNotAuthorized": 8009,
+    "typesNotAuthorized": 8010,
+    "qualifiedTitleProductUnavailable": 8011,
+    "qualifiedBodyProductUnavailable": 8012,
+    "qualifiedHtmlProductUnavailable": 8013,
+    "qualifiedHtmlHeadingsUnavailable": 8014,
+    "exactDecimalExpected": 8015,
+    "instantExpected": 8016,
+    "unionEqualityRequiresSelectedSchemaBranch": 8017,
+    "invalidDecimalKey": 8018,
+    "invalidInstantKey": 8019,
+    "aggregateInputUndecided": 8020,
+    "exactDecimalSumTypeMismatch": 8021,
+    "decimalSumTypeMismatch": 8022,
+    "aggregateComparatorUnavailable": 8023,
+    "savedDefinitionSourceIncomplete": 8024,
+    "savedQueryBindingUnavailable": 8025,
+    "queryCallMissing": 8026,
+    "queryDictionaryMissing": 8027,
+    "savedQueryRequiresDirectNativeDictionary": 8028,
+    "savedQueryKeyComputed": 8029,
+    "savedQueryDictionaryComputed": 8030,
+    "savedQueryKindAndKeyRequireDirectStrings": 8031,
+    "savedQueryComputed": 8032,
+    "savedQueryRequiresDictionary": 8033,
+    "unknownSavedQueryMember": 8034,
+    "incorrectQueryRole": 8035,
+    "savedQueryKeyRequiresUuidV4": 8036,
+    "duplicateSavedQueryKey": 8037,
+    "schemaBindingMissing": 8038,
+    "unsupportedSavedQueryBaselineOrProfile": 8039,
+    "savedScopeLibraryMustBeCurrentOwner": 8040,
+    "invalidInteger": 8041,
+    "savedQueryRequiresNativeStructuralValues": 8042,
+    "definitionRevisionNotRetainedOrAmbiguous": 8043,
+    "definitionKeyMissingAtRevision": 8044,
+    "definitionKeyMustRemainCoreReserved": 8045,
+    "queryLabelRequiresReservedPrefixAndNativeName": 8046,
+    "savedQueryRequiresExactSchemaProfileBinding": 8047,
+    "queryLabelConflictsWithDefinition": 8048,
+    "selectedDefinitionNotCurrentInSource": 8049,
+    "definitionWriterBindingUnavailable": 8050,
+    "definitionKeyAlreadyExists": 8051,
+    "definitionInsertionRequiresQualifiedRoot": 8052,
+    "savedQueryOfficialAstReadbackFailed": 8053,
+    "definitionEditInvalidatedRootQualification": 8054,
+    "queryNumericValuesRequireI64": 8055,
+    "textIndexBudget": 8076,
+    "textIndexArguments": 8077,
+    "relativeDatePeriod": 8078,
+    "relativeDateZone": 8079,
+    "conditionGroupBudget": 8080,
+    "conditionGroupArity": 8081,
+    "exactComparisonTypeMismatch": [
+      8490,
+      {
+        "actual": "text",
+        "expected": "text"
+      }
+    ],
+    "exactComparisonUnavailable": 8491,
+    "recordConstructorInvalid": 8492,
+    "recordKeyTextRequired": 8493,
+    "hostDiagnosticBudget": 8494,
+    "hostExecutionUnavailable": 8495,
+    "executionUnavailable": 8496,
+    "providerArityMismatch": 8497,
+    "providerUnavailable": 8498,
+    "providerDependencyBudget": 8499,
+    "recurrenceUnavailable": 8500,
+    "providerResultInvalid": 8501,
+    "providerResultNotValue": 8502,
+    "closedExpressionUnavailable": 8503,
+    "celSyntaxInvalid": 8504,
+    "functionRegistrationFailed": [
+      8505,
+      {
+        "function": "text"
+      }
+    ],
+    "noteControlProjectionUnavailable": [
+      8529,
+      {
+        "entity": "text"
+      }
+    ],
+    "noteTypeClosureUnavailable": [
+      8530,
+      {
+        "entity": "text"
+      }
+    ],
+    "unnestInputUndecided": 8531,
+    "rowFilterUndecided": [
+      8532,
+      {
+        "row": "text"
+      }
+    ],
+    "rowSortInputUndecided": [
+      8533,
+      {
+        "row": "text"
+      }
+    ],
+    "i64SumOverflowOrTypeMismatch": 9380,
+    "sumSupportsIntegerOrNativeExactDecimal": 9381
   },
   "queryText": {
-    "mode": null,
-    "all": null,
-    "any": null,
-    "phrase": null,
-    "exclude": null
+    "mode": 862,
+    "all": 863,
+    "any": 864,
+    "phrase": 865,
+    "exclude": 866
   },
   "queryDates": {
-    "title": null,
-    "field": null,
-    "period": null,
-    "beforeToday": null,
-    "throughToday": null,
-    "next": null,
-    "endpointHelp": null,
-    "today": null,
-    "yesterday": null,
-    "current": null,
-    "previous": null,
-    "past": null,
-    "future": null,
-    "between": null,
-    "unit": null,
-    "week": null,
-    "month": null,
-    "quarter": null,
-    "year": null,
-    "days": null,
-    "start": null,
-    "end": null,
-    "zone": null,
-    "adopt": null
+    "title": 867,
+    "field": 868,
+    "period": 869,
+    "beforeToday": 871,
+    "throughToday": 872,
+    "next": 873,
+    "endpointHelp": 874,
+    "today": 880,
+    "yesterday": 881,
+    "current": 882,
+    "previous": 883,
+    "past": 884,
+    "future": 885,
+    "between": 886,
+    "unit": 887,
+    "week": 888,
+    "month": 889,
+    "quarter": 890,
+    "year": 891,
+    "days": 892,
+    "start": 893,
+    "end": 894,
+    "zone": 895,
+    "adopt": 896
   },
   "queryRelations": {
-    "title": null,
-    "relation": null,
-    "nextRelation": null,
-    "direction": null,
-    "forward": null,
-    "inverse": null,
-    "firstHop": null,
-    "secondHop": null,
-    "addHop": null,
-    "updateHop": null,
-    "backToSource": null,
-    "useSource": null,
-    "adoptFilterFirst": null
+    "title": 897,
+    "relation": 898,
+    "nextRelation": 899,
+    "direction": 900,
+    "forward": 901,
+    "inverse": 902,
+    "firstHop": 903,
+    "secondHop": 904,
+    "addHop": 905,
+    "updateHop": 906,
+    "backToSource": 907,
+    "useSource": 908,
+    "adoptFilterFirst": 909
   },
   "queryConditions": {
-    "all": null,
-    "any": null,
-    "not": null,
-    "group": null,
-    "wrap": null,
-    "addTo": null,
-    "edit": {
-      "p0": "text"
-    },
-    "target": {
-      "p0": "integer"
-    }
+    "all": 910,
+    "any": 911,
+    "not": 912,
+    "group": 913,
+    "wrap": 914,
+    "addTo": 915,
+    "edit": [
+      916,
+      {
+        "p0": "text"
+      }
+    ],
+    "target": [
+      917,
+      {
+        "p0": "integer"
+      }
+    ]
   },
   "queryCall": {
-    "ownerHelp": {
-      "p0": "text"
-    },
-    "selectionModeLabel": null,
-    "pinnedRevisionLabel": null,
-    "argumentExpressionLabel": {
-      "p0": "text"
-    },
-    "removeArgument": {
-      "p0": "text"
-    },
-    "newArgumentNameLabel": null,
-    "argumentHelp": null,
-    "addArgument": null,
-    "invalidArgumentName": null
+    "ownerHelp": [
+      957,
+      {
+        "p0": "text"
+      }
+    ],
+    "selectionModeLabel": 958,
+    "pinnedRevisionLabel": 959,
+    "argumentExpressionLabel": [
+      960,
+      {
+        "p0": "text"
+      }
+    ],
+    "removeArgument": [
+      961,
+      {
+        "p0": "text"
+      }
+    ],
+    "newArgumentNameLabel": 962,
+    "argumentHelp": 963,
+    "addArgument": 964,
+    "invalidArgumentName": 965
   },
   "embeddedQuery": {
-    "sourceBasisChanged": null,
-    "patchByteBasisMismatch": null,
-    "editOutsideDefinition": null,
-    "patchDraftMismatch": null,
-    "adjacentWriteTargetMissing": null,
-    "moveAcrossContentRefused": null,
-    "arrangementContentMismatch": null,
-    "viewStorageUnavailable": null,
-    "discoveryRangeMismatch": null,
-    "regionLabel": {
-      "p0": "text"
-    },
-    "oldDraftSuffix": null,
-    "unassociatedSource": null,
-    "relocatingSource": null,
-    "currentNotRun": null,
-    "draftPreviewHelp": null,
-    "viewSourceNote": null,
-    "sourceNavigationUnavailable": null,
-    "running": null,
-    "refreshResults": null,
-    "runDraft": null,
-    "completeSourceLabel": null,
-    "sourcePreviewHelp": null,
-    "collapseSource": null,
-    "expandSource": null,
-    "collapseBuilder": null,
-    "openBuilder": null,
-    "builderCatalogSuperseded": null,
-    "editSource": null,
-    "partialBuilder": null,
-    "builderUnsupported": null,
-    "previewUnavailable": {
-      "p0": "text"
-    },
-    "executionEligibilityUnavailable": null,
-    "occurrenceReadOnly": null,
-    "readModeHelp": null,
-    "moreDisclosure": null,
-    "moveUp": null,
-    "moveDown": null,
-    "removeHere": null,
-    "callOwnerHelp": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "pinnedCallDefinition": {
-      "p0": "text"
-    },
-    "currentCallDefinition": null,
-    "openDefinitionOwner": null,
-    "parametersDisclosure": null,
-    "parametersLabel": {
-      "p0": "text"
-    },
-    "previewParametersHelp": null,
-    "sourceExpansionUnavailable": null,
-    "viewPersistenceFailed": null,
-    "computing": null,
-    "noResultYet": null,
-    "outputRequiresCurrentRun": null,
-    "oldInputSuffix": null,
-    "resultBasisSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "aggregateKnownInputHelp": null,
-    "frozenCompleteEmpty": null,
-    "statedScopeCompleteEmpty": null,
-    "knownScopeEmpty": null,
-    "projectionChanged": null,
-    "builderTitle": null,
-    "typesLabel": null,
-    "conditionLabel": null,
-    "takeLabel": null,
-    "builderApplyHelp": null,
-    "applyBuilder": null,
-    "discardBuilder": null,
-    "removeCallHelp": null,
-    "removeDefinitionHelp": null,
-    "confirmRemoval": null,
-    "arrangementWriteUnavailable": null,
-    "arrangementBasisChanged": null,
-    "arrangementEligibilityChanged": null,
-    "editSourceUnavailable": null,
-    "editBasisChanged": null,
-    "editEligibilityChanged": null,
-    "sourceProposalLabel": {
-      "p0": "text"
-    },
-    "sourceDialogTitle": {
-      "p0": "text"
-    },
-    "sourceDialogHelp": null,
-    "confirmSourceProposal": null,
-    "cancelSourceProposal": null,
-    "builderSessionChanged": null,
-    "recheckBuilder": null
+    "sourceBasisChanged": 966,
+    "patchByteBasisMismatch": 967,
+    "editOutsideDefinition": 968,
+    "patchDraftMismatch": 969,
+    "adjacentWriteTargetMissing": 970,
+    "moveAcrossContentRefused": 971,
+    "arrangementContentMismatch": 972,
+    "viewStorageUnavailable": 973,
+    "discoveryRangeMismatch": 974,
+    "regionLabel": [
+      975,
+      {
+        "p0": "text"
+      }
+    ],
+    "oldDraftSuffix": 976,
+    "unassociatedSource": 977,
+    "relocatingSource": 978,
+    "currentNotRun": 979,
+    "draftPreviewHelp": 980,
+    "viewSourceNote": 981,
+    "sourceNavigationUnavailable": 982,
+    "running": 983,
+    "refreshResults": 984,
+    "runDraft": 985,
+    "completeSourceLabel": 986,
+    "sourcePreviewHelp": 987,
+    "collapseSource": 988,
+    "expandSource": 989,
+    "collapseBuilder": 990,
+    "openBuilder": 991,
+    "builderCatalogSuperseded": 992,
+    "editSource": 993,
+    "partialBuilder": 994,
+    "builderUnsupported": 995,
+    "previewUnavailable": [
+      996,
+      {
+        "p0": "text"
+      }
+    ],
+    "executionEligibilityUnavailable": 997,
+    "occurrenceReadOnly": 998,
+    "readModeHelp": 999,
+    "moreDisclosure": 1000,
+    "moveUp": 1001,
+    "moveDown": 1002,
+    "removeHere": 1003,
+    "callOwnerHelp": [
+      1004,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "pinnedCallDefinition": [
+      1005,
+      {
+        "p0": "text"
+      }
+    ],
+    "currentCallDefinition": 1006,
+    "openDefinitionOwner": 1007,
+    "parametersDisclosure": 1008,
+    "parametersLabel": [
+      1009,
+      {
+        "p0": "text"
+      }
+    ],
+    "previewParametersHelp": 1010,
+    "sourceExpansionUnavailable": 1011,
+    "viewPersistenceFailed": 1012,
+    "computing": 1013,
+    "noResultYet": 1014,
+    "outputRequiresCurrentRun": 1015,
+    "oldInputSuffix": 1016,
+    "resultBasisSummary": [
+      1017,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "aggregateKnownInputHelp": 1022,
+    "frozenCompleteEmpty": 1023,
+    "statedScopeCompleteEmpty": 1024,
+    "knownScopeEmpty": 1025,
+    "projectionChanged": 1026,
+    "builderTitle": 1030,
+    "typesLabel": 1031,
+    "conditionLabel": 1032,
+    "takeLabel": 1033,
+    "builderApplyHelp": 1034,
+    "applyBuilder": 1035,
+    "discardBuilder": 1036,
+    "removeCallHelp": 1037,
+    "removeDefinitionHelp": 1038,
+    "confirmRemoval": 1039,
+    "arrangementWriteUnavailable": 1040,
+    "arrangementBasisChanged": 1041,
+    "arrangementEligibilityChanged": 1042,
+    "editSourceUnavailable": 1043,
+    "editBasisChanged": 1044,
+    "editEligibilityChanged": 1045,
+    "sourceProposalLabel": [
+      1046,
+      {
+        "p0": "text"
+      }
+    ],
+    "sourceDialogTitle": [
+      1047,
+      {
+        "p0": "text"
+      }
+    ],
+    "sourceDialogHelp": 1048,
+    "confirmSourceProposal": 1049,
+    "cancelSourceProposal": 1050,
+    "builderSessionChanged": 9801,
+    "recheckBuilder": 9802
   },
   "queryCoverage": {
-    "complete": null,
-    "partial": null
+    "complete": 1018,
+    "partial": 1019
   },
   "hostedQuery": {
-    "productBody": null,
-    "productHeadings": null,
-    "productSelf": null,
-    "invalidCell": null,
-    "environmentChanged": null,
-    "catalogRefreshFailed": null,
-    "title": null,
-    "authorizationHelp": null,
-    "catalogUnavailable": null,
-    "draftPersistenceFailed": null,
-    "changedWhileBusy": null,
-    "changedNotRun": null,
-    "originalChoiceUnavailable": {
-      "p0": "text"
-    },
-    "providersTitle": null,
-    "seriesPoliciesTitle": null,
-    "seriesPolicySummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text",
-      "p5": "text"
-    },
-    "dependencyUnavailable": null,
-    "policyUnavailableSuffix": null,
-    "originalDependencyChanged": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "removeOriginalDependency": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "noDependencies": {
-      "p0": "text"
-    },
-    "scopeLegend": null,
-    "partialScopeCatalog": null,
-    "allAuthorizedObjects": null,
-    "noteDirectoryKind": null,
-    "managedDirectoryKind": null,
-    "unavailableSuffix": null,
-    "retainedScopeChoice": {
-      "p0": "text"
-    },
-    "directoryScopeLabel": null,
-    "lifecycleLabel": null,
-    "descendantsLabel": null,
-    "unappliedScopeHelp": null,
-    "invalidPlanScopeHelp": null,
-    "outerScopeHelp": null,
-    "applyScope": null,
-    "discardScope": null,
-    "scopeAuthorizationHelp": null,
-    "unreadableRecovery": null,
-    "discardRecovery": null,
-    "completeCatalog": null,
-    "partialCatalog": null,
-    "unknownCatalogCoverage": null,
-    "partialDependencyCatalog": null,
-    "definitionSourceUnavailable": {
-      "p0": "text"
-    },
-    "providerUnavailable": {
-      "p0": "text"
-    },
-    "seriesPolicyUnavailable": {
-      "p0": "text"
-    },
-    "resourcesLegend": null,
-    "fieldsLegend": null,
-    "productsLegend": null,
-    "relationsLegend": null,
-    "explicitDependencyHelp": null,
-    "refreshCatalog": null,
-    "planLabel": null,
-    "parametersLabel": null,
-    "visualDisclosure": null,
-    "planControlsDisclosure": null,
-    "adoptControlProposal": null,
-    "controlProposalSuperseded": null,
-    "combinationLabel": null,
-    "unionExample": null,
-    "distinctExample": null,
-    "parameterExample": null,
-    "addCombination": null,
-    "nativeExampleHelp": null,
-    "running": null,
-    "run": null,
-    "tagsDisclosure": null,
-    "readTags": null,
-    "tagModeLabel": null,
-    "tagPickerLabel": null,
-    "addTagCondition": null,
-    "tagRequired": null,
-    "nestedTagConditionRefused": null,
-    "tagsFieldUnavailable": null,
-    "tagScopeHelp": null,
-    "savedDefinitionsDisclosure": null,
-    "definitionOwnerLabel": null,
-    "definitionLabel": null,
-    "selectDefinitionPlaceholder": null,
-    "definitionModeLabel": null,
-    "currentDefinitionChoice": null,
-    "pinnedDefinitionChoice": null,
-    "definitionRevisionLabel": null,
-    "readDefinition": null,
-    "createCall": null,
-    "definitionRequired": null,
-    "exactHistoricalDefinitionRequired": null,
-    "definitionEditingHelp": null,
-    "pinnedDefinitionUnavailable": null,
-    "definitionReceiptMismatch": null,
-    "definitionKeyMismatch": null,
-    "definitionReadSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer",
-      "p3": "text"
-    },
-    "exactPinnedDefinition": null,
-    "definitionRevisionUnavailable": null,
-    "partialDefinitionSuffix": {
-      "p0": "text"
-    },
-    "partialDefinitionFallback": null,
-    "runningInputHelp": null,
-    "scopeDecisionRequired": null,
-    "objectAuthorizationChanged": null,
-    "objectPermissionIncomplete": {
-      "p0": "text"
-    },
-    "frozenResultsObtained": null,
-    "resultBasisSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "previousInputSuffix": null,
-    "aggregateKnownInputHelp": null,
-    "resultTableLabel": null,
-    "navigationColumn": null,
-    "resourceUnavailable": null,
-    "openBody": null,
-    "noBodyRead": null,
-    "editField": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "trashReadOnlyHelp": null,
-    "completeEmpty": null,
-    "partialEmpty": null,
-    "outputOffice": null
+    "productBody": 1051,
+    "productHeadings": 1052,
+    "productSelf": 1053,
+    "invalidCell": 1054,
+    "environmentChanged": 1055,
+    "catalogRefreshFailed": 1056,
+    "title": 1057,
+    "authorizationHelp": 1058,
+    "catalogUnavailable": 1059,
+    "draftPersistenceFailed": 1060,
+    "changedWhileBusy": 1061,
+    "changedNotRun": 1062,
+    "originalChoiceUnavailable": [
+      1063,
+      {
+        "p0": "text"
+      }
+    ],
+    "providersTitle": 1064,
+    "seriesPoliciesTitle": 1065,
+    "seriesPolicySummary": [
+      1066,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text",
+        "p5": "text"
+      }
+    ],
+    "dependencyUnavailable": 1067,
+    "policyUnavailableSuffix": 1068,
+    "originalDependencyChanged": [
+      1069,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "removeOriginalDependency": [
+      1070,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "noDependencies": [
+      1071,
+      {
+        "p0": "text"
+      }
+    ],
+    "scopeLegend": 1072,
+    "partialScopeCatalog": 1073,
+    "allAuthorizedObjects": 1074,
+    "noteDirectoryKind": 1075,
+    "managedDirectoryKind": 1076,
+    "unavailableSuffix": 1077,
+    "retainedScopeChoice": [
+      1078,
+      {
+        "p0": "text"
+      }
+    ],
+    "directoryScopeLabel": 1079,
+    "lifecycleLabel": 1080,
+    "descendantsLabel": 1081,
+    "unappliedScopeHelp": 1082,
+    "invalidPlanScopeHelp": 1083,
+    "outerScopeHelp": 1084,
+    "applyScope": 1085,
+    "discardScope": 1086,
+    "scopeAuthorizationHelp": 1087,
+    "unreadableRecovery": 1088,
+    "discardRecovery": 1089,
+    "completeCatalog": 1090,
+    "partialCatalog": 1091,
+    "unknownCatalogCoverage": 1092,
+    "partialDependencyCatalog": 1093,
+    "definitionSourceUnavailable": [
+      1094,
+      {
+        "p0": "text"
+      }
+    ],
+    "providerUnavailable": [
+      1095,
+      {
+        "p0": "text"
+      }
+    ],
+    "seriesPolicyUnavailable": [
+      1096,
+      {
+        "p0": "text"
+      }
+    ],
+    "resourcesLegend": 1097,
+    "fieldsLegend": 1098,
+    "productsLegend": 1099,
+    "relationsLegend": 1100,
+    "explicitDependencyHelp": 1101,
+    "refreshCatalog": 1102,
+    "planLabel": 1103,
+    "parametersLabel": 1104,
+    "visualDisclosure": 1105,
+    "planControlsDisclosure": 1106,
+    "adoptControlProposal": 1107,
+    "controlProposalSuperseded": 1108,
+    "combinationLabel": 1109,
+    "unionExample": 1110,
+    "distinctExample": 1111,
+    "parameterExample": 1112,
+    "addCombination": 1113,
+    "nativeExampleHelp": 1114,
+    "running": 1115,
+    "run": 1116,
+    "tagsDisclosure": 1117,
+    "readTags": 1118,
+    "tagModeLabel": 1119,
+    "tagPickerLabel": 1120,
+    "addTagCondition": 1121,
+    "tagRequired": 1122,
+    "nestedTagConditionRefused": 1123,
+    "tagsFieldUnavailable": 1124,
+    "tagScopeHelp": 1125,
+    "savedDefinitionsDisclosure": 1126,
+    "definitionOwnerLabel": 1127,
+    "definitionLabel": 1128,
+    "selectDefinitionPlaceholder": 1129,
+    "definitionModeLabel": 1130,
+    "currentDefinitionChoice": 1131,
+    "pinnedDefinitionChoice": 1132,
+    "definitionRevisionLabel": 1133,
+    "readDefinition": 1134,
+    "createCall": 1135,
+    "definitionRequired": 1136,
+    "exactHistoricalDefinitionRequired": 1137,
+    "definitionEditingHelp": 1138,
+    "pinnedDefinitionUnavailable": 1139,
+    "definitionReceiptMismatch": 1140,
+    "definitionKeyMismatch": 1141,
+    "definitionReadSummary": [
+      1142,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer",
+        "p3": "text"
+      }
+    ],
+    "exactPinnedDefinition": 1143,
+    "definitionRevisionUnavailable": 1144,
+    "partialDefinitionSuffix": [
+      1145,
+      {
+        "p0": "text"
+      }
+    ],
+    "partialDefinitionFallback": 1146,
+    "runningInputHelp": 1147,
+    "scopeDecisionRequired": 1148,
+    "objectAuthorizationChanged": 1149,
+    "objectPermissionIncomplete": [
+      1150,
+      {
+        "p0": "text"
+      }
+    ],
+    "frozenResultsObtained": 1151,
+    "resultBasisSummary": [
+      1152,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "previousInputSuffix": 1153,
+    "aggregateKnownInputHelp": 1154,
+    "resultTableLabel": 1155,
+    "navigationColumn": 1156,
+    "resourceUnavailable": 1157,
+    "openBody": 1158,
+    "noBodyRead": 1159,
+    "editField": [
+      1160,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "trashReadOnlyHelp": 1161,
+    "completeEmpty": 1162,
+    "partialEmpty": 1163,
+    "outputOffice": 1164
   },
   "queryChoice": {
-    "unavailable": {
-      "label": "text"
-    }
+    "unavailable": [
+      1165,
+      {
+        "label": "text"
+      }
+    ]
   },
   "diagnostic": {
-    "os": null,
-    "json": null,
-    "typst": null,
-    "network": null,
-    "externalTool": null,
-    "dependency": null
+    "os": 1175,
+    "json": 1176,
+    "typst": 1177,
+    "network": 1178,
+    "externalTool": 1179,
+    "dependency": 1180
   },
   "thumbnail": {
-    "absent": null,
-    "building": null,
-    "ready": null,
-    "failed": null,
-    "unsupported": null,
-    "unavailable": null,
-    "sourceBasisMissing": null,
-    "unknownState": null,
-    "waitingVisible": null,
-    "resourceBasisMissing": null,
-    "exactResourceVersion": {
-      "p0": "text"
-    },
-    "decodeIncomplete": null
+    "absent": 1231,
+    "building": 1232,
+    "ready": 1233,
+    "failed": 1234,
+    "unsupported": 1235,
+    "unavailable": 1236,
+    "sourceBasisMissing": 1237,
+    "unknownState": 1238,
+    "waitingVisible": 1239,
+    "resourceBasisMissing": 1240,
+    "exactResourceVersion": [
+      1241,
+      {
+        "p0": "text"
+      }
+    ],
+    "decodeIncomplete": 1242
   },
   "dataValidation": {
-    "patchRangeInvalid": null,
-    "patchReadbackMismatch": null,
-    "schemaExpansionFailed": {
-      "p0": "text"
-    },
-    "typeConflict": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "recordValueRequired": null,
-    "shapeUnknown": null,
-    "unionUnknownMembersPreserved": null,
-    "scalarRequired": null,
-    "exactIntegerIncomplete": null,
-    "numberIncomplete": null
+    "patchRangeInvalid": 1243,
+    "patchReadbackMismatch": 1244,
+    "schemaExpansionFailed": [
+      1290,
+      {
+        "p0": "text"
+      }
+    ],
+    "typeConflict": [
+      1291,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "recordValueRequired": 1292,
+    "shapeUnknown": 1293,
+    "unionUnknownMembersPreserved": 1294,
+    "scalarRequired": 1295,
+    "exactIntegerIncomplete": 1296,
+    "numberIncomplete": 1297
   },
   "field": {
-    "status": null,
-    "due": null,
-    "start": null,
-    "priority": null,
-    "project": null,
-    "completedAt": null,
-    "names": null,
-    "phones": null,
-    "emails": null,
-    "addresses": null,
-    "websites": null,
-    "accounts": null,
-    "tags": null,
-    "publication": null,
-    "contributors": null,
-    "resources": null,
-    "note": null,
-    "number": null,
-    "value": null,
-    "text": null,
-    "nodeReference": null,
-    "kind": null,
-    "role": null,
-    "agent": null,
-    "creditedAs": null,
-    "date": null,
-    "amount": null,
-    "currency": null,
-    "unit": null,
-    "validity": null,
-    "source": null,
-    "period": null,
-    "range": null,
-    "event": null,
-    "dependency": null,
-    "label": null
+    "status": 1245,
+    "due": 1246,
+    "start": 1247,
+    "priority": 1248,
+    "project": 1249,
+    "completedAt": 1250,
+    "names": 1251,
+    "phones": 1252,
+    "emails": 1253,
+    "addresses": 1254,
+    "websites": 1255,
+    "accounts": 1256,
+    "tags": 1257,
+    "publication": 1258,
+    "contributors": 1259,
+    "resources": 1260,
+    "note": 1261,
+    "number": 1262,
+    "value": 1263,
+    "text": 1264,
+    "nodeReference": 1265,
+    "kind": 1266,
+    "role": 1267,
+    "agent": 1268,
+    "creditedAs": 1269,
+    "date": 1270,
+    "amount": 1271,
+    "currency": 1272,
+    "unit": 1273,
+    "validity": 1274,
+    "source": 1275,
+    "period": 1276,
+    "range": 1277,
+    "event": 1278,
+    "dependency": 1279,
+    "label": 9799
   },
   "type": {
-    "person": null,
-    "organization": null,
-    "task": null,
-    "work": null,
-    "paper": null,
-    "periodNote": null,
-    "rangeNote": null
+    "person": 1280,
+    "organization": 1281,
+    "task": 1282,
+    "work": 1283,
+    "paper": 1284,
+    "periodNote": 1285,
+    "rangeNote": 1286
   },
   "nativeValue": {
-    "hasValue": null,
-    "explicitNone": null,
-    "unavailableComputed": null,
-    "booleanYes": null,
-    "booleanNo": null
+    "hasValue": 1287,
+    "explicitNone": 1288,
+    "unavailableComputed": 1289,
+    "booleanYes": 1298,
+    "booleanNo": 1299
   },
   "referenceForm": {
-    "loadingChoices": null,
-    "chooseActual": null,
-    "noChoices": null,
-    "loadingHelp": null,
-    "exactChoiceHelp": null,
-    "partialHelp": null,
-    "unavailableHelp": null,
-    "filenameFallback": {
-      "p0": "text"
-    },
-    "nodeListUnavailable": null,
-    "tagRegistryUnavailable": null
+    "loadingChoices": 1300,
+    "chooseActual": 1301,
+    "noChoices": 1302,
+    "loadingHelp": 1303,
+    "exactChoiceHelp": 1304,
+    "partialHelp": 1305,
+    "unavailableHelp": 1306,
+    "filenameFallback": [
+      1307,
+      {
+        "p0": "text"
+      }
+    ],
+    "nodeListUnavailable": 1308,
+    "tagRegistryUnavailable": 1309
   },
   "nativeEditor": {
-    "nestingLimit": null,
-    "fillValue": null,
-    "chooseBranch": null,
-    "branchLabel": {
-      "p0": "text"
-    },
-    "ambiguousBranch": null,
-    "shapeMismatch": null,
-    "addMember": null,
-    "removeMember": null,
-    "setNone": null,
-    "unboundReadOnly": {
-      "p0": "text"
-    },
-    "arrayRequired": null,
-    "emptyArray": null,
-    "itemLegend": {
-      "p0": "integer"
-    },
-    "itemLabel": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "addItem": null,
-    "cancelledStatus": null,
-    "unregisteredEnumChoice": {
-      "p0": "text"
-    },
-    "nodeAddressPlaceholder": null,
-    "phonePlaceholder": null,
-    "exactDecimalPlaceholder": null,
-    "tagPickerLabel": {
-      "p0": "text"
-    },
-    "tagTreeUnavailable": null,
-    "nodePickerLabel": {
-      "p0": "text"
-    },
-    "instantHelp": null,
-    "civilTimeHelp": null
+    "nestingLimit": 1310,
+    "fillValue": 1311,
+    "chooseBranch": 1312,
+    "branchLabel": [
+      1313,
+      {
+        "p0": "text"
+      }
+    ],
+    "ambiguousBranch": 1314,
+    "shapeMismatch": 1315,
+    "addMember": 1316,
+    "removeMember": 1317,
+    "setNone": 1318,
+    "unboundReadOnly": [
+      1319,
+      {
+        "p0": "text"
+      }
+    ],
+    "arrayRequired": 1320,
+    "emptyArray": 1321,
+    "itemLegend": [
+      1322,
+      {
+        "p0": "integer"
+      }
+    ],
+    "itemLabel": [
+      1323,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "addItem": 1324,
+    "cancelledStatus": 1325,
+    "unregisteredEnumChoice": [
+      1326,
+      {
+        "p0": "text"
+      }
+    ],
+    "nodeAddressPlaceholder": 1327,
+    "phonePlaceholder": 1328,
+    "exactDecimalPlaceholder": 1329,
+    "tagPickerLabel": [
+      1330,
+      {
+        "p0": "text"
+      }
+    ],
+    "tagTreeUnavailable": 1331,
+    "nodePickerLabel": [
+      1332,
+      {
+        "p0": "text"
+      }
+    ],
+    "instantHelp": 1333,
+    "civilTimeHelp": 1334
   },
   "dataPanel": {
-    "regionLabel": null,
-    "openNoteHelp": null,
-    "title": null,
-    "retryRead": null,
-    "qualification": {
-      "p0": "text"
-    },
-    "filterPlaceholder": null,
-    "filterLabel": null,
-    "unknownFieldsDisclosure": {
-      "p0": "integer"
-    },
-    "diagnosticCount": {
-      "p0": "integer"
-    },
-    "draftApplyHelp": null,
-    "typesDisclosure": {
-      "p0": "text"
-    },
-    "ordinaryNote": null,
-    "unregisteredTypes": {
-      "p0": "text"
-    },
-    "applyTypes": null,
-    "readOnlyHelp": null,
-    "moreFields": null,
-    "unpinField": null,
-    "pinField": null,
-    "fieldWriteUnavailable": null,
-    "fillField": null,
-    "fieldChanged": null,
-    "fieldBindingChanged": null,
-    "discardFormChanges": null,
-    "setExplicitNone": null,
-    "noFilterMatch": null,
-    "noDeclaredFields": null,
-    "pinnedFields": null,
-    "compositionPending": null,
-    "editUnavailable": null,
-    "sourceBasisChanged": null,
-    "applied": null,
-    "discardAllFormChanges": null
+    "regionLabel": 1335,
+    "openNoteHelp": 1336,
+    "title": 1337,
+    "retryRead": 1338,
+    "qualification": [
+      1339,
+      {
+        "p0": "text"
+      }
+    ],
+    "filterPlaceholder": 1340,
+    "filterLabel": 1341,
+    "unknownFieldsDisclosure": [
+      1342,
+      {
+        "p0": "integer"
+      }
+    ],
+    "diagnosticCount": [
+      1343,
+      {
+        "p0": "integer"
+      }
+    ],
+    "draftApplyHelp": 1344,
+    "typesDisclosure": [
+      1345,
+      {
+        "p0": "text"
+      }
+    ],
+    "ordinaryNote": 1346,
+    "unregisteredTypes": [
+      1347,
+      {
+        "p0": "text"
+      }
+    ],
+    "applyTypes": 1348,
+    "readOnlyHelp": 1349,
+    "moreFields": 1350,
+    "unpinField": 1351,
+    "pinField": 1352,
+    "fieldWriteUnavailable": 1353,
+    "fillField": 1354,
+    "fieldChanged": 1355,
+    "fieldBindingChanged": 1356,
+    "discardFormChanges": 1357,
+    "setExplicitNone": 1358,
+    "noFilterMatch": 1359,
+    "noDeclaredFields": 1360,
+    "pinnedFields": 1361,
+    "compositionPending": 1362,
+    "editUnavailable": 1363,
+    "sourceBasisChanged": 1364,
+    "applied": 1365,
+    "discardAllFormChanges": 10519
   },
   "schemaSettings": {
-    "disclosure": null,
-    "installScopeHelp": {
-      "p0": "text"
-    },
-    "builtinDefault": null,
-    "installed": null,
-    "sourceLabel": null,
-    "prepare": null,
-    "contextChanged": null,
-    "install": null,
-    "installContextChanged": null,
-    "installedNotice": null,
-    "noExecutablePlan": null
+    "disclosure": 1366,
+    "installScopeHelp": [
+      1367,
+      {
+        "p0": "text"
+      }
+    ],
+    "builtinDefault": 1368,
+    "installed": 1369,
+    "sourceLabel": 1370,
+    "prepare": 1371,
+    "contextChanged": 1372,
+    "install": 1373,
+    "installContextChanged": 1374,
+    "installedNotice": 1375,
+    "noExecutablePlan": 1376
   },
   "quickCapture": {
-    "title": null,
-    "openLibraryNoteForTemplate": null,
-    "templateWizardHelp": null,
-    "openTemplateWizard": null,
-    "optionalPlaceholder": null,
-    "requiredName": null,
-    "fillField": null,
-    "bodyHeading": null,
-    "clearAfterOpenHelp": null,
-    "createOpen": null,
-    "creationUnconfirmed": {
-      "p0": "text"
-    },
-    "submittedOpenPending": {
-      "p0": "text"
-    },
-    "createdOpened": null,
-    "createdWithNewInput": null,
-    "originalCreateRetainedSuffix": null,
-    "originalInputRetainedSuffix": null
+    "title": 1377,
+    "openLibraryNoteForTemplate": 1378,
+    "templateWizardHelp": 1379,
+    "openTemplateWizard": 1380,
+    "optionalPlaceholder": 1381,
+    "requiredName": 1382,
+    "fillField": 1383,
+    "bodyHeading": 1384,
+    "clearAfterOpenHelp": 1385,
+    "createOpen": 1386,
+    "creationUnconfirmed": [
+      1387,
+      {
+        "p0": "text"
+      }
+    ],
+    "submittedOpenPending": [
+      1388,
+      {
+        "p0": "text"
+      }
+    ],
+    "createdOpened": 1389,
+    "createdWithNewInput": 1390,
+    "originalCreateRetainedSuffix": 1391,
+    "originalInputRetainedSuffix": 1392
   },
   "definitionProposal": {
-    "reservedStatus": null,
-    "admittedStatus": null,
-    "cancelledStatus": null,
-    "recoveryPendingStatus": null,
-    "notRegisteredStatus": null,
-    "title": null,
-    "cacheUnavailable": null,
-    "persistBeforeSendFailed": null,
-    "persistenceUnknown": null,
-    "ownerMismatch": null,
-    "labelInputLabel": null,
-    "unreadableCache": null,
-    "promotePlan": null,
-    "ownerHelp": {
-      "p0": "text"
-    },
-    "writableBodyRequired": null,
-    "originalCheckRequired": null,
-    "nextSaveCount": {
-      "p0": "integer"
-    },
-    "pickerLabel": null,
-    "selectPlaceholder": null,
-    "inspectOriginal": null,
-    "retryOriginal": null,
-    "invalidateOriginal": null,
-    "originalIdentityHelp": null,
-    "originalSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "uncheckedStatus": null,
-    "sourceUnavailable": null,
-    "definitionKeySummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "compareDisclosure": null,
-    "originalBasisHeading": null,
-    "originalBasisUnavailable": null,
-    "proposalSourceHeading": null,
-    "currentDraftHeading": null,
-    "associateOriginal": null,
-    "associationBasisChanged": null,
-    "associatedUnsaved": null,
-    "proposalAlreadyPresent": null,
-    "restoreApprovalLabel": null,
-    "sameSourceApproval": null,
-    "replaceSourceApproval": null,
-    "restorePatch": null,
-    "replaceDraft": null,
-    "restoreBasisChanged": null,
-    "registrationBasisChanged": null,
-    "restoreReservationLimit": null,
-    "restoredUnsaved": null,
-    "creationUnavailable": null,
-    "creationBasisChanged": null,
-    "sourceChangedBeforeReserve": null,
-    "originalRequestMissing": null,
-    "insertedUnsaved": null,
-    "originalCheckedNotApplied": null
+    "reservedStatus": 1393,
+    "admittedStatus": 1394,
+    "cancelledStatus": 1395,
+    "recoveryPendingStatus": 1396,
+    "notRegisteredStatus": 1397,
+    "title": 1398,
+    "cacheUnavailable": 1399,
+    "persistBeforeSendFailed": 1400,
+    "persistenceUnknown": 1401,
+    "ownerMismatch": 1402,
+    "labelInputLabel": 1403,
+    "unreadableCache": 1404,
+    "promotePlan": 1405,
+    "ownerHelp": [
+      1406,
+      {
+        "p0": "text"
+      }
+    ],
+    "writableBodyRequired": 1407,
+    "originalCheckRequired": 1408,
+    "nextSaveCount": [
+      1409,
+      {
+        "p0": "integer"
+      }
+    ],
+    "pickerLabel": 1410,
+    "selectPlaceholder": 1411,
+    "inspectOriginal": 1412,
+    "retryOriginal": 1413,
+    "invalidateOriginal": 1414,
+    "originalIdentityHelp": 1415,
+    "originalSummary": [
+      1416,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "uncheckedStatus": 1417,
+    "sourceUnavailable": 1418,
+    "definitionKeySummary": [
+      1419,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "compareDisclosure": 1420,
+    "originalBasisHeading": 1421,
+    "originalBasisUnavailable": 1422,
+    "proposalSourceHeading": 1423,
+    "currentDraftHeading": 1424,
+    "associateOriginal": 1425,
+    "associationBasisChanged": 1426,
+    "associatedUnsaved": 1427,
+    "proposalAlreadyPresent": 1428,
+    "restoreApprovalLabel": 1429,
+    "sameSourceApproval": 1430,
+    "replaceSourceApproval": 1431,
+    "restorePatch": 1432,
+    "replaceDraft": 1433,
+    "restoreBasisChanged": 1434,
+    "registrationBasisChanged": 1435,
+    "restoreReservationLimit": 1436,
+    "restoredUnsaved": 1437,
+    "creationUnavailable": 1438,
+    "creationBasisChanged": 1439,
+    "sourceChangedBeforeReserve": 1440,
+    "originalRequestMissing": 1441,
+    "insertedUnsaved": 1442,
+    "originalCheckedNotApplied": 1443
   },
   "personalInput": {
-    "unknownOriginalRoute": null,
-    "title": null,
-    "help": null,
-    "textLabel": null,
-    "copyText": null,
-    "textRetrieved": null,
-    "originalSaveSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "resolveOriginalSave": null,
-    "restoreDraft": null,
-    "removeRetrieved": null,
-    "editCopy": null,
-    "copyEditorTitle": null,
-    "copyEditorLabel": null,
-    "finishCopy": null,
-    "copyActiveFinishFirst": null,
-    "copyChanged": null,
-    "copyOnlyCannotRestore": null,
-    "copyFinished": null
+    "unknownOriginalRoute": 1444,
+    "title": 1445,
+    "help": 1446,
+    "textLabel": 1447,
+    "copyText": 1448,
+    "textRetrieved": 1449,
+    "originalSaveSummary": [
+      1450,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "resolveOriginalSave": 1451,
+    "restoreDraft": 1452,
+    "removeRetrieved": 1453,
+    "editCopy": 10564,
+    "copyEditorTitle": 10565,
+    "copyEditorLabel": 10566,
+    "finishCopy": 10567,
+    "copyActiveFinishFirst": 10568,
+    "copyChanged": 10569,
+    "copyOnlyCannotRestore": 10570,
+    "copyFinished": 10571
   },
   "processingSettings": {
-    "documentUnsupported": null,
-    "recoveryShapeInvalid": null,
-    "pendingOrDraftRequired": null,
-    "operationPending": null,
-    "confirmOriginalRequired": null,
-    "readOriginalRequired": null,
-    "noPendingOperation": null,
-    "noPrepareToRetry": null,
-    "noOperationToSettle": null,
-    "previewOriginalRequired": null,
-    "receiptMismatch": null,
-    "title": null,
-    "sourceLabel": null,
-    "languagesLabel": null,
-    "originalSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "resultPending": null,
-    "loadedHelp": null,
-    "originalRequestRetainedSuffix": null,
-    "previewChanges": null,
-    "inspectOriginal": null,
-    "retryPrepare": null,
-    "settleRetainingInput": null,
-    "applyPreview": null,
-    "discardInput": null,
-    "previewRemoveDefaults": null,
-    "recoveryUnreadable": null,
-    "languageIndependenceHelp": null
+    "documentUnsupported": 1454,
+    "recoveryShapeInvalid": 1455,
+    "pendingOrDraftRequired": 1456,
+    "operationPending": 1457,
+    "confirmOriginalRequired": 1458,
+    "readOriginalRequired": 1459,
+    "noPendingOperation": 1460,
+    "noPrepareToRetry": 1461,
+    "noOperationToSettle": 1462,
+    "previewOriginalRequired": 1463,
+    "receiptMismatch": 1464,
+    "title": 1465,
+    "sourceLabel": 1466,
+    "languagesLabel": 1467,
+    "originalSummary": [
+      1468,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "resultPending": 1469,
+    "loadedHelp": 1470,
+    "originalRequestRetainedSuffix": 1471,
+    "previewChanges": 1472,
+    "inspectOriginal": 1473,
+    "retryPrepare": 1474,
+    "settleRetainingInput": 1475,
+    "applyPreview": 1476,
+    "discardInput": 1477,
+    "previewRemoveDefaults": 1478,
+    "recoveryUnreadable": 1479,
+    "languageIndependenceHelp": 1480
   },
   "hostedFields": {
-    "fieldWriteUnauthorized": null,
-    "title": null,
-    "saveScopeHelp": null,
-    "pickerLabel": null,
-    "readField": null,
-    "queryFieldLabel": null,
-    "predicateLabel": null,
-    "predicatePlaceholder": null,
-    "queryTitle": null,
-    "runQuery": null,
-    "resultTableLabel": null,
-    "groupFallback": null,
-    "resultSummary": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "partialResultSuffix": null,
-    "nullCell": null,
-    "operationIncomplete": null,
-    "tagOperationMismatch": null,
-    "unreadableRecovery": null,
-    "pendingOriginalRead": null,
-    "readingField": null,
-    "pendingOriginalRequired": null,
-    "recoveredCompareRequired": null,
-    "fieldReadUnsaved": null,
-    "discardUnreadableRecovery": null,
-    "currentCell": {
-      "p0": "text"
-    },
-    "currentReadUnavailable": null,
-    "inputRetainedUnsaved": null,
-    "recoveryPersistenceFailed": null,
-    "inputLabel": null,
-    "setNull": null,
-    "unmatchedInputHelp": null,
-    "discardUnmatchedInput": null,
-    "inputIncomplete": null,
-    "completeInputBeforeStructure": null,
-    "readOnlyHelp": null,
-    "saveField": null,
-    "invalidInputRetained": null,
-    "rereadField": null,
-    "adoptCurrentBasis": null,
-    "basisConfirmed": null,
-    "inspectOriginal": null,
-    "createAssignTitle": null,
-    "newTagNameLabel": null,
-    "duplicateTagNames": {
-      "p0": "integer"
-    },
-    "newTagParentLabel": null,
-    "tagTreeUnavailable": null,
-    "previewCreateAssign": null,
-    "unsavedInputBeforeTagCreation": null,
-    "originalTagStatus": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "authorizationCheckPending": null,
-    "commitOriginalCreateAssign": null,
-    "inspectOriginalCreateAssign": null,
-    "cancelOriginalCreateAssign": null,
-    "finishTagRecord": null,
-    "directAssignmentHelp": null,
-    "createAssignCommitted": null,
-    "createAssignPrepared": null,
-    "tagFactsChecked": null,
-    "originalSaved": null,
-    "originalEndedUncommitted": null,
-    "originalCancelled": null,
-    "originalUnconfirmed": null
+    "fieldWriteUnauthorized": 1481,
+    "title": 1482,
+    "saveScopeHelp": 1483,
+    "pickerLabel": 1484,
+    "readField": 1485,
+    "queryFieldLabel": 1486,
+    "predicateLabel": 1487,
+    "predicatePlaceholder": 1488,
+    "queryTitle": 1489,
+    "runQuery": 1490,
+    "resultTableLabel": 1491,
+    "groupFallback": 1492,
+    "resultSummary": [
+      1493,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "partialResultSuffix": 1494,
+    "nullCell": 1495,
+    "operationIncomplete": 1496,
+    "tagOperationMismatch": 1497,
+    "unreadableRecovery": 1498,
+    "pendingOriginalRead": 1499,
+    "readingField": 1500,
+    "pendingOriginalRequired": 1501,
+    "recoveredCompareRequired": 1502,
+    "fieldReadUnsaved": 1503,
+    "discardUnreadableRecovery": 1504,
+    "currentCell": [
+      1505,
+      {
+        "p0": "text"
+      }
+    ],
+    "currentReadUnavailable": 1506,
+    "inputRetainedUnsaved": 1507,
+    "recoveryPersistenceFailed": 1508,
+    "inputLabel": 1509,
+    "setNull": 1510,
+    "unmatchedInputHelp": 1511,
+    "discardUnmatchedInput": 1512,
+    "inputIncomplete": 1513,
+    "completeInputBeforeStructure": 1514,
+    "readOnlyHelp": 1515,
+    "saveField": 1516,
+    "invalidInputRetained": 1517,
+    "rereadField": 1518,
+    "adoptCurrentBasis": 1519,
+    "basisConfirmed": 1520,
+    "inspectOriginal": 1521,
+    "createAssignTitle": 1522,
+    "newTagNameLabel": 1523,
+    "duplicateTagNames": [
+      1524,
+      {
+        "p0": "integer"
+      }
+    ],
+    "newTagParentLabel": 1525,
+    "tagTreeUnavailable": 1526,
+    "previewCreateAssign": 1527,
+    "unsavedInputBeforeTagCreation": 1528,
+    "originalTagStatus": [
+      1529,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "authorizationCheckPending": 1530,
+    "commitOriginalCreateAssign": 1531,
+    "inspectOriginalCreateAssign": 1532,
+    "cancelOriginalCreateAssign": 1533,
+    "finishTagRecord": 1534,
+    "directAssignmentHelp": 1535,
+    "createAssignCommitted": 1536,
+    "createAssignPrepared": 1537,
+    "tagFactsChecked": 1538,
+    "originalSaved": 1539,
+    "originalEndedUncommitted": 1540,
+    "originalCancelled": 1541,
+    "originalUnconfirmed": 1542
   },
   "hostedStructure": {
-    "createKind": null,
-    "moveKind": null,
-    "trashKind": null,
-    "restoreKind": null,
-    "copyKind": null,
-    "templateKind": null,
-    "prepareOriginal": null,
-    "coverageLabel": null,
-    "plainTextMode": null,
-    "typstMarkupMode": null,
-    "kindLabel": null,
-    "sourceLabel": null,
-    "destinationLabel": null,
-    "templateLabel": null,
-    "trashOperationLabel": null,
-    "titleLabel": null,
-    "bodyLabel": null,
-    "bodyModeLabel": null,
-    "parametersLabel": null,
-    "inputsLabel": null,
-    "title": null,
-    "authorizationHelp": null,
-    "refreshCatalog": null,
-    "restoreReceiptRequiredSuffix": null,
-    "unavailableSuffix": null,
-    "partialCatalog": null,
-    "completeCatalog": null,
-    "selectPlaceholder": null,
-    "retainedSelection": {
-      "p0": "text"
-    },
-    "retainedInput": {
-      "p0": "text"
-    },
-    "recoveryReadOnly": null,
-    "recoveryPersistenceFailed": null,
-    "resultUnconfirmed": null,
-    "captureTitle": null,
-    "clearCapture": null,
-    "captureUnavailable": null,
-    "captureTypesLabel": null,
-    "retainedType": {
-      "p0": "text"
-    },
-    "requiredSuffix": null,
-    "captureFieldLabel": {
-      "p0": "text"
-    },
-    "setFieldNone": {
-      "p0": "text"
-    },
-    "removeField": {
-      "p0": "text"
-    },
-    "fillField": {
-      "p0": "text"
-    },
-    "unmatchedField": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "discardField": {
-      "p0": "text"
-    },
-    "rawInputUnrepresentable": null,
-    "inputIncomplete": null,
-    "unmatchedRawInputHelp": null,
-    "discardUnmatchedRaw": null,
-    "invalidInputBeforePrepare": null,
-    "requiredFieldsOrConflicts": null,
-    "originalCommitted": null,
-    "originalPrepared": null,
-    "originalEnded": null,
-    "originalPending": null,
-    "unreadableRecovery": null,
-    "discardRecovery": null,
-    "originalTitle": null,
-    "operationStatus": {
-      "p0": "text"
-    },
-    "lossFallbackTitle": null,
-    "acceptLossesLabel": null,
-    "inputIntentChanged": null,
-    "inspectOriginal": null,
-    "retryOriginalPrepare": null,
-    "commitOriginal": null,
-    "commitEligibilityChanged": null,
-    "acceptLossesRequired": null,
-    "protectBasisChanged": null,
-    "settleOriginal": null,
-    "openAuthorizedResult": null,
-    "committedOpenUnavailable": null,
-    "clearEndedReceipt": null
+    "createKind": 1543,
+    "moveKind": 1544,
+    "trashKind": 1545,
+    "restoreKind": 1546,
+    "copyKind": 1547,
+    "templateKind": 1548,
+    "prepareOriginal": 1549,
+    "coverageLabel": 1550,
+    "plainTextMode": 1551,
+    "typstMarkupMode": 1552,
+    "kindLabel": 1553,
+    "sourceLabel": 1554,
+    "destinationLabel": 1555,
+    "templateLabel": 1556,
+    "trashOperationLabel": 1557,
+    "titleLabel": 1558,
+    "bodyLabel": 1559,
+    "bodyModeLabel": 1560,
+    "parametersLabel": 1561,
+    "inputsLabel": 1562,
+    "title": 1563,
+    "authorizationHelp": 1564,
+    "refreshCatalog": 1565,
+    "restoreReceiptRequiredSuffix": 1566,
+    "unavailableSuffix": 1567,
+    "partialCatalog": 1568,
+    "completeCatalog": 1569,
+    "selectPlaceholder": 1570,
+    "retainedSelection": [
+      1571,
+      {
+        "p0": "text"
+      }
+    ],
+    "retainedInput": [
+      1572,
+      {
+        "p0": "text"
+      }
+    ],
+    "recoveryReadOnly": 1573,
+    "recoveryPersistenceFailed": 1574,
+    "resultUnconfirmed": 1575,
+    "captureTitle": 1576,
+    "clearCapture": 1577,
+    "captureUnavailable": 1578,
+    "captureTypesLabel": 1579,
+    "retainedType": [
+      1580,
+      {
+        "p0": "text"
+      }
+    ],
+    "requiredSuffix": 1581,
+    "captureFieldLabel": [
+      1582,
+      {
+        "p0": "text"
+      }
+    ],
+    "setFieldNone": [
+      1583,
+      {
+        "p0": "text"
+      }
+    ],
+    "removeField": [
+      1584,
+      {
+        "p0": "text"
+      }
+    ],
+    "fillField": [
+      1585,
+      {
+        "p0": "text"
+      }
+    ],
+    "unmatchedField": [
+      1586,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "discardField": [
+      1587,
+      {
+        "p0": "text"
+      }
+    ],
+    "rawInputUnrepresentable": 1588,
+    "inputIncomplete": 1589,
+    "unmatchedRawInputHelp": 1590,
+    "discardUnmatchedRaw": 1591,
+    "invalidInputBeforePrepare": 1592,
+    "requiredFieldsOrConflicts": 1593,
+    "originalCommitted": 1594,
+    "originalPrepared": 1595,
+    "originalEnded": 1596,
+    "originalPending": 1597,
+    "unreadableRecovery": 1598,
+    "discardRecovery": 1599,
+    "originalTitle": 1600,
+    "operationStatus": [
+      1601,
+      {
+        "p0": "text"
+      }
+    ],
+    "lossFallbackTitle": 1602,
+    "acceptLossesLabel": 1603,
+    "inputIntentChanged": 1604,
+    "inspectOriginal": 1605,
+    "retryOriginalPrepare": 1606,
+    "commitOriginal": 1607,
+    "commitEligibilityChanged": 1608,
+    "acceptLossesRequired": 1609,
+    "protectBasisChanged": 1610,
+    "settleOriginal": 1611,
+    "openAuthorizedResult": 1612,
+    "committedOpenUnavailable": 1613,
+    "clearEndedReceipt": 1614
   },
   "recognition": {
-    "purposeKeepOriginal": null,
-    "purposeExtractText": null,
-    "purposeEditableNote": null,
-    "statusQueued": null,
-    "statusProcessing": null,
-    "statusSelectedScopeComplete": null,
-    "statusPartialAcceptanceRequired": null,
-    "statusBlank": null,
-    "statusFailed": null,
-    "statusCancelled": null,
-    "statusInterrupted": null,
-    "statusPrepared": null,
-    "statusOriginalCommitted": null,
-    "statusOriginalNotRegistered": null,
-    "statusOriginalRecovering": null,
-    "statusOriginalEnded": null,
-    "fieldInvoiceNumber": null,
-    "fieldDate": null,
-    "fieldBuyerName": null,
-    "fieldBuyerTaxId": null,
-    "fieldSellerName": null,
-    "fieldSellerTaxId": null,
-    "fieldAmount": null,
-    "fieldTax": null,
-    "fieldTotalIncludingTax": null,
-    "fieldCurrency": null,
-    "fieldIssuingAuthority": null,
-    "fieldDocumentNumber": null,
-    "fieldPrimaryAddressees": null,
-    "schemeApplicable": null,
-    "schemeApplicabilityUnknown": null,
-    "schemeNotApplicable": null,
-    "schemeUnsupportedLayout": null,
-    "wordUnconvertedStructures": null,
-    "wordActiveContentNotRun": null,
-    "wordStylesUncertain": null,
-    "wordNumberingUncertain": null,
-    "fieldCandidateUnconfirmed": null,
-    "fieldMissing": null,
-    "fieldDuplicateCandidates": null,
-    "fieldAmbiguous": null,
-    "fieldParseFailed": null,
-    "issueInterruptedCheckpoints": null,
-    "issuePageUnprocessed": null,
-    "issueLowConfidence": null,
-    "issueNoTextInNonblankRegion": null,
-    "issueUnmappedPdfCharacters": null,
-    "issueCrossBoundaryText": null,
-    "issueImageBudget": null,
-    "issueNestedImageGeometry": null,
-    "issueInvoiceTotalsAmbiguous": null,
-    "issueMultipleInvoiceNumbers": null,
-    "issueCurrencyMissing": null,
-    "issueInvoiceTotalMismatch": null,
-    "issueFieldsAndStructureNeedReview": null,
-    "issuePartialSourceScope": null,
-    "processingPurposeAria": null,
-    "formatPng": null,
-    "formatJpeg": null,
-    "formatOfficialDocx": null,
-    "formatAria": null,
-    "originalAria": null,
-    "modelSetAria": null,
-    "noSpecializedScheme": null,
-    "schemeAria": null,
-    "notDeclared": null,
-    "languageChinese": null,
-    "languageEnglish": null,
-    "sourceLanguage": null,
-    "scriptSimplified": null,
-    "scriptTraditional": null,
-    "scriptLatin": null,
-    "sourceScript": null,
-    "regionUnknown": null,
-    "regionMainlandChina": null,
-    "regionTaiwanChina": null,
-    "regionHongKongChina": null,
-    "regionUnitedStates": null,
-    "sourceRegion": null,
-    "pagesAria": null,
-    "rectangleAria": null,
-    "methodAutoFull": null,
-    "methodTextLayerOnly": null,
-    "methodExplicitOcr": null,
-    "pageRegionMethodAria": null,
-    "rotationNone": null,
-    "rotationClockwiseNinety": null,
-    "rotationClockwiseTwoSeventy": null,
-    "rotationAria": null,
-    "layoutAutomatic": null,
-    "layoutSparseText": null,
-    "layoutTextBlock": null,
-    "layoutSingleLine": null,
-    "layoutAria": null,
-    "dpiAria": null,
-    "newNoteParent": null,
-    "newNoteName": null,
-    "chooseAuthorizedEmptySlot": null,
-    "fixedImportSlotAria": null,
-    "startJob": null,
-    "inspectOriginalOnly": null,
-    "inspectJob": null,
-    "cancelJob": null,
-    "prepareReviewedImport": null,
-    "downloadExtractedText": null,
-    "downloadProvenanceAndLosses": null,
-    "title": null,
-    "purposeLabel": null,
-    "formatLabel": null,
-    "chooseOriginalLabel": null,
-    "modelsLabel": null,
-    "pagesLabel": null,
-    "rectangleLabel": null,
-    "methodLabel": null,
-    "rotationLabel": null,
-    "layoutLabel": null,
-    "schemeLabel": null,
-    "hostedEmptySlotLabel": null,
-    "regionDetailsTitle": null,
-    "regionDetailsHelp": null,
-    "addRegion": null,
-    "reviewOriginalHelp": null,
-    "downloadVersusReviewHelp": null,
-    "closeRetainingReview": null,
-    "originalIdNotDurable": null,
-    "originalIdStorageRejected": null,
-    "recoveryIdRemovalRejected": null,
-    "authorizedContextRequired": null,
-    "capabilitiesUnconfirmed": null,
-    "noInstalledModels": null,
-    "slotCannotCreateSuffix": null,
-    "authorizedFixedEmptySlotRequired": null,
-    "authorizedLocalNoteRequired": null,
-    "regionLegend": {
-      "p0": "integer"
-    },
-    "regionNamePlaceholder": null,
-    "regionNameAria": {
-      "p0": "integer"
-    },
-    "regionPagePlaceholder": null,
-    "regionPageAria": {
-      "p0": "integer"
-    },
-    "regionCoordinatesPlaceholder": null,
-    "regionCoordinatesAria": {
-      "p0": "integer"
-    },
-    "methodAutoShort": null,
-    "regionMethodAria": {
-      "p0": "integer"
-    },
-    "regionRotationLabel": null,
-    "regionRotationAria": {
-      "p0": "integer"
-    },
-    "regionLayoutLabel": null,
-    "automatic": null,
-    "regionLayoutBlock": null,
-    "regionLayoutLine": null,
-    "regionLayoutAria": {
-      "p0": "integer"
-    },
-    "regionScaleLabel": null,
-    "regionScaleOriginal": null,
-    "regionScaleThreeQuarters": null,
-    "regionScaleHalf": null,
-    "regionScaleAria": {
-      "p0": "integer"
-    },
-    "removeRegion": {
-      "p0": "integer"
-    },
-    "explicitPageRectangleRequired": {
-      "p0": "integer"
-    },
-    "regionPageLimit": null,
-    "regionNameInvalid": null,
-    "regionRectangleRequired": {
-      "p0": "text"
-    },
-    "overlappingRegions": {
-      "p0": "integer"
-    },
-    "regionPageNotSelected": null,
-    "inputsChangedNewJobRequired": null,
-    "originalFileInvalid": null,
-    "originalReadSummary": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "text"
-    },
-    "dpiInvalid": null,
-    "regionRequiredForProcessingOptions": null,
-    "docxSchemeRequired": null,
-    "modelsUnavailable": null,
-    "originalReadRequired": null,
-    "inspectingOriginal": null,
-    "backgroundRequested": null,
-    "originalDigestMismatch": null,
-    "jobSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "confirmationExpiredSuffix": null,
-    "interruptedCheckpointTitle": null,
-    "interruptedCheckpointHelp": null,
-    "checkpointPageSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "frozenSelectionFallback": null,
-    "none": null,
-    "unprocessedPages": {
-      "p0": "text"
-    },
-    "noAdditionalMissingPages": null,
-    "pageStatus": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "pageUnprocessedInterrupted": null,
-    "originalRegionStatus": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "checkpointTextAria": {
-      "p0": "text"
-    },
-    "readOnlyJobNoPreview": null,
-    "loadingOriginalPage": {
-      "p0": "integer"
-    },
-    "originalPreviewIdentityUnconfirmed": null,
-    "originalPreviewDimensionsMismatch": null,
-    "originalPageAlt": {
-      "p0": "integer"
-    },
-    "canvasUnavailable": null,
-    "originalRegionMappingUnproven": null,
-    "originalPageTitle": {
-      "p0": "integer"
-    },
-    "originalDigestAndAnnotations": {
-      "p0": "text"
-    },
-    "noteProposalTitle": null,
-    "evidenceScopeSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "docxStructuralBlocks": null,
-    "undoReview": null,
-    "redoReview": null,
-    "compareOriginalPage": null,
-    "pageDimensionsStatus": {
-      "p0": "integer",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "applyPageReadingOrder": null,
-    "regionEvidenceSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "textLayer": null,
-    "readingOrderBlockSummary": {
-      "p0": "integer",
-      "p1": "text",
-      "p2": "text"
-    },
-    "pageLabel": {
-      "p0": "integer"
-    },
-    "wordBlockLabel": {
-      "p0": "integer"
-    },
-    "viewOriginalText": null,
-    "reviewTextAria": {
-      "p0": "text"
-    },
-    "editableReviewTextHelp": null,
-    "retainTextBlock": {
-      "p0": "text"
-    },
-    "moveBlockUp": null,
-    "moveBlockDown": null,
-    "moveTextBlockAria": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "locateOriginalRegion": {
-      "p0": "text"
-    },
-    "headerFooterCandidateHelp": null,
-    "tableCandidateSummary": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "tableCandidateLimitations": null,
-    "tableCellAria": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "acceptTable": {
-      "p0": "integer"
-    },
-    "schemeFieldReviewHelp": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "noCompatibleTargetField": null,
-    "chooseOriginalCandidate": null,
-    "fieldCandidateAria": {
-      "p0": "text"
-    },
-    "fieldReviewValueAria": {
-      "p0": "text"
-    },
-    "unmappedReviewOnly": null,
-    "targetFieldChoice": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "fieldMappingAria": {
-      "p0": "text"
-    },
-    "manualFieldCorrection": {
-      "p0": "text"
-    },
-    "originalCandidatesLabel": null,
-    "reviewedValueLabel": null,
-    "formalFieldMappingLabel": null,
-    "candidateSourceSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "numberingKeep": null,
-    "numberingRemoveConfirmed": null,
-    "numberingRenumberConfirmed": null,
-    "numberingAria": null,
-    "numberingLabel": null,
-    "confirmOfficialStructure": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "issueOriginalBlockSuffix": {
-      "p0": "text"
-    },
-    "issueContentKindsSuffix": {
-      "p0": "text"
-    },
-    "wordGeometryUnverified": null,
-    "acceptPartialScope": null,
-    "confirmOriginalAndLosses": null,
-    "confirmField": {
-      "p0": "text"
-    },
-    "jobNotFinished": null,
-    "reviewRequired": null,
-    "tableTextSelectedAgain": null,
-    "recoveryUnreadable": null,
-    "originalImportTitle": null,
-    "unknownInspectOriginalFirst": null,
-    "notInspectedYet": null,
-    "frozenSlotTarget": {
-      "p0": "text"
-    },
-    "frozenLocalTarget": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "currentLibrary": null,
-    "newResource": null,
-    "frozenConfirmedFieldsTitle": null,
-    "fieldColumn": null,
-    "formalFieldTarget": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "unmappedContentOnly": null,
-    "manualCorrectionRecordedSuffix": null,
-    "originalCandidateMatchedSuffix": null,
-    "viewFrozenScope": null,
-    "viewFrozenNativeSource": null,
-    "inspectOriginalImport": null,
-    "acceptFrozenPlanLosses": null,
-    "commitSameImportPlan": null,
-    "importCommittedHelp": null,
-    "openAuthorizedNewNote": null,
-    "finishAndStartAnother": null,
-    "cancelUncommittedPlan": null,
-    "textDeliveryUnavailable": null,
-    "downloadJobMismatch": null,
-    "provenanceUnverifiable": null,
-    "extractedTextFormatUnconfirmed": null,
-    "deliveryDigestMismatch": null,
-    "provenanceOriginalMismatch": null,
-    "runtimeSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "executorHosted": null,
-    "executorLocal": null,
-    "dependenciesAvailable": null,
-    "dependenciesUnavailable": null,
-    "checkingDependencies": null,
-    "selectedOriginalSummary": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "text",
-      "p3": "text"
-    },
-    "selectedRegionSuffix": {
-      "p0": "text"
-    },
-    "wholePagesSuffix": null,
-    "pageMemoryScopeHelp": null,
-    "keepOriginalSkipRecognition": null,
-    "recognizeWithNewJob": null
+    "purposeKeepOriginal": 1615,
+    "purposeExtractText": 1616,
+    "purposeEditableNote": 1617,
+    "statusQueued": 1618,
+    "statusProcessing": 1619,
+    "statusSelectedScopeComplete": 1620,
+    "statusPartialAcceptanceRequired": 1621,
+    "statusBlank": 1622,
+    "statusFailed": 1623,
+    "statusCancelled": 1624,
+    "statusInterrupted": 1625,
+    "statusPrepared": 1626,
+    "statusOriginalCommitted": 1627,
+    "statusOriginalNotRegistered": 1628,
+    "statusOriginalRecovering": 1629,
+    "statusOriginalEnded": 1630,
+    "fieldInvoiceNumber": 1631,
+    "fieldDate": 1632,
+    "fieldBuyerName": 1633,
+    "fieldBuyerTaxId": 1634,
+    "fieldSellerName": 1635,
+    "fieldSellerTaxId": 1636,
+    "fieldAmount": 1637,
+    "fieldTax": 1638,
+    "fieldTotalIncludingTax": 1639,
+    "fieldCurrency": 1640,
+    "fieldIssuingAuthority": 1641,
+    "fieldDocumentNumber": 1642,
+    "fieldPrimaryAddressees": 1643,
+    "schemeApplicable": 1644,
+    "schemeApplicabilityUnknown": 1645,
+    "schemeNotApplicable": 1646,
+    "schemeUnsupportedLayout": 1647,
+    "wordUnconvertedStructures": 1648,
+    "wordActiveContentNotRun": 1649,
+    "wordStylesUncertain": 1650,
+    "wordNumberingUncertain": 1651,
+    "fieldCandidateUnconfirmed": 1652,
+    "fieldMissing": 1653,
+    "fieldDuplicateCandidates": 1654,
+    "fieldAmbiguous": 1655,
+    "fieldParseFailed": 1656,
+    "issueInterruptedCheckpoints": 1657,
+    "issuePageUnprocessed": 1658,
+    "issueLowConfidence": 1659,
+    "issueNoTextInNonblankRegion": 1660,
+    "issueUnmappedPdfCharacters": 1661,
+    "issueCrossBoundaryText": 1662,
+    "issueImageBudget": 1663,
+    "issueNestedImageGeometry": 1664,
+    "issueInvoiceTotalsAmbiguous": 1665,
+    "issueMultipleInvoiceNumbers": 1666,
+    "issueCurrencyMissing": 1667,
+    "issueInvoiceTotalMismatch": 1668,
+    "issueFieldsAndStructureNeedReview": 1669,
+    "issuePartialSourceScope": 1670,
+    "processingPurposeAria": 1671,
+    "formatPng": 1672,
+    "formatJpeg": 1673,
+    "formatOfficialDocx": 1674,
+    "formatAria": 1675,
+    "originalAria": 1676,
+    "modelSetAria": 1677,
+    "noSpecializedScheme": 1678,
+    "schemeAria": 1679,
+    "notDeclared": 1680,
+    "languageChinese": 1681,
+    "languageEnglish": 1682,
+    "sourceLanguage": 1683,
+    "scriptSimplified": 1684,
+    "scriptTraditional": 1685,
+    "scriptLatin": 1686,
+    "sourceScript": 1687,
+    "regionUnknown": 1688,
+    "regionMainlandChina": 1689,
+    "regionTaiwanChina": 1690,
+    "regionHongKongChina": 1691,
+    "regionUnitedStates": 1692,
+    "sourceRegion": 1693,
+    "pagesAria": 1694,
+    "rectangleAria": 1695,
+    "methodAutoFull": 1696,
+    "methodTextLayerOnly": 1697,
+    "methodExplicitOcr": 1698,
+    "pageRegionMethodAria": 1699,
+    "rotationNone": 1700,
+    "rotationClockwiseNinety": 1701,
+    "rotationClockwiseTwoSeventy": 1702,
+    "rotationAria": 1703,
+    "layoutAutomatic": 1704,
+    "layoutSparseText": 1705,
+    "layoutTextBlock": 1706,
+    "layoutSingleLine": 1707,
+    "layoutAria": 1708,
+    "dpiAria": 1709,
+    "newNoteParent": 1710,
+    "newNoteName": 1711,
+    "chooseAuthorizedEmptySlot": 1712,
+    "fixedImportSlotAria": 1713,
+    "startJob": 1714,
+    "inspectOriginalOnly": 1715,
+    "inspectJob": 1716,
+    "cancelJob": 1717,
+    "prepareReviewedImport": 1718,
+    "downloadExtractedText": 1719,
+    "downloadProvenanceAndLosses": 1720,
+    "title": 1721,
+    "purposeLabel": 1722,
+    "formatLabel": 1723,
+    "chooseOriginalLabel": 1724,
+    "modelsLabel": 1725,
+    "pagesLabel": 1726,
+    "rectangleLabel": 1727,
+    "methodLabel": 1728,
+    "rotationLabel": 1729,
+    "layoutLabel": 1730,
+    "schemeLabel": 1731,
+    "hostedEmptySlotLabel": 1732,
+    "regionDetailsTitle": 1733,
+    "regionDetailsHelp": 1734,
+    "addRegion": 1735,
+    "reviewOriginalHelp": 1736,
+    "downloadVersusReviewHelp": 1737,
+    "closeRetainingReview": 1738,
+    "originalIdNotDurable": 1739,
+    "originalIdStorageRejected": 1740,
+    "recoveryIdRemovalRejected": 1741,
+    "authorizedContextRequired": 1742,
+    "capabilitiesUnconfirmed": 1743,
+    "noInstalledModels": 1744,
+    "slotCannotCreateSuffix": 1745,
+    "authorizedFixedEmptySlotRequired": 1746,
+    "authorizedLocalNoteRequired": 1747,
+    "regionLegend": [
+      1748,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionNamePlaceholder": 1749,
+    "regionNameAria": [
+      1750,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionPagePlaceholder": 1751,
+    "regionPageAria": [
+      1752,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionCoordinatesPlaceholder": 1753,
+    "regionCoordinatesAria": [
+      1754,
+      {
+        "p0": "integer"
+      }
+    ],
+    "methodAutoShort": 1755,
+    "regionMethodAria": [
+      1756,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionRotationLabel": 1757,
+    "regionRotationAria": [
+      1758,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionLayoutLabel": 1759,
+    "automatic": 1760,
+    "regionLayoutBlock": 1761,
+    "regionLayoutLine": 1762,
+    "regionLayoutAria": [
+      1763,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionScaleLabel": 1764,
+    "regionScaleOriginal": 1765,
+    "regionScaleThreeQuarters": 1766,
+    "regionScaleHalf": 1767,
+    "regionScaleAria": [
+      1768,
+      {
+        "p0": "integer"
+      }
+    ],
+    "removeRegion": [
+      1769,
+      {
+        "p0": "integer"
+      }
+    ],
+    "explicitPageRectangleRequired": [
+      1770,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionPageLimit": 1771,
+    "regionNameInvalid": 1772,
+    "regionRectangleRequired": [
+      1773,
+      {
+        "p0": "text"
+      }
+    ],
+    "overlappingRegions": [
+      1774,
+      {
+        "p0": "integer"
+      }
+    ],
+    "regionPageNotSelected": 1775,
+    "inputsChangedNewJobRequired": 1776,
+    "originalFileInvalid": 1777,
+    "originalReadSummary": [
+      1778,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "text"
+      }
+    ],
+    "dpiInvalid": 1779,
+    "regionRequiredForProcessingOptions": 1780,
+    "docxSchemeRequired": 1781,
+    "modelsUnavailable": 1782,
+    "originalReadRequired": 1783,
+    "inspectingOriginal": 1784,
+    "backgroundRequested": 1785,
+    "originalDigestMismatch": 1786,
+    "jobSummary": [
+      1787,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "confirmationExpiredSuffix": 1788,
+    "interruptedCheckpointTitle": 1789,
+    "interruptedCheckpointHelp": 1790,
+    "checkpointPageSummary": [
+      1791,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "frozenSelectionFallback": 1792,
+    "none": 1793,
+    "unprocessedPages": [
+      1794,
+      {
+        "p0": "text"
+      }
+    ],
+    "noAdditionalMissingPages": 1795,
+    "pageStatus": [
+      1796,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "pageUnprocessedInterrupted": 1797,
+    "originalRegionStatus": [
+      1798,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "checkpointTextAria": [
+      1799,
+      {
+        "p0": "text"
+      }
+    ],
+    "readOnlyJobNoPreview": 1800,
+    "loadingOriginalPage": [
+      1801,
+      {
+        "p0": "integer"
+      }
+    ],
+    "originalPreviewIdentityUnconfirmed": 1802,
+    "originalPreviewDimensionsMismatch": 1803,
+    "originalPageAlt": [
+      1804,
+      {
+        "p0": "integer"
+      }
+    ],
+    "canvasUnavailable": 1805,
+    "originalRegionMappingUnproven": 1806,
+    "originalPageTitle": [
+      1807,
+      {
+        "p0": "integer"
+      }
+    ],
+    "originalDigestAndAnnotations": [
+      1808,
+      {
+        "p0": "text"
+      }
+    ],
+    "noteProposalTitle": 1809,
+    "evidenceScopeSummary": [
+      1810,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "docxStructuralBlocks": 1811,
+    "undoReview": 1812,
+    "redoReview": 1813,
+    "compareOriginalPage": 1814,
+    "pageDimensionsStatus": [
+      1815,
+      {
+        "p0": "integer",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "applyPageReadingOrder": 1816,
+    "regionEvidenceSummary": [
+      1817,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "textLayer": 1818,
+    "readingOrderBlockSummary": [
+      1819,
+      {
+        "p0": "integer",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "pageLabel": [
+      1820,
+      {
+        "p0": "integer"
+      }
+    ],
+    "wordBlockLabel": [
+      1821,
+      {
+        "p0": "integer"
+      }
+    ],
+    "viewOriginalText": 1822,
+    "reviewTextAria": [
+      1823,
+      {
+        "p0": "text"
+      }
+    ],
+    "editableReviewTextHelp": 1824,
+    "retainTextBlock": [
+      1825,
+      {
+        "p0": "text"
+      }
+    ],
+    "moveBlockUp": 1826,
+    "moveBlockDown": 1827,
+    "moveTextBlockAria": [
+      1828,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "locateOriginalRegion": [
+      1829,
+      {
+        "p0": "text"
+      }
+    ],
+    "headerFooterCandidateHelp": 1830,
+    "tableCandidateSummary": [
+      1831,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "tableCandidateLimitations": 1832,
+    "tableCellAria": [
+      1833,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "acceptTable": [
+      1834,
+      {
+        "p0": "integer"
+      }
+    ],
+    "schemeFieldReviewHelp": [
+      1835,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "noCompatibleTargetField": 1836,
+    "chooseOriginalCandidate": 1837,
+    "fieldCandidateAria": [
+      1838,
+      {
+        "p0": "text"
+      }
+    ],
+    "fieldReviewValueAria": [
+      1839,
+      {
+        "p0": "text"
+      }
+    ],
+    "unmappedReviewOnly": 1840,
+    "targetFieldChoice": [
+      1841,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "fieldMappingAria": [
+      1842,
+      {
+        "p0": "text"
+      }
+    ],
+    "manualFieldCorrection": [
+      1843,
+      {
+        "p0": "text"
+      }
+    ],
+    "originalCandidatesLabel": 1844,
+    "reviewedValueLabel": 1845,
+    "formalFieldMappingLabel": 1846,
+    "candidateSourceSummary": [
+      1847,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "numberingKeep": 1848,
+    "numberingRemoveConfirmed": 1849,
+    "numberingRenumberConfirmed": 1850,
+    "numberingAria": 1851,
+    "numberingLabel": 1852,
+    "confirmOfficialStructure": [
+      1853,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "issueOriginalBlockSuffix": [
+      1854,
+      {
+        "p0": "text"
+      }
+    ],
+    "issueContentKindsSuffix": [
+      1855,
+      {
+        "p0": "text"
+      }
+    ],
+    "wordGeometryUnverified": 1856,
+    "acceptPartialScope": 1857,
+    "confirmOriginalAndLosses": 1858,
+    "confirmField": [
+      1859,
+      {
+        "p0": "text"
+      }
+    ],
+    "jobNotFinished": 1860,
+    "reviewRequired": 1861,
+    "tableTextSelectedAgain": 1862,
+    "recoveryUnreadable": 1863,
+    "originalImportTitle": 1864,
+    "unknownInspectOriginalFirst": 1865,
+    "notInspectedYet": 1866,
+    "frozenSlotTarget": [
+      1867,
+      {
+        "p0": "text"
+      }
+    ],
+    "frozenLocalTarget": [
+      1868,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "currentLibrary": 1869,
+    "newResource": 1870,
+    "frozenConfirmedFieldsTitle": 1871,
+    "fieldColumn": 1872,
+    "formalFieldTarget": [
+      1873,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "unmappedContentOnly": 1874,
+    "manualCorrectionRecordedSuffix": 1875,
+    "originalCandidateMatchedSuffix": 1876,
+    "viewFrozenScope": 1877,
+    "viewFrozenNativeSource": 1878,
+    "inspectOriginalImport": 1879,
+    "acceptFrozenPlanLosses": 1880,
+    "commitSameImportPlan": 1881,
+    "importCommittedHelp": 1882,
+    "openAuthorizedNewNote": 1883,
+    "finishAndStartAnother": 1884,
+    "cancelUncommittedPlan": 1885,
+    "textDeliveryUnavailable": 1886,
+    "downloadJobMismatch": 1887,
+    "provenanceUnverifiable": 1888,
+    "extractedTextFormatUnconfirmed": 1889,
+    "deliveryDigestMismatch": 1890,
+    "provenanceOriginalMismatch": 1891,
+    "runtimeSummary": [
+      1892,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "executorHosted": 1893,
+    "executorLocal": 1894,
+    "dependenciesAvailable": 1895,
+    "dependenciesUnavailable": 1896,
+    "checkingDependencies": 1897,
+    "selectedOriginalSummary": [
+      1898,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "selectedRegionSuffix": [
+      1899,
+      {
+        "p0": "text"
+      }
+    ],
+    "wholePagesSuffix": 1900,
+    "pageMemoryScopeHelp": 1901,
+    "keepOriginalSkipRecognition": 1902,
+    "recognizeWithNewJob": 1903
   },
   "office": {
-    "fileBudgetExceeded": {
-      "p0": "text"
-    },
-    "fileReadFailed": null,
-    "fileBytesIncomplete": null,
-    "lossCount": {
-      "p0": "integer"
-    },
-    "noReportedLosses": null,
-    "viewServerConversionDetails": null,
-    "viewExactOutputPreview": null,
-    "previewTitle": null,
-    "previewBody": null,
-    "previewNativeSource": null,
-    "previewDescription": null,
-    "previewOriginal": null,
-    "previewProposed": null,
-    "frozenQuerySummary": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "queryIncompleteSuffix": null,
-    "frozenQueryPreviewAria": null,
-    "cellAbsent": null,
-    "cellNone": null,
-    "cellInvalid": null,
-    "cellUnavailable": null,
-    "serverCapabilitiesMissing": null,
-    "checkingAudienceAndCatalog": null,
-    "catalogIncomplete": null,
-    "requestRecovered": null,
-    "panelTitle": null,
-    "panelHelp": null,
-    "recoveryNotWritable": null,
-    "recoveryQuotaFailure": null,
-    "recoveryWritePaused": null,
-    "operationIncomplete": null,
-    "authorizationChanged": null,
-    "serverCapabilitiesIncomplete": null,
-    "serverSoftwareRechecked": null,
-    "serverExecutionHelp": null,
-    "importBackendLabel": null,
-    "outputBackendLabel": null,
-    "chooseServerBackend": null,
-    "noServerBackend": null,
-    "selectedBackendUnavailable": null,
-    "backendCallable": {
-      "p0": "text"
-    },
-    "backendRoundtripUnverifiedSuffix": null,
-    "legacyImportIntermediateHelp": null,
-    "legacyOutputIntermediateHelp": null,
-    "recheckServerSoftware": null,
-    "conversionCancellationRequested": null,
-    "cancellationUnconfirmed": null,
-    "outputStillGenerating": null,
-    "outputUnconfirmed": null,
-    "outputCancelled": null,
-    "outputPrepared": null,
-    "outputConfirmed": null,
-    "outputFailed": null,
-    "outputInvalidated": null,
-    "outputNotRegistered": null,
-    "outputBackendUnavailable": null,
-    "openAuthorizedBodyRequired": null,
-    "savedBodyRequiredForReview": null,
-    "draftSessionUnavailable": null,
-    "bodyChangedDuringRegistration": null,
-    "embeddedQueryResultMissing": null,
-    "inputChangedDuringFreeze": null,
-    "templateQueryRequired": null,
-    "templateFieldTargetUnavailable": null,
-    "fieldOnlyTemplateHasNoBody": null,
-    "templateFrozenQueryRequired": null,
-    "fieldQueryOrBindingRequired": null,
-    "fieldTargetUnavailable": null,
-    "authorizedWorkRequired": null,
-    "bibliographyTargetUnavailable": null,
-    "wholeLibraryAuthorizationRequired": null,
-    "acceptOutputLossesRequired": null,
-    "downloadDigestMismatch": null,
-    "downloadComplete": null,
-    "wordImportCommitted": null,
-    "wordImportPrepared": null,
-    "wordImportEnded": null,
-    "wordImportUnconfirmed": null,
-    "emptyWordTargetRequired": null,
-    "importBackendUnavailable": null,
-    "docxImportUnauthorized": null,
-    "captionAnalysisIncomplete": null,
-    "captionsInspected": null,
-    "captionFallbackHelp": {
-      "p0": "text"
-    },
-    "captionInspectionIncomplete": null,
-    "acceptImportLossesRequired": null,
-    "recoveryUnreadable": null,
-    "discardUnreadableRecovery": null,
-    "outputSectionTitle": null,
-    "formatDocx": null,
-    "formatDoc": null,
-    "formatWps": null,
-    "formatXlsx": null,
-    "formatPdfDraft": null,
-    "formatBibtex": null,
-    "formatCslJson": null,
-    "formatRis": null,
-    "formatSavedWholeLibrary": null,
-    "originalWholeLibrarySelectionUnavailable": null,
-    "outputFormatAria": null,
-    "originalSelectionOutsideCatalog": null,
-    "wordOutputTargetAria": null,
-    "wordReviewModeAria": null,
-    "reviewBodyOnly": null,
-    "reviewWithComments": null,
-    "reviewWithPendingRevisions": null,
-    "includeResolvedComments": null,
-    "reviewSavedBodyHelp": null,
-    "templateFrozenQueryAria": null,
-    "chooseDisplayedAuthorizedQuery": null,
-    "authorizedFieldQuery": null,
-    "queryIncompleteDotSuffix": null,
-    "chooseDisplayedFieldQuery": null,
-    "originalResult": null,
-    "queryRowCount": {
-      "p0": "integer"
-    },
-    "originalQueryResultOption": null,
-    "excelFrozenQueryAria": null,
-    "wholeLibrarySavedScopeHelp": null,
-    "wholeLibraryExportUnauthorized": null,
-    "bibliographyScopeAria": null,
-    "bibliographyCitedWorks": null,
-    "bibliographyChooseAuthorizedWorks": null,
-    "originalWorkUnavailable": {
-      "p0": "text"
-    },
-    "removeOriginalWork": {
-      "p0": "text"
-    },
-    "bibliographyPublicationOnlyHelp": null,
-    "originalTargetUnavailable": null,
-    "bodyTargetAria": null,
-    "bibliographyBodyBasisAria": null,
-    "bodyBasisCurrentDraft": null,
-    "bodyBasisSaved": null,
-    "includeFrozenEmbeddedQueries": null,
-    "embeddedQueryFreezeHelp": null,
-    "stylePolicyAria": null,
-    "styleTemplate": null,
-    "styleSource": null,
-    "templateUploadAria": null,
-    "templateInspected": null,
-    "templateName": {
-      "p0": "text"
-    },
-    "removeTemplate": null,
-    "templateKeepOriginal": null,
-    "templateFixedText": null,
-    "templateFrozenQuery": null,
-    "templateAuthorizedField": null,
-    "templateSlotAria": {
-      "p0": "text"
-    },
-    "templateSlotUnsupported": null,
-    "templateTextAria": {
-      "p0": "text"
-    },
-    "templateFieldAria": {
-      "p0": "text"
-    },
-    "templateFieldHelp": null,
-    "fieldOutputTargetAria": null,
-    "prepareOutput": null,
-    "originalOutputTitle": null,
-    "cachedOutputHelp": null,
-    "outputFileSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "acceptOutputLosses": null,
-    "confirmOutput": null,
-    "inspectOriginalOutput": null,
-    "downloadConfirmedOutput": null,
-    "outputDownloadUnauthorized": null,
-    "cancelExternalOutput": null,
-    "prepareNewOutput": null,
-    "wordImportTitle": null,
-    "wordImportFormatAria": null,
-    "formatDocxImport": null,
-    "existingDocumentSuffix": null,
-    "originalImportTargetOutsideCatalog": null,
-    "wordImportTargetAria": null,
-    "wordTargetUnauthorized": null,
-    "wordOriginalAria": null,
-    "wordOriginalRead": null,
-    "retainedOriginalName": {
-      "p0": "text"
-    },
-    "inspectWordCaptions": null,
-    "captionChoicesIncomplete": null,
-    "prepareWordImport": null,
-    "originalWordImportTitle": null,
-    "wordOriginalName": {
-      "p0": "text"
-    },
-    "cachedImportHelp": null,
-    "acceptWordImportLosses": null,
-    "commitWordImport": null,
-    "inspectOriginalWordImport": null,
-    "finishOriginalWordImport": null,
-    "cancelExternalImport": null,
-    "prepareAnotherWordImport": null,
-    "captionMappingHelp": null,
-    "captionCandidateCount": {
-      "p0": "integer"
-    },
-    "captionBlockSummary": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "captionObjectAria": {
-      "p0": "integer"
-    },
-    "chooseCaptionObject": null,
-    "captionObjectChoice": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "captionKindAria": {
-      "p0": "integer"
-    },
-    "chooseCaptionKind": null,
-    "captionPositionAria": {
-      "p0": "integer"
-    },
-    "chooseCaptionPosition": null,
-    "captionAboveObject": null,
-    "captionBelowObject": null,
-    "captionTextAria": {
-      "p0": "integer"
-    },
-    "confirmCaptionMapping": {
-      "p0": "integer"
-    }
+    "fileBudgetExceeded": [
+      1904,
+      {
+        "p0": "text"
+      }
+    ],
+    "fileReadFailed": 1905,
+    "fileBytesIncomplete": 1906,
+    "lossCount": [
+      1907,
+      {
+        "p0": "integer"
+      }
+    ],
+    "noReportedLosses": 1908,
+    "viewServerConversionDetails": 1909,
+    "viewExactOutputPreview": 1910,
+    "previewTitle": 1911,
+    "previewBody": 1912,
+    "previewNativeSource": 1913,
+    "previewDescription": 1914,
+    "previewOriginal": 1915,
+    "previewProposed": 1916,
+    "frozenQuerySummary": [
+      1917,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "queryIncompleteSuffix": 1918,
+    "frozenQueryPreviewAria": 1919,
+    "cellAbsent": 1920,
+    "cellNone": 1921,
+    "cellInvalid": 1922,
+    "cellUnavailable": 1923,
+    "serverCapabilitiesMissing": 1924,
+    "checkingAudienceAndCatalog": 1925,
+    "catalogIncomplete": 1926,
+    "requestRecovered": 1927,
+    "panelTitle": 1928,
+    "panelHelp": 1929,
+    "recoveryNotWritable": 1930,
+    "recoveryQuotaFailure": 1931,
+    "recoveryWritePaused": 1932,
+    "operationIncomplete": 1933,
+    "authorizationChanged": 1934,
+    "serverCapabilitiesIncomplete": 1935,
+    "serverSoftwareRechecked": 1936,
+    "serverExecutionHelp": 1937,
+    "importBackendLabel": 1938,
+    "outputBackendLabel": 1939,
+    "chooseServerBackend": 1940,
+    "noServerBackend": 1941,
+    "selectedBackendUnavailable": 1942,
+    "backendCallable": [
+      1943,
+      {
+        "p0": "text"
+      }
+    ],
+    "backendRoundtripUnverifiedSuffix": 1944,
+    "legacyImportIntermediateHelp": 1945,
+    "legacyOutputIntermediateHelp": 1946,
+    "recheckServerSoftware": 1947,
+    "conversionCancellationRequested": 1948,
+    "cancellationUnconfirmed": 1949,
+    "outputStillGenerating": 1950,
+    "outputUnconfirmed": 1951,
+    "outputCancelled": 1952,
+    "outputPrepared": 1953,
+    "outputConfirmed": 1954,
+    "outputFailed": 1955,
+    "outputInvalidated": 1956,
+    "outputNotRegistered": 1957,
+    "outputBackendUnavailable": 1958,
+    "openAuthorizedBodyRequired": 1959,
+    "savedBodyRequiredForReview": 1960,
+    "draftSessionUnavailable": 1961,
+    "bodyChangedDuringRegistration": 1962,
+    "embeddedQueryResultMissing": 1963,
+    "inputChangedDuringFreeze": 1964,
+    "templateQueryRequired": 1965,
+    "templateFieldTargetUnavailable": 1966,
+    "fieldOnlyTemplateHasNoBody": 1967,
+    "templateFrozenQueryRequired": 1968,
+    "fieldQueryOrBindingRequired": 1969,
+    "fieldTargetUnavailable": 1970,
+    "authorizedWorkRequired": 1971,
+    "bibliographyTargetUnavailable": 1972,
+    "wholeLibraryAuthorizationRequired": 1973,
+    "acceptOutputLossesRequired": 1974,
+    "downloadDigestMismatch": 1975,
+    "downloadComplete": 1976,
+    "wordImportCommitted": 1977,
+    "wordImportPrepared": 1978,
+    "wordImportEnded": 1979,
+    "wordImportUnconfirmed": 1980,
+    "emptyWordTargetRequired": 1981,
+    "importBackendUnavailable": 1982,
+    "docxImportUnauthorized": 1983,
+    "captionAnalysisIncomplete": 1984,
+    "captionsInspected": 1985,
+    "captionFallbackHelp": [
+      1986,
+      {
+        "p0": "text"
+      }
+    ],
+    "captionInspectionIncomplete": 1987,
+    "acceptImportLossesRequired": 1988,
+    "recoveryUnreadable": 1989,
+    "discardUnreadableRecovery": 1990,
+    "outputSectionTitle": 1991,
+    "formatDocx": 1992,
+    "formatDoc": 1993,
+    "formatWps": 1994,
+    "formatXlsx": 1995,
+    "formatPdfDraft": 1996,
+    "formatBibtex": 1997,
+    "formatCslJson": 1998,
+    "formatRis": 1999,
+    "formatSavedWholeLibrary": 2000,
+    "originalWholeLibrarySelectionUnavailable": 2001,
+    "outputFormatAria": 2002,
+    "originalSelectionOutsideCatalog": 2003,
+    "wordOutputTargetAria": 2004,
+    "wordReviewModeAria": 2005,
+    "reviewBodyOnly": 2006,
+    "reviewWithComments": 2007,
+    "reviewWithPendingRevisions": 2008,
+    "includeResolvedComments": 2009,
+    "reviewSavedBodyHelp": 2010,
+    "templateFrozenQueryAria": 2011,
+    "chooseDisplayedAuthorizedQuery": 2012,
+    "authorizedFieldQuery": 2013,
+    "queryIncompleteDotSuffix": 2014,
+    "chooseDisplayedFieldQuery": 2015,
+    "originalResult": 2016,
+    "queryRowCount": [
+      2017,
+      {
+        "p0": "integer"
+      }
+    ],
+    "originalQueryResultOption": 2018,
+    "excelFrozenQueryAria": 2019,
+    "wholeLibrarySavedScopeHelp": 2020,
+    "wholeLibraryExportUnauthorized": 2021,
+    "bibliographyScopeAria": 2022,
+    "bibliographyCitedWorks": 2023,
+    "bibliographyChooseAuthorizedWorks": 2024,
+    "originalWorkUnavailable": [
+      2025,
+      {
+        "p0": "text"
+      }
+    ],
+    "removeOriginalWork": [
+      2026,
+      {
+        "p0": "text"
+      }
+    ],
+    "bibliographyPublicationOnlyHelp": 2027,
+    "originalTargetUnavailable": 2028,
+    "bodyTargetAria": 2029,
+    "bibliographyBodyBasisAria": 2030,
+    "bodyBasisCurrentDraft": 2031,
+    "bodyBasisSaved": 2032,
+    "includeFrozenEmbeddedQueries": 2033,
+    "embeddedQueryFreezeHelp": 2034,
+    "stylePolicyAria": 2035,
+    "styleTemplate": 2036,
+    "styleSource": 2037,
+    "templateUploadAria": 2038,
+    "templateInspected": 2039,
+    "templateName": [
+      2040,
+      {
+        "p0": "text"
+      }
+    ],
+    "removeTemplate": 2041,
+    "templateKeepOriginal": 2042,
+    "templateFixedText": 2043,
+    "templateFrozenQuery": 2044,
+    "templateAuthorizedField": 2045,
+    "templateSlotAria": [
+      2046,
+      {
+        "p0": "text"
+      }
+    ],
+    "templateSlotUnsupported": 2047,
+    "templateTextAria": [
+      2048,
+      {
+        "p0": "text"
+      }
+    ],
+    "templateFieldAria": [
+      2049,
+      {
+        "p0": "text"
+      }
+    ],
+    "templateFieldHelp": 2050,
+    "fieldOutputTargetAria": 2051,
+    "prepareOutput": 2052,
+    "originalOutputTitle": 2053,
+    "cachedOutputHelp": 2054,
+    "outputFileSummary": [
+      2055,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "acceptOutputLosses": 2056,
+    "confirmOutput": 2057,
+    "inspectOriginalOutput": 2058,
+    "downloadConfirmedOutput": 2059,
+    "outputDownloadUnauthorized": 2060,
+    "cancelExternalOutput": 2061,
+    "prepareNewOutput": 2062,
+    "wordImportTitle": 2063,
+    "wordImportFormatAria": 2064,
+    "formatDocxImport": 2065,
+    "existingDocumentSuffix": 2066,
+    "originalImportTargetOutsideCatalog": 2067,
+    "wordImportTargetAria": 2068,
+    "wordTargetUnauthorized": 2069,
+    "wordOriginalAria": 2070,
+    "wordOriginalRead": 2071,
+    "retainedOriginalName": [
+      2072,
+      {
+        "p0": "text"
+      }
+    ],
+    "inspectWordCaptions": 2073,
+    "captionChoicesIncomplete": 2074,
+    "prepareWordImport": 2075,
+    "originalWordImportTitle": 2076,
+    "wordOriginalName": [
+      2077,
+      {
+        "p0": "text"
+      }
+    ],
+    "cachedImportHelp": 2078,
+    "acceptWordImportLosses": 2079,
+    "commitWordImport": 2080,
+    "inspectOriginalWordImport": 2081,
+    "finishOriginalWordImport": 2082,
+    "cancelExternalImport": 2083,
+    "prepareAnotherWordImport": 2084,
+    "captionMappingHelp": 2085,
+    "captionCandidateCount": [
+      2086,
+      {
+        "p0": "integer"
+      }
+    ],
+    "captionBlockSummary": [
+      2087,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "captionObjectAria": [
+      2088,
+      {
+        "p0": "integer"
+      }
+    ],
+    "chooseCaptionObject": 2089,
+    "captionObjectChoice": [
+      2090,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "captionKindAria": [
+      2091,
+      {
+        "p0": "integer"
+      }
+    ],
+    "chooseCaptionKind": 2092,
+    "captionPositionAria": [
+      2093,
+      {
+        "p0": "integer"
+      }
+    ],
+    "chooseCaptionPosition": 2094,
+    "captionAboveObject": 2095,
+    "captionBelowObject": 2096,
+    "captionTextAria": [
+      2097,
+      {
+        "p0": "integer"
+      }
+    ],
+    "confirmCaptionMapping": [
+      2098,
+      {
+        "p0": "integer"
+      }
+    ]
   },
   "media": {
-    "exactThumbnailAria": {
-      "p0": "text"
-    },
-    "generatingPreview": null,
-    "thumbnailDeliveryMismatch": null,
-    "thumbnailImageDimensionsMismatch": null,
-    "thumbnailPdfPageCountMismatch": null,
-    "thumbnailPdfCoordinatesMismatch": null,
-    "firstPageAlt": {
-      "p0": "text"
-    },
-    "thumbnailUnsupported": null,
-    "previewFailed": null,
-    "loadingResourceList": null,
-    "saveExactCopy": null,
-    "registeredResourceAria": null,
-    "refreshResources": null,
-    "importFileAria": null,
-    "importBudgetExceeded": null,
-    "importResource": null,
-    "resourceReadIncomplete": null,
-    "readOnlyExactVersion": null,
-    "chooseVersionAndTarget": null,
-    "rectangleSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text",
-      "p5": "text",
-      "p6": "text"
-    },
-    "pdfOriginalOriginUnits": null,
-    "originalPixels": null,
-    "intervalSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "pageLabel": {
-      "p0": "text"
-    },
-    "viewAuthorizationChanged": null,
-    "chooseNoteResource": null,
-    "versionUnadmittedSuffix": null,
-    "chooseResourceToRead": null,
-    "noRegisteredResources": null,
-    "resourceOutsideAuthorizedManifest": null,
-    "exactVersionMissing": null,
-    "loadingExactVersion": null,
-    "deliveryManifestMismatch": null,
-    "exactVersionOpened": {
-      "p0": "text"
-    },
-    "surfaceSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "pdfUnrotatedUnits": null,
-    "rectangleLeft": null,
-    "rectangleTop": null,
-    "rectangleWidth": null,
-    "rectangleHeight": null,
-    "rectangleSelectionHelp": {
-      "p0": "text"
-    },
-    "pixelPreview": null,
-    "unrotatedPdfPage": null,
-    "imageMetadataMismatch": null,
-    "pdfPageCountMismatch": null,
-    "pdfPageAria": null,
-    "pdfGeometryMismatch": null,
-    "unrotatedPdfAlt": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "viewerRetired": null,
-    "decodeFailed": null,
-    "timelineTimebaseMismatch": null,
-    "videoDimensionsMismatch": null,
-    "readOnlyTimelineSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "videoPixelDimensionsSuffix": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "startTick": null,
-    "setStartFromPlayer": null,
-    "endTick": null,
-    "setEndFromPlayer": null,
-    "playerTickHelp": null,
-    "playPause": null,
-    "currentVideoTickAria": null,
-    "videoPositionLabel": null,
-    "exactRegionUnavailable": null
+    "exactThumbnailAria": [
+      2099,
+      {
+        "p0": "text"
+      }
+    ],
+    "generatingPreview": 2100,
+    "thumbnailDeliveryMismatch": 2101,
+    "thumbnailImageDimensionsMismatch": 2102,
+    "thumbnailPdfPageCountMismatch": 2103,
+    "thumbnailPdfCoordinatesMismatch": 2104,
+    "firstPageAlt": [
+      2105,
+      {
+        "p0": "text"
+      }
+    ],
+    "thumbnailUnsupported": 2106,
+    "previewFailed": 2107,
+    "loadingResourceList": 2108,
+    "saveExactCopy": 2109,
+    "registeredResourceAria": 2110,
+    "refreshResources": 2111,
+    "importFileAria": 2112,
+    "importBudgetExceeded": 2113,
+    "importResource": 2114,
+    "resourceReadIncomplete": 2115,
+    "readOnlyExactVersion": 2116,
+    "chooseVersionAndTarget": 2117,
+    "rectangleSummary": [
+      2118,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text",
+        "p5": "text",
+        "p6": "text"
+      }
+    ],
+    "pdfOriginalOriginUnits": 2119,
+    "originalPixels": 2120,
+    "intervalSummary": [
+      2121,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "pageLabel": [
+      2122,
+      {
+        "p0": "text"
+      }
+    ],
+    "viewAuthorizationChanged": 2123,
+    "chooseNoteResource": 2124,
+    "versionUnadmittedSuffix": 2125,
+    "chooseResourceToRead": 2126,
+    "noRegisteredResources": 2127,
+    "resourceOutsideAuthorizedManifest": 2128,
+    "exactVersionMissing": 2129,
+    "loadingExactVersion": 2130,
+    "deliveryManifestMismatch": 2131,
+    "exactVersionOpened": [
+      2143,
+      {
+        "p0": "text"
+      }
+    ],
+    "surfaceSummary": [
+      2144,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "pdfUnrotatedUnits": 2145,
+    "rectangleLeft": 2146,
+    "rectangleTop": 2147,
+    "rectangleWidth": 2148,
+    "rectangleHeight": 2149,
+    "rectangleSelectionHelp": [
+      2150,
+      {
+        "p0": "text"
+      }
+    ],
+    "pixelPreview": 2151,
+    "unrotatedPdfPage": 2152,
+    "imageMetadataMismatch": 2153,
+    "pdfPageCountMismatch": 2154,
+    "pdfPageAria": 2155,
+    "pdfGeometryMismatch": 2156,
+    "unrotatedPdfAlt": [
+      2157,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "viewerRetired": 2158,
+    "decodeFailed": 2159,
+    "timelineTimebaseMismatch": 2160,
+    "videoDimensionsMismatch": 2161,
+    "readOnlyTimelineSummary": [
+      2162,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "videoPixelDimensionsSuffix": [
+      2163,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "startTick": 2164,
+    "setStartFromPlayer": 2165,
+    "endTick": 2166,
+    "setEndFromPlayer": 2167,
+    "playerTickHelp": 2168,
+    "playPause": 2169,
+    "currentVideoTickAria": 2170,
+    "videoPositionLabel": 2171,
+    "exactRegionUnavailable": 2172
   },
   "pdfEvidence": {
-    "citingNotes": null,
-    "none": null,
-    "partial": null,
-    "pageText": null,
-    "textLimit": null,
-    "label": {
-      "name": "text",
-      "page": "integer"
-    },
-    "copy": null,
-    "insert": null,
-    "inserted": null,
-    "copied": null,
-    "alreadyInserted": null
+    "citingNotes": 2132,
+    "none": 2133,
+    "partial": 2134,
+    "pageText": 2135,
+    "textLimit": 2136,
+    "label": [
+      2137,
+      {
+        "name": "text",
+        "page": "integer"
+      }
+    ],
+    "copy": 2138,
+    "insert": 2139,
+    "inserted": 2140,
+    "copied": 2141,
+    "alreadyInserted": 2142
   },
   "hostedMedia": {
-    "resourcePickerAria": null,
-    "catalogCoverageAria": null,
-    "title": null,
-    "authorizationHelp": null,
-    "refreshCatalog": null,
-    "resourceUnavailable": null,
-    "catalogScopeMissing": null,
-    "chooseAuthorizedResource": null,
-    "trashReadOnlySuffix": null,
-    "unavailableSuffix": null,
-    "catalogPartial": null,
-    "catalogExplicitScopeHelp": null,
-    "catalogEmptyComplete": null,
-    "resolvingStableReference": null,
-    "stableReferenceResolved": null,
-    "selectionUnavailable": null,
-    "originalVersionChanged": null,
-    "viewerRequestMismatch": null,
-    "downloadUnauthorized": null,
-    "viewContextChanged": null,
-    "blobValidationFailed": null,
-    "downloadComplete": null,
-    "trashAnnotationDisabledSuffix": null,
-    "downloadExactResource": null,
-    "readAnnotationDiscussion": null
+    "resourcePickerAria": 2173,
+    "catalogCoverageAria": 2174,
+    "title": 2175,
+    "authorizationHelp": 2176,
+    "refreshCatalog": 2177,
+    "resourceUnavailable": 2178,
+    "catalogScopeMissing": 2179,
+    "chooseAuthorizedResource": 2180,
+    "trashReadOnlySuffix": 2181,
+    "unavailableSuffix": 2182,
+    "catalogPartial": 2183,
+    "catalogExplicitScopeHelp": 2184,
+    "catalogEmptyComplete": 2185,
+    "resolvingStableReference": 2186,
+    "stableReferenceResolved": 2187,
+    "selectionUnavailable": 2188,
+    "originalVersionChanged": 2189,
+    "viewerRequestMismatch": 2190,
+    "downloadUnauthorized": 2191,
+    "viewContextChanged": 2192,
+    "blobValidationFailed": 2193,
+    "downloadComplete": 2194,
+    "trashAnnotationDisabledSuffix": 2195,
+    "downloadExactResource": 2196,
+    "readAnnotationDiscussion": 2197
   },
   "syncPanel": {
-    "recoveryRecordUnreadable": null,
-    "title": null,
-    "rootLabel": null,
-    "pairIdentityLabel": null,
-    "transportLabel": null,
-    "originalOperationLabel": null,
-    "receivedHistoryLabel": null,
-    "working": null,
-    "actionComplete": null,
-    "originalRetainedSuffix": null,
-    "commonBase": null,
-    "historyVersion": null,
-    "version": null,
-    "readFile": {
-      "p0": "text"
-    },
-    "filePreviewUnavailable": {
-      "p0": "integer"
-    },
-    "previewBranchAdoption": null,
-    "branchAdoptionHelp": null,
-    "reviewVersionSemantics": null,
-    "objectHistoryTitle": {
-      "p0": "text"
-    },
-    "receivedHistoryHelp": null,
-    "receivedRecordsAdmitted": null,
-    "receivedRecordsPartial": null,
-    "reloadHistoryFirstPage": null,
-    "noReceivedHistory": null,
-    "admittedStatus": null,
-    "installedSuffix": null,
-    "notInstalledSuffix": null,
-    "viewHistoryVersion": {
-      "p0": "text"
-    },
-    "nextHistoryPage": null,
-    "replicaSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer",
-      "p3": "integer"
-    },
-    "partialReplica": null,
-    "completeReplica": null,
-    "notEnabledHelp": null,
-    "readLocalStatus": null,
-    "enable": null,
-    "refreshSavedVersions": null,
-    "receiveDirectory": null,
-    "exportObjects": null,
-    "previewApply": null,
-    "previewClone": null,
-    "previewExternalAdoption": null,
-    "reviewSelectedSemantics": null,
-    "receivedSummary": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "receiveScopeHelp": null,
-    "unsettledCommitCount": {
-      "p0": "integer"
-    },
-    "historicalDependencyHelp": null,
-    "installedVersionSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "notInstalled": null,
-    "conflictBranchesSuffix": null,
-    "viewVersion": {
-      "p0": "text"
-    },
-    "viewBase": {
-      "p0": "text"
-    },
-    "viewAllReceivedHistory": null,
-    "originalOperationTitle": {
-      "p0": "text"
-    },
-    "targetSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "externalAdoptionHelp": null,
-    "checkedInstalledObjects": null,
-    "fileByteSummary": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "nonUtf8OriginalBytes": null,
-    "externalRemovalsHelp": null,
-    "revalidationOriginalHelp": null,
-    "explicitRepairTitle": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "originalBinaryBytes": null,
-    "planChangeSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer"
-    },
-    "inspectOriginal": null,
-    "retryOriginalPrepare": null,
-    "confirmPreview": null,
-    "finishConfirmed": null,
-    "discardLocalPreview": null,
-    "discardPreviewHelp": null,
-    "cancelUnstartedProposal": null,
-    "partialRecoveryHelp": null,
-    "close": null,
-    "replicaIsolationHelp": null,
-    "readOriginalOperation": null
+    "recoveryRecordUnreadable": 2198,
+    "title": 2199,
+    "rootLabel": 2200,
+    "pairIdentityLabel": 2201,
+    "transportLabel": 2202,
+    "originalOperationLabel": 2203,
+    "receivedHistoryLabel": 2204,
+    "working": 2207,
+    "actionComplete": 2208,
+    "originalRetainedSuffix": 2209,
+    "commonBase": 2213,
+    "historyVersion": 2214,
+    "version": 2215,
+    "readFile": [
+      2216,
+      {
+        "p0": "text"
+      }
+    ],
+    "filePreviewUnavailable": [
+      2217,
+      {
+        "p0": "integer"
+      }
+    ],
+    "previewBranchAdoption": 2218,
+    "branchAdoptionHelp": 2219,
+    "reviewVersionSemantics": 2220,
+    "objectHistoryTitle": [
+      2221,
+      {
+        "p0": "text"
+      }
+    ],
+    "receivedHistoryHelp": 2222,
+    "receivedRecordsAdmitted": 2223,
+    "receivedRecordsPartial": 2224,
+    "reloadHistoryFirstPage": 2225,
+    "noReceivedHistory": 2226,
+    "admittedStatus": 2227,
+    "installedSuffix": 2228,
+    "notInstalledSuffix": 2229,
+    "viewHistoryVersion": [
+      2230,
+      {
+        "p0": "text"
+      }
+    ],
+    "nextHistoryPage": 2231,
+    "replicaSummary": [
+      2232,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer",
+        "p3": "integer"
+      }
+    ],
+    "partialReplica": 2233,
+    "completeReplica": 2234,
+    "notEnabledHelp": 2235,
+    "readLocalStatus": 2236,
+    "enable": 2237,
+    "refreshSavedVersions": 2238,
+    "receiveDirectory": 2239,
+    "exportObjects": 2240,
+    "previewApply": 2241,
+    "previewClone": 2242,
+    "previewExternalAdoption": 2243,
+    "reviewSelectedSemantics": 2244,
+    "receivedSummary": [
+      2245,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "receiveScopeHelp": 2246,
+    "unsettledCommitCount": [
+      2247,
+      {
+        "p0": "integer"
+      }
+    ],
+    "historicalDependencyHelp": 2248,
+    "installedVersionSummary": [
+      2249,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "notInstalled": 2250,
+    "conflictBranchesSuffix": 2251,
+    "viewVersion": [
+      2252,
+      {
+        "p0": "text"
+      }
+    ],
+    "viewBase": [
+      2253,
+      {
+        "p0": "text"
+      }
+    ],
+    "viewAllReceivedHistory": 2254,
+    "originalOperationTitle": [
+      2255,
+      {
+        "p0": "text"
+      }
+    ],
+    "targetSummary": [
+      2256,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "externalAdoptionHelp": 2257,
+    "checkedInstalledObjects": 2258,
+    "fileByteSummary": [
+      2259,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "nonUtf8OriginalBytes": 2260,
+    "externalRemovalsHelp": 2261,
+    "revalidationOriginalHelp": 2262,
+    "explicitRepairTitle": [
+      2263,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "originalBinaryBytes": 2264,
+    "planChangeSummary": [
+      2265,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer"
+      }
+    ],
+    "inspectOriginal": 2266,
+    "retryOriginalPrepare": 2267,
+    "confirmPreview": 2268,
+    "finishConfirmed": 2269,
+    "discardLocalPreview": 2270,
+    "discardPreviewHelp": 2271,
+    "cancelUnstartedProposal": 2272,
+    "partialRecoveryHelp": 2273,
+    "close": 2274,
+    "replicaIsolationHelp": 2275,
+    "readOriginalOperation": 2276
   },
   "syncValidation": {
-    "pairIdentityRequired": null,
-    "localRootRequired": null,
-    "objectsRequired": null,
-    "originalOperationPending": null,
-    "reviewBasisChanged": null,
-    "receivedBasisRetired": null,
-    "exactReceivedBranchRequired": null,
-    "branchSelectionRequired": null,
-    "repairSourceUnavailable": null,
-    "fileDigestMismatch": null,
-    "selectionChangedDuringRead": null,
-    "repairFileNotInBranch": null,
-    "repairInputChanged": null,
-    "revalidationObjectsRequired": null,
-    "reviewOperationMismatch": null,
-    "reviewSelectionMismatch": null,
-    "reviewInputMismatch": null,
-    "reviewVersionsIncomplete": null,
-    "reviewCutInvalid": null,
-    "semanticDependenciesRequired": null,
-    "reviewOperationExpired": null
+    "pairIdentityRequired": 2205,
+    "localRootRequired": 2206,
+    "objectsRequired": 2210,
+    "originalOperationPending": 2211,
+    "reviewBasisChanged": 2212,
+    "receivedBasisRetired": 2277,
+    "exactReceivedBranchRequired": 2278,
+    "branchSelectionRequired": 2279,
+    "repairSourceUnavailable": 2280,
+    "fileDigestMismatch": 2281,
+    "selectionChangedDuringRead": 2282,
+    "repairFileNotInBranch": 2283,
+    "repairInputChanged": 2284,
+    "revalidationObjectsRequired": 2285,
+    "reviewOperationMismatch": 2286,
+    "reviewSelectionMismatch": 2287,
+    "reviewInputMismatch": 2288,
+    "reviewVersionsIncomplete": 2289,
+    "reviewCutInvalid": 2290,
+    "semanticDependenciesRequired": 2291,
+    "reviewOperationExpired": 2292
   },
   "history": {
-    "availableSource": null,
-    "missingSource": null,
-    "unreadableSource": null,
-    "invalidRecord": null,
-    "localTitle": null,
-    "close": null,
-    "localScopeHelp": null,
-    "refresh": null,
-    "savedVersionsHeading": null,
-    "comparisonBasisLegend": null,
-    "currentSavedChoice": null,
-    "currentDraftChoice": null,
-    "compareSelected": null,
-    "restoreSelected": null,
-    "reading": null,
-    "comparisonChoiceRequired": null,
-    "draftSnapshotFixed": null,
-    "knownTimeRange": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "retentionSummary": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "text"
-    },
-    "retentionUnknownHelp": null,
-    "externalChangesHelp": null,
-    "commitOrderUnknown": null,
-    "commitSequence": {
-      "p0": "integer"
-    },
-    "currentSavedAriaSuffix": null,
-    "currentSavedSuffix": null,
-    "noRetainedRecords": null,
-    "selectedUnavailable": null,
-    "selectRecordHelp": null,
-    "sourceMetadata": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "selectedSavedSourceHeading": null,
-    "sourceOnlyHelp": null,
-    "fixedSavedHeading": null,
-    "fixedDraftHeading": {
-      "p0": "integer"
-    },
-    "equalSources": null,
-    "differentSources": null,
-    "selectedHistoryHeading": null,
-    "comparisonMetadata": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "unsavedSnapshotSuffix": null,
-    "fixedComparisonSuffix": null,
-    "protectedDraftCount": {
-      "p0": "integer"
-    },
-    "protectedDraftHelp": null,
-    "protectedDraftSummary": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "unknownDraftBaseSuffix": null,
-    "protectedDraftHeading": null,
-    "viewOriginalDraftBase": null,
-    "originalSavedBaseHeading": null,
-    "committedResultUnavailable": null,
-    "originalNotRegistered": null,
-    "originalRecoveryPending": null,
-    "originalResultUnknown": null,
-    "originalOperationSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "inspectOriginal": null,
-    "retryOriginal": null,
-    "retryReceiptDelivery": null,
-    "savedReceiptDeliveryPending": null,
-    "restoreDialogTitle": null,
-    "restoreScopeHelp": null,
-    "restoreBasisSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "restoreComparisonDisclosure": null,
-    "restoreSourceHeading": null,
-    "currentSavedSourceHeading": null,
-    "protectDraftLabel": null,
-    "protectDraftChoice": null,
-    "dirtyDraftProtectionRequired": null,
-    "cleanDraftProtectionHelp": null,
-    "confirmRestore": null,
-    "cancelRestoreDialog": null,
-    "restoreSaved": null,
-    "savedRefreshFailedPrefix": null,
-    "savedDeliveryFailedPrefix": null,
-    "committedResultPending": null,
-    "originalResolved": null,
-    "rejectedOriginalEnded": null,
-    "originalReceiptPending": null,
-    "admittedLocalNoteRequired": null,
-    "retainedCommittedSource": null,
-    "admittedExternalPreimage": null,
-    "currentSourceNotSaved": null,
-    "retentionLimited": null,
-    "sourceOnlyPreview": null,
-    "finishDelivery": null,
-    "deliveryFinished": null,
-    "recoveryIssuePrefix": null
+    "availableSource": 2293,
+    "missingSource": 2294,
+    "unreadableSource": 2295,
+    "invalidRecord": 2296,
+    "localTitle": 2297,
+    "close": 2298,
+    "localScopeHelp": 2299,
+    "refresh": 2300,
+    "savedVersionsHeading": 2301,
+    "comparisonBasisLegend": 2302,
+    "currentSavedChoice": 2303,
+    "currentDraftChoice": 2304,
+    "compareSelected": 2305,
+    "restoreSelected": 2306,
+    "reading": 2307,
+    "comparisonChoiceRequired": 2308,
+    "draftSnapshotFixed": 2309,
+    "knownTimeRange": [
+      2310,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "retentionSummary": [
+      2311,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "text"
+      }
+    ],
+    "retentionUnknownHelp": 2312,
+    "externalChangesHelp": 2313,
+    "commitOrderUnknown": 2314,
+    "commitSequence": [
+      2315,
+      {
+        "p0": "integer"
+      }
+    ],
+    "currentSavedAriaSuffix": 2316,
+    "currentSavedSuffix": 2317,
+    "noRetainedRecords": 2318,
+    "selectedUnavailable": 2319,
+    "selectRecordHelp": 2320,
+    "sourceMetadata": [
+      2321,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "selectedSavedSourceHeading": 2322,
+    "sourceOnlyHelp": 2335,
+    "fixedSavedHeading": 2336,
+    "fixedDraftHeading": [
+      2337,
+      {
+        "p0": "integer"
+      }
+    ],
+    "equalSources": 2338,
+    "differentSources": 2339,
+    "selectedHistoryHeading": 2340,
+    "comparisonMetadata": [
+      2341,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "unsavedSnapshotSuffix": 2342,
+    "fixedComparisonSuffix": 2343,
+    "protectedDraftCount": [
+      2344,
+      {
+        "p0": "integer"
+      }
+    ],
+    "protectedDraftHelp": 2345,
+    "protectedDraftSummary": [
+      2346,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "unknownDraftBaseSuffix": 2347,
+    "protectedDraftHeading": 2348,
+    "viewOriginalDraftBase": 2349,
+    "originalSavedBaseHeading": 2350,
+    "committedResultUnavailable": 2351,
+    "originalNotRegistered": 2352,
+    "originalRecoveryPending": 2353,
+    "originalResultUnknown": 2354,
+    "originalOperationSummary": [
+      2355,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "inspectOriginal": 2356,
+    "retryOriginal": 2357,
+    "retryReceiptDelivery": 2358,
+    "savedReceiptDeliveryPending": 2359,
+    "restoreDialogTitle": 2360,
+    "restoreScopeHelp": 2361,
+    "restoreBasisSummary": [
+      2362,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "restoreComparisonDisclosure": 2363,
+    "restoreSourceHeading": 2364,
+    "currentSavedSourceHeading": 2365,
+    "protectDraftLabel": 2366,
+    "protectDraftChoice": 2367,
+    "dirtyDraftProtectionRequired": 2368,
+    "cleanDraftProtectionHelp": 2369,
+    "confirmRestore": 2370,
+    "cancelRestoreDialog": 2371,
+    "restoreSaved": 2372,
+    "savedRefreshFailedPrefix": 2373,
+    "savedDeliveryFailedPrefix": 2374,
+    "committedResultPending": 2375,
+    "originalResolved": 2376,
+    "rejectedOriginalEnded": 2377,
+    "originalReceiptPending": 2378,
+    "admittedLocalNoteRequired": 2379,
+    "retainedCommittedSource": 5582,
+    "admittedExternalPreimage": 5583,
+    "currentSourceNotSaved": 5584,
+    "retentionLimited": 5585,
+    "sourceOnlyPreview": 5586,
+    "finishDelivery": 10207,
+    "deliveryFinished": 10208,
+    "recoveryIssuePrefix": 10209
   },
   "reviewChange": {
-    "previous": null,
-    "next": null,
-    "draft": null,
-    "disk": null,
-    "position": {
-      "index": "integer",
-      "count": "integer"
-    },
-    "sources": null,
-    "manual": null
+    "previous": 2323,
+    "next": 2324,
+    "draft": 2325,
+    "disk": 2326,
+    "position": [
+      2327,
+      {
+        "index": "integer",
+        "count": "integer"
+      }
+    ],
+    "sources": 2328,
+    "manual": 2329
   },
   "queryHit": {
-    "invalidNeedle": null,
-    "open": null,
-    "empty": null,
-    "limited": null,
-    "changed": null
+    "invalidNeedle": 2330,
+    "open": 2331,
+    "empty": 2332,
+    "limited": 2333,
+    "changed": 2334
   },
   "hostedHistory": {
-    "notRegisteredStatus": null,
-    "notCommittedStatus": null,
-    "committedStatus": null,
-    "recoveryPendingStatus": null,
-    "resolvedStatus": null,
-    "cancelledStatus": null,
-    "title": null,
-    "readPermissionRequired": null,
-    "identityUnavailable": null,
-    "localIdAllocationRefused": null,
-    "localRestoreRefused": null,
-    "localStatusRefused": null,
-    "localSettleRefused": null,
-    "readOnlyScopeHelp": null,
-    "cacheUnavailable": null,
-    "persistBeforeSendFailed": null,
-    "persistenceUnknown": null,
-    "unreadableCache": null,
-    "originalCacheHeading": null,
-    "commitSequenceSuffix": {
-      "p0": "integer"
-    },
-    "comparisonLabel": null,
-    "compareSelected": null,
-    "restoreSelected": null,
-    "protectedDraftSummary": {
-      "p0": "integer",
-      "p1": "text"
-    },
-    "protectedDraftHeading": null,
-    "originalDraftBaseHeading": null,
-    "selectedSourceHeading": null,
-    "selectedHistoryHeading": null,
-    "fixedDraftHeading": {
-      "p0": "integer"
-    },
-    "fixedSavedHeading": null,
-    "comparisonMetadata": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "comparisonMismatch": null,
-    "originalPending": null,
-    "restoreDialogLabel": null,
-    "protectDraftLabel": null,
-    "protectDraftChoice": null,
-    "confirmRestore": null,
-    "restoreBasisChanged": null,
-    "cancelRestoreDialog": null,
-    "restoreScopeHelp": null,
-    "currentSavedBaseHeading": null,
-    "originalOperationHeading": null,
-    "clearCheckedRecords": null,
-    "terminalCacheCleared": null,
-    "supersededSaveSuffix": null,
-    "resultUnchecked": null,
-    "inspectOriginal": null,
-    "retryOriginal": null,
-    "settleOriginal": null,
-    "applyOriginalReceipt": null,
-    "finishUnavailableDelivery": null,
-    "finishDeliveryUnavailable": null,
-    "unavailableDeliveryFinished": null,
-    "currentConfigurationSourceHeading": null,
-    "committedResultUnavailable": null,
-    "originalResultDisclosure": null,
-    "originalSavedSourceHeading": null,
-    "originalProtectedDraftHeading": null,
-    "protectedDraftBaseHeading": null,
-    "restoredApplied": null,
-    "restoredSuperseded": null,
-    "recoveryIssuePrefix": null
+    "notRegisteredStatus": 2380,
+    "notCommittedStatus": 2381,
+    "committedStatus": 2382,
+    "recoveryPendingStatus": 2383,
+    "resolvedStatus": 2384,
+    "cancelledStatus": 2385,
+    "title": 2386,
+    "readPermissionRequired": 2387,
+    "identityUnavailable": 2388,
+    "localIdAllocationRefused": 2389,
+    "localRestoreRefused": 2390,
+    "localStatusRefused": 2391,
+    "localSettleRefused": 2392,
+    "readOnlyScopeHelp": 2393,
+    "cacheUnavailable": 2394,
+    "persistBeforeSendFailed": 2395,
+    "persistenceUnknown": 2396,
+    "unreadableCache": 2397,
+    "originalCacheHeading": 2398,
+    "commitSequenceSuffix": [
+      2399,
+      {
+        "p0": "integer"
+      }
+    ],
+    "comparisonLabel": 2400,
+    "compareSelected": 2401,
+    "restoreSelected": 2402,
+    "protectedDraftSummary": [
+      2403,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "protectedDraftHeading": 2404,
+    "originalDraftBaseHeading": 2405,
+    "selectedSourceHeading": 2406,
+    "selectedHistoryHeading": 2407,
+    "fixedDraftHeading": [
+      2408,
+      {
+        "p0": "integer"
+      }
+    ],
+    "fixedSavedHeading": 2409,
+    "comparisonMetadata": [
+      2410,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "comparisonMismatch": 2411,
+    "originalPending": 2412,
+    "restoreDialogLabel": 2413,
+    "protectDraftLabel": 2414,
+    "protectDraftChoice": 2415,
+    "confirmRestore": 2416,
+    "restoreBasisChanged": 2417,
+    "cancelRestoreDialog": 2418,
+    "restoreScopeHelp": 2419,
+    "currentSavedBaseHeading": 2420,
+    "originalOperationHeading": 2421,
+    "clearCheckedRecords": 2422,
+    "terminalCacheCleared": 2423,
+    "supersededSaveSuffix": 2424,
+    "resultUnchecked": 2425,
+    "inspectOriginal": 2426,
+    "retryOriginal": 2427,
+    "settleOriginal": 2428,
+    "applyOriginalReceipt": 2429,
+    "finishUnavailableDelivery": 2430,
+    "finishDeliveryUnavailable": 2431,
+    "unavailableDeliveryFinished": 2432,
+    "currentConfigurationSourceHeading": 2433,
+    "committedResultUnavailable": 2434,
+    "originalResultDisclosure": 2435,
+    "originalSavedSourceHeading": 2436,
+    "originalProtectedDraftHeading": 2437,
+    "protectedDraftBaseHeading": 2438,
+    "restoredApplied": 2439,
+    "restoredSuperseded": 2440,
+    "recoveryIssuePrefix": 10215
   },
   "hostedReview": {
-    "mediaReadUnauthorized": null,
-    "pickerLabel": null,
-    "title": null,
-    "saveScopeHelp": null,
-    "readAnnotations": null,
-    "operationIncomplete": null,
-    "unreadableRecovery": null,
-    "originalPending": null,
-    "annotationsRead": null,
-    "savedBodyRequired": null,
-    "sourceBasisMismatch": null,
-    "exactMediaRequired": null,
-    "mediaBasisChanged": null,
-    "sameBodyRequired": null,
-    "selectionRequired": null,
-    "mediaSuggestionUnsupported": null,
-    "originalCommitted": null,
-    "originalEndedWithoutSave": null,
-    "prepared": null,
-    "originalUnknown": null,
-    "rereadRequired": null,
-    "proofreadingTitle": null,
-    "discardDamagedRecovery": null,
-    "bodyLabel": null,
-    "purposeLabel": null,
-    "commentPurpose": null,
-    "markPurpose": null,
-    "suggestionPurpose": null,
-    "targetLabel": null,
-    "selectionTarget": null,
-    "wholeNoteTarget": null,
-    "mediaRegionTarget": null,
-    "wholeMediaTarget": null,
-    "replacementLabel": null,
-    "prepareAnnotation": null,
-    "createAnnotationOperation": null,
-    "emptyReplacementHelp": null,
-    "originalMediaSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "viewOriginalMedia": null,
-    "rereadAnnotations": null,
-    "inspectOriginalHeading": null,
-    "previewChangeCount": {
-      "p0": "integer"
-    },
-    "annotationHeading": null,
-    "suggestionHeading": null,
-    "beforeSourceHeading": null,
-    "afterSourceHeading": null,
-    "frozenMediaHelp": null,
-    "commitOriginal": null,
-    "inspectOriginal": null,
-    "settleOriginal": null,
-    "suggestionPending": null,
-    "suggestionAccepted": null,
-    "suggestionRejected": null,
-    "discussionResolved": null,
-    "discussionUnresolved": null,
-    "suggestionSummary": {
-      "p0": "text"
-    },
-    "targetSummary": {
-      "p0": "text"
-    },
-    "exactTarget": null,
-    "mappedTarget": null,
-    "changedTarget": null,
-    "ambiguousTarget": null,
-    "orphanedTarget": null,
-    "unavailableTarget": null,
-    "locateTarget": null,
-    "mediaTargetSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "viewMediaTarget": null,
-    "replyLabel": {
-      "p0": "text"
-    },
-    "prepareReply": null,
-    "replyOperation": null,
-    "prepareReopen": null,
-    "prepareResolve": null,
-    "resolveOperation": null,
-    "prepareReject": null,
-    "rejectOperation": null,
-    "prepareAccept": null,
-    "acceptOperation": null,
-    "prepareReconfirm": null,
-    "reconfirmOperation": null,
-    "prepareReattach": null,
-    "reattachOperation": null,
-    "inputRetained": null,
-    "recoveryPersistenceFailed": null
+    "mediaReadUnauthorized": 2441,
+    "pickerLabel": 2442,
+    "title": 2443,
+    "saveScopeHelp": 2444,
+    "readAnnotations": 2445,
+    "operationIncomplete": 2446,
+    "unreadableRecovery": 2447,
+    "originalPending": 2448,
+    "annotationsRead": 2449,
+    "savedBodyRequired": 2450,
+    "sourceBasisMismatch": 2451,
+    "exactMediaRequired": 2452,
+    "mediaBasisChanged": 2453,
+    "sameBodyRequired": 2454,
+    "selectionRequired": 2455,
+    "mediaSuggestionUnsupported": 2456,
+    "originalCommitted": 2457,
+    "originalEndedWithoutSave": 2458,
+    "prepared": 2459,
+    "originalUnknown": 2460,
+    "rereadRequired": 2461,
+    "proofreadingTitle": 2462,
+    "discardDamagedRecovery": 2463,
+    "bodyLabel": 2464,
+    "purposeLabel": 2465,
+    "commentPurpose": 2466,
+    "markPurpose": 2467,
+    "suggestionPurpose": 2468,
+    "targetLabel": 2469,
+    "selectionTarget": 2470,
+    "wholeNoteTarget": 2471,
+    "mediaRegionTarget": 2472,
+    "wholeMediaTarget": 2473,
+    "replacementLabel": 2474,
+    "prepareAnnotation": 2475,
+    "createAnnotationOperation": 2476,
+    "emptyReplacementHelp": 2477,
+    "originalMediaSummary": [
+      2478,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "viewOriginalMedia": 2479,
+    "rereadAnnotations": 2480,
+    "inspectOriginalHeading": 2481,
+    "previewChangeCount": [
+      2482,
+      {
+        "p0": "integer"
+      }
+    ],
+    "annotationHeading": 2483,
+    "suggestionHeading": 2484,
+    "beforeSourceHeading": 2485,
+    "afterSourceHeading": 2486,
+    "frozenMediaHelp": 2487,
+    "commitOriginal": 2488,
+    "inspectOriginal": 2489,
+    "settleOriginal": 2490,
+    "suggestionPending": 2491,
+    "suggestionAccepted": 2492,
+    "suggestionRejected": 2493,
+    "discussionResolved": 2494,
+    "discussionUnresolved": 2495,
+    "suggestionSummary": [
+      2496,
+      {
+        "p0": "text"
+      }
+    ],
+    "targetSummary": [
+      2497,
+      {
+        "p0": "text"
+      }
+    ],
+    "exactTarget": 2498,
+    "mappedTarget": 2499,
+    "changedTarget": 2500,
+    "ambiguousTarget": 2501,
+    "orphanedTarget": 2502,
+    "unavailableTarget": 2503,
+    "locateTarget": 2504,
+    "mediaTargetSummary": [
+      2505,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "viewMediaTarget": 2506,
+    "replyLabel": [
+      2507,
+      {
+        "p0": "text"
+      }
+    ],
+    "prepareReply": 2508,
+    "replyOperation": 2509,
+    "prepareReopen": 2510,
+    "prepareResolve": 2511,
+    "resolveOperation": 2512,
+    "prepareReject": 2513,
+    "rejectOperation": 2514,
+    "prepareAccept": 2515,
+    "acceptOperation": 2516,
+    "prepareReconfirm": 2517,
+    "reconfirmOperation": 2518,
+    "prepareReattach": 2519,
+    "reattachOperation": 2520,
+    "inputRetained": 2521,
+    "recoveryPersistenceFailed": 2522
   },
   "shell": {
-    "fileStatusPlain": null,
-    "fileStatusUnmanaged": null,
-    "fileStatusRegistrationPending": null,
-    "fileStatusDuplicateIdentity": null,
-    "fileStatusInvalidIdentity": null,
-    "fileStatusUnsupported": null,
-    "fileStatusMainMissing": null,
-    "viewSource": null,
-    "viewSourceDescription": null,
-    "viewStyledSource": null,
-    "viewStyledSourceDescription": null,
-    "viewSyntaxOnDemand": null,
-    "viewSyntaxOnDemandDescription": null,
-    "viewVisualEditing": null,
-    "viewVisualEditingDescription": null,
-    "viewReading": null,
-    "viewReadingDescription": null,
-    "libraryNavigation": null,
-    "openDocuments": null,
-    "everydayNavigation": null,
-    "identityCannotOpenExactly": null,
-    "returnTargetMismatch": null,
-    "quickOpen": null,
-    "quickOpenShortcut": null,
-    "recentVisits": null,
-    "newNote": null,
-    "openLibraryFirst": null,
-    "openOutsideTypst": null,
-    "saveCurrentNote": null,
-    "openNoteFirst": null,
-    "browseImportResources": null,
-    "openRelationshipGraph": null,
-    "openHeadingStructure": null,
-    "back": null,
-    "forward": null,
-    "insertBlockActions": null,
-    "embeddedQueryRequirements": null,
-    "insertEmbeddedQuery": null,
-    "embeddedQueryDescription": null,
-    "queryEmptyScopePlaceholder": null,
-    "queryName": null,
-    "queryFilter": null,
-    "querySource": null,
-    "queryNewDefinition": null,
-    "queryReuseSavedDefinition": null,
-    "querySelectDefinitionOwner": null,
-    "queryDefinitionOwnerNote": null,
-    "queryReusedDefinition": null,
-    "queryReuseVersionMode": null,
-    "queryPinExactVersion": null,
-    "queryReusedExactVersion": null,
-    "queryLoadOwnerDefinitions": null,
-    "querySelectActualOwnerFirst": null,
-    "queryOwnerHasNoDefinition": null,
-    "queryReuseDescription": null,
-    "insertQuery": null,
-    "querySourceChangedDuringConfirmation": null,
-    "queryNameCharacters": null,
-    "querySelectExactDefinitionVersion": null,
-    "queryProposalOrInputChanged": null,
-    "queryPatchMismatch": null,
-    "queryInstallFieldsFirst": null,
-    "contentImport": null,
-    "importCreatedNoteUnavailable": null,
-    "syncCheckingDraftRetained": null,
-    "syncDiskChanged": null,
-    "syncNoteUnreadable": null,
-    "querySaveFileReceiptMissing": null,
-    "querySavedReopen": null,
-    "queryCommittedDiskChanged": null,
-    "querySavedNewInputRetained": null,
-    "oldEditCannotApply": null,
-    "inputEnteredDraft": null,
-    "targetOutsideCurrentLibrary": null,
-    "committedContentReceiptMismatch": null,
-    "noteRecycledDraftRetained": null,
-    "createdFileOpenFromList": {
-      "p0": "text"
-    },
-    "fileOperationCompletedNewInputRetained": null,
-    "parentFolderRecycled": null,
-    "folderOperationCompleted": {
-      "p0": "text"
-    },
-    "childNoteChanged": null,
-    "libraryStyleRecompiling": null,
-    "olderVersionSavedReopen": null,
-    "restoreReceiptNoteMismatch": null,
-    "openedTargetDiskChanged": null,
-    "closeDocument": {
-      "p0": "text"
-    },
-    "openLibrary": null,
-    "openLibraryDescription": null,
-    "folderPath": null,
-    "createLibrary": null,
-    "createLibraryDescription": null,
-    "newFolderPath": null,
-    "openTypstFile": null,
-    "openTypstFileDescription": null,
-    "filePath": null,
-    "openFile": null,
-    "saveAs": null,
-    "saveAsDescription": null,
-    "libraryPathPlaceholder": null,
-    "filePathPlaceholder": null,
-    "currentPath": {
-      "p0": "text"
-    },
-    "localDevice": null,
-    "ordinaryFolderEditable": null,
-    "ordinaryFolderCreateLibraryHint": null,
-    "searchFilesPlaceholder": null,
-    "searchFiles": null,
-    "bodyPropertyQuery": null,
-    "returnEntireLibrary": null,
-    "emptyLibraryTitle": null,
-    "emptyLibraryDescription": null,
-    "searchResults": null,
-    "filesAndNotes": null,
-    "scanIncomplete": null,
-    "toggleChildFiles": null,
-    "browseFolderOnly": {
-      "p0": "text"
-    },
-    "setFolderBrowseScope": {
-      "p0": "text"
-    },
-    "toggleFolder": {
-      "p0": "text"
-    },
-    "moreActionsForEntry": {
-      "p0": "text"
-    },
-    "searchNoMatch": {
-      "p0": "text"
-    },
-    "folderHasNoNotes": null,
-    "libraryNoticeCount": {
-      "p0": "integer"
-    },
-    "recoveryRecords": null,
-    "openSelectedNote": null,
-    "selectedItemMainFileUnavailable": null,
-    "previewSelectedItem": null,
-    "copySelectedFullPath": null,
-    "wholeNodeFileActions": null,
-    "openExactNoteBeforeFileImpact": null,
-    "oneExactNodePerOperation": null,
-    "browseNodeContents": null,
-    "entryActions": {
-      "p0": "text"
-    },
-    "selectedItemActions": {
-      "p0": "integer"
-    },
-    "itemPreview": null,
-    "itemPreviewDescription": null,
-    "itemSummaryUnavailable": null,
-    "nodeContents": null,
-    "savingEllipsis": null,
-    "showLibraryNavigation": null,
-    "writingAndKnowledge": null,
-    "importRecognition": null,
-    "timeline": null,
-    "localNativeTypst": null,
-    "textAwaitingConfirmation": null,
-    "recoveredDraftDiskConflict": null,
-    "saving": null,
-    "saveResultAwaitingConfirmation": null,
-    "draftRecoveryWriteFailed": null,
-    "draftRecovered": null,
-    "unsaved": null,
-    "saved": null,
-    "openAnotherFile": null,
-    "filesOnYourDevice": null,
-    "localPreviewEdition": null,
-    "characterCount": {
-      "p0": "text"
-    },
-    "libraryNote": null,
-    "ordinaryTypstFile": null,
-    "textUpdating": null,
-    "textSyncingToDraft": null,
-    "checkingSyncResult": null,
-    "previewAnnotationsAwaitComparison": null,
-    "previewUpdating": null,
-    "draftPreviewUpdated": null,
-    "previewErrorSourceRetained": null,
-    "recoveryDraftNotWritten": {
-      "p0": "text"
-    },
-    "recoveryDraftRetained": null,
-    "yourWritingSpaceEyebrow": null,
-    "welcomeHeadline": null,
-    "welcomeDescription": null,
-    "openLibraryWelcomeHint": null,
-    "createLibraryWelcomeHint": null,
-    "openDotTypFile": null,
-    "openDotTypFileWelcomeHint": null,
-    "retryConnection": null,
-    "ordinaryFolderOpened": null,
-    "libraryOpened": null,
-    "libraryPartialScan": null,
-    "createNewLibrary": null,
-    "localCapabilities": null,
-    "diskChangedCompareBeforeSaving": null,
-    "endnoteResourcesVerified": null,
-    "originalEndnoteModuleStatus": {
-      "p0": "text"
-    },
-    "noPendingEndnoteModule": null,
-    "endnoteModuleConfirmedBodyUnsaved": null,
-    "cancelledModuleReprepared": null,
-    "originalModuleStatus": {
-      "p0": "text"
-    },
-    "unappliedNoteInputRetained": null,
-    "noteSwitchedNumberingNotOpened": null,
-    "documentView": null,
-    "documentLayout": null,
-    "continuousLayout": null,
-    "pagedPreview": null,
-    "collapsePreview": null,
-    "showPreview": null,
-    "recycledReadOnly": null,
-    "readOnlyCurrentDraft": null,
-    "recoveredPreviousDraftView": null,
-    "retrieveUnappliedNoteInput": null,
-    "numberingControls": null,
-    "outlineHeadingStructure": null,
-    "recoveredDraftDiskDiffers": null,
-    "compareAndMerge": null,
-    "openSaveAsTarget": null,
-    "compareDiskContent": null,
-    "pagedPreviewQueryHint": null,
-    "continuousDraftWithQueries": null,
-    "sourceEditingArea": null,
-    "draftPreview": null,
-    "continuousReading": null,
-    "streamingDraftPreview": null,
-    "readOnlyDraft": null,
-    "visualDraft": null,
-    "currentConstructSyntax": null,
-    "collapseSyntax": null,
-    "sourceFormattingTools": null,
-    "formatBold": null,
-    "formatItalic": null,
-    "formatStrike": null,
-    "formatHeading": null,
-    "formatEquation": null,
-    "formatLink": null,
-    "sourceKeyboardHint": null,
-    "lastSuccessfulPreviewError": {
-      "p0": "text"
-    },
-    "lastPreviewUpdating": null,
-    "draftPreviewUnavailable": null,
-    "viewSourceAction": null,
-    "compilingDraft": null,
-    "syncCheckingCurrentDraftRetained": null,
-    "noteMovedCompareDisk": null,
-    "previewUnavailableInputRetained": null,
-    "editParagraphText": null,
-    "expandSourceExcerpt": {
-      "p0": "text"
-    },
-    "expandSourceHint": null,
-    "layoutNeedsPagination": null,
-    "viewNoteBodyMarkers": {
-      "p0": "text"
-    },
-    "endnote": null,
-    "footnote": null,
-    "equationNumberCaption": null,
-    "objectCaptionNumbering": null,
-    "viewBodyMarkersNotes": null,
-    "editEmptyContent": null,
-    "readOnlyPartViewSource": null,
-    "exactEquationSelected": null,
-    "continueWritingPlaceholder": null,
-    "startWritingPlaceholder": null,
-    "newParagraphInput": null,
-    "noSafeEditableRegion": null,
-    "visualEditingBoundaryHint": null,
-    "diagnosticSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "errorCount": {
-      "p0": "integer"
-    },
-    "noticeCount": {
-      "p0": "integer"
-    },
-    "sourceSizeLimitExceeded": null,
-    "previewFailed": {
-      "p0": "text"
-    },
-    "previousCreationUnconfirmedRetry": null,
-    "creationUnconfirmedRetrySameOperation": null,
-    "previousCreationUnconfirmedRetryOriginal": null,
-    "libraryCreated": null,
-    "ordinaryFolderCannotCreateNote": null,
-    "saveToFolder": {
-      "p0": "text"
-    },
-    "noteName": null,
-    "untitledNotePlaceholder": null,
-    "noteNameDescription": null,
-    "createAndOpen": null,
-    "noteCreatedOpenIncomplete": {
-      "p0": "text"
-    },
-    "openOriginalNoteFromList": null,
-    "queryNoteLocationNeedsComparison": null,
-    "queryProposalBasisChanged": null,
-    "queryRowExactNavigationMissing": null,
-    "recycleResultIdentityMissing": null,
-    "lastUnsavedDraftRecovered": null,
-    "oldDirectoryScopeUnavailable": null,
-    "returnTargetDiskChanged": null,
-    "noteRecycledRestoreOrSaveAs": null,
-    "creationTargetChanged": null,
-    "saveQueryReservationInputChanged": null,
-    "saveUnconfirmedDraftRetained": null,
-    "commitSessionChangedAwaitOriginalResult": null,
-    "savedRecoveryUpdateUnavailable": null,
-    "saveAsCreatedTargetChanged": null,
-    "savedBasisChangedCheckDisk": null,
-    "savedLaterInputInDraft": null,
-    "savedSentence": null,
-    "savedQueriesNotRunnable": null,
-    "committedDeliveryIncomplete": null,
-    "savedRecoveryInformationFailed": {
-      "p0": "text"
-    },
-    "saveUnknownConfirmSameOperation": null,
-    "compareDraftAndDisk": null,
-    "compareDraftAndDiskDescription": null,
-    "draftOriginalVersion": null,
-    "currentDiskContent": null,
-    "anotherRetainedDraft": {
-      "p0": "text"
-    },
-    "retainedDraft": {
-      "p0": "text"
-    },
-    "draftOriginalVersionPath": {
-      "p0": "text"
-    },
-    "thisDraftOriginalVersion": null,
-    "draftOriginalVersionUnconfirmed": null,
-    "mergedDraftEditable": null,
-    "closeKeepDraft": null,
-    "useDiskVersion": null,
-    "applyMergedDraft": null,
-    "mergeConfirmationNewInput": null,
-    "diskVersionAppliedRecoveryKept": null,
-    "explicitMergeApplied": null,
-    "recoveryRecordsDescription": null,
-    "noPendingFileOperations": null,
-    "operationStatus": {
-      "p0": "text"
-    },
-    "compareAndResolve": null,
-    "viewAgain": null,
-    "inspectFileRecovery": null,
-    "inspectFileRecoveryDescription": null,
-    "recoveryCompleteBefore": null,
-    "recoveryCompletePlanned": null,
-    "recoveryConfirmedIntermediate": null,
-    "recoveryPartialAllFilesConfirmed": null,
-    "recoveryOtherChanges": null,
-    "recoveryUnreadable": null,
-    "preOperationContent": null,
-    "plannedContent": null,
-    "currentContent": null,
-    "fileMissingOrUnreadable": null,
-    "binaryFileSize": {
-      "p0": "text"
-    },
-    "downloadVersionToCompare": null,
-    "proposedContent": null,
-    "noReadableFileContent": null,
-    "keepOriginalStateUnblock": null,
-    "acceptAllPlannedContent": null,
-    "continueRemainingOriginalFiles": null,
-    "recoveryResolutionConfirmed": null,
-    "insertLink": null,
-    "insertLinkDescription": null,
-    "linkTargetAddress": null,
-    "linkTargetPlaceholder": null,
-    "chooseFromLibrary": null,
-    "linkDisplayText": null,
-    "linkTextPlaceholder": null,
-    "insert": null,
-    "previewAnchorMissing": null,
-    "openExternalLink": null,
-    "openInBrowser": null,
-    "resourceLinkExactIdentityMissing": null,
-    "resourceOpenedPositionUnconfirmed": null,
-    "localServiceUnavailable": null,
-    "offlineFontsIncomplete": {
-      "p0": "text"
-    },
-    "currentBodyActions": null,
-    "originalCommittedReceiptRequired": null,
-    "committedBodyChanged": null,
-    "createdDocumentNotDelivered": null,
-    "restoreCommittedCurrentSessionChanged": null,
-    "deliverySessionChanged": null,
-    "compareOriginalBuffer": null,
-    "originalCurrentObjectUnreadable": null,
-    "createdNodeIdentityRequired": null,
-    "createdNodeAlreadyOpenPending": null,
-    "saveAwaitingConfirmationEllipsis": null,
-    "originalHistoryRestorePending": null,
-    "saveAsDeliveryEndedState": null,
-    "saveAsDeliveryPendingState": null,
-    "inspectOriginalSaveAs": null,
-    "endSaveAsDelivery": null,
-    "originalNoteCreationPending": null,
-    "libraryExactDeliveryPending": null,
-    "noteOriginalDeliveryPending": null,
-    "checkOriginalOperationSentence": null,
-    "originalFileSessionUnavailable": null,
-    "historyRestoreBeforeSave": null,
-    "saveAsOriginalPhysicalDeliveryPending": null,
-    "saveAsDeliverySessionChanged": null,
-    "laterDeliverySessionChanged": null,
-    "originalCommitReadUnavailable": null,
-    "originalSaveAsFactTitle": null,
-    "originalSaveAsFactHelp": null,
-    "confirmedSaveAsRequiredToEnd": null,
-    "saveStateChangedOriginalRetained": null,
-    "saveAsDeliveryEndedNotice": null,
-    "createdReturnForOriginalDelivery": {
-      "name": "text"
-    },
-    "originalSaveAsCommit": {
-      "operationId": "text"
-    },
-    "closePreparationFrozen": null,
-    "closeAuthorInputPending": null,
-    "closeNewInputAfterDraft": null,
-    "closeRecoveryUnconfirmed": null,
-    "closeBasisChanged": null,
-    "closeRecoveryWriteFrozen": null,
-    "closeDocumentSwitchFrozen": null,
-    "closeLateOpenFrozen": null,
-    "closeSaveFrozen": null
+    "fileStatusPlain": 2523,
+    "fileStatusUnmanaged": 2524,
+    "fileStatusRegistrationPending": 2525,
+    "fileStatusDuplicateIdentity": 2526,
+    "fileStatusInvalidIdentity": 2527,
+    "fileStatusUnsupported": 2528,
+    "fileStatusMainMissing": 2529,
+    "viewSource": 2530,
+    "viewSourceDescription": 2531,
+    "viewStyledSource": 2532,
+    "viewStyledSourceDescription": 2533,
+    "viewSyntaxOnDemand": 2534,
+    "viewSyntaxOnDemandDescription": 2535,
+    "viewVisualEditing": 2536,
+    "viewVisualEditingDescription": 2537,
+    "viewReading": 2538,
+    "viewReadingDescription": 2539,
+    "libraryNavigation": 2540,
+    "openDocuments": 2541,
+    "everydayNavigation": 2542,
+    "identityCannotOpenExactly": 2543,
+    "returnTargetMismatch": 2544,
+    "quickOpen": 2545,
+    "quickOpenShortcut": 2546,
+    "recentVisits": 2547,
+    "newNote": 2548,
+    "openLibraryFirst": 2549,
+    "openOutsideTypst": 2550,
+    "saveCurrentNote": 2551,
+    "openNoteFirst": 2552,
+    "browseImportResources": 2553,
+    "openRelationshipGraph": 2554,
+    "openHeadingStructure": 2555,
+    "back": 2556,
+    "forward": 2557,
+    "insertBlockActions": 2558,
+    "embeddedQueryRequirements": 2559,
+    "insertEmbeddedQuery": 2560,
+    "embeddedQueryDescription": 2561,
+    "queryEmptyScopePlaceholder": 2562,
+    "queryName": 2563,
+    "queryFilter": 2564,
+    "querySource": 2565,
+    "queryNewDefinition": 2566,
+    "queryReuseSavedDefinition": 2567,
+    "querySelectDefinitionOwner": 2568,
+    "queryDefinitionOwnerNote": 2569,
+    "queryReusedDefinition": 2570,
+    "queryReuseVersionMode": 2571,
+    "queryPinExactVersion": 2572,
+    "queryReusedExactVersion": 2573,
+    "queryLoadOwnerDefinitions": 2574,
+    "querySelectActualOwnerFirst": 2575,
+    "queryOwnerHasNoDefinition": 2576,
+    "queryReuseDescription": 2577,
+    "insertQuery": 2578,
+    "querySourceChangedDuringConfirmation": 2579,
+    "queryNameCharacters": 2580,
+    "querySelectExactDefinitionVersion": 2581,
+    "queryProposalOrInputChanged": 2582,
+    "queryPatchMismatch": 2583,
+    "queryInstallFieldsFirst": 2584,
+    "contentImport": 2585,
+    "importCreatedNoteUnavailable": 2586,
+    "syncCheckingDraftRetained": 2587,
+    "syncDiskChanged": 2588,
+    "syncNoteUnreadable": 2589,
+    "querySaveFileReceiptMissing": 2590,
+    "querySavedReopen": 2591,
+    "queryCommittedDiskChanged": 2592,
+    "querySavedNewInputRetained": 2593,
+    "oldEditCannotApply": 2594,
+    "inputEnteredDraft": 2595,
+    "targetOutsideCurrentLibrary": 2596,
+    "committedContentReceiptMismatch": 2597,
+    "noteRecycledDraftRetained": 2598,
+    "createdFileOpenFromList": [
+      2599,
+      {
+        "p0": "text"
+      }
+    ],
+    "fileOperationCompletedNewInputRetained": 2600,
+    "parentFolderRecycled": 2601,
+    "folderOperationCompleted": [
+      2602,
+      {
+        "p0": "text"
+      }
+    ],
+    "childNoteChanged": 2603,
+    "libraryStyleRecompiling": 2604,
+    "olderVersionSavedReopen": 2605,
+    "restoreReceiptNoteMismatch": 2606,
+    "openedTargetDiskChanged": 2607,
+    "closeDocument": [
+      2608,
+      {
+        "p0": "text"
+      }
+    ],
+    "openLibrary": 2609,
+    "openLibraryDescription": 2610,
+    "folderPath": 2611,
+    "createLibrary": 2612,
+    "createLibraryDescription": 2613,
+    "newFolderPath": 2614,
+    "openTypstFile": 2615,
+    "openTypstFileDescription": 2616,
+    "filePath": 2617,
+    "openFile": 2618,
+    "saveAs": 2619,
+    "saveAsDescription": 2620,
+    "libraryPathPlaceholder": 2621,
+    "filePathPlaceholder": 2622,
+    "currentPath": [
+      2623,
+      {
+        "p0": "text"
+      }
+    ],
+    "localDevice": 2624,
+    "ordinaryFolderEditable": 2625,
+    "ordinaryFolderCreateLibraryHint": 2626,
+    "searchFilesPlaceholder": 2627,
+    "searchFiles": 2628,
+    "bodyPropertyQuery": 2629,
+    "returnEntireLibrary": 2630,
+    "emptyLibraryTitle": 2631,
+    "emptyLibraryDescription": 2632,
+    "searchResults": 2633,
+    "filesAndNotes": 2634,
+    "scanIncomplete": 2635,
+    "toggleChildFiles": 2636,
+    "browseFolderOnly": [
+      2637,
+      {
+        "p0": "text"
+      }
+    ],
+    "setFolderBrowseScope": [
+      2638,
+      {
+        "p0": "text"
+      }
+    ],
+    "toggleFolder": [
+      2639,
+      {
+        "p0": "text"
+      }
+    ],
+    "moreActionsForEntry": [
+      2640,
+      {
+        "p0": "text"
+      }
+    ],
+    "searchNoMatch": [
+      2641,
+      {
+        "p0": "text"
+      }
+    ],
+    "folderHasNoNotes": 2642,
+    "libraryNoticeCount": [
+      2643,
+      {
+        "p0": "integer"
+      }
+    ],
+    "recoveryRecords": 2644,
+    "openSelectedNote": 2645,
+    "selectedItemMainFileUnavailable": 2646,
+    "previewSelectedItem": 2647,
+    "copySelectedFullPath": 2648,
+    "wholeNodeFileActions": 2649,
+    "openExactNoteBeforeFileImpact": 2650,
+    "oneExactNodePerOperation": 2651,
+    "browseNodeContents": 2652,
+    "entryActions": [
+      2653,
+      {
+        "p0": "text"
+      }
+    ],
+    "selectedItemActions": [
+      2654,
+      {
+        "p0": "integer"
+      }
+    ],
+    "itemPreview": 2655,
+    "itemPreviewDescription": 2656,
+    "itemSummaryUnavailable": 2657,
+    "nodeContents": 2658,
+    "savingEllipsis": 2659,
+    "showLibraryNavigation": 2660,
+    "writingAndKnowledge": 2661,
+    "importRecognition": 2662,
+    "timeline": 2663,
+    "localNativeTypst": 2664,
+    "textAwaitingConfirmation": 2665,
+    "recoveredDraftDiskConflict": 2666,
+    "saving": 2667,
+    "saveResultAwaitingConfirmation": 2668,
+    "draftRecoveryWriteFailed": 2669,
+    "draftRecovered": 2670,
+    "unsaved": 2671,
+    "saved": 2672,
+    "openAnotherFile": 2673,
+    "filesOnYourDevice": 2674,
+    "localPreviewEdition": 2675,
+    "characterCount": [
+      2676,
+      {
+        "p0": "text"
+      }
+    ],
+    "libraryNote": 2677,
+    "ordinaryTypstFile": 2678,
+    "textUpdating": 2679,
+    "textSyncingToDraft": 2680,
+    "checkingSyncResult": 2681,
+    "previewAnnotationsAwaitComparison": 2682,
+    "previewUpdating": 2683,
+    "draftPreviewUpdated": 2684,
+    "previewErrorSourceRetained": 2685,
+    "recoveryDraftNotWritten": [
+      2686,
+      {
+        "p0": "text"
+      }
+    ],
+    "recoveryDraftRetained": 2687,
+    "yourWritingSpaceEyebrow": 2688,
+    "welcomeHeadline": 2689,
+    "welcomeDescription": 2690,
+    "openLibraryWelcomeHint": 2691,
+    "createLibraryWelcomeHint": 2692,
+    "openDotTypFile": 2693,
+    "openDotTypFileWelcomeHint": 2694,
+    "retryConnection": 2695,
+    "ordinaryFolderOpened": 2696,
+    "libraryOpened": 2697,
+    "libraryPartialScan": 2698,
+    "createNewLibrary": 2699,
+    "localCapabilities": 2700,
+    "diskChangedCompareBeforeSaving": 2701,
+    "endnoteResourcesVerified": 2702,
+    "originalEndnoteModuleStatus": [
+      2703,
+      {
+        "p0": "text"
+      }
+    ],
+    "noPendingEndnoteModule": 2704,
+    "endnoteModuleConfirmedBodyUnsaved": 2705,
+    "cancelledModuleReprepared": 2706,
+    "originalModuleStatus": [
+      2707,
+      {
+        "p0": "text"
+      }
+    ],
+    "unappliedNoteInputRetained": 2708,
+    "noteSwitchedNumberingNotOpened": 2709,
+    "documentView": 2710,
+    "documentLayout": 2711,
+    "continuousLayout": 2712,
+    "pagedPreview": 2713,
+    "collapsePreview": 2714,
+    "showPreview": 2715,
+    "recycledReadOnly": 2716,
+    "readOnlyCurrentDraft": 2717,
+    "recoveredPreviousDraftView": 2718,
+    "retrieveUnappliedNoteInput": 2719,
+    "numberingControls": 2720,
+    "outlineHeadingStructure": 2721,
+    "recoveredDraftDiskDiffers": 2722,
+    "compareAndMerge": 2723,
+    "openSaveAsTarget": 2724,
+    "compareDiskContent": 2725,
+    "pagedPreviewQueryHint": 2726,
+    "continuousDraftWithQueries": 2727,
+    "sourceEditingArea": 2728,
+    "draftPreview": 2729,
+    "continuousReading": 2730,
+    "streamingDraftPreview": 2731,
+    "readOnlyDraft": 2732,
+    "visualDraft": 2733,
+    "currentConstructSyntax": 2734,
+    "collapseSyntax": 2735,
+    "sourceFormattingTools": 2736,
+    "formatBold": 2737,
+    "formatItalic": 2738,
+    "formatStrike": 2739,
+    "formatHeading": 2740,
+    "formatEquation": 2741,
+    "formatLink": 2742,
+    "sourceKeyboardHint": 2743,
+    "lastSuccessfulPreviewError": [
+      2744,
+      {
+        "p0": "text"
+      }
+    ],
+    "lastPreviewUpdating": 2745,
+    "draftPreviewUnavailable": 2746,
+    "viewSourceAction": 2747,
+    "compilingDraft": 2748,
+    "syncCheckingCurrentDraftRetained": 2749,
+    "noteMovedCompareDisk": 2750,
+    "previewUnavailableInputRetained": 2751,
+    "editParagraphText": 2752,
+    "expandSourceExcerpt": [
+      2753,
+      {
+        "p0": "text"
+      }
+    ],
+    "expandSourceHint": 2754,
+    "layoutNeedsPagination": 2755,
+    "viewNoteBodyMarkers": [
+      2756,
+      {
+        "p0": "text"
+      }
+    ],
+    "endnote": 2757,
+    "footnote": 2758,
+    "equationNumberCaption": 2759,
+    "objectCaptionNumbering": 2760,
+    "viewBodyMarkersNotes": 2761,
+    "editEmptyContent": 2762,
+    "readOnlyPartViewSource": 2763,
+    "exactEquationSelected": 2764,
+    "continueWritingPlaceholder": 2765,
+    "startWritingPlaceholder": 2766,
+    "newParagraphInput": 2767,
+    "noSafeEditableRegion": 2768,
+    "visualEditingBoundaryHint": 2769,
+    "diagnosticSummary": [
+      2770,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "errorCount": [
+      2771,
+      {
+        "p0": "integer"
+      }
+    ],
+    "noticeCount": [
+      2772,
+      {
+        "p0": "integer"
+      }
+    ],
+    "sourceSizeLimitExceeded": 2773,
+    "previewFailed": [
+      2774,
+      {
+        "p0": "text"
+      }
+    ],
+    "previousCreationUnconfirmedRetry": 2775,
+    "creationUnconfirmedRetrySameOperation": 2776,
+    "previousCreationUnconfirmedRetryOriginal": 2777,
+    "libraryCreated": 2778,
+    "ordinaryFolderCannotCreateNote": 2779,
+    "saveToFolder": [
+      2780,
+      {
+        "p0": "text"
+      }
+    ],
+    "noteName": 2781,
+    "untitledNotePlaceholder": 2782,
+    "noteNameDescription": 2783,
+    "createAndOpen": 2784,
+    "noteCreatedOpenIncomplete": [
+      2785,
+      {
+        "p0": "text"
+      }
+    ],
+    "openOriginalNoteFromList": 2786,
+    "queryNoteLocationNeedsComparison": 2787,
+    "queryProposalBasisChanged": 2788,
+    "queryRowExactNavigationMissing": 2789,
+    "recycleResultIdentityMissing": 2790,
+    "lastUnsavedDraftRecovered": 2791,
+    "oldDirectoryScopeUnavailable": 2792,
+    "returnTargetDiskChanged": 2793,
+    "noteRecycledRestoreOrSaveAs": 2794,
+    "creationTargetChanged": 2795,
+    "saveQueryReservationInputChanged": 2796,
+    "saveUnconfirmedDraftRetained": 2797,
+    "commitSessionChangedAwaitOriginalResult": 2798,
+    "savedRecoveryUpdateUnavailable": 2799,
+    "saveAsCreatedTargetChanged": 2800,
+    "savedBasisChangedCheckDisk": 2801,
+    "savedLaterInputInDraft": 2802,
+    "savedSentence": 2803,
+    "savedQueriesNotRunnable": 2804,
+    "committedDeliveryIncomplete": 2805,
+    "savedRecoveryInformationFailed": [
+      2806,
+      {
+        "p0": "text"
+      }
+    ],
+    "saveUnknownConfirmSameOperation": 2807,
+    "compareDraftAndDisk": 2808,
+    "compareDraftAndDiskDescription": 2809,
+    "draftOriginalVersion": 2810,
+    "currentDiskContent": 2811,
+    "anotherRetainedDraft": [
+      2812,
+      {
+        "p0": "text"
+      }
+    ],
+    "retainedDraft": [
+      2813,
+      {
+        "p0": "text"
+      }
+    ],
+    "draftOriginalVersionPath": [
+      2814,
+      {
+        "p0": "text"
+      }
+    ],
+    "thisDraftOriginalVersion": 2815,
+    "draftOriginalVersionUnconfirmed": 2816,
+    "mergedDraftEditable": 2817,
+    "closeKeepDraft": 2818,
+    "useDiskVersion": 2819,
+    "applyMergedDraft": 2820,
+    "mergeConfirmationNewInput": 2821,
+    "diskVersionAppliedRecoveryKept": 2822,
+    "explicitMergeApplied": 2823,
+    "recoveryRecordsDescription": 2824,
+    "noPendingFileOperations": 2825,
+    "operationStatus": [
+      2826,
+      {
+        "p0": "text"
+      }
+    ],
+    "compareAndResolve": 2827,
+    "viewAgain": 2828,
+    "inspectFileRecovery": 2829,
+    "inspectFileRecoveryDescription": 2830,
+    "recoveryCompleteBefore": 2831,
+    "recoveryCompletePlanned": 2832,
+    "recoveryConfirmedIntermediate": 2833,
+    "recoveryPartialAllFilesConfirmed": 2834,
+    "recoveryOtherChanges": 2835,
+    "recoveryUnreadable": 2836,
+    "preOperationContent": 2837,
+    "plannedContent": 2838,
+    "currentContent": 2839,
+    "fileMissingOrUnreadable": 2840,
+    "binaryFileSize": [
+      2841,
+      {
+        "p0": "text"
+      }
+    ],
+    "downloadVersionToCompare": 2842,
+    "proposedContent": 2843,
+    "noReadableFileContent": 2844,
+    "keepOriginalStateUnblock": 2845,
+    "acceptAllPlannedContent": 2846,
+    "continueRemainingOriginalFiles": 2847,
+    "recoveryResolutionConfirmed": 2848,
+    "insertLink": 2849,
+    "insertLinkDescription": 2850,
+    "linkTargetAddress": 2851,
+    "linkTargetPlaceholder": 2852,
+    "chooseFromLibrary": 2853,
+    "linkDisplayText": 2854,
+    "linkTextPlaceholder": 2855,
+    "insert": 2856,
+    "previewAnchorMissing": 2857,
+    "openExternalLink": 2858,
+    "openInBrowser": 2859,
+    "resourceLinkExactIdentityMissing": 2860,
+    "resourceOpenedPositionUnconfirmed": 2861,
+    "localServiceUnavailable": 2862,
+    "offlineFontsIncomplete": [
+      2863,
+      {
+        "p0": "text"
+      }
+    ],
+    "currentBodyActions": 2864,
+    "originalCommittedReceiptRequired": 10221,
+    "committedBodyChanged": 10222,
+    "createdDocumentNotDelivered": 10223,
+    "restoreCommittedCurrentSessionChanged": 10224,
+    "deliverySessionChanged": 10225,
+    "compareOriginalBuffer": 10226,
+    "originalCurrentObjectUnreadable": 10227,
+    "createdNodeIdentityRequired": 10228,
+    "createdNodeAlreadyOpenPending": 10229,
+    "saveAwaitingConfirmationEllipsis": 10230,
+    "originalHistoryRestorePending": 10231,
+    "saveAsDeliveryEndedState": 10232,
+    "saveAsDeliveryPendingState": 10233,
+    "inspectOriginalSaveAs": 10234,
+    "endSaveAsDelivery": 10235,
+    "originalNoteCreationPending": 10236,
+    "libraryExactDeliveryPending": 10237,
+    "noteOriginalDeliveryPending": 10238,
+    "checkOriginalOperationSentence": 10239,
+    "originalFileSessionUnavailable": 10240,
+    "historyRestoreBeforeSave": 10241,
+    "saveAsOriginalPhysicalDeliveryPending": 10242,
+    "saveAsDeliverySessionChanged": 10243,
+    "laterDeliverySessionChanged": 10244,
+    "originalCommitReadUnavailable": 10245,
+    "originalSaveAsFactTitle": 10246,
+    "originalSaveAsFactHelp": 10247,
+    "confirmedSaveAsRequiredToEnd": 10248,
+    "saveStateChangedOriginalRetained": 10249,
+    "saveAsDeliveryEndedNotice": 10250,
+    "createdReturnForOriginalDelivery": [
+      10266,
+      {
+        "name": "text"
+      }
+    ],
+    "originalSaveAsCommit": [
+      10267,
+      {
+        "operationId": "text"
+      }
+    ],
+    "closePreparationFrozen": 10299,
+    "closeAuthorInputPending": 10300,
+    "closeNewInputAfterDraft": 10301,
+    "closeRecoveryUnconfirmed": 10302,
+    "closeBasisChanged": 10303,
+    "closeRecoveryWriteFrozen": 10304,
+    "closeDocumentSwitchFrozen": 10305,
+    "closeLateOpenFrozen": 10306,
+    "closeSaveFrozen": 10307
   },
   "hostedShell": {
-    "bodyCannotSave": null,
-    "queryPromotePlanHint": null,
-    "personalFormInputMemoryOnly": null,
-    "fieldsChangedQueryMustRerun": null,
-    "queryRowNoBodyReadRight": null,
-    "querySourceNoAuthorizedNavigation": null,
-    "personalInputNotDurable": null,
-    "suggestionCommittedReopenBody": null,
-    "writingControlReadEndpointUnavailable": null,
-    "hostedProposalBasisChanged": null,
-    "cannotOpenHostPath": null,
-    "checkDraftSaveBeforeEditing": null,
-    "sessionExpiredDraftUndoRetained": null,
-    "sessionExpiredRecoveryUnavailable": null,
-    "refreshDocumentListFailed": null,
-    "sharedSettingsReadPermissionChanged": null,
-    "sharedSettingsVersionUnknown": null,
-    "sharedProcessingDefaults": null,
-    "tagStructureChangedQueryMustRerun": null,
-    "newNoteNoIndependentRead": null,
-    "recognitionUnavailable": null,
-    "libraryConfigurationCommitted": null,
-    "structureProtectionBodyOrUserChanged": null,
-    "originalSaveRestoreUnverified": null,
-    "structureSessionPaused": null,
-    "bodySessionChangedDuringCheck": null,
-    "draftProtectionUserOrObjectChanged": null,
-    "structureCommittedDraftRetained": null,
-    "structureResultNoBodyRead": null,
-    "structureNewLocationEligibilityChanged": null,
-    "originalStableFragmentLink": null,
-    "stableFragmentLocationResult": null,
-    "openNoteWithoutFragment": null,
-    "targetUnavailable": null,
-    "operationCheckingKeepLinkDraft": null,
-    "resolvingAuthorizedLink": null,
-    "stableLinkReceiptMismatch": null,
-    "stableLinkTargetUnavailable": null,
-    "targetSaveUnverified": null,
-    "stagedTargetAuthorizedMismatch": null,
-    "targetRecoveryUnparseable": null,
-    "fragmentLabelMissingInDraft": null,
-    "fragmentLabelAmbiguousInDraft": null,
-    "fragmentLabelNotExactlyLocatable": null,
-    "fragmentLabelExactRangeMissing": null,
-    "fragmentFailureBodyUndoRetained": {
-      "p0": "text"
-    },
-    "fragmentLateRangeNotAdopted": null,
-    "fragmentExactlyLocatedInDraft": {
-      "p0": "text"
-    },
-    "fragmentLocatedBodyUnsaved": null,
-    "fragmentFailureCurrentBodyRetained": {
-      "p0": "text"
-    },
-    "fragmentLocationIncomplete": null,
-    "noteAuthorizedStableIdentityMissing": null,
-    "stableIdentityUnavailable": null,
-    "openOriginalForRestoreReceipt": null,
-    "objectChangedRestoreReceiptRetained": null,
-    "restoreObjectOrUserChanged": null,
-    "restoreResultNoCurrentDeliveryRight": null,
-    "rereadObjectOrUserChanged": null,
-    "originalDeliveryStatusChanged": null,
-    "selectDocument": null,
-    "protectedDisplayClearStorageFailure": {
-      "p0": "text"
-    },
-    "personalInputMemoryAfterClearSuffix": null,
-    "credentialsInvalidCacheCleared": null,
-    "authorizationChangedViewsCacheCleared": null,
-    "authorizationChangedRefreshDocuments": null,
-    "queryObjectOrScopeUnavailable": null,
-    "queryEligibilityUnverified": null,
-    "authorizationChangedRefreshMedia": null,
-    "authorizationChangedRefreshLinks": null,
-    "objectAuthorizationChangedRefreshDocuments": null,
-    "scopedDefinitionRulesRequired": null,
-    "requestFailed": null,
-    "reauthenticateOriginalAccount": null,
-    "recoveryAccountOrAuthorizationChanged": null,
-    "authorizationChangedNewInputRetained": null,
-    "reopenOriginalUnderNewAuthorization": null,
-    "originalSaveUnknownIdRetained": null,
-    "openOriginalCheckDraftAndOperation": null,
-    "existingDraftInputNotOverwritten": null,
-    "originalSaveCheckSameId": null,
-    "recoveryCheckNewInputOrObjectChanged": null,
-    "recoveryTargetOrBaselineMismatch": null,
-    "personalInputRestoredAsUnsavedDraft": null,
-    "authorizationUpdatedReopen": null,
-    "connectedIdentity": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "panelDocumentDirectory": null,
-    "panelProperties": null,
-    "panelAnnotations": null,
-    "panelQueries": null,
-    "panelOfficeImportOutput": null,
-    "panelLibraryConfiguration": null,
-    "panelMedia": null,
-    "panelStructure": null,
-    "panelKnowledgeLinks": null,
-    "panelCitations": null,
-    "panelTags": null,
-    "panelRecoveryMaterials": null,
-    "panelsNotReadyRetry": {
-      "p0": "text"
-    },
-    "panelNotReady": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "accessibleSearchCount": {
-      "p0": "integer"
-    },
-    "searchIncompleteCount": {
-      "p0": "integer"
-    },
-    "authorizationUpdatedReselectDocument": null,
-    "verifyingTargetKeepDraftUndo": null,
-    "openReceiptTargetMismatch": null,
-    "targetRecoveryNotDurableNoSwitch": null,
-    "originalSaveUnknownCannotSaveAgain": null,
-    "bothDraftsRetainedCompareMerge": null,
-    "personalDraftRecoveredBodyUnsaved": null,
-    "currentDraftRead": null,
-    "saveUnconfirmedCheckOriginal": null,
-    "newInputStillInDraft": null,
-    "requestIncompleteDraftRetained": null,
-    "personalDraftBodyUnsaved": null,
-    "connectionLostDraftRetained": null,
-    "browserRecoveryUnavailableCopyInput": null,
-    "signedOut": null,
-    "authorizationUpdatedViewsCacheCleared": null,
-    "mergeBasisConfirmedSaveToCommit": null,
-    "draftChangedRegeneratePreview": null,
-    "authorizedContentPreview": null,
-    "previewAuthorizedDependenciesOnly": null,
-    "downloadIncompleteNoDelivery": null,
-    "savedSourceDownloaded": null,
-    "authorizedStableNoteLinkCopied": null,
-    "connectionLostNoAutomaticCommit": null,
-    "searchAuthorizedDocuments": null,
-    "searchDocumentsPlaceholder": null,
-    "documents": null,
-    "authorizedStableNoteLink": null,
-    "stableFragmentNavigation": null,
-    "hostedDocumentEditor": null,
-    "hostedNoteTimeline": null,
-    "personalUnuploadedInputOperations": null,
-    "hostedLibraryConfigurationStyles": null,
-    "hostedStructureOperations": null,
-    "authorizedFieldsQueries": null,
-    "hostedAdvancedQuery": null,
-    "hostedKnowledgeLinksMentions": null,
-    "hostedFormalCitations": null,
-    "hostedContentsTagsNavigation": null,
-    "hostedAnnotationsProofreading": null,
-    "hostedAuthorizedMediaResources": null,
-    "officeImportOutput": null,
-    "hostedNativeContentLiteratureImport": null,
-    "hostedFullRecoveryBackup": null,
-    "remoteWriting": null,
-    "logoutClearCache": null,
-    "connectSpace": null,
-    "credentialsDescription": null,
-    "accessCredentials": null,
-    "connect": null,
-    "notConnected": null,
-    "accessibleDocuments": null,
-    "search": null,
-    "allDocuments": null,
-    "sharedDraftUndoHint": null,
-    "preview": null,
-    "downloadSavedSource": null,
-    "saveHistory": null,
-    "retrievePersonalUnuploadedInput": null,
-    "rereadAndCheck": null,
-    "latexEquation": null,
-    "mermaidDiagram": null,
-    "copyStableNoteLink": null,
-    "compareKeepBothDrafts": null,
-    "comparisonDescription": null,
-    "confirmCurrentSaveBasis": null,
-    "saveReceiptBasisMismatch": null,
-    "captureBodyRecoveryRejected": null,
-    "bodySaveOperationMissing": null,
-    "formCopyOnly": null
+    "bodyCannotSave": 2865,
+    "queryPromotePlanHint": 2866,
+    "personalFormInputMemoryOnly": 2867,
+    "fieldsChangedQueryMustRerun": 2868,
+    "queryRowNoBodyReadRight": 2869,
+    "querySourceNoAuthorizedNavigation": 2870,
+    "personalInputNotDurable": 2871,
+    "suggestionCommittedReopenBody": 2872,
+    "writingControlReadEndpointUnavailable": 2873,
+    "hostedProposalBasisChanged": 2874,
+    "cannotOpenHostPath": 2875,
+    "checkDraftSaveBeforeEditing": 2876,
+    "sessionExpiredDraftUndoRetained": 2877,
+    "sessionExpiredRecoveryUnavailable": 2878,
+    "refreshDocumentListFailed": 2879,
+    "sharedSettingsReadPermissionChanged": 2880,
+    "sharedSettingsVersionUnknown": 2881,
+    "sharedProcessingDefaults": 2882,
+    "tagStructureChangedQueryMustRerun": 2883,
+    "newNoteNoIndependentRead": 2884,
+    "recognitionUnavailable": 2885,
+    "libraryConfigurationCommitted": 2886,
+    "structureProtectionBodyOrUserChanged": 2887,
+    "originalSaveRestoreUnverified": 2888,
+    "structureSessionPaused": 2889,
+    "bodySessionChangedDuringCheck": 2890,
+    "draftProtectionUserOrObjectChanged": 2891,
+    "structureCommittedDraftRetained": 2892,
+    "structureResultNoBodyRead": 2893,
+    "structureNewLocationEligibilityChanged": 2894,
+    "originalStableFragmentLink": 2895,
+    "stableFragmentLocationResult": 2896,
+    "openNoteWithoutFragment": 2897,
+    "targetUnavailable": 2898,
+    "operationCheckingKeepLinkDraft": 2899,
+    "resolvingAuthorizedLink": 2900,
+    "stableLinkReceiptMismatch": 2901,
+    "stableLinkTargetUnavailable": 2902,
+    "targetSaveUnverified": 2903,
+    "stagedTargetAuthorizedMismatch": 2904,
+    "targetRecoveryUnparseable": 2905,
+    "fragmentLabelMissingInDraft": 2906,
+    "fragmentLabelAmbiguousInDraft": 2907,
+    "fragmentLabelNotExactlyLocatable": 2908,
+    "fragmentLabelExactRangeMissing": 2909,
+    "fragmentFailureBodyUndoRetained": [
+      2910,
+      {
+        "p0": "text"
+      }
+    ],
+    "fragmentLateRangeNotAdopted": 2911,
+    "fragmentExactlyLocatedInDraft": [
+      2912,
+      {
+        "p0": "text"
+      }
+    ],
+    "fragmentLocatedBodyUnsaved": 2913,
+    "fragmentFailureCurrentBodyRetained": [
+      2914,
+      {
+        "p0": "text"
+      }
+    ],
+    "fragmentLocationIncomplete": 2915,
+    "noteAuthorizedStableIdentityMissing": 2916,
+    "stableIdentityUnavailable": 2917,
+    "openOriginalForRestoreReceipt": 2918,
+    "objectChangedRestoreReceiptRetained": 2919,
+    "restoreObjectOrUserChanged": 2920,
+    "restoreResultNoCurrentDeliveryRight": 2921,
+    "rereadObjectOrUserChanged": 2922,
+    "originalDeliveryStatusChanged": 2923,
+    "selectDocument": 2924,
+    "protectedDisplayClearStorageFailure": [
+      2925,
+      {
+        "p0": "text"
+      }
+    ],
+    "personalInputMemoryAfterClearSuffix": 2926,
+    "credentialsInvalidCacheCleared": 2927,
+    "authorizationChangedViewsCacheCleared": 2928,
+    "authorizationChangedRefreshDocuments": 2929,
+    "queryObjectOrScopeUnavailable": 2930,
+    "queryEligibilityUnverified": 2931,
+    "authorizationChangedRefreshMedia": 2932,
+    "authorizationChangedRefreshLinks": 2933,
+    "objectAuthorizationChangedRefreshDocuments": 2934,
+    "scopedDefinitionRulesRequired": 2935,
+    "requestFailed": 2936,
+    "reauthenticateOriginalAccount": 2937,
+    "recoveryAccountOrAuthorizationChanged": 2938,
+    "authorizationChangedNewInputRetained": 2939,
+    "reopenOriginalUnderNewAuthorization": 2940,
+    "originalSaveUnknownIdRetained": 2941,
+    "openOriginalCheckDraftAndOperation": 2942,
+    "existingDraftInputNotOverwritten": 2943,
+    "originalSaveCheckSameId": 2944,
+    "recoveryCheckNewInputOrObjectChanged": 2945,
+    "recoveryTargetOrBaselineMismatch": 2946,
+    "personalInputRestoredAsUnsavedDraft": 2947,
+    "authorizationUpdatedReopen": 2948,
+    "connectedIdentity": [
+      2949,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "panelDocumentDirectory": 2950,
+    "panelProperties": 2951,
+    "panelAnnotations": 2952,
+    "panelQueries": 2953,
+    "panelOfficeImportOutput": 2954,
+    "panelLibraryConfiguration": 2955,
+    "panelMedia": 2956,
+    "panelStructure": 2957,
+    "panelKnowledgeLinks": 2958,
+    "panelCitations": 2959,
+    "panelTags": 2960,
+    "panelRecoveryMaterials": 2961,
+    "panelsNotReadyRetry": [
+      2962,
+      {
+        "p0": "text"
+      }
+    ],
+    "panelNotReady": [
+      2963,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "accessibleSearchCount": [
+      2964,
+      {
+        "p0": "integer"
+      }
+    ],
+    "searchIncompleteCount": [
+      2965,
+      {
+        "p0": "integer"
+      }
+    ],
+    "authorizationUpdatedReselectDocument": 2966,
+    "verifyingTargetKeepDraftUndo": 2967,
+    "openReceiptTargetMismatch": 2968,
+    "targetRecoveryNotDurableNoSwitch": 2969,
+    "originalSaveUnknownCannotSaveAgain": 2970,
+    "bothDraftsRetainedCompareMerge": 2971,
+    "personalDraftRecoveredBodyUnsaved": 2972,
+    "currentDraftRead": 2973,
+    "saveUnconfirmedCheckOriginal": 2974,
+    "newInputStillInDraft": 2975,
+    "requestIncompleteDraftRetained": 2976,
+    "personalDraftBodyUnsaved": 2977,
+    "connectionLostDraftRetained": 2978,
+    "browserRecoveryUnavailableCopyInput": 2979,
+    "signedOut": 2980,
+    "authorizationUpdatedViewsCacheCleared": 2981,
+    "mergeBasisConfirmedSaveToCommit": 2982,
+    "draftChangedRegeneratePreview": 2983,
+    "authorizedContentPreview": 2984,
+    "previewAuthorizedDependenciesOnly": 2985,
+    "downloadIncompleteNoDelivery": 2986,
+    "savedSourceDownloaded": 2987,
+    "authorizedStableNoteLinkCopied": 2988,
+    "connectionLostNoAutomaticCommit": 2989,
+    "searchAuthorizedDocuments": 4164,
+    "searchDocumentsPlaceholder": 4165,
+    "documents": 4166,
+    "authorizedStableNoteLink": 4167,
+    "stableFragmentNavigation": 4168,
+    "hostedDocumentEditor": 4169,
+    "hostedNoteTimeline": 4170,
+    "personalUnuploadedInputOperations": 4171,
+    "hostedLibraryConfigurationStyles": 4172,
+    "hostedStructureOperations": 4173,
+    "authorizedFieldsQueries": 4174,
+    "hostedAdvancedQuery": 4175,
+    "hostedKnowledgeLinksMentions": 4176,
+    "hostedFormalCitations": 4177,
+    "hostedContentsTagsNavigation": 4178,
+    "hostedAnnotationsProofreading": 4179,
+    "hostedAuthorizedMediaResources": 4180,
+    "officeImportOutput": 4181,
+    "hostedNativeContentLiteratureImport": 4182,
+    "hostedFullRecoveryBackup": 4183,
+    "remoteWriting": 4184,
+    "logoutClearCache": 4185,
+    "connectSpace": 4186,
+    "credentialsDescription": 4187,
+    "accessCredentials": 4188,
+    "connect": 4189,
+    "notConnected": 4190,
+    "accessibleDocuments": 4191,
+    "search": 4192,
+    "allDocuments": 4193,
+    "sharedDraftUndoHint": 4194,
+    "preview": 4195,
+    "downloadSavedSource": 4196,
+    "saveHistory": 4197,
+    "retrievePersonalUnuploadedInput": 4198,
+    "rereadAndCheck": 4199,
+    "latexEquation": 4200,
+    "mermaidDiagram": 4201,
+    "copyStableNoteLink": 4202,
+    "compareKeepBothDrafts": 4203,
+    "comparisonDescription": 4204,
+    "confirmCurrentSaveBasis": 4205,
+    "saveReceiptBasisMismatch": 10295,
+    "captureBodyRecoveryRejected": 10296,
+    "bodySaveOperationMissing": 10297,
+    "formCopyOnly": 10298
   },
   "hostedEditor": {
-    "modeSource": null,
-    "modeStyledSource": null,
-    "modeSyntaxOnDemand": null,
-    "modeVisualWriting": null,
-    "modeReading": null,
-    "draftOrSessionChanged": null,
-    "retainedSessionLimit": null,
-    "structureSessionPaused": null,
-    "aliasRebindRequiresPausedEditor": null,
-    "sourceOccurrenceExactRangeMissing": null,
-    "targetDraftChangedDuringLocation": null,
-    "bodySessionChangedNoRegistration": null,
-    "draftChangedDuringRead": null,
-    "recoveryNewInputRetained": null,
-    "libraryBasisChangedRecompile": null,
-    "savedDefinitionRequiresWritableBody": null,
-    "registrationBasisChangedCheckPlan": null,
-    "queryReadEndpointUnavailable": null,
-    "stableSessionMissingPersonalNumbering": null,
-    "personalNumberingReadContextChanged": null,
-    "bodyNotOpen": null,
-    "noPendingModuleInstallation": null,
-    "cancelledModuleReprepared": null,
-    "sessionChangedNumberingNotOpened": null,
-    "editingBasisChangedNoRegistration": null,
-    "registrationBasisChangedNoSend": null,
-    "queryProposalBasisChanged": null,
-    "updatingDraftPreview": null,
-    "previewSourceGenerationMismatch": null,
-    "previewCurrentSaveExplicitly": null,
-    "collapseBodyQueryPreview": null,
-    "showBodyQueryPreview": null,
-    "updateWritingPreview": null,
-    "undo": null,
-    "redo": null,
-    "draftPreviewNotReady": null,
-    "sourceQueryPreviewHint": null,
-    "previousPreviewRangeReadOnly": null,
-    "layoutNeedsPaginationHint": null,
-    "openStableLink": null,
-    "viewStableResourceLink": null,
-    "generatedAndDependencyReadOnly": null,
-    "saveInputUnsettled": null,
-    "saveEditorChanged": null
+    "modeSource": 2999,
+    "modeStyledSource": 3000,
+    "modeSyntaxOnDemand": 3001,
+    "modeVisualWriting": 3002,
+    "modeReading": 3003,
+    "draftOrSessionChanged": 3004,
+    "retainedSessionLimit": 3005,
+    "structureSessionPaused": 3006,
+    "aliasRebindRequiresPausedEditor": 3007,
+    "sourceOccurrenceExactRangeMissing": 3008,
+    "targetDraftChangedDuringLocation": 3009,
+    "bodySessionChangedNoRegistration": 3010,
+    "draftChangedDuringRead": 3011,
+    "recoveryNewInputRetained": 3012,
+    "libraryBasisChangedRecompile": 3013,
+    "savedDefinitionRequiresWritableBody": 3014,
+    "registrationBasisChangedCheckPlan": 3015,
+    "queryReadEndpointUnavailable": 3016,
+    "stableSessionMissingPersonalNumbering": 3017,
+    "personalNumberingReadContextChanged": 3018,
+    "bodyNotOpen": 3019,
+    "noPendingModuleInstallation": 3020,
+    "cancelledModuleReprepared": 3021,
+    "sessionChangedNumberingNotOpened": 3022,
+    "editingBasisChangedNoRegistration": 3023,
+    "registrationBasisChangedNoSend": 3024,
+    "queryProposalBasisChanged": 3025,
+    "updatingDraftPreview": 3026,
+    "previewSourceGenerationMismatch": 3027,
+    "previewCurrentSaveExplicitly": 3028,
+    "collapseBodyQueryPreview": 3029,
+    "showBodyQueryPreview": 3030,
+    "updateWritingPreview": 3031,
+    "undo": 3032,
+    "redo": 3033,
+    "draftPreviewNotReady": 3034,
+    "sourceQueryPreviewHint": 3035,
+    "previousPreviewRangeReadOnly": 3036,
+    "layoutNeedsPaginationHint": 3037,
+    "openStableLink": 3038,
+    "viewStableResourceLink": 3039,
+    "generatedAndDependencyReadOnly": 3040,
+    "saveInputUnsettled": 10293,
+    "saveEditorChanged": 10294
   },
   "documentNotes": {
-    "waitingProjection": null,
-    "sourceRangeMismatch": null,
-    "bodyMissingOrDuplicate": null,
-    "uniqueMainSourceRequired": null,
-    "captionSourceAmbiguous": null,
-    "objectSourceRange": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "table": null,
-    "equation": null,
-    "image": null,
-    "proposalSourceChanged": null,
-    "writePermissionRequired": null,
-    "finishComposition": null,
-    "clipboardWriteUnavailable": null,
-    "tableCategory": null,
-    "figureCategory": null,
-    "insertionLocationRequired": null,
-    "title": null,
-    "footnote": null,
-    "endnote": null,
-    "captionsAndNumbering": null,
-    "summary": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "waitingAuthorizedProjection": null,
-    "projectionUnavailable": null,
-    "finishInputOrWait": null,
-    "applyContentBeforeMarkers": null,
-    "applyBeforeSwitch": null,
-    "applyBeforeNavigate": null,
-    "sourceUnlocatable": null,
-    "bodyLabel": null,
-    "literalMode": null,
-    "nativeMode": null,
-    "noteContentMode": null,
-    "contentMode": null,
-    "content": null,
-    "nativeModeHelp": null,
-    "preserveNumbering": null,
-    "captionWithoutNumber": null,
-    "nativePatternNumbering": null,
-    "captionNumberingMode": null,
-    "nativeNumberingPattern": null,
-    "numbering": null,
-    "nativeNumberingExamples": null,
-    "nativeNumberingPlaceholder": null,
-    "revealMarker": {
-      "p0": "integer"
-    },
-    "readOnly": null,
-    "applyNoteContent": null,
-    "removeDefinitionMarker": null,
-    "removeMarker": null,
-    "repeatAtOriginalLocation": null,
-    "confirmRemoveAllLabel": null,
-    "confirmRemoveAllHelp": {
-      "p0": "integer"
-    },
-    "removeNoteAndReferences": null,
-    "confirmRemovalScope": null,
-    "captionHeading": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "unnumbered": null,
-    "captionOwnershipHelp": null,
-    "preserveCaptionPosition": null,
-    "aboveObject": null,
-    "belowObject": null,
-    "captionPosition": null,
-    "position": null,
-    "applyCaptionAndNumbering": null,
-    "revealObjectSource": null,
-    "equationNumbering": null,
-    "equationNumberingHelp": {
-      "p0": "text"
-    },
-    "nativeGenerated": null,
-    "unnumberedOrUnverified": null,
-    "applyEquationNumbering": null,
-    "chooseEquationNumbering": null,
-    "revealEquationSource": null,
-    "equationSourceAmbiguous": null,
-    "addCaptionToObject": null,
-    "insertNote": {
-      "p0": "text"
-    },
-    "selectNoteHelp": null,
-    "captionObject": null,
-    "owningObject": null,
-    "chooseObjectHelp": null,
-    "addCaptionToSelected": null,
-    "uniqueObjectRequired": null,
-    "caretInsertionHelp": null,
-    "bodyEndInsertionHelp": null,
-    "endnoteModuleHelp": null,
-    "prepareEndnoteModule": null,
-    "applyBeforePrepareModule": null,
-    "inspectOriginalModuleInstall": null,
-    "retryOriginalModuleInstall": null,
-    "applyBeforeRetryModule": null,
-    "restartCancelledModuleInstall": null,
-    "applyBeforeRestartModule": null,
-    "settleUninstalledModule": null,
-    "applyBeforeSettleModule": null,
-    "retainedNewInput": null,
-    "retainedNewInputHelp": null,
-    "sourceUnreadable": null,
-    "proposalReadOnly": null,
-    "applying": null,
-    "undoAfterApplyHelp": {
-      "p0": "text"
-    },
-    "captionScope": null,
-    "noteScope": null,
-    "addCaption": null,
-    "newNote": {
-      "p0": "text"
-    },
-    "applyBeforeNewProposal": null,
-    "noCaption": null,
-    "equationNumberingSummary": {
-      "p0": "text"
-    },
-    "nativeNumbering": null,
-    "noteCardSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer"
-    },
-    "emptyNote": null,
-    "copyNoteText": null,
-    "unlocatedNativeSource": {
-      "p0": "text"
-    },
-    "noWritableProjection": null,
-    "revealNativeSource": null,
-    "cancelProposal": null
+    "waitingProjection": 3041,
+    "sourceRangeMismatch": 3042,
+    "bodyMissingOrDuplicate": 3043,
+    "uniqueMainSourceRequired": 3044,
+    "captionSourceAmbiguous": 3045,
+    "objectSourceRange": [
+      3046,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "table": 3047,
+    "equation": 3048,
+    "image": 3049,
+    "proposalSourceChanged": 3050,
+    "writePermissionRequired": 3051,
+    "finishComposition": 3052,
+    "clipboardWriteUnavailable": 3053,
+    "tableCategory": 3054,
+    "figureCategory": 3055,
+    "insertionLocationRequired": 3056,
+    "title": 3057,
+    "footnote": 3058,
+    "endnote": 3059,
+    "captionsAndNumbering": 3060,
+    "summary": [
+      3061,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "waitingAuthorizedProjection": 3062,
+    "projectionUnavailable": 3063,
+    "finishInputOrWait": 3064,
+    "applyContentBeforeMarkers": 3065,
+    "applyBeforeSwitch": 3066,
+    "applyBeforeNavigate": 3067,
+    "sourceUnlocatable": 3068,
+    "bodyLabel": 3069,
+    "literalMode": 3070,
+    "nativeMode": 3071,
+    "noteContentMode": 3072,
+    "contentMode": 3073,
+    "content": 3074,
+    "nativeModeHelp": 3075,
+    "preserveNumbering": 3076,
+    "captionWithoutNumber": 3077,
+    "nativePatternNumbering": 3078,
+    "captionNumberingMode": 3079,
+    "nativeNumberingPattern": 3080,
+    "numbering": 3081,
+    "nativeNumberingExamples": 3082,
+    "nativeNumberingPlaceholder": 3083,
+    "revealMarker": [
+      3084,
+      {
+        "p0": "integer"
+      }
+    ],
+    "readOnly": 3085,
+    "applyNoteContent": 3086,
+    "removeDefinitionMarker": 3087,
+    "removeMarker": 3088,
+    "repeatAtOriginalLocation": 3089,
+    "confirmRemoveAllLabel": 3090,
+    "confirmRemoveAllHelp": [
+      3091,
+      {
+        "p0": "integer"
+      }
+    ],
+    "removeNoteAndReferences": 3092,
+    "confirmRemovalScope": 3093,
+    "captionHeading": [
+      3094,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "unnumbered": 3095,
+    "captionOwnershipHelp": 3096,
+    "preserveCaptionPosition": 3097,
+    "aboveObject": 3098,
+    "belowObject": 3099,
+    "captionPosition": 3100,
+    "position": 3101,
+    "applyCaptionAndNumbering": 3102,
+    "revealObjectSource": 3103,
+    "equationNumbering": 3104,
+    "equationNumberingHelp": [
+      3105,
+      {
+        "p0": "text"
+      }
+    ],
+    "nativeGenerated": 3106,
+    "unnumberedOrUnverified": 3107,
+    "applyEquationNumbering": 3108,
+    "chooseEquationNumbering": 3109,
+    "revealEquationSource": 3110,
+    "equationSourceAmbiguous": 3111,
+    "addCaptionToObject": 3112,
+    "insertNote": [
+      3113,
+      {
+        "p0": "text"
+      }
+    ],
+    "selectNoteHelp": 3114,
+    "captionObject": 3115,
+    "owningObject": 3116,
+    "chooseObjectHelp": 3117,
+    "addCaptionToSelected": 3118,
+    "uniqueObjectRequired": 3119,
+    "caretInsertionHelp": 3120,
+    "bodyEndInsertionHelp": 3121,
+    "endnoteModuleHelp": 3122,
+    "prepareEndnoteModule": 3123,
+    "applyBeforePrepareModule": 3124,
+    "inspectOriginalModuleInstall": 3125,
+    "retryOriginalModuleInstall": 3126,
+    "applyBeforeRetryModule": 3127,
+    "restartCancelledModuleInstall": 3128,
+    "applyBeforeRestartModule": 3129,
+    "settleUninstalledModule": 3130,
+    "applyBeforeSettleModule": 3131,
+    "retainedNewInput": 3132,
+    "retainedNewInputHelp": 3133,
+    "sourceUnreadable": 3134,
+    "proposalReadOnly": 3135,
+    "applying": 3136,
+    "undoAfterApplyHelp": [
+      3137,
+      {
+        "p0": "text"
+      }
+    ],
+    "captionScope": 3138,
+    "noteScope": 3139,
+    "addCaption": 3140,
+    "newNote": [
+      3141,
+      {
+        "p0": "text"
+      }
+    ],
+    "applyBeforeNewProposal": 3142,
+    "noCaption": 3143,
+    "equationNumberingSummary": [
+      3144,
+      {
+        "p0": "text"
+      }
+    ],
+    "nativeNumbering": 3145,
+    "noteCardSummary": [
+      3146,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer"
+      }
+    ],
+    "emptyNote": 3147,
+    "copyNoteText": 3148,
+    "unlocatedNativeSource": [
+      3149,
+      {
+        "p0": "text"
+      }
+    ],
+    "noWritableProjection": 3150,
+    "revealNativeSource": 3151,
+    "cancelProposal": 3152
   },
   "writing": {
-    "integerRequired": null,
-    "basisChanged": null,
-    "apply": null,
-    "waitEditingMap": null,
-    "roleNotLossless": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "title": null,
-    "subtitle": null,
-    "uniqueTitleRequired": null,
-    "documentTitle": null,
-    "documentSubtitle": null,
-    "titleHelp": null,
-    "subtitleHelp": null,
-    "titleText": null,
-    "subtitleText": null,
-    "addContent": null,
-    "insertHelp": null,
-    "paragraph": null,
-    "heading": null,
-    "bulletList": null,
-    "numberedList": null,
-    "termList": null,
-    "image": null,
-    "equation": null,
-    "plainTable": null,
-    "codeBlock": null,
-    "newContent": null,
-    "headingLevelHelp": null,
-    "displayEquation": null,
-    "codeLanguagePlaceholder": null,
-    "codeLanguage": null,
-    "imagePathHelp": null,
-    "tsvInputHelp": null,
-    "termInputHelp": null,
-    "listInputHelp": null,
-    "contentPlaceholder": null,
-    "tableDimensions": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "contentKind": null,
-    "content": null,
-    "add": null,
-    "headingSourceChanged": null,
-    "headingHelp": null,
-    "runInHeading": null,
-    "setHeadingLevel": null,
-    "setRunIn": null,
-    "operation": null,
-    "level": null,
-    "equationSourceChanged": null,
-    "editEquation": null,
-    "equationHelp": null,
-    "nativeMathExpression": null,
-    "mathExpression": null,
-    "codeSourceChanged": null,
-    "codeRangeUnavailable": null,
-    "editCode": null,
-    "codeHelp": null,
-    "standaloneCodeBlock": null,
-    "codeContent": null,
-    "tableSourceChanged": null,
-    "table": null,
-    "tableHelp": null,
-    "finishTableEditing": null,
-    "addLink": null,
-    "linkHelp": null,
-    "linkTarget": null,
-    "linkText": null,
-    "insertClipboardTable": null,
-    "clipboardTableHelp": null,
-    "tsvFormat": null,
-    "csvFormat": null,
-    "htmlTableFormat": null,
-    "acceptTextConversionLoss": null,
-    "pendingTableInput": null,
-    "clipboardTableSummary": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer",
-      "p3": "text"
-    },
-    "readClipboardTable": null,
-    "clipboardTargetChanged": null,
-    "clipboardReadUnavailable": null,
-    "inputFormat": null,
-    "tableInput": null,
-    "insertTable": null,
-    "fixTableInput": null,
-    "acceptFormatLossRequired": null,
-    "toolbar": null,
-    "bold": null,
-    "italic": null,
-    "strikethrough": null,
-    "extractNote": null,
-    "extractHelp": null,
-    "extractionComplete": null,
-    "extractionSourceChanged": null,
-    "editHere": null,
-    "literalSlash": null,
-    "moveSection": null,
-    "moveSectionUp": null,
-    "moveSectionDown": null,
-    "moveSectionHelp": null,
-    "afterMove": null,
-    "section": null,
-    "list": null,
-    "code": null,
-    "link": null,
-    "undo": null,
-    "redo": null,
-    "structureExpired": null,
-    "structureActions": null,
-    "headingSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "runIn": null,
-    "separateParagraph": null,
-    "indent": null,
-    "outdent": null,
-    "editSource": null
+    "integerRequired": 3153,
+    "basisChanged": 3154,
+    "apply": 3155,
+    "waitEditingMap": 3156,
+    "roleNotLossless": [
+      3157,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "title": 3158,
+    "subtitle": 3159,
+    "uniqueTitleRequired": 3160,
+    "documentTitle": 3161,
+    "documentSubtitle": 3162,
+    "titleHelp": 3163,
+    "subtitleHelp": 3164,
+    "titleText": 3165,
+    "subtitleText": 3166,
+    "addContent": 3167,
+    "insertHelp": 3168,
+    "paragraph": 3169,
+    "heading": 3170,
+    "bulletList": 3171,
+    "numberedList": 3172,
+    "termList": 3173,
+    "image": 3174,
+    "equation": 3175,
+    "plainTable": 3176,
+    "codeBlock": 3177,
+    "newContent": 3178,
+    "headingLevelHelp": 3179,
+    "displayEquation": 3180,
+    "codeLanguagePlaceholder": 3181,
+    "codeLanguage": 3182,
+    "imagePathHelp": 3183,
+    "tsvInputHelp": 3184,
+    "termInputHelp": 3185,
+    "listInputHelp": 3186,
+    "contentPlaceholder": 3187,
+    "tableDimensions": [
+      3188,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "contentKind": 3189,
+    "content": 3190,
+    "add": 3191,
+    "headingSourceChanged": 3192,
+    "headingHelp": 3193,
+    "runInHeading": 3194,
+    "setHeadingLevel": 3195,
+    "setRunIn": 3196,
+    "operation": 3197,
+    "level": 3198,
+    "equationSourceChanged": 3199,
+    "editEquation": 3200,
+    "equationHelp": 3201,
+    "nativeMathExpression": 3202,
+    "mathExpression": 3203,
+    "codeSourceChanged": 3204,
+    "codeRangeUnavailable": 3205,
+    "editCode": 3206,
+    "codeHelp": 3207,
+    "standaloneCodeBlock": 3208,
+    "codeContent": 3209,
+    "tableSourceChanged": 3210,
+    "table": 3211,
+    "tableHelp": 3212,
+    "finishTableEditing": 3213,
+    "addLink": 3214,
+    "linkHelp": 3215,
+    "linkTarget": 3216,
+    "linkText": 3217,
+    "insertClipboardTable": 3218,
+    "clipboardTableHelp": 3219,
+    "tsvFormat": 3220,
+    "csvFormat": 3221,
+    "htmlTableFormat": 3222,
+    "acceptTextConversionLoss": 3223,
+    "pendingTableInput": 3224,
+    "clipboardTableSummary": [
+      3225,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer",
+        "p3": "text"
+      }
+    ],
+    "readClipboardTable": 3226,
+    "clipboardTargetChanged": 3227,
+    "clipboardReadUnavailable": 3228,
+    "inputFormat": 3229,
+    "tableInput": 3230,
+    "insertTable": 3231,
+    "fixTableInput": 3232,
+    "acceptFormatLossRequired": 3233,
+    "toolbar": 3234,
+    "bold": 3235,
+    "italic": 3236,
+    "strikethrough": 3237,
+    "extractNote": 3242,
+    "extractHelp": 3243,
+    "extractionComplete": 3244,
+    "extractionSourceChanged": 3245,
+    "editHere": 3246,
+    "literalSlash": 3247,
+    "moveSection": 3248,
+    "moveSectionUp": 3249,
+    "moveSectionDown": 3250,
+    "moveSectionHelp": 3251,
+    "afterMove": 3252,
+    "section": 3253,
+    "list": 3254,
+    "code": 3255,
+    "link": 3256,
+    "undo": 3257,
+    "redo": 3258,
+    "structureExpired": 3259,
+    "structureActions": 3260,
+    "headingSummary": [
+      3261,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "runIn": 3262,
+    "separateParagraph": 3263,
+    "indent": 3264,
+    "outdent": 3265,
+    "editSource": 3266
   },
   "reading": {
-    "appearance": null,
-    "fontSize": null,
-    "lineWidth": null,
-    "lineHeight": null
+    "appearance": 3238,
+    "fontSize": 3239,
+    "lineWidth": 3240,
+    "lineHeight": 3241
   },
   "tableGrid": {
-    "editLabel": null,
-    "toolsLabel": null,
-    "sourceChanged": null,
-    "selectionStatus": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer",
-      "p3": "integer",
-      "p4": "integer",
-      "p5": "integer",
-      "p6": "text",
-      "p7": "text"
-    },
-    "cellEditingHelp": null,
-    "gridNavigationHelp": null,
-    "appendRowHelp": null,
-    "structureReadOnly": {
-      "p0": "text"
-    },
-    "topologyUnverified": null,
-    "compositionPending": null,
-    "mappingUnavailable": null,
-    "proposalExpired": null,
-    "structureChangeUnsafe": null,
-    "changeAwaitingPreview": null,
-    "nativeCellUseSource": null,
-    "wholeCellSelectionNotice": null,
-    "selectionLabel": null,
-    "selectColumn": {
-      "p0": "integer"
-    },
-    "selectRow": {
-      "p0": "integer"
-    },
-    "cellTextLabel": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "linkProjectionExpired": null,
-    "nativeReadOnlyContent": null,
-    "cellSourceUnavailable": null,
-    "useExplicitCut": null,
-    "selectionTextExportUnavailable": null,
-    "flattenCopyTitle": null,
-    "flattenCopyHelp": null,
-    "copy": null,
-    "copyConfirmationExpired": null,
-    "htmlClipboardUnavailable": null,
-    "clipboardWriteUnavailable": null,
-    "cutTargetChanged": null,
-    "copyComplete": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer",
-      "p3": "integer"
-    },
-    "wholeTableScope": null,
-    "selectedRangeScope": null,
-    "pasteSelectionSizeMismatch": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "pastePreviewDescription": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "integer",
-      "p3": "integer",
-      "p4": "text",
-      "p5": "text"
-    },
-    "pasteRequiresExpansion": null,
-    "pasteWithinTable": null,
-    "pasteRange": null,
-    "expandAndPaste": null,
-    "paste": null,
-    "pastePreviewExpired": null,
-    "clipboardReadTargetChanged": null,
-    "clipboardFormatUnsupported": null,
-    "clipboardReadUnavailable": null,
-    "insertRowAbove": null,
-    "insertRowBelow": null,
-    "insertColumnLeft": null,
-    "insertColumnRight": null,
-    "deleteSelectedRow": null,
-    "deleteRequiresOneRow": null,
-    "deleteSelectedColumn": null,
-    "deleteRequiresOneColumn": null,
-    "moveRowUp": null,
-    "moveRowDown": null,
-    "moveColumnLeft": null,
-    "moveColumnRight": null,
-    "moveAtBoundary": null,
-    "mergeSelectedCells": null,
-    "mergeSelectedCellsTitle": null,
-    "mergeHelp": null,
-    "merge": null,
-    "splitCurrentCell": null,
-    "splitCurrentCellTitle": null,
-    "splitHelp": null,
-    "split": null,
-    "firstRowAsHeader": null,
-    "leadingRowsAsHeader": null,
-    "headerMustStartAtFirstRow": null,
-    "removeHeader": null,
-    "transposeWholeTable": null,
-    "transposeRequiresNoHeader": null,
-    "transposeHelp": null,
-    "confirmTranspose": null,
-    "copyRangeHtml": null,
-    "copyRangeTsv": null,
-    "copyRangeCsv": null,
-    "copyWholeTableHtml": null,
-    "copyWholeTableTsv": null,
-    "copyWholeTableCsv": null,
-    "cutRange": null,
-    "cutRangeTsv": null,
-    "editSource": null,
-    "pastePreviewLabel": null
+    "editLabel": 3267,
+    "toolsLabel": 3268,
+    "sourceChanged": 3269,
+    "selectionStatus": [
+      3270,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer",
+        "p3": "integer",
+        "p4": "integer",
+        "p5": "integer",
+        "p6": "text",
+        "p7": "text"
+      }
+    ],
+    "cellEditingHelp": 3271,
+    "gridNavigationHelp": 3272,
+    "appendRowHelp": 3273,
+    "structureReadOnly": [
+      3274,
+      {
+        "p0": "text"
+      }
+    ],
+    "topologyUnverified": 3275,
+    "compositionPending": 3276,
+    "mappingUnavailable": 3277,
+    "proposalExpired": 3278,
+    "structureChangeUnsafe": 3279,
+    "changeAwaitingPreview": 3280,
+    "nativeCellUseSource": 3281,
+    "wholeCellSelectionNotice": 3282,
+    "selectionLabel": 3283,
+    "selectColumn": [
+      3284,
+      {
+        "p0": "integer"
+      }
+    ],
+    "selectRow": [
+      3285,
+      {
+        "p0": "integer"
+      }
+    ],
+    "cellTextLabel": [
+      3286,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "linkProjectionExpired": 3287,
+    "nativeReadOnlyContent": 3288,
+    "cellSourceUnavailable": 3289,
+    "useExplicitCut": 3290,
+    "selectionTextExportUnavailable": 3291,
+    "flattenCopyTitle": 3292,
+    "flattenCopyHelp": 3293,
+    "copy": 3294,
+    "copyConfirmationExpired": 3295,
+    "htmlClipboardUnavailable": 3296,
+    "clipboardWriteUnavailable": 3297,
+    "cutTargetChanged": 3298,
+    "copyComplete": [
+      3299,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer",
+        "p3": "integer"
+      }
+    ],
+    "wholeTableScope": 3300,
+    "selectedRangeScope": 3301,
+    "pasteSelectionSizeMismatch": [
+      3302,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "pastePreviewDescription": [
+      3303,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "integer",
+        "p3": "integer",
+        "p4": "text",
+        "p5": "text"
+      }
+    ],
+    "pasteRequiresExpansion": 3304,
+    "pasteWithinTable": 3305,
+    "pasteRange": 3306,
+    "expandAndPaste": 3307,
+    "paste": 3308,
+    "pastePreviewExpired": 3309,
+    "clipboardReadTargetChanged": 3310,
+    "clipboardFormatUnsupported": 3311,
+    "clipboardReadUnavailable": 3312,
+    "insertRowAbove": 3313,
+    "insertRowBelow": 3314,
+    "insertColumnLeft": 3315,
+    "insertColumnRight": 3316,
+    "deleteSelectedRow": 3317,
+    "deleteRequiresOneRow": 3318,
+    "deleteSelectedColumn": 3319,
+    "deleteRequiresOneColumn": 3320,
+    "moveRowUp": 3321,
+    "moveRowDown": 3322,
+    "moveColumnLeft": 3323,
+    "moveColumnRight": 3324,
+    "moveAtBoundary": 3325,
+    "mergeSelectedCells": 3326,
+    "mergeSelectedCellsTitle": 3327,
+    "mergeHelp": 3328,
+    "merge": 3329,
+    "splitCurrentCell": 3330,
+    "splitCurrentCellTitle": 3331,
+    "splitHelp": 3332,
+    "split": 3333,
+    "firstRowAsHeader": 3334,
+    "leadingRowsAsHeader": 3335,
+    "headerMustStartAtFirstRow": 3336,
+    "removeHeader": 3337,
+    "transposeWholeTable": 3338,
+    "transposeRequiresNoHeader": 3339,
+    "transposeHelp": 3340,
+    "confirmTranspose": 3341,
+    "copyRangeHtml": 3342,
+    "copyRangeTsv": 3343,
+    "copyRangeCsv": 3344,
+    "copyWholeTableHtml": 3345,
+    "copyWholeTableTsv": 3346,
+    "copyWholeTableCsv": 3347,
+    "cutRange": 3348,
+    "cutRangeTsv": 3349,
+    "editSource": 3350,
+    "pastePreviewLabel": 3351
   },
   "proofreading": {
-    "categoryCharacter": null,
-    "categoryTypo": null,
-    "categoryPair": null,
-    "categorySensitive": null,
-    "optionsShapeInvalid": null,
-    "ruleFormatInvalid": null,
-    "allowlistFormatInvalid": null,
-    "sharedDictionaryOriginMissing": null,
-    "allowlistBudgetExceeded": null,
-    "allowlistTermInvalid": null,
-    "localTitle": null,
-    "preferencesSaveFailed": null,
-    "selectionRequired": null,
-    "scanning": null,
-    "scanBasisChanged": null,
-    "scanSummary": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "text"
-    },
-    "partialScopeSuffix": null,
-    "annotationBasisChanged": null,
-    "saveBeforeAnnotations": null,
-    "annotationBatchRange": null,
-    "ignoreOperation": null,
-    "annotateOperation": null,
-    "ignoreSaved": null,
-    "annotationsSaved": null,
-    "help": null,
-    "languagesPlaceholder": null,
-    "languagesUpdated": null,
-    "languagesLabel": null,
-    "languageIndependenceHelp": null,
-    "loadSharedSuggestions": null,
-    "sharedSuggestionsLoaded": null,
-    "noSharedSuggestions": null,
-    "sharedSuggestionsSummary": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "adoptSharedSuggestions": null,
-    "sharedSuggestionsAdopted": null,
-    "dictionarySummary": {
-      "p0": "integer"
-    },
-    "localDictionaryHelp": null,
-    "sessionDictionaryHelp": null,
-    "ruleFileTooLarge": null,
-    "rulesImported": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "importRulesLabel": null,
-    "exportRules": null,
-    "ruleCategory": null,
-    "ruleTerm": null,
-    "ruleHasReplacement": null,
-    "ruleReplacement": null,
-    "ruleMessage": null,
-    "addRule": null,
-    "ruleTermRequired": null,
-    "addRuleScopeHelp": null,
-    "confirmUniversalRule": null,
-    "deleteRule": null,
-    "unconfirmedAllowlist": {
-      "p0": "text"
-    },
-    "confirmUniversalAllowlist": null,
-    "universalAllowlistLabel": null,
-    "scopedAllowlistEntry": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "scopeDocument": null,
-    "scopeSelection": null,
-    "scanBusy": null,
-    "startScan": null,
-    "languageCoverageTitle": null,
-    "languageCoverageEntry": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "languageRegionUnknown": null,
-    "languageOriginSource": null,
-    "languageOriginExplicit": null,
-    "languageOriginExplicitMixed": null,
-    "universalBuiltinRules": null,
-    "noDictionaryScopeExclusions": null,
-    "oldResultsHelp": null,
-    "allCategories": null,
-    "selectLocatedCategoryResults": null,
-    "clearSelection": null,
-    "annotateSelected": null,
-    "ignoreSelected": null,
-    "replacementSuggestion": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "manualFormattingReviewSuffix": null,
-    "findingRecorded": null,
-    "findingLocationUnavailable": null,
-    "locateFinding": null,
-    "findingExpired": null,
-    "ruleScopeSupported": null,
-    "ruleScopeInapplicable": null,
-    "ruleScopeUnknown": null,
-    "ruleDependencyMissing": null
+    "categoryCharacter": 3352,
+    "categoryTypo": 3353,
+    "categoryPair": 3354,
+    "categorySensitive": 3355,
+    "optionsShapeInvalid": 3356,
+    "ruleFormatInvalid": 3357,
+    "allowlistFormatInvalid": 3358,
+    "sharedDictionaryOriginMissing": 3359,
+    "allowlistBudgetExceeded": 3360,
+    "allowlistTermInvalid": 3361,
+    "localTitle": 3362,
+    "preferencesSaveFailed": 3363,
+    "selectionRequired": 3364,
+    "scanning": 3365,
+    "scanBasisChanged": 3366,
+    "scanSummary": [
+      3367,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "text"
+      }
+    ],
+    "partialScopeSuffix": 3368,
+    "annotationBasisChanged": 3369,
+    "saveBeforeAnnotations": 3370,
+    "annotationBatchRange": 3371,
+    "ignoreOperation": 3372,
+    "annotateOperation": 3373,
+    "ignoreSaved": 3374,
+    "annotationsSaved": 3375,
+    "help": 3376,
+    "languagesPlaceholder": 3377,
+    "languagesUpdated": 3378,
+    "languagesLabel": 3379,
+    "languageIndependenceHelp": 3380,
+    "loadSharedSuggestions": 3381,
+    "sharedSuggestionsLoaded": 3382,
+    "noSharedSuggestions": 3383,
+    "sharedSuggestionsSummary": [
+      3384,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "adoptSharedSuggestions": 3385,
+    "sharedSuggestionsAdopted": 3386,
+    "dictionarySummary": [
+      3387,
+      {
+        "p0": "integer"
+      }
+    ],
+    "localDictionaryHelp": 3388,
+    "sessionDictionaryHelp": 3389,
+    "ruleFileTooLarge": 3390,
+    "rulesImported": [
+      3391,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "importRulesLabel": 3392,
+    "exportRules": 3393,
+    "ruleCategory": 3394,
+    "ruleTerm": 3395,
+    "ruleHasReplacement": 3396,
+    "ruleReplacement": 3397,
+    "ruleMessage": 3398,
+    "addRule": 3399,
+    "ruleTermRequired": 3400,
+    "addRuleScopeHelp": 3401,
+    "confirmUniversalRule": 3402,
+    "deleteRule": 3403,
+    "unconfirmedAllowlist": [
+      3404,
+      {
+        "p0": "text"
+      }
+    ],
+    "confirmUniversalAllowlist": 3405,
+    "universalAllowlistLabel": 3406,
+    "scopedAllowlistEntry": [
+      3407,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "scopeDocument": 3408,
+    "scopeSelection": 3409,
+    "scanBusy": 3410,
+    "startScan": 3411,
+    "languageCoverageTitle": 3412,
+    "languageCoverageEntry": [
+      3413,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "languageRegionUnknown": 3414,
+    "languageOriginSource": 3415,
+    "languageOriginExplicit": 3416,
+    "languageOriginExplicitMixed": 3417,
+    "universalBuiltinRules": 3418,
+    "noDictionaryScopeExclusions": 3419,
+    "oldResultsHelp": 3420,
+    "allCategories": 3421,
+    "selectLocatedCategoryResults": 3422,
+    "clearSelection": 3423,
+    "annotateSelected": 3424,
+    "ignoreSelected": 3425,
+    "replacementSuggestion": [
+      3426,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "manualFormattingReviewSuffix": 3427,
+    "findingRecorded": 3428,
+    "findingLocationUnavailable": 3429,
+    "locateFinding": 3430,
+    "findingExpired": 3431,
+    "ruleScopeSupported": 10284,
+    "ruleScopeInapplicable": 10285,
+    "ruleScopeUnknown": 10286,
+    "ruleDependencyMissing": 10287
   },
   "knowledge": {
-    "locationMapped": null,
-    "locationNeedsRelocation": null,
-    "locationAmbiguous": null,
-    "targetExpired": null,
-    "targetUnavailable": null,
-    "targetValid": null,
-    "targetMissing": null,
-    "paragraphLabelMissing": null,
-    "addressInvalid": null,
-    "externalLink": null,
-    "formStableId": null,
-    "formSourceRelative": null,
-    "formLibraryPath": null,
-    "formAbsolutePath": null,
-    "untitledNoteFallback": null,
-    "layoutNeedsPagedPreview": null,
-    "title": null,
-    "proofreadingApiUnavailable": null,
-    "diagnosticBasisChanged": null,
-    "propertyOwnerOpenedNoSource": null,
-    "sourceOpenedBodyChanged": null,
-    "copied": null,
-    "checkCompleteChanges": null,
-    "operationCreate": null,
-    "operationWrite": null,
-    "operationUpdate": null,
-    "operationRecycle": null,
-    "operationRestore": null,
-    "operationRemoveOriginal": null,
-    "operationMoveOut": null,
-    "operationMoveToNew": null,
-    "operationBackupTo": null,
-    "operationWriteImport": null,
-    "operationUpdateStyle": null,
-    "recyclePreviewDescription": null,
-    "copyPreviewDescription": null,
-    "sharedDraftPreviewDescription": null,
-    "fileChangeCount": {
-      "p0": "integer"
-    },
-    "changeFallback": null,
-    "byteCount": {
-      "p0": "text"
-    },
-    "selectedRangeChanges": null,
-    "originalContent": null,
-    "afterApply": null,
-    "targetSourceElement": null,
-    "targetSourceRange": null,
-    "targetPdfRectangle": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "targetImageRectangle": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "targetMediaTicks": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "exactTargetFrozenByPreparation": null,
-    "beforeChange": null,
-    "afterChange": null,
-    "discussionBody": {
-      "p0": "text"
-    },
-    "discussionState": {
-      "p0": "text"
-    },
-    "suggestedText": {
-      "p0": "text"
-    },
-    "suggestionState": {
-      "p0": "text"
-    },
-    "notRegistered": null,
-    "templateName": {
-      "p0": "text"
-    },
-    "templatePurpose": {
-      "p0": "text"
-    },
-    "sourcePath": {
-      "p0": "text"
-    },
-    "wholeTemplateNoParameters": null,
-    "parameterRequired": null,
-    "parameterDefaultNone": null,
-    "parameterDefaultBoolean": {
-      "p0": "text"
-    },
-    "parameterDefaultValue": {
-      "p0": "text"
-    },
-    "emptyString": null,
-    "parameterDefaultInPreparedResult": null,
-    "parameterSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "parameterMarkup": null,
-    "parameterString": null,
-    "parameterBoolean": null,
-    "parameterInteger": null,
-    "templateRegistrationChanges": null,
-    "fileContent": null,
-    "annotationChanges": null,
-    "newAnnotation": null,
-    "bodyChanges": null,
-    "suggestionStatus": null,
-    "suggestionReconfirmDescription": null,
-    "newTarget": {
-      "p0": "text"
-    },
-    "sourceBefore": null,
-    "sourceAfter": null,
-    "annotationBefore": null,
-    "annotationAfter": null,
-    "discussionBefore": null,
-    "discussionAfter": null,
-    "changeDescription": null,
-    "target": null,
-    "selectedText": null,
-    "completeNativeLink": null,
-    "discussionStatus": null,
-    "storedExcerpt": null,
-    "suggestionText": null,
-    "lossesAndUnsupportedContent": null,
-    "preparedResultFixed": null,
-    "viewPreparedDetails": null,
-    "confirmApply": null,
-    "previousOperationUnconfirmed": null,
-    "preparingExactChanges": null,
-    "openCurrentNoteFirst": null,
-    "switchToEditingForReferences": null,
-    "inputEnteredSharedDraft": null,
-    "draftOrNoteChangedDuringPreparation": null,
-    "cancelledInputRetained": null,
-    "draftChangedBeforeConfirmation": null,
-    "operationUnconfirmedRetained": null,
-    "operationIncomplete": {
-      "p0": "text"
-    },
-    "operationCompleted": null,
-    "originalOperationStatus": {
-      "p0": "text"
-    },
-    "convertNativeLink": null,
-    "convertPotentialLink": null,
-    "openSelectedCandidate": null,
-    "selectExactLinkTarget": null,
-    "noteTitle": null,
-    "nameField": null,
-    "headingText": null,
-    "stableLabel": null,
-    "excludeTarget": null,
-    "excludeExactTargetDescription": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "scopeThisNote": null,
-    "scopePersonalLibrary": null,
-    "readOnlyDiscoveryNoWritableRange": null,
-    "readingCanViewCandidates": null,
-    "ignoreTerm": null,
-    "ignoreExactTermDescription": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "potentialLinkTargets": null,
-    "linkProblemHint": {
-      "p0": "text"
-    },
-    "potentialLinkHints": null,
-    "mentionCandidateTargetCount": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "overlappingRangeOverflow": {
-      "p0": "integer"
-    },
-    "issueHintPreferenceSaveFailed": null,
-    "showBodyIssueHints": null,
-    "linkIndexUnavailable": null,
-    "authorizedScanPartialKnownLinks": null,
-    "authorizedScanComplete": null,
-    "ordinaryNoteLinks": null,
-    "bibliographyCitations": null,
-    "currentNoteCrossReferences": null,
-    "propertyRelationships": null,
-    "relationshipCategory": null,
-    "inDocumentAndUnclassifiedReferences": null,
-    "referenceClassificationDescription": null,
-    "currentNativeInternalReference": null,
-    "internalLinkSourceSlot": null,
-    "nativeReferenceSourceUnclassified": null,
-    "outgoingLinks": null,
-    "idBacklinks": null,
-    "currentPathResolvedIncoming": null,
-    "scopeHasNoLinks": null,
-    "noneFoundScanIncomplete": null,
-    "authorizedTitleOriginalBodyText": {
-      "p0": "text"
-    },
-    "copyAddress": null,
-    "copyCompleteLink": null,
-    "linkConversionForm": null,
-    "convert": null,
-    "convertLinkForm": null,
-    "linkChangedBeforeCopy": null,
-    "copySelectedAddress": null,
-    "copySelectedCompleteLink": null,
-    "linkBasisChangedBeforeCopy": null,
-    "copyStableAppUri": null,
-    "copyStableNativeTypstLink": null,
-    "copyWebDeepLinkUnavailable": null,
-    "webDeepLinkRoutesUnconfigured": null,
-    "updateLinkTextToCurrentTitle": null,
-    "updateSelectedLinkDisplayText": null,
-    "readingCanCopyLinks": null,
-    "linkQuickConversionUnavailable": null,
-    "linksInReadingPreview": null,
-    "compiledDisplayLinksDescription": null,
-    "previewNoDisplayLinks": null,
-    "readOnlyDisplayOccurrence": {
-      "p0": "integer"
-    },
-    "copyDisplayedAddress": null,
-    "outgoingPropertyReferences": null,
-    "incomingPropertyReferences": null,
-    "structuredReferencesDescription": null,
-    "propertyReferenceScanPartial": null,
-    "scopeHasNoPropertyReferences": null,
-    "structuredProperty": null,
-    "fieldLocationDetails": null,
-    "mentionHintPreferenceSaveFailed": null,
-    "showBodyDoubleUnderlineHints": null,
-    "titlesNamesStableFragments": null,
-    "noteTitlesNamesOnly": null,
-    "stableFragmentsOnly": null,
-    "candidateScope": null,
-    "exclusionRuleScope": null,
-    "mentionScanDescription": null,
-    "allMentionTargetsListed": null,
-    "mentionScanUnavailable": null,
-    "mentionScanPartialAllKnown": null,
-    "authorizedScanCompleted": null,
-    "scopeHasNoPotentialLinks": null,
-    "moreOverlapsSuffix": null,
-    "resourceRegion": null,
-    "selectActualResourceRegionDescription": null,
-    "resourcePreviewUnavailable": null,
-    "annotationFileStatus": {
-      "p0": "text"
-    },
-    "addIndependentAnnotation": null,
-    "currentExactSelection": null,
-    "currentSelectedElement": null,
-    "mediaRegionTarget": null,
-    "captureCurrentSelection": null,
-    "sourceRangeValidationHint": {
-      "p0": "integer",
-      "p1": "integer",
-      "p2": "text"
-    },
-    "saveSourceThenReselect": null,
-    "revalidateExactSourceOnCommit": null,
-    "selectExactSourceRange": null,
-    "purpose": null,
-    "discussionPlaceholder": null,
-    "replacementTextPlaceholder": null,
-    "acceptSuggestionTransactionDescription": null,
-    "prepareSaveAnnotation": null,
-    "annotationContentRequired": null,
-    "selectExactResourceRegion": null,
-    "selectionSourceVersionChanged": null,
-    "selectionElementRoleUnverified": null,
-    "saveIndependentAnnotation": null,
-    "discussionsAndSuggestions": null,
-    "noReadableAnnotations": null,
-    "reopenDiscussion": null,
-    "resolveDiscussion": null,
-    "updateDiscussionStatus": null,
-    "returnToTarget": null,
-    "sourceVersionChangedDiscussionRetained": null,
-    "returnToMediaTarget": null,
-    "currentNoteChangedDiscussionRetained": null,
-    "exactMediaTargetUnavailable": null,
-    "relocateToCurrentTarget": null,
-    "selectCurrentExactResourceRegion": null,
-    "selectCurrentExactTarget": null,
-    "checkAndAccept": null,
-    "applySuggestionAndAcceptance": null,
-    "rejectChangeSuggestion": null,
-    "reconfirmSuggestionTargetText": null,
-    "reconfirmSuggestionDescription": null,
-    "reconfirmedSuggestionText": null,
-    "captureCurrentExactSelection": null,
-    "selectedUtf16Range": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "noExactSelection": null,
-    "selectTargetBeforeCapture": null,
-    "prepareReconfirmation": null,
-    "saveSourceReselectSuggestion": null,
-    "reconfirmSuggestionTargetAndText": null,
-    "replyPlaceholder": null,
-    "replyAnnotationLabel": {
-      "p0": "text"
-    },
-    "saveReply": null,
-    "saveAnnotationReply": null,
-    "noteNodeActions": null,
-    "nodeActionsDescription": null,
-    "nodeActionsRequireLibraryNote": null,
-    "newOrCopyName": null,
-    "targetParentFullPath": null,
-    "copyRetainUnmigratedReferences": null,
-    "copyLossDescription": null,
-    "saveDraftBeforeNodeAction": null,
-    "copyIndependentNode": null,
-    "libraryBackup": null,
-    "libraryBackupDescription": null,
-    "backupPathPlaceholder": null,
-    "backupTargetFullPath": null,
-    "prepareBackup": null,
-    "createLibraryBackup": null,
-    "recycleBin": null,
-    "recycleBinDescription": null,
-    "noReadableRecoveryRecords": null,
-    "restoreName": null,
-    "restoreParentDirectory": null,
-    "prepareRestore": null,
-    "restoreNoteNode": null,
-    "exactIntegerPlaceholder": null,
-    "updateNativeTemplateRegistration": null,
-    "registerCurrentNoteAsTemplate": null,
-    "nativeTemplateRegistration": null,
-    "templateRegistrationDescription": null,
-    "templateNameLabel": null,
-    "templatePurposeLabel": null,
-    "saveBeforeTemplateRegistration": null,
-    "parameterRangeCount": {
-      "p0": "integer"
-    },
-    "parameterStringLiteral": null,
-    "parameterBooleanLiteral": null,
-    "parameterIntegerLiteral": null,
-    "removeParameter": null,
-    "parameterNamePlaceholder": null,
-    "completeStringLiteral": null,
-    "parameterName": null,
-    "parameterType": null,
-    "allowNone": null,
-    "requiredNoDefault": null,
-    "provideDefault": null,
-    "defaultNone": null,
-    "defaultValue": null,
-    "defaultContent": null,
-    "addSelectionAsParameter": null,
-    "saveSelectCompleteParameterRange": null,
-    "existingParameterSourceChanged": null,
-    "unusedParameterNameRequired": null,
-    "parameterRangeOverlap": null,
-    "defaultIntegerExactDecimal": null,
-    "clearParameterRangesReselect": null,
-    "prepareTemplateRegistrationUpdate": null,
-    "prepareTemplateRegistration": null,
-    "openSaveNativeNoteFirst": null,
-    "templateNameRequired": null,
-    "parameterSourceVersionChanged": null,
-    "registerCurrentNativeNote": null,
-    "registerNewTemplateInstead": null,
-    "templateCreationDescription": null,
-    "noCreationTemplates": null,
-    "targetParentDirectory": null,
-    "templateSourceVersionUnavailable": null,
-    "updateCurrentTemplateRegistration": null,
-    "useTemplateDefault": null,
-    "omitParameter": null,
-    "provideText": null,
-    "useNone": null,
-    "parameterInputMode": {
-      "p0": "text"
-    },
-    "parameterValue": null,
-    "nativeTemplateSource": null,
-    "previewTemplate": null,
-    "templateParametersOrDraftChanged": null,
-    "prepareCreateAndOpen": null,
-    "createNoteFromNativeTemplate": null,
-    "graphBasisChanged": null,
-    "authorSourceOpenedBodyChanged": null,
-    "authorSourceOpenedEditField": {
-      "p0": "text"
-    },
-    "headingBasisChanged": null,
-    "generatedHeadingSourceUnavailable": null,
-    "stopWaiting": null,
-    "scanWaitStopped": null,
-    "knowledgePanel": null,
-    "relationships": null,
-    "graph2d": null,
-    "headingStructure": null,
-    "insertCitation": null,
-    "potentialLinks": null,
-    "proofreading": null,
-    "files": null,
-    "templates": null,
-    "originalOperationUnconfirmed": {
-      "p0": "text"
-    },
-    "checkOriginalOperation": null,
-    "openNoteToViewKnowledge": null,
-    "openCurrentNoteLocalGraph": null,
-    "citationBasisChanged": null,
-    "readingAuthorizedKnowledge": null,
-    "readBasisChanged": null,
-    "scanFailedLastResultStale": {
-      "p0": "text"
-    },
-    "committedDeliveryPending": null,
-    "committedStatusMismatch": null
+    "locationMapped": 3432,
+    "locationNeedsRelocation": 3433,
+    "locationAmbiguous": 3434,
+    "targetExpired": 3435,
+    "targetUnavailable": 3436,
+    "targetValid": 3437,
+    "targetMissing": 3438,
+    "paragraphLabelMissing": 3439,
+    "addressInvalid": 3440,
+    "externalLink": 3441,
+    "formStableId": 3442,
+    "formSourceRelative": 3443,
+    "formLibraryPath": 3444,
+    "formAbsolutePath": 3445,
+    "untitledNoteFallback": 3446,
+    "layoutNeedsPagedPreview": 3447,
+    "title": 3448,
+    "proofreadingApiUnavailable": 3449,
+    "diagnosticBasisChanged": 3450,
+    "propertyOwnerOpenedNoSource": 3451,
+    "sourceOpenedBodyChanged": 3452,
+    "copied": 3453,
+    "checkCompleteChanges": 3454,
+    "operationCreate": 3455,
+    "operationWrite": 3456,
+    "operationUpdate": 3457,
+    "operationRecycle": 3458,
+    "operationRestore": 3459,
+    "operationRemoveOriginal": 3460,
+    "operationMoveOut": 3461,
+    "operationMoveToNew": 3462,
+    "operationBackupTo": 3463,
+    "operationWriteImport": 3464,
+    "operationUpdateStyle": 3465,
+    "recyclePreviewDescription": 3466,
+    "copyPreviewDescription": 3467,
+    "sharedDraftPreviewDescription": 3468,
+    "fileChangeCount": [
+      3469,
+      {
+        "p0": "integer"
+      }
+    ],
+    "changeFallback": 3470,
+    "byteCount": [
+      3471,
+      {
+        "p0": "text"
+      }
+    ],
+    "selectedRangeChanges": 3472,
+    "originalContent": 3473,
+    "afterApply": 3474,
+    "targetSourceElement": 3475,
+    "targetSourceRange": 3476,
+    "targetPdfRectangle": [
+      3477,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "targetImageRectangle": [
+      3478,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "targetMediaTicks": [
+      3479,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "exactTargetFrozenByPreparation": 3480,
+    "beforeChange": 3481,
+    "afterChange": 3482,
+    "discussionBody": [
+      3483,
+      {
+        "p0": "text"
+      }
+    ],
+    "discussionState": [
+      3484,
+      {
+        "p0": "text"
+      }
+    ],
+    "suggestedText": [
+      3485,
+      {
+        "p0": "text"
+      }
+    ],
+    "suggestionState": [
+      3486,
+      {
+        "p0": "text"
+      }
+    ],
+    "notRegistered": 3487,
+    "templateName": [
+      3488,
+      {
+        "p0": "text"
+      }
+    ],
+    "templatePurpose": [
+      3489,
+      {
+        "p0": "text"
+      }
+    ],
+    "sourcePath": [
+      3490,
+      {
+        "p0": "text"
+      }
+    ],
+    "wholeTemplateNoParameters": 3491,
+    "parameterRequired": 3492,
+    "parameterDefaultNone": 3493,
+    "parameterDefaultBoolean": [
+      3494,
+      {
+        "p0": "text"
+      }
+    ],
+    "parameterDefaultValue": [
+      3495,
+      {
+        "p0": "text"
+      }
+    ],
+    "emptyString": 3496,
+    "parameterDefaultInPreparedResult": 3497,
+    "parameterSummary": [
+      3498,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "parameterMarkup": 3499,
+    "parameterString": 3500,
+    "parameterBoolean": 3501,
+    "parameterInteger": 3502,
+    "templateRegistrationChanges": 3503,
+    "fileContent": 3504,
+    "annotationChanges": 3505,
+    "newAnnotation": 3506,
+    "bodyChanges": 3507,
+    "suggestionStatus": 3508,
+    "suggestionReconfirmDescription": 3509,
+    "newTarget": [
+      3510,
+      {
+        "p0": "text"
+      }
+    ],
+    "sourceBefore": 3511,
+    "sourceAfter": 3512,
+    "annotationBefore": 3513,
+    "annotationAfter": 3514,
+    "discussionBefore": 3515,
+    "discussionAfter": 3516,
+    "changeDescription": 3517,
+    "target": 3518,
+    "selectedText": 3519,
+    "completeNativeLink": 3520,
+    "discussionStatus": 3521,
+    "storedExcerpt": 3522,
+    "suggestionText": 3523,
+    "lossesAndUnsupportedContent": 3524,
+    "preparedResultFixed": 3525,
+    "viewPreparedDetails": 3526,
+    "confirmApply": 3527,
+    "previousOperationUnconfirmed": 3528,
+    "preparingExactChanges": 3529,
+    "openCurrentNoteFirst": 3530,
+    "switchToEditingForReferences": 3531,
+    "inputEnteredSharedDraft": 3532,
+    "draftOrNoteChangedDuringPreparation": 3533,
+    "cancelledInputRetained": 3534,
+    "draftChangedBeforeConfirmation": 3535,
+    "operationUnconfirmedRetained": 3536,
+    "operationIncomplete": [
+      3537,
+      {
+        "p0": "text"
+      }
+    ],
+    "operationCompleted": 3538,
+    "originalOperationStatus": [
+      3539,
+      {
+        "p0": "text"
+      }
+    ],
+    "convertNativeLink": 3540,
+    "convertPotentialLink": 3541,
+    "openSelectedCandidate": 3542,
+    "selectExactLinkTarget": 3543,
+    "noteTitle": 3544,
+    "nameField": 3545,
+    "headingText": 3546,
+    "stableLabel": 3547,
+    "excludeTarget": 3548,
+    "excludeExactTargetDescription": [
+      3549,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "scopeThisNote": 3550,
+    "scopePersonalLibrary": 3551,
+    "readOnlyDiscoveryNoWritableRange": 3552,
+    "readingCanViewCandidates": 3553,
+    "ignoreTerm": 3554,
+    "ignoreExactTermDescription": [
+      3555,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "potentialLinkTargets": 3556,
+    "linkProblemHint": [
+      3557,
+      {
+        "p0": "text"
+      }
+    ],
+    "potentialLinkHints": 3558,
+    "mentionCandidateTargetCount": [
+      3559,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "overlappingRangeOverflow": [
+      3560,
+      {
+        "p0": "integer"
+      }
+    ],
+    "issueHintPreferenceSaveFailed": 3561,
+    "showBodyIssueHints": 3562,
+    "linkIndexUnavailable": 3563,
+    "authorizedScanPartialKnownLinks": 3564,
+    "authorizedScanComplete": 3565,
+    "ordinaryNoteLinks": 3566,
+    "bibliographyCitations": 3567,
+    "currentNoteCrossReferences": 3568,
+    "propertyRelationships": 3569,
+    "relationshipCategory": 3570,
+    "inDocumentAndUnclassifiedReferences": 3571,
+    "referenceClassificationDescription": 3572,
+    "currentNativeInternalReference": 3573,
+    "internalLinkSourceSlot": 3574,
+    "nativeReferenceSourceUnclassified": 3575,
+    "outgoingLinks": 3576,
+    "idBacklinks": 3577,
+    "currentPathResolvedIncoming": 3578,
+    "scopeHasNoLinks": 3579,
+    "noneFoundScanIncomplete": 3580,
+    "authorizedTitleOriginalBodyText": [
+      3581,
+      {
+        "p0": "text"
+      }
+    ],
+    "copyAddress": 3582,
+    "copyCompleteLink": 3583,
+    "linkConversionForm": 3584,
+    "convert": 3585,
+    "convertLinkForm": 3586,
+    "linkChangedBeforeCopy": 3587,
+    "copySelectedAddress": 3588,
+    "copySelectedCompleteLink": 3589,
+    "linkBasisChangedBeforeCopy": 3590,
+    "copyStableAppUri": 3591,
+    "copyStableNativeTypstLink": 3592,
+    "copyWebDeepLinkUnavailable": 3593,
+    "webDeepLinkRoutesUnconfigured": 3594,
+    "updateLinkTextToCurrentTitle": 3595,
+    "updateSelectedLinkDisplayText": 3596,
+    "readingCanCopyLinks": 3597,
+    "linkQuickConversionUnavailable": 3598,
+    "linksInReadingPreview": 3599,
+    "compiledDisplayLinksDescription": 3600,
+    "previewNoDisplayLinks": 3601,
+    "readOnlyDisplayOccurrence": [
+      3602,
+      {
+        "p0": "integer"
+      }
+    ],
+    "copyDisplayedAddress": 3603,
+    "outgoingPropertyReferences": 3604,
+    "incomingPropertyReferences": 3605,
+    "structuredReferencesDescription": 3606,
+    "propertyReferenceScanPartial": 3607,
+    "scopeHasNoPropertyReferences": 3608,
+    "structuredProperty": 3609,
+    "fieldLocationDetails": 3610,
+    "mentionHintPreferenceSaveFailed": 3611,
+    "showBodyDoubleUnderlineHints": 3612,
+    "titlesNamesStableFragments": 3613,
+    "noteTitlesNamesOnly": 3614,
+    "stableFragmentsOnly": 3615,
+    "candidateScope": 3616,
+    "exclusionRuleScope": 3617,
+    "mentionScanDescription": 3618,
+    "allMentionTargetsListed": 3619,
+    "mentionScanUnavailable": 3620,
+    "mentionScanPartialAllKnown": 3621,
+    "authorizedScanCompleted": 3622,
+    "scopeHasNoPotentialLinks": 3623,
+    "moreOverlapsSuffix": 3624,
+    "resourceRegion": 3625,
+    "selectActualResourceRegionDescription": 3626,
+    "resourcePreviewUnavailable": 3627,
+    "annotationFileStatus": [
+      3628,
+      {
+        "p0": "text"
+      }
+    ],
+    "addIndependentAnnotation": 3629,
+    "currentExactSelection": 3630,
+    "currentSelectedElement": 3631,
+    "mediaRegionTarget": 3632,
+    "captureCurrentSelection": 3633,
+    "sourceRangeValidationHint": [
+      3634,
+      {
+        "p0": "integer",
+        "p1": "integer",
+        "p2": "text"
+      }
+    ],
+    "saveSourceThenReselect": 3635,
+    "revalidateExactSourceOnCommit": 3636,
+    "selectExactSourceRange": 3637,
+    "purpose": 3638,
+    "discussionPlaceholder": 3639,
+    "replacementTextPlaceholder": 3640,
+    "acceptSuggestionTransactionDescription": 3641,
+    "prepareSaveAnnotation": 3642,
+    "annotationContentRequired": 3643,
+    "selectExactResourceRegion": 3644,
+    "selectionSourceVersionChanged": 3645,
+    "selectionElementRoleUnverified": 3646,
+    "saveIndependentAnnotation": 3647,
+    "discussionsAndSuggestions": 3648,
+    "noReadableAnnotations": 3649,
+    "reopenDiscussion": 3650,
+    "resolveDiscussion": 3651,
+    "updateDiscussionStatus": 3652,
+    "returnToTarget": 3653,
+    "sourceVersionChangedDiscussionRetained": 3654,
+    "returnToMediaTarget": 3655,
+    "currentNoteChangedDiscussionRetained": 3656,
+    "exactMediaTargetUnavailable": 3657,
+    "relocateToCurrentTarget": 3658,
+    "selectCurrentExactResourceRegion": 3659,
+    "selectCurrentExactTarget": 3660,
+    "checkAndAccept": 3661,
+    "applySuggestionAndAcceptance": 3662,
+    "rejectChangeSuggestion": 3663,
+    "reconfirmSuggestionTargetText": 3664,
+    "reconfirmSuggestionDescription": 3665,
+    "reconfirmedSuggestionText": 3666,
+    "captureCurrentExactSelection": 3667,
+    "selectedUtf16Range": [
+      3668,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "noExactSelection": 3669,
+    "selectTargetBeforeCapture": 3670,
+    "prepareReconfirmation": 3671,
+    "saveSourceReselectSuggestion": 3672,
+    "reconfirmSuggestionTargetAndText": 3673,
+    "replyPlaceholder": 3674,
+    "replyAnnotationLabel": [
+      3675,
+      {
+        "p0": "text"
+      }
+    ],
+    "saveReply": 3676,
+    "saveAnnotationReply": 3677,
+    "noteNodeActions": 3678,
+    "nodeActionsDescription": 3679,
+    "nodeActionsRequireLibraryNote": 3680,
+    "newOrCopyName": 3681,
+    "targetParentFullPath": 3682,
+    "copyRetainUnmigratedReferences": 3683,
+    "copyLossDescription": 3684,
+    "saveDraftBeforeNodeAction": 3685,
+    "copyIndependentNode": 3686,
+    "libraryBackup": 3687,
+    "libraryBackupDescription": 3688,
+    "backupPathPlaceholder": 3689,
+    "backupTargetFullPath": 3690,
+    "prepareBackup": 3691,
+    "createLibraryBackup": 3692,
+    "recycleBin": 3693,
+    "recycleBinDescription": 3694,
+    "noReadableRecoveryRecords": 3695,
+    "restoreName": 3696,
+    "restoreParentDirectory": 3697,
+    "prepareRestore": 3698,
+    "restoreNoteNode": 3699,
+    "exactIntegerPlaceholder": 3700,
+    "updateNativeTemplateRegistration": 3701,
+    "registerCurrentNoteAsTemplate": 3702,
+    "nativeTemplateRegistration": 3703,
+    "templateRegistrationDescription": 3704,
+    "templateNameLabel": 3705,
+    "templatePurposeLabel": 3706,
+    "saveBeforeTemplateRegistration": 3707,
+    "parameterRangeCount": [
+      3708,
+      {
+        "p0": "integer"
+      }
+    ],
+    "parameterStringLiteral": 3709,
+    "parameterBooleanLiteral": 3710,
+    "parameterIntegerLiteral": 3711,
+    "removeParameter": 3712,
+    "parameterNamePlaceholder": 3713,
+    "completeStringLiteral": 3714,
+    "parameterName": 3715,
+    "parameterType": 3716,
+    "allowNone": 3717,
+    "requiredNoDefault": 3718,
+    "provideDefault": 3719,
+    "defaultNone": 3720,
+    "defaultValue": 3721,
+    "defaultContent": 3722,
+    "addSelectionAsParameter": 3723,
+    "saveSelectCompleteParameterRange": 3724,
+    "existingParameterSourceChanged": 3725,
+    "unusedParameterNameRequired": 3726,
+    "parameterRangeOverlap": 3727,
+    "defaultIntegerExactDecimal": 3728,
+    "clearParameterRangesReselect": 3729,
+    "prepareTemplateRegistrationUpdate": 3730,
+    "prepareTemplateRegistration": 3731,
+    "openSaveNativeNoteFirst": 3732,
+    "templateNameRequired": 3733,
+    "parameterSourceVersionChanged": 3734,
+    "registerCurrentNativeNote": 3735,
+    "registerNewTemplateInstead": 3736,
+    "templateCreationDescription": 3737,
+    "noCreationTemplates": 3738,
+    "targetParentDirectory": 3739,
+    "templateSourceVersionUnavailable": 3740,
+    "updateCurrentTemplateRegistration": 3741,
+    "useTemplateDefault": 3742,
+    "omitParameter": 3743,
+    "provideText": 3744,
+    "useNone": 3745,
+    "parameterInputMode": [
+      3746,
+      {
+        "p0": "text"
+      }
+    ],
+    "parameterValue": 3747,
+    "nativeTemplateSource": 3748,
+    "previewTemplate": 3749,
+    "templateParametersOrDraftChanged": 3750,
+    "prepareCreateAndOpen": 3751,
+    "createNoteFromNativeTemplate": 3752,
+    "graphBasisChanged": 3753,
+    "authorSourceOpenedBodyChanged": 3754,
+    "authorSourceOpenedEditField": [
+      3755,
+      {
+        "p0": "text"
+      }
+    ],
+    "headingBasisChanged": 3756,
+    "generatedHeadingSourceUnavailable": 3757,
+    "stopWaiting": 3758,
+    "scanWaitStopped": 3759,
+    "knowledgePanel": 3760,
+    "relationships": 3761,
+    "graph2d": 3762,
+    "headingStructure": 3763,
+    "insertCitation": 3764,
+    "potentialLinks": 3765,
+    "proofreading": 3766,
+    "files": 3767,
+    "templates": 3768,
+    "originalOperationUnconfirmed": [
+      3769,
+      {
+        "p0": "text"
+      }
+    ],
+    "checkOriginalOperation": 3770,
+    "openNoteToViewKnowledge": 3771,
+    "openCurrentNoteLocalGraph": 3772,
+    "citationBasisChanged": 3773,
+    "readingAuthorizedKnowledge": 3774,
+    "readBasisChanged": 3775,
+    "scanFailedLastResultStale": [
+      3776,
+      {
+        "p0": "text"
+      }
+    ],
+    "committedDeliveryPending": 10216,
+    "committedStatusMismatch": 10217
   },
   "export": {
-    "formatDoc": null,
-    "formatWps": null,
-    "formatPdfWithQueries": null,
-    "formatNative": null,
-    "formatBibtex": null,
-    "formatRis": null,
-    "formatExactTypst": null,
-    "externalConversionHostDescription": null,
-    "conversionLossCount": {
-      "p0": "integer"
-    },
-    "fileSizeLimit": null,
-    "fileReadFailedInputRetained": null,
-    "viewFrozenInputFullPreview": null,
-    "detailFormat": null,
-    "detailLayoutTarget": null,
-    "detailParagraphCount": null,
-    "detailResultRowCount": null,
-    "detailColumnOrder": null,
-    "detailResultRows": null,
-    "detailWorksheet": null,
-    "detailName": null,
-    "detailPath": null,
-    "detailSourceByteLength": null,
-    "detailFile": null,
-    "detailFileCount": null,
-    "detailCompleteness": null,
-    "detailFreshness": null,
-    "detailDisplayLimited": null,
-    "detailStylePolicy": null,
-    "detailPublicationProperties": null,
-    "detailOriginalRecordKey": null,
-    "detailCompleteOriginalRecord": null,
-    "detailUnknownFieldsRetained": null,
-    "detailFieldProvenance": null,
-    "detailOriginalField": null,
-    "detailFieldConflicts": null,
-    "detailEmbeddedExactOriginal": null,
-    "detailExternalStandardValue": null,
-    "selectNativePackage": null,
-    "binaryDownloadUnavailable": null,
-    "title": null,
-    "noteInputFrozen": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "viewCurrentNativeSource": null,
-    "generateFile": null,
-    "embeddedQueryResultsFrozen": {
-      "p0": "integer"
-    },
-    "queryInputFrozen": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "text",
-      "p3": "text",
-      "p4": "text"
-    },
-    "completeScope": null,
-    "partialScope": null,
-    "resultLimitSuffix": null,
-    "freshnessUnconfirmedSuffix": null,
-    "useOutputTemplateStyle": null,
-    "retainNativeNoteStyle": null,
-    "outputFormat": null,
-    "reviewCommentsPendingChanges": null,
-    "wordReviewSavedBodyRequired": null,
-    "includeResolvedComments": null,
-    "recheckExecutionSoftware": null,
-    "externalConversionSoftware": null,
-    "legacyOutputConversionDescription": null,
-    "legacyImportConversionDescription": null,
-    "generateViewPreview": null,
-    "confirmFile": null,
-    "downloadConfirmedFile": null,
-    "cancelExternalConversion": null,
-    "optionalOfficeTemplate": null,
-    "acceptListedOutputLosses": null,
-    "importWordNativeBibliography": null,
-    "importCopyNamePlaceholder": null,
-    "inspectOriginalPreviewImport": null,
-    "createPreviewedCopy": null,
-    "importFormat": null,
-    "originalFile": null,
-    "importLocation": null,
-    "newCopyDirectoryName": null,
-    "importOriginalAndIdentityDescription": null,
-    "acceptImportPlanLosses": null,
-    "selectionChangedGenerateNewFrozenFile": null,
-    "failureInputOriginalRetained": {
-      "p0": "text"
-    },
-    "checkingExecutionHost": null,
-    "noBackendForDirection": null,
-    "originalBackendDirectionUnavailable": null,
-    "checkingExecutionSoftwareDirection": null,
-    "directionUnavailable": {
-      "p0": "text"
-    },
-    "legacyBackendNotReported": null,
-    "backendDirectionCapabilitiesIncomplete": null,
-    "externalCancellationRequested": null,
-    "notePropertiesUnreadable": null,
-    "checkingTemplateNoNewOutput": null,
-    "readingTemplateSlots": null,
-    "templateSlotsUnrecognized": null,
-    "templateStandardSlotsChecked": null,
-    "templateCheckedChooseContent": null,
-    "templateCheckFailedNoOutput": null,
-    "selectedTemplate": null,
-    "removeTemplate": null,
-    "recheckTemplate": null,
-    "templateNotAccepted": null,
-    "templateNoFillableSlots": null,
-    "templateSlotUnsupported": null,
-    "retainTemplateContent": null,
-    "noteBody": null,
-    "propertyChoice": {
-      "p0": "text"
-    },
-    "fixedTextThisOutput": null,
-    "frozenQueryResultThisOutput": null,
-    "retainExistingMapping": {
-      "p0": "text"
-    },
-    "slotContentControl": null,
-    "slotCellName": null,
-    "slotNamedRange": null,
-    "slotFixedText": {
-      "p0": "text"
-    },
-    "externalBackendUnavailable": null,
-    "checkingOriginalOutput": null,
-    "generatingVerifyingFrozenFile": null,
-    "generatedFileSize": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "fileInformation": null,
-    "fileId": {
-      "p0": "text"
-    },
-    "fileConfirmedSameBytes": null,
-    "exactFileGeneratedAwaitingConfirmation": null,
-    "confirmingSamePreviewedFile": null,
-    "fileConfirmedDownloadable": null,
-    "receivingVerifyingConfirmedFile": null,
-    "confirmedBytesHandedToBrowser": null,
-    "uploadedOriginalRetained": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "checkingWordCaptionsObjects": null,
-    "checkingBibliographyRecordsMapping": null,
-    "wordCaptionAnalysisIncomplete": null,
-    "wordOriginalCheckedCaptionDescription": null,
-    "bibliographyRecordCount": {
-      "p0": "integer"
-    },
-    "viewBibliographyRecordsProvenanceConflicts": null,
-    "bibliographyConflictCount": {
-      "p0": "integer"
-    },
-    "bibliographyConflictsRetained": null,
-    "bibliographyMappingChecked": null,
-    "captionProposalUnavailable": null,
-    "completeConflictFreeMappingRequired": null,
-    "recheckWordCaptions": null,
-    "recheckBibliographyOriginal": null,
-    "wordCaptionCandidateCount": {
-      "p0": "integer"
-    },
-    "captionPairingDescription": null,
-    "noPairableSeqCaptions": null,
-    "chooseCaptionOwner": null,
-    "chooseCaptionKind": null,
-    "chooseCaptionPosition": null,
-    "captionKind": null,
-    "captionPosition": null,
-    "captionBodyEditable": null,
-    "confirmCaptionPairing": null,
-    "originalLocationRetainedAwaitingPreview": null,
-    "finishOriginalInspectionBeforePrepare": null,
-    "importLocationAndNameRequired": null,
-    "checkingOriginalPreparingImport": null,
-    "wordImportReviewCounts": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "wordRevisionsBaselineDescription": null,
-    "bodyPreviewTruncated": null,
-    "unlocatedRetainedOnOriginal": null,
-    "insertionPointOrReply": null,
-    "viewExternalConversionOriginalIntermediate": null,
-    "importPlanPrepared": null,
-    "committingSameImportPlan": null,
-    "importCommittedOpenedActualNote": null,
-    "importCommittedActualCopyDirectory": {
-      "p0": "text"
-    },
-    "importCommittedCannotOpenActualCopy": null,
-    "importCommittedReceiptLocationMissing": null,
-    "xlsxTemplateDescription": null,
-    "officeTemplateDescription": null,
-    "nativePackageDescription": null,
-    "formatNoOfficeTemplate": null,
-    "checkOriginalOutput": null,
-    "viewGeneratedFile": null,
-    "checkOriginalConfirmation": null,
-    "downloadSameFileAgain": null,
-    "checkOriginalImportPreview": null,
-    "refreshImportedCopy": null,
-    "checkOriginalImportResult": null,
-    "requestingCancellation": null,
-    "openNoteBeforeOutputImport": null
+    "formatDoc": 3777,
+    "formatWps": 3778,
+    "formatPdfWithQueries": 3779,
+    "formatNative": 3780,
+    "formatBibtex": 3781,
+    "formatRis": 3782,
+    "formatExactTypst": 3783,
+    "externalConversionHostDescription": 3784,
+    "conversionLossCount": [
+      3785,
+      {
+        "p0": "integer"
+      }
+    ],
+    "fileSizeLimit": 3786,
+    "fileReadFailedInputRetained": 3787,
+    "viewFrozenInputFullPreview": 3788,
+    "detailFormat": 3789,
+    "detailLayoutTarget": 3790,
+    "detailParagraphCount": 3791,
+    "detailResultRowCount": 3792,
+    "detailColumnOrder": 3793,
+    "detailResultRows": 3794,
+    "detailWorksheet": 3795,
+    "detailName": 3796,
+    "detailPath": 3797,
+    "detailSourceByteLength": 3798,
+    "detailFile": 3799,
+    "detailFileCount": 3800,
+    "detailCompleteness": 3801,
+    "detailFreshness": 3802,
+    "detailDisplayLimited": 3803,
+    "detailStylePolicy": 3804,
+    "detailPublicationProperties": 3805,
+    "detailOriginalRecordKey": 3806,
+    "detailCompleteOriginalRecord": 3807,
+    "detailUnknownFieldsRetained": 3808,
+    "detailFieldProvenance": 3809,
+    "detailOriginalField": 3810,
+    "detailFieldConflicts": 3811,
+    "detailEmbeddedExactOriginal": 3812,
+    "detailExternalStandardValue": 3813,
+    "selectNativePackage": 3814,
+    "binaryDownloadUnavailable": 3815,
+    "title": 3816,
+    "noteInputFrozen": [
+      3817,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "viewCurrentNativeSource": 3818,
+    "generateFile": 3819,
+    "embeddedQueryResultsFrozen": [
+      3820,
+      {
+        "p0": "integer"
+      }
+    ],
+    "queryInputFrozen": [
+      3821,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "text",
+        "p3": "text",
+        "p4": "text"
+      }
+    ],
+    "completeScope": 3822,
+    "partialScope": 3823,
+    "resultLimitSuffix": 3824,
+    "freshnessUnconfirmedSuffix": 3825,
+    "useOutputTemplateStyle": 3826,
+    "retainNativeNoteStyle": 3827,
+    "outputFormat": 3828,
+    "reviewCommentsPendingChanges": 3829,
+    "wordReviewSavedBodyRequired": 3830,
+    "includeResolvedComments": 3831,
+    "recheckExecutionSoftware": 3832,
+    "externalConversionSoftware": 3833,
+    "legacyOutputConversionDescription": 3834,
+    "legacyImportConversionDescription": 3835,
+    "generateViewPreview": 3836,
+    "confirmFile": 3837,
+    "downloadConfirmedFile": 3838,
+    "cancelExternalConversion": 3839,
+    "optionalOfficeTemplate": 3840,
+    "acceptListedOutputLosses": 3841,
+    "importWordNativeBibliography": 3842,
+    "importCopyNamePlaceholder": 3843,
+    "inspectOriginalPreviewImport": 3844,
+    "createPreviewedCopy": 3845,
+    "importFormat": 3846,
+    "originalFile": 3847,
+    "importLocation": 3848,
+    "newCopyDirectoryName": 3849,
+    "importOriginalAndIdentityDescription": 3850,
+    "acceptImportPlanLosses": 3851,
+    "selectionChangedGenerateNewFrozenFile": 3852,
+    "failureInputOriginalRetained": [
+      3853,
+      {
+        "p0": "text"
+      }
+    ],
+    "checkingExecutionHost": 3854,
+    "noBackendForDirection": 3855,
+    "originalBackendDirectionUnavailable": 3856,
+    "checkingExecutionSoftwareDirection": 3857,
+    "directionUnavailable": [
+      3858,
+      {
+        "p0": "text"
+      }
+    ],
+    "legacyBackendNotReported": 3859,
+    "backendDirectionCapabilitiesIncomplete": 3860,
+    "externalCancellationRequested": 3861,
+    "notePropertiesUnreadable": 3862,
+    "checkingTemplateNoNewOutput": 3863,
+    "readingTemplateSlots": 3864,
+    "templateSlotsUnrecognized": 3865,
+    "templateStandardSlotsChecked": 3866,
+    "templateCheckedChooseContent": 3867,
+    "templateCheckFailedNoOutput": 3868,
+    "selectedTemplate": 3869,
+    "removeTemplate": 3870,
+    "recheckTemplate": 3871,
+    "templateNotAccepted": 3872,
+    "templateNoFillableSlots": 3873,
+    "templateSlotUnsupported": 3874,
+    "retainTemplateContent": 3875,
+    "noteBody": 3876,
+    "propertyChoice": [
+      3877,
+      {
+        "p0": "text"
+      }
+    ],
+    "fixedTextThisOutput": 3878,
+    "frozenQueryResultThisOutput": 3879,
+    "retainExistingMapping": [
+      3880,
+      {
+        "p0": "text"
+      }
+    ],
+    "slotContentControl": 3881,
+    "slotCellName": 3882,
+    "slotNamedRange": 3883,
+    "slotFixedText": [
+      3884,
+      {
+        "p0": "text"
+      }
+    ],
+    "externalBackendUnavailable": 3885,
+    "checkingOriginalOutput": 3886,
+    "generatingVerifyingFrozenFile": 3887,
+    "generatedFileSize": [
+      3888,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "fileInformation": 3889,
+    "fileId": [
+      3890,
+      {
+        "p0": "text"
+      }
+    ],
+    "fileConfirmedSameBytes": 3891,
+    "exactFileGeneratedAwaitingConfirmation": 3892,
+    "confirmingSamePreviewedFile": 3893,
+    "fileConfirmedDownloadable": 3894,
+    "receivingVerifyingConfirmedFile": 3895,
+    "confirmedBytesHandedToBrowser": 3896,
+    "uploadedOriginalRetained": [
+      3897,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "checkingWordCaptionsObjects": 3898,
+    "checkingBibliographyRecordsMapping": 3899,
+    "wordCaptionAnalysisIncomplete": 3900,
+    "wordOriginalCheckedCaptionDescription": 3901,
+    "bibliographyRecordCount": [
+      3902,
+      {
+        "p0": "integer"
+      }
+    ],
+    "viewBibliographyRecordsProvenanceConflicts": 3903,
+    "bibliographyConflictCount": [
+      3904,
+      {
+        "p0": "integer"
+      }
+    ],
+    "bibliographyConflictsRetained": 3905,
+    "bibliographyMappingChecked": 3906,
+    "captionProposalUnavailable": 3907,
+    "completeConflictFreeMappingRequired": 3908,
+    "recheckWordCaptions": 3909,
+    "recheckBibliographyOriginal": 3910,
+    "wordCaptionCandidateCount": [
+      3911,
+      {
+        "p0": "integer"
+      }
+    ],
+    "captionPairingDescription": 3912,
+    "noPairableSeqCaptions": 3913,
+    "chooseCaptionOwner": 3914,
+    "chooseCaptionKind": 3915,
+    "chooseCaptionPosition": 3916,
+    "captionKind": 3917,
+    "captionPosition": 3918,
+    "captionBodyEditable": 3919,
+    "confirmCaptionPairing": 3920,
+    "originalLocationRetainedAwaitingPreview": 3921,
+    "finishOriginalInspectionBeforePrepare": 3922,
+    "importLocationAndNameRequired": 3923,
+    "checkingOriginalPreparingImport": 3924,
+    "wordImportReviewCounts": [
+      3925,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "wordRevisionsBaselineDescription": 3926,
+    "bodyPreviewTruncated": 3927,
+    "unlocatedRetainedOnOriginal": 3928,
+    "insertionPointOrReply": 3929,
+    "viewExternalConversionOriginalIntermediate": 3930,
+    "importPlanPrepared": 3931,
+    "committingSameImportPlan": 3932,
+    "importCommittedOpenedActualNote": 3933,
+    "importCommittedActualCopyDirectory": [
+      3934,
+      {
+        "p0": "text"
+      }
+    ],
+    "importCommittedCannotOpenActualCopy": 3935,
+    "importCommittedReceiptLocationMissing": 3936,
+    "xlsxTemplateDescription": 3937,
+    "officeTemplateDescription": 3938,
+    "nativePackageDescription": 3939,
+    "formatNoOfficeTemplate": 3940,
+    "checkOriginalOutput": 3941,
+    "viewGeneratedFile": 3942,
+    "checkOriginalConfirmation": 3943,
+    "downloadSameFileAgain": 3944,
+    "checkOriginalImportPreview": 3945,
+    "refreshImportedCopy": 3946,
+    "checkOriginalImportResult": 3947,
+    "requestingCancellation": 3948,
+    "openNoteBeforeOutputImport": 3949
   },
   "hostedLibrary": {
-    "fullConfigurationSource": null,
-    "recoveryCacheRemovalFailed": null,
-    "catalogRoleEligibilityMissing": null,
-    "configurationRole": null,
-    "configurationAndDefaultStyle": null,
-    "configurationSeparateFromBody": null,
-    "styleExecutionGranted": null,
-    "styleExecutionNotGranted": null,
-    "roleUnreadable": null,
-    "originalOperationNeedsCheck": null,
-    "selectRoleReadExactConfiguration": null,
-    "operationIncompleteInputRetained": null,
-    "readRoleOrSourceMismatch": null,
-    "serverBasisChangedCompare": null,
-    "exactConfigurationRead": null,
-    "readButRecoveryUnavailable": null,
-    "newInputOriginalRequestFrozen": null,
-    "inputRetainedNotPrepared": null,
-    "inputRecoveryRequiredBeforeSend": null,
-    "readWritableConfigurationFirst": null,
-    "originalOperationPersistenceFailed": {
-      "p0": "text"
-    },
-    "checkPreparedPreviewContextChanged": null,
-    "planPreparedCheckExactSource": null,
-    "originalOperationStatus": {
-      "p0": "text"
-    },
-    "operationCommittedRereadBasis": null,
-    "operationEndedRereadBasis": null,
-    "receiptCacheUpdateFailed": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "recoveryUnparseable": null,
-    "discardCorruptRecovery": null,
-    "configurationInstalled": null,
-    "roleNotInstalledExplicitCreate": null,
-    "automaticallyApplyDefaultStyle": null,
-    "enableHostedStyle": null,
-    "nativeStyleControls": null,
-    "styleControlLabel": {
-      "p0": "text"
-    },
-    "styleControlsSourceBoundary": null,
-    "unmappedOriginalControl": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "discardOriginalControlInput": {
-      "p0": "text"
-    },
-    "discardControlInputUseSource": null,
-    "siblingReorderGranted": null,
-    "siblingReorderNotGranted": null,
-    "sharedProcessingSuggestions": null,
-    "sharedProcessingAndVocabulary": null,
-    "sharedProcessingDescription": null,
-    "settingsVersionUnsupported": null,
-    "addSharedProcessingSuggestion": null,
-    "defaultProcessingLanguages": null,
-    "processingRuleSummary": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "processingSettingsCannotParseSafely": null,
-    "fullNativeStyleSource": null,
-    "fullJsonConfigurationSource": null,
-    "configurationBasisChangedBothRetained": null,
-    "originalReadBasis": null,
-    "currentServerConfiguration": null,
-    "confirmCurrentSourceAsNewBasis": null,
-    "checkOriginalBeforeNewBasis": null,
-    "hostedAuthorSiblingOrder": null,
-    "authorSiblingOrder": null,
-    "authorOrderDescription": null,
-    "authorOrderParent": null,
-    "readCompleteAuthorChildren": null,
-    "childrenOrSettingsBasisChanged": null,
-    "noAuthorizedNavigationParent": null,
-    "childrenIncompleteCannotReorder": null,
-    "jsonIncomplete": null,
-    "parentOrderNotReferenceArray": null,
-    "originalStableObject": null,
-    "jsonChangedInputNotOverwritten": null,
-    "navigationOrdersInvalid": null,
-    "authorOrderAction": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "readConfiguration": null,
-    "prepareConfigurationChanges": null,
-    "originalConfigurationReceipt": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "committedFactNotCurrentBasisSuffix": null,
-    "notTreatedAsSavedSuffix": null,
-    "checkOriginalConfigurationOperation": null,
-    "configurationBeforeOriginalPlan": null,
-    "configurationAfterOriginalPlan": null,
-    "originalPlanLibraryStyle": {
-      "p0": "text"
-    },
-    "styleEnabled": null,
-    "styleDisabled": null,
-    "inputDiffersFromFrozenProposal": null,
-    "queryOriginalConfigurationOperation": null,
-    "retryOriginalPrepareRequest": null,
-    "endOriginalOperationKeepInput": null,
-    "retryOriginalCommitRequest": null,
-    "confirmOriginalConfigurationPlan": null
+    "fullConfigurationSource": 3950,
+    "recoveryCacheRemovalFailed": 3951,
+    "catalogRoleEligibilityMissing": 3952,
+    "configurationRole": 3953,
+    "configurationAndDefaultStyle": 3954,
+    "configurationSeparateFromBody": 3955,
+    "styleExecutionGranted": 3956,
+    "styleExecutionNotGranted": 3957,
+    "roleUnreadable": 3958,
+    "originalOperationNeedsCheck": 3959,
+    "selectRoleReadExactConfiguration": 3960,
+    "operationIncompleteInputRetained": 3961,
+    "readRoleOrSourceMismatch": 3962,
+    "serverBasisChangedCompare": 3963,
+    "exactConfigurationRead": 3964,
+    "readButRecoveryUnavailable": 3965,
+    "newInputOriginalRequestFrozen": 3966,
+    "inputRetainedNotPrepared": 3967,
+    "inputRecoveryRequiredBeforeSend": 3968,
+    "readWritableConfigurationFirst": 3969,
+    "originalOperationPersistenceFailed": [
+      3970,
+      {
+        "p0": "text"
+      }
+    ],
+    "checkPreparedPreviewContextChanged": 3971,
+    "planPreparedCheckExactSource": 3972,
+    "originalOperationStatus": [
+      3973,
+      {
+        "p0": "text"
+      }
+    ],
+    "operationCommittedRereadBasis": 3974,
+    "operationEndedRereadBasis": 3975,
+    "receiptCacheUpdateFailed": [
+      3976,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "recoveryUnparseable": 3977,
+    "discardCorruptRecovery": 3978,
+    "configurationInstalled": 3979,
+    "roleNotInstalledExplicitCreate": 3980,
+    "automaticallyApplyDefaultStyle": 3981,
+    "enableHostedStyle": 3982,
+    "nativeStyleControls": 3983,
+    "styleControlLabel": [
+      3984,
+      {
+        "p0": "text"
+      }
+    ],
+    "styleControlsSourceBoundary": 3985,
+    "unmappedOriginalControl": [
+      3986,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "discardOriginalControlInput": [
+      3987,
+      {
+        "p0": "text"
+      }
+    ],
+    "discardControlInputUseSource": 3988,
+    "siblingReorderGranted": 3989,
+    "siblingReorderNotGranted": 3990,
+    "sharedProcessingSuggestions": 3991,
+    "sharedProcessingAndVocabulary": 3992,
+    "sharedProcessingDescription": 3993,
+    "settingsVersionUnsupported": 3994,
+    "addSharedProcessingSuggestion": 3995,
+    "defaultProcessingLanguages": 3996,
+    "processingRuleSummary": [
+      3997,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "processingSettingsCannotParseSafely": 3998,
+    "fullNativeStyleSource": 3999,
+    "fullJsonConfigurationSource": 4000,
+    "configurationBasisChangedBothRetained": 4001,
+    "originalReadBasis": 4002,
+    "currentServerConfiguration": 4003,
+    "confirmCurrentSourceAsNewBasis": 4004,
+    "checkOriginalBeforeNewBasis": 4005,
+    "hostedAuthorSiblingOrder": 4006,
+    "authorSiblingOrder": 4007,
+    "authorOrderDescription": 4008,
+    "authorOrderParent": 4009,
+    "readCompleteAuthorChildren": 4010,
+    "childrenOrSettingsBasisChanged": 4011,
+    "noAuthorizedNavigationParent": 4012,
+    "childrenIncompleteCannotReorder": 4013,
+    "jsonIncomplete": 4014,
+    "parentOrderNotReferenceArray": 4015,
+    "originalStableObject": 4016,
+    "jsonChangedInputNotOverwritten": 4017,
+    "navigationOrdersInvalid": 4018,
+    "authorOrderAction": [
+      4019,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "readConfiguration": 4020,
+    "prepareConfigurationChanges": 4021,
+    "originalConfigurationReceipt": [
+      4022,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "committedFactNotCurrentBasisSuffix": 4023,
+    "notTreatedAsSavedSuffix": 4024,
+    "checkOriginalConfigurationOperation": 4025,
+    "configurationBeforeOriginalPlan": 4026,
+    "configurationAfterOriginalPlan": 4027,
+    "originalPlanLibraryStyle": [
+      4028,
+      {
+        "p0": "text"
+      }
+    ],
+    "styleEnabled": 4029,
+    "styleDisabled": 4030,
+    "inputDiffersFromFrozenProposal": 4031,
+    "queryOriginalConfigurationOperation": 4032,
+    "retryOriginalPrepareRequest": 4033,
+    "endOriginalOperationKeepInput": 4034,
+    "retryOriginalCommitRequest": 4035,
+    "confirmOriginalConfigurationPlan": 4036
   },
   "hostedLinks": {
-    "targetCurrentlyUnavailable": null,
-    "targetNotFoundInAuthorizedScope": null,
-    "targetOrFragmentAmbiguous": null,
-    "targetFragmentMissing": null,
-    "originalAddressInvalid": null,
-    "externalAddress": null,
-    "inDocumentReference": null,
-    "propertyOwnerOpenedNoExactSource": null,
-    "sourceNoteOpenedBodyChanged": null,
-    "readLinksMentions": null,
-    "stopWaitingForScan": null,
-    "scanWaitStopped": null,
-    "authorizedScanScopeDescription": null,
-    "linksAndPotentialMentions": null,
-    "scanFailedRetainedResultStale": null,
-    "readIncompleteDraftLinksRetained": null,
-    "authorizationChangedReconnect": null,
-    "openAuthorizedNoteFirst": null,
-    "fieldOrDictionaryScopeUnconfirmed": null,
-    "linkScopeOrFormatUnconfirmed": null,
-    "linksReadForAuthorizedScope": null,
-    "scanIncompleteConfirmedResultsOnly": null,
-    "draftOrDisplayBasisChanged": null,
-    "inputChangedBeforeConversion": null,
-    "conversionRequiresWritableCheckedDraft": null,
-    "conversionAddedToDraftUndo": null,
-    "draftChangedBeforeCopy": null,
-    "copyReceiptOriginalLinkMismatch": null,
-    "fullNativeLinkCopied": null,
-    "targetAddressCopied": null,
-    "openAuthorizedTarget": null,
-    "openSourceNote": null,
-    "selectSourceOccurrence": null,
-    "linkAddressForm": {
-      "p0": "text"
-    },
-    "retainOriginal": null,
-    "convertThisLink": null,
-    "copyTargetAddress": null,
-    "mentionTextRange": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "openCandidate": null,
-    "convertRangeToLink": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "excludeTargetDescription": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "pageAuthorizationScope": null,
-    "ignoreTermDescription": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "mentionNoUniqueWritableRange": null,
-    "relationshipGraph": null,
-    "authorSourceOpenedEditAuthorizedField": {
-      "p0": "text"
-    },
-    "generatedHeadingAddressUnavailable": null,
-    "stableIdBacklinks": null,
-    "currentPathIncomingLinks": null,
-    "partialScanNoConfirmedResults": null,
-    "authorizedScopeNoResults": null,
-    "compiledHtmlLinks": null,
-    "compiledOccurrenceReadOnly": null,
-    "propertyReferences": null,
-    "authorizedExactFieldReferencesOnly": null,
-    "propertyReferenceResolutionIncomplete": null,
-    "showPotentialMentions": null,
-    "potentialMentions": null,
-    "potentialMentionDescription": null,
-    "titlesNamesOnly": null,
-    "textOrDictionaryIncomplete": null,
-    "logicalFragmentPartiallyScanned": null
+    "targetCurrentlyUnavailable": 4037,
+    "targetNotFoundInAuthorizedScope": 4038,
+    "targetOrFragmentAmbiguous": 4039,
+    "targetFragmentMissing": 4040,
+    "originalAddressInvalid": 4041,
+    "externalAddress": 4042,
+    "inDocumentReference": 4043,
+    "propertyOwnerOpenedNoExactSource": 4044,
+    "sourceNoteOpenedBodyChanged": 4045,
+    "readLinksMentions": 4046,
+    "stopWaitingForScan": 4047,
+    "scanWaitStopped": 4048,
+    "authorizedScanScopeDescription": 4049,
+    "linksAndPotentialMentions": 4050,
+    "scanFailedRetainedResultStale": 4051,
+    "readIncompleteDraftLinksRetained": 4052,
+    "authorizationChangedReconnect": 4053,
+    "openAuthorizedNoteFirst": 4054,
+    "fieldOrDictionaryScopeUnconfirmed": 4055,
+    "linkScopeOrFormatUnconfirmed": 4056,
+    "linksReadForAuthorizedScope": 4057,
+    "scanIncompleteConfirmedResultsOnly": 4058,
+    "draftOrDisplayBasisChanged": 4059,
+    "inputChangedBeforeConversion": 4060,
+    "conversionRequiresWritableCheckedDraft": 4061,
+    "conversionAddedToDraftUndo": 4062,
+    "draftChangedBeforeCopy": 4063,
+    "copyReceiptOriginalLinkMismatch": 4064,
+    "fullNativeLinkCopied": 4065,
+    "targetAddressCopied": 4066,
+    "openAuthorizedTarget": 4067,
+    "openSourceNote": 4068,
+    "selectSourceOccurrence": 4069,
+    "linkAddressForm": [
+      4070,
+      {
+        "p0": "text"
+      }
+    ],
+    "retainOriginal": 4071,
+    "convertThisLink": 4072,
+    "copyTargetAddress": 4073,
+    "mentionTextRange": [
+      4074,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "openCandidate": 4075,
+    "convertRangeToLink": [
+      4076,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "excludeTargetDescription": [
+      4077,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "pageAuthorizationScope": 4078,
+    "ignoreTermDescription": [
+      4079,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "mentionNoUniqueWritableRange": 4080,
+    "relationshipGraph": 4081,
+    "authorSourceOpenedEditAuthorizedField": [
+      4082,
+      {
+        "p0": "text"
+      }
+    ],
+    "generatedHeadingAddressUnavailable": 4083,
+    "stableIdBacklinks": 4084,
+    "currentPathIncomingLinks": 4085,
+    "partialScanNoConfirmedResults": 4086,
+    "authorizedScopeNoResults": 4087,
+    "compiledHtmlLinks": 4088,
+    "compiledOccurrenceReadOnly": 4089,
+    "propertyReferences": 4090,
+    "authorizedExactFieldReferencesOnly": 4091,
+    "propertyReferenceResolutionIncomplete": 4092,
+    "showPotentialMentions": 4093,
+    "potentialMentions": 4094,
+    "potentialMentionDescription": 4095,
+    "titlesNamesOnly": 4096,
+    "textOrDictionaryIncomplete": 4097,
+    "logicalFragmentPartiallyScanned": 4098
   },
   "relationshipDiagnostics": {
-    "personalRulePreview": null,
-    "personalRulePreviewSummary": {
-      "p0": "integer"
-    },
-    "savePersonalRule": null,
-    "ruleSaveFailedPreviewRetained": null,
-    "personalRuleCount": {
-      "p0": "integer"
-    },
-    "ruleIgnoreIssue": null,
-    "ruleExpectedIsolation": null,
-    "ruleIgnoreTerm": null,
-    "ruleExcludeTarget": null,
-    "scopeAuthorizedRange": null,
-    "removeRule": null,
-    "preferenceSaveFailedRetry": null,
-    "undoPreferenceChange": null,
-    "preferenceSaveFailedOriginalRetained": null,
-    "issueMissingInternalFragment": null,
-    "issueAmbiguousTargetOrFragment": null,
-    "issueUnavailableTargetOrFragment": null,
-    "relationshipDiagnostics": null,
-    "notScannedRefresh": null,
-    "scanScopeSummary": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "declaredScopeComplete": null,
-    "scanIncompleteIsolationUnproven": null,
-    "relationshipResultTabs": null,
-    "visibleKnownIssueCounts": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "searchNoMatch": null,
-    "filterNoResults": null,
-    "emptyAuthorizedScope": null,
-    "noLinkIssuesInScope": null,
-    "partialScanNoIssues": null,
-    "propertyOwnerNoExactSource": {
-      "p0": "text"
-    },
-    "locateSource": null,
-    "targetExistsFragmentIndependent": null,
-    "openTargetNoteOnly": null,
-    "ignoreThisIssue": null,
-    "ignoreIssueScopeDescription": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "ignoredActualConnectionRetained": null,
-    "visibleCheckedNodeCounts": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "filterNoKnownResults": null,
-    "authorizedNodeNoDirectory": null,
-    "resultsGroup": null,
-    "stateActuallyIsolated": null,
-    "stateInvalidOutgoing": null,
-    "stateIncompleteIsolationUnproven": null,
-    "stateConnected": null,
-    "nodeConnectionSummary": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "integer",
-      "p3": "integer",
-      "p4": "text",
-      "p5": "text"
-    },
-    "noKnownIncomingSuffix": null,
-    "expectedIsolationSuffix": null,
-    "markExpectedIsolation": null,
-    "exactObjectDescription": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "tabLinkIssues": null,
-    "tabIsolatedNodes": null,
-    "searchDiagnostics": null,
-    "clearSearch": null,
-    "issueGrouping": null,
-    "groupByTarget": null,
-    "groupBySource": null,
-    "groupByOccurrence": null,
-    "issueStatus": null,
-    "allIssues": null,
-    "isolationFilter": null,
-    "isolatedInvalidIncomplete": null,
-    "noIncomingIndependentFilter": null,
-    "isolationLayout": null,
-    "groupByDirectory": null,
-    "includeIgnoredIssues": null
+    "personalRulePreview": 4099,
+    "personalRulePreviewSummary": [
+      4100,
+      {
+        "p0": "integer"
+      }
+    ],
+    "savePersonalRule": 4101,
+    "ruleSaveFailedPreviewRetained": 4102,
+    "personalRuleCount": [
+      4103,
+      {
+        "p0": "integer"
+      }
+    ],
+    "ruleIgnoreIssue": 4104,
+    "ruleExpectedIsolation": 4105,
+    "ruleIgnoreTerm": 4106,
+    "ruleExcludeTarget": 4107,
+    "scopeAuthorizedRange": 4108,
+    "removeRule": 4109,
+    "preferenceSaveFailedRetry": 4110,
+    "undoPreferenceChange": 4111,
+    "preferenceSaveFailedOriginalRetained": 4112,
+    "issueMissingInternalFragment": 4113,
+    "issueAmbiguousTargetOrFragment": 4114,
+    "issueUnavailableTargetOrFragment": 4115,
+    "relationshipDiagnostics": 4116,
+    "notScannedRefresh": 4117,
+    "scanScopeSummary": [
+      4118,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "declaredScopeComplete": 4119,
+    "scanIncompleteIsolationUnproven": 4120,
+    "relationshipResultTabs": 4121,
+    "visibleKnownIssueCounts": [
+      4122,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "searchNoMatch": 4123,
+    "filterNoResults": 4124,
+    "emptyAuthorizedScope": 4125,
+    "noLinkIssuesInScope": 4126,
+    "partialScanNoIssues": 4127,
+    "propertyOwnerNoExactSource": [
+      4128,
+      {
+        "p0": "text"
+      }
+    ],
+    "locateSource": 4129,
+    "targetExistsFragmentIndependent": 4130,
+    "openTargetNoteOnly": 4131,
+    "ignoreThisIssue": 4132,
+    "ignoreIssueScopeDescription": [
+      4133,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "ignoredActualConnectionRetained": 4134,
+    "visibleCheckedNodeCounts": [
+      4135,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "filterNoKnownResults": 4136,
+    "authorizedNodeNoDirectory": 4137,
+    "resultsGroup": 4138,
+    "stateActuallyIsolated": 4139,
+    "stateInvalidOutgoing": 4140,
+    "stateIncompleteIsolationUnproven": 4141,
+    "stateConnected": 4142,
+    "nodeConnectionSummary": [
+      4143,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "integer",
+        "p3": "integer",
+        "p4": "text",
+        "p5": "text"
+      }
+    ],
+    "noKnownIncomingSuffix": 4144,
+    "expectedIsolationSuffix": 4145,
+    "markExpectedIsolation": 4146,
+    "exactObjectDescription": [
+      4147,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "tabLinkIssues": 4148,
+    "tabIsolatedNodes": 4149,
+    "searchDiagnostics": 4150,
+    "clearSearch": 4151,
+    "issueGrouping": 4152,
+    "groupByTarget": 4153,
+    "groupBySource": 4154,
+    "groupByOccurrence": 4155,
+    "issueStatus": 4156,
+    "allIssues": 4157,
+    "isolationFilter": 4158,
+    "isolatedInvalidIncomplete": 4159,
+    "noIncomingIndependentFilter": 4160,
+    "isolationLayout": 4161,
+    "groupByDirectory": 4162,
+    "includeIgnoredIssues": 4163
   },
   "error.core": {
-    "ioFailure": null,
-    "jsonFailure": null,
-    "committedDraftUpdateUnavailable": null,
-    "windowsFileProtectionFailed": null,
-    "retainForeignDeviceState": null,
-    "desktopPreferenceRevisionChanged": null,
-    "actorFeatureUnavailable": null,
-    "actorLibraryUnbound": null,
-    "actorFeatureNotPrepared": null,
-    "actorFeaturePlanUnavailable": null,
-    "actorFeatureWorkspaceMismatch": null,
-    "actorLibraryWorkspaceChanged": null,
-    "competingSettingsInputs": null,
-    "missingSettingsDependency": null,
-    "originalSettingsChanged": null,
-    "snapshotFileCount": {
-      "limit": "integer"
-    },
-    "snapshotLimitUnsupported": null,
-    "recoveryInstallationUnresolved": {
-      "operationId": "text"
-    },
-    "pendingOriginalOperation": {
-      "operationId": "text"
-    },
-    "testInterrupted": {
-      "point": "text"
-    },
-    "concurrentSemanticDependency": {
-      "object": "text"
-    },
-    "changedSemanticDependency": {
-      "object": "text"
-    },
-    "originalWriterEvidenceRequired": null,
-    "existingProfilePhysicalIdentityChanged": null,
-    "existingProfileDeviceIdentityChanged": null
+    "ioFailure": 4305,
+    "jsonFailure": 4306,
+    "committedDraftUpdateUnavailable": 9277,
+    "windowsFileProtectionFailed": 9278,
+    "retainForeignDeviceState": 9279,
+    "desktopPreferenceRevisionChanged": 9280,
+    "actorFeatureUnavailable": 9281,
+    "actorLibraryUnbound": 9282,
+    "actorFeatureNotPrepared": 9283,
+    "actorFeaturePlanUnavailable": 9284,
+    "actorFeatureWorkspaceMismatch": 9285,
+    "actorLibraryWorkspaceChanged": 9286,
+    "competingSettingsInputs": 9287,
+    "missingSettingsDependency": 9288,
+    "originalSettingsChanged": 9289,
+    "snapshotFileCount": [
+      9290,
+      {
+        "limit": "integer"
+      }
+    ],
+    "snapshotLimitUnsupported": 9291,
+    "recoveryInstallationUnresolved": [
+      9292,
+      {
+        "operationId": "text"
+      }
+    ],
+    "pendingOriginalOperation": [
+      9293,
+      {
+        "operationId": "text"
+      }
+    ],
+    "testInterrupted": [
+      9294,
+      {
+        "point": "text"
+      }
+    ],
+    "concurrentSemanticDependency": [
+      9295,
+      {
+        "object": "text"
+      }
+    ],
+    "changedSemanticDependency": [
+      9296,
+      {
+        "object": "text"
+      }
+    ],
+    "originalWriterEvidenceRequired": 9297,
+    "existingProfilePhysicalIdentityChanged": 10478,
+    "existingProfileDeviceIdentityChanged": 10479
   },
   "error.core.authorOrder": {
-    "siblingOrderRequiresCanonicalNodeRefOrDirectoryRefIdentities": null,
-    "workspaceSettingsRequireObjectWithVersion1": null,
-    "navigationOrdersMustObject": null,
-    "oneSettingsObjectCannotOrderMultipleWorkspaces": null,
-    "eachParentOrderMustArrayOfTypedReferences": null,
-    "navigationOrderExceeds5000MemberBudget": null,
-    "orderedChildMustTypedReference": null,
-    "orderedChildrenMustUniqueSameWorkspaceIdentitiesDistinctFromTheirParent": null,
-    "navigationOrderBelongsToAnotherWorkspace": null,
-    "orderedParentBelongsToAnotherWorkspace": null,
-    "parentNeedsOneCurrentAdmittedNavigationIdentity": null,
-    "parentHasNoLivePlacement": null,
-    "previouslyCommittedSettingsMissingRecoverOriginalObjectBeforeAuthorReordering": null,
-    "readExactNavigationSettingsSnapshotFirst": null,
-    "orderBasisBelongsToAnotherObject": null,
-    "previouslyCommittedSettingsCannotRecreatedFromEmptyOrderBasis": null,
-    "reorderingRequiresEveryCurrentAdmittedDirectChildExactlyOnce": null,
-    "cancelRequiresExactOriginalNavigationSettingsPlan": null,
-    "originalInstallationMayHaveEffectsInspectRecoveryInstead": null,
-    "recoverMissingCommittedSettingsBeforeWritingNewAuthorOrder": null,
-    "reorderingRequiresCompleteCurrentAdmittedDirectChildSet": null,
-    "orderedParentLostPlacement": null,
-    "siblingInventoryIncomplete": null,
-    "siblingDirectoryObservationExceededBudget": null
+    "siblingOrderRequiresCanonicalNodeRefOrDirectoryRefIdentities": 4307,
+    "workspaceSettingsRequireObjectWithVersion1": 4308,
+    "navigationOrdersMustObject": 4309,
+    "oneSettingsObjectCannotOrderMultipleWorkspaces": 4310,
+    "eachParentOrderMustArrayOfTypedReferences": 4311,
+    "navigationOrderExceeds5000MemberBudget": 4312,
+    "orderedChildMustTypedReference": 4313,
+    "orderedChildrenMustUniqueSameWorkspaceIdentitiesDistinctFromTheirParent": 4314,
+    "navigationOrderBelongsToAnotherWorkspace": 4315,
+    "orderedParentBelongsToAnotherWorkspace": 4316,
+    "parentNeedsOneCurrentAdmittedNavigationIdentity": 4317,
+    "parentHasNoLivePlacement": 4318,
+    "previouslyCommittedSettingsMissingRecoverOriginalObjectBeforeAuthorReordering": 4319,
+    "readExactNavigationSettingsSnapshotFirst": 4320,
+    "orderBasisBelongsToAnotherObject": 4321,
+    "previouslyCommittedSettingsCannotRecreatedFromEmptyOrderBasis": 4322,
+    "reorderingRequiresEveryCurrentAdmittedDirectChildExactlyOnce": 4323,
+    "cancelRequiresExactOriginalNavigationSettingsPlan": 4324,
+    "originalInstallationMayHaveEffectsInspectRecoveryInstead": 4325,
+    "recoverMissingCommittedSettingsBeforeWritingNewAuthorOrder": 4326,
+    "reorderingRequiresCompleteCurrentAdmittedDirectChildSet": 4327,
+    "orderedParentLostPlacement": 4328,
+    "siblingInventoryIncomplete": 4329,
+    "siblingDirectoryObservationExceededBudget": 4330
   },
   "error.core.backend": {
-    "namespaceComponentTooLong": null,
-    "invalidWindowsOrdinalComparisonResult": null,
-    "pathTooLong": null,
-    "reparseOfflineOrCloudRecallObjectsNotQualifiedForBackend": null,
-    "fileObjectHasWrongType": null,
-    "filesWithHardLinkAliasesCannotWrittenByBackend": null,
-    "cannotObtainStableVolumeGUIDPath": null,
-    "directoryEnumerationReturnedIncompleteData": null,
-    "truncatedDirectoryEntry": null,
-    "invalidDirectoryEntryLength": null,
-    "invalidDirectoryEntryOffset": null,
-    "directoryEntryOverflow": null,
-    "onlyExplicitLocalDrivePathsSupported": null,
-    "selectedLocalVolumeCannotQualified": null,
-    "writingLimitedToLocalNTFSVolumes": null,
-    "pathOutsideProtectedVolume": null,
-    "leafPathRequired": null,
-    "directoryCrossedProtectedVolume": null,
-    "sameObjectMovesRequireOneLocalNTFSVolume": null,
-    "directoryCannotMovedIntoItselfOrDescendant": null,
-    "invalidVolumePath": null,
-    "expectedRelativeSourceDescendant": null,
-    "missingPlacementFilename": null,
-    "missingDescendantFilename": null,
-    "missingRetirementFilename": null,
-    "nonUTF8NamespaceComponent": null,
-    "invalidNamespaceParticipantCount": null,
-    "tooManyPlannedDirectories": null,
-    "explicitLocalNTFSPathsRequired": null,
-    "compoundPlacementRequiresOneNTFSVolume": null,
-    "compoundRootsAndTargetParentsMustIndependent": null,
-    "plannedDirectoryLacksAnchor": null,
-    "compoundDirectoryCrossedProtectedVolume": null,
-    "missingNamespaceParticipant": null,
-    "missingSourceRoot": null,
-    "missingFinalSourceRoot": null,
-    "finalGuardNeedsBasenames": null,
-    "finalParentNotRetained": null,
-    "originalFinalSourceNotRetained": null,
-    "finalSourceCanonicalWitnessNotOriginalFile": null,
-    "finalSourceDirectoryChangedDuringGuardHandoff": null,
-    "originalMovingRootNotRetained": null,
-    "movingTargetHasNoParent": null,
-    "movingTargetParentNotRetained": null,
-    "movingTargetHasNoUTF8Name": null,
-    "missingSourceParent": null,
-    "sourceParentNotRetained": null,
-    "plannedDirectoryHasNotBeenMaterialized": null,
-    "retainedDirectoryLacksParent": null,
-    "directoryParentNotProtected": null,
-    "missingNamespaceParent": null,
-    "plannedDirectoryAlreadyOccupied": null,
-    "createdDirectoryParentNotProtected": null,
-    "invalidDirectoryName": null,
-    "outputParentNotProtected": null,
-    "windowsBackendRequired": null,
-    "mVPWriteBackendRequiresWindowsLocalNTFS": null,
-    "controlledRootRequired": null,
-    "descriptorAuthorityRequired": null,
-    "deviceAuthenticationKeyUnavailable": null,
-    "entryBindingUnavailable": null,
-    "unsupportedStorageProfile": null,
-    "deviceBindingUnsupported": null,
-    "deviceAuthorityRequired": null,
-    "deviceProtectionUnavailable": null,
-    "existingDeviceIdentityUnavailable": null,
-    "entryLeafRequired": null,
-    "entryParentRequired": null,
-    "privateRecordChanged": null,
-    "privateNamespaceBudget": null,
-    "unsupportedPrivateEntry": null,
-    "committedStorageProfileUnsupported": null,
-    "committedPlanMissing": null,
-    "committedPlanChanged": null,
-    "acceptedDecisionMissing": null,
-    "committedNodeIdentityMissing": null,
-    "committedBirthIncomplete": null,
-    "committedObservationsMissing": null,
-    "ambiguousRevisionFacts": null,
-    "observationSetChanged": null,
-    "resourceBirthIncomplete": null,
-    "sourceDescendantPlacementChanged": null
+    "namespaceComponentTooLong": 4331,
+    "invalidWindowsOrdinalComparisonResult": 4332,
+    "pathTooLong": 4333,
+    "reparseOfflineOrCloudRecallObjectsNotQualifiedForBackend": 4334,
+    "fileObjectHasWrongType": 4335,
+    "filesWithHardLinkAliasesCannotWrittenByBackend": 4336,
+    "cannotObtainStableVolumeGUIDPath": 4337,
+    "directoryEnumerationReturnedIncompleteData": 4338,
+    "truncatedDirectoryEntry": 4339,
+    "invalidDirectoryEntryLength": 4340,
+    "invalidDirectoryEntryOffset": 4341,
+    "directoryEntryOverflow": 4342,
+    "onlyExplicitLocalDrivePathsSupported": 4343,
+    "selectedLocalVolumeCannotQualified": 4344,
+    "writingLimitedToLocalNTFSVolumes": 4345,
+    "pathOutsideProtectedVolume": 4346,
+    "leafPathRequired": 4347,
+    "directoryCrossedProtectedVolume": 4348,
+    "sameObjectMovesRequireOneLocalNTFSVolume": 4349,
+    "directoryCannotMovedIntoItselfOrDescendant": 4350,
+    "invalidVolumePath": 4351,
+    "expectedRelativeSourceDescendant": 4352,
+    "missingPlacementFilename": 4353,
+    "missingDescendantFilename": 4354,
+    "missingRetirementFilename": 4355,
+    "nonUTF8NamespaceComponent": 4356,
+    "invalidNamespaceParticipantCount": 4357,
+    "tooManyPlannedDirectories": 4358,
+    "explicitLocalNTFSPathsRequired": 4359,
+    "compoundPlacementRequiresOneNTFSVolume": 4360,
+    "compoundRootsAndTargetParentsMustIndependent": 4361,
+    "plannedDirectoryLacksAnchor": 4362,
+    "compoundDirectoryCrossedProtectedVolume": 4363,
+    "missingNamespaceParticipant": 4364,
+    "missingSourceRoot": 4365,
+    "missingFinalSourceRoot": 4366,
+    "finalGuardNeedsBasenames": 4367,
+    "finalParentNotRetained": 4368,
+    "originalFinalSourceNotRetained": 4369,
+    "finalSourceCanonicalWitnessNotOriginalFile": 4370,
+    "finalSourceDirectoryChangedDuringGuardHandoff": 4371,
+    "originalMovingRootNotRetained": 4372,
+    "movingTargetHasNoParent": 4373,
+    "movingTargetParentNotRetained": 4374,
+    "movingTargetHasNoUTF8Name": 4375,
+    "missingSourceParent": 4376,
+    "sourceParentNotRetained": 4377,
+    "plannedDirectoryHasNotBeenMaterialized": 4378,
+    "retainedDirectoryLacksParent": 4379,
+    "directoryParentNotProtected": 4380,
+    "missingNamespaceParent": 4381,
+    "plannedDirectoryAlreadyOccupied": 4382,
+    "createdDirectoryParentNotProtected": 4383,
+    "invalidDirectoryName": 4384,
+    "outputParentNotProtected": 4385,
+    "windowsBackendRequired": 4386,
+    "mVPWriteBackendRequiresWindowsLocalNTFS": 4387,
+    "controlledRootRequired": 9807,
+    "descriptorAuthorityRequired": 9808,
+    "deviceAuthenticationKeyUnavailable": 9809,
+    "entryBindingUnavailable": 9810,
+    "unsupportedStorageProfile": 9811,
+    "deviceBindingUnsupported": 9812,
+    "deviceAuthorityRequired": 9813,
+    "deviceProtectionUnavailable": 9814,
+    "existingDeviceIdentityUnavailable": 9877,
+    "entryLeafRequired": 10189,
+    "entryParentRequired": 10190,
+    "privateRecordChanged": 10191,
+    "privateNamespaceBudget": 10192,
+    "unsupportedPrivateEntry": 10193,
+    "committedStorageProfileUnsupported": 10194,
+    "committedPlanMissing": 10195,
+    "committedPlanChanged": 10196,
+    "acceptedDecisionMissing": 10197,
+    "committedNodeIdentityMissing": 10198,
+    "committedBirthIncomplete": 10199,
+    "committedObservationsMissing": 10200,
+    "ambiguousRevisionFacts": 10201,
+    "observationSetChanged": 10202,
+    "resourceBirthIncomplete": 10203,
+    "sourceDescendantPlacementChanged": 10308
   },
   "error.core.captureDraft": {
-    "unpairedUTF16InputRetainedCompleteItBeforeCreatingUTF8AuthorSource": null,
-    "captureRecoveryExceedsBoundedRecordOrOwnerDomainBudget": null,
-    "captureIdentifiersRequireCanonicalLowercaseUUIDs": null,
-    "captureRevisionExhausted": null,
-    "captureTypeIDsInvalidOrDuplicated": null,
-    "captureFieldIdsInvalidOrDuplicated": null,
-    "captureTemplateIdentityInvalid": null,
-    "capturePathIndexNotExactUIInteger": null,
-    "captureRawInputAddressesInvalidOrDuplicated": null,
-    "captureFormBasisInvalid": null,
-    "captureNativeMembersDuplicated": null,
-    "captureActorInvalid": null,
-    "onlyLocalCaptureCanDeviceUnassigned": null,
-    "captureLibraryProvenanceInvalid": null,
-    "frozenCaptureWireRequestBindingOrInputRevisionInvalid": null,
-    "captureRecordMalformedOriginalBytesWerePreserved": null,
-    "captureRecordNotExactClosedCanonicalEncoding": null,
-    "captureVersionNamespaceOrRevisionInvalid": null,
-    "captureParentBelongsToAnotherLibrary": null,
-    "captureApprovedSlotInvalid": null,
-    "captureSchemaBelongsToAnotherLibrary": null,
-    "captureTargetAndOriginalScopeDiffer": null,
-    "unassignedCaptureCannotHaveSubmission": null,
-    "frozenRequestDoesNotNameOriginalCaptureTarget": null,
-    "frozenCaptureWireOrOriginalIdentityInvalid": null,
-    "frozenCaptureWireContainsTrailingData": null,
-    "invalidCaptureFilename": null,
-    "captureHeaderOwnerDiffersFromNamespace": null,
-    "captureScopeHeaderTruncated": null,
-    "invalidCaptureScopeHeader": null,
-    "captureScopeMustFirstField": null,
-    "captureScopeObjectMissing": null,
-    "captureScopeHeaderInvalid": null,
-    "captureScopeMetadataHasUnknownOrNoncanonicalMembers": null,
-    "captureScopeMustObject": null,
-    "captureOwnerDiffers": null,
-    "captureActorLibraryDiffers": null,
-    "captureScopeChangedDuringRead": null,
-    "invalidCaptureNamespaceMember": null,
-    "captureNamespaceContainsUnsupportedMember": null,
-    "captureOwnerNamespaceDiffers": null,
-    "captureDurableReadbackDiffers": null,
-    "invalidCaptureStagingMember": null,
-    "invalidCaptureStagingName": null,
-    "unrecognizedCaptureStagingMember": null,
-    "hostedCaptureCreationRequiresQualifiedLibraryTarget": null,
-    "captureIDAlreadyExists": null,
-    "captureMutationIdBelongsToDifferentInput": null,
-    "captureChangedInAnotherWriterOldAndNewInputMustRetained": null,
-    "pendingCaptureTargetImmutable": null,
-    "useSeparateCaptureDraftForAnotherLibrary": null,
-    "trustedCaptureLibraryDiffers": null,
-    "captureParentNeedsAdmittedStableIdentity": null,
-    "captureAlreadyHasPendingInputOrFrozenRevisionDiffers": null,
-    "selectActualCaptureLibraryFirst": null,
-    "captureNotBoundToLibrary": null,
-    "originalCaptureLibraryWasReplacedOrMoved": null,
-    "originalCaptureParentUnavailable": null,
-    "originalCaptureParentContainerWasReplaced": null,
-    "captureChangedBeforeCloseNoClosePermitWasIssued": null,
-    "wireMemberDuplicate": null,
-    "wireMembersExceeded": null,
-    "wireOperationMismatch": null,
-    "wireOperationMissing": null,
-    "qualifiedLibraryOwnerRequired": null,
-    "captureRawAuthorProofRevisionDiffers": null,
-    "retiredCaptureProofIdentityOrRevisionDiffers": null,
-    "captureRawInputAddressIsInvalid": null,
-    "captureLiveRawInputAddressIsDuplicated": null,
-    "captureRetiredRawIdentityIsDuplicated": null,
-    "captureAuthorProvenanceIsInvalid": null,
-    "captureAuthorInputAddressIsInvalid": null,
-    "captureAuthorInputAddressIsDuplicated": null,
-    "captureRetiredAuthorIdentityIsDuplicated": null,
-    "captureTopLevelAuthorIdentityIsDuplicated": null,
-    "captureAuthorProofRevisionDiffersFromRetainedInput": null,
-    "captureMetadataPrefixIsTruncated": null,
-    "captureVersionMustFollowScope": null,
-    "captureVersionMustBeTheSecondField": null,
-    "captureVersionMetadataIsInvalid": null,
-    "captureVersionRequiresAnUnsignedInteger": null,
-    "captureHasNoOriginalResultToDeliver": null,
-    "captureResultDiffersFromItsOriginalPendingRequest": null,
-    "originalCaptureRequestHasNoMatchingCanonicalPlan": null,
-    "unassignedCaptureCannotDeliverALibraryResult": null,
-    "captureHasNoOriginalLibraryTarget": null,
-    "hostedResultDeliveryRequiresItsActorWrapper": null,
-    "originalCaptureLibraryIsUnavailable": null,
-    "originalCapturePlanIsUnavailable": null,
-    "originalCaptureIsNotANodeTransaction": null,
-    "originalCaptureResultBelongsToAnotherKindOrLibrary": null,
-    "captureHasNoOriginalTarget": null,
-    "captureOriginalSlotDiffers": null,
-    "captureChangedBeforeOwnerInputPersistencePreserveBothInputs": null,
-    "captureChangedBeforePrivateProposalCheckpointQueryTheOriginalMutationAnd": null,
-    "originalFullInputMutationIdentityIsInvalid": null,
-    "noOriginalCaptureAttempt": null,
-    "captureOriginalOperationDiffers": null,
-    "captureOriginalActorSlotIsUnavailable": null,
-    "captureOriginalOperationIsStillUnknown": null,
-    "captureOriginalOperationIsNotTerminal": null,
-    "captureTargetIsUnavailable": null,
-    "captureOperationIsNotANewNoteTransaction": null,
-    "captureOriginalOperationBelongsToAnotherTargetOrKind": null,
-    "captureOriginalFenceBelongsToAnotherRequest": null,
-    "ownerOnlyRecoveryIsNotACompleteFormAcknowledgement": null
+    "unpairedUTF16InputRetainedCompleteItBeforeCreatingUTF8AuthorSource": 4388,
+    "captureRecoveryExceedsBoundedRecordOrOwnerDomainBudget": 4389,
+    "captureIdentifiersRequireCanonicalLowercaseUUIDs": 4390,
+    "captureRevisionExhausted": 4391,
+    "captureTypeIDsInvalidOrDuplicated": 4392,
+    "captureFieldIdsInvalidOrDuplicated": 4393,
+    "captureTemplateIdentityInvalid": 4394,
+    "capturePathIndexNotExactUIInteger": 4395,
+    "captureRawInputAddressesInvalidOrDuplicated": 4396,
+    "captureFormBasisInvalid": 4397,
+    "captureNativeMembersDuplicated": 4398,
+    "captureActorInvalid": 4399,
+    "onlyLocalCaptureCanDeviceUnassigned": 4400,
+    "captureLibraryProvenanceInvalid": 4401,
+    "frozenCaptureWireRequestBindingOrInputRevisionInvalid": 4402,
+    "captureRecordMalformedOriginalBytesWerePreserved": 4403,
+    "captureRecordNotExactClosedCanonicalEncoding": 4404,
+    "captureVersionNamespaceOrRevisionInvalid": 4405,
+    "captureParentBelongsToAnotherLibrary": 4406,
+    "captureApprovedSlotInvalid": 4407,
+    "captureSchemaBelongsToAnotherLibrary": 4408,
+    "captureTargetAndOriginalScopeDiffer": 4409,
+    "unassignedCaptureCannotHaveSubmission": 4410,
+    "frozenRequestDoesNotNameOriginalCaptureTarget": 4411,
+    "frozenCaptureWireOrOriginalIdentityInvalid": 4412,
+    "frozenCaptureWireContainsTrailingData": 4413,
+    "invalidCaptureFilename": 4414,
+    "captureHeaderOwnerDiffersFromNamespace": 4415,
+    "captureScopeHeaderTruncated": 4416,
+    "invalidCaptureScopeHeader": 4417,
+    "captureScopeMustFirstField": 4418,
+    "captureScopeObjectMissing": 4419,
+    "captureScopeHeaderInvalid": 4420,
+    "captureScopeMetadataHasUnknownOrNoncanonicalMembers": 4421,
+    "captureScopeMustObject": 4422,
+    "captureOwnerDiffers": 4423,
+    "captureActorLibraryDiffers": 4424,
+    "captureScopeChangedDuringRead": 4425,
+    "invalidCaptureNamespaceMember": 4426,
+    "captureNamespaceContainsUnsupportedMember": 4427,
+    "captureOwnerNamespaceDiffers": 4428,
+    "captureDurableReadbackDiffers": 4429,
+    "invalidCaptureStagingMember": 4430,
+    "invalidCaptureStagingName": 4431,
+    "unrecognizedCaptureStagingMember": 4432,
+    "hostedCaptureCreationRequiresQualifiedLibraryTarget": 4433,
+    "captureIDAlreadyExists": 4434,
+    "captureMutationIdBelongsToDifferentInput": 4435,
+    "captureChangedInAnotherWriterOldAndNewInputMustRetained": 4436,
+    "pendingCaptureTargetImmutable": 4437,
+    "useSeparateCaptureDraftForAnotherLibrary": 4438,
+    "trustedCaptureLibraryDiffers": 4439,
+    "captureParentNeedsAdmittedStableIdentity": 4440,
+    "captureAlreadyHasPendingInputOrFrozenRevisionDiffers": 4441,
+    "selectActualCaptureLibraryFirst": 4442,
+    "captureNotBoundToLibrary": 4443,
+    "originalCaptureLibraryWasReplacedOrMoved": 4444,
+    "originalCaptureParentUnavailable": 4445,
+    "originalCaptureParentContainerWasReplaced": 4446,
+    "captureChangedBeforeCloseNoClosePermitWasIssued": 4447,
+    "wireMemberDuplicate": 9803,
+    "wireMembersExceeded": 9804,
+    "wireOperationMismatch": 9805,
+    "wireOperationMissing": 9806,
+    "qualifiedLibraryOwnerRequired": 10164,
+    "captureRawAuthorProofRevisionDiffers": 10309,
+    "retiredCaptureProofIdentityOrRevisionDiffers": 10310,
+    "captureRawInputAddressIsInvalid": 10311,
+    "captureLiveRawInputAddressIsDuplicated": 10312,
+    "captureRetiredRawIdentityIsDuplicated": 10313,
+    "captureAuthorProvenanceIsInvalid": 10314,
+    "captureAuthorInputAddressIsInvalid": 10315,
+    "captureAuthorInputAddressIsDuplicated": 10316,
+    "captureRetiredAuthorIdentityIsDuplicated": 10317,
+    "captureTopLevelAuthorIdentityIsDuplicated": 10318,
+    "captureAuthorProofRevisionDiffersFromRetainedInput": 10319,
+    "captureMetadataPrefixIsTruncated": 10320,
+    "captureVersionMustFollowScope": 10321,
+    "captureVersionMustBeTheSecondField": 10322,
+    "captureVersionMetadataIsInvalid": 10323,
+    "captureVersionRequiresAnUnsignedInteger": 10324,
+    "captureHasNoOriginalResultToDeliver": 10325,
+    "captureResultDiffersFromItsOriginalPendingRequest": 10326,
+    "originalCaptureRequestHasNoMatchingCanonicalPlan": 10327,
+    "unassignedCaptureCannotDeliverALibraryResult": 10328,
+    "captureHasNoOriginalLibraryTarget": 10329,
+    "hostedResultDeliveryRequiresItsActorWrapper": 10330,
+    "originalCaptureLibraryIsUnavailable": 10331,
+    "originalCapturePlanIsUnavailable": 10332,
+    "originalCaptureIsNotANodeTransaction": 10333,
+    "originalCaptureResultBelongsToAnotherKindOrLibrary": 10334,
+    "captureHasNoOriginalTarget": 10335,
+    "captureOriginalSlotDiffers": 10336,
+    "captureChangedBeforeOwnerInputPersistencePreserveBothInputs": 10337,
+    "captureChangedBeforePrivateProposalCheckpointQueryTheOriginalMutationAnd": 10338,
+    "originalFullInputMutationIdentityIsInvalid": 10339,
+    "noOriginalCaptureAttempt": 10340,
+    "captureOriginalOperationDiffers": 10341,
+    "captureOriginalActorSlotIsUnavailable": 10342,
+    "captureOriginalOperationIsStillUnknown": 10343,
+    "captureOriginalOperationIsNotTerminal": 10344,
+    "captureTargetIsUnavailable": 10345,
+    "captureOperationIsNotANewNoteTransaction": 10346,
+    "captureOriginalOperationBelongsToAnotherTargetOrKind": 10347,
+    "captureOriginalFenceBelongsToAnotherRequest": 10348,
+    "ownerOnlyRecoveryIsNotACompleteFormAcknowledgement": 10349
   },
   "error.core.compileDependencies": {
-    "unknownNativeDependencyKind": null,
-    "unknownNativeDependencyStatus": null,
-    "nativeDependencyMustHaveOneBoundedProjectRelativePath": null,
-    "nativeDependencyCannotContainEmptyOrDotPathComponents": null,
-    "nativeDependencyMustStayInFrozenProject": null,
-    "originalCompileCutUnavailable": null,
-    "compileCutLacksOriginalDirectoryRoot": null,
-    "useOriginalCompleteNativeCompileCut": null,
-    "originalCompileCutBelongsToAnotherLibrary": null,
-    "originalAdmittedCutExpired": null,
-    "tooManyActualNativeDependencyObservations": null,
-    "originalCompileInputBasisExpired": null,
-    "originalCompileInputEscapedRoot": null,
-    "competingOriginalBasesDescribeSameCompileInput": null,
-    "actualInputCannotAlsoProducerOwnedVirtualFile": null,
-    "producerOwnedVirtualInputCollidesWithOriginalAuthorObject": null,
-    "loadedNativeInputWasAbsentFromOriginalCut": null,
-    "loadedNativeInputHasNoOriginalCapturedBytes": null,
-    "nativeDirectoryDependencyLacksParent": null,
-    "originalDirectoryParentUnavailable": null,
-    "originalCompileRootWasReplaced": null,
-    "actualNativeDependencyChangedOriginalObjectBytesOrParent": null,
-    "originalDirectoryInputWasReplacedOrReparented": null,
-    "unavailableInputSOriginalParentWasReplaced": null,
-    "actualNativeDependencyChangedDuringFinalReadDecision": null,
-    "competingNativeDependencyVersions": null,
-    "actualNativeDependenciesExceed64MiB": null,
-    "nativeDependencyEscapedProject": null,
-    "negativeInputHasNoOriginalDirectoryAnchor": null,
-    "originalDirectoryEntryHasNoCompleteCapturedObject": null,
-    "producerOwnedVirtualInputCollidesWithOriginalDirectory": null,
-    "originallyUnavailableNativeInputSlotNowOccupied": null
+    "unknownNativeDependencyKind": 4448,
+    "unknownNativeDependencyStatus": 4449,
+    "nativeDependencyMustHaveOneBoundedProjectRelativePath": 4450,
+    "nativeDependencyCannotContainEmptyOrDotPathComponents": 4451,
+    "nativeDependencyMustStayInFrozenProject": 4452,
+    "originalCompileCutUnavailable": 4453,
+    "compileCutLacksOriginalDirectoryRoot": 4454,
+    "useOriginalCompleteNativeCompileCut": 4455,
+    "originalCompileCutBelongsToAnotherLibrary": 4456,
+    "originalAdmittedCutExpired": 4457,
+    "tooManyActualNativeDependencyObservations": 4458,
+    "originalCompileInputBasisExpired": 4459,
+    "originalCompileInputEscapedRoot": 4460,
+    "competingOriginalBasesDescribeSameCompileInput": 4461,
+    "actualInputCannotAlsoProducerOwnedVirtualFile": 4462,
+    "producerOwnedVirtualInputCollidesWithOriginalAuthorObject": 4463,
+    "loadedNativeInputWasAbsentFromOriginalCut": 4464,
+    "loadedNativeInputHasNoOriginalCapturedBytes": 4465,
+    "nativeDirectoryDependencyLacksParent": 4466,
+    "originalDirectoryParentUnavailable": 4467,
+    "originalCompileRootWasReplaced": 4468,
+    "actualNativeDependencyChangedOriginalObjectBytesOrParent": 4469,
+    "originalDirectoryInputWasReplacedOrReparented": 4470,
+    "unavailableInputSOriginalParentWasReplaced": 4471,
+    "actualNativeDependencyChangedDuringFinalReadDecision": 4472,
+    "competingNativeDependencyVersions": 4473,
+    "actualNativeDependenciesExceed64MiB": 4474,
+    "nativeDependencyEscapedProject": 4475,
+    "negativeInputHasNoOriginalDirectoryAnchor": 4476,
+    "originalDirectoryEntryHasNoCompleteCapturedObject": 4477,
+    "producerOwnedVirtualInputCollidesWithOriginalDirectory": 4478,
+    "originallyUnavailableNativeInputSlotNowOccupied": 4479
   },
   "error.core.desktopPreferences": {
-    "desktopPreferencesBelongToAnotherRetainedDeviceIdentity": null,
-    "desktopPreferenceRevisionExhausted": null,
-    "desktopPreferenceReadbackDiffersRetainOriginalMutation": null,
-    "desktopPreferenceByteBudgetExceeded": null,
-    "invalidPreferenceDeviceUUID": null,
-    "unsupportedDesktopPreferenceRecord": null
+    "desktopPreferencesBelongToAnotherRetainedDeviceIdentity": 4480,
+    "desktopPreferenceRevisionExhausted": 4481,
+    "desktopPreferenceReadbackDiffersRetainOriginalMutation": 4482,
+    "desktopPreferenceByteBudgetExceeded": 4483,
+    "invalidPreferenceDeviceUUID": 4484,
+    "unsupportedDesktopPreferenceRecord": 4485
   },
   "error.core.deviceStateWindows": {
-    "unexpectedTokenUserByteLength": null,
-    "unexpectedWindowsSIDLength": null,
-    "windowsSIDTextNotValidUTF16": null,
-    "bindingByteBudgetExceeded": null,
-    "unexpectedProtectedBindingLength": null
+    "unexpectedTokenUserByteLength": 4486,
+    "unexpectedWindowsSIDLength": 4487,
+    "windowsSIDTextNotValidUTF16": 4488,
+    "bindingByteBudgetExceeded": 4489,
+    "unexpectedProtectedBindingLength": 4490
   },
   "error.core.directoryIdentity": {
-    "tagDisplayNameMustContain1To256Characters": null,
-    "typedNavigationReferenceRequired": null,
-    "unsupportedNavigationReferenceKind": null,
-    "navigationReferenceNeedsWorkspaceIdAndObjectID": null,
-    "navigationReferenceIDsMustUUIDs": null,
-    "originalNavigationReservationCannotQualifiedToAttemptAndLibrary": null,
-    "copiedDirectoryMarkerMustHaveOneAdmittedOriginalObjectBinding": null,
-    "directoryAdmissionRequiresOriginalCoreAllocation": null,
-    "directoryMarkerHasNoParent": null,
-    "directoryAllocationParentObjectOrMarkerDiffersFromOriginalProposal": null,
-    "directoryIdentityAdmissionCreateOnly": null,
-    "navigationTargetOutsideSelectedLibrary": null,
-    "navigationReferenceBelongsToDifferentWorkspace": null,
-    "originalNavigationPlanUnavailable": null,
-    "originalDirectoryReservationUnavailable": null,
-    "originalDirectoryReservationDiffers": null,
-    "originalTagReservationUnavailable": null,
-    "originalTagReservationDiffers": null,
-    "originalTagReferenceUnavailable": null,
-    "expectedOriginalNavigationOperation": null,
-    "originalDirectoryAllocationMissing": null,
-    "onlyExplicitlySelectedNonNodeContainerCanReceiveDirectoryIdentity": null,
-    "originalDirectoryAllocationBelongsToAnotherProposalOrDirectoryObject": null,
-    "admittedRegistryMissingRecoverOriginalObject": null,
-    "readTagRegistryBeforePreparing": null,
-    "tagRegistryBasisBelongsToAnotherRootOrRole": null,
-    "registryRequiresOriginalAcceptedPhysicalBinding": null,
-    "registryContainsUnadmittedTagIdOrReplacedRegistryObject": null,
-    "notSelectedTagsRole": null,
-    "frozenTagBytesDifferFromOriginalCapture": null,
-    "originalTagsObjectMissing": null,
-    "capturedTagsNotOriginalAcceptedRegistry": null,
-    "capturedTagNotAdmitted": null,
-    "importNeedsCompleteQualifiedTargetTagsObject": null,
-    "importedForestExceeds5000Tags": null,
-    "originalTagImportAllocationDiffers": null,
-    "tagChangesRequireTheirOriginalBasis": null,
-    "originalTagPlanUnavailable": null,
-    "originalTagBeforeImageDiffers": null,
-    "recoveredTagsLackTheirOriginalBinding": null,
-    "tagBeforeBytesDiffer": null,
-    "tagDeletionNotSupported": null,
-    "tagCreationNeedsOriginalCoreAllocation": null,
-    "newTagsDifferFromOriginalAllocation": null,
-    "onePlanCannotInstallTagsRoleTwice": null,
-    "tagAllocationBelongsToAnotherOriginalAuthorIntent": null,
-    "firstAssignmentNeedsExactSavedNoteBasis": null,
-    "originalSavedNoteChangedDuringAssignmentPreparation": null,
-    "originalTagAllocationMissing": null,
-    "tagRegistryAlreadyContains5000Entries": null,
-    "tagAllocationBelongsToAnotherProposalOrRegistryBasis": null,
-    "assignmentNeedsNote": null,
-    "assignmentMustTargetOriginalAdmittedNote": null,
-    "schemaNotUTF8": null,
-    "firstAssignmentRequiresInstalledWritableTagsField": null,
-    "existingTagInputInvalidOrUnavailablePreserveItBeforeAssigning": null,
-    "renameRequiresTagRefInSelectedWorkspace": null,
-    "selectedTagIdAbsentMatchingDisplayNamesNotReplacements": null,
-    "parentRequiresAdmittedTagRefInExactRegistry": null,
-    "moveRequiresTagRefInWorkspace": null,
-    "exactTagUnavailable": null,
-    "cancellationRequiresExactNavigationPlan": null,
-    "inspectOriginalOperationInstallationMayHaveEffects": null,
-    "originalNavigationPlanCannotQualified": null,
-    "registryPhysicalIdentityUnadmitted": null,
-    "tagHasNoCommittedBinding": {
-      "tagId": "text"
-    }
+    "tagDisplayNameMustContain1To256Characters": 4491,
+    "typedNavigationReferenceRequired": 4492,
+    "unsupportedNavigationReferenceKind": 4493,
+    "navigationReferenceNeedsWorkspaceIdAndObjectID": 4494,
+    "navigationReferenceIDsMustUUIDs": 4495,
+    "originalNavigationReservationCannotQualifiedToAttemptAndLibrary": 4496,
+    "copiedDirectoryMarkerMustHaveOneAdmittedOriginalObjectBinding": 4497,
+    "directoryAdmissionRequiresOriginalCoreAllocation": 4498,
+    "directoryMarkerHasNoParent": 4499,
+    "directoryAllocationParentObjectOrMarkerDiffersFromOriginalProposal": 4500,
+    "directoryIdentityAdmissionCreateOnly": 4501,
+    "navigationTargetOutsideSelectedLibrary": 4502,
+    "navigationReferenceBelongsToDifferentWorkspace": 4503,
+    "originalNavigationPlanUnavailable": 4504,
+    "originalDirectoryReservationUnavailable": 4505,
+    "originalDirectoryReservationDiffers": 4506,
+    "originalTagReservationUnavailable": 4507,
+    "originalTagReservationDiffers": 4508,
+    "originalTagReferenceUnavailable": 4509,
+    "expectedOriginalNavigationOperation": 4510,
+    "originalDirectoryAllocationMissing": 4511,
+    "onlyExplicitlySelectedNonNodeContainerCanReceiveDirectoryIdentity": 4512,
+    "originalDirectoryAllocationBelongsToAnotherProposalOrDirectoryObject": 4513,
+    "admittedRegistryMissingRecoverOriginalObject": 4514,
+    "readTagRegistryBeforePreparing": 4515,
+    "tagRegistryBasisBelongsToAnotherRootOrRole": 4516,
+    "registryRequiresOriginalAcceptedPhysicalBinding": 4517,
+    "registryContainsUnadmittedTagIdOrReplacedRegistryObject": 4518,
+    "notSelectedTagsRole": 4519,
+    "frozenTagBytesDifferFromOriginalCapture": 4520,
+    "originalTagsObjectMissing": 4521,
+    "capturedTagsNotOriginalAcceptedRegistry": 4522,
+    "capturedTagNotAdmitted": 4523,
+    "importNeedsCompleteQualifiedTargetTagsObject": 4524,
+    "importedForestExceeds5000Tags": 4525,
+    "originalTagImportAllocationDiffers": 4526,
+    "tagChangesRequireTheirOriginalBasis": 4527,
+    "originalTagPlanUnavailable": 4528,
+    "originalTagBeforeImageDiffers": 4529,
+    "recoveredTagsLackTheirOriginalBinding": 4530,
+    "tagBeforeBytesDiffer": 4531,
+    "tagDeletionNotSupported": 4532,
+    "tagCreationNeedsOriginalCoreAllocation": 4533,
+    "newTagsDifferFromOriginalAllocation": 4534,
+    "onePlanCannotInstallTagsRoleTwice": 4535,
+    "tagAllocationBelongsToAnotherOriginalAuthorIntent": 4536,
+    "firstAssignmentNeedsExactSavedNoteBasis": 4537,
+    "originalSavedNoteChangedDuringAssignmentPreparation": 4538,
+    "originalTagAllocationMissing": 4539,
+    "tagRegistryAlreadyContains5000Entries": 4540,
+    "tagAllocationBelongsToAnotherProposalOrRegistryBasis": 4541,
+    "assignmentNeedsNote": 4542,
+    "assignmentMustTargetOriginalAdmittedNote": 4543,
+    "schemaNotUTF8": 4544,
+    "firstAssignmentRequiresInstalledWritableTagsField": 4545,
+    "existingTagInputInvalidOrUnavailablePreserveItBeforeAssigning": 4546,
+    "renameRequiresTagRefInSelectedWorkspace": 4547,
+    "selectedTagIdAbsentMatchingDisplayNamesNotReplacements": 4548,
+    "parentRequiresAdmittedTagRefInExactRegistry": 4549,
+    "moveRequiresTagRefInWorkspace": 4550,
+    "exactTagUnavailable": 4551,
+    "cancellationRequiresExactNavigationPlan": 4552,
+    "inspectOriginalOperationInstallationMayHaveEffects": 4553,
+    "originalNavigationPlanCannotQualified": 4554,
+    "registryPhysicalIdentityUnadmitted": 9378,
+    "tagHasNoCommittedBinding": [
+      9379,
+      {
+        "tagId": "text"
+      }
+    ]
   },
   "error.core.draftRecovery": {
-    "draftRecordExceedsByteBudget": null,
-    "draftLibraryScopeDiffers": null,
-    "draftObjectProvenanceDiffers": null,
-    "sourcePositionHasNoCommittedDraftRelocationOriginalProposalUnchangedAndCurrentInputMustRemainInEditor": null,
-    "draftLacksSupportedOriginalMetadataOriginalBytesRemainUnchanged": null,
-    "draftInputProducerIsNotCanonical": null,
-    "theActualSourceBasisChangedBeforeRecoveryContinuation": null,
-    "theReviewedRecoveryRecordIsAbsent": null,
-    "reviewTheCompleteCurrentRecoveryRecordAgain": null,
-    "thisRecoveryRecordHasNoTransferableProducer": null,
-    "thisSessionAlreadyAcknowledgedIndependentInput": null,
-    "theOriginalInputProducerStillHasALiveCoreSession": null,
-    "expectedSourceDigestIsNotCanonical": null,
-    "theDocumentBaseChanged": null,
-    "theCompleteDraftChangedDuringReadback": null,
-    "thisInputProducerHasNoAcknowledgedDraft": null,
-    "thePersistedDraftDoesNotContainThePreparedInput": null,
-    "draftProducerDiffers": null,
-    "draftOriginalInputScopeOrPhysicalIdentityDiffers": null,
-    "draftMetadataChangedDuringItsQualifiedRead": null
+    "draftRecordExceedsByteBudget": 4555,
+    "draftLibraryScopeDiffers": 4556,
+    "draftObjectProvenanceDiffers": 4557,
+    "sourcePositionHasNoCommittedDraftRelocationOriginalProposalUnchangedAndCurrentInputMustRemainInEditor": 4558,
+    "draftLacksSupportedOriginalMetadataOriginalBytesRemainUnchanged": 10351,
+    "draftInputProducerIsNotCanonical": 10352,
+    "theActualSourceBasisChangedBeforeRecoveryContinuation": 10353,
+    "theReviewedRecoveryRecordIsAbsent": 10354,
+    "reviewTheCompleteCurrentRecoveryRecordAgain": 10355,
+    "thisRecoveryRecordHasNoTransferableProducer": 10356,
+    "thisSessionAlreadyAcknowledgedIndependentInput": 10357,
+    "theOriginalInputProducerStillHasALiveCoreSession": 10358,
+    "expectedSourceDigestIsNotCanonical": 10359,
+    "theDocumentBaseChanged": 10360,
+    "theCompleteDraftChangedDuringReadback": 10361,
+    "thisInputProducerHasNoAcknowledgedDraft": 10362,
+    "thePersistedDraftDoesNotContainThePreparedInput": 10363,
+    "draftProducerDiffers": 10364,
+    "draftOriginalInputScopeOrPhysicalIdentityDiffers": 10365,
+    "draftMetadataChangedDuringItsQualifiedRead": 10366
   },
   "error.core.exchange": {
-    "nativeResourceOrStyleCannotOccupyReservedDirectoryMarkerNameRetainOriginalPackageAndExplicitlyRenameResourceBeforeImporting": null,
-    "nativeMemberOutsideSelectedLibrary": null,
-    "nativeSelectionHasDuplicateMember": null,
-    "missingAnnotationRecords": null,
-    "onlyOriginalNativeImportMayAllocatePortableTagIdentities": null,
-    "tagImportLacksOriginalRegistryBasis": null,
-    "packageSPermanentSchemaIDsShapesDifferExplicitSchemaMappingRequiredBeforeImportingAuthorSources": null,
-    "packageDoesNotRetainExactSchemaRevisionBoundBySavedQueryExportActualBasisBeforeImporting": null,
-    "targetSchemaRequiresExplicitOriginalCoreAcceptanceBeforeImportingSavedQueries": null,
-    "manifestIdentityDoesNotMatchExactNativeRootMetadata": null,
-    "nativePackageHasDuplicateAnnotationIdentities": null,
-    "unsupportedNativeResourceManifest": null,
-    "nativeNodeResourceRegistrationExceedsCurrent64ResourceBound": null,
-    "resourceManifestDoesNotBelongToExactCanonicalSource": null,
-    "missingNativeResourceIdentity": null,
-    "missingNativeResourcePath": null,
-    "nativeManifestOmitsRegisteredResource": null,
-    "registeredNativeResourceBindingInconsistent": null,
-    "everyNativeResourceMustHaveOneExactOwnedManifestRegistration": null,
-    "reviewNativeImportLossesAndExplicitlyChooseAllowLosses": null,
-    "nativeTargetEscapedNewTree": null,
-    "nativeOutputsPlusRetainedOriginalExceedCoreOperationBudget": null,
-    "previouslyCommittedLibraryRulesMissing": null,
-    "admittedNodeHasNoUniqueCurrentPhysicalMember": null,
-    "admittedNodeLacksExactOriginalPlacement": null,
-    "admittedLiveMemberChangedDuringCapture": null,
-    "atMost64RegisteredResourcesPerOwner": null,
-    "resourceInsideOmittedInternalSubtree": null,
-    "resourceLacksExactPhysicalAdmission": null,
-    "nativeExportWitnessBelongsToAnotherRoot": null,
-    "competingAdmittedNodeIdentities": null,
-    "nativeExportExceeds5000AdmittedNodes": null,
-    "nativeExportMembershipEnumerationIncomplete": null,
-    "nativeMembershipIncludesReparseOfflineOrPlaceholderObject": null,
-    "nativeExportNamespaceExceeds5000Members": null,
-    "nativeInputDiffersFromOriginalNamespaceObservation": null,
-    "trashMemberOutsideRoot": null,
-    "trashTreeNotInCapturedMembership": null,
-    "trashMemberHasNoOriginalPhysicalTreePlacement": null,
-    "nativeExportParentRootObjectChanged": null,
-    "nativeExportOmittedSubtreeObjectChanged": null,
-    "nativeExportInputParentChanged": null,
-    "nativeExportInputObjectOrBytesChanged": null,
-    "nativeExportAbsentInputBecamePresent": null,
-    "nativeExportWorkspaceOrAdmittedMembershipChanged": null,
-    "nativeResourceAdmissionChanged": null,
-    "nativeExportObservedMembershipChanged": null,
-    "nativeExportObservedFileIdentityOrMetadataChanged": null,
-    "nativeMemberOutsideRoot": null,
-    "nativeExportSelectedRetainedInputsExceed5000FilesOr64MiB": null,
-    "nativeExportNamespaceMetadataExceeds64MiB": null,
-    "nativeExportSelectedInputExceedsRetainedByteBudget": null,
-    "enabledStyleHasNoExactResourceInWorkspace": null,
-    "unsupportedStyleEntryFunction": null,
-    "selectedStyleNotAdmittedLiveStyleResource": null
+    "nativeResourceOrStyleCannotOccupyReservedDirectoryMarkerNameRetainOriginalPackageAndExplicitlyRenameResourceBeforeImporting": 4559,
+    "nativeMemberOutsideSelectedLibrary": 4560,
+    "nativeSelectionHasDuplicateMember": 4561,
+    "missingAnnotationRecords": 4562,
+    "onlyOriginalNativeImportMayAllocatePortableTagIdentities": 4563,
+    "tagImportLacksOriginalRegistryBasis": 4564,
+    "packageSPermanentSchemaIDsShapesDifferExplicitSchemaMappingRequiredBeforeImportingAuthorSources": 4565,
+    "packageDoesNotRetainExactSchemaRevisionBoundBySavedQueryExportActualBasisBeforeImporting": 4566,
+    "targetSchemaRequiresExplicitOriginalCoreAcceptanceBeforeImportingSavedQueries": 4567,
+    "manifestIdentityDoesNotMatchExactNativeRootMetadata": 4568,
+    "nativePackageHasDuplicateAnnotationIdentities": 4569,
+    "unsupportedNativeResourceManifest": 4570,
+    "nativeNodeResourceRegistrationExceedsCurrent64ResourceBound": 4571,
+    "resourceManifestDoesNotBelongToExactCanonicalSource": 4572,
+    "missingNativeResourceIdentity": 4573,
+    "missingNativeResourcePath": 4574,
+    "nativeManifestOmitsRegisteredResource": 4575,
+    "registeredNativeResourceBindingInconsistent": 4576,
+    "everyNativeResourceMustHaveOneExactOwnedManifestRegistration": 4577,
+    "reviewNativeImportLossesAndExplicitlyChooseAllowLosses": 4578,
+    "nativeTargetEscapedNewTree": 4579,
+    "nativeOutputsPlusRetainedOriginalExceedCoreOperationBudget": 4580,
+    "previouslyCommittedLibraryRulesMissing": 5151,
+    "admittedNodeHasNoUniqueCurrentPhysicalMember": 5152,
+    "admittedNodeLacksExactOriginalPlacement": 5153,
+    "admittedLiveMemberChangedDuringCapture": 5154,
+    "atMost64RegisteredResourcesPerOwner": 5155,
+    "resourceInsideOmittedInternalSubtree": 5156,
+    "resourceLacksExactPhysicalAdmission": 5157,
+    "nativeExportWitnessBelongsToAnotherRoot": 5158,
+    "competingAdmittedNodeIdentities": 5159,
+    "nativeExportExceeds5000AdmittedNodes": 5160,
+    "nativeExportMembershipEnumerationIncomplete": 5161,
+    "nativeMembershipIncludesReparseOfflineOrPlaceholderObject": 5162,
+    "nativeExportNamespaceExceeds5000Members": 5163,
+    "nativeInputDiffersFromOriginalNamespaceObservation": 5164,
+    "trashMemberOutsideRoot": 5165,
+    "trashTreeNotInCapturedMembership": 5166,
+    "trashMemberHasNoOriginalPhysicalTreePlacement": 5167,
+    "nativeExportParentRootObjectChanged": 5168,
+    "nativeExportOmittedSubtreeObjectChanged": 5169,
+    "nativeExportInputParentChanged": 5170,
+    "nativeExportInputObjectOrBytesChanged": 5171,
+    "nativeExportAbsentInputBecamePresent": 5172,
+    "nativeExportWorkspaceOrAdmittedMembershipChanged": 5173,
+    "nativeResourceAdmissionChanged": 5174,
+    "nativeExportObservedMembershipChanged": 5175,
+    "nativeExportObservedFileIdentityOrMetadataChanged": 5176,
+    "nativeMemberOutsideRoot": 5177,
+    "nativeExportSelectedRetainedInputsExceed5000FilesOr64MiB": 5178,
+    "nativeExportNamespaceMetadataExceeds64MiB": 5179,
+    "nativeExportSelectedInputExceedsRetainedByteBudget": 5180,
+    "enabledStyleHasNoExactResourceInWorkspace": 5181,
+    "unsupportedStyleEntryFunction": 5182,
+    "selectedStyleNotAdmittedLiveStyleResource": 5183
   },
   "error.core.exportRead": {
-    "openDocumentFirst": null,
-    "sourceOutsideSelectedDependencyRoot": null,
-    "exportDependencyScopeExceeds5000Entries": null,
-    "exportDependenciesCannotTraverseReparsePoints": null,
-    "exportInputTooLarge": null,
-    "exportDependencyScopeExceeds64MiBChooseNarrowerRoot": null,
-    "exportInputMembershipChanged": null,
-    "exportDependencyChangedDuringCapture": null,
-    "exportDependencyEscapedRoot": null
+    "openDocumentFirst": 4581,
+    "sourceOutsideSelectedDependencyRoot": 4582,
+    "exportDependencyScopeExceeds5000Entries": 4583,
+    "exportDependenciesCannotTraverseReparsePoints": 4584,
+    "exportInputTooLarge": 4585,
+    "exportDependencyScopeExceeds64MiBChooseNarrowerRoot": 4586,
+    "exportInputMembershipChanged": 4587,
+    "exportDependencyChangedDuringCapture": 4588,
+    "exportDependencyEscapedRoot": 4589
   },
   "error.core.history": {
-    "openNoteAgain": null,
-    "sourceHasNoAdmittedStableNoteIdentity": null,
-    "currentNoteObjectOrDeclarationNeedsIdentityRecoveryHistoryWasNotJoinedByName": null,
-    "originalLibraryAdmissionUnavailable": null,
-    "noteOutsideAdmittedLibrary": null,
-    "sourceNotAtCanonicalLivePlacement": null,
-    "noCommittedApplicationPlacementProvesExactObject": null,
-    "originalPlacementOrderingUnavailable": null,
-    "originalCommitWitnessInvalid": null,
-    "retainedPlanChanged": null,
-    "exactCommittedRevisionWitnessMissing": null,
-    "exactRetainedSourceOrIntegrityWitnessInvalid": null,
-    "committedAdmissionPlanChanged": null,
-    "exactCurrentSavedOperationEvidenceUnavailable": null,
-    "selectedRetainedVersionDoesNotBelongToNoteLatestWasNotSubstituted": null,
-    "currentFileExternalObservationOrExactSavedWitnessMissingReopenAndExplicitlyAcceptItBeforeComparingToCurrentSavedContent": null,
-    "protectedDraftBrowsingExceeds128RecordsOr16MiB": null,
-    "operationNotHistoryRestore": null,
-    "explicitlySelectedRestoreOwnerDiffers": null,
-    "originalCommittedRestorePlanUnavailableOrChanged": null,
-    "originalSaveReceiptMissing": null,
-    "currentRestoreOwnerUnavailableOrNoLongerQualified": null,
-    "restoredNoteObjectWasReplaced": null,
-    "originalRestoreInputImmutableOperationIdBelongsToDifferentRequest": null,
-    "originalRestoreMayHaveEffectsInspectOperationAndDoNotCreateAnotherSave": null,
-    "chooseRetainOrNoneExplicitly": null,
-    "sessionAndConfiguredOwnerPathDiffer": null,
-    "restoreNoteFromTrashBeforeReplacingContentWithHistoricalVersion": null,
-    "unsavedDraftExistsExplicitlyRetainItBeforeRestoring": null,
-    "retainedSaveDifferentScope": null,
-    "protectedDraftReadBudgetExceeded": null,
-    "restoreDifferentOwner": null,
-    "protectedDraftDifferentOwnerOrScope": null,
-    "protectedDraftMetadataChangedDuringItsQualifiedRead": null,
-    "originalRestoreExceeds128ProtectedDraftRecords": null,
-    "originalRestorePhysicalOwnerIsMissing": null,
-    "originalProtectedDraftIsMissing": null,
-    "protectedDraftByteCountOverflow": null,
-    "originalProtectedDraftsExceed16MiB": null
+    "openNoteAgain": 4590,
+    "sourceHasNoAdmittedStableNoteIdentity": 4591,
+    "currentNoteObjectOrDeclarationNeedsIdentityRecoveryHistoryWasNotJoinedByName": 4592,
+    "originalLibraryAdmissionUnavailable": 4593,
+    "noteOutsideAdmittedLibrary": 4594,
+    "sourceNotAtCanonicalLivePlacement": 4595,
+    "noCommittedApplicationPlacementProvesExactObject": 4596,
+    "originalPlacementOrderingUnavailable": 4597,
+    "originalCommitWitnessInvalid": 4598,
+    "retainedPlanChanged": 4599,
+    "exactCommittedRevisionWitnessMissing": 4600,
+    "exactRetainedSourceOrIntegrityWitnessInvalid": 4601,
+    "committedAdmissionPlanChanged": 4602,
+    "exactCurrentSavedOperationEvidenceUnavailable": 4603,
+    "selectedRetainedVersionDoesNotBelongToNoteLatestWasNotSubstituted": 4604,
+    "currentFileExternalObservationOrExactSavedWitnessMissingReopenAndExplicitlyAcceptItBeforeComparingToCurrentSavedContent": 4605,
+    "protectedDraftBrowsingExceeds128RecordsOr16MiB": 4606,
+    "operationNotHistoryRestore": 4607,
+    "explicitlySelectedRestoreOwnerDiffers": 4608,
+    "originalCommittedRestorePlanUnavailableOrChanged": 4609,
+    "originalSaveReceiptMissing": 4610,
+    "currentRestoreOwnerUnavailableOrNoLongerQualified": 4611,
+    "restoredNoteObjectWasReplaced": 4612,
+    "originalRestoreInputImmutableOperationIdBelongsToDifferentRequest": 4613,
+    "originalRestoreMayHaveEffectsInspectOperationAndDoNotCreateAnotherSave": 4614,
+    "chooseRetainOrNoneExplicitly": 4615,
+    "sessionAndConfiguredOwnerPathDiffer": 4616,
+    "restoreNoteFromTrashBeforeReplacingContentWithHistoricalVersion": 4617,
+    "unsavedDraftExistsExplicitlyRetainItBeforeRestoring": 4618,
+    "retainedSaveDifferentScope": 10174,
+    "protectedDraftReadBudgetExceeded": 10175,
+    "restoreDifferentOwner": 10176,
+    "protectedDraftDifferentOwnerOrScope": 10177,
+    "protectedDraftMetadataChangedDuringItsQualifiedRead": 10367,
+    "originalRestoreExceeds128ProtectedDraftRecords": 10368,
+    "originalRestorePhysicalOwnerIsMissing": 10369,
+    "originalProtectedDraftIsMissing": 10370,
+    "protectedDraftByteCountOverflow": 10371,
+    "originalProtectedDraftsExceed16MiB": 10372
   },
   "error.core.hosted": {
-    "installedSchemaWitnessUnavailable": null,
-    "nonNestedAuthenticatedActorScopeRequired": null,
-    "openSourceInCurrentActorSession": null,
-    "policyExceeds2MiB": null,
-    "authenticatedActorRequired": null,
-    "operationBelongsToFeatureOrDefinitionProposal": null,
-    "operationBelongsToDifferentActor": null,
-    "scopedSourceSaveReferencesDifferentOperationKind": null,
-    "operationResourceOrActorDiffers": null,
-    "missingSettledRecord": null,
-    "originalActorSaveDiffers": null,
-    "originalRequestWasDurablyCancelledUseExplicitlyNewProposal": null,
-    "operationAlreadyNamesDifferentProposal": null,
-    "definitionOwnerLibraryRequired": null,
-    "originalOperationRecordMissing": null,
-    "operationFieldOrResourceDiffers": null,
-    "missingOriginalOperation": null,
-    "originalFieldIntentDiffers": null,
-    "invalidFieldIntent": null,
-    "missingOriginalFieldOperation": null,
-    "missingSettledFieldOperation": null,
-    "atMost64ExplicitInputs": null,
-    "explicitInputsMustRelativeChildPaths": null,
-    "hostedSnapshotExceeds32MiB": null,
-    "actorRecordHasNoSupportedOriginalMetadataOriginalBytesRemainUnchanged": null,
-    "invalidOriginalActorMetadata": null,
-    "theOriginalOperationResourceDiffers": null,
-    "theOriginalUnboundInputDoesNotBelongToTheTrustedActor": null,
-    "actorRecordMetadataChangedDuringItsQualifiedRead": null
+    "installedSchemaWitnessUnavailable": 4619,
+    "nonNestedAuthenticatedActorScopeRequired": 4620,
+    "openSourceInCurrentActorSession": 4621,
+    "policyExceeds2MiB": 4622,
+    "authenticatedActorRequired": 4623,
+    "operationBelongsToFeatureOrDefinitionProposal": 4624,
+    "operationBelongsToDifferentActor": 4625,
+    "scopedSourceSaveReferencesDifferentOperationKind": 4626,
+    "operationResourceOrActorDiffers": 4627,
+    "missingSettledRecord": 4628,
+    "originalActorSaveDiffers": 4629,
+    "originalRequestWasDurablyCancelledUseExplicitlyNewProposal": 4630,
+    "operationAlreadyNamesDifferentProposal": 4631,
+    "definitionOwnerLibraryRequired": 4632,
+    "originalOperationRecordMissing": 4633,
+    "operationFieldOrResourceDiffers": 4634,
+    "missingOriginalOperation": 4635,
+    "originalFieldIntentDiffers": 4636,
+    "invalidFieldIntent": 4637,
+    "missingOriginalFieldOperation": 4638,
+    "missingSettledFieldOperation": 4639,
+    "atMost64ExplicitInputs": 4640,
+    "explicitInputsMustRelativeChildPaths": 4641,
+    "hostedSnapshotExceeds32MiB": 4642,
+    "actorRecordHasNoSupportedOriginalMetadataOriginalBytesRemainUnchanged": 10373,
+    "invalidOriginalActorMetadata": 10374,
+    "theOriginalOperationResourceDiffers": 10375,
+    "theOriginalUnboundInputDoesNotBelongToTheTrustedActor": 10376,
+    "actorRecordMetadataChangedDuringItsQualifiedRead": 10377
   },
   "error.core.hostedBackup": {
-    "ownerBackupRecordExceedsBudget": null,
-    "ownerBackupRequiresTrustedAdmittedLibraryScope": null,
-    "unknownOriginalBackupState": null,
-    "originalBackupNotCommitted": null,
-    "exactOriginalBackupNotPrepared": null,
-    "originalBackupArtifactExceedsBudget": null,
-    "originalBackupMembersExceedTheirBudget": null
+    "ownerBackupRecordExceedsBudget": 4643,
+    "ownerBackupRequiresTrustedAdmittedLibraryScope": 4644,
+    "unknownOriginalBackupState": 4645,
+    "originalBackupNotCommitted": 4646,
+    "exactOriginalBackupNotPrepared": 4647,
+    "originalBackupArtifactExceedsBudget": 4648,
+    "originalBackupMembersExceedTheirBudget": 4649
   },
   "error.core.hostedContentImport": {
-    "contentImportRequiresNativeOrBibliographyProducer": null,
-    "originalImportBirthEvidenceUnavailable": null,
-    "importMemberMetadataExceedsBudget": null,
-    "importSlotOutsideConfiguredRoot": null,
-    "importSlotMembersExceedTheirBudget": null,
-    "unrelatedObjectOccupiesFutureImportSlot": null,
-    "memberHasNoOriginalCommittedHostedImportProducer": null
+    "contentImportRequiresNativeOrBibliographyProducer": 4650,
+    "originalImportBirthEvidenceUnavailable": 4651,
+    "importMemberMetadataExceedsBudget": 4652,
+    "importSlotOutsideConfiguredRoot": 4653,
+    "importSlotMembersExceedTheirBudget": 4654,
+    "unrelatedObjectOccupiesFutureImportSlot": 4655,
+    "memberHasNoOriginalCommittedHostedImportProducer": 4656
   },
   "error.core.hostedDefinition": {
-    "originalDefinitionActorOwnerOrIntentDiffers": null,
-    "boundedResourceIdentityRequired": null,
-    "lowercaseSHA256AuthorIntentFingerprintRequired": null,
-    "definitionRecordExceedsByteBudget": null,
-    "atMost32DefinitionReservationsPerSourceSave": null,
-    "canonicalProposalUUIDRequired": null,
-    "definitionsRequireAdmittedCanonicalOwnerSource": null,
-    "initialDefinitionSchemaRoleOrLanguageDiffers": null,
-    "atMost128PendingDefinitionReservationsPerOwner": null,
-    "exactDraftPatchLacksQualifiedOwnerKeyBinding": null,
-    "definitionProposalExceedsDurableBudget": null,
-    "definitionEnumerationExceeds64MiB": null,
-    "pendingDefinitionEnumerationExceeds128Entries": null,
-    "originalDefinitionReservationUnavailable": null,
-    "definitionReservationWasDurablyCancelled": null,
-    "originalDefinitionSaveRequiresRecovery": null,
-    "qualifiedAfterimageMustRetainReservedDefinitionOwner": null,
-    "reservedCarrierUnavailable": null,
-    "firstAdmissionMustPreserveOriginalReservedSchemaBinding": null,
-    "openSourceAgainBeforeExplicitlyNewSave": null,
-    "originalDefinitionReservationWasCancelledBeforeSaving": null,
-    "definitionAdmissionDiffersFromOriginalSourceSave": null,
-    "originalOwnerAfterimageHasNoQualifiedReservedKey": null,
-    "definitionAdmissionMetadataIsMissing": null,
-    "invalidDefinitionAdmissionActor": null,
-    "definitionAdmissionMetadataChangedDuringItsQualifiedRead": null,
-    "definitionAdmissionReferencesAnotherPlanKind": null
+    "originalDefinitionActorOwnerOrIntentDiffers": 4657,
+    "boundedResourceIdentityRequired": 4658,
+    "lowercaseSHA256AuthorIntentFingerprintRequired": 4659,
+    "definitionRecordExceedsByteBudget": 4660,
+    "atMost32DefinitionReservationsPerSourceSave": 4661,
+    "canonicalProposalUUIDRequired": 4662,
+    "definitionsRequireAdmittedCanonicalOwnerSource": 4663,
+    "initialDefinitionSchemaRoleOrLanguageDiffers": 4664,
+    "atMost128PendingDefinitionReservationsPerOwner": 4665,
+    "exactDraftPatchLacksQualifiedOwnerKeyBinding": 4666,
+    "definitionProposalExceedsDurableBudget": 4667,
+    "definitionEnumerationExceeds64MiB": 4668,
+    "pendingDefinitionEnumerationExceeds128Entries": 4669,
+    "originalDefinitionReservationUnavailable": 4670,
+    "definitionReservationWasDurablyCancelled": 4671,
+    "originalDefinitionSaveRequiresRecovery": 4672,
+    "qualifiedAfterimageMustRetainReservedDefinitionOwner": 4673,
+    "reservedCarrierUnavailable": 4674,
+    "firstAdmissionMustPreserveOriginalReservedSchemaBinding": 4675,
+    "openSourceAgainBeforeExplicitlyNewSave": 4676,
+    "originalDefinitionReservationWasCancelledBeforeSaving": 4677,
+    "definitionAdmissionDiffersFromOriginalSourceSave": 4678,
+    "originalOwnerAfterimageHasNoQualifiedReservedKey": 4679,
+    "definitionAdmissionMetadataIsMissing": 10378,
+    "invalidDefinitionAdmissionActor": 10379,
+    "definitionAdmissionMetadataChangedDuringItsQualifiedRead": 10380,
+    "definitionAdmissionReferencesAnotherPlanKind": 10381
   },
   "error.core.hostedFeature": {
-    "hostedReviewedFeaturesRequireSupportedAuthorOrStructureIntent": null,
-    "originalReviewedActorResourceOrIntentDiffers": null,
-    "outputClaimExceedsDurableReadBudget": null,
-    "canonicalUUIDRequired": null,
-    "outputRequestRecordExceedsBudget": null,
-    "reviewedActorRecordExceedsBudget": null,
-    "unknownOriginalFeatureOperationState": null,
-    "onlyStructuralIntentsBindDestinationSlot": null,
-    "liveStructuralOutputRequiresIndependentlyApprovedDestinationSlot": null,
-    "hostedCopyAndTemplateRequireExplicitlyAuthorizedCompleteTreeWitness": null,
-    "treeWitnessBelongsOnlyToCopyOrTemplate": null,
-    "transferSourceCapabilitiesBelongOnlyToCopyOrTemplate": null,
-    "wordOptionsOriginalsAndConversionLossesExceedBoundedActorImportBudget": null,
-    "importPreviewMustObject": null,
-    "hostedReviewedFeaturesRequireOneOfSupportedTypedIntents": null,
-    "hostedReviewExceedsExplicitParticipantOrByteBudget": null,
-    "lossBearingPreviewMustObject": null,
-    "missingOriginalFeatureOperation": null,
-    "prepareOriginalReviewedOperationFirst": null,
-    "commitExactOriginalReviewedPlan": null,
-    "explicitlyAcceptOriginalImportLossesBeforeCommit": null,
-    "missingSettledFeatureOperation": null
+    "hostedReviewedFeaturesRequireSupportedAuthorOrStructureIntent": 4680,
+    "originalReviewedActorResourceOrIntentDiffers": 4681,
+    "outputClaimExceedsDurableReadBudget": 4682,
+    "canonicalUUIDRequired": 4683,
+    "outputRequestRecordExceedsBudget": 4684,
+    "reviewedActorRecordExceedsBudget": 4685,
+    "unknownOriginalFeatureOperationState": 4686,
+    "onlyStructuralIntentsBindDestinationSlot": 4687,
+    "liveStructuralOutputRequiresIndependentlyApprovedDestinationSlot": 4688,
+    "hostedCopyAndTemplateRequireExplicitlyAuthorizedCompleteTreeWitness": 4689,
+    "treeWitnessBelongsOnlyToCopyOrTemplate": 4690,
+    "transferSourceCapabilitiesBelongOnlyToCopyOrTemplate": 4691,
+    "wordOptionsOriginalsAndConversionLossesExceedBoundedActorImportBudget": 4692,
+    "importPreviewMustObject": 4693,
+    "hostedReviewedFeaturesRequireOneOfSupportedTypedIntents": 4694,
+    "hostedReviewExceedsExplicitParticipantOrByteBudget": 4695,
+    "lossBearingPreviewMustObject": 4696,
+    "missingOriginalFeatureOperation": 4697,
+    "prepareOriginalReviewedOperationFirst": 4698,
+    "commitExactOriginalReviewedPlan": 4699,
+    "explicitlyAcceptOriginalImportLossesBeforeCommit": 4700,
+    "missingSettledFeatureOperation": 4701
   },
   "error.core.hostedHistory": {
-    "originalActorHistoryOperationOrOwnerDiffers": null,
-    "serviceOwnedLowercaseSHA256IntentFingerprintRequired": null,
-    "boundedConfiguredResourceRequired": null,
-    "canonicalHistoryOperationUUIDRequired": null,
-    "retainedHistoryRequestExceeds16MiB": null,
-    "originalHistoryOperationUnavailable": null,
-    "configuredObjectDiffersFromOriginalRestoreOwner": null,
-    "originalRestoreHasNoSourceSavePlan": null,
-    "originalRestoreNotCommitted": null,
-    "historyRequestExceedsDurableBudget": null
+    "originalActorHistoryOperationOrOwnerDiffers": 4702,
+    "serviceOwnedLowercaseSHA256IntentFingerprintRequired": 4703,
+    "boundedConfiguredResourceRequired": 4704,
+    "canonicalHistoryOperationUUIDRequired": 4705,
+    "retainedHistoryRequestExceeds16MiB": 4706,
+    "originalHistoryOperationUnavailable": 4707,
+    "configuredObjectDiffersFromOriginalRestoreOwner": 4708,
+    "originalRestoreHasNoSourceSavePlan": 4709,
+    "originalRestoreNotCommitted": 4710,
+    "historyRequestExceedsDurableBudget": 4711
   },
   "error.core.hostedLibrary": {
-    "actorLibraryHeaderExceedsBudget": null,
-    "truncatedActorMetadata": null,
-    "invalidActorMetadataHeader": null,
-    "invalidActorMetadataSeparator": null,
-    "invalidScopedActorMetadata": null,
-    "actorLibraryMetadataExceedsBudget": null,
-    "invalidOriginalActorLibraryBinding": null,
-    "actorRecordOutsidePrivateScope": null,
-    "invalidActorNamespace": null,
-    "unknownActorRecordNamespace": null,
-    "invalidOriginalOperationFilename": null,
-    "outputClaimExceedsReadBudget": null,
-    "outputScopeDiffersFromHeader": null,
-    "originalActorRecordCategoriesOrScopeDiffer": null,
-    "originalActorPlanBelongsToAnotherLibrary": null,
-    "legacyActorRecordHasNoOriginalPlan": null,
-    "legacyOriginalPlanDoesNotProveLibrary": null,
-    "actorNamespaceHashDiffersFromOriginalRecord": null,
-    "actorScopesCannotNested": null,
-    "existingLibraryControlsNotQualified": null,
-    "trustedActorLibraryDiffers": null,
-    "originalActorLibraryDiffers": null,
-    "actorOperationExceedsDurableReadBudget": null,
-    "incompletePrivateMetadataPrefix": null,
-    "invalidPrivateMetadataSeparator": null,
-    "privateRecordLacksTheRequiredOrderedOriginalMetadataOriginalBytesRemain": null,
-    "invalidPrivateMetadataValue": null,
-    "privateMetadataValueExceedsItsBudget": null,
-    "qualifiedPrivateRecordExceedsItsBodyBudget": null,
-    "actorProducerMetadataDiffers": null
+    "actorLibraryHeaderExceedsBudget": 4712,
+    "truncatedActorMetadata": 4713,
+    "invalidActorMetadataHeader": 4714,
+    "invalidActorMetadataSeparator": 4715,
+    "invalidScopedActorMetadata": 4716,
+    "actorLibraryMetadataExceedsBudget": 4717,
+    "invalidOriginalActorLibraryBinding": 4718,
+    "actorRecordOutsidePrivateScope": 4719,
+    "invalidActorNamespace": 4720,
+    "unknownActorRecordNamespace": 4721,
+    "invalidOriginalOperationFilename": 4722,
+    "outputClaimExceedsReadBudget": 4723,
+    "outputScopeDiffersFromHeader": 4724,
+    "originalActorRecordCategoriesOrScopeDiffer": 4725,
+    "originalActorPlanBelongsToAnotherLibrary": 4726,
+    "legacyActorRecordHasNoOriginalPlan": 4727,
+    "legacyOriginalPlanDoesNotProveLibrary": 4728,
+    "actorNamespaceHashDiffersFromOriginalRecord": 4729,
+    "actorScopesCannotNested": 4730,
+    "existingLibraryControlsNotQualified": 4731,
+    "trustedActorLibraryDiffers": 4732,
+    "originalActorLibraryDiffers": 4733,
+    "actorOperationExceedsDurableReadBudget": 4734,
+    "incompletePrivateMetadataPrefix": 10387,
+    "invalidPrivateMetadataSeparator": 10388,
+    "privateRecordLacksTheRequiredOrderedOriginalMetadataOriginalBytesRemain": 10389,
+    "invalidPrivateMetadataValue": 10390,
+    "privateMetadataValueExceedsItsBudget": 10391,
+    "qualifiedPrivateRecordExceedsItsBodyBudget": 10392,
+    "actorProducerMetadataDiffers": 10393
   },
   "error.core.hostedNavigation": {
-    "navigationRequiresBoundedTypedInputAndAuthorPreview": null,
-    "missingOriginalNavigationOperation": null
+    "navigationRequiresBoundedTypedInputAndAuthorPreview": 4735,
+    "missingOriginalNavigationOperation": 4736
   },
   "error.core.hostedStructure": {
-    "structuralSlotProducerAmbiguous": null,
-    "slotHasNoExactCommittedStructuralProducer": null,
-    "selectedTreeOutsidePhysicalRoot": null,
-    "treeCapabilityExceeds5000Members": null,
-    "selectedOwnerChangedDuringTreeCapture": null,
-    "treeCapabilityBelongsToAnotherRoot": null,
-    "authorizedTreeMemberDisappeared": null,
-    "authorizedTreeMemberChanged": null,
-    "authorizedTreeMembershipChanged": null,
-    "competingCapturedCanonicalVersions": null,
-    "capturedCanonicalSourceNotPhysicallyAdmitted": null,
-    "capturedSourceDeclarationOrIdentityAmbiguous": null,
-    "capturedSourceLacksExactCommittedPlacement": null,
-    "capturedSourceBelongsOutsideRoot": null,
-    "originalProducerBirthEvidenceUnavailable": null,
-    "originalFeatureNotStructuralProducer": null,
-    "originalStructuralOperationNotCommitted": null,
-    "currentOwnerNotOriginalPhysicalReceiptObject": null
+    "structuralSlotProducerAmbiguous": 4737,
+    "slotHasNoExactCommittedStructuralProducer": 4738,
+    "selectedTreeOutsidePhysicalRoot": 4739,
+    "treeCapabilityExceeds5000Members": 4740,
+    "selectedOwnerChangedDuringTreeCapture": 4741,
+    "treeCapabilityBelongsToAnotherRoot": 4742,
+    "authorizedTreeMemberDisappeared": 4743,
+    "authorizedTreeMemberChanged": 4744,
+    "authorizedTreeMembershipChanged": 4745,
+    "competingCapturedCanonicalVersions": 4746,
+    "capturedCanonicalSourceNotPhysicallyAdmitted": 4747,
+    "capturedSourceDeclarationOrIdentityAmbiguous": 4748,
+    "capturedSourceLacksExactCommittedPlacement": 4749,
+    "capturedSourceBelongsOutsideRoot": 4750,
+    "originalProducerBirthEvidenceUnavailable": 4751,
+    "originalFeatureNotStructuralProducer": 4752,
+    "originalStructuralOperationNotCommitted": 4753,
+    "currentOwnerNotOriginalPhysicalReceiptObject": 4754
   },
   "error.core.inventory": {
-    "targetOutsideSelectedLibrary": null,
-    "rulesFileCannotCompletelyInterpretedCreateUnavailable": null,
-    "nodeCreationNotPermittedInsideIgnoredOrExplicitlyUnmanagedBoundaries": null,
-    "sourceOutsideLibrary": null,
-    "subtreeContainsIgnoredOrExplicitlyUnmanagedBoundary": null
+    "targetOutsideSelectedLibrary": 4755,
+    "rulesFileCannotCompletelyInterpretedCreateUnavailable": 4756,
+    "nodeCreationNotPermittedInsideIgnoredOrExplicitlyUnmanagedBoundaries": 4757,
+    "sourceOutsideLibrary": 4758,
+    "subtreeContainsIgnoredOrExplicitlyUnmanagedBoundary": 4759
   },
   "error.core.journal": {
-    "resolutionMetadataExceedsBoundedBudget": null,
-    "originalResolutionMetadataInvalidPreserveItWithoutRetryingOperation": null,
-    "resolutionIdentityActionOrRequestBindingInvalid": null,
-    "journalPlanFilenameAndOriginalIdentityDiffer": null,
-    "cancellationPlanUnsupported": null,
-    "originalOperationWasCancelledBeforePreparation": null,
-    "commitSequenceExhausted": null,
-    "unregisteredAttemptCannotCarryAuthorRecoveryDecision": null,
-    "unregisteredAttemptFenceCannotAlsoOwnAuthorPlan": null,
-    "invalidJournalLeaf": null,
-    "journalAliasOrPartialEvidenceRetained": null,
-    "unregisteredAttemptHasInstallationOrUnknownRetainedEvidence": null,
-    "unboundReservationPreservedForInspection": null,
-    "reservationExceedsBoundedRetainedBudget": null,
-    "reservationLibraryHeaderDiffers": null,
-    "oneAttemptHasCompetingOriginalLibraryScopes": null,
-    "journalFilenameInvalid": null,
-    "onlyAttemptCancellationCanTerminateUnregisteredOperation": null,
-    "fileObjectHasUnresolvedOperationPathAliasesDoNotBypassRecovery": null,
-    "operationIdAlreadyBelongsToDifferentInput": null,
-    "originalOperationRemainsRetainedInspectItRatherThanExecutingAgain": null,
-    "noRetainedOperationHasID": null,
-    "mVPOnlySupportsExplicitlyKeepingCurrentFilesMergeOrSaveRecoveredTextToNewFile": null,
-    "originalCommitEvidenceInvalid": null
+    "resolutionMetadataExceedsBoundedBudget": 4760,
+    "originalResolutionMetadataInvalidPreserveItWithoutRetryingOperation": 4761,
+    "resolutionIdentityActionOrRequestBindingInvalid": 4762,
+    "journalPlanFilenameAndOriginalIdentityDiffer": 4763,
+    "cancellationPlanUnsupported": 4764,
+    "originalOperationWasCancelledBeforePreparation": 4765,
+    "commitSequenceExhausted": 4766,
+    "unregisteredAttemptCannotCarryAuthorRecoveryDecision": 4767,
+    "unregisteredAttemptFenceCannotAlsoOwnAuthorPlan": 4768,
+    "invalidJournalLeaf": 4769,
+    "journalAliasOrPartialEvidenceRetained": 4770,
+    "unregisteredAttemptHasInstallationOrUnknownRetainedEvidence": 4771,
+    "unboundReservationPreservedForInspection": 4772,
+    "reservationExceedsBoundedRetainedBudget": 4773,
+    "reservationLibraryHeaderDiffers": 4774,
+    "oneAttemptHasCompetingOriginalLibraryScopes": 4775,
+    "journalFilenameInvalid": 4776,
+    "onlyAttemptCancellationCanTerminateUnregisteredOperation": 4777,
+    "fileObjectHasUnresolvedOperationPathAliasesDoNotBypassRecovery": 4778,
+    "operationIdAlreadyBelongsToDifferentInput": 4779,
+    "originalOperationRemainsRetainedInspectItRatherThanExecutingAgain": 4780,
+    "noRetainedOperationHasID": 4781,
+    "mVPOnlySupportsExplicitlyKeepingCurrentFilesMergeOrSaveRecoveredTextToNewFile": 4782,
+    "originalCommitEvidenceInvalid": 10178
   },
   "error.core.libraryCreation": {
-    "rootPresetExceedsInputBudget": null,
-    "unknownOrRepeatedRootQuerySelection": null,
-    "cancelledAttemptBelongsToDifferentInput": null,
-    "originalCreationAttemptDurablyCancelled": null,
-    "originalCreationWasDurablyCanceledOrRetainedWithoutActivation": null,
-    "inspectAndResolveOriginalCreationPlanNoSecondPlanWasCreated": null,
-    "originalLibraryObjectOrConfigurationUnavailableNoRecreationWasAttempted": null,
-    "libraryCreationRequiresAbsentDirectory": null,
-    "creationRequestPathExceedsRetainedInputBudget": null,
-    "rootNeedsCanonicalNoteFilename": null,
-    "initialNativeStyleNeedsValidSyntaxAndOneUnambiguousLibraryStyleEntry": null,
-    "creationTransactionMissing": null,
-    "creationRequiresOriginalCreateOnlyTree": null,
-    "creationPlanBindingDiffers": null,
-    "originalCreationMembersUnavailableOrChangedNoParticipantWasWritten": null,
-    "createdDirectoryLacksOriginalMember": null,
-    "createdFileLacksOriginalMember": null,
-    "unexpectedCreationOutput": null,
-    "creationAfterimageChangedBeforeDecision": null
+    "rootPresetExceedsInputBudget": 4783,
+    "unknownOrRepeatedRootQuerySelection": 4784,
+    "cancelledAttemptBelongsToDifferentInput": 4785,
+    "originalCreationAttemptDurablyCancelled": 4786,
+    "originalCreationWasDurablyCanceledOrRetainedWithoutActivation": 4787,
+    "inspectAndResolveOriginalCreationPlanNoSecondPlanWasCreated": 4788,
+    "originalLibraryObjectOrConfigurationUnavailableNoRecreationWasAttempted": 4789,
+    "libraryCreationRequiresAbsentDirectory": 4790,
+    "creationRequestPathExceedsRetainedInputBudget": 4791,
+    "rootNeedsCanonicalNoteFilename": 4792,
+    "initialNativeStyleNeedsValidSyntaxAndOneUnambiguousLibraryStyleEntry": 4793,
+    "creationTransactionMissing": 4794,
+    "creationRequiresOriginalCreateOnlyTree": 4795,
+    "creationPlanBindingDiffers": 4796,
+    "originalCreationMembersUnavailableOrChangedNoParticipantWasWritten": 4797,
+    "createdDirectoryLacksOriginalMember": 4798,
+    "createdFileLacksOriginalMember": 4799,
+    "unexpectedCreationOutput": 4800,
+    "creationAfterimageChangedBeforeDecision": 4801
   },
   "error.core.localOperation": {
-    "reservationHasNoOriginalCommittedLibraryIdentity": null,
-    "unknownPrePlanEvidenceCannotProveAbsenceOfAuthorEffects": null,
-    "originalAttemptDurablyTerminatedNoEffectsWereRetried": null,
-    "originalOperationNotFileSave": null,
-    "committedFileSaveHasNoOriginalReceipt": null,
-    "noCommittedOriginalFileSave": null,
-    "originalLibraryAdmissionUnavailable": null,
-    "originalSavedOwnerHasNoCurrentAdmittedLocation": null,
-    "currentSavedOwnerDifferentPhysicalObject": null,
-    "savedPathNowNamesAnotherPhysicalObject": null,
-    "noOriginalTransactionRootRetained": null
+    "reservationHasNoOriginalCommittedLibraryIdentity": 4802,
+    "unknownPrePlanEvidenceCannotProveAbsenceOfAuthorEffects": 4803,
+    "originalAttemptDurablyTerminatedNoEffectsWereRetried": 4804,
+    "originalOperationNotFileSave": 4805,
+    "committedFileSaveHasNoOriginalReceipt": 4806,
+    "noCommittedOriginalFileSave": 4807,
+    "originalLibraryAdmissionUnavailable": 4808,
+    "originalSavedOwnerHasNoCurrentAdmittedLocation": 4809,
+    "currentSavedOwnerDifferentPhysicalObject": 4810,
+    "savedPathNowNamesAnotherPhysicalObject": 4811,
+    "noOriginalTransactionRootRetained": 4812
   },
   "error.core.operations": {
-    "competingReadWitnessesForOneDependency": null,
-    "selectExactLiveCanonicalNodeSource": null,
-    "selectedObjectHasNoCommittedNodeAdmission": null,
-    "currentDeclarationWorkspaceAndObjectAdmissionDiffer": null,
-    "openedAndConfiguredOwnerPathsDiffer": null,
-    "originalOpenedNodeAdmissionUnavailable": null,
-    "currentObjectDiffersFromOriginalOpenedOwner": null,
-    "originalSourceReservationCannotQualifiedToAttemptAndOwner": null,
-    "operationNotOriginalSourceSave": null,
-    "originalLifecycleMembershipNoLongerHasExactCapturedPhysicalObjects": null,
-    "originalStrongOperationSAdmittedMembershipChangedNoReplayOrBarrierRelease": null,
-    "recoveryNeedsOriginalTransaction": null,
-    "recoveryMemberStampMissing": null,
-    "birthMemberMissing": null,
-    "proposedNewNodeNotOriginalMaterializedObject": null,
-    "retainedBirthBindingDisagreesWithOriginalMaterializedObjects": null,
-    "freshResourceMemberMissing": null,
-    "resourceNotOriginalMaterializedObject": null,
-    "resourceOwnerMissing": null,
-    "retainedResourceBindingsDiffer": null,
-    "materializedObjectRecordPathMismatch": null,
-    "noFrozenOperationHasID": null,
-    "noOriginalOperationHasID": null,
-    "iDBelongsToLegacyOperation": null,
-    "definitionsRequireCanonicalNodeSource": null,
-    "definitionReservationAlreadyBelongsToDifferentSourceBasis": null,
-    "missingOwner": null,
-    "notCanonicalOwner": null,
-    "ownerNotAdmitted": null,
-    "ambiguousDefinitionReservation": null,
-    "currentOwnerMissingDuplicatedOrUnqualified": null,
-    "configuredOwnerHasNoParent": null,
-    "exactConfiguredOwnerNotCurrentlyAdmitted": null,
-    "noCommittedRetainedExactSourceRevisionHasIDLatestWasNotSubstituted": null,
-    "noRetainedExactConfigRevisionHasID": null,
-    "noDecisionWitnessForRevision": null,
-    "retainedExactBytesUnavailable": null,
-    "missingNodeParent": null,
-    "retainedCanonicalSourceMissing": null,
-    "retainedSourceHasNoOriginalAdmission": null,
-    "missingOriginalSourceWitness": null,
-    "retainedSourceChangedDuringCapture": null,
-    "unsupportedResourceManifestVersion": null,
-    "missingResourcesArray": null,
-    "atMost64RegisteredResourcesPerSnapshot": null,
-    "missingResourceID": null,
-    "duplicateResourceID": null,
-    "missingResourcePath": null,
-    "resourceManifestChangedWhilePreparingExactCut": null,
-    "registeredResourceFileAbsent": null,
-    "operationIdBelongsToDifferentImportRequest": null,
-    "missingResourceOwner": null,
-    "existingLibraryControlsIncompleteOrLackTheirOriginalPrivateJournal": null,
-    "snapshotBelongsOutsideLibrary": null,
-    "originalSnapshotUnavailable": null,
-    "atMost2048OriginalReadWitnessesPerBatch": null,
-    "guardedDefinitionDependencyMustExist": null,
-    "guardedReadDependenciesExceedTheirByteBudget": null,
-    "mergedReadDependenciesExceed64FilesOr64MiB": null,
-    "writerBelongsOutsideLibrary": null,
-    "atMost2048OriginalReadWitnesses": null,
-    "readWitnessBelongsOutsideLibrary": null,
-    "guardedReadDependenciesExceed64MiB": null,
-    "atMost64UniqueGuardedReadDependencies": null,
-    "guardedWriterSOriginalParentChanged": null,
-    "guardedReadDependencyChangedAfterValidation": null,
-    "styleBasisUnavailable": null,
-    "styleBasisBelongsToDifferentLibrary": null,
-    "styleEnvironmentChangedAfterItWasFrozen": null,
-    "originalStyleBasisUnavailable": null,
-    "styleProfileSupportsExactLibraryStyleEntryFunctionOnly": null,
-    "defaultStyleReferenceBelongsToDifferentWorkspace": null,
-    "styleResourceBindingMissing": null,
-    "selectedResourceNotBoundToExactStyleModule": null,
-    "selectedModuleUnavailable": null,
-    "styleOwnerSourceMissing": null,
-    "styleOwnerSourceUnadmitted": null,
-    "styleOwnerDeclarationDamaged": null,
-    "selectedStyleResourceObjectHasNoCommittedCoreBirthBinding": null,
-    "onlyCanonicalManagedSourceHasSourceRevision": null,
-    "revisionReservationBelongsToDifferentSourceBasis": null,
-    "readExactCoreSnapshotBeforePreparingUpdates": null,
-    "snapshotObjectBytesOrParentChangedAfterReview": null,
-    "previouslyCommittedRulesMissingNoDefaultOrImplicitReinstallationAvailable": null,
-    "operationIdBelongsToDifferentConfigInput": null,
-    "snapshotPathsMustUniqueAndInsideLibrary": null,
-    "selectedSnapshotExceeds64MiBNoPartialSnapshotPublished": null,
-    "committedTrashDirectoryWasReplaced": null,
-    "admittedTrashScopeExceedsOriginalTransactionBudget": null,
-    "admittedSetExceeds5000Nodes": null,
-    "originalAdmittedCutExpired": null,
-    "tagStructureDoesNotBelongToOriginalAdmittedCut": null,
-    "chooseLiveOrTrashAdmittedScope": null,
-    "compileInputChangedWhileAcquiringSharedCut": null,
-    "selectedSourceBasisExpired": null,
-    "selectedAdmittedSourceSchemaChangedBeforeCompileCut": null,
-    "negativeSchemaBasisChanged": null,
-    "compileInputMembershipChanged": null,
-    "enabledDefaultStyleHasNoExactResourceSelector": null,
-    "styleBelongsToAnotherWorkspace": null,
-    "unsupportedExplicitStyleEntryFunction": null,
-    "selectedStyleModuleUnavailable": null,
-    "selectedStyleBindingUnavailable": null,
-    "selectedStyleResourceBindingAmbiguous": null,
-    "selectedStyleOwnerUnavailable": null,
-    "selectedStyleNotAdmittedResourceObject": null,
-    "selectedStyleOutsideSelectedLibrary": null,
-    "compileInputOutsideSelectedLibrary": null,
-    "operationIdBelongsToDifferentCanonicalAuthorIntent": null,
-    "readFreshAdmittedSetSnapshotBeforePreparing": null,
-    "strongActionRequiresCompleteAdmittedSetCut": null,
-    "trashReadCutCannotAuthorizeNewGenericAuthorOperation": null,
-    "operationIdBelongsToDifferentInput": null,
-    "dependencyBasisUnavailable": null,
-    "dependencyBelongsToAnotherLibrary": null,
-    "admittedSetMembershipChangedBeforePlanning": null,
-    "frozenCutBasisUnavailable": null,
-    "libraryCreationRequiresDedicatedCreateOnlyPlanner": null,
-    "replicaIntentsRequireTheirDedicatedGuardedPlanner": null,
-    "nodeHasNoParent": null,
-    "boundedUpdateRequiresBetween1And64Files": null,
-    "oneOperationCannotWriteSamePathTwice": null,
-    "fileExceeds64MiB": null,
-    "exactCurrentBytesDifferFromSuppliedBase": null,
-    "updatesRequireExactCoreSnapshotBaseIdIncludingCreateOnlyTargets": null,
-    "copySourceDiffersFromOriginalAuthorizedTree": null,
-    "transferSourcesRequireOriginalPresentBytes": null,
-    "templateSourceHasNoNodeParent": null,
-    "templatesRequireExactAdmittedCanonicalSource": null,
-    "templateSourceDiffersFromOriginalAuthorizedTree": null,
-    "templateOwnerUnadmitted": null,
-    "backupDestinationMustOutsideLibraryAndPrivateDataDirectory": null,
-    "completeBackupIncludingManifestAndDirectoriesExceeds64MiBOr5000Members": null,
-    "originalBackupOutsideCompleteBoundedZIPDeliveryProfile": null,
-    "readStyleAgainBeforePreparing": null,
-    "styleBasisBelongsToAnotherLibrary": null,
-    "styleModuleManifestOrSettingsChangedAfterReview": null,
-    "workspaceSettingsMustObject": null,
-    "unknownDefaultStyleSelectorCannotOverwritten": null,
-    "resourceExceeds64MiB": null,
-    "selectCanonicalAdmittedNodeSource": null,
-    "resourceCannotReplaceNodeControlFile": null,
-    "ownedResourceManifestExceeds2MiB": null,
-    "resourceImportCreateOnly": null,
-    "unsupportedResourceManifest": null,
-    "atMost64RegisteredResourceDescriptors": null,
-    "manifestAlreadyHasPath": null,
-    "compoundMustOriginateFromOriginalSyncPlanner": null,
-    "competingFrozenVersionsOrLocatorsForOnePhysicalDependency": null,
-    "onePhysicalWriterHasMultipleDistinctRequestedSpellings": null,
-    "prepareOperationFirst": null,
-    "executeExactReviewedFrozenPlanID": null,
-    "originalOperationMayHaveEffectsInspectItAndDoNotExecuteAgain": null,
-    "anotherReplicaOfWorkspaceWasCommittedInPrivateState": null,
-    "admittedSetMembershipChangedAfterReviewedStrongPlan": null,
-    "admittedTrashMembershipChangedAfterReviewedOriginalPlan": null,
-    "frozenWriteParentWasReplaced": null,
-    "absentDependencySOriginalParentWasReplaced": null,
-    "originalAbsentSourceConfigDependencyNowExists": null,
-    "frozenSourceObjectOrBytesChangedPrepareNewOperation": null,
-    "frozenDirectoryMembershipChangedOrBecameIncomplete": null,
-    "relocationPrerequisiteChangedAfterReview": null,
-    "originalRelocationClosureChanged": null,
-    "trashParentClosureChanged": null,
-    "sourceDirectoryOrTargetParentWasReplaced": null,
-    "missingCanonicalPreimage": null,
-    "canonicalSourceChangedAfterPreview": null,
-    "nonUTF8TargetName": null,
-    "canonicalObjectBindingChangedDuringRename": null,
-    "missingCompoundParticipant": null,
-    "compoundAfterimageVerificationFailed": null,
-    "existingTreeCreationRequiresOriginalSyncWorkspace": null,
-    "missingPlannedParentDirectory": null,
-    "plannedFileEscapedTarget": null,
-    "missingPlannedFileParent": null,
-    "freshResourceLacksReviewedOwner": null,
-    "missingConfigPreimage": null,
-    "libraryNeedsOriginalCommittedPrivateIdentityJournal": null,
-    "targetOutsideLiveManagedLibrary": null,
-    "nodeOutsideLibrary": null,
-    "canonicalSourceMissing": null,
-    "sourceObjectHasNoCommittedAdmission": null,
-    "canonicalSourceDeclarationAndAdmissionDiffer": null,
-    "noCommittedRecordBindsTrashDirectory": null,
-    "originalAdmittedNodeObjectWasReplaced": null,
-    "nodeDeclarationOrWorkspaceChanged": null,
-    "originalCommittedTrashDirectoryWasReplaced": null,
-    "canonicalObjectChangedDuringPlanning": null,
-    "placementMemberEvidenceExceedsBoundedOperationBudget": null,
-    "updatesRequireLiveFilesInsideLibrary": null,
-    "sourceUpdateMustPreserveAdmittedNodeID": null,
-    "resourceUpdatesRequireExistingOwnedResourceManifest": null,
-    "fileNotRegisteredAsNodeOwnedResource": null,
-    "dependencyResourceMissing": null,
-    "updateFilesMayOnlyFreezeUnchangedAdmittedResourceDependency": null,
-    "copyRequiresCompleteBoundedInventoryObservation": null,
-    "copySubtreeHasUnadmittedDuplicateOrDamagedNode": null,
-    "originalAuthorizedTransferSourceAbsent": null,
-    "linkTargetDisappeared": null,
-    "authoredDefinitionKeyHasNoCommittedCoreAllocationFact": null,
-    "resourceManifestNotInsideCopiedAdmittedNode": null,
-    "unsupportedResourceManifestFormat": null,
-    "copySnapshotOmitsRegisteredResource": null,
-    "manifestUUIDAloneDoesNotEstablishResourceIdentity": null,
-    "duplicateResourceIDsInCopySnapshot": null,
-    "duplicateAnnotationIDsInCopySnapshot": null,
-    "invalidPreservedSourceURL": null,
-    "resourcesRequireCanonicalRelativeFilePath": null,
-    "canonicalNodeSourceCannotRegisteredAsResource": null,
-    "cannotFormCanonicalLocalFileURL": null,
-    "copyMemberEscapedSelectedSource": null,
-    "sameHandleBlobReadbackDiffersOriginalOperationRetained": null,
-    "nodeNameMustUTF8": null,
-    "destinationNotOriginalMovingParticipant": null,
-    "createOnlyTargetOccupiedNoOverwriteAllowed": null,
-    "directoryOutsideRelocation": null,
-    "newlyCreatedRelocationParticipantMissing": null,
-    "movedDirectoryMembershipOrIdentityDiffersFromFrozenTree": null,
-    "placementOnlyMemberObjectOrParentChangedSourceBytesNotMovePrecondition": null,
-    "renamedCanonicalFilenameAlreadyOccupied": null,
-    "incomingCreatedParticipantAlreadyOccupied": null,
-    "fileOutsideRelocation": null,
-    "movedFileNoLongerMatchesFrozenIdentityAndBytes": null,
-    "snapshotExceeds5000DirectoriesNoPartialSuccess": null,
-    "directoryExceedsSnapshotEntryBudget": null,
-    "snapshotMemberReparseOfflineOrCloudPlaceholder": null,
-    "capturedAndQueuedSnapshotDirectoriesExceed5000": null,
-    "snapshotFileDisappeared": null,
-    "snapshotExceeds64MiBOr5000FilesNoPartialSuccess": null,
-    "exactMetadataCallUnavailable": null,
-    "exactMetadataDictionaryUnavailable": null,
-    "exactDictionarySpanUnavailable": null,
-    "newMetadataIdDidNotReparse": null,
-    "computedTemplateIdentityCannotRewrittenSafely": null,
-    "rewrittenDeclarationNotOneExactNewIdentity": null,
-    "unknownOrAmbiguousTemplateIdentityPreservedAndCannotInitialized": null,
-    "compoundRequiresBoundedIndependentOriginalPlacements": null,
-    "compoundFileAndDirectoryShareFinalNamespaceSlot": null,
-    "createOnlyDirectoryOverlapsOriginalFinalNamespaceSlot": null,
-    "compoundFinalNamespaceSlotsCollideOrFileUsedAsDirectory": null,
-    "createdTargetParentNotInOriginalPlan": null,
-    "createdDirectoryMembershipExceedsBoundedProof": null,
-    "createdDirectoryHasUnplannedMember": null,
-    "canonicalNamespaceNotOriginalBeforeIntermediateState": null,
-    "originalMovingRootMissingReplacedOrOtherLocationOccupied": null,
-    "originalCompoundDirectoryIdentityOrCapturedMemberChanged": null,
-    "originalParkingParentEvidenceMissing": null,
-    "compoundOriginalDirectoryOrParentIdentityChanged": null,
-    "originalParkingParentWasReplaced": null,
-    "retiredMemberAttributesChanged": null,
-    "compoundMemberNoLongerHasOriginalStampAndBytes": null,
-    "placementMemberLacksSameOriginalCapturedFile": null,
-    "compoundOriginalPlacementMemberOrParentChanged": null,
-    "originalFinalParentChangedBeforePlacement": null,
-    "originalFinalDirectoryNameInvalid": null,
-    "finalSourceCanonicalInputMissing": null,
-    "compoundCanonicalBeforeImageMissing": null,
-    "originalCanonicalInputChangedBeforeNamespaceStep": null,
-    "renamedCanonicalFilenameOccupied": null,
-    "compoundCreateOnlyParticipantOccupied": null,
-    "originalCompoundTransactionMissing": null,
-    "originalUnfinishedWriterOverlapsCompoundNamespaceInspectRetainedOperationBeforeAnyEffect": null,
-    "createdDirectoryNotOriginalMaterializedObject": null,
-    "originalCreatedDirectoryDisappeared": null,
-    "createdDirectoryChangedAcrossOriginalNamespaceStep": null,
-    "compoundNamespaceTargetsOverlapUnderWindowsOrdinalNameComparison": null,
-    "compoundExternalWriteParentChanged": null,
-    "compoundAbsentDependencyParentChanged": null,
-    "compoundExternalDependencyChanged": null,
-    "createOnlyDirectoryOccupied": null,
-    "retirementLacksOriginalGuardedFile": null,
-    "compoundMappedParticipantMissing": null,
-    "compoundAfterImageVerificationFailed": null,
-    "createOnlyDirectoryLostExactOriginalMaterialization": null,
-    "compoundFileNeitherOriginalBeforeNorExactAfterObject": null,
-    "originalCompoundMemberParentChanged": null,
-    "compoundPlacementMemberLacksOriginalPhysicalInput": null,
-    "originalCreatedCompoundObjectDisappeared": null,
-    "compoundCreateOnlyOutputNotOriginalMaterializedBeforeAfterObject": null,
-    "originalCompoundNamespaceProofUnavailable": null,
-    "compoundOriginalFileChangedDuringNamespaceContinuation": null,
-    "originalNamespaceProofMissing": null,
-    "originalNamespaceIncomplete": null,
-    "originalRetiredFileProofMissing": null,
-    "createOnlyOutputSOriginalPlacementIncomplete": null,
-    "interruptedOriginalCompoundOperation": null,
-    "compoundParkingMustCoverCompleteParticipantSet": null,
-    "parkingNotOriginalOperationSFrozenSiblingSlot": null,
-    "parkingOverlapsOriginalOrFinalParticipant": null,
-    "parkingOverlapsOriginalReadOrContentSlot": null,
-    "parkingOverlapsCreateOnlyDirectory": null,
-    "originalMovingDirectoryMissing": null,
-    "originalMovingDirectoryOccupiesAmbiguousSlots": null,
-    "originalDirectoryOutsideOwnFrozenPositions": null,
-    "originalCanonicalFileMissingOrReplaced": null,
-    "originalCanonicalLeafOutsideExactFrozenPhase": null,
-    "originalCompoundNamespaceSlotHasForeignDirectory": null,
-    "preservationDirectoryLacksOriginalAncestor": null,
-    "compoundMetadataMembersExceed5000": null,
-    "newlyAdmittedMemberChangedOriginalMovingTree": null,
-    "extraCompanionReparseOfflineOrCloudPlaceholder": null,
-    "retirementLacksOriginalCapturedFile": null,
-    "retirementDiffersFromExactOriginalPlan": null,
-    "tooManyRetiredMembers": null,
-    "retiredMemberChangedOriginalIdentityMetadataOrBytes": null,
-    "retiredMemberOriginalParentChanged": null,
-    "retirementPreservationParentLacksOriginalMaterialization": null,
-    "retiredMemberMissingOrOccupiesBothOriginalAndPreservationSlots": null,
-    "retirementPreservationParentChanged": null,
-    "originalRetiredMemberOutsideFrozenPreservationSlot": null,
-    "useSafeDirectoryBasenameOutsideReservedLibraryControls": null,
-    "workspaceRootCannotRelocated": null,
-    "relocationRequiresOriginalAdmittedNonNodeDirectory": null,
-    "directoryHasNoQualifiedReference": null,
-    "admittedDirectoryMarkerMissing": null,
-    "directoryIdentityBindingChanged": null,
-    "targetDirectoryNeedsUTF8Basename": null,
-    "admittedDirectoryChangedDuringPlanning": null,
-    "originalDirectoryMarkerChangedDuringPlanning": null,
-    "originalReservationLibraryIdentityDiffersFromBackup": null,
-    "legacyBackupHasNoCompletePrivateRoutingWitness": null,
-    "originalPrivateRecoveryMembershipOrRoutingChanged": null,
-    "completeLibraryBackupExceeds64MiBOr5000Members": null,
-    "originalPrivateEvidenceCannotScopedCompletelyWithoutReadingAnotherLibrary": null,
-    "captureOriginalLibraryIdentityDiffers": null,
-    "privateRecordSOriginalLibraryIdentityDiffers": null,
-    "cloneTrashHasDifferentOriginalWorkspace": null,
-    "cloneTrashRequiresOriginalCreateTree": null,
-    "cloneTrashEscapedOriginalReceiver": null,
-    "cloneTrashLacksPlacedContentRole": null,
-    "cloneTrashLacksExactOriginalOutput": null,
-    "cloneTrashDiffersFromOriginalRoleAndFileRevision": null,
-    "cloneTrashLacksOriginalMaterializedDirectory": null,
-    "cloneTrashLacksOriginalMaterializedFile": null,
-    "cloneTrashNodeLacksExactOriginalBirth": null,
-    "cloneTrashDirectoryMarkerDiffersFromExactRole": null,
-    "originalCommittedOperationHasNoMatchingRetainedNodeRoot": null,
-    "selectExactNodeIdentityFromOperationSRetainedTrashRoots": null,
-    "retainedCanonicalSourceNotOriginalAdmittedObject": null,
-    "originalTrashPlansDisagreeOnRetainedPhysicalTree": null,
-    "originalTrashRootsExceedBoundedOperationScope": null,
-    "admittedNodeUnavailable": {
-      "nodeId": "text"
-    },
-    "admittedSourceObjectMissing": {
-      "nodeId": "text"
-    },
-    "sourceAdmissionChangedDuringCapture": {
-      "path": "text"
-    },
-    "trashedNodeDeclarationDamaged": {
-      "nodeId": "text"
-    },
-    "trashedNodeIdentityDuplicate": {
-      "nodeId": "text"
-    },
-    "trashAdmissionChangedDuringCapture": {
-      "path": "text"
-    },
-    "theOpenedSourceObjectWasReplaced": null,
-    "previewInputIsOutsideItsActualRoot": null,
-    "previewPathIsNotUnicode": null,
-    "previewInputPathsAreNotUnique": null,
-    "theOpenedSourceIsOutsideItsActualRoot": null,
-    "previewInputExceedsTheComplete64MiBBudget": null,
-    "theOpenedSourceObjectChangedDuringCapture": null
+    "competingReadWitnessesForOneDependency": 4813,
+    "selectExactLiveCanonicalNodeSource": 4814,
+    "selectedObjectHasNoCommittedNodeAdmission": 4815,
+    "currentDeclarationWorkspaceAndObjectAdmissionDiffer": 4816,
+    "openedAndConfiguredOwnerPathsDiffer": 4817,
+    "originalOpenedNodeAdmissionUnavailable": 4818,
+    "currentObjectDiffersFromOriginalOpenedOwner": 4819,
+    "originalSourceReservationCannotQualifiedToAttemptAndOwner": 4820,
+    "operationNotOriginalSourceSave": 4821,
+    "originalLifecycleMembershipNoLongerHasExactCapturedPhysicalObjects": 4822,
+    "originalStrongOperationSAdmittedMembershipChangedNoReplayOrBarrierRelease": 4823,
+    "recoveryNeedsOriginalTransaction": 4824,
+    "recoveryMemberStampMissing": 4825,
+    "birthMemberMissing": 4826,
+    "proposedNewNodeNotOriginalMaterializedObject": 4827,
+    "retainedBirthBindingDisagreesWithOriginalMaterializedObjects": 4828,
+    "freshResourceMemberMissing": 4829,
+    "resourceNotOriginalMaterializedObject": 4830,
+    "resourceOwnerMissing": 4831,
+    "retainedResourceBindingsDiffer": 4832,
+    "materializedObjectRecordPathMismatch": 4833,
+    "noFrozenOperationHasID": 4834,
+    "noOriginalOperationHasID": 4835,
+    "iDBelongsToLegacyOperation": 4836,
+    "definitionsRequireCanonicalNodeSource": 4837,
+    "definitionReservationAlreadyBelongsToDifferentSourceBasis": 4838,
+    "missingOwner": 4839,
+    "notCanonicalOwner": 4840,
+    "ownerNotAdmitted": 4841,
+    "ambiguousDefinitionReservation": 4842,
+    "currentOwnerMissingDuplicatedOrUnqualified": 4843,
+    "configuredOwnerHasNoParent": 4844,
+    "exactConfiguredOwnerNotCurrentlyAdmitted": 4845,
+    "noCommittedRetainedExactSourceRevisionHasIDLatestWasNotSubstituted": 4846,
+    "noRetainedExactConfigRevisionHasID": 4847,
+    "noDecisionWitnessForRevision": 4848,
+    "retainedExactBytesUnavailable": 4849,
+    "missingNodeParent": 4850,
+    "retainedCanonicalSourceMissing": 4851,
+    "retainedSourceHasNoOriginalAdmission": 4852,
+    "missingOriginalSourceWitness": 4853,
+    "retainedSourceChangedDuringCapture": 4854,
+    "unsupportedResourceManifestVersion": 4855,
+    "missingResourcesArray": 4856,
+    "atMost64RegisteredResourcesPerSnapshot": 4857,
+    "missingResourceID": 4858,
+    "duplicateResourceID": 4859,
+    "missingResourcePath": 4860,
+    "resourceManifestChangedWhilePreparingExactCut": 4861,
+    "registeredResourceFileAbsent": 4862,
+    "operationIdBelongsToDifferentImportRequest": 4863,
+    "missingResourceOwner": 4864,
+    "existingLibraryControlsIncompleteOrLackTheirOriginalPrivateJournal": 4865,
+    "snapshotBelongsOutsideLibrary": 4866,
+    "originalSnapshotUnavailable": 4867,
+    "atMost2048OriginalReadWitnessesPerBatch": 4868,
+    "guardedDefinitionDependencyMustExist": 4869,
+    "guardedReadDependenciesExceedTheirByteBudget": 4870,
+    "mergedReadDependenciesExceed64FilesOr64MiB": 4871,
+    "writerBelongsOutsideLibrary": 4872,
+    "atMost2048OriginalReadWitnesses": 4873,
+    "readWitnessBelongsOutsideLibrary": 4874,
+    "guardedReadDependenciesExceed64MiB": 4875,
+    "atMost64UniqueGuardedReadDependencies": 4876,
+    "guardedWriterSOriginalParentChanged": 4877,
+    "guardedReadDependencyChangedAfterValidation": 4878,
+    "styleBasisUnavailable": 4879,
+    "styleBasisBelongsToDifferentLibrary": 4880,
+    "styleEnvironmentChangedAfterItWasFrozen": 4881,
+    "originalStyleBasisUnavailable": 4882,
+    "styleProfileSupportsExactLibraryStyleEntryFunctionOnly": 4883,
+    "defaultStyleReferenceBelongsToDifferentWorkspace": 4884,
+    "styleResourceBindingMissing": 4885,
+    "selectedResourceNotBoundToExactStyleModule": 4886,
+    "selectedModuleUnavailable": 4887,
+    "styleOwnerSourceMissing": 4888,
+    "styleOwnerSourceUnadmitted": 4889,
+    "styleOwnerDeclarationDamaged": 4890,
+    "selectedStyleResourceObjectHasNoCommittedCoreBirthBinding": 4891,
+    "onlyCanonicalManagedSourceHasSourceRevision": 4892,
+    "revisionReservationBelongsToDifferentSourceBasis": 4893,
+    "readExactCoreSnapshotBeforePreparingUpdates": 4894,
+    "snapshotObjectBytesOrParentChangedAfterReview": 4895,
+    "previouslyCommittedRulesMissingNoDefaultOrImplicitReinstallationAvailable": 4896,
+    "operationIdBelongsToDifferentConfigInput": 4897,
+    "snapshotPathsMustUniqueAndInsideLibrary": 4898,
+    "selectedSnapshotExceeds64MiBNoPartialSnapshotPublished": 4899,
+    "committedTrashDirectoryWasReplaced": 4900,
+    "admittedTrashScopeExceedsOriginalTransactionBudget": 4901,
+    "admittedSetExceeds5000Nodes": 4902,
+    "originalAdmittedCutExpired": 4903,
+    "tagStructureDoesNotBelongToOriginalAdmittedCut": 4904,
+    "chooseLiveOrTrashAdmittedScope": 4905,
+    "compileInputChangedWhileAcquiringSharedCut": 4906,
+    "selectedSourceBasisExpired": 4907,
+    "selectedAdmittedSourceSchemaChangedBeforeCompileCut": 4908,
+    "negativeSchemaBasisChanged": 4909,
+    "compileInputMembershipChanged": 4910,
+    "enabledDefaultStyleHasNoExactResourceSelector": 4911,
+    "styleBelongsToAnotherWorkspace": 4912,
+    "unsupportedExplicitStyleEntryFunction": 4913,
+    "selectedStyleModuleUnavailable": 4914,
+    "selectedStyleBindingUnavailable": 4915,
+    "selectedStyleResourceBindingAmbiguous": 4916,
+    "selectedStyleOwnerUnavailable": 4917,
+    "selectedStyleNotAdmittedResourceObject": 4918,
+    "selectedStyleOutsideSelectedLibrary": 4919,
+    "compileInputOutsideSelectedLibrary": 4920,
+    "operationIdBelongsToDifferentCanonicalAuthorIntent": 4921,
+    "readFreshAdmittedSetSnapshotBeforePreparing": 4922,
+    "strongActionRequiresCompleteAdmittedSetCut": 4923,
+    "trashReadCutCannotAuthorizeNewGenericAuthorOperation": 4924,
+    "operationIdBelongsToDifferentInput": 4925,
+    "dependencyBasisUnavailable": 4926,
+    "dependencyBelongsToAnotherLibrary": 4927,
+    "admittedSetMembershipChangedBeforePlanning": 4928,
+    "frozenCutBasisUnavailable": 4929,
+    "libraryCreationRequiresDedicatedCreateOnlyPlanner": 4930,
+    "replicaIntentsRequireTheirDedicatedGuardedPlanner": 4931,
+    "nodeHasNoParent": 4932,
+    "boundedUpdateRequiresBetween1And64Files": 4933,
+    "oneOperationCannotWriteSamePathTwice": 4934,
+    "fileExceeds64MiB": 4935,
+    "exactCurrentBytesDifferFromSuppliedBase": 4936,
+    "updatesRequireExactCoreSnapshotBaseIdIncludingCreateOnlyTargets": 4937,
+    "copySourceDiffersFromOriginalAuthorizedTree": 4938,
+    "transferSourcesRequireOriginalPresentBytes": 4939,
+    "templateSourceHasNoNodeParent": 4940,
+    "templatesRequireExactAdmittedCanonicalSource": 4941,
+    "templateSourceDiffersFromOriginalAuthorizedTree": 4942,
+    "templateOwnerUnadmitted": 4943,
+    "backupDestinationMustOutsideLibraryAndPrivateDataDirectory": 4944,
+    "completeBackupIncludingManifestAndDirectoriesExceeds64MiBOr5000Members": 4945,
+    "originalBackupOutsideCompleteBoundedZIPDeliveryProfile": 4946,
+    "readStyleAgainBeforePreparing": 4947,
+    "styleBasisBelongsToAnotherLibrary": 4948,
+    "styleModuleManifestOrSettingsChangedAfterReview": 4949,
+    "workspaceSettingsMustObject": 4950,
+    "unknownDefaultStyleSelectorCannotOverwritten": 4951,
+    "resourceExceeds64MiB": 4952,
+    "selectCanonicalAdmittedNodeSource": 4953,
+    "resourceCannotReplaceNodeControlFile": 4954,
+    "ownedResourceManifestExceeds2MiB": 4955,
+    "resourceImportCreateOnly": 4956,
+    "unsupportedResourceManifest": 4957,
+    "atMost64RegisteredResourceDescriptors": 4958,
+    "manifestAlreadyHasPath": 4959,
+    "compoundMustOriginateFromOriginalSyncPlanner": 4960,
+    "competingFrozenVersionsOrLocatorsForOnePhysicalDependency": 4961,
+    "onePhysicalWriterHasMultipleDistinctRequestedSpellings": 4962,
+    "prepareOperationFirst": 4963,
+    "executeExactReviewedFrozenPlanID": 4964,
+    "originalOperationMayHaveEffectsInspectItAndDoNotExecuteAgain": 4965,
+    "anotherReplicaOfWorkspaceWasCommittedInPrivateState": 4966,
+    "admittedSetMembershipChangedAfterReviewedStrongPlan": 4967,
+    "admittedTrashMembershipChangedAfterReviewedOriginalPlan": 4968,
+    "frozenWriteParentWasReplaced": 4969,
+    "absentDependencySOriginalParentWasReplaced": 4970,
+    "originalAbsentSourceConfigDependencyNowExists": 4971,
+    "frozenSourceObjectOrBytesChangedPrepareNewOperation": 4972,
+    "frozenDirectoryMembershipChangedOrBecameIncomplete": 4973,
+    "relocationPrerequisiteChangedAfterReview": 4974,
+    "originalRelocationClosureChanged": 4975,
+    "trashParentClosureChanged": 4976,
+    "sourceDirectoryOrTargetParentWasReplaced": 4977,
+    "missingCanonicalPreimage": 4978,
+    "canonicalSourceChangedAfterPreview": 4979,
+    "nonUTF8TargetName": 4980,
+    "canonicalObjectBindingChangedDuringRename": 4981,
+    "missingCompoundParticipant": 4982,
+    "compoundAfterimageVerificationFailed": 4983,
+    "existingTreeCreationRequiresOriginalSyncWorkspace": 4984,
+    "missingPlannedParentDirectory": 4985,
+    "plannedFileEscapedTarget": 4986,
+    "missingPlannedFileParent": 4987,
+    "freshResourceLacksReviewedOwner": 4988,
+    "missingConfigPreimage": 4989,
+    "libraryNeedsOriginalCommittedPrivateIdentityJournal": 4990,
+    "targetOutsideLiveManagedLibrary": 4991,
+    "nodeOutsideLibrary": 4992,
+    "canonicalSourceMissing": 4993,
+    "sourceObjectHasNoCommittedAdmission": 4994,
+    "canonicalSourceDeclarationAndAdmissionDiffer": 4995,
+    "noCommittedRecordBindsTrashDirectory": 4996,
+    "originalAdmittedNodeObjectWasReplaced": 4997,
+    "nodeDeclarationOrWorkspaceChanged": 4998,
+    "originalCommittedTrashDirectoryWasReplaced": 4999,
+    "canonicalObjectChangedDuringPlanning": 5000,
+    "placementMemberEvidenceExceedsBoundedOperationBudget": 5001,
+    "updatesRequireLiveFilesInsideLibrary": 5002,
+    "sourceUpdateMustPreserveAdmittedNodeID": 5003,
+    "resourceUpdatesRequireExistingOwnedResourceManifest": 5004,
+    "fileNotRegisteredAsNodeOwnedResource": 5005,
+    "dependencyResourceMissing": 5006,
+    "updateFilesMayOnlyFreezeUnchangedAdmittedResourceDependency": 5007,
+    "copyRequiresCompleteBoundedInventoryObservation": 5008,
+    "copySubtreeHasUnadmittedDuplicateOrDamagedNode": 5009,
+    "originalAuthorizedTransferSourceAbsent": 5010,
+    "linkTargetDisappeared": 5011,
+    "authoredDefinitionKeyHasNoCommittedCoreAllocationFact": 5012,
+    "resourceManifestNotInsideCopiedAdmittedNode": 5013,
+    "unsupportedResourceManifestFormat": 5014,
+    "copySnapshotOmitsRegisteredResource": 5015,
+    "manifestUUIDAloneDoesNotEstablishResourceIdentity": 5016,
+    "duplicateResourceIDsInCopySnapshot": 5017,
+    "duplicateAnnotationIDsInCopySnapshot": 5018,
+    "invalidPreservedSourceURL": 5019,
+    "resourcesRequireCanonicalRelativeFilePath": 5020,
+    "canonicalNodeSourceCannotRegisteredAsResource": 5021,
+    "cannotFormCanonicalLocalFileURL": 5022,
+    "copyMemberEscapedSelectedSource": 5023,
+    "sameHandleBlobReadbackDiffersOriginalOperationRetained": 5024,
+    "nodeNameMustUTF8": 5025,
+    "destinationNotOriginalMovingParticipant": 5026,
+    "createOnlyTargetOccupiedNoOverwriteAllowed": 5027,
+    "directoryOutsideRelocation": 5028,
+    "newlyCreatedRelocationParticipantMissing": 5029,
+    "movedDirectoryMembershipOrIdentityDiffersFromFrozenTree": 5030,
+    "placementOnlyMemberObjectOrParentChangedSourceBytesNotMovePrecondition": 5031,
+    "renamedCanonicalFilenameAlreadyOccupied": 5032,
+    "incomingCreatedParticipantAlreadyOccupied": 5033,
+    "fileOutsideRelocation": 5034,
+    "movedFileNoLongerMatchesFrozenIdentityAndBytes": 5035,
+    "snapshotExceeds5000DirectoriesNoPartialSuccess": 5036,
+    "directoryExceedsSnapshotEntryBudget": 5037,
+    "snapshotMemberReparseOfflineOrCloudPlaceholder": 5038,
+    "capturedAndQueuedSnapshotDirectoriesExceed5000": 5039,
+    "snapshotFileDisappeared": 5040,
+    "snapshotExceeds64MiBOr5000FilesNoPartialSuccess": 5041,
+    "exactMetadataCallUnavailable": 5042,
+    "exactMetadataDictionaryUnavailable": 5043,
+    "exactDictionarySpanUnavailable": 5044,
+    "newMetadataIdDidNotReparse": 5045,
+    "computedTemplateIdentityCannotRewrittenSafely": 5046,
+    "rewrittenDeclarationNotOneExactNewIdentity": 5047,
+    "unknownOrAmbiguousTemplateIdentityPreservedAndCannotInitialized": 5048,
+    "compoundRequiresBoundedIndependentOriginalPlacements": 5184,
+    "compoundFileAndDirectoryShareFinalNamespaceSlot": 5185,
+    "createOnlyDirectoryOverlapsOriginalFinalNamespaceSlot": 5186,
+    "compoundFinalNamespaceSlotsCollideOrFileUsedAsDirectory": 5187,
+    "createdTargetParentNotInOriginalPlan": 5188,
+    "createdDirectoryMembershipExceedsBoundedProof": 5189,
+    "createdDirectoryHasUnplannedMember": 5190,
+    "canonicalNamespaceNotOriginalBeforeIntermediateState": 5191,
+    "originalMovingRootMissingReplacedOrOtherLocationOccupied": 5192,
+    "originalCompoundDirectoryIdentityOrCapturedMemberChanged": 5193,
+    "originalParkingParentEvidenceMissing": 5194,
+    "compoundOriginalDirectoryOrParentIdentityChanged": 5195,
+    "originalParkingParentWasReplaced": 5196,
+    "retiredMemberAttributesChanged": 5197,
+    "compoundMemberNoLongerHasOriginalStampAndBytes": 5198,
+    "placementMemberLacksSameOriginalCapturedFile": 5199,
+    "compoundOriginalPlacementMemberOrParentChanged": 5200,
+    "originalFinalParentChangedBeforePlacement": 5201,
+    "originalFinalDirectoryNameInvalid": 5202,
+    "finalSourceCanonicalInputMissing": 5203,
+    "compoundCanonicalBeforeImageMissing": 5204,
+    "originalCanonicalInputChangedBeforeNamespaceStep": 5205,
+    "renamedCanonicalFilenameOccupied": 5206,
+    "compoundCreateOnlyParticipantOccupied": 5207,
+    "originalCompoundTransactionMissing": 5208,
+    "originalUnfinishedWriterOverlapsCompoundNamespaceInspectRetainedOperationBeforeAnyEffect": 5209,
+    "createdDirectoryNotOriginalMaterializedObject": 5210,
+    "originalCreatedDirectoryDisappeared": 5211,
+    "createdDirectoryChangedAcrossOriginalNamespaceStep": 5212,
+    "compoundNamespaceTargetsOverlapUnderWindowsOrdinalNameComparison": 5213,
+    "compoundExternalWriteParentChanged": 5214,
+    "compoundAbsentDependencyParentChanged": 5215,
+    "compoundExternalDependencyChanged": 5216,
+    "createOnlyDirectoryOccupied": 5217,
+    "retirementLacksOriginalGuardedFile": 5218,
+    "compoundMappedParticipantMissing": 5219,
+    "compoundAfterImageVerificationFailed": 5220,
+    "createOnlyDirectoryLostExactOriginalMaterialization": 5221,
+    "compoundFileNeitherOriginalBeforeNorExactAfterObject": 5222,
+    "originalCompoundMemberParentChanged": 5223,
+    "compoundPlacementMemberLacksOriginalPhysicalInput": 5224,
+    "originalCreatedCompoundObjectDisappeared": 5225,
+    "compoundCreateOnlyOutputNotOriginalMaterializedBeforeAfterObject": 5226,
+    "originalCompoundNamespaceProofUnavailable": 5227,
+    "compoundOriginalFileChangedDuringNamespaceContinuation": 5228,
+    "originalNamespaceProofMissing": 5229,
+    "originalNamespaceIncomplete": 5230,
+    "originalRetiredFileProofMissing": 5231,
+    "createOnlyOutputSOriginalPlacementIncomplete": 5232,
+    "interruptedOriginalCompoundOperation": 5233,
+    "compoundParkingMustCoverCompleteParticipantSet": 5234,
+    "parkingNotOriginalOperationSFrozenSiblingSlot": 5235,
+    "parkingOverlapsOriginalOrFinalParticipant": 5236,
+    "parkingOverlapsOriginalReadOrContentSlot": 5237,
+    "parkingOverlapsCreateOnlyDirectory": 5238,
+    "originalMovingDirectoryMissing": 5239,
+    "originalMovingDirectoryOccupiesAmbiguousSlots": 5240,
+    "originalDirectoryOutsideOwnFrozenPositions": 5241,
+    "originalCanonicalFileMissingOrReplaced": 5242,
+    "originalCanonicalLeafOutsideExactFrozenPhase": 5243,
+    "originalCompoundNamespaceSlotHasForeignDirectory": 5244,
+    "preservationDirectoryLacksOriginalAncestor": 5245,
+    "compoundMetadataMembersExceed5000": 5246,
+    "newlyAdmittedMemberChangedOriginalMovingTree": 5247,
+    "extraCompanionReparseOfflineOrCloudPlaceholder": 5248,
+    "retirementLacksOriginalCapturedFile": 5249,
+    "retirementDiffersFromExactOriginalPlan": 5250,
+    "tooManyRetiredMembers": 5251,
+    "retiredMemberChangedOriginalIdentityMetadataOrBytes": 5252,
+    "retiredMemberOriginalParentChanged": 5253,
+    "retirementPreservationParentLacksOriginalMaterialization": 5254,
+    "retiredMemberMissingOrOccupiesBothOriginalAndPreservationSlots": 5255,
+    "retirementPreservationParentChanged": 5256,
+    "originalRetiredMemberOutsideFrozenPreservationSlot": 5257,
+    "useSafeDirectoryBasenameOutsideReservedLibraryControls": 5258,
+    "workspaceRootCannotRelocated": 5259,
+    "relocationRequiresOriginalAdmittedNonNodeDirectory": 5260,
+    "directoryHasNoQualifiedReference": 5261,
+    "admittedDirectoryMarkerMissing": 5262,
+    "directoryIdentityBindingChanged": 5263,
+    "targetDirectoryNeedsUTF8Basename": 5264,
+    "admittedDirectoryChangedDuringPlanning": 5265,
+    "originalDirectoryMarkerChangedDuringPlanning": 5266,
+    "originalReservationLibraryIdentityDiffersFromBackup": 5267,
+    "legacyBackupHasNoCompletePrivateRoutingWitness": 5268,
+    "originalPrivateRecoveryMembershipOrRoutingChanged": 5269,
+    "completeLibraryBackupExceeds64MiBOr5000Members": 5270,
+    "originalPrivateEvidenceCannotScopedCompletelyWithoutReadingAnotherLibrary": 5271,
+    "captureOriginalLibraryIdentityDiffers": 5272,
+    "privateRecordSOriginalLibraryIdentityDiffers": 5273,
+    "cloneTrashHasDifferentOriginalWorkspace": 5274,
+    "cloneTrashRequiresOriginalCreateTree": 5275,
+    "cloneTrashEscapedOriginalReceiver": 5276,
+    "cloneTrashLacksPlacedContentRole": 5277,
+    "cloneTrashLacksExactOriginalOutput": 5278,
+    "cloneTrashDiffersFromOriginalRoleAndFileRevision": 5279,
+    "cloneTrashLacksOriginalMaterializedDirectory": 5280,
+    "cloneTrashLacksOriginalMaterializedFile": 5281,
+    "cloneTrashNodeLacksExactOriginalBirth": 5282,
+    "cloneTrashDirectoryMarkerDiffersFromExactRole": 5283,
+    "originalCommittedOperationHasNoMatchingRetainedNodeRoot": 5284,
+    "selectExactNodeIdentityFromOperationSRetainedTrashRoots": 5285,
+    "retainedCanonicalSourceNotOriginalAdmittedObject": 5286,
+    "originalTrashPlansDisagreeOnRetainedPhysicalTree": 5287,
+    "originalTrashRootsExceedBoundedOperationScope": 5288,
+    "admittedNodeUnavailable": [
+      9792,
+      {
+        "nodeId": "text"
+      }
+    ],
+    "admittedSourceObjectMissing": [
+      9793,
+      {
+        "nodeId": "text"
+      }
+    ],
+    "sourceAdmissionChangedDuringCapture": [
+      9794,
+      {
+        "path": "text"
+      }
+    ],
+    "trashedNodeDeclarationDamaged": [
+      9795,
+      {
+        "nodeId": "text"
+      }
+    ],
+    "trashedNodeIdentityDuplicate": [
+      9796,
+      {
+        "nodeId": "text"
+      }
+    ],
+    "trashAdmissionChangedDuringCapture": [
+      9797,
+      {
+        "path": "text"
+      }
+    ],
+    "theOpenedSourceObjectWasReplaced": 10397,
+    "previewInputIsOutsideItsActualRoot": 10398,
+    "previewPathIsNotUnicode": 10399,
+    "previewInputPathsAreNotUnique": 10400,
+    "theOpenedSourceIsOutsideItsActualRoot": 10401,
+    "previewInputExceedsTheComplete64MiBBudget": 10402,
+    "theOpenedSourceObjectChangedDuringCapture": 10403
   },
   "error.core.profileIdentity": {
-    "profileHasNoQualifiedParent": null
+    "profileHasNoQualifiedParent": 5049
   },
   "error.core.queryScope": {
-    "scopeReferenceAndAdmittedWorkspaceDiffer": null,
-    "scopeOutsideSelectedPhysicalRoot": null,
-    "ambiguousAdmittedScopePlacement": null,
-    "noOriginalNodePlacementProvesSelectedScope": null,
-    "admittedDirectoryMarkerRequired": null,
-    "directoryMarkerAndExpectedPhysicalObjectDiffer": null,
-    "noCommittedDirectoryPlacementProvesExactObject": null,
-    "nodeReferenceBelongsToAnotherWorkspace": null,
-    "selectedSourceHasNoOriginalPhysicalAdmission": null,
-    "currentOwnerDeclarationAndOriginalAdmissionDiffer": null,
-    "sourceOutsideSelectedPhysicalRoot": null,
-    "noCommittedNodePlacementProvesExactObject": null,
-    "scopeWitnessBelongsToAnotherRoot": null,
-    "selectedScopeObjectChanged": null,
-    "nodeWitnessBelongsToAnotherRoot": null,
-    "selectedSourceObjectChanged": null,
-    "previouslyCommittedLibraryRulesMissingAbsenceNotLegacyDefault": null,
-    "chooseLiveOrTrashExplicitly": null,
-    "selectedPhysicalObjectOutsideLibrary": null,
-    "selectedObjectInAnotherLifecycle": null,
-    "selectExactRetainedTrashTreeNotTrashContainer": null,
-    "trashTreeLacksOriginalCommittedPhysicalPlacement": null
+    "scopeReferenceAndAdmittedWorkspaceDiffer": 5050,
+    "scopeOutsideSelectedPhysicalRoot": 5051,
+    "ambiguousAdmittedScopePlacement": 5052,
+    "noOriginalNodePlacementProvesSelectedScope": 5053,
+    "admittedDirectoryMarkerRequired": 5054,
+    "directoryMarkerAndExpectedPhysicalObjectDiffer": 5055,
+    "noCommittedDirectoryPlacementProvesExactObject": 5056,
+    "nodeReferenceBelongsToAnotherWorkspace": 5057,
+    "selectedSourceHasNoOriginalPhysicalAdmission": 5058,
+    "currentOwnerDeclarationAndOriginalAdmissionDiffer": 5059,
+    "sourceOutsideSelectedPhysicalRoot": 5060,
+    "noCommittedNodePlacementProvesExactObject": 5061,
+    "scopeWitnessBelongsToAnotherRoot": 5062,
+    "selectedScopeObjectChanged": 5063,
+    "nodeWitnessBelongsToAnotherRoot": 5064,
+    "selectedSourceObjectChanged": 5065,
+    "previouslyCommittedLibraryRulesMissingAbsenceNotLegacyDefault": 5066,
+    "chooseLiveOrTrashExplicitly": 5067,
+    "selectedPhysicalObjectOutsideLibrary": 5068,
+    "selectedObjectInAnotherLifecycle": 5069,
+    "selectExactRetainedTrashTreeNotTrashContainer": 5070,
+    "trashTreeLacksOriginalCommittedPhysicalPlacement": 5071
   },
   "error.core.recognition": {
-    "originalResourceAllocationMissing": null,
-    "provenanceResourceMissing": null
+    "originalResourceAllocationMissing": 5072,
+    "provenanceResourceMissing": 5073
   },
   "error.core.resource": {
-    "selectedResourceMissing": null,
-    "selectedResourceRefBelongsToAnotherWorkspace": null,
-    "resourceOwnerSActualDirectoryChanged": null,
-    "unsupportedOwnedResourceManifest": null,
-    "selectedResourceRefNotRegisteredByOwner": null,
-    "selectedResourceHasAmbiguousRegistration": null,
-    "selectedResourceHasNoExactRelativeLocator": null,
-    "configuredResourceLocatorDiffersFromSelectedRegistration": null,
-    "missingInputRequiresCurrentlyAcceptedExactRegistration": null,
-    "missingInputHasNoOriginalCommittedOwnerBoundResourceBirth": null,
-    "actualResourceOutsideQualifiedOwnerDirectory": null,
-    "actualResourceDoesNotOccupyRegisteredLocator": null,
-    "resourceObjectHasNoOriginalOwnerBoundCoreBirth": null,
-    "exactOriginalResourceVersionNoLongerCurrentNoLatestOrHistoricalFallbackWasUsed": null,
-    "missingResourceEvidenceBelongsToAnotherConfiguredRoot": null,
-    "originalRegistrationRevisionQualificationChanged": null,
-    "resourceEvidenceBelongsToAnotherConfiguredRoot": null,
-    "originalResourceRevisionQualificationChanged": null
+    "selectedResourceMissing": 5074,
+    "selectedResourceRefBelongsToAnotherWorkspace": 5075,
+    "resourceOwnerSActualDirectoryChanged": 5076,
+    "unsupportedOwnedResourceManifest": 5077,
+    "selectedResourceRefNotRegisteredByOwner": 5078,
+    "selectedResourceHasAmbiguousRegistration": 5079,
+    "selectedResourceHasNoExactRelativeLocator": 5080,
+    "configuredResourceLocatorDiffersFromSelectedRegistration": 5081,
+    "missingInputRequiresCurrentlyAcceptedExactRegistration": 5082,
+    "missingInputHasNoOriginalCommittedOwnerBoundResourceBirth": 5083,
+    "actualResourceOutsideQualifiedOwnerDirectory": 5084,
+    "actualResourceDoesNotOccupyRegisteredLocator": 5085,
+    "resourceObjectHasNoOriginalOwnerBoundCoreBirth": 5086,
+    "exactOriginalResourceVersionNoLongerCurrentNoLatestOrHistoricalFallbackWasUsed": 5087,
+    "missingResourceEvidenceBelongsToAnotherConfiguredRoot": 5088,
+    "originalRegistrationRevisionQualificationChanged": 5089,
+    "resourceEvidenceBelongsToAnotherConfiguredRoot": 5090,
+    "originalResourceRevisionQualificationChanged": 5091
   },
   "error.core.resourceCollection": {
-    "originalImportedSourceAdmissionAmbiguous": null,
-    "exactSlotHasNoCommittedOriginalDOCXSourceProducer": null,
-    "originalResourceOwnerUnavailable": null,
-    "selectedResourceOwnerChanged": null,
-    "collectionMembershipRequiresCurrentlyAcceptedExactManifest": null,
-    "originalCollectionPlacementOrderingUnavailable": null,
-    "originalCollectionPlacementEvidenceUnavailable": null,
-    "originalCommittedResourceManifestMissingItCannotReinitialized": null,
-    "originalImportOwnerEvidenceUnavailable": null,
-    "originalImportOwnerAdmissionUnavailable": null,
-    "collectionEvidenceBelongsToAnotherConfiguredRoot": null,
-    "originalCollectionRevisionQualificationChanged": null,
-    "uninitializedCollectionCannotSupplyGuardedPositivePlanDependency": null
+    "originalImportedSourceAdmissionAmbiguous": 5092,
+    "exactSlotHasNoCommittedOriginalDOCXSourceProducer": 5093,
+    "originalResourceOwnerUnavailable": 5094,
+    "selectedResourceOwnerChanged": 5095,
+    "collectionMembershipRequiresCurrentlyAcceptedExactManifest": 5096,
+    "originalCollectionPlacementOrderingUnavailable": 5097,
+    "originalCollectionPlacementEvidenceUnavailable": 5098,
+    "originalCommittedResourceManifestMissingItCannotReinitialized": 5099,
+    "originalImportOwnerEvidenceUnavailable": 5100,
+    "originalImportOwnerAdmissionUnavailable": 5101,
+    "collectionEvidenceBelongsToAnotherConfiguredRoot": 5102,
+    "originalCollectionRevisionQualificationChanged": 5103,
+    "uninitializedCollectionCannotSupplyGuardedPositivePlanDependency": 5104
   },
   "error.core.sync": {
-    "manifestExceeds4MiB": null,
-    "unsupportedOrOversizedManifest": null,
-    "duplicateObjectRevisionOrInvalidPredecessorSet": null,
-    "everyPortableFileRequiresExactDistinctContentRevision": null,
-    "placementParentMustTypedNodeOrDirectory": null,
-    "contentStateMustRetainExactBoundedFiles": null,
-    "caseCollidingFileNames": null,
-    "configurationMustHaveExactContentRole": null,
-    "invalidDependencyCut": null,
-    "blobDigestMismatchOrSizeLimit": null,
-    "blobCollision": null,
-    "replicaContentBudgetExceeded": null,
-    "wrongWorkspaceOrManifestDigest": null,
-    "manifestCollision": null,
-    "replicaHistoryBudgetExceeded": null,
-    "replicaMetadataContentBudgetExceeded": null,
-    "replicaOperationAlreadyHasAnotherExactManifest": null,
-    "unknownManifest": null,
-    "selectBoundedNonemptySetOfContentObjects": null,
-    "selectedObjectHasNoAdmittedContent": null,
-    "cutIncludesUnadmittedHistory": null,
-    "manifestNotAdmitted": null,
-    "unrelatedGenesisForWorkspace": null,
-    "predecessorsDoNotMatchCompleteParentCutOrRevisionWasReused": null,
-    "cannotRetireObjectWasNeverBorn": null,
-    "portableFileRevisionWasReusedForOtherBytesOrOwner": null,
-    "dependencyDoesNotMatchParentCut": null,
-    "expectedCanonicalUUID": null,
-    "expectedSHA256Digest": null,
-    "unsafePortablePathComponent": null,
-    "portablePathTooLong": null,
-    "runtimeControlFileNotPortableContent": null,
-    "selectFiniteNonemptyInstalledObjectCut": null,
-    "selectedObjectNotInstalledInReplica": null,
-    "adoptionCutExceeds5000Files": null,
-    "adoptionCutExceeds64MiB": null,
-    "selectedInstalledLeafWasPhysicallyReplaced": null,
-    "selectedInstalledObjectsHaveNoObservedExternalChange": null,
-    "originalOperationNamesDifferentObservedContent": null,
-    "adoptionRequiresFiniteNonemptyObservedCut": null,
-    "adoptOnlyExactCurrentBytesWithTheirOriginalObservedSnapshotBasis": null,
-    "selectedInstalledObjectUnavailable": null,
-    "reviewEachExactInstalledObjectVersionOnceBeforeAdopting": null,
-    "onlyLeafAlreadyBelongingToSelectedInstalledObjectCanAdopted": null,
-    "onlyOriginallyInstalledMemberInExplicitCutCanObservedAsRemoved": null,
-    "includeInstalledPlacementParentInReviewedAdoptionCut": null,
-    "completeAdoptionMemberCutExceeds5000Slots": null,
-    "removedMemberObservationRequiresOriginalNegativeSnapshot": null,
-    "missingInstalledMemberMustHaveExplicitOriginalRemovedMembersObservation": null,
-    "completeAdoptionInputCutExceeds64MiB5000Files": null,
-    "observedAdoptionBytesChangedAfterReview": null,
-    "unselectedObjectMemberDiffersFromInstalledVersion": null,
-    "installedLeafNoLongerHasRetainedOriginalPhysicalBinding": null,
-    "adoptedResourceNotOriginalOwnerBoundPhysicalObject": null,
-    "adoptedDirectoryLacksOriginalPhysicalAdmission": null,
-    "adoptionProofExceedsCompleteInputBudget": null,
-    "onlyOriginalRegisteredResourceRemovedFromExactObservedOwnerManifestCanAdoptedAsAbsent": null,
-    "removedResourceLacksOriginalOwnerBoundPhysicalAdmission": null,
-    "removedResourceSCanonicalOwnerWasReplaced": null,
-    "removedResourceSOriginalManifestWasReplaced": null,
-    "installedRevisionHasAmbiguousPhysicalEvidence": null,
-    "initialReplicaPhysicalEvidenceAmbiguous": null,
-    "legacyInstalledLeafHasNoRetainedOriginalPhysicalEvidenceCurrentPathsCannotReconstructIt": null,
-    "includeInstalledSchemaInReviewedAdoptionCut": null,
-    "includeInstalledRulesInReviewedAdoptionCut": null,
-    "previouslyCommittedRulesUnavailable": null,
-    "observedAuthorDeclarationNotValidUnderReviewedSchema": null,
-    "observedTypedReferenceClosureIncomplete": null,
-    "typedReferenceRequiresExplicitQualifiedDependencyInWorkspace": null,
-    "includeEveryActualTypedTargetInExactReviewedAdoptionCut": null,
-    "actualConfigurationOutsideInstalledCutMustExplicitlyHandledBeforeAdoptingSource": null,
-    "cancelExactOriginalSyncProposal": null,
-    "replicaOperationAlreadyNamesDifferentInput": null,
-    "hydrateSelectedIncompleteTransactionBeforeApplyingContent": null,
-    "reviewExactCurrentConflictBranchesBeforeResolving": null,
-    "reviewedConflictHasChangedSemanticDependenciesUseExplicitTypedRevalidationDecision": null,
-    "selectedTransactionHasUnresolvedConcurrentVersions": null,
-    "incomingVersionRequiresRevalidationAgainstChangedSemanticDependencies": null,
-    "mergeContentExceedsBoundedOperationBudget": null,
-    "changedOrNewRetiredObjectRequiresOriginalGuardedStructureApplication": null,
-    "placementRetirementAndFileRemovalRequireGuardedStructureApplication": null,
-    "actualLocalContentDiffersFromInstalledReplicaBasePreserveAndExplicitlyAdoptItFirst": null,
-    "incomingApplicationExceeds64MiB5000FileTransactionBudget": null,
-    "selectedObjectsAlreadyHaveTheseInstalledVersions": null,
-    "localCommitChangedReviewedReplicaBasis": null,
-    "receivedVersionsChangedAfterReviewRetainOriginalProposalAndReviewAgain": null,
-    "combinedStructureContentChangesRequireOneCompleteGuardedPlanReceivedVersionsRetained": null,
-    "tooManyCompoundCreateOnlyDirectories": null,
-    "compoundByteBudgetOverflow": null,
-    "compoundFileBudgetOverflow": null,
-    "compoundProofExceeds64MiB5000Files": null,
-    "originalDirectoryChangedWhileQualifyingPlannedParent": null,
-    "originalSourceChangedWhileQualifyingPlannedParent": null,
-    "compoundFinalChildSlotOccupiedByAnotherDirectory": null,
-    "installedSubtreeMemberMissing": null,
-    "subtreeHasExternalEditPreserveAndAdoptItFirst": null,
-    "movedNodeIdentityDiffersFromOriginalAdmission": null,
-    "movedResourceIdentityDiffersFromOriginalAdmission": null,
-    "movedDirectoryIdentityDiffersFromOriginalAdmission": null,
-    "relocationPrerequisiteHasExternalChange": null,
-    "unmovedContentParticipantLostOriginalIdentity": null,
-    "retiredResourceLostOriginalPhysicalAdmission": null,
-    "retiredResourceChangedDuringPlanning": null,
-    "newIncomingFilenameOccupiedByLocalContent": null,
-    "incomingCreationOccupied": null,
-    "incomingResourceChangedAdmittedIdentity": null,
-    "registryNoLongerHasOriginalObservedAdmission": null,
-    "previouslyCommittedRulesCannotReconstructedAsNewMissingConfiguration": null,
-    "compoundDirectoryBudgetExceeded": null,
-    "relocationIncludingPrerequisitesExceeds64MiB5000FileBudget": null,
-    "installedPhysicalEvidenceUnavailable": null,
-    "compoundInputDiffersFromExactInstalledPhysicalVersionAdoptExternalContentFirst": null,
-    "createReplicaOutsidePrivateStateAndExistingLibraries": null,
-    "eachCoreStateOwnsOneReplicaOfWorkspaceUseIndependentPrivateState": null,
-    "selectedContentHasIncompleteReceivedTransactionHydrateItBeforeCreatingReplica": null,
-    "chooseOrMergeEveryConflictingObjectInSelectedTransactionClosure": null,
-    "replicaCreationExceeds64MiBOr5000Files": null,
-    "onlyExactOriginalRegisteredResourceLeavesCanJoinMemberRetirementOtherMissingRolesNeedTheirOriginalStructureProof": null,
-    "operationDoesNotNameSameSyncSetup": null,
-    "useExistingReplicaBindingAndOriginalOperation": null,
-    "syncSetupRequiresQualifiedContentInventory": null,
-    "syncSetupRequiresOriginalCompleteTagsCapture": null,
-    "replicaManagementRequiresLocalOwner": null,
-    "resumeOrResolveOriginalReplicaSetupBeforeAllocatingAnother": null,
-    "rootDoesNotHaveOneCommittedReplicaBinding": null,
-    "observedConfigurationHasNoInstalledBasisExplicitlyHandleItBeforePublishing": null,
-    "installedInputPhysicalEvidenceUnavailable": null,
-    "observedOperationInputDiffersFromReplicaBaseExplicitlyAdoptExternalContentFirst": null,
-    "observedConfigurationHasNoInstalledBasisExplicitlyHandleItBeforeSaving": null,
-    "installedSourcePhysicalEvidenceUnavailable": null,
-    "observedFileDiffersFromOriginalInstalledPhysicalBasisExplicitlyAdoptExternalContentFirst": null,
-    "admitContainingDirectoryBeforeSynchronizingChildren": null,
-    "currentBytesDifferFromReplicaSObservedBasePreserveAndExplicitlyAdoptExternalContentBeforePublishing": null,
-    "explicitlyReviewedReceivedCutUnavailable": null,
-    "revalidationBlobsExceed5000Files64MiB": null,
-    "explicitlyReviewedInstalledCutChangedBeforePreparation": null,
-    "completeExplicitlyReviewedReceivedTransactionReadCutChanged": null,
-    "selectedReceivedObjectUnavailable": null,
-    "explicitlyChosenBaseNoLongerCurrentBranch": null,
-    "preserveMustRetainExactSelectedNativeState": null,
-    "everyConcurrentDependencyNeedsExplicitDecision": null,
-    "changedDependencyNeedsOwnSemanticDecision": null,
-    "selectBoundedNonemptyReviewedCut": null,
-    "originalReceivedManifestMissing": null,
-    "reviewedFileMetadataExceeds5000Records": null,
-    "receivedFileRevisionMissing": null,
-    "reviewedCutJSONExceeds16MiB": null,
-    "lifecycleParentClosureCyclicOrExceedsBudget": null,
-    "exactLifecycleParentOutsideChosenCut": null,
-    "semanticEvidenceExceeds5000Records": null,
-    "semanticMetadataExceeds64MiB": null,
-    "retainedSemanticClosureExceeds64MiB": null,
-    "actualSemanticTargetHasNoAcceptedReceivedState": null,
-    "chooseExactSemanticDependencyStateBeforeRevalidation": null,
-    "semanticObjectHasNoAcceptedReceivedVersionSet": null,
-    "exactSemanticInputBlobMissing": null,
-    "semanticInputBudgetOverflow": null,
-    "semanticInputsExceed64MiB5000Files": null,
-    "chosenStateHasNoExactRequiredInput": null,
-    "chosenInputLacksPortableFileRevision": null,
-    "exactNodeSourceRequired": null,
-    "chosenSourceChangesCanonicalNodeIdentity": null,
-    "unsupportedHistoricalSemanticRole": null,
-    "historicalSemanticBlobDescriptorAbsent": null,
-    "retainedFileRevisionHasAmbiguousSemanticBytes": null,
-    "exactPinnedSemanticFileRevisionUnavailable": null,
-    "bundledSchemaUnavailable": null,
-    "chosenSchemaRetired": null,
-    "explicitlyChosenSchemaInvalid": null,
-    "chosenRulesRetired": null,
-    "typedTargetOutsideSelectedWorkspace": null,
-    "chosenTagRegistryHasNoUniqueTypedTarget": null,
-    "chooseUniqueOwnerOfActualTypedResource": null,
-    "typedTargetKindUnsupported": null,
-    "chosenCitationWorkRetired": null,
-    "chosenWorkControlUnavailable": null,
-    "chosenCitationTargetNotWork": null,
-    "chosenWorkPublicationUnavailable": null,
-    "chosenWorkPublicationAbsentOrInvalid": null,
-    "chosenSavedDefinitionsMalformed": null,
-    "chosenQueryReferencesNotExactNativeControls": null,
-    "chosenDefinitionKeysAmbiguousOrComputed": null,
-    "embeddedQueryLacksExactPlanOrBinding": null,
-    "chosenDefinitionNamesAnotherSchemaAuthorityOrLanguage": null,
-    "queryCallClosureInvalidOrCyclic": null,
-    "pinnedCalleeSourceChangesLogicalOwnerIdentity": null,
-    "exactCurrentPinnedCalleeMissing": null,
-    "queryOwnerClosureExceeds64Records": null,
-    "schemaCompatibilityCannotProved": null,
-    "originalQueryBaselineIncompatibleWithChosenCurrentSchema": null,
-    "completeStaticQueryReadClosureCannotProved": null,
-    "tagStructureRetainedBudgetOverflow": null,
-    "retainedSemanticClosurePlusTagStructureExceeds64MiB": null,
-    "queryNotTypedUnderExactCalleeBaselineClosure": null,
-    "exactProviderValidatorSeriesRequirementsCannotProved": null,
-    "actualCallClosureInvalid": null,
-    "exactClosedQueryCalleeProviderPreflightInvalid": null,
-    "calleeSchemaRoleLanguageInvalid": null,
-    "exactRetainedSchemaBaselineInvalid": null,
-    "queryBaselineClosureExceeds64Records": null,
-    "nestedQueryScopeCannotProved": null,
-    "exactDirectoryIdentityHasAmbiguousRoles": null,
-    "exactDirectoryScopeUnavailable": null,
-    "semanticRevalidationRequiresExactStableQueryScope": null,
-    "queryLifecycleClosureInvalid": null,
-    "chosenSourceViolatesKnownFieldsRequiredInputsOrTypeConstraints": null,
-    "declaredTypedReferenceClosureUnavailable": null,
-    "knownFieldHasInvalidComputedReferenceControls": null,
-    "citationDeclarationNotExactNativeControl": null,
-    "chosenPublicationValuesCannotProduceAccurateBibliography": null,
-    "chosenAnnotationsMalformed": null,
-    "revalidationNeedsOneBoundedExplicitStateCut": null,
-    "hydrateCompleteReviewedTransactionBeforeSemanticRevalidation": null,
-    "reviewCompleteReceivedBranchSetExactlyOnce": null,
-    "reviewExactChosenCurrentBranch": null,
-    "preserveCannotModifySelectedNativeState": null,
-    "explicitAfterStateDiffersFromReviewedProposal": null,
-    "chosenObjectNotInAcceptedReceivedHistory": null,
-    "everyConcurrentOrRepairedDependencyNeedsOwnExplicitResolution": null,
-    "reviewExactCompleteDependencyVersionsBeforeRevalidation": null,
-    "reviewedDependencyCutDiffersFromActualSemanticReadClosure": null,
-    "exactSemanticEvidenceRemainsUnfulfilled": null,
-    "originalEvidenceDoesNotMatchReviewedInstalledCut": null,
-    "installedFileRevisionLacksOriginalObservationOrReplicaInitializationBinding": null,
-    "exactAdmittedDefinitionControlUnavailable": null,
-    "exactSelectedSourceLacksAdmittedDefinitionKey": null,
-    "previouslyCommittedRulesMissingAbsenceNotLegacyDefault": null,
-    "exactAnnotationInputMalformed": null,
-    "actualQueryLifecyclesUnavailable": null,
-    "actualQueryRequiresCompleteOriginalAdmittedCut": null,
-    "originalAdmittedQueryCutNoLongerRetained": null,
-    "actualQueryProductsUnavailable": null,
-    "actualQueryScopeUnavailable": null,
-    "exactNativeNoteProductMissing": null,
-    "exactActualQueryProviderInvocationInvalid": null,
-    "actualNativeProductDemandInvalid": null,
-    "exactActualQueryProviderInvocationIncomplete": null,
-    "nativeInputOutsideOriginalRoot": null,
-    "exactDefaultStyleSelectorUnavailable": null,
-    "exactDefaultStyleBelongsToAnotherWorkspace": null,
-    "selectedStyleEntryFunctionUnsupported": null,
-    "originalStyleResourceBindingMissing": null,
-    "originalStyleRegistryVersionUnsupported": null,
-    "exactStyleResourceBindingAmbiguous": null,
-    "originalStyleSourceMissing": null,
-    "originalStyleNotUTF8": null,
-    "originalReviewMembershipChangedBeforeNativeCapture": null,
-    "actualReviewLifecycleClosureUnavailable": null,
-    "actualQueryMembershipNotNode": null,
-    "exactReviewSourceMissing": null,
-    "exactReviewSourceNotUTF8": null,
-    "exactReviewScopeUnavailable": null,
-    "reviewScopeBelongsToAnotherWorkspace": null,
-    "exactReviewScopeLocationMissing": null,
-    "exactNativeReviewBlobMissing": null,
-    "continueExactReadOnlyNativeReviewClosureBeforePreparing": null,
-    "originalReviewReplicaChanged": null,
-    "exactNativeReviewCutChangedWhileWorkerRan": null,
-    "actualNativeReviewMembershipChanged": null,
-    "actualNativeDependencyHasNoReceivedVersion": null,
-    "nativeDependencyDiscoveryExceededOriginal32NoteWorkerBudget": null,
-    "operationIdAlreadyNamesDifferentInput": null,
-    "originalOperationBelongsToAnotherRequest": null,
-    "reviewedNativeDependencyCutDiffersFromExactActualReads": null,
-    "originalPrivatePlanInputChangedWhileNativeWorkerRan": null,
-    "originalNativeInputParentChanged": null,
-    "originalNativeNegativeDependencyChanged": null,
-    "originalNativeBaseMissing": null,
-    "nativeInputDisappearedDuringCapture": null,
-    "nativeCompileInputChangedDuringCapture": null,
-    "nativeAfterInputLocatorsOverlap": null,
-    "originalInstalledNativeInputMissing": null,
-    "originalInstalledNativeInputHasExternalEditOrReplacement": null,
-    "nativeResourceRemovalHasNoOriginalPlanMemberRetirement": null,
-    "nativeResourceRemovalDiffersFromOriginalPlanFI": null,
-    "retiredResourceConflictsWithPlannedAfterOutput": null,
-    "nativeAfterInputExceeds5000Files64MiB": null,
-    "adoptAndExplicitlyReviewOriginalSettingsConfigurationBeforeStrongNativeValidation": null,
-    "selectedStyleHasNoOriginalAdmittedNodeOwner": null,
-    "originalStyleOwnerOutsideReviewedCut": null,
-    "originalStyleNodeResourceRoleDoesNotMatchExactSelectedState": null,
-    "selectedStyleNotOriginalAdmittedResourceObject": null,
-    "newStyleLacksOriginalCreateOnlyResourceMaterialization": null,
-    "oneExactNativeSourceHasCompetingAfterLocators": null,
-    "strongNativeValidationRequiresAtMost32ExactNotes": null,
-    "nativeMainSourceDiffersFromOriginalExactAfterImage": null,
-    "nativeInputProvenanceExceedsBoundedMetadataBudget": null,
-    "nativeWorkerDidNotReturnEveryExactCompile": null,
-    "nativeCompilerReadRequiresExplicitExactObjectInReviewedCut": null,
-    "originalNativeInputMembershipChangedDuringCapture": null,
-    "invalidNativeNegativeDependency": null,
-    "compilerOmittedExistingOriginalNativeInput": null,
-    "originalNativeNegativeNamespaceUnavailable": null,
-    "nativeInvocationHasNoOriginalSemanticOwner": null,
-    "nativeDependencyHasNoExactReviewedReceivedVersions": null,
-    "reviewedNativePlacementContainsCycle": null,
-    "exactReviewedNativeParentMissing": null,
-    "bindReviewToOriginalOperationIdBeforeValidatingNewlyRetiredNativeSource": null,
-    "actualQueryLifecycleClosureUnavailable": null,
-    "originalTransactionDependencyClosureExceeds5000Objects": null,
-    "selectedDependencyHasNoAcceptedReceivedState": null,
-    "originalTransactionManifestMissing": null,
-    "originalDependencyHasNoAcceptedReceivedState": null,
-    "originalDependencyManifestMissing": null,
-    "semanticReviewBlobsExceedOriginalSyncBudget": null,
-    "originalInstalledCutChangedDuringSemanticPreparation": null,
-    "exactReviewedInstalledAdoptionBasisChanged": null,
-    "exactHistoricalSemanticBytesMissing": null,
-    "actualSemanticEvidenceEscapedExactReviewedCut": null,
-    "originalWriterCaptureChangedBeforeSemanticFreezing": null,
-    "originalQueryMembershipDiffersFromWriterCut": null,
-    "originalTrashQueryMembershipDiffersFromWriterCut": null,
-    "frozenSemanticReadsExceedOriginalWriterTransactionBudget": null,
-    "retainedSemanticInputsExceedOriginalApplicationBudget": null,
-    "explicitlyAbsentSemanticConfigurationArrivedAfterReview": null,
-    "exactRetainedSemanticInputNoLongerAvailable": null,
-    "specifiedReceivedObjectRevisionNotAdmitted": null,
-    "specifiedObjectRevisionUnavailable": null,
-    "specifiedRevisionHasNoSuchFile": null,
-    "specifiedExactHistoryBlobUnavailable": null,
-    "historyPageSizeMustBetween1And100": null,
-    "cursorDoesNotBelongToSpecifiedObjectSReceivedRecords": null,
-    "receivedHistoryRecordExceedsPageBudget": null,
-    "managedSyncLocalOwnerOperation": null,
-    "transportMustOutsideCoreSPrivateStateAndWorkingLibraries": null,
-    "newFileContentRoleRequired": null,
-    "incomingDirectoryOccupied": null,
-    "canonicalSourceBlobUnavailable": null,
-    "compoundCreateOutputOverlap": null,
-    "compoundIncomingFilesOverlap": null,
-    "compoundResourceOwnerIdentityDuplicate": null,
-    "compoundParticipantAddressesOverlap": null,
-    "compoundPlacementParentOrCycle": null,
-    "receiverControlReplacementForbidden": null,
-    "directoryIdentityChanged": null,
-    "directoryMarkerRoleMismatch": null,
-    "ownedResourceBindingDuplicateOrInvalid": null,
-    "ownedResourceBindingIncomplete": null,
-    "explicitExternalAdoptionIntentRequired": null,
-    "replicaApplicationIntentRequired": null,
-    "replicaCreationIntentRequired": null,
-    "incomingCanonicalNodeIdentityChanged": null,
-    "incomingContentMissing": null,
-    "incomingFileOutsideRoot": null,
-    "incomingFilesOverlap": null,
-    "incomingResourceAdmissionMismatch": null,
-    "ownedResourceManifestInvalid": null,
-    "originalDirectoryAdmissionMissing": null,
-    "originalNodeAdmissionChanged": null,
-    "mergeContainsUnrelatedBlobs": null,
-    "mergedContentOrPredecessorInvalid": null,
-    "incomingFileBlobMissing": null,
-    "newNodeParticipantOverlap": null,
-    "newConfigurationParticipantOverlap": null,
-    "newDirectoryMarkerMissing": null,
-    "newResourceOwnerIdentityDuplicate": null,
-    "nodeCanonicalSourceMissing": null,
-    "competingAdoptionObservations": null,
-    "observedLeafAdoptionDuplicate": null,
-    "frozenProposalCancellationRequired": null,
-    "retirementRequiresPlacedContent": null,
-    "originalWorkspaceControlUnavailable": null,
-    "placementParentOrCycle": null,
-    "portableNodeDeclarationMismatch": null,
-    "receiverFilesOverlap": null,
-    "receiverPathOutsideRoot": null,
-    "replicaIdentityChanged": null,
-    "replicaBindingIdentityMismatch": null,
-    "resourceIdentityDuplicateAcrossObjects": null,
-    "resourceIdentityMissing": null,
-    "resourceNodeOwnerMissing": null,
-    "resourceManifestUnavailable": null,
-    "resourcePathMissing": null,
-    "resourceReferenceIdentityMissing": null,
-    "resolutionSelectionBoundedNonempty": null,
-    "selectedFileBlobMissing": null,
-    "selectedLibraryReplicaFamilyMismatch": null,
-    "selectedObjectUnavailable": null,
-    "semanticEvidenceOriginalTransactionRequired": null,
-    "tagRegistryOriginalObservationChanged": null,
-    "originalRetiredSourceUnavailable": null,
-    "retainedSyncProposalRequired": null,
-    "receiverDirectoryOwnerConflict": null,
-    "mergeBlobsUnexpected": null,
-    "originalSetupEvidenceInvalid": null
+    "manifestExceeds4MiB": 5105,
+    "unsupportedOrOversizedManifest": 5106,
+    "duplicateObjectRevisionOrInvalidPredecessorSet": 5107,
+    "everyPortableFileRequiresExactDistinctContentRevision": 5108,
+    "placementParentMustTypedNodeOrDirectory": 5109,
+    "contentStateMustRetainExactBoundedFiles": 5110,
+    "caseCollidingFileNames": 5111,
+    "configurationMustHaveExactContentRole": 5112,
+    "invalidDependencyCut": 5113,
+    "blobDigestMismatchOrSizeLimit": 5114,
+    "blobCollision": 5115,
+    "replicaContentBudgetExceeded": 5116,
+    "wrongWorkspaceOrManifestDigest": 5117,
+    "manifestCollision": 5118,
+    "replicaHistoryBudgetExceeded": 5119,
+    "replicaMetadataContentBudgetExceeded": 5120,
+    "replicaOperationAlreadyHasAnotherExactManifest": 5121,
+    "unknownManifest": 5122,
+    "selectBoundedNonemptySetOfContentObjects": 5123,
+    "selectedObjectHasNoAdmittedContent": 5124,
+    "cutIncludesUnadmittedHistory": 5125,
+    "manifestNotAdmitted": 5126,
+    "unrelatedGenesisForWorkspace": 5127,
+    "predecessorsDoNotMatchCompleteParentCutOrRevisionWasReused": 5128,
+    "cannotRetireObjectWasNeverBorn": 5129,
+    "portableFileRevisionWasReusedForOtherBytesOrOwner": 5130,
+    "dependencyDoesNotMatchParentCut": 5131,
+    "expectedCanonicalUUID": 5132,
+    "expectedSHA256Digest": 5133,
+    "unsafePortablePathComponent": 5134,
+    "portablePathTooLong": 5135,
+    "runtimeControlFileNotPortableContent": 5136,
+    "selectFiniteNonemptyInstalledObjectCut": 5289,
+    "selectedObjectNotInstalledInReplica": 5290,
+    "adoptionCutExceeds5000Files": 5291,
+    "adoptionCutExceeds64MiB": 5292,
+    "selectedInstalledLeafWasPhysicallyReplaced": 5293,
+    "selectedInstalledObjectsHaveNoObservedExternalChange": 5294,
+    "originalOperationNamesDifferentObservedContent": 5295,
+    "adoptionRequiresFiniteNonemptyObservedCut": 5296,
+    "adoptOnlyExactCurrentBytesWithTheirOriginalObservedSnapshotBasis": 5297,
+    "selectedInstalledObjectUnavailable": 5298,
+    "reviewEachExactInstalledObjectVersionOnceBeforeAdopting": 5299,
+    "onlyLeafAlreadyBelongingToSelectedInstalledObjectCanAdopted": 5300,
+    "onlyOriginallyInstalledMemberInExplicitCutCanObservedAsRemoved": 5301,
+    "includeInstalledPlacementParentInReviewedAdoptionCut": 5302,
+    "completeAdoptionMemberCutExceeds5000Slots": 5303,
+    "removedMemberObservationRequiresOriginalNegativeSnapshot": 5304,
+    "missingInstalledMemberMustHaveExplicitOriginalRemovedMembersObservation": 5305,
+    "completeAdoptionInputCutExceeds64MiB5000Files": 5306,
+    "observedAdoptionBytesChangedAfterReview": 5307,
+    "unselectedObjectMemberDiffersFromInstalledVersion": 5308,
+    "installedLeafNoLongerHasRetainedOriginalPhysicalBinding": 5309,
+    "adoptedResourceNotOriginalOwnerBoundPhysicalObject": 5310,
+    "adoptedDirectoryLacksOriginalPhysicalAdmission": 5311,
+    "adoptionProofExceedsCompleteInputBudget": 5312,
+    "onlyOriginalRegisteredResourceRemovedFromExactObservedOwnerManifestCanAdoptedAsAbsent": 5313,
+    "removedResourceLacksOriginalOwnerBoundPhysicalAdmission": 5314,
+    "removedResourceSCanonicalOwnerWasReplaced": 5315,
+    "removedResourceSOriginalManifestWasReplaced": 5316,
+    "installedRevisionHasAmbiguousPhysicalEvidence": 5317,
+    "initialReplicaPhysicalEvidenceAmbiguous": 5318,
+    "legacyInstalledLeafHasNoRetainedOriginalPhysicalEvidenceCurrentPathsCannotReconstructIt": 5319,
+    "includeInstalledSchemaInReviewedAdoptionCut": 5320,
+    "includeInstalledRulesInReviewedAdoptionCut": 5321,
+    "previouslyCommittedRulesUnavailable": 5322,
+    "observedAuthorDeclarationNotValidUnderReviewedSchema": 5323,
+    "observedTypedReferenceClosureIncomplete": 5324,
+    "typedReferenceRequiresExplicitQualifiedDependencyInWorkspace": 5325,
+    "includeEveryActualTypedTargetInExactReviewedAdoptionCut": 5326,
+    "actualConfigurationOutsideInstalledCutMustExplicitlyHandledBeforeAdoptingSource": 5327,
+    "cancelExactOriginalSyncProposal": 5328,
+    "replicaOperationAlreadyNamesDifferentInput": 5329,
+    "hydrateSelectedIncompleteTransactionBeforeApplyingContent": 5330,
+    "reviewExactCurrentConflictBranchesBeforeResolving": 5331,
+    "reviewedConflictHasChangedSemanticDependenciesUseExplicitTypedRevalidationDecision": 5332,
+    "selectedTransactionHasUnresolvedConcurrentVersions": 5333,
+    "incomingVersionRequiresRevalidationAgainstChangedSemanticDependencies": 5334,
+    "mergeContentExceedsBoundedOperationBudget": 5335,
+    "changedOrNewRetiredObjectRequiresOriginalGuardedStructureApplication": 5336,
+    "placementRetirementAndFileRemovalRequireGuardedStructureApplication": 5337,
+    "actualLocalContentDiffersFromInstalledReplicaBasePreserveAndExplicitlyAdoptItFirst": 5338,
+    "incomingApplicationExceeds64MiB5000FileTransactionBudget": 5339,
+    "selectedObjectsAlreadyHaveTheseInstalledVersions": 5340,
+    "localCommitChangedReviewedReplicaBasis": 5341,
+    "receivedVersionsChangedAfterReviewRetainOriginalProposalAndReviewAgain": 5342,
+    "combinedStructureContentChangesRequireOneCompleteGuardedPlanReceivedVersionsRetained": 5343,
+    "tooManyCompoundCreateOnlyDirectories": 5344,
+    "compoundByteBudgetOverflow": 5345,
+    "compoundFileBudgetOverflow": 5346,
+    "compoundProofExceeds64MiB5000Files": 5347,
+    "originalDirectoryChangedWhileQualifyingPlannedParent": 5348,
+    "originalSourceChangedWhileQualifyingPlannedParent": 5349,
+    "compoundFinalChildSlotOccupiedByAnotherDirectory": 5350,
+    "installedSubtreeMemberMissing": 5351,
+    "subtreeHasExternalEditPreserveAndAdoptItFirst": 5352,
+    "movedNodeIdentityDiffersFromOriginalAdmission": 5353,
+    "movedResourceIdentityDiffersFromOriginalAdmission": 5354,
+    "movedDirectoryIdentityDiffersFromOriginalAdmission": 5355,
+    "relocationPrerequisiteHasExternalChange": 5356,
+    "unmovedContentParticipantLostOriginalIdentity": 5357,
+    "retiredResourceLostOriginalPhysicalAdmission": 5358,
+    "retiredResourceChangedDuringPlanning": 5359,
+    "newIncomingFilenameOccupiedByLocalContent": 5360,
+    "incomingCreationOccupied": 5361,
+    "incomingResourceChangedAdmittedIdentity": 5362,
+    "registryNoLongerHasOriginalObservedAdmission": 5363,
+    "previouslyCommittedRulesCannotReconstructedAsNewMissingConfiguration": 5364,
+    "compoundDirectoryBudgetExceeded": 5365,
+    "relocationIncludingPrerequisitesExceeds64MiB5000FileBudget": 5366,
+    "installedPhysicalEvidenceUnavailable": 5367,
+    "compoundInputDiffersFromExactInstalledPhysicalVersionAdoptExternalContentFirst": 5368,
+    "createReplicaOutsidePrivateStateAndExistingLibraries": 5369,
+    "eachCoreStateOwnsOneReplicaOfWorkspaceUseIndependentPrivateState": 5370,
+    "selectedContentHasIncompleteReceivedTransactionHydrateItBeforeCreatingReplica": 5371,
+    "chooseOrMergeEveryConflictingObjectInSelectedTransactionClosure": 5372,
+    "replicaCreationExceeds64MiBOr5000Files": 5373,
+    "onlyExactOriginalRegisteredResourceLeavesCanJoinMemberRetirementOtherMissingRolesNeedTheirOriginalStructureProof": 5374,
+    "operationDoesNotNameSameSyncSetup": 5375,
+    "useExistingReplicaBindingAndOriginalOperation": 5376,
+    "syncSetupRequiresQualifiedContentInventory": 5377,
+    "syncSetupRequiresOriginalCompleteTagsCapture": 5378,
+    "replicaManagementRequiresLocalOwner": 5379,
+    "resumeOrResolveOriginalReplicaSetupBeforeAllocatingAnother": 5380,
+    "rootDoesNotHaveOneCommittedReplicaBinding": 5381,
+    "observedConfigurationHasNoInstalledBasisExplicitlyHandleItBeforePublishing": 5382,
+    "installedInputPhysicalEvidenceUnavailable": 5383,
+    "observedOperationInputDiffersFromReplicaBaseExplicitlyAdoptExternalContentFirst": 5384,
+    "observedConfigurationHasNoInstalledBasisExplicitlyHandleItBeforeSaving": 5385,
+    "installedSourcePhysicalEvidenceUnavailable": 5386,
+    "observedFileDiffersFromOriginalInstalledPhysicalBasisExplicitlyAdoptExternalContentFirst": 5387,
+    "admitContainingDirectoryBeforeSynchronizingChildren": 5388,
+    "currentBytesDifferFromReplicaSObservedBasePreserveAndExplicitlyAdoptExternalContentBeforePublishing": 5389,
+    "explicitlyReviewedReceivedCutUnavailable": 5390,
+    "revalidationBlobsExceed5000Files64MiB": 5391,
+    "explicitlyReviewedInstalledCutChangedBeforePreparation": 5392,
+    "completeExplicitlyReviewedReceivedTransactionReadCutChanged": 5393,
+    "selectedReceivedObjectUnavailable": 5394,
+    "explicitlyChosenBaseNoLongerCurrentBranch": 5395,
+    "preserveMustRetainExactSelectedNativeState": 5396,
+    "everyConcurrentDependencyNeedsExplicitDecision": 5397,
+    "changedDependencyNeedsOwnSemanticDecision": 5398,
+    "selectBoundedNonemptyReviewedCut": 5399,
+    "originalReceivedManifestMissing": 5400,
+    "reviewedFileMetadataExceeds5000Records": 5401,
+    "receivedFileRevisionMissing": 5402,
+    "reviewedCutJSONExceeds16MiB": 5403,
+    "lifecycleParentClosureCyclicOrExceedsBudget": 5404,
+    "exactLifecycleParentOutsideChosenCut": 5405,
+    "semanticEvidenceExceeds5000Records": 5406,
+    "semanticMetadataExceeds64MiB": 5407,
+    "retainedSemanticClosureExceeds64MiB": 5408,
+    "actualSemanticTargetHasNoAcceptedReceivedState": 5409,
+    "chooseExactSemanticDependencyStateBeforeRevalidation": 5410,
+    "semanticObjectHasNoAcceptedReceivedVersionSet": 5411,
+    "exactSemanticInputBlobMissing": 5412,
+    "semanticInputBudgetOverflow": 5413,
+    "semanticInputsExceed64MiB5000Files": 5414,
+    "chosenStateHasNoExactRequiredInput": 5415,
+    "chosenInputLacksPortableFileRevision": 5416,
+    "exactNodeSourceRequired": 5417,
+    "chosenSourceChangesCanonicalNodeIdentity": 5418,
+    "unsupportedHistoricalSemanticRole": 5419,
+    "historicalSemanticBlobDescriptorAbsent": 5420,
+    "retainedFileRevisionHasAmbiguousSemanticBytes": 5421,
+    "exactPinnedSemanticFileRevisionUnavailable": 5422,
+    "bundledSchemaUnavailable": 5423,
+    "chosenSchemaRetired": 5424,
+    "explicitlyChosenSchemaInvalid": 5425,
+    "chosenRulesRetired": 5426,
+    "typedTargetOutsideSelectedWorkspace": 5427,
+    "chosenTagRegistryHasNoUniqueTypedTarget": 5428,
+    "chooseUniqueOwnerOfActualTypedResource": 5429,
+    "typedTargetKindUnsupported": 5430,
+    "chosenCitationWorkRetired": 5431,
+    "chosenWorkControlUnavailable": 5432,
+    "chosenCitationTargetNotWork": 5433,
+    "chosenWorkPublicationUnavailable": 5434,
+    "chosenWorkPublicationAbsentOrInvalid": 5435,
+    "chosenSavedDefinitionsMalformed": 5436,
+    "chosenQueryReferencesNotExactNativeControls": 5437,
+    "chosenDefinitionKeysAmbiguousOrComputed": 5438,
+    "embeddedQueryLacksExactPlanOrBinding": 5439,
+    "chosenDefinitionNamesAnotherSchemaAuthorityOrLanguage": 5440,
+    "queryCallClosureInvalidOrCyclic": 5441,
+    "pinnedCalleeSourceChangesLogicalOwnerIdentity": 5442,
+    "exactCurrentPinnedCalleeMissing": 5443,
+    "queryOwnerClosureExceeds64Records": 5444,
+    "schemaCompatibilityCannotProved": 5445,
+    "originalQueryBaselineIncompatibleWithChosenCurrentSchema": 5446,
+    "completeStaticQueryReadClosureCannotProved": 5447,
+    "tagStructureRetainedBudgetOverflow": 5448,
+    "retainedSemanticClosurePlusTagStructureExceeds64MiB": 5449,
+    "queryNotTypedUnderExactCalleeBaselineClosure": 5450,
+    "exactProviderValidatorSeriesRequirementsCannotProved": 5451,
+    "actualCallClosureInvalid": 5452,
+    "exactClosedQueryCalleeProviderPreflightInvalid": 5453,
+    "calleeSchemaRoleLanguageInvalid": 5454,
+    "exactRetainedSchemaBaselineInvalid": 5455,
+    "queryBaselineClosureExceeds64Records": 5456,
+    "nestedQueryScopeCannotProved": 5457,
+    "exactDirectoryIdentityHasAmbiguousRoles": 5458,
+    "exactDirectoryScopeUnavailable": 5459,
+    "semanticRevalidationRequiresExactStableQueryScope": 5460,
+    "queryLifecycleClosureInvalid": 5461,
+    "chosenSourceViolatesKnownFieldsRequiredInputsOrTypeConstraints": 5462,
+    "declaredTypedReferenceClosureUnavailable": 5463,
+    "knownFieldHasInvalidComputedReferenceControls": 5464,
+    "citationDeclarationNotExactNativeControl": 5465,
+    "chosenPublicationValuesCannotProduceAccurateBibliography": 5466,
+    "chosenAnnotationsMalformed": 5467,
+    "revalidationNeedsOneBoundedExplicitStateCut": 5468,
+    "hydrateCompleteReviewedTransactionBeforeSemanticRevalidation": 5469,
+    "reviewCompleteReceivedBranchSetExactlyOnce": 5470,
+    "reviewExactChosenCurrentBranch": 5471,
+    "preserveCannotModifySelectedNativeState": 5472,
+    "explicitAfterStateDiffersFromReviewedProposal": 5473,
+    "chosenObjectNotInAcceptedReceivedHistory": 5474,
+    "everyConcurrentOrRepairedDependencyNeedsOwnExplicitResolution": 5475,
+    "reviewExactCompleteDependencyVersionsBeforeRevalidation": 5476,
+    "reviewedDependencyCutDiffersFromActualSemanticReadClosure": 5477,
+    "exactSemanticEvidenceRemainsUnfulfilled": 5478,
+    "originalEvidenceDoesNotMatchReviewedInstalledCut": 5479,
+    "installedFileRevisionLacksOriginalObservationOrReplicaInitializationBinding": 5480,
+    "exactAdmittedDefinitionControlUnavailable": 5481,
+    "exactSelectedSourceLacksAdmittedDefinitionKey": 5482,
+    "previouslyCommittedRulesMissingAbsenceNotLegacyDefault": 5483,
+    "exactAnnotationInputMalformed": 5484,
+    "actualQueryLifecyclesUnavailable": 5485,
+    "actualQueryRequiresCompleteOriginalAdmittedCut": 5486,
+    "originalAdmittedQueryCutNoLongerRetained": 5487,
+    "actualQueryProductsUnavailable": 5488,
+    "actualQueryScopeUnavailable": 5489,
+    "exactNativeNoteProductMissing": 5490,
+    "exactActualQueryProviderInvocationInvalid": 5491,
+    "actualNativeProductDemandInvalid": 5492,
+    "exactActualQueryProviderInvocationIncomplete": 5493,
+    "nativeInputOutsideOriginalRoot": 5494,
+    "exactDefaultStyleSelectorUnavailable": 5495,
+    "exactDefaultStyleBelongsToAnotherWorkspace": 5496,
+    "selectedStyleEntryFunctionUnsupported": 5497,
+    "originalStyleResourceBindingMissing": 5498,
+    "originalStyleRegistryVersionUnsupported": 5499,
+    "exactStyleResourceBindingAmbiguous": 5500,
+    "originalStyleSourceMissing": 5501,
+    "originalStyleNotUTF8": 5502,
+    "originalReviewMembershipChangedBeforeNativeCapture": 5503,
+    "actualReviewLifecycleClosureUnavailable": 5504,
+    "actualQueryMembershipNotNode": 5505,
+    "exactReviewSourceMissing": 5506,
+    "exactReviewSourceNotUTF8": 5507,
+    "exactReviewScopeUnavailable": 5508,
+    "reviewScopeBelongsToAnotherWorkspace": 5509,
+    "exactReviewScopeLocationMissing": 5510,
+    "exactNativeReviewBlobMissing": 5511,
+    "continueExactReadOnlyNativeReviewClosureBeforePreparing": 5512,
+    "originalReviewReplicaChanged": 5513,
+    "exactNativeReviewCutChangedWhileWorkerRan": 5514,
+    "actualNativeReviewMembershipChanged": 5515,
+    "actualNativeDependencyHasNoReceivedVersion": 5516,
+    "nativeDependencyDiscoveryExceededOriginal32NoteWorkerBudget": 5517,
+    "operationIdAlreadyNamesDifferentInput": 5518,
+    "originalOperationBelongsToAnotherRequest": 5519,
+    "reviewedNativeDependencyCutDiffersFromExactActualReads": 5520,
+    "originalPrivatePlanInputChangedWhileNativeWorkerRan": 5521,
+    "originalNativeInputParentChanged": 5522,
+    "originalNativeNegativeDependencyChanged": 5523,
+    "originalNativeBaseMissing": 5524,
+    "nativeInputDisappearedDuringCapture": 5525,
+    "nativeCompileInputChangedDuringCapture": 5526,
+    "nativeAfterInputLocatorsOverlap": 5527,
+    "originalInstalledNativeInputMissing": 5528,
+    "originalInstalledNativeInputHasExternalEditOrReplacement": 5529,
+    "nativeResourceRemovalHasNoOriginalPlanMemberRetirement": 5530,
+    "nativeResourceRemovalDiffersFromOriginalPlanFI": 5531,
+    "retiredResourceConflictsWithPlannedAfterOutput": 5532,
+    "nativeAfterInputExceeds5000Files64MiB": 5533,
+    "adoptAndExplicitlyReviewOriginalSettingsConfigurationBeforeStrongNativeValidation": 5534,
+    "selectedStyleHasNoOriginalAdmittedNodeOwner": 5535,
+    "originalStyleOwnerOutsideReviewedCut": 5536,
+    "originalStyleNodeResourceRoleDoesNotMatchExactSelectedState": 5537,
+    "selectedStyleNotOriginalAdmittedResourceObject": 5538,
+    "newStyleLacksOriginalCreateOnlyResourceMaterialization": 5539,
+    "oneExactNativeSourceHasCompetingAfterLocators": 5540,
+    "strongNativeValidationRequiresAtMost32ExactNotes": 5541,
+    "nativeMainSourceDiffersFromOriginalExactAfterImage": 5542,
+    "nativeInputProvenanceExceedsBoundedMetadataBudget": 5543,
+    "nativeWorkerDidNotReturnEveryExactCompile": 5544,
+    "nativeCompilerReadRequiresExplicitExactObjectInReviewedCut": 5545,
+    "originalNativeInputMembershipChangedDuringCapture": 5546,
+    "invalidNativeNegativeDependency": 5547,
+    "compilerOmittedExistingOriginalNativeInput": 5548,
+    "originalNativeNegativeNamespaceUnavailable": 5549,
+    "nativeInvocationHasNoOriginalSemanticOwner": 5550,
+    "nativeDependencyHasNoExactReviewedReceivedVersions": 5551,
+    "reviewedNativePlacementContainsCycle": 5552,
+    "exactReviewedNativeParentMissing": 5553,
+    "bindReviewToOriginalOperationIdBeforeValidatingNewlyRetiredNativeSource": 5554,
+    "actualQueryLifecycleClosureUnavailable": 5555,
+    "originalTransactionDependencyClosureExceeds5000Objects": 5556,
+    "selectedDependencyHasNoAcceptedReceivedState": 5557,
+    "originalTransactionManifestMissing": 5558,
+    "originalDependencyHasNoAcceptedReceivedState": 5559,
+    "originalDependencyManifestMissing": 5560,
+    "semanticReviewBlobsExceedOriginalSyncBudget": 5561,
+    "originalInstalledCutChangedDuringSemanticPreparation": 5562,
+    "exactReviewedInstalledAdoptionBasisChanged": 5563,
+    "exactHistoricalSemanticBytesMissing": 5564,
+    "actualSemanticEvidenceEscapedExactReviewedCut": 5565,
+    "originalWriterCaptureChangedBeforeSemanticFreezing": 5566,
+    "originalQueryMembershipDiffersFromWriterCut": 5567,
+    "originalTrashQueryMembershipDiffersFromWriterCut": 5568,
+    "frozenSemanticReadsExceedOriginalWriterTransactionBudget": 5569,
+    "retainedSemanticInputsExceedOriginalApplicationBudget": 5570,
+    "explicitlyAbsentSemanticConfigurationArrivedAfterReview": 5571,
+    "exactRetainedSemanticInputNoLongerAvailable": 5572,
+    "specifiedReceivedObjectRevisionNotAdmitted": 5573,
+    "specifiedObjectRevisionUnavailable": 5574,
+    "specifiedRevisionHasNoSuchFile": 5575,
+    "specifiedExactHistoryBlobUnavailable": 5576,
+    "historyPageSizeMustBetween1And100": 5577,
+    "cursorDoesNotBelongToSpecifiedObjectSReceivedRecords": 5578,
+    "receivedHistoryRecordExceedsPageBudget": 5579,
+    "managedSyncLocalOwnerOperation": 5580,
+    "transportMustOutsideCoreSPrivateStateAndWorkingLibraries": 5581,
+    "newFileContentRoleRequired": 9319,
+    "incomingDirectoryOccupied": 9320,
+    "canonicalSourceBlobUnavailable": 9321,
+    "compoundCreateOutputOverlap": 9322,
+    "compoundIncomingFilesOverlap": 9323,
+    "compoundResourceOwnerIdentityDuplicate": 9324,
+    "compoundParticipantAddressesOverlap": 9325,
+    "compoundPlacementParentOrCycle": 9326,
+    "receiverControlReplacementForbidden": 9327,
+    "directoryIdentityChanged": 9328,
+    "directoryMarkerRoleMismatch": 9329,
+    "ownedResourceBindingDuplicateOrInvalid": 9330,
+    "ownedResourceBindingIncomplete": 9331,
+    "explicitExternalAdoptionIntentRequired": 9332,
+    "replicaApplicationIntentRequired": 9333,
+    "replicaCreationIntentRequired": 9334,
+    "incomingCanonicalNodeIdentityChanged": 9335,
+    "incomingContentMissing": 9336,
+    "incomingFileOutsideRoot": 9337,
+    "incomingFilesOverlap": 9338,
+    "incomingResourceAdmissionMismatch": 9339,
+    "ownedResourceManifestInvalid": 9340,
+    "originalDirectoryAdmissionMissing": 9341,
+    "originalNodeAdmissionChanged": 9342,
+    "mergeContainsUnrelatedBlobs": 9343,
+    "mergedContentOrPredecessorInvalid": 9344,
+    "incomingFileBlobMissing": 9345,
+    "newNodeParticipantOverlap": 9346,
+    "newConfigurationParticipantOverlap": 9347,
+    "newDirectoryMarkerMissing": 9348,
+    "newResourceOwnerIdentityDuplicate": 9349,
+    "nodeCanonicalSourceMissing": 9350,
+    "competingAdoptionObservations": 9351,
+    "observedLeafAdoptionDuplicate": 9352,
+    "frozenProposalCancellationRequired": 9353,
+    "retirementRequiresPlacedContent": 9354,
+    "originalWorkspaceControlUnavailable": 9355,
+    "placementParentOrCycle": 9356,
+    "portableNodeDeclarationMismatch": 9357,
+    "receiverFilesOverlap": 9358,
+    "receiverPathOutsideRoot": 9359,
+    "replicaIdentityChanged": 9360,
+    "replicaBindingIdentityMismatch": 9361,
+    "resourceIdentityDuplicateAcrossObjects": 9362,
+    "resourceIdentityMissing": 9363,
+    "resourceNodeOwnerMissing": 9364,
+    "resourceManifestUnavailable": 9365,
+    "resourcePathMissing": 9366,
+    "resourceReferenceIdentityMissing": 9367,
+    "resolutionSelectionBoundedNonempty": 9368,
+    "selectedFileBlobMissing": 9369,
+    "selectedLibraryReplicaFamilyMismatch": 9370,
+    "selectedObjectUnavailable": 9371,
+    "semanticEvidenceOriginalTransactionRequired": 9372,
+    "tagRegistryOriginalObservationChanged": 9373,
+    "originalRetiredSourceUnavailable": 9374,
+    "retainedSyncProposalRequired": 9375,
+    "receiverDirectoryOwnerConflict": 9376,
+    "mergeBlobsUnexpected": 9377,
+    "originalSetupEvidenceInvalid": 10183
   },
   "error.core.transactionRecovery": {
-    "chooseActionPermittedByInspectedOriginalPlan": null,
-    "keepingCurrentPermittedOnlyWhenAllOriginalMembersCoherentlyAtTheirVerifiedBeforeState": null,
-    "originalPlanHasUnavailableChangedOrIncoherentMembersPreserveCurrentAndOriginalBeforeAfterImagesForExplicitRepair": null,
-    "replicaSetupBindingUnavailable": null,
-    "originalCommittedWorkspaceBindingUnavailable": null,
-    "originalWorkspaceIdentityChanged": null,
-    "frozenChangeLacksRecoveryMember": null,
-    "recoveryWriteHasNoExactAfterImage": null,
-    "afterVerificationChangedBeforeOriginalDecision": null,
-    "frozenWriteTargetLacksParent": null,
-    "missingRelocationCanonicalPreimage": null,
-    "placementMemberParentChanged": null,
-    "placementMemberObjectChanged": null,
-    "directoryOutsideOriginalMove": null
+    "chooseActionPermittedByInspectedOriginalPlan": 5137,
+    "keepingCurrentPermittedOnlyWhenAllOriginalMembersCoherentlyAtTheirVerifiedBeforeState": 5138,
+    "originalPlanHasUnavailableChangedOrIncoherentMembersPreserveCurrentAndOriginalBeforeAfterImagesForExplicitRepair": 5139,
+    "replicaSetupBindingUnavailable": 5140,
+    "originalCommittedWorkspaceBindingUnavailable": 5141,
+    "originalWorkspaceIdentityChanged": 5142,
+    "frozenChangeLacksRecoveryMember": 5143,
+    "recoveryWriteHasNoExactAfterImage": 5144,
+    "afterVerificationChangedBeforeOriginalDecision": 5145,
+    "frozenWriteTargetLacksParent": 5146,
+    "missingRelocationCanonicalPreimage": 5147,
+    "placementMemberParentChanged": 5148,
+    "placementMemberObjectChanged": 5149,
+    "directoryOutsideOriginalMove": 5150
   },
   "recovery": {
-    "attemptFenced": null,
-    "originalDecisionExists": null,
-    "currentFileRetained": null,
-    "libraryCreationIncomplete": null,
-    "createTargetAbsent": null,
-    "bytesObservationOnly": null,
-    "currentFilesRetained": null,
-    "operationPending": {
-      "operationId": "text"
-    },
-    "frozenPlanRetained": {
-      "planId": "text"
-    },
-    "replicaCutUnqualified": null,
-    "tagsRoleUnqualified": null,
-    "writeParentBindingMissing": null,
-    "absentParentReplaced": null,
-    "absentParentUnavailable": null,
-    "directoryMatches": null,
-    "directoryChanged": null,
-    "currentBytesGuarded": null,
-    "objectBindingUnproven": null,
-    "materializedObjectMissing": null,
-    "parentHasNoMember": null,
-    "memberParentAbsent": null,
-    "createdDirectoryBindingRequired": null,
-    "plannedDirectoryAbsent": null,
-    "materializedDirectoryMissing": null,
-    "canonicalRenameIntermediate": null,
-    "relocationMembershipChanged": null,
-    "operationUnresolved": {
-      "operationId": "text"
-    },
-    "compoundDirectoryParent": null,
-    "compoundNamespaceRetained": null,
-    "compoundFileRetained": null,
-    "compoundCreateOutput": null,
-    "retiredResourceRetained": null
+    "attemptFenced": 5587,
+    "originalDecisionExists": 5588,
+    "currentFileRetained": 5589,
+    "libraryCreationIncomplete": 5590,
+    "createTargetAbsent": 5591,
+    "bytesObservationOnly": 5592,
+    "currentFilesRetained": 5593,
+    "operationPending": [
+      5594,
+      {
+        "operationId": "text"
+      }
+    ],
+    "frozenPlanRetained": [
+      5595,
+      {
+        "planId": "text"
+      }
+    ],
+    "replicaCutUnqualified": 5596,
+    "tagsRoleUnqualified": 5597,
+    "writeParentBindingMissing": 5598,
+    "absentParentReplaced": 5599,
+    "absentParentUnavailable": 5600,
+    "directoryMatches": 5601,
+    "directoryChanged": 5602,
+    "currentBytesGuarded": 5603,
+    "objectBindingUnproven": 5604,
+    "materializedObjectMissing": 5605,
+    "parentHasNoMember": 5606,
+    "memberParentAbsent": 5607,
+    "createdDirectoryBindingRequired": 5608,
+    "plannedDirectoryAbsent": 5609,
+    "materializedDirectoryMissing": 5610,
+    "canonicalRenameIntermediate": 5611,
+    "relocationMembershipChanged": 5612,
+    "operationUnresolved": [
+      5613,
+      {
+        "operationId": "text"
+      }
+    ],
+    "compoundDirectoryParent": 5625,
+    "compoundNamespaceRetained": 5626,
+    "compoundFileRetained": 5627,
+    "compoundCreateOutput": 5628,
+    "retiredResourceRetained": 5629
   },
   "error.engine.citations": {
-    "citationOwnerBudget": null,
-    "citationDeclarationRequired": null,
-    "citationEntryBudget": null,
-    "citationKeyInvalid": null,
-    "citationWorkRequired": null,
-    "citationRenameSourceUnavailable": null,
-    "citationRenameCoverageIncomplete": null,
-    "citationSourceStale": null,
-    "citationEditSourceRequired": null,
-    "citationInsertionBoundaryInvalid": null,
-    "citationInsertionWriterRequired": null,
-    "citationTargetUnavailable": null,
-    "citationTargetStaticRequired": null,
-    "citationTrailingArgumentsUnavailable": null,
-    "citationReadbackFailed": null,
-    "citationAsciiKeyRequired": null,
-    "citationAliasLabelConflict": null,
-    "citationKeyOtherWork": null,
-    "citationExistingAliasRequired": null,
-    "citationKeyUnboundConflict": null,
-    "citationAliasChoiceRequired": null,
-    "citationSuggestionInvalid": null,
-    "citationSuggestionBudget": null,
-    "citationEntriesUnavailable": null,
-    "citationOwnerAmbiguous": null,
-    "citationDocumentIdentityChanged": null,
-    "citationDistinctKeyRequired": null,
-    "citationBindingRequired": null,
-    "citationKeySourceOrDestinationInvalid": null,
-    "citationDocumentLabelCollision": null,
-    "citationRenameReadbackFailed": null,
-    "crossReferenceBindingUnverified": null,
-    "crossReferenceUniqueLabelRequired": null,
-    "crossReferenceDistinctLabelRequired": null,
-    "crossReferenceMarkerSemanticsChanged": null,
-    "crossReferenceLabelInvalid": null,
-    "crossReferenceLabelBindingRequired": null,
-    "crossReferenceDestinationUsed": null,
-    "crossReferenceSourceStale": null,
-    "crossReferenceMainSourceRequired": null,
-    "crossReferenceTargetUnsupported": null,
-    "crossReferenceAuthorLabelExists": null,
-    "crossReferenceTargetRewriteRejected": null,
-    "crossReferenceReadbackFailed": null,
-    "nativeLinkBindingRequired": null,
-    "crossReferenceLinkBindingRequired": null,
-    "nativeLinkSourceStale": null,
-    "nativeLinkDirectRequired": null,
-    "nativeLinkStaticTargetRequired": null,
-    "nativeLinkSpreadUnsupported": null,
-    "nativeLinkPlainBodyRequired": null,
-    "nativeLinkFormattedBodyPreserved": null,
-    "nativeLinkWriterUnavailable": null,
-    "insertionBindingUnverified": {
-      "binding": "text"
-    },
-    "sourceGeneratedOrReused": null,
-    "optionsDynamic": null
+    "citationOwnerBudget": 5630,
+    "citationDeclarationRequired": 5631,
+    "citationEntryBudget": 5632,
+    "citationKeyInvalid": 5633,
+    "citationWorkRequired": 5634,
+    "citationRenameSourceUnavailable": 5635,
+    "citationRenameCoverageIncomplete": 5636,
+    "citationSourceStale": 5637,
+    "citationEditSourceRequired": 5638,
+    "citationInsertionBoundaryInvalid": 5639,
+    "citationInsertionWriterRequired": 5640,
+    "citationTargetUnavailable": 5641,
+    "citationTargetStaticRequired": 5642,
+    "citationTrailingArgumentsUnavailable": 5643,
+    "citationReadbackFailed": 5644,
+    "citationAsciiKeyRequired": 5645,
+    "citationAliasLabelConflict": 5646,
+    "citationKeyOtherWork": 5647,
+    "citationExistingAliasRequired": 5648,
+    "citationKeyUnboundConflict": 5649,
+    "citationAliasChoiceRequired": 5650,
+    "citationSuggestionInvalid": 5651,
+    "citationSuggestionBudget": 5652,
+    "citationEntriesUnavailable": 5653,
+    "citationOwnerAmbiguous": 5654,
+    "citationDocumentIdentityChanged": 5655,
+    "citationDistinctKeyRequired": 5656,
+    "citationBindingRequired": 5657,
+    "citationKeySourceOrDestinationInvalid": 5658,
+    "citationDocumentLabelCollision": 5659,
+    "citationRenameReadbackFailed": 5660,
+    "crossReferenceBindingUnverified": 5661,
+    "crossReferenceUniqueLabelRequired": 5662,
+    "crossReferenceDistinctLabelRequired": 5663,
+    "crossReferenceMarkerSemanticsChanged": 5664,
+    "crossReferenceLabelInvalid": 5665,
+    "crossReferenceLabelBindingRequired": 5666,
+    "crossReferenceDestinationUsed": 5667,
+    "crossReferenceSourceStale": 5668,
+    "crossReferenceMainSourceRequired": 5669,
+    "crossReferenceTargetUnsupported": 5670,
+    "crossReferenceAuthorLabelExists": 5671,
+    "crossReferenceTargetRewriteRejected": 5672,
+    "crossReferenceReadbackFailed": 5673,
+    "nativeLinkBindingRequired": 5674,
+    "crossReferenceLinkBindingRequired": 5675,
+    "nativeLinkSourceStale": 5676,
+    "nativeLinkDirectRequired": 5677,
+    "nativeLinkStaticTargetRequired": 5678,
+    "nativeLinkSpreadUnsupported": 5679,
+    "nativeLinkPlainBodyRequired": 5680,
+    "nativeLinkFormattedBodyPreserved": 5681,
+    "nativeLinkWriterUnavailable": 5682,
+    "insertionBindingUnverified": [
+      5829,
+      {
+        "binding": "text"
+      }
+    ],
+    "sourceGeneratedOrReused": 5841,
+    "optionsDynamic": 5842
   },
   "error.engine.editor": {
-    "richStyleUnverified": null,
-    "cellTextInvalid": null,
-    "stringInvalid": null,
-    "nativeStringReadbackFailed": null,
-    "sourceStale": null,
-    "sourceSyntaxInvalid": null,
-    "textSlotUnavailable": null,
-    "imageBindingUnverified": null,
-    "bodyInsertionUnavailable": null,
-    "headingLevelUnverified": null,
-    "mathUnavailable": null,
-    "rawUnavailable": null,
-    "cellSlotUnavailable": null,
-    "textReadbackNontext": null,
-    "textBoundaryUnavailable": null,
-    "rangeStaleOrInvalid": null,
-    "constructUncertified": null,
-    "patchesOverlap": null,
-    "nativeReparseFailed": null,
-    "headingLevelBounds": null,
-    "mathDelimitersUnsupported": null,
-    "mathInvalid": null,
-    "imagePathInvalid": null,
-    "listCountBounds": null,
-    "linkSchemeUnsupported": null,
-    "rawBudget": null,
-    "codeLanguageInvalid": null,
-    "subtitleTitleRequired": null,
-    "titleSetterUnavailable": null,
-    "titleCommentAmbiguous": null,
-    "titleArgumentUnavailable": null,
-    "titleSeparatorAmbiguous": null,
-    "runInRootScopeRequired": null,
-    "runInScopeUncertified": null,
-    "runInParagraphRequired": null,
-    "headingLabelAmbiguous": null,
-    "tableRectangleRequired": null,
-    "listItemUnavailable": null,
-    "listIndentAmbiguous": null,
-    "listIndentPredecessorRequired": null,
-    "listAlreadyOutermost": null,
-    "formattedListSplitUnsupported": null,
-    "listSplitBoundaryInvalid": null,
-    "formatBindingUnverified": null,
-    "formatEndpointsUnavailable": null,
-    "formatCrossesSlots": null,
-    "formatEmptySelection": null,
-    "formatSplitsNativeEscape": null,
-    "formatCrossesUncertifiedContent": null,
-    "titleNotLossless": {
-      "status": "text"
-    },
-    "subtitleNotLossless": {
-      "status": "text"
-    },
-    "runInBindingUnverified": {
-      "binding": "text"
-    }
+    "richStyleUnverified": 5683,
+    "cellTextInvalid": 5684,
+    "stringInvalid": 5685,
+    "nativeStringReadbackFailed": 5686,
+    "sourceStale": 5687,
+    "sourceSyntaxInvalid": 5688,
+    "textSlotUnavailable": 5689,
+    "imageBindingUnverified": 5690,
+    "bodyInsertionUnavailable": 5691,
+    "headingLevelUnverified": 5692,
+    "mathUnavailable": 5693,
+    "rawUnavailable": 5694,
+    "cellSlotUnavailable": 5695,
+    "textReadbackNontext": 5696,
+    "textBoundaryUnavailable": 5697,
+    "rangeStaleOrInvalid": 5698,
+    "constructUncertified": 5699,
+    "patchesOverlap": 5700,
+    "nativeReparseFailed": 5701,
+    "headingLevelBounds": 5702,
+    "mathDelimitersUnsupported": 5703,
+    "mathInvalid": 5704,
+    "imagePathInvalid": 5705,
+    "listCountBounds": 5706,
+    "linkSchemeUnsupported": 5707,
+    "rawBudget": 5708,
+    "codeLanguageInvalid": 5709,
+    "subtitleTitleRequired": 5710,
+    "titleSetterUnavailable": 5711,
+    "titleCommentAmbiguous": 5712,
+    "titleArgumentUnavailable": 5713,
+    "titleSeparatorAmbiguous": 5714,
+    "runInRootScopeRequired": 5715,
+    "runInScopeUncertified": 5716,
+    "runInParagraphRequired": 5717,
+    "headingLabelAmbiguous": 5718,
+    "tableRectangleRequired": 5719,
+    "listItemUnavailable": 5720,
+    "listIndentAmbiguous": 5721,
+    "listIndentPredecessorRequired": 5722,
+    "listAlreadyOutermost": 5723,
+    "formattedListSplitUnsupported": 5724,
+    "listSplitBoundaryInvalid": 5725,
+    "formatBindingUnverified": 5726,
+    "formatEndpointsUnavailable": 5727,
+    "formatCrossesSlots": 5728,
+    "formatEmptySelection": 5729,
+    "formatSplitsNativeEscape": 5730,
+    "formatCrossesUncertifiedContent": 5731,
+    "titleNotLossless": [
+      5826,
+      {
+        "status": "text"
+      }
+    ],
+    "subtitleNotLossless": [
+      5827,
+      {
+        "status": "text"
+      }
+    ],
+    "runInBindingUnverified": [
+      5828,
+      {
+        "binding": "text"
+      }
+    ]
   },
   "error.engine.everyday": {
-    "rootBlockUnavailable": null,
-    "multilineConversionUnsupported": null,
-    "headingConversionUnverified": null,
-    "listBindingUnverified": null,
-    "blockConversionUnsupported": null,
-    "conversionChangesStructure": null,
-    "rootBlockNotCurrent": null,
-    "moveDirectionUnknown": null,
-    "adjacentBlockUnavailable": null,
-    "blockMovementBarrier": null
+    "rootBlockUnavailable": 5732,
+    "multilineConversionUnsupported": 5733,
+    "headingConversionUnverified": 5734,
+    "listBindingUnverified": 5735,
+    "blockConversionUnsupported": 5736,
+    "conversionChangesStructure": 5737,
+    "rootBlockNotCurrent": 5738,
+    "moveDirectionUnknown": 5739,
+    "adjacentBlockUnavailable": 5740,
+    "blockMovementBarrier": 5741
   },
   "error.engine.lib": {
-    "literalTextInvalid": null
+    "literalTextInvalid": 5742
   },
   "error.engine.numbering": {
-    "numberingBounds": null,
-    "numberingExclusionInvalid": null,
-    "numberingExclusionUnmatched": null,
-    "numberingReadbackFailed": null
+    "numberingBounds": 5743,
+    "numberingExclusionInvalid": 5744,
+    "numberingExclusionUnmatched": 5745,
+    "numberingReadbackFailed": 5746
   },
   "error.engine.style": {
-    "styleSourceStale": null,
-    "parameterNotLossless": {
-      "parameter": "text"
-    },
-    "parameterInvalid": {
-      "parameter": "text"
-    }
+    "styleSourceStale": 5747,
+    "parameterNotLossless": [
+      5830,
+      {
+        "parameter": "text"
+      }
+    ],
+    "parameterInvalid": [
+      5831,
+      {
+        "parameter": "text"
+      }
+    ]
   },
   "error.engine.world": {
-    "frozenPathRelativeRequired": null,
-    "frozenPathUtf8Required": null,
-    "frozenPathControlsUnsupported": null,
-    "sourceByteBudget": null,
-    "dependencyRootLinkUnsupported": null,
-    "mainRootConfinementRequired": null,
-    "mainParentMissing": null,
-    "mainOutsideRoot": null,
-    "mainPathInvalid": null,
-    "mainPathLinkUnsupported": null,
-    "styleByteBudget": null,
-    "styleEntryIdentifierRequired": null,
-    "styleRelativePathRequired": null,
-    "stylePathInvalid": null,
-    "styleAliasesMain": null,
-    "authorSourceReservedPath": null,
-    "frozenFileReservedPath": null,
-    "frozenStyleMismatch": null,
-    "authorFileReservedPath": null,
-    "frozenRootAbsoluteRequired": null,
-    "frozenMainOutsideRoot": null,
-    "frozenMainByteBudget": null,
-    "frozenFileByteBudget": null,
-    "frozenInputSizeOverflow": null,
-    "frozenInputByteBudget": null,
-    "frozenMainMismatch": null,
-    "frozenPathDuplicate": null,
-    "frozenVirtualPathInvalid": null,
-    "dependencyRootUnavailable": null,
-    "mainDirectoryUnavailable": null,
-    "styleVirtualPathInvalid": null,
-    "runtimeEntryPathInvalid": null,
-    "packagesUnavailable": null,
-    "frozenPackagesUnavailable": null,
-    "dependencyCountBudget": null,
-    "dependencyByteBudget": null,
-    "totalDependencyByteBudget": null
+    "frozenPathRelativeRequired": 5748,
+    "frozenPathUtf8Required": 5749,
+    "frozenPathControlsUnsupported": 5750,
+    "sourceByteBudget": 5751,
+    "dependencyRootLinkUnsupported": 5752,
+    "mainRootConfinementRequired": 5753,
+    "mainParentMissing": 5754,
+    "mainOutsideRoot": 5755,
+    "mainPathInvalid": 5756,
+    "mainPathLinkUnsupported": 5757,
+    "styleByteBudget": 5758,
+    "styleEntryIdentifierRequired": 5759,
+    "styleRelativePathRequired": 5760,
+    "stylePathInvalid": 5761,
+    "styleAliasesMain": 5762,
+    "authorSourceReservedPath": 5763,
+    "frozenFileReservedPath": 5764,
+    "frozenStyleMismatch": 5765,
+    "authorFileReservedPath": 5766,
+    "frozenRootAbsoluteRequired": 5767,
+    "frozenMainOutsideRoot": 5768,
+    "frozenMainByteBudget": 5769,
+    "frozenFileByteBudget": 5770,
+    "frozenInputSizeOverflow": 5771,
+    "frozenInputByteBudget": 5772,
+    "frozenMainMismatch": 5773,
+    "frozenPathDuplicate": 5774,
+    "frozenVirtualPathInvalid": 5833,
+    "dependencyRootUnavailable": 5834,
+    "mainDirectoryUnavailable": 5835,
+    "styleVirtualPathInvalid": 5836,
+    "runtimeEntryPathInvalid": 5837,
+    "packagesUnavailable": 7837,
+    "frozenPackagesUnavailable": 7838,
+    "dependencyCountBudget": 7839,
+    "dependencyByteBudget": 7840,
+    "totalDependencyByteBudget": 7841
   },
   "error.engine.notes": {
-    "sourceStale": null,
-    "frozenIntentUnsupported": null,
-    "frozenMainUnauthorized": null,
-    "frozenModuleMismatch": null,
-    "frozenOutputUnavailable": null,
-    "endnoteOriginUncertified": null,
-    "endnoteCallOriginUnavailable": null,
-    "noteBodySlotRequired": null,
-    "noteBodyInvalid": null,
-    "noteOriginUnavailable": null,
-    "endnotesFrozenInputRequired": null,
-    "equationCaptionNumberingChoice": null,
-    "equationReferencesUnresolved": null,
-    "insertionBoundaryUncertified": null,
-    "notePatchesOverlap": null,
-    "noteRangeStale": null,
-    "noteSyntaxCheckFailed": null,
-    "captionOriginStale": null,
-    "captionPositionInvalid": null,
-    "captionSlotUnavailable": null,
-    "captionComputed": null,
-    "captionNumberingInvalid": null,
-    "numberingPatternInvalid": null,
-    "argumentDynamic": null,
-    "argumentDuplicate": null,
-    "argumentBoundaryUnavailable": null,
-    "frozenCompilationFailed": null
+    "sourceStale": 5775,
+    "frozenIntentUnsupported": 5776,
+    "frozenMainUnauthorized": 5777,
+    "frozenModuleMismatch": 5778,
+    "frozenOutputUnavailable": 5779,
+    "endnoteOriginUncertified": 5780,
+    "endnoteCallOriginUnavailable": 5781,
+    "noteBodySlotRequired": 5782,
+    "noteBodyInvalid": 5783,
+    "noteOriginUnavailable": 5784,
+    "endnotesFrozenInputRequired": 5785,
+    "equationCaptionNumberingChoice": 5786,
+    "equationReferencesUnresolved": 5787,
+    "insertionBoundaryUncertified": 5788,
+    "notePatchesOverlap": 5789,
+    "noteRangeStale": 5790,
+    "noteSyntaxCheckFailed": 5791,
+    "captionOriginStale": 5792,
+    "captionPositionInvalid": 5793,
+    "captionSlotUnavailable": 5794,
+    "captionComputed": 5795,
+    "captionNumberingInvalid": 5796,
+    "numberingPatternInvalid": 5797,
+    "argumentDynamic": 5798,
+    "argumentDuplicate": 5799,
+    "argumentBoundaryUnavailable": 5800,
+    "frozenCompilationFailed": 5838
   },
   "error.engine.reason": {
-    "syntaxInvalid": null,
-    "showRuleUnverified": null,
-    "headingLevelRule": null,
-    "libraryStyleUnverified": null,
-    "numberingHeaderUnverified": null,
-    "standardBindingUnverified": null,
-    "numberingRuleCustom": null,
-    "endnotesFrozenModuleRequired": null,
-    "entryAmbiguous": null,
-    "slotAmbiguous": null,
-    "valueComputedOrUnsupported": null,
-    "equationOriginUnverified": null,
-    "referenceArgumentsComplex": null,
-    "referenceKindProofRequired": null,
-    "referenceOriginDynamic": null,
-    "referenceTargetComputed": null,
-    "noteBindingUnverified": null,
-    "noteBodyComputed": null,
-    "citationBindingUnverified": null,
-    "citationBudget": null,
-    "nativeOriginNonuniqueOrUndisplayed": null
+    "syntaxInvalid": 5801,
+    "showRuleUnverified": 5802,
+    "headingLevelRule": 5803,
+    "libraryStyleUnverified": 5804,
+    "numberingHeaderUnverified": 5805,
+    "standardBindingUnverified": 5806,
+    "numberingRuleCustom": 5807,
+    "endnotesFrozenModuleRequired": 5808,
+    "entryAmbiguous": 5809,
+    "slotAmbiguous": 5810,
+    "valueComputedOrUnsupported": 5811,
+    "equationOriginUnverified": 5812,
+    "referenceArgumentsComplex": 5813,
+    "referenceKindProofRequired": 5814,
+    "referenceOriginDynamic": 5815,
+    "referenceTargetComputed": 5816,
+    "noteBindingUnverified": 5817,
+    "noteBodyComputed": 5818,
+    "citationBindingUnverified": 5819,
+    "citationBudget": 5820,
+    "nativeOriginNonuniqueOrUndisplayed": 10205
   },
   "engine.render": {
-    "displayTreeBudget": null
+    "displayTreeBudget": 5821
   },
   "error.engine.render": {
-    "endnotesModuleUncertified": null,
-    "endnotesRoleAmbiguous": null,
-    "nonSolidTextPaint": null,
-    "tableStrokeUnsupported": null,
-    "nonSolidTableFill": null,
-    "dynamicListMarker": null,
-    "htmlElementUnsupported": {
-      "tag": "text"
-    }
+    "endnotesModuleUncertified": 5822,
+    "endnotesRoleAmbiguous": 5823,
+    "nonSolidTextPaint": 7842,
+    "tableStrokeUnsupported": 7843,
+    "nonSolidTableFill": 7844,
+    "dynamicListMarker": 7845,
+    "htmlElementUnsupported": [
+      7846,
+      {
+        "tag": "text"
+      }
+    ]
   },
   "error.engine.paged": {
-    "pageBudget": null,
-    "pdfBudget": null
+    "pageBudget": 5824,
+    "pdfBudget": 5825
   },
   "error.engine.tableClipboard": {
-    "rowNotRectangular": {
-      "row": "integer"
-    },
-    "tableClipboardByteBudget": null,
-    "tableClipboardNulUnsupported": null,
-    "tableClipboardQuotesInvalid": null,
-    "tableClipboardQuoteUnterminated": null,
-    "tableClipboardCellBudget": null
+    "rowNotRectangular": [
+      5832,
+      {
+        "row": "integer"
+      }
+    ],
+    "tableClipboardByteBudget": 5843,
+    "tableClipboardNulUnsupported": 5844,
+    "tableClipboardQuotesInvalid": 5845,
+    "tableClipboardQuoteUnterminated": 5846,
+    "tableClipboardCellBudget": 5847
   },
   "error.engine.embeddedQuery": {
-    "syntaxIncomplete": null,
-    "declarationUncertified": null
+    "syntaxIncomplete": 5839,
+    "declarationUncertified": 5840
   },
   "error.engine.tableEditor": {
-    "originUnverified": null,
-    "cellDynamic": null,
-    "cellExplicitRequired": null,
-    "cellBodyPositionalRequired": null,
-    "cellDuplicateArgument": null,
-    "rowspanDynamic": null,
-    "colspanDynamic": null,
-    "cellArgumentUnsupported": null,
-    "cellBodyGeneratedOrDuplicate": null,
-    "cellBodyUniqueRequired": null,
-    "cellOriginOutside": null,
-    "commentsOrRulesUnlocatable": null,
-    "namedArgumentsAfterCells": null,
-    "argumentDuplicate": null,
-    "columnsPositiveIntegerRequired": null,
-    "dynamicFormatUnsortable": null,
-    "headerExplicitRequired": null,
-    "headerDynamic": null,
-    "headerArgumentsUnsupported": null,
-    "headerEmpty": null,
-    "cellsGenerated": null,
-    "columnsMissing": null,
-    "cellsBoundedRequired": null,
-    "headerRowIncomplete": null,
-    "tableEmpty": null,
-    "tableBudget": null,
-    "spanCrossesRow": null,
-    "spansOverlap": null,
-    "rectangleIncomplete": null,
-    "selectionOutside": null,
-    "selectionSplitsMergedCell": null,
-    "targetSpanOutside": null,
-    "targetSpansOverlap": null,
-    "mergedCellCrossesHeader": null,
-    "targetSlotsUncovered": null,
-    "insertionOutside": null,
-    "insertionSplitsMergedCell": null,
-    "deletionInvalid": null,
-    "deletionSplitsMergedCell": null,
-    "movementOutside": null,
-    "movementSplitsMergedCell": null,
-    "movementChangesHeader": null,
-    "pasteTargetInvalid": null,
-    "pasteBudget": null,
-    "pasteExpansionRequired": null,
-    "clipboardTextBudget": null,
-    "clipboardSpanOutside": null,
-    "clipboardHeaderIncompatible": null,
-    "clipboardSpansOverlap": null,
-    "clipboardRectangleIncomplete": null,
-    "pasteMergesFormats": null,
-    "clipboardHeaderOutside": null,
-    "clipboardTopologyUnsupported": null,
-    "tableNotCurrent": null,
-    "tableSourceStale": null,
-    "pasteTargetOutside": null,
-    "mergeCrossesHeader": null,
-    "selectionEmpty": null,
-    "mergeFormatsDiffer": null,
-    "splitOriginRequired": null,
-    "headerWholeRowRequired": null,
-    "headerOutside": null,
-    "transposeHeaderUnsupported": null,
-    "transposeStylesUnsupported": null,
-    "targetTopologyUnsupported": null
+    "originUnverified": 5848,
+    "cellDynamic": 5849,
+    "cellExplicitRequired": 5850,
+    "cellBodyPositionalRequired": 5851,
+    "cellDuplicateArgument": 5852,
+    "rowspanDynamic": 5853,
+    "colspanDynamic": 5854,
+    "cellArgumentUnsupported": 5855,
+    "cellBodyGeneratedOrDuplicate": 5856,
+    "cellBodyUniqueRequired": 5857,
+    "cellOriginOutside": 5858,
+    "commentsOrRulesUnlocatable": 5859,
+    "namedArgumentsAfterCells": 5860,
+    "argumentDuplicate": 5861,
+    "columnsPositiveIntegerRequired": 5862,
+    "dynamicFormatUnsortable": 5863,
+    "headerExplicitRequired": 5864,
+    "headerDynamic": 5865,
+    "headerArgumentsUnsupported": 5866,
+    "headerEmpty": 5867,
+    "cellsGenerated": 5868,
+    "columnsMissing": 5869,
+    "cellsBoundedRequired": 5870,
+    "headerRowIncomplete": 5871,
+    "tableEmpty": 5872,
+    "tableBudget": 5873,
+    "spanCrossesRow": 5874,
+    "spansOverlap": 5875,
+    "rectangleIncomplete": 5876,
+    "selectionOutside": 5877,
+    "selectionSplitsMergedCell": 5878,
+    "targetSpanOutside": 5879,
+    "targetSpansOverlap": 5880,
+    "mergedCellCrossesHeader": 5881,
+    "targetSlotsUncovered": 5882,
+    "insertionOutside": 5883,
+    "insertionSplitsMergedCell": 5884,
+    "deletionInvalid": 5885,
+    "deletionSplitsMergedCell": 5886,
+    "movementOutside": 5887,
+    "movementSplitsMergedCell": 5888,
+    "movementChangesHeader": 5889,
+    "pasteTargetInvalid": 5890,
+    "pasteBudget": 5891,
+    "pasteExpansionRequired": 5892,
+    "clipboardTextBudget": 5893,
+    "clipboardSpanOutside": 5894,
+    "clipboardHeaderIncompatible": 5895,
+    "clipboardSpansOverlap": 5896,
+    "clipboardRectangleIncomplete": 5897,
+    "pasteMergesFormats": 5898,
+    "clipboardHeaderOutside": 5899,
+    "clipboardTopologyUnsupported": 5900,
+    "tableNotCurrent": 5901,
+    "tableSourceStale": 5902,
+    "pasteTargetOutside": 5903,
+    "mergeCrossesHeader": 5904,
+    "selectionEmpty": 5905,
+    "mergeFormatsDiffer": 5906,
+    "splitOriginRequired": 5907,
+    "headerWholeRowRequired": 5908,
+    "headerOutside": 5909,
+    "transposeHeaderUnsupported": 5910,
+    "transposeStylesUnsupported": 5911,
+    "targetTopologyUnsupported": 5912
   },
   "error.api.builtinModule": {
-    "originalDistributionMismatch": null,
-    "ownerChanged": null,
-    "ownerDirectoryMissing": null,
-    "wrongResource": null,
-    "registrationAmbiguous": null,
-    "acceptedVersionMissing": null,
-    "originalBytesDiffer": null,
-    "unownedLocationOccupied": null,
-    "sourceBudget": null,
-    "sourceEncoding": null,
-    "outsideLibrary": null,
-    "absenceUnproved": null,
-    "locationOccupied": null,
-    "operationOwnerMismatch": null,
-    "originalLookupRequired": null,
-    "wrongImportPlan": null
+    "originalDistributionMismatch": 5913,
+    "ownerChanged": 5914,
+    "ownerDirectoryMissing": 5915,
+    "wrongResource": 5916,
+    "registrationAmbiguous": 5917,
+    "acceptedVersionMissing": 5918,
+    "originalBytesDiffer": 5919,
+    "unownedLocationOccupied": 5920,
+    "sourceBudget": 5921,
+    "sourceEncoding": 5922,
+    "outsideLibrary": 5923,
+    "absenceUnproved": 5924,
+    "locationOccupied": 5925,
+    "operationOwnerMismatch": 5926,
+    "originalLookupRequired": 5927,
+    "wrongImportPlan": 5928
   },
   "error.api.export": {
-    "sessionUnavailable": null,
-    "invalidConversionRequestId": null,
-    "cancelBudget": null,
-    "persistentConversionDirectoryMissing": null,
-    "conversionStillRunning": null,
-    "conversionDirectoryMissing": null,
-    "originalRequestPreservationFailed": null,
-    "requestFreezeFailed": null,
-    "originalRequestIncomplete": null,
-    "originalRequestUnreadable": null,
-    "originalRequestRecordIncomplete": null,
-    "conversionRequestReuse": null,
-    "originalConversionRequestPreservationFailed": null,
-    "originalDocxStageChanged": null,
-    "frozenQueryExpired": null,
-    "frozenQueryAlreadyBound": null,
-    "originalQueryOutputExpired": null,
-    "queryLibraryMismatch": null,
-    "uploadBudget": null,
-    "uploadEncoding": null,
-    "templateInspectionIncomplete": null,
-    "outputRequestMissing": null,
-    "invalidRequestOrSourceLength": null,
-    "unknownStylePolicy": null,
-    "originalOutputExpired": null,
-    "outputRequestReuse": null,
-    "cacheBudget": null,
-    "originalSessionUnavailable": null,
-    "outputExpired": null,
-    "outputNotGenerated": null,
-    "lossConfirmationRequired": null,
-    "confirmationRequired": null,
-    "generatedFileMissing": null,
-    "invalidDownloadRange": null,
-    "invalidContentType": null,
-    "importFormatRequired": null,
-    "invalidImportOperationId": null,
-    "importLibraryMismatch": null,
-    "importDoesNotUseExternalBackend": null,
-    "captionPairingNeedsExactWord": null,
-    "exactDocxIntermediateMissing": null,
-    "wrongImportOperation": null,
-    "importLossConfirmationRequired": null,
-    "wordAnalysisIncomplete": null,
-    "bibliographyProposalIncomplete": null,
-    "interruptedExternalConversion": null,
-    "interruptedGeneration": null,
-    "cancellationRequested": null,
-    "generatedFileBudget": null,
-    "previewBudget": null,
-    "frozenQueryPreview": null,
-    "frozenQueryCacheBudget": null
+    "sessionUnavailable": 5929,
+    "invalidConversionRequestId": 5930,
+    "cancelBudget": 5931,
+    "persistentConversionDirectoryMissing": 5932,
+    "conversionStillRunning": 5933,
+    "conversionDirectoryMissing": 5934,
+    "originalRequestPreservationFailed": 5935,
+    "requestFreezeFailed": 5936,
+    "originalRequestIncomplete": 5937,
+    "originalRequestUnreadable": 5938,
+    "originalRequestRecordIncomplete": 5939,
+    "conversionRequestReuse": 5940,
+    "originalConversionRequestPreservationFailed": 5941,
+    "originalDocxStageChanged": 5942,
+    "frozenQueryExpired": 5943,
+    "frozenQueryAlreadyBound": 5944,
+    "originalQueryOutputExpired": 5945,
+    "queryLibraryMismatch": 5946,
+    "uploadBudget": 5947,
+    "uploadEncoding": 5948,
+    "templateInspectionIncomplete": 5949,
+    "outputRequestMissing": 5950,
+    "invalidRequestOrSourceLength": 5951,
+    "unknownStylePolicy": 5952,
+    "originalOutputExpired": 5953,
+    "outputRequestReuse": 5954,
+    "cacheBudget": 5955,
+    "originalSessionUnavailable": 5956,
+    "outputExpired": 5957,
+    "outputNotGenerated": 5958,
+    "lossConfirmationRequired": 5959,
+    "confirmationRequired": 5960,
+    "generatedFileMissing": 5961,
+    "invalidDownloadRange": 5962,
+    "invalidContentType": 5963,
+    "importFormatRequired": 5964,
+    "invalidImportOperationId": 5965,
+    "importLibraryMismatch": 5966,
+    "importDoesNotUseExternalBackend": 5967,
+    "captionPairingNeedsExactWord": 5968,
+    "exactDocxIntermediateMissing": 5969,
+    "wrongImportOperation": 5970,
+    "importLossConfirmationRequired": 5971,
+    "wordAnalysisIncomplete": 5972,
+    "bibliographyProposalIncomplete": 5973,
+    "interruptedExternalConversion": 6197,
+    "interruptedGeneration": 6198,
+    "cancellationRequested": 6199,
+    "generatedFileBudget": 6200,
+    "previewBudget": 6201,
+    "frozenQueryPreview": 6335,
+    "frozenQueryCacheBudget": 7834
   },
   "error.api.exportConversion": {
-    "templateBudget": null,
-    "templateEncoding": null,
-    "officeTemplateUnsupported": null,
-    "sourceOutsideFrozenRoot": null,
-    "reviewModeRequired": null,
-    "frozenSchemaUnavailable": null,
-    "ordinaryFileHasNoReview": null,
-    "libraryCannotFallBackToOrdinary": null,
-    "libraryAdmissionRequired": null,
-    "citationsNeedManagedCut": null,
-    "reviewSourceMissing": null,
-    "savedReviewSourceRequired": null,
-    "noteDirectoryMissing": null,
-    "externalBackendUnused": null,
-    "embeddedQueryFormat": null,
-    "templateOrBindingsUnsupported": null,
-    "bindingsRequireTemplate": null,
-    "invalidFrozenHtmlContract": null,
-    "frozenQueryContractUnreadable": null,
-    "conversionIncomplete": null,
-    "unknownFormat": null,
-    "invalidFrozenPagedContract": null,
-    "saveCurrentDraftBeforeNativeExport": null,
-    "saveOtherDraftBeforeNativeExport": null,
-    "citationOwnerAmbiguous": null,
-    "frozenSchemaEncoding": null,
-    "savedWorkTypeUnavailable": null,
-    "savedPublicationUnavailable": null,
-    "fieldBindingMissingField": null,
-    "literalBindingMissingText": null,
-    "unsupportedCellBinding": null,
-    "literalMissing": null,
-    "fieldMissing": null,
-    "queryBindingMissingResult": null,
-    "querySelectionNotBound": null,
-    "queryRegionNeedsFrozenResult": null,
-    "unknownBibliographyFormat": null,
-    "externalArtifactMissing": null,
-    "pdfFileMissing": null,
-    "savedCitationOwnerEncoding": null,
-    "workOutsideSavedCut": null,
-    "savedWorkAmbiguous": null,
-    "savedWorkEncoding": null,
-    "draftProjectionUnavailable": null,
-    "uniqueTitleUnavailable": null,
-    "queryTableBudget": null,
-    "queryColumnMismatch": null,
-    "frozenHtmlBodyMissing": null,
-    "qualifiedFieldsUnavailable": null,
-    "draftOwnerMismatch": null,
-    "workDeclarationRequired": null,
-    "workIdentityMissing": null,
-    "workLibraryRequired": null,
-    "publicationUnavailable": null,
-    "pdfCompileFailed": null,
-    "fieldNotUnique": {
-      "name": "text"
-    },
-    "cellEncodingFailed": null,
-    "unknownDocxBinding": {
-      "kind": "text"
-    },
-    "originalFrozenStageRecovered": null,
-    "nativeSourceSummary": null,
-    "queryOutsideFormatScope": null,
-    "queryOutsideFormat": null,
-    "pdfSummary": {
-      "pages": "integer"
-    },
-    "nativePackageNotRecoveryBackup": null,
-    "wholeLibraryScope": null,
-    "nativePackageSummary": {
-      "files": "integer"
-    },
-    "docxQueryStructure": null,
-    "queryIncomplete": null,
-    "embeddedBodyNotSelected": null,
-    "docxFieldStructure": null,
-    "xlsxSourceStyleUnmapped": null,
-    "bibliographySummary": {
-      "works": "integer"
-    },
-    "unsupportedContentControl": null,
-    "xlsxAnchorDescription": {
-      "name": "text",
-      "sheet": "text",
-      "columns": "integer",
-      "capacity": "integer"
-    },
-    "unknownFieldPreserved": {
-      "source": "text"
-    },
-    "completeFrozenRowsPreview": null,
-    "selectedTemplateFieldsPreview": null,
-    "reviewSuggestionAppendix": {
-      "state": "text",
-      "replacement": "text"
-    },
-    "reviewSuggestionCommentOnly": null,
-    "reviewSuggestionDowngrade": null,
-    "dataSheetName": null
+    "templateBudget": 5974,
+    "templateEncoding": 5975,
+    "officeTemplateUnsupported": 5976,
+    "sourceOutsideFrozenRoot": 5977,
+    "reviewModeRequired": 5978,
+    "frozenSchemaUnavailable": 5979,
+    "ordinaryFileHasNoReview": 5980,
+    "libraryCannotFallBackToOrdinary": 5981,
+    "libraryAdmissionRequired": 5982,
+    "citationsNeedManagedCut": 5983,
+    "reviewSourceMissing": 5984,
+    "savedReviewSourceRequired": 5985,
+    "noteDirectoryMissing": 5986,
+    "externalBackendUnused": 5988,
+    "embeddedQueryFormat": 5989,
+    "templateOrBindingsUnsupported": 5990,
+    "bindingsRequireTemplate": 5991,
+    "invalidFrozenHtmlContract": 5992,
+    "frozenQueryContractUnreadable": 5993,
+    "conversionIncomplete": 5994,
+    "unknownFormat": 5995,
+    "invalidFrozenPagedContract": 5996,
+    "saveCurrentDraftBeforeNativeExport": 5999,
+    "saveOtherDraftBeforeNativeExport": 6000,
+    "citationOwnerAmbiguous": 6001,
+    "frozenSchemaEncoding": 6002,
+    "savedWorkTypeUnavailable": 6003,
+    "savedPublicationUnavailable": 6004,
+    "fieldBindingMissingField": 6005,
+    "literalBindingMissingText": 6006,
+    "unsupportedCellBinding": 6007,
+    "literalMissing": 6008,
+    "fieldMissing": 6009,
+    "queryBindingMissingResult": 6010,
+    "querySelectionNotBound": 6011,
+    "queryRegionNeedsFrozenResult": 6012,
+    "unknownBibliographyFormat": 6013,
+    "externalArtifactMissing": 6145,
+    "pdfFileMissing": 6146,
+    "savedCitationOwnerEncoding": 6147,
+    "workOutsideSavedCut": 6148,
+    "savedWorkAmbiguous": 6149,
+    "savedWorkEncoding": 6150,
+    "draftProjectionUnavailable": 6151,
+    "uniqueTitleUnavailable": 6152,
+    "queryTableBudget": 6153,
+    "queryColumnMismatch": 6154,
+    "frozenHtmlBodyMissing": 6155,
+    "qualifiedFieldsUnavailable": 6156,
+    "draftOwnerMismatch": 6157,
+    "workDeclarationRequired": 6158,
+    "workIdentityMissing": 6159,
+    "workLibraryRequired": 6160,
+    "publicationUnavailable": 6161,
+    "pdfCompileFailed": 6162,
+    "fieldNotUnique": [
+      6163,
+      {
+        "name": "text"
+      }
+    ],
+    "cellEncodingFailed": 6164,
+    "unknownDocxBinding": [
+      6165,
+      {
+        "kind": "text"
+      }
+    ],
+    "originalFrozenStageRecovered": 6202,
+    "nativeSourceSummary": 6203,
+    "queryOutsideFormatScope": 6204,
+    "queryOutsideFormat": 6205,
+    "pdfSummary": [
+      6206,
+      {
+        "pages": "integer"
+      }
+    ],
+    "nativePackageNotRecoveryBackup": 6207,
+    "wholeLibraryScope": 6208,
+    "nativePackageSummary": [
+      6209,
+      {
+        "files": "integer"
+      }
+    ],
+    "docxQueryStructure": 6210,
+    "queryIncomplete": 6211,
+    "embeddedBodyNotSelected": 6212,
+    "docxFieldStructure": 6213,
+    "xlsxSourceStyleUnmapped": 6214,
+    "bibliographySummary": [
+      6215,
+      {
+        "works": "integer"
+      }
+    ],
+    "unsupportedContentControl": 6336,
+    "xlsxAnchorDescription": [
+      6337,
+      {
+        "name": "text",
+        "sheet": "text",
+        "columns": "integer",
+        "capacity": "integer"
+      }
+    ],
+    "unknownFieldPreserved": [
+      6338,
+      {
+        "source": "text"
+      }
+    ],
+    "completeFrozenRowsPreview": 6339,
+    "selectedTemplateFieldsPreview": 6340,
+    "reviewSuggestionAppendix": [
+      6341,
+      {
+        "state": "text",
+        "replacement": "text"
+      }
+    ],
+    "reviewSuggestionCommentOnly": 6342,
+    "reviewSuggestionDowngrade": 6343,
+    "dataSheetName": 6344
   },
   "error.api.writing": {
-    "editorSessionTemporarilyUnavailable": null,
-    "documentSessionUnavailable": null,
-    "editorSessionUnavailable": null,
-    "styleLibraryMismatch": null,
-    "libraryOrNoteRequired": null,
-    "separateStyleProposalsRequired": null,
-    "styleEditIncomplete": null,
-    "styleSyntaxInvalid": null,
-    "styleChangeMissing": null,
-    "compilationSessionUnavailable": null,
-    "committedStyleStateUnavailable": null,
-    "styleOutsideLibrary": null,
-    "editorBasisExpired": null,
-    "editSourceBudget": null,
-    "sourceHashMismatch": null,
-    "editorMappingIncomplete": null,
-    "endnotesSourceMissing": null,
-    "editIncomplete": null,
-    "draftOutsideLibrary": null,
-    "stylePlanLibraryMismatch": null,
-    "styleConfigurationObjectRequired": null,
-    "styleBooleanRequired": null,
-    "enabledStyleModuleRequired": null,
-    "ordinaryProfileChanged": null,
-    "noteDirectoryMissing": null,
-    "ownedEndnotesModuleRequired": null,
-    "moduleChangedDuringCapture": null,
-    "defaultStyleNotInstalled": null,
-    "styleSourceSyntaxWarning": null,
-    "customStyleControlWarning": null,
-    "stylePlanChange": {
-      "action": "text",
-      "path": "text",
-      "bytes": "integer"
-    }
+    "editorSessionTemporarilyUnavailable": 5987,
+    "documentSessionUnavailable": 5997,
+    "editorSessionUnavailable": 5998,
+    "styleLibraryMismatch": 6130,
+    "libraryOrNoteRequired": 6131,
+    "separateStyleProposalsRequired": 6132,
+    "styleEditIncomplete": 6133,
+    "styleSyntaxInvalid": 6134,
+    "styleChangeMissing": 6135,
+    "compilationSessionUnavailable": 6136,
+    "committedStyleStateUnavailable": 6137,
+    "styleOutsideLibrary": 6138,
+    "editorBasisExpired": 6139,
+    "editSourceBudget": 6140,
+    "sourceHashMismatch": 6141,
+    "editorMappingIncomplete": 6142,
+    "endnotesSourceMissing": 6143,
+    "editIncomplete": 6144,
+    "draftOutsideLibrary": 6301,
+    "stylePlanLibraryMismatch": 6302,
+    "styleConfigurationObjectRequired": 6303,
+    "styleBooleanRequired": 6304,
+    "enabledStyleModuleRequired": 6305,
+    "ordinaryProfileChanged": 6306,
+    "noteDirectoryMissing": 6307,
+    "ownedEndnotesModuleRequired": 6308,
+    "moduleChangedDuringCapture": 6309,
+    "defaultStyleNotInstalled": 6328,
+    "styleSourceSyntaxWarning": 6329,
+    "customStyleControlWarning": 6330,
+    "stylePlanChange": [
+      6331,
+      {
+        "action": "text",
+        "path": "text",
+        "bytes": "integer"
+      }
+    ]
   },
   "error.api.hosted": {
-    "contentUnavailable": null,
-    "authenticationExpired": null,
-    "userBudget": null,
-    "importBackupNeedsSeparatePermission": null,
-    "navigationTargetPermission": null,
-    "wholeLibraryOutputPermission": null,
-    "structureTargetPermission": null,
-    "resourceCollectionPermission": null,
-    "resourcePermission": null,
-    "configurationWriteNeedsRead": null,
-    "directoryScopePermission": null,
-    "providerPermissionIds": null,
-    "syncPairingRequired": null,
-    "invalidUserOrTokenDigest": null,
-    "legacyDownloadNeedsExport": null,
-    "trashReadOnlyPermissions": null,
-    "definitionHistoryNeedsRead": null,
-    "officeImportPermission": null,
-    "reviewWritePermission": null,
-    "fieldPermissionIds": null,
-    "resourceGrantPermission": null,
-    "sessionExpiredWithDraft": null,
-    "sessionUnavailable": null,
-    "openSessionBudget": null,
-    "serviceUnavailable": null,
-    "serviceIncomplete": null,
-    "originDenied": null,
-    "sessionExpired": null,
-    "searchTermBudget": null,
-    "previewSourceBudget": null,
-    "previewBusy": null,
-    "previewIncomplete": null,
-    "downloadCountBudget": null,
-    "downloadByteBudget": null,
-    "policyGenerationConflict": null,
-    "policyGenerationExhausted": null,
-    "policyEncodingFailed": null,
-    "currentBasisChanged": null,
-    "operationContentConflict": null,
-    "stableIdentityRequired": null,
-    "originalHistoryUnavailable": null,
-    "installedLibraryRuleRequired": null,
-    "fileOperationIncomplete": null,
-    "draftRebased": null,
-    "authorizedPreviewUnavailable": null,
-    "requiredFieldMissing": {
-      "field": "text"
-    }
+    "contentUnavailable": 6014,
+    "authenticationExpired": 6015,
+    "userBudget": 6016,
+    "importBackupNeedsSeparatePermission": 6017,
+    "navigationTargetPermission": 6018,
+    "wholeLibraryOutputPermission": 6019,
+    "structureTargetPermission": 6020,
+    "resourceCollectionPermission": 6021,
+    "resourcePermission": 6022,
+    "configurationWriteNeedsRead": 6023,
+    "directoryScopePermission": 6024,
+    "providerPermissionIds": 6025,
+    "syncPairingRequired": 6026,
+    "invalidUserOrTokenDigest": 6027,
+    "legacyDownloadNeedsExport": 6028,
+    "trashReadOnlyPermissions": 6029,
+    "definitionHistoryNeedsRead": 6030,
+    "officeImportPermission": 6031,
+    "reviewWritePermission": 6032,
+    "fieldPermissionIds": 6033,
+    "resourceGrantPermission": 6034,
+    "sessionExpiredWithDraft": 6035,
+    "sessionUnavailable": 6036,
+    "openSessionBudget": 6037,
+    "serviceUnavailable": 6038,
+    "serviceIncomplete": 6039,
+    "originDenied": 6040,
+    "sessionExpired": 6041,
+    "searchTermBudget": 6042,
+    "previewSourceBudget": 6043,
+    "previewBusy": 6044,
+    "previewIncomplete": 6045,
+    "downloadCountBudget": 6046,
+    "downloadByteBudget": 6047,
+    "policyGenerationConflict": 6048,
+    "policyGenerationExhausted": 6049,
+    "policyEncodingFailed": 6050,
+    "currentBasisChanged": 6317,
+    "operationContentConflict": 6318,
+    "stableIdentityRequired": 6319,
+    "originalHistoryUnavailable": 6320,
+    "installedLibraryRuleRequired": 6321,
+    "fileOperationIncomplete": 6322,
+    "draftRebased": 6323,
+    "authorizedPreviewUnavailable": 6324,
+    "requiredFieldMissing": [
+      6362,
+      {
+        "field": "text"
+      }
+    ]
   },
   "error.api.media": {
-    "metadataReadIncomplete": null,
-    "resourceNotRegistered": null,
-    "resourceVersionChanged": null,
-    "notePreviewBasisChanged": null,
-    "previewOwnerMissing": null,
-    "queryPreviewBasisChanged": null,
-    "previewManifestChanged": null,
-    "previewObjectChanged": null,
-    "thumbnailVersionChanged": null,
-    "thumbnailBytesUnavailable": null,
-    "resourceBytesUnavailable": null,
-    "importBudget": null,
-    "uploadBase64Invalid": null,
-    "imageFormatUnsupported": null,
-    "imageDecodeUnavailable": null,
-    "imageOrientationInvalid": null,
-    "imageTransformUnsupported": null,
-    "imageBytesUndecodable": null,
-    "formatReaderUnavailable": null,
-    "pdfStructuralProfileUnsupported": null,
-    "pdfUnreadable": null,
-    "pdfEncrypted": null,
-    "pdfPageBudget": null,
-    "pdfInheritanceCycle": null,
-    "pdfPageDictionaryInvalid": null,
-    "pdfPageReferenceInvalid": null,
-    "pdfMediaBoxMissing": null,
-    "pdfMediaBoxNotRectangle": null,
-    "pdfRectangleInvalid": null,
-    "pdfRectangleNotNumeric": null,
-    "pdfPageSizeInvalid": null,
-    "pdfCropUnsupported": null,
-    "pdfUserUnitUnsupported": null,
-    "pdfRotationInvalid": null,
-    "wavHeaderIncomplete": null,
-    "wavLengthMismatch": null,
-    "wavChunkHeaderIncomplete": null,
-    "wavChunkLengthOverflow": null,
-    "wavChunkOutsideBytes": null,
-    "wavFormatAmbiguous": null,
-    "wavDataAmbiguous": null,
-    "wavFormatMissing": null,
-    "wavDataMissing": null,
-    "wavFormatIncomplete": null,
-    "wavTimebaseOverflow": null,
-    "wavSamplingUnsupported": null,
-    "wavAudioEmpty": null,
-    "mp4ChunkHeaderInvalid": null,
-    "mp4ExtendedHeaderIncomplete": null,
-    "mp4LengthOutOfRange": null,
-    "mp4ChunkOutsideBytes": null,
-    "mp4FieldIncomplete": null,
-    "mp4SampleBudget": null,
-    "mp4CompositionOffsetUnsupported": null,
-    "mp4SampleSizeTableInvalid": null,
-    "mp4ChunkOffsetsAmbiguous": null,
-    "mp4ChunkOffsetsInvalid": null,
-    "mp4ExtendedOffsetsInvalid": null,
-    "mp4SampleChunksInvalid": null,
-    "mp4SampleChunksDiscontinuous": null,
-    "mp4FirstChunkMissing": null,
-    "mp4ChunksExceedSamples": null,
-    "mp4MediaSampleEmpty": null,
-    "mp4SampleRangeOverflow": null,
-    "mp4SamplesOutsideMedia": null,
-    "mp4SampleTimelineIncomplete": null,
-    "mp4FragmentedUnsupported": null,
-    "mp4MediaDataMissing": null,
-    "mp4EditedTimelineUnsupported": null,
-    "mp4TrackTypeIncomplete": null,
-    "mp4TimeHeaderVersionInvalid": null,
-    "mp4TimeRangeInvalid": null,
-    "mp4ExternalSourcesUnsupported": null,
-    "mp4DataReferenceInvalid": null,
-    "mp4MediaMustBeInternal": null,
-    "mp4SampleTimelineInvalid": null,
-    "mp4SampleTimeInvalid": null,
-    "mp4SampleCountOverflow": null,
-    "mp4SampleTimeOverflow": null,
-    "mp4TimeHeaderMismatch": null,
-    "mp4SampleCountsMismatch": null,
-    "mp4MultipleFormatsUnsupported": null,
-    "mp4SampleDescriptionInvalid": null,
-    "mp4SampleDescriptionAmbiguous": null,
-    "mp4SampleReferenceAmbiguous": null,
-    "mp4VideoFormatUnsupported": null,
-    "mp4VideoDimensionsEmpty": null,
-    "mp4TrackHeaderVersionInvalid": null,
-    "mp4VideoTransformUnsupported": null,
-    "mp4VideoCropUnsupported": null,
-    "mp4PixelAspectUnsupported": null,
-    "mp4MultipleVideoTracksUnsupported": null,
-    "mp4AudioFormatUnsupported": null,
-    "mp4MultipleAudioTracksUnsupported": null,
-    "mp4SupportedTrackMissing": null,
-    "resourceAdmissionPending": {
-      "path": "text"
-    },
-    "thumbnailUnavailable": null,
-    "mp4BoxNotUnique": {
-      "boxKind": "text"
-    }
+    "metadataReadIncomplete": 6051,
+    "resourceNotRegistered": 6052,
+    "resourceVersionChanged": 6053,
+    "notePreviewBasisChanged": 6054,
+    "previewOwnerMissing": 6055,
+    "queryPreviewBasisChanged": 6056,
+    "previewManifestChanged": 6057,
+    "previewObjectChanged": 6058,
+    "thumbnailVersionChanged": 6059,
+    "thumbnailBytesUnavailable": 6060,
+    "resourceBytesUnavailable": 6061,
+    "importBudget": 6062,
+    "uploadBase64Invalid": 6063,
+    "imageFormatUnsupported": 6216,
+    "imageDecodeUnavailable": 6217,
+    "imageOrientationInvalid": 6218,
+    "imageTransformUnsupported": 6219,
+    "imageBytesUndecodable": 6220,
+    "formatReaderUnavailable": 6221,
+    "pdfStructuralProfileUnsupported": 6222,
+    "pdfUnreadable": 6223,
+    "pdfEncrypted": 6224,
+    "pdfPageBudget": 6225,
+    "pdfInheritanceCycle": 6226,
+    "pdfPageDictionaryInvalid": 6227,
+    "pdfPageReferenceInvalid": 6228,
+    "pdfMediaBoxMissing": 6229,
+    "pdfMediaBoxNotRectangle": 6230,
+    "pdfRectangleInvalid": 6231,
+    "pdfRectangleNotNumeric": 6232,
+    "pdfPageSizeInvalid": 6233,
+    "pdfCropUnsupported": 6234,
+    "pdfUserUnitUnsupported": 6235,
+    "pdfRotationInvalid": 6236,
+    "wavHeaderIncomplete": 6237,
+    "wavLengthMismatch": 6238,
+    "wavChunkHeaderIncomplete": 6239,
+    "wavChunkLengthOverflow": 6240,
+    "wavChunkOutsideBytes": 6241,
+    "wavFormatAmbiguous": 6242,
+    "wavDataAmbiguous": 6243,
+    "wavFormatMissing": 6244,
+    "wavDataMissing": 6245,
+    "wavFormatIncomplete": 6246,
+    "wavTimebaseOverflow": 6247,
+    "wavSamplingUnsupported": 6248,
+    "wavAudioEmpty": 6249,
+    "mp4ChunkHeaderInvalid": 6250,
+    "mp4ExtendedHeaderIncomplete": 6251,
+    "mp4LengthOutOfRange": 6252,
+    "mp4ChunkOutsideBytes": 6253,
+    "mp4FieldIncomplete": 6254,
+    "mp4SampleBudget": 6255,
+    "mp4CompositionOffsetUnsupported": 6256,
+    "mp4SampleSizeTableInvalid": 6257,
+    "mp4ChunkOffsetsAmbiguous": 6258,
+    "mp4ChunkOffsetsInvalid": 6259,
+    "mp4ExtendedOffsetsInvalid": 6260,
+    "mp4SampleChunksInvalid": 6261,
+    "mp4SampleChunksDiscontinuous": 6262,
+    "mp4FirstChunkMissing": 6263,
+    "mp4ChunksExceedSamples": 6264,
+    "mp4MediaSampleEmpty": 6265,
+    "mp4SampleRangeOverflow": 6266,
+    "mp4SamplesOutsideMedia": 6267,
+    "mp4SampleTimelineIncomplete": 6268,
+    "mp4FragmentedUnsupported": 6269,
+    "mp4MediaDataMissing": 6270,
+    "mp4EditedTimelineUnsupported": 6271,
+    "mp4TrackTypeIncomplete": 6272,
+    "mp4TimeHeaderVersionInvalid": 6273,
+    "mp4TimeRangeInvalid": 6274,
+    "mp4ExternalSourcesUnsupported": 6275,
+    "mp4DataReferenceInvalid": 6276,
+    "mp4MediaMustBeInternal": 6277,
+    "mp4SampleTimelineInvalid": 6278,
+    "mp4SampleTimeInvalid": 6279,
+    "mp4SampleCountOverflow": 6280,
+    "mp4SampleTimeOverflow": 6281,
+    "mp4TimeHeaderMismatch": 6282,
+    "mp4SampleCountsMismatch": 6283,
+    "mp4MultipleFormatsUnsupported": 6284,
+    "mp4SampleDescriptionInvalid": 6285,
+    "mp4SampleDescriptionAmbiguous": 6286,
+    "mp4SampleReferenceAmbiguous": 6287,
+    "mp4VideoFormatUnsupported": 6288,
+    "mp4VideoDimensionsEmpty": 6289,
+    "mp4TrackHeaderVersionInvalid": 6290,
+    "mp4VideoTransformUnsupported": 6291,
+    "mp4VideoCropUnsupported": 6292,
+    "mp4PixelAspectUnsupported": 6293,
+    "mp4MultipleVideoTracksUnsupported": 6294,
+    "mp4AudioFormatUnsupported": 6295,
+    "mp4MultipleAudioTracksUnsupported": 6296,
+    "mp4SupportedTrackMissing": 6297,
+    "resourceAdmissionPending": [
+      6298,
+      {
+        "path": "text"
+      }
+    ],
+    "thumbnailUnavailable": 6299,
+    "mp4BoxNotUnique": [
+      6300,
+      {
+        "boxKind": "text"
+      }
+    ]
   },
   "error.api.processing": {
-    "sessionLibraryMismatch": null,
-    "libraryRequired": null,
-    "settingsObjectVersion": null,
-    "settingsEncoding": null,
-    "invalidDefaultsOrVocabulary": null,
-    "originalSettingsBudget": null,
-    "originalSettingsJson": null,
-    "originalSettingsVersion": null,
-    "changedSettingsEncoding": null,
-    "changedSettingsBudget": null,
-    "settingsUtf8": null,
-    "settingsJson": null,
-    "originalProcessingEncoding": null,
-    "originalLookupRequired": null,
-    "operationPlanMismatch": null,
-    "sharedDefaultsPlan": null
+    "sessionLibraryMismatch": 6064,
+    "libraryRequired": 6065,
+    "settingsObjectVersion": 6066,
+    "settingsEncoding": 6067,
+    "invalidDefaultsOrVocabulary": 6068,
+    "originalSettingsBudget": 6069,
+    "originalSettingsJson": 6070,
+    "originalSettingsVersion": 6071,
+    "changedSettingsEncoding": 6072,
+    "changedSettingsBudget": 6073,
+    "settingsUtf8": 6074,
+    "settingsJson": 6075,
+    "originalProcessingEncoding": 6076,
+    "originalLookupRequired": 6077,
+    "operationPlanMismatch": 6078,
+    "sharedDefaultsPlan": 6316
   },
   "error.api.recognition": {
-    "originalBasisChanged": null,
-    "runtimeUnavailable": null,
-    "jobStorageUnavailable": null,
-    "invalidOperationId": null,
-    "jobUnavailable": null,
-    "parallelBudget": null,
-    "inputBudget": null,
-    "inputEncoding": null,
-    "inputLength": null,
-    "invalidFormatOrSettings": null,
-    "invalidPurposeOrSettings": null,
-    "docxSchemeUnsupported": null,
-    "retainedJobCountBudget": null,
-    "retainedByteBudget": null,
-    "previewParallelBudget": null,
-    "pagePreviewUnavailable": null,
-    "localTargetCannotBeHosted": null,
-    "targetOutsideLibrary": null,
-    "fieldsUnavailable": null,
-    "textExtractionUnavailable": null,
-    "originalPlanUnavailable": null,
-    "originalSettingsExpired": null,
-    "mainlandOfficialDocumentTitle": null,
-    "mainlandInvoiceTitle": null,
-    "nativeImportPlan": null,
-    "ownerClosing": null
+    "originalBasisChanged": 6079,
+    "runtimeUnavailable": 6080,
+    "jobStorageUnavailable": 6081,
+    "invalidOperationId": 6082,
+    "jobUnavailable": 6083,
+    "parallelBudget": 6084,
+    "inputBudget": 6085,
+    "inputEncoding": 6086,
+    "inputLength": 6087,
+    "invalidFormatOrSettings": 6088,
+    "invalidPurposeOrSettings": 6089,
+    "docxSchemeUnsupported": 6090,
+    "retainedJobCountBudget": 6091,
+    "retainedByteBudget": 6092,
+    "previewParallelBudget": 6093,
+    "pagePreviewUnavailable": 6094,
+    "localTargetCannotBeHosted": 6095,
+    "targetOutsideLibrary": 6096,
+    "fieldsUnavailable": 6097,
+    "textExtractionUnavailable": 6098,
+    "originalPlanUnavailable": 6099,
+    "originalSettingsExpired": 6100,
+    "mainlandOfficialDocumentTitle": 6332,
+    "mainlandInvoiceTitle": 6333,
+    "nativeImportPlan": 6334,
+    "ownerClosing": 10484
   },
   "error.api.remoteSync": {
-    "serverAddressRequired": null,
-    "secureRootAddressRequired": null,
-    "invalidCredential": null,
-    "clientInitializationFailed": null,
-    "invalidServerAddress": null,
-    "connectionIncomplete": null,
-    "responseBudget": null,
-    "responseInterrupted": null,
-    "invalidResponse": null,
-    "pairingMismatch": null,
-    "invalidTransferId": null,
-    "stateUnavailable": null,
-    "transferRequestReuse": null,
-    "transferAlreadyRunning": null,
-    "retainedTransferBudget": null,
-    "transferStopped": null,
-    "originalTransferMissing": null,
-    "localPairingRequired": null,
-    "localPairingMismatch": null,
-    "localTransferBudget": null,
-    "invalidUploadProgress": null,
-    "uploadTicketMissing": null,
-    "chunkNotAcknowledged": null,
-    "remotePairingOrBudgetMismatch": null,
-    "catalogPageDiscontinuous": null,
-    "catalogIncomplete": null,
-    "recordLengthMismatch": null,
-    "chunkEncoding": null,
-    "chunkMismatch": null,
-    "remoteRejected": {
-      "status": "integer"
-    },
-    "pairingAndFreezing": null,
-    "transferComplete": null,
-    "transferTimedOut": null,
-    "stopping": null,
-    "recordAcknowledged": null,
-    "recordRetained": null,
-    "transferEncodingFailed": null,
-    "transferFailed": null,
-    "transferRecordUnavailable": null,
-    "ownerClosing": null
+    "serverAddressRequired": 6101,
+    "secureRootAddressRequired": 6102,
+    "invalidCredential": 6103,
+    "clientInitializationFailed": 6104,
+    "invalidServerAddress": 6105,
+    "connectionIncomplete": 6106,
+    "responseBudget": 6107,
+    "responseInterrupted": 6108,
+    "invalidResponse": 6109,
+    "pairingMismatch": 6110,
+    "invalidTransferId": 6111,
+    "stateUnavailable": 6112,
+    "transferRequestReuse": 6113,
+    "transferAlreadyRunning": 6114,
+    "retainedTransferBudget": 6115,
+    "transferStopped": 6116,
+    "originalTransferMissing": 6117,
+    "localPairingRequired": 6118,
+    "localPairingMismatch": 6119,
+    "localTransferBudget": 6120,
+    "invalidUploadProgress": 6121,
+    "uploadTicketMissing": 6122,
+    "chunkNotAcknowledged": 6123,
+    "remotePairingOrBudgetMismatch": 6124,
+    "catalogPageDiscontinuous": 6125,
+    "catalogIncomplete": 6126,
+    "recordLengthMismatch": 6127,
+    "chunkEncoding": 6128,
+    "chunkMismatch": 6129,
+    "remoteRejected": [
+      6177,
+      {
+        "status": "integer"
+      }
+    ],
+    "pairingAndFreezing": 6178,
+    "transferComplete": 6179,
+    "transferTimedOut": 6180,
+    "stopping": 6181,
+    "recordAcknowledged": 6182,
+    "recordRetained": 6183,
+    "transferEncodingFailed": 6325,
+    "transferFailed": 6326,
+    "transferRecordUnavailable": 6327,
+    "ownerClosing": 10483
   },
   "error.api.hostEnvironment": {
-    "dataAnchorMissing": {
-      "name": "text"
-    },
-    "dataAnchorNotAbsolute": {
-      "name": "text"
-    },
-    "dataDirectoryUnsupported": null,
-    "persistentDataDirectoryRequired": null,
-    "dataDirectoryResolutionFailed": {
-      "path": "text"
-    },
-    "browserConfirmationMissing": null,
-    "browserHandoffStillUnconfirmed": null,
-    "browserInitializationFailed": {
-      "hresult": "text"
-    },
-    "browserLauncherUnsupported": null,
-    "browserHandoffTimedOut": null,
-    "browserLauncherRejected": null
+    "dataAnchorMissing": [
+      6166,
+      {
+        "name": "text"
+      }
+    ],
+    "dataAnchorNotAbsolute": [
+      6167,
+      {
+        "name": "text"
+      }
+    ],
+    "dataDirectoryUnsupported": 6168,
+    "persistentDataDirectoryRequired": 6169,
+    "dataDirectoryResolutionFailed": [
+      6170,
+      {
+        "path": "text"
+      }
+    ],
+    "browserConfirmationMissing": 6171,
+    "browserHandoffStillUnconfirmed": 6172,
+    "browserInitializationFailed": [
+      6173,
+      {
+        "hresult": "text"
+      }
+    ],
+    "browserLauncherUnsupported": 6174,
+    "browserHandoffTimedOut": 6175,
+    "browserLauncherRejected": 6176
   },
   "error.api.hostedConfiguration": {
-    "invalidDeployment": null,
-    "invalidStyleInputs": null,
-    "invalidConfiguredResource": null,
-    "invalidConfiguredDependency": null,
-    "invalidOwnedResource": null,
-    "invalidDirectoryScope": null,
-    "syncPairingMismatch": null,
-    "deploymentMismatch": null,
-    "policyGenerationExhausted": null,
-    "persistedPairingMismatch": null,
-    "explicitOriginRequired": null,
-    "secureOriginRequired": null,
-    "invalidOrigin": null
+    "invalidDeployment": 6184,
+    "invalidStyleInputs": 6185,
+    "invalidConfiguredResource": 6186,
+    "invalidConfiguredDependency": 6187,
+    "invalidOwnedResource": 6188,
+    "invalidDirectoryScope": 6189,
+    "syncPairingMismatch": 6190,
+    "deploymentMismatch": 6191,
+    "policyGenerationExhausted": 6192,
+    "persistedPairingMismatch": 6193,
+    "explicitOriginRequired": 6194,
+    "secureOriginRequired": 6195,
+    "invalidOrigin": 6196
   },
   "error.api.hostedHistoryApi": {
-    "savedSourceReadable": null,
-    "savedSourceUnreadable": null,
-    "sourceOnlyPreview": null,
-    "retainedHistoryBoundary": null,
-    "externalBasisWarning": null,
-    "committedDraftProtectionWarning": null,
-    "explicitDraftChoiceRequired": null,
-    "restoreInputFreezeFailed": null,
-    "restoreBasisUnavailable": null
+    "savedSourceReadable": 6310,
+    "savedSourceUnreadable": 6311,
+    "sourceOnlyPreview": 6312,
+    "retainedHistoryBoundary": 6313,
+    "externalBasisWarning": 6314,
+    "committedDraftProtectionWarning": 6315,
+    "explicitDraftChoiceRequired": 6409,
+    "restoreInputFreezeFailed": 6410,
+    "restoreBasisUnavailable": 6591
   },
   "error.api.hostedBuiltinModule": {
-    "originalModuleBasisChanged": null,
-    "moduleDependencyUnavailable": null,
-    "moduleNameConflict": null,
-    "bundledModuleRequired": null
+    "originalModuleBasisChanged": 6345,
+    "moduleDependencyUnavailable": 6346,
+    "moduleNameConflict": 6347,
+    "bundledModuleRequired": 6348
   },
   "error.api.hostedCitations": {
-    "citationBasisChanged": null,
-    "generatedInputNameConflict": null,
-    "citationCountLimit": null,
-    "citationInputBudget": null,
-    "publicationFieldsUnavailable": null,
-    "duplicateCitationSelection": null,
-    "offlineInputResourceConflict": null,
-    "staticWorkDeclarationRequired": null,
-    "generatedBibliographyOccupied": null,
-    "citationPreviewBusy": null,
-    "citationCatalogBudget": null,
-    "citationCompileBusy": null,
-    "renameQualificationUnavailable": null,
-    "insertionPositionRequired": null,
-    "sourceRangeRequired": null,
-    "unknownCitationForm": null,
-    "referenceNumberUnavailable": null,
-    "nativeReferenceTargetUnavailable": null,
-    "uniqueExecutionOriginRequired": null,
-    "unknownCrossReferenceForm": null,
-    "objectRangeRequired": null,
-    "uniqueNativeObjectRequired": null,
-    "labelledReferenceFormUnsupported": null,
-    "unknownCitationOperation": null,
-    "bibliographyCatalogBudget": null,
-    "boundedAsciiCitationKeyRequired": null,
-    "bibliographyDeclarationUneditable": null,
-    "citationKeyExists": null,
-    "staticDeclarationProposalUnavailable": null,
-    "publicationFieldsRequired": null,
-    "renameCoverageUnproven": null,
-    "nativeLinkEditScope": null,
-    "displayEvidenceScope": null
+    "citationBasisChanged": 6349,
+    "generatedInputNameConflict": 6350,
+    "citationCountLimit": 6351,
+    "citationInputBudget": 6352,
+    "publicationFieldsUnavailable": 6353,
+    "duplicateCitationSelection": 6354,
+    "offlineInputResourceConflict": 6355,
+    "staticWorkDeclarationRequired": 6356,
+    "generatedBibliographyOccupied": 6357,
+    "citationPreviewBusy": 6358,
+    "citationCatalogBudget": 6359,
+    "citationCompileBusy": 6360,
+    "renameQualificationUnavailable": 6361,
+    "insertionPositionRequired": 6363,
+    "sourceRangeRequired": 6364,
+    "unknownCitationForm": 6365,
+    "referenceNumberUnavailable": 6366,
+    "nativeReferenceTargetUnavailable": 6367,
+    "uniqueExecutionOriginRequired": 6368,
+    "unknownCrossReferenceForm": 6369,
+    "objectRangeRequired": 6370,
+    "uniqueNativeObjectRequired": 6371,
+    "labelledReferenceFormUnsupported": 6372,
+    "unknownCitationOperation": 6373,
+    "bibliographyCatalogBudget": 6374,
+    "boundedAsciiCitationKeyRequired": 6375,
+    "bibliographyDeclarationUneditable": 6376,
+    "citationKeyExists": 6377,
+    "staticDeclarationProposalUnavailable": 6378,
+    "publicationFieldsRequired": 7065,
+    "renameCoverageUnproven": 7066,
+    "nativeLinkEditScope": 7067,
+    "displayEvidenceScope": 7068
   },
   "error.api.hostedContentImport": {
-    "importMemberBudget": null,
-    "authorizedImportMemberBudget": null,
-    "collectionCatalogBudget": null,
-    "importBasisChanged": null,
-    "nativePackageInvalid": null,
-    "importOriginalSizeLimit": null,
-    "importOriginalEncodingInvalid": null,
-    "importOriginalSizeRange": null,
-    "bibliographyOriginalUnqualified": null,
-    "importProposalUnqualified": null,
-    "proposalNotReady": null,
-    "planSummary": null
+    "importMemberBudget": 6379,
+    "authorizedImportMemberBudget": 6380,
+    "collectionCatalogBudget": 6381,
+    "importBasisChanged": 6382,
+    "nativePackageInvalid": 6383,
+    "importOriginalSizeLimit": 6384,
+    "importOriginalEncodingInvalid": 6385,
+    "importOriginalSizeRange": 6386,
+    "bibliographyOriginalUnqualified": 6387,
+    "importProposalUnqualified": 6388,
+    "proposalNotReady": 7057,
+    "planSummary": 7058
   },
   "error.api.hostedDefinition": {
-    "definitionBasisUnavailable": null,
-    "canonicalOperationIdRequired": null,
-    "definitionProposalBudget": null,
-    "nativeDraftProposalUnavailable": null,
-    "definitionProposalCountLimit": null
+    "definitionBasisUnavailable": 6389,
+    "canonicalOperationIdRequired": 6390,
+    "definitionProposalBudget": 6391,
+    "nativeDraftProposalUnavailable": 6392,
+    "definitionProposalCountLimit": 6393
   },
   "error.api.hostedEditor": {
-    "editorMappingIncomplete": null,
-    "previewBusy": null,
-    "editProposalIncomplete": null,
-    "nativeEditUnsupported": null,
-    "authorizedDependenciesChanged": null,
-    "authorizedPreviewUnavailable": null,
-    "proposalPreviewFailed": null,
-    "authorizedCompilationFailed": null
+    "editorMappingIncomplete": 6394,
+    "previewBusy": 6395,
+    "editProposalIncomplete": 6396,
+    "nativeEditUnsupported": 6397,
+    "authorizedDependenciesChanged": 6398,
+    "authorizedPreviewUnavailable": 6399,
+    "proposalPreviewFailed": 6604,
+    "authorizedCompilationFailed": 6605
   },
   "error.api.hostedEmbeddedQuery": {
-    "nativeQueryBasisUnavailable": null,
-    "queryOriginCheckIncomplete": null,
-    "singleQueryProposalRequired": null,
-    "definitionReadRequired": null
+    "nativeQueryBasisUnavailable": 6400,
+    "queryOriginCheckIncomplete": 6401,
+    "singleQueryProposalRequired": 6402,
+    "definitionReadRequired": 7041
   },
   "error.api.hostedFields": {
-    "originalQueryExpired": null,
-    "frozenQueryCacheBudget": null,
-    "fieldBasisChanged": null,
-    "fieldQualificationUnavailable": null,
-    "fieldOperationUnresolved": null,
-    "fieldBasisCapacity": null,
-    "tagStructureChanged": null
+    "originalQueryExpired": 6403,
+    "frozenQueryCacheBudget": 6404,
+    "fieldBasisChanged": 6405,
+    "fieldQualificationUnavailable": 6406,
+    "fieldOperationUnresolved": 6407,
+    "fieldBasisCapacity": 6408,
+    "tagStructureChanged": 7050
   },
   "error.api.hostedInputs": {
-    "inputBasisChanged": null,
-    "inputBasisBudget": null
+    "inputBasisChanged": 6411,
+    "inputBasisBudget": 6412
   },
   "error.api.hostedKnowledgeLinks": {
-    "linkBasisChanged": null,
-    "hostedAbsolutePathUnavailable": null,
-    "linkDictionaryBasisBudget": null,
-    "linkResultBudget": null,
-    "linkAddressKindRequired": null,
-    "conversionUnavailable": null
+    "linkBasisChanged": 6413,
+    "hostedAbsolutePathUnavailable": 6414,
+    "linkDictionaryBasisBudget": 6415,
+    "linkResultBudget": 6416,
+    "linkAddressKindRequired": 6417,
+    "conversionUnavailable": 6593
   },
   "error.api.hostedLibrary": {
-    "libraryBasisChanged": null,
-    "libraryBasisCapacity": null,
-    "configurationSourceBudget": null,
-    "schemaInvalid": null,
-    "libraryRulesInvalid": null,
-    "librarySettingsObjectRequired": null,
-    "separateSourceAndControlProposals": null,
-    "styleControlEditUnsupported": null,
-    "styleSourceInvalid": null,
-    "configurationRawJsonRequired": null,
-    "configurationSourceRequired": null,
-    "configurationPreviewBudget": null,
-    "compileBibliographyBudget": null,
-    "compileOriginalBasisBudget": null,
-    "compileBodyInputBudget": null,
-    "compileEnvironmentBudget": null,
-    "compileEnvironmentInputRetained": null,
-    "originalOperationUnavailable": null,
-    "schemaRoleTitle": null,
-    "settingsRoleTitle": null,
-    "rulesRoleTitle": null,
-    "styleRoleTitle": null,
-    "styleSyntaxWarning": null,
-    "configurationPlanSummary": null
+    "libraryBasisChanged": 6418,
+    "libraryBasisCapacity": 6419,
+    "configurationSourceBudget": 6420,
+    "schemaInvalid": 6421,
+    "libraryRulesInvalid": 6422,
+    "librarySettingsObjectRequired": 6423,
+    "separateSourceAndControlProposals": 6424,
+    "styleControlEditUnsupported": 6425,
+    "styleSourceInvalid": 6426,
+    "configurationRawJsonRequired": 6427,
+    "configurationSourceRequired": 6428,
+    "configurationPreviewBudget": 6429,
+    "compileBibliographyBudget": 6430,
+    "compileOriginalBasisBudget": 6431,
+    "compileBodyInputBudget": 6432,
+    "compileEnvironmentBudget": 6433,
+    "compileEnvironmentInputRetained": 6434,
+    "originalOperationUnavailable": 6592,
+    "schemaRoleTitle": 7051,
+    "settingsRoleTitle": 7052,
+    "rulesRoleTitle": 7053,
+    "styleRoleTitle": 7054,
+    "styleSyntaxWarning": 7055,
+    "configurationPlanSummary": 7056
   },
   "error.api.hostedMedia": {
-    "resourceBasisChanged": null,
-    "resourceDeliveryExpired": null,
-    "resourceDeliveryBudget": null,
-    "resourceTargetBasisBudget": null,
-    "resourceDeliveryCacheBudget": null,
-    "resourceCatalogBudget": null,
-    "resourceOffsetInvalid": null,
-    "stableResourceReferenceRequired": null,
-    "resourceResolutionBudget": null,
-    "originalRetained": null
+    "resourceBasisChanged": 6435,
+    "resourceDeliveryExpired": 6436,
+    "resourceDeliveryBudget": 6437,
+    "resourceTargetBasisBudget": 6438,
+    "resourceDeliveryCacheBudget": 6439,
+    "resourceCatalogBudget": 6440,
+    "resourceOffsetInvalid": 6441,
+    "stableResourceReferenceRequired": 6442,
+    "resourceResolutionBudget": 6443,
+    "originalRetained": 6601
   },
   "error.api.hostedNavigation": {
-    "stableFragmentInvalid": null,
-    "stableLinkLengthBudget": null,
-    "stableLinkFragmentCount": null,
-    "stableNoteReferenceRequired": null,
-    "labelCompileInputUnavailable": null,
-    "labelCompileBasisBudget": null,
-    "explicitLabelFragmentRequired": null
+    "stableFragmentInvalid": 6444,
+    "stableLinkLengthBudget": 6445,
+    "stableLinkFragmentCount": 6446,
+    "stableNoteReferenceRequired": 6447,
+    "labelCompileInputUnavailable": 6448,
+    "labelCompileBasisBudget": 6449,
+    "explicitLabelFragmentRequired": 6450
   },
   "error.api.hostedNavigationRegistry": {
-    "navigationBasisChanged": null,
-    "navigationOriginalUnavailable": null,
-    "canonicalOperationIdRequired": null,
-    "tagDisplayNameLength": null,
-    "tagBasisCapacity": null,
-    "tagRegistryBudget": null,
-    "navigationProposalBudget": null
+    "navigationBasisChanged": 6451,
+    "navigationOriginalUnavailable": 6452,
+    "canonicalOperationIdRequired": 6453,
+    "tagDisplayNameLength": 6454,
+    "tagBasisCapacity": 6455,
+    "tagRegistryBudget": 6456,
+    "navigationProposalBudget": 6457
   },
   "error.api.hostedOffice": {
-    "outputBasisChanged": null,
-    "outputRequestIdInvalid": null,
-    "exactDraftOutputRequired": null,
-    "duplicateEmbeddedQueryBinding": null,
-    "embeddedQueryResultMismatch": null,
-    "fieldOutputInputBudget": null,
-    "nativeLibraryPackageBudget": null,
-    "nativeOfflineBibliographyBudget": null,
-    "nativeBibliographyDeclarationRequired": null,
-    "bibliographyOutputBudget": null,
-    "officeTemplateSizeLimit": null,
-    "officeFileEncodingInvalid": null,
-    "officeConversionBusy": null,
-    "officeTemplateInvalid": null,
-    "officeOutputRequestInvalid": null,
-    "templateSlotBindingInvalid": null,
-    "docxQuerySlotRequired": null,
-    "savedBodyRequiredForReviewOutput": null,
-    "officeInputBudget": null,
-    "annotationOutputBudget": null,
-    "officeArtifactBudget": null,
-    "legacyOutputUuidRequired": null,
-    "durableConversionDirectoryRequired": null,
-    "outputRequestInputConflict": null,
-    "officeArtifactCacheCapacity": null,
-    "exactArtifactConfirmationRequired": null,
-    "artifactDownloadOffsetInvalid": null,
-    "resultUnknown": null
+    "outputBasisChanged": 6458,
+    "outputRequestIdInvalid": 6459,
+    "exactDraftOutputRequired": 6460,
+    "duplicateEmbeddedQueryBinding": 6461,
+    "embeddedQueryResultMismatch": 6462,
+    "fieldOutputInputBudget": 6463,
+    "nativeLibraryPackageBudget": 6464,
+    "nativeOfflineBibliographyBudget": 6465,
+    "nativeBibliographyDeclarationRequired": 6466,
+    "bibliographyOutputBudget": 6467,
+    "officeTemplateSizeLimit": 6468,
+    "officeFileEncodingInvalid": 6469,
+    "officeConversionBusy": 6470,
+    "officeTemplateInvalid": 6471,
+    "officeOutputRequestInvalid": 6472,
+    "templateSlotBindingInvalid": 6473,
+    "docxQuerySlotRequired": 6474,
+    "savedBodyRequiredForReviewOutput": 6475,
+    "officeInputBudget": 6476,
+    "annotationOutputBudget": 6477,
+    "officeArtifactBudget": 6478,
+    "legacyOutputUuidRequired": 6479,
+    "durableConversionDirectoryRequired": 6480,
+    "outputRequestInputConflict": 6481,
+    "officeArtifactCacheCapacity": 6482,
+    "exactArtifactConfirmationRequired": 6483,
+    "artifactDownloadOffsetInvalid": 6484,
+    "resultUnknown": 6602
   },
   "error.api.hostedOfficeImport": {
-    "wordImportBasisChanged": null,
-    "wordOriginalSizeLimit": null,
-    "wordOriginalEncodingInvalid": null,
-    "wordOriginalSizeRange": null,
-    "externalImportUnresolved": null,
-    "externalImportDirectoryRequired": null,
-    "importRequestInputConflict": null,
-    "wordImportRequestInvalid": null,
-    "docxExternalConverterUnused": null,
-    "captionOptionsBudget": null,
-    "externalImportCapacity": null,
-    "externalImportResultUnconfirmed": null,
-    "captionAnalysisDocxRequired": null,
-    "wordOriginalAnalysisUnavailable": null,
-    "originalImportIdInvalid": null,
-    "originalOperationUnavailable": null,
-    "planSummary": null
+    "wordImportBasisChanged": 6485,
+    "wordOriginalSizeLimit": 6486,
+    "wordOriginalEncodingInvalid": 6487,
+    "wordOriginalSizeRange": 6488,
+    "externalImportUnresolved": 6489,
+    "externalImportDirectoryRequired": 6490,
+    "importRequestInputConflict": 6491,
+    "wordImportRequestInvalid": 6492,
+    "docxExternalConverterUnused": 6493,
+    "captionOptionsBudget": 6494,
+    "externalImportCapacity": 6495,
+    "externalImportResultUnconfirmed": 6496,
+    "captionAnalysisDocxRequired": 6497,
+    "wordOriginalAnalysisUnavailable": 6498,
+    "originalImportIdInvalid": 6499,
+    "originalOperationUnavailable": 6594,
+    "planSummary": 7059
   },
   "error.api.hostedOwnerBackup": {
-    "backupBasisChanged": null,
-    "backupResultUnqualified": null,
-    "backupRequestIdInvalid": null,
-    "backupDeliveryCacheCapacity": null,
-    "backupDeliveryEncodingFailed": null,
-    "backupDownloadOffsetInvalid": null,
-    "recoveryMaterialsSummary": null
+    "backupBasisChanged": 6500,
+    "backupResultUnqualified": 6501,
+    "backupRequestIdInvalid": 6502,
+    "backupDeliveryCacheCapacity": 6503,
+    "backupDeliveryEncodingFailed": 6504,
+    "backupDownloadOffsetInvalid": 6505,
+    "recoveryMaterialsSummary": 7061
   },
   "error.api.hostedQuery": {
-    "queryFrozenInputBudget": null,
-    "queryDefinitionBasisChanged": null,
-    "queryUnavailable": null,
-    "existingRulesRequired": null,
-    "nativeProductUnavailable": null,
-    "projectedResultUnresolved": null,
-    "productNotSelected": null
+    "queryFrozenInputBudget": 6506,
+    "queryDefinitionBasisChanged": 6507,
+    "queryUnavailable": 6508,
+    "existingRulesRequired": 6509,
+    "nativeProductUnavailable": 7042,
+    "projectedResultUnresolved": 7043,
+    "productNotSelected": 7049
   },
   "error.api.hostedQueryProviders": {
-    "providerFingerprintRequired": null
+    "providerFingerprintRequired": 6510
   },
   "error.api.hostedQueryScopes": {
-    "existingRulesConfigurationRequired": null
+    "existingRulesConfigurationRequired": 6511
   },
   "error.api.hostedResourceCollections": {
-    "collectionBasisChanged": null,
-    "collectionReadBudget": null,
-    "expandedInputCountLimit": null,
-    "collectionInputBudget": null,
-    "explicitExpandedInputCountLimit": null,
-    "resourceOriginalSizeLimit": null,
-    "resourceOriginalEncodingInvalid": null,
-    "resourceFilenameInvalid": null,
-    "resourceImportBasisBudget": null,
-    "importPlanSummary": null
+    "collectionBasisChanged": 6512,
+    "collectionReadBudget": 6513,
+    "expandedInputCountLimit": 6514,
+    "collectionInputBudget": 6515,
+    "explicitExpandedInputCountLimit": 6516,
+    "resourceOriginalSizeLimit": 6517,
+    "resourceOriginalEncodingInvalid": 6518,
+    "resourceFilenameInvalid": 6519,
+    "resourceImportBasisBudget": 6520,
+    "importPlanSummary": 7062
   },
   "error.api.hostedReview": {
-    "reviewBasisChanged": null,
-    "reviewOperationUnresolved": null,
-    "reviewTargetUnsupported": null,
-    "unknownReviewOperation": null,
-    "annotationAssetMismatch": null,
-    "reviewReadBudget": null,
-    "reviewBasisCapacity": null,
-    "reviewBasisCacheBudget": null,
-    "proofreadCompileUnavailable": null,
-    "exactBodyTreeRequired": null,
-    "proofreadIncomplete": null,
-    "proofreadResultCapacity": null,
-    "proofreadBasisBudget": null,
-    "selectionSplitsUtf16": null,
-    "selectionOutsideSavedBody": null,
-    "exactUtf16SelectionRequired": null,
-    "selectionRangeInvalid": null,
-    "writableBodyInsertionRequired": null,
-    "reviewTargetKindUnsupported": null,
-    "unknownReviewPurpose": null,
-    "mediaSuggestionUnsupported": null,
-    "textSuggestionRangeRequired": null,
-    "originalDiscussionMissing": null,
-    "explicitDiscussionStateRequired": null,
-    "textSuggestionMediaReattachUnsupported": null,
-    "proofreadOptionsInvalid": null,
-    "exactProofreadResultsRequired": null,
-    "proofreadSelectionCount": null,
-    "proofreadSourceRangeUnavailable": null,
-    "reviewSaveBudget": null,
-    "annotationDocumentReadOnly": null,
-    "annotationLocaleRequired": null,
-    "saveSelectedAnnotationChanges": null,
-    "saveAcceptedSuggestionTogether": null,
-    "saveVerifiedProofreadAnnotations": null
+    "reviewBasisChanged": 6521,
+    "reviewOperationUnresolved": 6522,
+    "reviewTargetUnsupported": 6523,
+    "unknownReviewOperation": 6524,
+    "annotationAssetMismatch": 6525,
+    "reviewReadBudget": 6526,
+    "reviewBasisCapacity": 6527,
+    "reviewBasisCacheBudget": 6528,
+    "proofreadCompileUnavailable": 6529,
+    "exactBodyTreeRequired": 6530,
+    "proofreadIncomplete": 6531,
+    "proofreadResultCapacity": 6532,
+    "proofreadBasisBudget": 6533,
+    "selectionSplitsUtf16": 6534,
+    "selectionOutsideSavedBody": 6535,
+    "exactUtf16SelectionRequired": 6536,
+    "selectionRangeInvalid": 6537,
+    "writableBodyInsertionRequired": 6538,
+    "reviewTargetKindUnsupported": 6539,
+    "unknownReviewPurpose": 6540,
+    "mediaSuggestionUnsupported": 6541,
+    "textSuggestionRangeRequired": 6542,
+    "originalDiscussionMissing": 6543,
+    "explicitDiscussionStateRequired": 6544,
+    "textSuggestionMediaReattachUnsupported": 6545,
+    "proofreadOptionsInvalid": 6546,
+    "exactProofreadResultsRequired": 6547,
+    "proofreadSelectionCount": 6548,
+    "proofreadSourceRangeUnavailable": 6549,
+    "reviewSaveBudget": 6550,
+    "annotationDocumentReadOnly": 7044,
+    "annotationLocaleRequired": 7045,
+    "saveSelectedAnnotationChanges": 7046,
+    "saveAcceptedSuggestionTogether": 7047,
+    "saveVerifiedProofreadAnnotations": 7048
   },
   "error.api.hostedStructure": {
-    "structureBasisChanged": null,
-    "structureRulesRequired": null,
-    "structureOperationUnresolved": null,
-    "unknownStructureOperation": null,
-    "fixedDestinationSlotRequired": null,
-    "configurationSourceObjectRequired": null,
-    "explicitReferenceInputsInvalid": null,
-    "explicitReferencesUnused": null,
-    "structureInputsMismatch": null,
-    "createdBodyTitleBudget": null,
-    "textEncodingUnsupported": null,
-    "createdMarkupUnsupported": null,
-    "bodyModeInvalid": null,
-    "createdTypesFieldsBudget": null,
-    "typeCombinationUnavailable": null,
-    "exactCreatedFieldIdRequired": null,
-    "createdFieldDependenciesUnavailable": null,
-    "createdContextConstraintsUnavailable": null,
-    "relationTargetQualificationRequired": null,
-    "typeCreationFormBudget": null,
-    "templateBasisBudget": null,
-    "structureRequestBudget": null,
-    "explicitReferenceInputBudget": null,
-    "originalTrashIdRequired": null,
-    "wholeTreeBasisBudget": null,
-    "renameDestinationSlotInvalid": null,
-    "moveNameMustRemain": null,
-    "templateParameterMismatch": null,
-    "templateParametersUnavailable": null,
-    "structureProtectionBudget": null,
-    "titleEncodingUnsupported": null,
-    "planSummary": null,
-    "nativeNoteTemplateTitle": null
+    "structureBasisChanged": 6551,
+    "structureRulesRequired": 6552,
+    "structureOperationUnresolved": 6553,
+    "unknownStructureOperation": 6554,
+    "fixedDestinationSlotRequired": 6555,
+    "configurationSourceObjectRequired": 6556,
+    "explicitReferenceInputsInvalid": 6557,
+    "explicitReferencesUnused": 6558,
+    "structureInputsMismatch": 6559,
+    "createdBodyTitleBudget": 6560,
+    "textEncodingUnsupported": 6561,
+    "createdMarkupUnsupported": 6562,
+    "bodyModeInvalid": 6563,
+    "createdTypesFieldsBudget": 6564,
+    "typeCombinationUnavailable": 6565,
+    "exactCreatedFieldIdRequired": 6566,
+    "createdFieldDependenciesUnavailable": 6567,
+    "createdContextConstraintsUnavailable": 6568,
+    "relationTargetQualificationRequired": 6569,
+    "typeCreationFormBudget": 6570,
+    "templateBasisBudget": 6571,
+    "structureRequestBudget": 6572,
+    "explicitReferenceInputBudget": 6573,
+    "originalTrashIdRequired": 6574,
+    "wholeTreeBasisBudget": 6575,
+    "renameDestinationSlotInvalid": 6576,
+    "moveNameMustRemain": 6577,
+    "templateParameterMismatch": 6578,
+    "templateParametersUnavailable": 6579,
+    "structureProtectionBudget": 6580,
+    "titleEncodingUnsupported": 6596,
+    "planSummary": 7063,
+    "nativeNoteTemplateTitle": 7064
   },
   "error.api.hostedSyncTransport": {
-    "syncDownloadCapacity": null,
-    "syncRecordEncodingFailed": null,
-    "syncDownloadBudget": null,
-    "syncRecordMetadataInvalid": null,
-    "syncRecordLengthConflict": null,
-    "syncUploadBudget": null,
-    "syncChunkBudget": null,
-    "syncChunkEncodingInvalid": null,
-    "syncChunkPositionInvalid": null,
-    "syncDuplicateChunkConflict": null,
-    "recordRejected": {
-      "code": "text"
-    }
+    "syncDownloadCapacity": 6581,
+    "syncRecordEncodingFailed": 6582,
+    "syncDownloadBudget": 6583,
+    "syncRecordMetadataInvalid": 6584,
+    "syncRecordLengthConflict": 6585,
+    "syncUploadBudget": 6586,
+    "syncChunkBudget": 6587,
+    "syncChunkEncodingInvalid": 6588,
+    "syncChunkPositionInvalid": 6589,
+    "syncDuplicateChunkConflict": 6590,
+    "recordRejected": [
+      6595,
+      {
+        "code": "text"
+      }
+    ]
   },
   "output.hostedOffice": {
-    "notRecoveryBackup": null,
-    "nativeLibrarySummary": {
-      "fileCount": "integer"
-    },
-    "bibliographySummary": null,
-    "pdfSummary": {
-      "pageCount": "integer"
-    }
+    "notRecoveryBackup": 6597,
+    "nativeLibrarySummary": [
+      6598,
+      {
+        "fileCount": "integer"
+      }
+    ],
+    "bibliographySummary": 6599,
+    "pdfSummary": [
+      6600,
+      {
+        "pageCount": "integer"
+      }
+    ]
   },
   "operation.hostedOfficeImport": {
-    "cancelRequested": null
+    "cancelRequested": 6603
   },
   "error.api.legacyOffice": {
-    "canonicalV4OperationRequired": null,
-    "conversionScopeInvalid": null,
-    "adapterAbsolutePathRequired": null,
-    "adapterConfigReadFailed": null,
-    "adapterConfigFileInvalid": null,
-    "adapterConfigInvalid": null,
-    "adapterDeclarationInvalid": null,
-    "nativeWpsDeclarationRequired": null,
-    "libreOfficeWpsUnsupported": null,
-    "independentProfileAvailable": null,
-    "libreOfficeFiltersUnavailable": null,
-    "nativeWpsValidatorUnavailable": null,
-    "configuredAdapterAvailable": null,
-    "configuredDirectionUnavailable": null,
-    "inputSizeRange": null,
-    "docInputInvalid": null,
-    "docxIntermediateInvalid": null,
-    "wpsRenamedDocx": null,
-    "wpsRenamedDoc": null,
-    "nativeWpsUnverified": null,
-    "preservationCreateFailed": null,
-    "preservationWriteFailed": null,
-    "bodyPreservationUnverified": null,
-    "imagePreservationUnverified": null,
-    "formulaPreservationUnverified": null,
-    "commentPreservationUnverified": null,
-    "replyPreservationUnverified": null,
-    "resolvedStateUnverified": null,
-    "revisionPreservationUnverified": null,
-    "profileCreateFailed": null,
-    "conversionReceiptEncodingFailed": null,
-    "originalRecordIncomplete": null,
-    "originalRecordInvalid": null,
-    "originalRecordReadFailed": null,
-    "originalRecordDecodeFailed": null,
-    "originalArtifactUnavailable": null,
-    "originalArtifactBoundaryChanged": null,
-    "originalArtifactReadFailed": null,
-    "originalArtifactChanged": null,
-    "originalConversionPending": null,
-    "canonicalOperationRequired": null,
-    "recoveryRootAbsoluteRequired": null,
-    "recoveryRootCreateFailed": null,
-    "recoveryRootInvalid": null,
-    "recoveryRootUnavailable": null,
-    "originalRequestNotRegistered": null,
-    "operationRecoveryCreateFailed": null,
-    "operationRecoveryReadFailed": null,
-    "operationRecoveryBoundaryChanged": null,
-    "operationInputConflict": null,
-    "originalReceiptInputMismatch": null,
-    "originalWorkspaceUnavailable": null,
-    "originalWorkspaceOutsideBoundary": null,
-    "originalBytesMismatch": null,
-    "originalSuccessArtifactMismatch": null,
-    "originalInputEncodingFailed": null,
-    "completionEncodingFailed": null,
-    "completionPersistenceFailed": null,
-    "workRootAbsoluteRequired": null,
-    "workRootCreateFailed": null,
-    "workRootQualificationFailed": null,
-    "independentWorkspaceCreateFailed": null,
-    "cancelledBeforeStart": null,
-    "outputDirectoryCreateFailed": null,
-    "libreOfficeNativeWpsUnsupported": null,
-    "libreOfficeMissing": null,
-    "libreOfficeVersionUnavailable": null,
-    "writerFiltersUnavailable": null,
-    "observedCommentMinutePrecision": null,
-    "observedRepliesFlattened": null,
-    "observedResolvedStateLost": null,
-    "observedRevisionMinutePrecision": null,
-    "profileUrlInvalid": null,
-    "configuredWpsNotStarted": null,
-    "nativeConverterNotConfigured": null,
-    "detectedBackendRequired": null,
-    "conversionLogCreateFailed": null,
-    "conversionDiagnosticCreateFailed": null,
-    "conversionCancelled": null,
-    "conversionTimeout": null,
-    "conversionProcessUnknown": null,
-    "conversionFailed": null,
-    "lateOutputWithheld": null,
-    "conversionStartFailed": null,
-    "converterChangedInput": null,
-    "generatedWithUnverifiedLosses": null,
-    "outputMissing": null,
-    "outputFileInvalid": null,
-    "outputBoundaryUnavailable": null,
-    "outputWorkspaceUnavailable": null,
-    "outputOutsideWorkspace": null,
-    "outputReadFailed": null,
-    "outputFormatMismatch": null,
-    "executionPathBudget": {
-      "limit": "integer"
-    },
-    "completionIncomplete": {
-      "code": "text"
-    },
-    "diagnosticReadFailed": null,
-    "diagnosticNotUtf8": null
+    "canonicalV4OperationRequired": 6606,
+    "conversionScopeInvalid": 6607,
+    "adapterAbsolutePathRequired": 6608,
+    "adapterConfigReadFailed": 6609,
+    "adapterConfigFileInvalid": 6610,
+    "adapterConfigInvalid": 6611,
+    "adapterDeclarationInvalid": 6612,
+    "nativeWpsDeclarationRequired": 6613,
+    "libreOfficeWpsUnsupported": 6614,
+    "independentProfileAvailable": 6615,
+    "libreOfficeFiltersUnavailable": 6616,
+    "nativeWpsValidatorUnavailable": 6617,
+    "configuredAdapterAvailable": 6618,
+    "configuredDirectionUnavailable": 6619,
+    "inputSizeRange": 6620,
+    "docInputInvalid": 6621,
+    "docxIntermediateInvalid": 6622,
+    "wpsRenamedDocx": 6623,
+    "wpsRenamedDoc": 6624,
+    "nativeWpsUnverified": 6625,
+    "preservationCreateFailed": 6626,
+    "preservationWriteFailed": 6627,
+    "bodyPreservationUnverified": 6628,
+    "imagePreservationUnverified": 6629,
+    "formulaPreservationUnverified": 6630,
+    "commentPreservationUnverified": 6631,
+    "replyPreservationUnverified": 6632,
+    "resolvedStateUnverified": 6633,
+    "revisionPreservationUnverified": 6634,
+    "profileCreateFailed": 6635,
+    "conversionReceiptEncodingFailed": 6636,
+    "originalRecordIncomplete": 6637,
+    "originalRecordInvalid": 6638,
+    "originalRecordReadFailed": 6639,
+    "originalRecordDecodeFailed": 6640,
+    "originalArtifactUnavailable": 6641,
+    "originalArtifactBoundaryChanged": 6642,
+    "originalArtifactReadFailed": 6643,
+    "originalArtifactChanged": 6644,
+    "originalConversionPending": 6645,
+    "canonicalOperationRequired": 6646,
+    "recoveryRootAbsoluteRequired": 6647,
+    "recoveryRootCreateFailed": 6648,
+    "recoveryRootInvalid": 6649,
+    "recoveryRootUnavailable": 6650,
+    "originalRequestNotRegistered": 6651,
+    "operationRecoveryCreateFailed": 6652,
+    "operationRecoveryReadFailed": 6653,
+    "operationRecoveryBoundaryChanged": 6654,
+    "operationInputConflict": 6655,
+    "originalReceiptInputMismatch": 6656,
+    "originalWorkspaceUnavailable": 6657,
+    "originalWorkspaceOutsideBoundary": 6658,
+    "originalBytesMismatch": 6659,
+    "originalSuccessArtifactMismatch": 6660,
+    "originalInputEncodingFailed": 6661,
+    "completionEncodingFailed": 6662,
+    "completionPersistenceFailed": 6663,
+    "workRootAbsoluteRequired": 6664,
+    "workRootCreateFailed": 6665,
+    "workRootQualificationFailed": 6666,
+    "independentWorkspaceCreateFailed": 6667,
+    "cancelledBeforeStart": 6668,
+    "outputDirectoryCreateFailed": 6669,
+    "libreOfficeNativeWpsUnsupported": 6670,
+    "libreOfficeMissing": 6671,
+    "libreOfficeVersionUnavailable": 6672,
+    "writerFiltersUnavailable": 6673,
+    "observedCommentMinutePrecision": 6674,
+    "observedRepliesFlattened": 6675,
+    "observedResolvedStateLost": 6676,
+    "observedRevisionMinutePrecision": 6677,
+    "profileUrlInvalid": 6678,
+    "configuredWpsNotStarted": 6679,
+    "nativeConverterNotConfigured": 6680,
+    "detectedBackendRequired": 6681,
+    "conversionLogCreateFailed": 6682,
+    "conversionDiagnosticCreateFailed": 6683,
+    "conversionCancelled": 6684,
+    "conversionTimeout": 6685,
+    "conversionProcessUnknown": 6686,
+    "conversionFailed": 6687,
+    "lateOutputWithheld": 6688,
+    "conversionStartFailed": 6689,
+    "converterChangedInput": 6690,
+    "generatedWithUnverifiedLosses": 6691,
+    "outputMissing": 6692,
+    "outputFileInvalid": 6693,
+    "outputBoundaryUnavailable": 6694,
+    "outputWorkspaceUnavailable": 6695,
+    "outputOutsideWorkspace": 6696,
+    "outputReadFailed": 6697,
+    "outputFormatMismatch": 6698,
+    "executionPathBudget": [
+      6699,
+      {
+        "limit": "integer"
+      }
+    ],
+    "completionIncomplete": [
+      6700,
+      {
+        "code": "text"
+      }
+    ],
+    "diagnosticReadFailed": 6701,
+    "diagnosticNotUtf8": 6702
   },
   "error.api.knowledge": {
-    "ordinaryNativeSession": null,
-    "managedLibraryRequired": null,
-    "targetSourceEncoding": null,
-    "managedNoteSessionRequired": null,
-    "exactResourceVersionUnavailable": null,
-    "targetAddressUnavailable": null,
-    "currentPreviewRequired": null,
-    "sharedSuggestionOriginMissing": null,
-    "sharedSuggestionVersionChanged": null,
-    "sharedSettingsUnavailable": null,
-    "sharedSettingsInvalid": null,
-    "sharedSuggestionUnavailable": null,
-    "localFileUrlUnavailable": null,
-    "localFileUrlInvalid": null,
-    "noteDirectoryMissing": null,
-    "admittedLibraryRequired": null,
-    "bodySnapshotMissing": null,
-    "fieldFactsMissing": null,
-    "noteSourceEncoding": null,
-    "noteIdentityUnadmitted": null,
-    "indexFactEncodingFailed": null,
-    "linkPositionChanged": null,
-    "previewSessionUnavailable": null,
-    "previewBodyMappingInvalid": null,
-    "fieldDefinitionChanged": null,
-    "resourceGeometryMismatch": null,
-    "resourceVersionUnadmitted": null,
-    "wholeResourceVersionRequired": null,
-    "resourceGeometryUnavailable": null,
-    "pdfPageInvalid": null,
-    "pdfPageOutsideResource": null,
-    "annotationMediaUnsupported": null,
-    "nativeStyleChanged": null,
-    "citationCompileBasisMismatch": null,
-    "citationDependencyAddressMissing": null,
-    "citationDependenciesUnqualified": null,
-    "citationDependencyOutsideCut": null,
-    "citationDependenciesChanged": null,
-    "styleGeneratedCitationRenameUnsupported": null,
-    "citationCatalogChanged": null,
-    "exactNativeCitationRangeRequired": null,
-    "exactCitationFormRequired": null,
-    "selectedWorkUnavailable": null,
-    "formalPublicationRequired": null,
-    "publicationDataUnavailable": null,
-    "linkTargetUnavailable": null,
-    "explicitLinkTextRequired": null,
-    "exactLinkRangeRequired": null,
-    "linkOccurrenceChanged": null,
-    "linkTargetUnreadable": null,
-    "currentTitleUnavailable": null,
-    "labelMissingOrDuplicate": null,
-    "exactNativeObjectRangeRequired": null,
-    "labelledReferenceFormUnsupported": null,
-    "unknownNativeCitationOperation": null,
-    "savedBodyRequired": null,
-    "previewMustFinish": null,
-    "referenceNumberUnavailable": null,
-    "uniqueNativeOriginUnavailable": null,
-    "targetLabelAmbiguous": null,
-    "numberedReferenceUnavailable": null,
-    "currentCompilationOriginRequired": null,
-    "linkDictionaryChanged": null,
-    "exactLinkPositionRequired": null,
-    "unknownLinkForm": null,
-    "previewCandidateUnavailable": null,
-    "preparedBodyEncoding": null,
-    "selectionOutsideBody": null,
-    "persistentSourceVersionRequired": null,
-    "nonemptyAnnotationRangeRequired": null,
-    "writableBodyInsertionRequired": null,
-    "completeSourceElementUnproved": null,
-    "mediaEvidenceRequired": null,
-    "admittedResourceBytesMissing": null,
-    "currentProofreadResultsRequired": null,
-    "proofreadSelectionBudget": null,
-    "sharedSettingsSnapshotUnavailable": null,
-    "proofreadResultsChanged": null,
-    "proofreadAuthorRangeUnavailable": null,
-    "savedSuggestionRangeRequired": null,
-    "originalDiscussionChanged": null,
-    "discussionStateRequired": null,
-    "suggestionTargetMissing": null,
-    "suggestionWriteUnproved": null,
-    "suggestionBodyChangeMissing": null,
-    "suggestionSidecarChangeMissing": null,
-    "unknownAnnotationOperation": null,
-    "operationNodeNameMissing": null,
-    "movedSessionScopeMismatch": null,
-    "exactNativeLinkRequired": null,
-    "linkRangeChanged": null,
-    "copyLinkRangeOverflow": null,
-    "copyLinkResultOutsideRange": null,
-    "copyLinkAddressMissing": null,
-    "copyLinkTargetMismatch": null,
-    "committedReceiptMissing": null,
-    "wireDigestInvalid": null,
-    "uniqueDraftCompilePositionRequired": null,
-    "frozenCompileInputOutsideLibrary": null,
-    "frozenInputFactsConflict": null,
-    "compileDependencyPositionMissing": null,
-    "templateDependencyUnread": null,
-    "templateDependencyUnavailable": null,
-    "settingsObjectRequired": null,
-    "templateRegistryVersionInvalid": null,
-    "templateRegistryBudget": null,
-    "templateTextParameterRequired": null,
-    "templateBooleanParameterRequired": null,
-    "templateIntegerStringRequired": null,
-    "templateIntegerRange": null,
-    "templateNameBudget": null,
-    "exactTemplateSlotRequired": null,
-    "templateSlotCountLimit": null,
-    "unknownTemplateParameterType": null,
-    "templateUpdateTargetMissing": null,
-    "templateOriginalSourceRequired": null,
-    "templateRegistryCapacity": null,
-    "unknownNativeTemplate": null,
-    "templateParameterRequired": null,
-    "templateTextParameterType": null,
-    "templateRegistrationMissing": null,
-    "templateSourceUnavailable": null,
-    "templateInputSlotMismatch": null,
-    "templateLibraryStyleChanged": null,
-    "templateCoreBasisMissing": null,
-    "templatePlanSourceMissing": null,
-    "templatePlanSourceEncoding": null,
-    "templatePlanOutsideLibrary": null,
-    "invalidField": {
-      "field": "text"
-    },
-    "requestIntentJsonInvalid": null,
-    "annotationOptionsJsonInvalid": null,
-    "originalOperationEffectUncertain": {
-      "operationId": "text"
-    },
-    "templateSettingsJsonInvalid": null,
-    "templateRegistrationJsonInvalid": null,
-    "resourceIndexBudget": null,
-    "nativeTitleQualificationNeeded": {
-      "path": "text"
-    },
-    "nameDictionaryPartial": {
-      "path": "text"
-    },
-    "graphIndexPartial": null,
-    "draftOutgoingPartial": null,
-    "draftOutgoingSyntaxPartial": null,
-    "committedSourceChanged": null,
-    "citationPublicationRequired": null,
-    "nativeLinkTitleUnavailable": null,
-    "citationRenameScopeUnproven": null,
-    "templateNumberInvalid": null,
-    "templateMemberDuplicate": {
-      "member": "text"
-    },
-    "proofreadingAnnotationWithReplacement": {
-      "excerpt": "text",
-      "finding": "text",
-      "original": "text",
-      "replacement": "text"
-    },
-    "proofreadingAnnotation": {
-      "excerpt": "text",
-      "finding": "text"
-    },
-    "proofreadingAttribution": null,
-    "annotationLocaleInvalid": null,
-    "titleUnconfirmed": null,
-    "citationDisplayBoundary": null
+    "ordinaryNativeSession": 6703,
+    "managedLibraryRequired": 6704,
+    "targetSourceEncoding": 6705,
+    "managedNoteSessionRequired": 6706,
+    "exactResourceVersionUnavailable": 6707,
+    "targetAddressUnavailable": 6708,
+    "currentPreviewRequired": 6709,
+    "sharedSuggestionOriginMissing": 6710,
+    "sharedSuggestionVersionChanged": 6711,
+    "sharedSettingsUnavailable": 6712,
+    "sharedSettingsInvalid": 6713,
+    "sharedSuggestionUnavailable": 6714,
+    "localFileUrlUnavailable": 6715,
+    "localFileUrlInvalid": 6716,
+    "noteDirectoryMissing": 6717,
+    "admittedLibraryRequired": 6718,
+    "bodySnapshotMissing": 6719,
+    "fieldFactsMissing": 6720,
+    "noteSourceEncoding": 6721,
+    "noteIdentityUnadmitted": 6722,
+    "indexFactEncodingFailed": 6723,
+    "linkPositionChanged": 6724,
+    "previewSessionUnavailable": 6725,
+    "previewBodyMappingInvalid": 6726,
+    "fieldDefinitionChanged": 6727,
+    "resourceGeometryMismatch": 6728,
+    "resourceVersionUnadmitted": 6729,
+    "wholeResourceVersionRequired": 6730,
+    "resourceGeometryUnavailable": 6731,
+    "pdfPageInvalid": 6732,
+    "pdfPageOutsideResource": 6733,
+    "annotationMediaUnsupported": 6734,
+    "nativeStyleChanged": 6735,
+    "citationCompileBasisMismatch": 6736,
+    "citationDependencyAddressMissing": 6737,
+    "citationDependenciesUnqualified": 6738,
+    "citationDependencyOutsideCut": 6739,
+    "citationDependenciesChanged": 6740,
+    "styleGeneratedCitationRenameUnsupported": 6741,
+    "citationCatalogChanged": 6742,
+    "exactNativeCitationRangeRequired": 6743,
+    "exactCitationFormRequired": 6744,
+    "selectedWorkUnavailable": 6745,
+    "formalPublicationRequired": 6746,
+    "publicationDataUnavailable": 6747,
+    "linkTargetUnavailable": 6748,
+    "explicitLinkTextRequired": 6749,
+    "exactLinkRangeRequired": 6750,
+    "linkOccurrenceChanged": 6751,
+    "linkTargetUnreadable": 6752,
+    "currentTitleUnavailable": 6753,
+    "labelMissingOrDuplicate": 6754,
+    "exactNativeObjectRangeRequired": 6755,
+    "labelledReferenceFormUnsupported": 6756,
+    "unknownNativeCitationOperation": 6757,
+    "savedBodyRequired": 6758,
+    "previewMustFinish": 6759,
+    "referenceNumberUnavailable": 6760,
+    "uniqueNativeOriginUnavailable": 6761,
+    "targetLabelAmbiguous": 6762,
+    "numberedReferenceUnavailable": 6763,
+    "currentCompilationOriginRequired": 6764,
+    "linkDictionaryChanged": 6765,
+    "exactLinkPositionRequired": 6766,
+    "unknownLinkForm": 6767,
+    "previewCandidateUnavailable": 6768,
+    "preparedBodyEncoding": 6769,
+    "selectionOutsideBody": 6770,
+    "persistentSourceVersionRequired": 6771,
+    "nonemptyAnnotationRangeRequired": 6772,
+    "writableBodyInsertionRequired": 6773,
+    "completeSourceElementUnproved": 6774,
+    "mediaEvidenceRequired": 6775,
+    "admittedResourceBytesMissing": 6776,
+    "currentProofreadResultsRequired": 6777,
+    "proofreadSelectionBudget": 6778,
+    "sharedSettingsSnapshotUnavailable": 6779,
+    "proofreadResultsChanged": 6780,
+    "proofreadAuthorRangeUnavailable": 6781,
+    "savedSuggestionRangeRequired": 6782,
+    "originalDiscussionChanged": 6783,
+    "discussionStateRequired": 6784,
+    "suggestionTargetMissing": 6785,
+    "suggestionWriteUnproved": 6786,
+    "suggestionBodyChangeMissing": 6787,
+    "suggestionSidecarChangeMissing": 6788,
+    "unknownAnnotationOperation": 6789,
+    "operationNodeNameMissing": 6790,
+    "movedSessionScopeMismatch": 6791,
+    "exactNativeLinkRequired": 6792,
+    "linkRangeChanged": 6793,
+    "copyLinkRangeOverflow": 6794,
+    "copyLinkResultOutsideRange": 6795,
+    "copyLinkAddressMissing": 6796,
+    "copyLinkTargetMismatch": 6797,
+    "committedReceiptMissing": 6798,
+    "wireDigestInvalid": 6799,
+    "uniqueDraftCompilePositionRequired": 6800,
+    "frozenCompileInputOutsideLibrary": 6801,
+    "frozenInputFactsConflict": 6802,
+    "compileDependencyPositionMissing": 6803,
+    "templateDependencyUnread": 6804,
+    "templateDependencyUnavailable": 6805,
+    "settingsObjectRequired": 6806,
+    "templateRegistryVersionInvalid": 6807,
+    "templateRegistryBudget": 6808,
+    "templateTextParameterRequired": 6809,
+    "templateBooleanParameterRequired": 6810,
+    "templateIntegerStringRequired": 6811,
+    "templateIntegerRange": 6812,
+    "templateNameBudget": 6813,
+    "exactTemplateSlotRequired": 6814,
+    "templateSlotCountLimit": 6815,
+    "unknownTemplateParameterType": 6816,
+    "templateUpdateTargetMissing": 6817,
+    "templateOriginalSourceRequired": 6818,
+    "templateRegistryCapacity": 6819,
+    "unknownNativeTemplate": 6820,
+    "templateParameterRequired": 6821,
+    "templateTextParameterType": 6822,
+    "templateRegistrationMissing": 6823,
+    "templateSourceUnavailable": 6824,
+    "templateInputSlotMismatch": 6825,
+    "templateLibraryStyleChanged": 6826,
+    "templateCoreBasisMissing": 6827,
+    "templatePlanSourceMissing": 6828,
+    "templatePlanSourceEncoding": 6829,
+    "templatePlanOutsideLibrary": 6830,
+    "invalidField": [
+      6968,
+      {
+        "field": "text"
+      }
+    ],
+    "requestIntentJsonInvalid": 6969,
+    "annotationOptionsJsonInvalid": 6970,
+    "originalOperationEffectUncertain": [
+      6971,
+      {
+        "operationId": "text"
+      }
+    ],
+    "templateSettingsJsonInvalid": 6972,
+    "templateRegistrationJsonInvalid": 6973,
+    "resourceIndexBudget": 6980,
+    "nativeTitleQualificationNeeded": [
+      6981,
+      {
+        "path": "text"
+      }
+    ],
+    "nameDictionaryPartial": [
+      6982,
+      {
+        "path": "text"
+      }
+    ],
+    "graphIndexPartial": 6983,
+    "draftOutgoingPartial": 6984,
+    "draftOutgoingSyntaxPartial": 6985,
+    "committedSourceChanged": 6986,
+    "citationPublicationRequired": 6987,
+    "nativeLinkTitleUnavailable": 6988,
+    "citationRenameScopeUnproven": 7006,
+    "templateNumberInvalid": 7007,
+    "templateMemberDuplicate": [
+      7008,
+      {
+        "member": "text"
+      }
+    ],
+    "proofreadingAnnotationWithReplacement": [
+      7009,
+      {
+        "excerpt": "text",
+        "finding": "text",
+        "original": "text",
+        "replacement": "text"
+      }
+    ],
+    "proofreadingAnnotation": [
+      7010,
+      {
+        "excerpt": "text",
+        "finding": "text"
+      }
+    ],
+    "proofreadingAttribution": 7011,
+    "annotationLocaleInvalid": 7012,
+    "titleUnconfirmed": 7013,
+    "citationDisplayBoundary": 7014
   },
   "error.api.data": {
-    "schemaConfigurationEncoding": null,
-    "schemaChangedDuringEvaluation": null,
-    "schemaConfigurationBudget": null,
-    "managedLibraryBeforeSchema": null,
-    "exactSchemaBaseChanged": null,
-    "schemaInstallationPlanRequired": null,
-    "projectionIncomplete": null,
-    "selectedFieldNotInstalled": null,
-    "dataEditIncomplete": null,
-    "typeEditIncomplete": null,
-    "sourcePatchBoundaryInvalid": null,
-    "sourcePatchRangeInvalid": null,
-    "trashReadOnly": null,
-    "relationOwnerWorkspaceMissing": null,
-    "periodCreationOutsideScope": null,
-    "periodCompleteScopeRequired": null,
-    "periodAlreadyExists": null,
-    "periodPolicyMissing": null,
-    "calendarProviderUnavailable": null,
-    "zoneProviderUnavailable": null,
-    "periodProviderIdentityMissing": null,
-    "periodSeriesKeyNotStatic": null,
-    "seriesPolicyUnavailable": null,
-    "periodMultiplicityUnknown": null,
-    "periodSubtreeUnavailable": null,
-    "periodSubtreeOutsideCut": null,
-    "subtreeParentMissing": null,
-    "periodPolicyScopeUnsupported": null,
-    "periodFieldMissing": null,
-    "staticPeriodIdentityRequired": null,
-    "uniqueLiveIdentityUnproved": null,
-    "stableNodeLibraryRequired": null,
-    "stableNodeUnavailable": null,
-    "stableNodeAmbiguous": null,
-    "trashReadOnlyRouteRequired": null,
-    "resolvedSourceIdentityChanged": null,
-    "exactTrashRowRequired": null,
-    "uniqueTrashIdentityUnproved": null,
-    "trashOriginalLibraryRequired": null,
-    "trashNodeAbsent": null,
-    "trashNodeAmbiguous": null,
-    "trashRowChanged": null,
-    "trashSourceUnavailable": null,
-    "exactTrashSourceChanged": null,
-    "lifecycleUnsupported": null,
-    "stableScopeUnavailable": null,
-    "stableScopePathMissing": null,
-    "stableScopeChanged": null,
-    "structuredQueryLibraryRequired": null,
-    "queryDirectoryTraversal": null,
-    "queryDirectoryUnavailable": null,
-    "frozenSchemaRoleMissing": null,
-    "frozenSchemaEncoding": null,
-    "unexpectedSnapshotSource": null,
-    "calledOwnerUnavailable": null,
-    "calledOwnerIdentityMissing": null,
-    "calledDefinitionUnadmitted": null,
-    "pinnedDefinitionEncoding": null,
-    "calledSchemaAuthorityMismatch": null,
-    "calledSchemaEncoding": null,
-    "selectedDefinitionUnavailable": null,
-    "lifecycleTagsCaptureRequired": null,
-    "frozenTagsMissing": null,
-    "lifecycleTagsMismatch": null,
-    "frozenTagWorkspaceMissing": null,
-    "definitionClosureDepthBudget": null,
-    "nestedScopeUnavailable": null,
-    "nestedScopePathMissing": null,
-    "queryScopeTraversal": null,
-    "nestedScopeOutsideInventory": null,
-    "lifecycleBaselineMismatch": null,
-    "combinedLifecycleBudget": null,
-    "competingLifecycleNode": null,
-    "lifecycleSourceOutsideLibrary": null,
-    "lifecycleSourceWorldMismatch": null,
-    "queryCancelled": null,
-    "queryRunUnavailable": null,
-    "queryRunLimit": null,
-    "queryEvaluationIncomplete": null,
-    "definitionOwnerUnavailable": null,
-    "definitionOwnerIdentityChanged": null,
-    "definitionOwnerEncoding": null,
-    "definitionOwnerUnadmitted": null,
-    "newDraftDefinitionRequired": null,
-    "admittedOwnerRequired": null,
-    "draftOwnerChanged": null,
-    "existingDefinitionMustBeSaved": null,
-    "explicitSchemaBeforeQuery": null,
-    "currentDefinitionOwnerRequired": null,
-    "draftOwnerIdentityRequired": null,
-    "explicitSchemaBaselineRequired": null,
-    "ownerSnapshotUnavailable": null,
-    "definitionKeyUnadmitted": null,
-    "definitionSchemaChanged": null,
-    "definitionProjectionUnavailable": null,
-    "originalSourceBasisMismatch": null,
-    "originalDefinitionKeyMissing": null,
-    "originalDefinitionMissing": null,
-    "originalSchemaEncoding": null,
-    "originalCommittedSourceMismatch": null,
-    "originalDefinitionNotCommitted": null,
-    "originalDraftOwnerMissing": null,
-    "committedLibraryUnavailable": null,
-    "committedOwnerUnavailable": null,
-    "originalEffectIdentityChanged": null,
-    "ordinaryQueryPermissionMissing": null,
-    "queryOwnerUnadmitted": null,
-    "queryOwnerIdentityUnavailable": null,
-    "querySchemaAuthorityMismatch": null,
-    "retainedQuerySchemaEncoding": null,
-    "originalDraftIdentityRequired": null,
-    "queryBaselineMigrationRequired": null,
-    "retainedDefinitionEncoding": null,
-    "definitionKeyAdmissionMissing": null,
-    "definitionKeyAtRevisionMissing": null,
-    "savedQuerySchemaAuthorityMismatch": null,
-    "savedQueryContractsChanged": null,
-    "temporaryValidationRejected": null,
-    "captureFieldUnknown": {
-      "field": "text"
-    },
-    "captureFieldSuppliedTwice": {
-      "field": "text"
-    },
-    "proposalValidationFailed": null,
-    "frozenAdmittedScope": null,
-    "queryIdentityUnavailable": null,
-    "snapshotIdentityChanged": null,
-    "snapshotSourceUnavailable": null,
-    "snapshotSourceEncoding": null,
-    "snapshotIdentityUnqualified": null,
-    "observedSourceChanged": {
-      "entityKey": "text"
-    },
-    "nativeProductBudget": null,
-    "nativeProductsUnqualified": null,
-    "nativeCompileFailed": null,
-    "nativeWorkerUnavailable": null,
-    "nativeProductDeadline": null,
-    "nativeEnvironmentUnavailable": null,
-    "nativeDiagnosticsInvalid": null,
-    "nativeProductCoveragePartial": {
-      "entityKey": "text"
-    },
-    "admittedSnapshotLabel": null,
-    "definitionKeyUnadmittedReason": null,
-    "frozenRequestInvalid": null
+    "schemaConfigurationEncoding": 6831,
+    "schemaChangedDuringEvaluation": 6832,
+    "schemaConfigurationBudget": 6833,
+    "managedLibraryBeforeSchema": 6834,
+    "exactSchemaBaseChanged": 6835,
+    "schemaInstallationPlanRequired": 6836,
+    "projectionIncomplete": 6837,
+    "selectedFieldNotInstalled": 6838,
+    "dataEditIncomplete": 6839,
+    "typeEditIncomplete": 6840,
+    "sourcePatchBoundaryInvalid": 6841,
+    "sourcePatchRangeInvalid": 6842,
+    "trashReadOnly": 6843,
+    "relationOwnerWorkspaceMissing": 6844,
+    "periodCreationOutsideScope": 6845,
+    "periodCompleteScopeRequired": 6846,
+    "periodAlreadyExists": 6847,
+    "periodPolicyMissing": 6848,
+    "calendarProviderUnavailable": 6849,
+    "zoneProviderUnavailable": 6850,
+    "periodProviderIdentityMissing": 6851,
+    "periodSeriesKeyNotStatic": 6852,
+    "seriesPolicyUnavailable": 6853,
+    "periodMultiplicityUnknown": 6854,
+    "periodSubtreeUnavailable": 6855,
+    "periodSubtreeOutsideCut": 6856,
+    "subtreeParentMissing": 6857,
+    "periodPolicyScopeUnsupported": 6858,
+    "periodFieldMissing": 6859,
+    "staticPeriodIdentityRequired": 6860,
+    "uniqueLiveIdentityUnproved": 6861,
+    "stableNodeLibraryRequired": 6862,
+    "stableNodeUnavailable": 6863,
+    "stableNodeAmbiguous": 6864,
+    "trashReadOnlyRouteRequired": 6865,
+    "resolvedSourceIdentityChanged": 6866,
+    "exactTrashRowRequired": 6867,
+    "uniqueTrashIdentityUnproved": 6868,
+    "trashOriginalLibraryRequired": 6869,
+    "trashNodeAbsent": 6870,
+    "trashNodeAmbiguous": 6871,
+    "trashRowChanged": 6872,
+    "trashSourceUnavailable": 6873,
+    "exactTrashSourceChanged": 6874,
+    "lifecycleUnsupported": 6875,
+    "stableScopeUnavailable": 6876,
+    "stableScopePathMissing": 6877,
+    "stableScopeChanged": 6878,
+    "structuredQueryLibraryRequired": 6879,
+    "queryDirectoryTraversal": 6880,
+    "queryDirectoryUnavailable": 6881,
+    "frozenSchemaRoleMissing": 6882,
+    "frozenSchemaEncoding": 6883,
+    "unexpectedSnapshotSource": 6884,
+    "calledOwnerUnavailable": 6885,
+    "calledOwnerIdentityMissing": 6886,
+    "calledDefinitionUnadmitted": 6887,
+    "pinnedDefinitionEncoding": 6888,
+    "calledSchemaAuthorityMismatch": 6889,
+    "calledSchemaEncoding": 6890,
+    "selectedDefinitionUnavailable": 6891,
+    "lifecycleTagsCaptureRequired": 6892,
+    "frozenTagsMissing": 6893,
+    "lifecycleTagsMismatch": 6894,
+    "frozenTagWorkspaceMissing": 6895,
+    "definitionClosureDepthBudget": 6896,
+    "nestedScopeUnavailable": 6897,
+    "nestedScopePathMissing": 6898,
+    "queryScopeTraversal": 6899,
+    "nestedScopeOutsideInventory": 6900,
+    "lifecycleBaselineMismatch": 6901,
+    "combinedLifecycleBudget": 6902,
+    "competingLifecycleNode": 6903,
+    "lifecycleSourceOutsideLibrary": 6904,
+    "lifecycleSourceWorldMismatch": 6905,
+    "queryCancelled": 6906,
+    "queryRunUnavailable": 6907,
+    "queryRunLimit": 6908,
+    "queryEvaluationIncomplete": 6910,
+    "definitionOwnerUnavailable": 6911,
+    "definitionOwnerIdentityChanged": 6912,
+    "definitionOwnerEncoding": 6913,
+    "definitionOwnerUnadmitted": 6914,
+    "newDraftDefinitionRequired": 6915,
+    "admittedOwnerRequired": 6916,
+    "draftOwnerChanged": 6917,
+    "existingDefinitionMustBeSaved": 6918,
+    "explicitSchemaBeforeQuery": 6919,
+    "currentDefinitionOwnerRequired": 6920,
+    "draftOwnerIdentityRequired": 6921,
+    "explicitSchemaBaselineRequired": 6922,
+    "ownerSnapshotUnavailable": 6923,
+    "definitionKeyUnadmitted": 6924,
+    "definitionSchemaChanged": 6925,
+    "definitionProjectionUnavailable": 6926,
+    "originalSourceBasisMismatch": 6927,
+    "originalDefinitionKeyMissing": 6928,
+    "originalDefinitionMissing": 6929,
+    "originalSchemaEncoding": 6930,
+    "originalCommittedSourceMismatch": 6931,
+    "originalDefinitionNotCommitted": 6932,
+    "originalDraftOwnerMissing": 6933,
+    "committedLibraryUnavailable": 6934,
+    "committedOwnerUnavailable": 6935,
+    "originalEffectIdentityChanged": 6936,
+    "ordinaryQueryPermissionMissing": 6937,
+    "queryOwnerUnadmitted": 6938,
+    "queryOwnerIdentityUnavailable": 6939,
+    "querySchemaAuthorityMismatch": 6940,
+    "retainedQuerySchemaEncoding": 6941,
+    "originalDraftIdentityRequired": 6942,
+    "queryBaselineMigrationRequired": 6943,
+    "retainedDefinitionEncoding": 6944,
+    "definitionKeyAdmissionMissing": 6945,
+    "definitionKeyAtRevisionMissing": 6946,
+    "savedQuerySchemaAuthorityMismatch": 6947,
+    "savedQueryContractsChanged": 6948,
+    "temporaryValidationRejected": 6949,
+    "captureFieldUnknown": [
+      6974,
+      {
+        "field": "text"
+      }
+    ],
+    "captureFieldSuppliedTwice": [
+      6975,
+      {
+        "field": "text"
+      }
+    ],
+    "proposalValidationFailed": 6976,
+    "frozenAdmittedScope": 6989,
+    "queryIdentityUnavailable": 6990,
+    "snapshotIdentityChanged": 6991,
+    "snapshotSourceUnavailable": 6992,
+    "snapshotSourceEncoding": 6993,
+    "snapshotIdentityUnqualified": 6994,
+    "observedSourceChanged": [
+      6995,
+      {
+        "entityKey": "text"
+      }
+    ],
+    "nativeProductBudget": 6996,
+    "nativeProductsUnqualified": 6997,
+    "nativeCompileFailed": 6998,
+    "nativeWorkerUnavailable": 6999,
+    "nativeProductDeadline": 7000,
+    "nativeEnvironmentUnavailable": 7001,
+    "nativeDiagnosticsInvalid": 7002,
+    "nativeProductCoveragePartial": [
+      7003,
+      {
+        "entityKey": "text"
+      }
+    ],
+    "admittedSnapshotLabel": 7004,
+    "definitionKeyUnadmittedReason": 7005,
+    "frozenRequestInvalid": 10480
   },
   "error.api.embeddedQuery": {
-    "queryDiscoveryIncomplete": null,
-    "singleQueryProposalRequired": null,
-    "readOnlySource": null,
-    "draftSourceUnqualified": null,
-    "builderCannotPreserve": null
+    "queryDiscoveryIncomplete": 6950,
+    "singleQueryProposalRequired": 6951,
+    "readOnlySource": 6977,
+    "draftSourceUnqualified": 6978,
+    "builderCannotPreserve": 6979
   },
   "error.api.embeddedOutput": {
-    "embeddedQueryCountBudget": null,
-    "embeddedQueryOccurrenceUnqualified": null,
-    "embeddedQueryResultMismatch": null,
-    "uniqueEmbeddedOutputPositionRequired": null,
-    "headingQueryTableUnsupported": null,
-    "inlineQueryTableUnsupported": null,
-    "pagedQueryPositionUnproved": null,
-    "customQueryPaginationUnsupported": null,
-    "embeddedPdfInputBudget": null,
-    "queryRowCountUnrepresentable": null,
-    "frozenRows": {
-      "label": "text",
-      "rows": "integer"
-    },
-    "completeCoverage": null,
-    "partialCoverage": null,
-    "currentAtRun": null,
-    "currentnessUnconfirmed": null,
-    "resultLimitReached": null,
-    "aggregateInexact": null,
-    "externalDraftPending": null,
-    "conditionsUnknown": null,
-    "completeEmpty": null,
-    "partialEmpty": null,
-    "selectedStaleRetained": null,
-    "missingFrozenResult": {
-      "label": "text"
-    },
-    "missingPagedFrozenResult": {
-      "label": "text"
-    },
-    "pagedPartialRetained": null,
-    "pagedStaleRetained": null
+    "embeddedQueryCountBudget": 6952,
+    "embeddedQueryOccurrenceUnqualified": 6953,
+    "embeddedQueryResultMismatch": 6954,
+    "uniqueEmbeddedOutputPositionRequired": 6955,
+    "headingQueryTableUnsupported": 6956,
+    "inlineQueryTableUnsupported": 6957,
+    "pagedQueryPositionUnproved": 6958,
+    "customQueryPaginationUnsupported": 6959,
+    "embeddedPdfInputBudget": 6960,
+    "queryRowCountUnrepresentable": 7024,
+    "frozenRows": [
+      7025,
+      {
+        "label": "text",
+        "rows": "integer"
+      }
+    ],
+    "completeCoverage": 7026,
+    "partialCoverage": 7027,
+    "currentAtRun": 7028,
+    "currentnessUnconfirmed": 7029,
+    "resultLimitReached": 7030,
+    "aggregateInexact": 7031,
+    "externalDraftPending": 7032,
+    "conditionsUnknown": 7033,
+    "completeEmpty": 7034,
+    "partialEmpty": 7035,
+    "selectedStaleRetained": 7036,
+    "missingFrozenResult": [
+      7037,
+      {
+        "label": "text"
+      }
+    ],
+    "missingPagedFrozenResult": [
+      7038,
+      {
+        "label": "text"
+      }
+    ],
+    "pagedPartialRetained": 7039,
+    "pagedStaleRetained": 7040
   },
   "error.api.citation": {
-    "citationOwnerTraversal": null,
-    "citationOwnerOutsideLibrary": null,
-    "generatedBibliographyOccupied": null,
-    "citationWorkspaceRequired": null,
-    "citationOwnerOutsideCut": null,
-    "citationDraftIdentityChanged": null,
-    "citationSchemaRoleUnavailable": null,
-    "workOutsideAuthorizedCut": {
-      "key": "text"
-    },
-    "stableWorkUnavailable": {
-      "key": "text"
-    },
-    "liveWorkUnadmitted": {
-      "key": "text"
-    },
-    "exactWorkOutsideCut": {
-      "key": "text"
-    },
-    "workBytesUnavailable": {
-      "key": "text"
-    },
-    "workSourceEncoding": {
-      "key": "text"
-    },
-    "installedWorkTypeUnavailable": {
-      "key": "text"
-    },
-    "publicationFieldUnavailable": {
-      "key": "text"
-    }
+    "citationOwnerTraversal": 6961,
+    "citationOwnerOutsideLibrary": 6962,
+    "generatedBibliographyOccupied": 6963,
+    "citationWorkspaceRequired": 6964,
+    "citationOwnerOutsideCut": 6965,
+    "citationDraftIdentityChanged": 6966,
+    "citationSchemaRoleUnavailable": 6967,
+    "workOutsideAuthorizedCut": [
+      7015,
+      {
+        "key": "text"
+      }
+    ],
+    "stableWorkUnavailable": [
+      7016,
+      {
+        "key": "text"
+      }
+    ],
+    "liveWorkUnadmitted": [
+      7017,
+      {
+        "key": "text"
+      }
+    ],
+    "exactWorkOutsideCut": [
+      7018,
+      {
+        "key": "text"
+      }
+    ],
+    "workBytesUnavailable": [
+      7019,
+      {
+        "key": "text"
+      }
+    ],
+    "workSourceEncoding": [
+      7020,
+      {
+        "key": "text"
+      }
+    ],
+    "installedWorkTypeUnavailable": [
+      7021,
+      {
+        "key": "text"
+      }
+    ],
+    "publicationFieldUnavailable": [
+      7022,
+      {
+        "key": "text"
+      }
+    ]
   },
   "error.api.bibliographyImport": {
-    "publicationFieldsConflict": {
-      "conflicts": "text"
-    }
+    "publicationFieldsConflict": [
+      7023,
+      {
+        "conflicts": "text"
+      }
+    ]
   },
   "error.api.hostedRecognition": {
-    "planSummary": null
+    "planSummary": 7060
   },
   "error.export.bibliography": {
-    "publicationNotRecord": {
-      "workKey": "text"
-    },
-    "requiredPublicationMember": {
-      "workKey": "text",
-      "member": "text"
-    },
-    "unsupportedWorkKind": {
-      "workKey": "text",
-      "kind": "text"
-    },
-    "contributorsUnavailable": {
-      "workKey": "text"
-    },
-    "contributorAgentUnavailable": {
-      "workKey": "text",
-      "index": "integer"
-    },
-    "contributorAgentBranch": {
-      "workKey": "text",
-      "index": "integer"
-    },
-    "contributorNameMissing": {
-      "workKey": "text",
-      "index": "integer"
-    },
-    "contributorRoleUnknown": {
-      "workKey": "text",
-      "index": "integer"
-    },
-    "roleRetainedInExtension": {
-      "role": "text"
-    },
-    "contributorRoleNotText": {
-      "workKey": "text"
-    },
-    "authorEditorMissing": {
-      "workKey": "text"
-    },
-    "standardFieldComparisonUnavailable": {
-      "index": "integer",
-      "field": "text"
-    },
-    "malformedRisLine": {
-      "line": "integer"
-    },
-    "repeatedRisSingleton": {
-      "tag": "text"
-    },
-    "invalidCslJson": null,
-    "invalidBibtex": null,
-    "invalidBibtexRole": {
-      "role": "text"
-    },
-    "currentPublicationNotRecord": null,
-    "importedPublicationNotRecord": null,
-    "recordBudgetExceeded": null,
-    "citationKeyInvalidOrDuplicate": null,
-    "stableWorkAndFrozenBasisRequired": null,
-    "generatedBytesExceeded": null,
-    "issuedDateNotGregorianRepresentable": null,
-    "publicationMemberExtensionOnly": null,
-    "repeatedRoleExtensionOnly": null,
-    "contributorExtensionOnly": null,
-    "contributorDetailsExtensionOnly": null,
-    "identifierSchemeUnavailable": null,
-    "identifierValueUnavailable": null,
-    "identifierDetailsExtensionOnly": null,
-    "publicationKeywordNotText": null,
-    "cslTypeUnsupported": null,
-    "importBytesExceeded": null,
-    "importUtfEightRequired": null,
-    "importRecordsExceeded": null,
-    "cslRecordArrayRequired": null,
-    "cslItemNotRecord": null,
-    "nonTextCslFieldPreserved": null,
-    "cslContributorNotRecord": null,
-    "cslContributorNameUnsupported": null,
-    "additionalCslNamePartsPreserved": null,
-    "cslContributorsOrderedArrayRequired": null,
-    "cslDateUnsupported": null,
-    "cslImpreciseDatePreserved": null,
-    "unmappedCslMembersPreserved": null,
-    "bibtexAbbreviationDuplicate": null,
-    "bibtexFieldDuplicate": null,
-    "bibtexNameAffixesPreserved": null,
-    "bibtexImpreciseDatePreserved": null,
-    "unmappedBibtexFieldsPreserved": null,
-    "bibtexMarkupProjectedAsText": null,
-    "risRecordMissingEndBeforeNext": null,
-    "risRecordStartRequired": null,
-    "risRecordEndRequired": null,
-    "risDatePreservedWithoutDayInference": null,
-    "risExactExtensionDuplicate": null,
-    "unmappedRisTagsPreserved": null,
-    "exactExtensionVersionUnsupported": null,
-    "exactExtensionRecordRequired": null,
-    "exactExtensionIdentityNotReused": null,
-    "exactExtensionInvalid": null,
-    "extensionHexInvalid": null
+    "publicationNotRecord": [
+      7069,
+      {
+        "workKey": "text"
+      }
+    ],
+    "requiredPublicationMember": [
+      7070,
+      {
+        "workKey": "text",
+        "member": "text"
+      }
+    ],
+    "unsupportedWorkKind": [
+      7071,
+      {
+        "workKey": "text",
+        "kind": "text"
+      }
+    ],
+    "contributorsUnavailable": [
+      7072,
+      {
+        "workKey": "text"
+      }
+    ],
+    "contributorAgentUnavailable": [
+      7073,
+      {
+        "workKey": "text",
+        "index": "integer"
+      }
+    ],
+    "contributorAgentBranch": [
+      7074,
+      {
+        "workKey": "text",
+        "index": "integer"
+      }
+    ],
+    "contributorNameMissing": [
+      7075,
+      {
+        "workKey": "text",
+        "index": "integer"
+      }
+    ],
+    "contributorRoleUnknown": [
+      7076,
+      {
+        "workKey": "text",
+        "index": "integer"
+      }
+    ],
+    "roleRetainedInExtension": [
+      7077,
+      {
+        "role": "text"
+      }
+    ],
+    "contributorRoleNotText": [
+      7078,
+      {
+        "workKey": "text"
+      }
+    ],
+    "authorEditorMissing": [
+      7079,
+      {
+        "workKey": "text"
+      }
+    ],
+    "standardFieldComparisonUnavailable": [
+      7080,
+      {
+        "index": "integer",
+        "field": "text"
+      }
+    ],
+    "malformedRisLine": [
+      7081,
+      {
+        "line": "integer"
+      }
+    ],
+    "repeatedRisSingleton": [
+      7082,
+      {
+        "tag": "text"
+      }
+    ],
+    "invalidCslJson": 7138,
+    "invalidBibtex": 7139,
+    "invalidBibtexRole": [
+      7140,
+      {
+        "role": "text"
+      }
+    ],
+    "currentPublicationNotRecord": 7156,
+    "importedPublicationNotRecord": 7157,
+    "recordBudgetExceeded": 7158,
+    "citationKeyInvalidOrDuplicate": 7159,
+    "stableWorkAndFrozenBasisRequired": 7160,
+    "generatedBytesExceeded": 7161,
+    "issuedDateNotGregorianRepresentable": 7162,
+    "publicationMemberExtensionOnly": 7163,
+    "repeatedRoleExtensionOnly": 7164,
+    "contributorExtensionOnly": 7165,
+    "contributorDetailsExtensionOnly": 7166,
+    "identifierSchemeUnavailable": 7167,
+    "identifierValueUnavailable": 7168,
+    "identifierDetailsExtensionOnly": 7169,
+    "publicationKeywordNotText": 7170,
+    "cslTypeUnsupported": 7171,
+    "importBytesExceeded": 7172,
+    "importUtfEightRequired": 7173,
+    "importRecordsExceeded": 7174,
+    "cslRecordArrayRequired": 7175,
+    "cslItemNotRecord": 7176,
+    "nonTextCslFieldPreserved": 7177,
+    "cslContributorNotRecord": 7178,
+    "cslContributorNameUnsupported": 7179,
+    "additionalCslNamePartsPreserved": 7180,
+    "cslContributorsOrderedArrayRequired": 7181,
+    "cslDateUnsupported": 7182,
+    "cslImpreciseDatePreserved": 7183,
+    "unmappedCslMembersPreserved": 7184,
+    "bibtexAbbreviationDuplicate": 7185,
+    "bibtexFieldDuplicate": 7186,
+    "bibtexNameAffixesPreserved": 7187,
+    "bibtexImpreciseDatePreserved": 7188,
+    "unmappedBibtexFieldsPreserved": 7189,
+    "bibtexMarkupProjectedAsText": 7190,
+    "risRecordMissingEndBeforeNext": 7191,
+    "risRecordStartRequired": 7192,
+    "risRecordEndRequired": 7193,
+    "risDatePreservedWithoutDayInference": 7194,
+    "risExactExtensionDuplicate": 7195,
+    "unmappedRisTagsPreserved": 7196,
+    "exactExtensionVersionUnsupported": 7197,
+    "exactExtensionRecordRequired": 7198,
+    "exactExtensionIdentityNotReused": 7199,
+    "exactExtensionInvalid": 7200,
+    "extensionHexInvalid": 7201
   },
   "error.export.bibliographyImport": {
-    "malformedDoi": {
-      "record": "integer"
-    },
-    "publicationShapeInvalid": {
-      "record": "integer"
-    },
-    "referenceMappingUnavailable": {
-      "record": "integer"
-    },
-    "paperWorkInvalid": {
-      "record": "integer"
-    },
-    "formatUnsupported": null,
-    "canonicalOperationUuidRequired": null,
-    "importableRecordsMissing": null,
-    "atomicFileCountExceeded": null,
-    "exactPublicationFieldsConflict": null,
-    "paperWorkTypeUnavailable": null,
-    "publicationFieldUnavailable": null,
-    "publicationResourcesInvalid": null,
-    "importedPaperWorkUnqualified": null,
-    "resourcePathCollision": null
+    "malformedDoi": [
+      7083,
+      {
+        "record": "integer"
+      }
+    ],
+    "publicationShapeInvalid": [
+      7084,
+      {
+        "record": "integer"
+      }
+    ],
+    "referenceMappingUnavailable": [
+      7085,
+      {
+        "record": "integer"
+      }
+    ],
+    "paperWorkInvalid": [
+      7086,
+      {
+        "record": "integer"
+      }
+    ],
+    "formatUnsupported": 7728,
+    "canonicalOperationUuidRequired": 7729,
+    "importableRecordsMissing": 7730,
+    "atomicFileCountExceeded": 7731,
+    "exactPublicationFieldsConflict": 7732,
+    "paperWorkTypeUnavailable": 7733,
+    "publicationFieldUnavailable": 7734,
+    "publicationResourcesInvalid": 7735,
+    "importedPaperWorkUnqualified": 7736,
+    "resourcePathCollision": 7737
   },
   "error.export.docxImport": {
-    "originalBytesRetained": {
-      "filename": "text",
-      "mime": "text"
-    },
-    "languageSlotUnmapped": {
-      "slot": "text",
-      "tag": "text"
-    },
-    "languageRegionAmbiguous": {
-      "tag": "text"
-    },
-    "languageSubtagsUnmapped": {
-      "tag": "text"
-    },
-    "characterLanguageSlotUnknown": {
-      "characters": "text"
-    },
-    "languageSlotMissing": {
-      "slot": "text"
-    },
-    "languagePropertyUnmapped": {
-      "property": "text"
-    },
-    "languageSlotUnused": {
-      "slot": "text",
-      "value": "text"
-    },
-    "languageStyleDuplicate": {
-      "style": "text"
-    },
-    "languageInheritanceInvalid": {
-      "style": "text"
-    },
-    "languageStyleUnavailable": {
-      "style": "text"
-    },
-    "noteIdentityUnavailable": {
-      "kind": "text",
-      "id": "text"
-    },
-    "mathUnmapped": null,
-    "elementPartlySupported": {
-      "element": "text"
-    },
-    "blockPartlyMapped": {
-      "element": "text"
-    },
-    "noteReferenceMissing": {
-      "kind": "text",
-      "id": "text"
-    },
-    "commentRichContentLoss": {
-      "id": "text"
-    },
-    "commentTargetUnmapped": {
-      "id": "text"
-    },
-    "headingLevelUnproven": null,
-    "languageStylesExceeded": null,
-    "multipleDefaultStyles": null,
-    "repeatedNoteReferenceIdInvalid": null,
-    "repeatedNoteBodyNotUnique": null,
-    "noteMarkerIdInvalid": null,
-    "noteReviewCrossPartMappingUnavailable": null,
-    "headingNumberingNotFullyMapped": null,
-    "listNumberingNotFullyMapped": null,
-    "paragraphFormatRevisionPreserved": null,
-    "insertionWrapperBoundaryUnproven": null,
-    "commentStartDuplicate": null,
-    "customNoteMarkerUnmapped": null,
-    "noteReferenceBookmarkNotUnique": null,
-    "revisionCrossesLanguageWrappers": null,
-    "structuralRevisionNotExecutable": null,
-    "nestedRevisionNotAutoApplicable": null,
-    "characterFormatRevisionPreserved": null,
-    "linkTargetUnsafeMapping": null,
-    "imageFormatUnsupported": null,
-    "imageLayoutNotFullyMapped": null,
-    "imageRelationshipUnreadable": null,
-    "dynamicFieldSemanticsPreserved": null,
-    "captionPairingAppliedWithFormatLoss": null,
-    "nonLeadingRepeatedHeaderUnmapped": null,
-    "tableStructureNotFullyMapped": null,
-    "operationIdRequired": null,
-    "bodyMissing": null,
-    "nativeSyntaxValidationFailed": null,
-    "emptyBodyInsertionUnproven": null,
-    "commentIdMissing": null,
-    "commentIdDuplicate": null,
-    "commentParagraphIdDuplicate": null,
-    "editableBodyWithLayoutLimits": null,
-    "legacyOriginalMetadataInvalid": null,
-    "importOwnerMissing": null,
-    "importResourceManifestMissing": null,
-    "importResourceManifestInvalid": null,
-    "legacyOriginalBudgetOverflow": null,
-    "legacyOriginalUnsafe": null,
-    "legacyOriginalExtensionUnsupported": null,
-    "legacyOriginalResourceOccupied": null,
-    "importResourceCountExceeded": null,
-    "captionPairingUnconfirmed": null,
-    "fieldVisibleResultOnly": null
+    "originalBytesRetained": [
+      7087,
+      {
+        "filename": "text",
+        "mime": "text"
+      }
+    ],
+    "languageSlotUnmapped": [
+      7088,
+      {
+        "slot": "text",
+        "tag": "text"
+      }
+    ],
+    "languageRegionAmbiguous": [
+      7089,
+      {
+        "tag": "text"
+      }
+    ],
+    "languageSubtagsUnmapped": [
+      7090,
+      {
+        "tag": "text"
+      }
+    ],
+    "characterLanguageSlotUnknown": [
+      7091,
+      {
+        "characters": "text"
+      }
+    ],
+    "languageSlotMissing": [
+      7092,
+      {
+        "slot": "text"
+      }
+    ],
+    "languagePropertyUnmapped": [
+      7093,
+      {
+        "property": "text"
+      }
+    ],
+    "languageSlotUnused": [
+      7094,
+      {
+        "slot": "text",
+        "value": "text"
+      }
+    ],
+    "languageStyleDuplicate": [
+      7095,
+      {
+        "style": "text"
+      }
+    ],
+    "languageInheritanceInvalid": [
+      7096,
+      {
+        "style": "text"
+      }
+    ],
+    "languageStyleUnavailable": [
+      7097,
+      {
+        "style": "text"
+      }
+    ],
+    "noteIdentityUnavailable": [
+      7098,
+      {
+        "kind": "text",
+        "id": "text"
+      }
+    ],
+    "mathUnmapped": 7099,
+    "elementPartlySupported": [
+      7100,
+      {
+        "element": "text"
+      }
+    ],
+    "blockPartlyMapped": [
+      7101,
+      {
+        "element": "text"
+      }
+    ],
+    "noteReferenceMissing": [
+      7102,
+      {
+        "kind": "text",
+        "id": "text"
+      }
+    ],
+    "commentRichContentLoss": [
+      7103,
+      {
+        "id": "text"
+      }
+    ],
+    "commentTargetUnmapped": [
+      7104,
+      {
+        "id": "text"
+      }
+    ],
+    "headingLevelUnproven": 7202,
+    "languageStylesExceeded": 7203,
+    "multipleDefaultStyles": 7204,
+    "repeatedNoteReferenceIdInvalid": 7205,
+    "repeatedNoteBodyNotUnique": 7206,
+    "noteMarkerIdInvalid": 7207,
+    "noteReviewCrossPartMappingUnavailable": 7208,
+    "headingNumberingNotFullyMapped": 7209,
+    "listNumberingNotFullyMapped": 7210,
+    "paragraphFormatRevisionPreserved": 7211,
+    "insertionWrapperBoundaryUnproven": 7212,
+    "commentStartDuplicate": 7213,
+    "customNoteMarkerUnmapped": 7214,
+    "noteReferenceBookmarkNotUnique": 7215,
+    "revisionCrossesLanguageWrappers": 7216,
+    "structuralRevisionNotExecutable": 7217,
+    "nestedRevisionNotAutoApplicable": 7218,
+    "characterFormatRevisionPreserved": 7219,
+    "linkTargetUnsafeMapping": 7220,
+    "imageFormatUnsupported": 7221,
+    "imageLayoutNotFullyMapped": 7222,
+    "imageRelationshipUnreadable": 7223,
+    "dynamicFieldSemanticsPreserved": 7224,
+    "captionPairingAppliedWithFormatLoss": 7225,
+    "nonLeadingRepeatedHeaderUnmapped": 7226,
+    "tableStructureNotFullyMapped": 7227,
+    "operationIdRequired": 7228,
+    "bodyMissing": 7229,
+    "nativeSyntaxValidationFailed": 7230,
+    "emptyBodyInsertionUnproven": 7231,
+    "commentIdMissing": 7232,
+    "commentIdDuplicate": 7233,
+    "commentParagraphIdDuplicate": 7234,
+    "editableBodyWithLayoutLimits": 7235,
+    "legacyOriginalMetadataInvalid": 7745,
+    "importOwnerMissing": 7746,
+    "importResourceManifestMissing": 7747,
+    "importResourceManifestInvalid": 7748,
+    "legacyOriginalBudgetOverflow": 7749,
+    "legacyOriginalUnsafe": 7750,
+    "legacyOriginalExtensionUnsupported": 7751,
+    "legacyOriginalResourceOccupied": 7752,
+    "importResourceCountExceeded": 7753,
+    "captionPairingUnconfirmed": 7754,
+    "fieldVisibleResultOnly": 7755
   },
   "error.export.docxMath": {
-    "requiredArgumentMissing": {
-      "element": "text",
-      "argument": "text"
-    },
-    "childUnsupported": {
-      "element": "text",
-      "child": "text"
-    },
-    "operatorUnsupported": {
-      "operator": "text"
-    },
-    "structureUnmapped": {
-      "element": "text"
-    },
-    "fontFamilyUnsupported": {
-      "family": "text"
-    },
-    "fontStyleUnsupported": {
-      "style": "text"
-    },
-    "officeMathObjectRequired": null,
-    "emptyEquationPreserved": null,
-    "equationBytesExceeded": null,
-    "textOutsideMathRun": null,
-    "equationStructureExceeded": null,
-    "multipleMathObjectsNotMerged": null,
-    "commentStartIdMissing": null,
-    "commentEndIdMissing": null,
-    "controlRunPropertiesDuplicate": null,
-    "controlRunPropertiesContainText": null,
-    "controlRunPropertiesUnknownNesting": null,
-    "ordinaryWordRunNotMath": null,
-    "fractionLayoutUnsupported": null,
-    "manualBreakOrAlignmentUnsupported": null,
-    "mathTextUnknownNesting": null,
-    "mathTextControlCharacterUnsupported": null,
-    "matrixRowsOutOfRange": null,
-    "matrixShapeInvalid": null,
-    "delimiterUnsupported": null
+    "requiredArgumentMissing": [
+      7105,
+      {
+        "element": "text",
+        "argument": "text"
+      }
+    ],
+    "childUnsupported": [
+      7106,
+      {
+        "element": "text",
+        "child": "text"
+      }
+    ],
+    "operatorUnsupported": [
+      7107,
+      {
+        "operator": "text"
+      }
+    ],
+    "structureUnmapped": [
+      7108,
+      {
+        "element": "text"
+      }
+    ],
+    "fontFamilyUnsupported": [
+      7109,
+      {
+        "family": "text"
+      }
+    ],
+    "fontStyleUnsupported": [
+      7110,
+      {
+        "style": "text"
+      }
+    ],
+    "officeMathObjectRequired": 7236,
+    "emptyEquationPreserved": 7237,
+    "equationBytesExceeded": 7238,
+    "textOutsideMathRun": 7239,
+    "equationStructureExceeded": 7240,
+    "multipleMathObjectsNotMerged": 7241,
+    "commentStartIdMissing": 7242,
+    "commentEndIdMissing": 7243,
+    "controlRunPropertiesDuplicate": 7244,
+    "controlRunPropertiesContainText": 7245,
+    "controlRunPropertiesUnknownNesting": 7246,
+    "ordinaryWordRunNotMath": 7247,
+    "fractionLayoutUnsupported": 7248,
+    "manualBreakOrAlignmentUnsupported": 7249,
+    "mathTextUnknownNesting": 7250,
+    "mathTextControlCharacterUnsupported": 7251,
+    "matrixRowsOutOfRange": 7252,
+    "matrixShapeInvalid": 7253,
+    "delimiterUnsupported": 7254
   },
   "error.export.docxNotes": {
-    "numberingLayoutUnmapped": {
-      "tag": "text"
-    },
-    "duplicateIdentity": {
-      "kind": "text",
-      "id": "text"
-    },
-    "captionPreviewChanged": null,
-    "wordBodyMissing": null,
-    "captionPairingInvalid": null,
-    "noteRootMismatch": null,
-    "ordinaryNoteIdInvalid": null
+    "numberingLayoutUnmapped": [
+      7111,
+      {
+        "tag": "text"
+      }
+    ],
+    "duplicateIdentity": [
+      7112,
+      {
+        "kind": "text",
+        "id": "text"
+      }
+    ],
+    "captionPreviewChanged": 7255,
+    "wordBodyMissing": 7256,
+    "captionPairingInvalid": 7257,
+    "noteRootMismatch": 7756,
+    "ordinaryNoteIdInvalid": 7757
   },
   "error.export.docx": {
-    "templatePartMissing": {
-      "part": "text"
-    },
-    "headingPatternLoss": {
-      "pattern": "text"
-    },
-    "templateBindingMissing": {
-      "tag": "text"
-    },
-    "lossesDeclined": {
-      "codes": "text"
-    },
-    "controlPositionUnsupported": {
-      "tag": "text"
-    },
-    "controlBindingRetained": {
-      "tag": "text"
-    },
-    "noteBodyUnavailable": {
-      "kind": "text",
-      "id": "text"
-    },
-    "headingDepthUnsupported": {
-      "depth": "integer"
-    },
-    "linkBookmarkUnavailable": {
-      "href": "text"
-    },
-    "linkRouteUnavailable": {
-      "href": "text"
-    },
-    "fontSizeUnmapped": {
-      "value": "text"
-    },
-    "colorUnmapped": {
-      "value": "text"
-    },
-    "styleUnmapped": {
-      "property": "text",
-      "value": "text"
-    },
-    "imageUnsupported": {
-      "mime": "text"
-    },
-    "invalidXml": null,
-    "successfulFrozenHtmlRequired": null,
-    "sameCompileProductsRequired": null,
-    "finalSemanticTreeMissing": null,
-    "fieldControlCharacterUnsupported": null,
-    "mainDocumentMissing": null,
-    "bodyNotBound": null,
-    "templateBodyMissing": null,
-    "officeHostValidationPending": null,
-    "fontsNotEmbedded": null,
-    "semanticTreeExceeded": null,
-    "textBudgetExceeded": null,
-    "displayControlCharacterUnsupported": null,
-    "headingRoleUnproven": null,
-    "templateNamespaceUnsupported": null,
-    "structuralBindingRepeated": null,
-    "contentControlBodyMissing": null,
-    "uniqueTitleMissing": null,
-    "bodyBindingRepeated": null,
-    "blockBodyControlRequired": null,
-    "blockQueryControlRequired": null,
-    "equationAndCaptionNumberingConflict": null,
-    "customCaptionNumberingUnmapped": null,
-    "counterPatternMismatch": null,
-    "captionCounterNotUnique": null,
-    "templateNoteNumberingCustom": null,
-    "customNoteNumberingUnmapped": null,
-    "endnoteLayoutUnmapped": null,
-    "nestedNoteUnmapped": null,
-    "noteDefinitionNotUnique": null,
-    "unsupportedHtmlDescriptionOnly": null,
-    "displayHeadingRoleMissing": null,
-    "runInHeadingAfterText": null,
-    "runInBodyFontUnresolved": null,
-    "runInHeadingWholeParagraph": null,
-    "numberReferenceBookmarkNotUnique": null,
-    "paginationRegionNotEditableEquivalent": null,
-    "inlineBlockFlattened": null,
-    "imageFrozenBytesMissing": null,
-    "imageBytesExceeded": null,
-    "imageBase64Invalid": null,
-    "imageDimensionsInvalid": null,
-    "headingCountOverflow": null,
-    "headingCounterStateUnproven": null,
-    "listDepthExceeded": null,
-    "customListMarkerPreserved": null,
-    "tableRowsExceeded": null,
-    "nonLeadingHeaderRepeatUnmapped": null,
-    "tableSpansOverlap": null,
-    "tableColumnsExceeded": null,
-    "tableRowSpanOutOfBounds": null,
-    "tableSpanInvalid": null,
-    "tableSpanExceeded": null,
-    "templateMainDocumentMissing": null,
-    "editableContentControlOutput": null,
-    "editableFrozenHtmlOutput": null
+    "templatePartMissing": [
+      7113,
+      {
+        "part": "text"
+      }
+    ],
+    "headingPatternLoss": [
+      7114,
+      {
+        "pattern": "text"
+      }
+    ],
+    "templateBindingMissing": [
+      7115,
+      {
+        "tag": "text"
+      }
+    ],
+    "lossesDeclined": [
+      7116,
+      {
+        "codes": "text"
+      }
+    ],
+    "controlPositionUnsupported": [
+      7117,
+      {
+        "tag": "text"
+      }
+    ],
+    "controlBindingRetained": [
+      7118,
+      {
+        "tag": "text"
+      }
+    ],
+    "noteBodyUnavailable": [
+      7119,
+      {
+        "kind": "text",
+        "id": "text"
+      }
+    ],
+    "headingDepthUnsupported": [
+      7120,
+      {
+        "depth": "integer"
+      }
+    ],
+    "linkBookmarkUnavailable": [
+      7121,
+      {
+        "href": "text"
+      }
+    ],
+    "linkRouteUnavailable": [
+      7122,
+      {
+        "href": "text"
+      }
+    ],
+    "fontSizeUnmapped": [
+      7123,
+      {
+        "value": "text"
+      }
+    ],
+    "colorUnmapped": [
+      7124,
+      {
+        "value": "text"
+      }
+    ],
+    "styleUnmapped": [
+      7125,
+      {
+        "property": "text",
+        "value": "text"
+      }
+    ],
+    "imageUnsupported": [
+      7126,
+      {
+        "mime": "text"
+      }
+    ],
+    "invalidXml": 7141,
+    "successfulFrozenHtmlRequired": 7304,
+    "sameCompileProductsRequired": 7305,
+    "finalSemanticTreeMissing": 7306,
+    "fieldControlCharacterUnsupported": 7307,
+    "mainDocumentMissing": 7308,
+    "bodyNotBound": 7309,
+    "templateBodyMissing": 7310,
+    "officeHostValidationPending": 7311,
+    "fontsNotEmbedded": 7312,
+    "semanticTreeExceeded": 7313,
+    "textBudgetExceeded": 7314,
+    "displayControlCharacterUnsupported": 7315,
+    "headingRoleUnproven": 7316,
+    "templateNamespaceUnsupported": 7317,
+    "structuralBindingRepeated": 7318,
+    "contentControlBodyMissing": 7319,
+    "uniqueTitleMissing": 7320,
+    "bodyBindingRepeated": 7321,
+    "blockBodyControlRequired": 7322,
+    "blockQueryControlRequired": 7323,
+    "equationAndCaptionNumberingConflict": 7324,
+    "customCaptionNumberingUnmapped": 7325,
+    "counterPatternMismatch": 7326,
+    "captionCounterNotUnique": 7327,
+    "templateNoteNumberingCustom": 7328,
+    "customNoteNumberingUnmapped": 7329,
+    "endnoteLayoutUnmapped": 7330,
+    "nestedNoteUnmapped": 7331,
+    "noteDefinitionNotUnique": 7332,
+    "unsupportedHtmlDescriptionOnly": 7333,
+    "displayHeadingRoleMissing": 7334,
+    "runInHeadingAfterText": 7335,
+    "runInBodyFontUnresolved": 7336,
+    "runInHeadingWholeParagraph": 7337,
+    "numberReferenceBookmarkNotUnique": 7338,
+    "paginationRegionNotEditableEquivalent": 7339,
+    "inlineBlockFlattened": 7340,
+    "imageFrozenBytesMissing": 7341,
+    "imageBytesExceeded": 7342,
+    "imageBase64Invalid": 7343,
+    "imageDimensionsInvalid": 7344,
+    "headingCountOverflow": 7345,
+    "headingCounterStateUnproven": 7346,
+    "listDepthExceeded": 7347,
+    "customListMarkerPreserved": 7348,
+    "tableRowsExceeded": 7349,
+    "nonLeadingHeaderRepeatUnmapped": 7350,
+    "tableSpansOverlap": 7351,
+    "tableColumnsExceeded": 7352,
+    "tableRowSpanOutOfBounds": 7353,
+    "tableSpanInvalid": 7354,
+    "tableSpanExceeded": 7355,
+    "templateMainDocumentMissing": 7738,
+    "editableContentControlOutput": 7739,
+    "editableFrozenHtmlOutput": 7740
   },
   "error.export.nativePackage": {
-    "bibliographyInvalid": null,
-    "unsafeMemberPath": {
-      "path": "text"
-    },
-    "memberManifestMismatch": {
-      "path": "text"
-    },
-    "tagJson": null,
-    "manifestJson": null,
-    "bibliographyOwnerRequired": null,
-    "bibliographyMemberOccupied": null,
-    "bibliographyPackageBudgetExceeded": null,
-    "bibliographyBytesExceeded": null,
-    "bibliographyUtfEightRequired": null,
-    "bibliographyAbbreviationDuplicate": null,
-    "bibliographyFieldDuplicate": null,
-    "bibliographyRecordRangeRequired": null,
-    "memberPathNoncanonical": null,
-    "formatVersionOrScopeUnsupported": null,
-    "packageWorkspaceUuidRequired": null,
-    "packageIncompleteOrMemberBudgetExceeded": null,
-    "memberPathCollision": null,
-    "declaredMemberMissing": null,
-    "identityRevisionUuidRequired": null,
-    "sourceNodeIdentityMissing": null,
-    "sourceIdentityPathOrEncodingNoncanonical": null,
-    "resourceIdentityMissing": null,
-    "resourceIdentityOrOwnerNoncanonical": null,
-    "portableConfigPathInvalid": null,
-    "ownedDocumentPathInvalid": null,
-    "bibliographyPathOrRoleInvalid": null,
-    "localStateNotPortable": null,
-    "ownerOutsidePackage": null,
-    "nodeOwnershipBoundaryCrossed": null,
-    "frozenSchemaUnavailable": null,
-    "fileDirectoryOverlap": null,
-    "manifestBytesExceeded": null,
-    "zipTotalBytesExceeded": null,
-    "zipBytesExceeded": null,
-    "zipEndRecordMissing": null,
-    "zipEndRecordTruncated": null,
-    "classicSingleDiskZipRequired": null,
-    "declaredZipMemberCountExceeded": null,
-    "zipMemberCountExceeded": null,
-    "zipMemberNameUtfEightRequired": null,
-    "zipMemberUnsupported": null,
-    "byteCountOverflow": null,
-    "expandedPackageBytesExceeded": null,
-    "zipMemberSizeOrChecksumInvalid": null,
-    "manifestMissing": null,
-    "existingRawFile": null,
-    "versionUnsupported": {
-      "version": "integer"
-    },
-    "manifestMembersExceeded": null
+    "bibliographyInvalid": 7127,
+    "unsafeMemberPath": [
+      7128,
+      {
+        "path": "text"
+      }
+    ],
+    "memberManifestMismatch": [
+      7129,
+      {
+        "path": "text"
+      }
+    ],
+    "tagJson": 7149,
+    "manifestJson": 7150,
+    "bibliographyOwnerRequired": 7356,
+    "bibliographyMemberOccupied": 7357,
+    "bibliographyPackageBudgetExceeded": 7358,
+    "bibliographyBytesExceeded": 7359,
+    "bibliographyUtfEightRequired": 7360,
+    "bibliographyAbbreviationDuplicate": 7361,
+    "bibliographyFieldDuplicate": 7362,
+    "bibliographyRecordRangeRequired": 7363,
+    "memberPathNoncanonical": 7364,
+    "formatVersionOrScopeUnsupported": 7365,
+    "packageWorkspaceUuidRequired": 7366,
+    "packageIncompleteOrMemberBudgetExceeded": 7367,
+    "memberPathCollision": 7368,
+    "declaredMemberMissing": 7369,
+    "identityRevisionUuidRequired": 7370,
+    "sourceNodeIdentityMissing": 7371,
+    "sourceIdentityPathOrEncodingNoncanonical": 7372,
+    "resourceIdentityMissing": 7373,
+    "resourceIdentityOrOwnerNoncanonical": 7374,
+    "portableConfigPathInvalid": 7375,
+    "ownedDocumentPathInvalid": 7376,
+    "bibliographyPathOrRoleInvalid": 7377,
+    "localStateNotPortable": 7378,
+    "ownerOutsidePackage": 7379,
+    "nodeOwnershipBoundaryCrossed": 7380,
+    "frozenSchemaUnavailable": 7381,
+    "fileDirectoryOverlap": 7382,
+    "manifestBytesExceeded": 7383,
+    "zipTotalBytesExceeded": 7384,
+    "zipBytesExceeded": 7385,
+    "zipEndRecordMissing": 7386,
+    "zipEndRecordTruncated": 7387,
+    "classicSingleDiskZipRequired": 7388,
+    "declaredZipMemberCountExceeded": 7389,
+    "zipMemberCountExceeded": 7390,
+    "zipMemberNameUtfEightRequired": 7391,
+    "zipMemberUnsupported": 7392,
+    "byteCountOverflow": 7393,
+    "expandedPackageBytesExceeded": 7394,
+    "zipMemberSizeOrChecksumInvalid": 7395,
+    "manifestMissing": 7396,
+    "existingRawFile": 7741,
+    "versionUnsupported": [
+      7790,
+      {
+        "version": "integer"
+      }
+    ],
+    "manifestMembersExceeded": 7791
   },
   "error.export.recognition": {
-    "authorFieldsInvalid": null,
-    "mappedFieldNotInstalled": null,
-    "mappedTypeRequired": null,
-    "scalarMappingNotApplicable": null,
-    "scalarCodecUnsupported": null,
-    "fieldShapeUnsupported": null,
-    "confirmedValueShapeMismatch": null,
-    "inputUnsupported": null,
-    "inputReviewOrEvidenceExceeded": null,
-    "reviewInvalid": null,
-    "originalDigestMismatch": null,
-    "newJobRequiredAfterFailure": null,
-    "partialAcceptanceRequired": null,
-    "confirmedFieldCandidateMissing": null,
-    "confirmationSchemeOrKeysInvalid": null,
-    "candidateOrManualCorrectionRequired": null,
-    "mappedFieldCandidateConflict": null,
-    "mappedCodecKindMismatch": null,
-    "structureDuplicateOrUnfrozen": null,
-    "numberingChoiceUnsupported": null,
-    "blockDuplicateOrProvenanceMissing": null,
-    "numberingOffsetsInvalidAfterManualEdit": null,
-    "numberingContentRangeMissing": null,
-    "headingLevelRebuildUnsupported": null,
-    "counterProposalRequired": null,
-    "counterPatternUnsupported": null,
-    "frozenGridCandidateRequired": null,
-    "confirmedTableCellsMissing": null,
-    "boundedRectangularTableRequired": null,
-    "blockKindUnsupported": null,
-    "generatedSourceExceeded": null,
-    "editableRecognitionWithOriginalRetained": null
+    "authorFieldsInvalid": 7130,
+    "mappedFieldNotInstalled": 7397,
+    "mappedTypeRequired": 7398,
+    "scalarMappingNotApplicable": 7399,
+    "scalarCodecUnsupported": 7400,
+    "fieldShapeUnsupported": 7401,
+    "confirmedValueShapeMismatch": 7402,
+    "inputUnsupported": 7403,
+    "inputReviewOrEvidenceExceeded": 7404,
+    "reviewInvalid": 7405,
+    "originalDigestMismatch": 7406,
+    "newJobRequiredAfterFailure": 7407,
+    "partialAcceptanceRequired": 7408,
+    "confirmedFieldCandidateMissing": 7409,
+    "confirmationSchemeOrKeysInvalid": 7410,
+    "candidateOrManualCorrectionRequired": 7411,
+    "mappedFieldCandidateConflict": 7412,
+    "mappedCodecKindMismatch": 7413,
+    "structureDuplicateOrUnfrozen": 7414,
+    "numberingChoiceUnsupported": 7415,
+    "blockDuplicateOrProvenanceMissing": 7416,
+    "numberingOffsetsInvalidAfterManualEdit": 7417,
+    "numberingContentRangeMissing": 7418,
+    "headingLevelRebuildUnsupported": 7419,
+    "counterProposalRequired": 7420,
+    "counterPatternUnsupported": 7421,
+    "frozenGridCandidateRequired": 7422,
+    "confirmedTableCellsMissing": 7423,
+    "boundedRectangularTableRequired": 7424,
+    "blockKindUnsupported": 7425,
+    "generatedSourceExceeded": 7426,
+    "editableRecognitionWithOriginalRetained": 7742
   },
   "error.export.xlsx": {
-    "summary": {
-      "sheets": "integer",
-      "rows": "integer",
-      "structure": "text"
-    },
-    "workbookPartMissing": {
-      "part": "text"
-    },
-    "templateAnchorAmbiguous": {
-      "name": "text"
-    },
-    "templateAnchorUnsupported": {
-      "name": "text"
-    },
-    "invalidXml": null,
-    "queryTotalNotExactComplete": null,
-    "queryFreshnessRetained": null,
-    "fontsNotEmbedded": null,
-    "sheetOrFieldTemplateRequired": null,
-    "sheetNameDuplicate": null,
-    "sheetDimensionsExceeded": null,
-    "queryColumnsNonemptyUniqueRequired": null,
-    "columnOrderIncomplete": null,
-    "cellBudgetExceeded": null,
-    "inputBytesExceeded": null,
-    "nativeValueStructureExceeded": null,
-    "sheetNameInvalid": null,
-    "structureSheetExceeded": null,
-    "integerAsExactText": null,
-    "exactNumericSpellingAsText": null,
-    "temporalValuesAsExactText": null,
-    "nestedValuesAsJson": null,
-    "readableTextLimitExceeded": null,
-    "sheetOutputExceeded": null,
-    "packageBudgetExceeded": null,
-    "templateXmlBoundedUtfEightRequired": null,
-    "templateXmlStructureExceeded": null,
-    "xmlElementNameInvalid": null,
-    "xmlAttributeInvalid": null,
-    "xmlAttributeDuplicate": null,
-    "xmlMultipleRoots": null,
-    "xmlEndUnexpected": null,
-    "xmlTextOutsideRoot": null,
-    "xmlDeclarationsForbidden": null,
-    "xmlUnresolvedEntitiesForbidden": null,
-    "xmlEntityOutsideRoot": null,
-    "xmlVersionUnsupported": null,
-    "xmlEncodingUnsupported": null,
-    "xmlElementUnclosed": null,
-    "xmlRootMissing": null,
-    "templateUploadExceeded": null,
-    "templatePartCountExceeded": null,
-    "templatePartPathUnsafe": null,
-    "activeWorkbookUnsupported": null,
-    "templatePartCaseAmbiguous": null,
-    "templatePartSizeExceeded": null,
-    "templateDecompressionExceeded": null,
-    "templatePartDuplicate": null,
-    "relationshipNamespaceOrRootInvalid": null,
-    "relationshipElementUnsupported": null,
-    "externalRelationshipUnsupported": null,
-    "relationshipTargetMissing": null,
-    "relationshipPartMissing": null,
-    "activeFormulaUnsupported": null,
-    "macroContentTypeUnsupported": null,
-    "standardPackageRootRequired": null,
-    "contentTypesNamespaceOrRootInvalid": null,
-    "ordinaryWorkbookContentTypeRequired": null,
-    "relationshipLocationUnsupported": null,
-    "relationshipUriUnsupported": null,
-    "relationshipEscapesPackage": null,
-    "relationshipTargetEmpty": null,
-    "workbookRelationshipIdMissing": null,
-    "workbookRelationshipIdDuplicate": null,
-    "transitionalWorkbookRequired": null,
-    "workbookSheetsMissing": null,
-    "workbookSheetsContentUnsupported": null,
-    "sheetNameMissing": null,
-    "sheetIdInvalid": null,
-    "sheetRelationshipMissing": null,
-    "sheetRelationshipUnavailable": null,
-    "nonWorksheetSheetUnsupported": null,
-    "worksheetTargetMissing": null,
-    "workbookSheetsAmbiguous": null,
-    "sheetNameAlreadyExists": null,
-    "sheetIdOverflow": null,
-    "sheetsMissing": null,
-    "prefixedContainerInsertionUnsupported": null,
-    "xmlInvalid": null,
-    "definedNameAbsoluteCellRequired": null,
-    "cellColumnInvalid": null,
-    "uppercaseColumnAddressRequired": null,
-    "definedNameAbsoluteRowRequired": null,
-    "cellRowInvalid": null,
-    "cellAddressOutOfBounds": null,
-    "cellRangeReversed": null,
-    "definedNameReferenceUnsupported": null,
-    "externalOrMultiSheetNameUnsupported": null,
-    "definedNameNameMissing": null,
-    "sheetScopedNameUnsupported": null,
-    "definedNameSheetUnavailable": null,
-    "worksheetPathUnsupported": null,
-    "tableRelationshipMissing": null,
-    "tableRelationshipInvalid": null,
-    "tableTargetMissing": null,
-    "tableNameMissing": null,
-    "tableRangeMissing": null,
-    "queryTableHeaderRequired": null,
-    "tableTotalsRowsInvalid": null,
-    "tableTotalsShapeUnsupported": null,
-    "tableColumnsMissing": null,
-    "calculatedColumnOverwriteForbidden": null,
-    "tableColumnNameMissing": null,
-    "tableWidthMismatch": null,
-    "standardAnchorCountExceeded": null,
-    "anchorCellsExceeded": null,
-    "editableWorksheetKindRequired": null,
-    "protectedAnchorUnsupported": null,
-    "mergeReferenceMissing": null,
-    "anchorOverlapsMerge": null,
-    "explicitCellAddressRequired": null,
-    "anchorContentUnsupported": null,
-    "anchorOverlapsFormulaRange": null,
-    "explicitAnchorMappingRequired": null,
-    "combinedMappingPreallocationExceeded": null,
-    "mappingsOverlap": null,
-    "namedRangeOverlapsTable": null,
-    "typedFieldSingleCellNameRequired": null,
-    "querySheetUnavailable": null,
-    "queryAnchorBoundsExceeded": null,
-    "queryColumnsMismatch": null,
-    "querySheetMappingRequired": null,
-    "combinedMappingCellsExceeded": null,
-    "formulaRecalculationRequested": null,
-    "boundedSlotsPreserveStructure": null,
-    "xmlReplacementsInvalidOrOverlapping": null,
-    "modifiedSheetBytesExceeded": null,
-    "editedRowContentUnsupported": null,
-    "templateCellAddressMissing": null,
-    "rowCellAddressOrderInvalid": null,
-    "sheetDataMissing": null,
-    "prefixedSheetDataInsertionUnsupported": null,
-    "sheetDataContentUnsupported": null,
-    "rowExplicitAddressRequired": null,
-    "rowOrderInvalid": null,
-    "sheetDimensionMissing": null,
-    "standardNameAmbiguous": null,
-    "relationshipPartNameInvalid": null
+    "summary": [
+      7131,
+      {
+        "sheets": "integer",
+        "rows": "integer",
+        "structure": "text"
+      }
+    ],
+    "workbookPartMissing": [
+      7132,
+      {
+        "part": "text"
+      }
+    ],
+    "templateAnchorAmbiguous": [
+      7133,
+      {
+        "name": "text"
+      }
+    ],
+    "templateAnchorUnsupported": [
+      7134,
+      {
+        "name": "text"
+      }
+    ],
+    "invalidXml": 7142,
+    "queryTotalNotExactComplete": 7427,
+    "queryFreshnessRetained": 7428,
+    "fontsNotEmbedded": 7429,
+    "sheetOrFieldTemplateRequired": 7430,
+    "sheetNameDuplicate": 7431,
+    "sheetDimensionsExceeded": 7432,
+    "queryColumnsNonemptyUniqueRequired": 7433,
+    "columnOrderIncomplete": 7434,
+    "cellBudgetExceeded": 7435,
+    "inputBytesExceeded": 7436,
+    "nativeValueStructureExceeded": 7437,
+    "sheetNameInvalid": 7438,
+    "structureSheetExceeded": 7439,
+    "integerAsExactText": 7440,
+    "exactNumericSpellingAsText": 7441,
+    "temporalValuesAsExactText": 7442,
+    "nestedValuesAsJson": 7443,
+    "readableTextLimitExceeded": 7444,
+    "sheetOutputExceeded": 7445,
+    "packageBudgetExceeded": 7446,
+    "templateXmlBoundedUtfEightRequired": 7447,
+    "templateXmlStructureExceeded": 7448,
+    "xmlElementNameInvalid": 7449,
+    "xmlAttributeInvalid": 7450,
+    "xmlAttributeDuplicate": 7451,
+    "xmlMultipleRoots": 7452,
+    "xmlEndUnexpected": 7453,
+    "xmlTextOutsideRoot": 7454,
+    "xmlDeclarationsForbidden": 7455,
+    "xmlUnresolvedEntitiesForbidden": 7456,
+    "xmlEntityOutsideRoot": 7457,
+    "xmlVersionUnsupported": 7458,
+    "xmlEncodingUnsupported": 7459,
+    "xmlElementUnclosed": 7460,
+    "xmlRootMissing": 7461,
+    "templateUploadExceeded": 7462,
+    "templatePartCountExceeded": 7463,
+    "templatePartPathUnsafe": 7464,
+    "activeWorkbookUnsupported": 7465,
+    "templatePartCaseAmbiguous": 7466,
+    "templatePartSizeExceeded": 7467,
+    "templateDecompressionExceeded": 7468,
+    "templatePartDuplicate": 7469,
+    "relationshipNamespaceOrRootInvalid": 7470,
+    "relationshipElementUnsupported": 7471,
+    "externalRelationshipUnsupported": 7472,
+    "relationshipTargetMissing": 7473,
+    "relationshipPartMissing": 7474,
+    "activeFormulaUnsupported": 7475,
+    "macroContentTypeUnsupported": 7476,
+    "standardPackageRootRequired": 7477,
+    "contentTypesNamespaceOrRootInvalid": 7478,
+    "ordinaryWorkbookContentTypeRequired": 7479,
+    "relationshipLocationUnsupported": 7480,
+    "relationshipUriUnsupported": 7481,
+    "relationshipEscapesPackage": 7482,
+    "relationshipTargetEmpty": 7483,
+    "workbookRelationshipIdMissing": 7484,
+    "workbookRelationshipIdDuplicate": 7485,
+    "transitionalWorkbookRequired": 7486,
+    "workbookSheetsMissing": 7487,
+    "workbookSheetsContentUnsupported": 7488,
+    "sheetNameMissing": 7489,
+    "sheetIdInvalid": 7490,
+    "sheetRelationshipMissing": 7491,
+    "sheetRelationshipUnavailable": 7492,
+    "nonWorksheetSheetUnsupported": 7493,
+    "worksheetTargetMissing": 7494,
+    "workbookSheetsAmbiguous": 7495,
+    "sheetNameAlreadyExists": 7496,
+    "sheetIdOverflow": 7497,
+    "sheetsMissing": 7498,
+    "prefixedContainerInsertionUnsupported": 7499,
+    "xmlInvalid": 7500,
+    "definedNameAbsoluteCellRequired": 7501,
+    "cellColumnInvalid": 7502,
+    "uppercaseColumnAddressRequired": 7503,
+    "definedNameAbsoluteRowRequired": 7504,
+    "cellRowInvalid": 7505,
+    "cellAddressOutOfBounds": 7506,
+    "cellRangeReversed": 7507,
+    "definedNameReferenceUnsupported": 7508,
+    "externalOrMultiSheetNameUnsupported": 7509,
+    "definedNameNameMissing": 7510,
+    "sheetScopedNameUnsupported": 7511,
+    "definedNameSheetUnavailable": 7512,
+    "worksheetPathUnsupported": 7513,
+    "tableRelationshipMissing": 7514,
+    "tableRelationshipInvalid": 7515,
+    "tableTargetMissing": 7516,
+    "tableNameMissing": 7517,
+    "tableRangeMissing": 7518,
+    "queryTableHeaderRequired": 7519,
+    "tableTotalsRowsInvalid": 7520,
+    "tableTotalsShapeUnsupported": 7521,
+    "tableColumnsMissing": 7522,
+    "calculatedColumnOverwriteForbidden": 7523,
+    "tableColumnNameMissing": 7524,
+    "tableWidthMismatch": 7525,
+    "standardAnchorCountExceeded": 7526,
+    "anchorCellsExceeded": 7527,
+    "editableWorksheetKindRequired": 7528,
+    "protectedAnchorUnsupported": 7529,
+    "mergeReferenceMissing": 7530,
+    "anchorOverlapsMerge": 7531,
+    "explicitCellAddressRequired": 7532,
+    "anchorContentUnsupported": 7533,
+    "anchorOverlapsFormulaRange": 7534,
+    "explicitAnchorMappingRequired": 7535,
+    "combinedMappingPreallocationExceeded": 7536,
+    "mappingsOverlap": 7537,
+    "namedRangeOverlapsTable": 7538,
+    "typedFieldSingleCellNameRequired": 7539,
+    "querySheetUnavailable": 7540,
+    "queryAnchorBoundsExceeded": 7541,
+    "queryColumnsMismatch": 7542,
+    "querySheetMappingRequired": 7543,
+    "combinedMappingCellsExceeded": 7544,
+    "formulaRecalculationRequested": 7545,
+    "boundedSlotsPreserveStructure": 7546,
+    "xmlReplacementsInvalidOrOverlapping": 7547,
+    "modifiedSheetBytesExceeded": 7548,
+    "editedRowContentUnsupported": 7549,
+    "templateCellAddressMissing": 7550,
+    "rowCellAddressOrderInvalid": 7551,
+    "sheetDataMissing": 7552,
+    "prefixedSheetDataInsertionUnsupported": 7553,
+    "sheetDataContentUnsupported": 7554,
+    "rowExplicitAddressRequired": 7555,
+    "rowOrderInvalid": 7556,
+    "sheetDimensionMissing": 7557,
+    "standardNameAmbiguous": 7744,
+    "relationshipPartNameInvalid": 10279
   },
   "error.knowledge.copy": {
-    "authoritativeControlMissing": {
-      "control": "text"
-    },
-    "sourceIdentityUnavailable": null,
-    "sourceNativeIdentityMissing": null,
-    "savedReferenceOwnerMismatch": null,
-    "directControlDictionaryRequired": null,
-    "controlKeyComputed": null,
-    "controlDictionarySpread": null,
-    "controlKeyDuplicate": null,
-    "exactStringControlRequired": null,
-    "controlSourceRangeMissing": null,
-    "queryTraversalDepthExceeded": null,
-    "queryArrayNativeMembersRequired": null,
-    "queryArraySpread": null,
-    "queryColumnsPlanMismatch": null,
-    "queryDefaultDepthExceeded": null,
-    "queryListDefaultMismatch": null,
-    "queryDefaultUnionAmbiguous": null,
-    "queryOrderPlanMismatch": null,
-    "queryAggregatesPlanMismatch": null,
-    "queryParametersPlanMismatch": null,
-    "savedCallOwnerNodeRefRequired": null,
-    "unionProducerArrayRequired": null,
-    "producerArraySpread": null,
-    "unionSourcePlanMismatch": null,
-    "savedQueryMetadataNotDirect": null,
-    "savedQueryCallMissing": null,
-    "savedQueryDictionaryMissing": null,
-    "applicationKeyDynamic": null,
-    "applicationDictionarySpread": null,
-    "applicationKeyDuplicate": null,
-    "applicationBindingUnproven": null,
-    "applicationDefinitionUnknownOrComputed": null,
-    "definitionKeyMissing": null,
-    "definitionKeyNotLiteral": null,
-    "definitionKeyInvalidOrDuplicate": null,
-    "applicationLabelMissing": null,
-    "applicationLabelInvalidOrDuplicate": null,
-    "definitionNotClosedSavedQuery": null,
-    "definitionKeySourceSlotMissing": null,
-    "resourceCrossVolumeRoundTripUnsupported": null,
-    "resourcePathAstSlotMissing": null,
-    "sourceSlotsOverlap": null,
-    "sourceSlotFrozenBytesMismatch": null,
-    "rewrittenSourceInvalid": null,
-    "independentDestinationsRequired": null,
-    "sourceMappedTwice": null,
-    "freshNodeIdentityRequired": null,
-    "tagMappingInvalid": null,
-    "freshResourceIdentityRequired": null,
-    "resourceOutsideAuthorizedInventory": null,
-    "selectedResourceBytesMissing": null,
-    "freshDefinitionKeysRequired": null,
-    "freshAnnotationIdsRequired": null,
-    "sourceEncodingInvalid": null,
-    "originalSourceOwnerRequired": null,
-    "sourceInventoryMismatch": null,
-    "freshNodeMappingMissing": null,
-    "rootMetadataSlotUnproven": null,
-    "originalIdOwnerMismatch": null,
-    "applicationOwnerKeyMappingRequired": null,
-    "freshDefinitionUuidRequired": null,
-    "foreignQuerySchemaMappingRequired": null,
-    "queryTagDefaultMappingRequired": null,
-    "typedReferenceStringSlotRequired": null,
-    "nodeReferenceUnresolved": null,
-    "nodeReferenceFragmentForbidden": null,
-    "foreignTagMappingsRequired": null,
-    "definitionReferenceSlotsNotStrings": null,
-    "pinnedRevisionSlotNotString": null,
-    "currentReferenceHistoricalRevisionUnexplained": null,
-    "currentReferenceMappingMismatch": null,
-    "copiedResourceBytesIncomplete": null,
-    "resourceAbsolutePathRequired": null,
-    "annotationMappingRequired": null,
-    "replyClosureIncomplete": null,
-    "templateIdentityAndTitleRequired": null,
-    "registeredRevisionNotCurrent": null,
-    "templateSourceInvalid": null,
-    "parameterSlotsInvalid": null,
-    "parameterControlRewriteForbidden": null,
-    "parameterLiteralSlotRequired": null,
-    "parameterDefaultTypeMismatch": null,
-    "parameterSlotsOverlap": null,
-    "undeclaredTemplateInput": null,
-    "includeDependencyMapIncomplete": null,
-    "functionAliasDestinationMapIncomplete": null,
-    "indirectCallDestinationUnproven": null,
-    "computedLinkDestinationUnproven": null,
-    "resourceFunctionBindingUnproven": null,
-    "resourceExternalDependencyRetained": null,
-    "resourceOutsideCopyClosure": null,
-    "computedResourceDependencyMapIncomplete": null,
-    "typedReferenceSlotsUnproven": null,
-    "referenceKindUnknownPreserved": null,
-    "pinnedReferenceExternalDependencyRetained": null,
-    "ambiguousOriginalLinkPreserved": null,
-    "resourceLinkExternalDependencyRetained": null,
-    "invalidEvidencePreservedWithDiscussion": null,
-    "historicalDiscussionTargetRetained": null,
-    "resourceDiscussionTargetRetained": null,
-    "definitionQualificationFailed": null,
-    "lossesDeclined": null,
-    "lossAtPath": {
-      "path": "text"
-    }
+    "authoritativeControlMissing": [
+      7135,
+      {
+        "control": "text"
+      }
+    ],
+    "sourceIdentityUnavailable": 7585,
+    "sourceNativeIdentityMissing": 7586,
+    "savedReferenceOwnerMismatch": 7587,
+    "directControlDictionaryRequired": 7588,
+    "controlKeyComputed": 7589,
+    "controlDictionarySpread": 7590,
+    "controlKeyDuplicate": 7591,
+    "exactStringControlRequired": 7592,
+    "controlSourceRangeMissing": 7593,
+    "queryTraversalDepthExceeded": 7594,
+    "queryArrayNativeMembersRequired": 7595,
+    "queryArraySpread": 7596,
+    "queryColumnsPlanMismatch": 7597,
+    "queryDefaultDepthExceeded": 7598,
+    "queryListDefaultMismatch": 7599,
+    "queryDefaultUnionAmbiguous": 7600,
+    "queryOrderPlanMismatch": 7601,
+    "queryAggregatesPlanMismatch": 7602,
+    "queryParametersPlanMismatch": 7603,
+    "savedCallOwnerNodeRefRequired": 7604,
+    "unionProducerArrayRequired": 7605,
+    "producerArraySpread": 7606,
+    "unionSourcePlanMismatch": 7607,
+    "savedQueryMetadataNotDirect": 7608,
+    "savedQueryCallMissing": 7609,
+    "savedQueryDictionaryMissing": 7610,
+    "applicationKeyDynamic": 7611,
+    "applicationDictionarySpread": 7612,
+    "applicationKeyDuplicate": 7613,
+    "applicationBindingUnproven": 7614,
+    "applicationDefinitionUnknownOrComputed": 7615,
+    "definitionKeyMissing": 7616,
+    "definitionKeyNotLiteral": 7617,
+    "definitionKeyInvalidOrDuplicate": 7618,
+    "applicationLabelMissing": 7619,
+    "applicationLabelInvalidOrDuplicate": 7620,
+    "definitionNotClosedSavedQuery": 7621,
+    "definitionKeySourceSlotMissing": 7622,
+    "resourceCrossVolumeRoundTripUnsupported": 7623,
+    "resourcePathAstSlotMissing": 7624,
+    "sourceSlotsOverlap": 7625,
+    "sourceSlotFrozenBytesMismatch": 7626,
+    "rewrittenSourceInvalid": 7627,
+    "independentDestinationsRequired": 7628,
+    "sourceMappedTwice": 7629,
+    "freshNodeIdentityRequired": 7630,
+    "tagMappingInvalid": 7631,
+    "freshResourceIdentityRequired": 7632,
+    "resourceOutsideAuthorizedInventory": 7633,
+    "selectedResourceBytesMissing": 7634,
+    "freshDefinitionKeysRequired": 7635,
+    "freshAnnotationIdsRequired": 7636,
+    "sourceEncodingInvalid": 7637,
+    "originalSourceOwnerRequired": 7638,
+    "sourceInventoryMismatch": 7639,
+    "freshNodeMappingMissing": 7640,
+    "rootMetadataSlotUnproven": 7641,
+    "originalIdOwnerMismatch": 7642,
+    "applicationOwnerKeyMappingRequired": 7643,
+    "freshDefinitionUuidRequired": 7644,
+    "foreignQuerySchemaMappingRequired": 7645,
+    "queryTagDefaultMappingRequired": 7646,
+    "typedReferenceStringSlotRequired": 7647,
+    "nodeReferenceUnresolved": 7648,
+    "nodeReferenceFragmentForbidden": 7649,
+    "foreignTagMappingsRequired": 7650,
+    "definitionReferenceSlotsNotStrings": 7651,
+    "pinnedRevisionSlotNotString": 7652,
+    "currentReferenceHistoricalRevisionUnexplained": 7653,
+    "currentReferenceMappingMismatch": 7654,
+    "copiedResourceBytesIncomplete": 7655,
+    "resourceAbsolutePathRequired": 7656,
+    "annotationMappingRequired": 7657,
+    "replyClosureIncomplete": 7658,
+    "templateIdentityAndTitleRequired": 7659,
+    "registeredRevisionNotCurrent": 7660,
+    "templateSourceInvalid": 7661,
+    "parameterSlotsInvalid": 7662,
+    "parameterControlRewriteForbidden": 7663,
+    "parameterLiteralSlotRequired": 7664,
+    "parameterDefaultTypeMismatch": 7665,
+    "parameterSlotsOverlap": 7666,
+    "undeclaredTemplateInput": 7667,
+    "includeDependencyMapIncomplete": 7759,
+    "functionAliasDestinationMapIncomplete": 7760,
+    "indirectCallDestinationUnproven": 7761,
+    "computedLinkDestinationUnproven": 7762,
+    "resourceFunctionBindingUnproven": 7763,
+    "resourceExternalDependencyRetained": 7764,
+    "resourceOutsideCopyClosure": 7765,
+    "computedResourceDependencyMapIncomplete": 7766,
+    "typedReferenceSlotsUnproven": 7767,
+    "referenceKindUnknownPreserved": 7768,
+    "pinnedReferenceExternalDependencyRetained": 7769,
+    "ambiguousOriginalLinkPreserved": 7770,
+    "resourceLinkExternalDependencyRetained": 7771,
+    "invalidEvidencePreservedWithDiscussion": 7772,
+    "historicalDiscussionTargetRetained": 7773,
+    "resourceDiscussionTargetRetained": 7774,
+    "definitionQualificationFailed": 7787,
+    "lossesDeclined": 7788,
+    "lossAtPath": [
+      7789,
+      {
+        "path": "text"
+      }
+    ]
   },
   "error.knowledge.template": {
-    "parameterRequired": {
-      "name": "text"
-    },
-    "parameterWrongType": {
-      "name": "text"
-    }
+    "parameterRequired": [
+      7136,
+      {
+        "name": "text"
+      }
+    ],
+    "parameterWrongType": [
+      7137,
+      {
+        "name": "text"
+      }
+    ]
   },
   "error.knowledge.annotations": {
-    "invalidJson": null,
-    "recordNotEditable": null,
-    "targetEvidenceInvalid": null,
-    "coordinateBasisMismatch": null,
-    "formatUnknown": null,
-    "annotationsArrayMissing": null,
-    "identityOrStateInvalid": null,
-    "suggestionStateInvalid": null,
-    "replyTargetInvalid": null,
-    "replyCycle": null,
-    "jsonNumericBytesInvalid": null,
-    "jsonNumberNotRetainable": null,
-    "jsonNumberNotExactRoundTrip": null,
-    "annotationOutsideDocument": null,
-    "originalRecordNotEditable": null,
-    "storedAnnotationRequired": null,
-    "rejectPendingOnly": null,
-    "replyParentRequired": null,
-    "separateReconfirmationPreviewRequired": null,
-    "authoredSourceTargetRequired": null,
-    "storedPendingSuggestionRequired": null,
-    "reconfirmPendingOnly": null,
-    "wholeGraphemeEndpointsRequired": null,
-    "invalidTargetNotExecutable": null,
-    "annotationMissing": null,
-    "suggestionNotPending": null,
-    "verifiedSourceSelectionRequired": null,
-    "sourceBasisChanged": null,
-    "editorProofRequired": null
+    "invalidJson": 7143,
+    "recordNotEditable": 7144,
+    "targetEvidenceInvalid": 7558,
+    "coordinateBasisMismatch": 7559,
+    "formatUnknown": 7560,
+    "annotationsArrayMissing": 7561,
+    "identityOrStateInvalid": 7562,
+    "suggestionStateInvalid": 7563,
+    "replyTargetInvalid": 7564,
+    "replyCycle": 7565,
+    "jsonNumericBytesInvalid": 7566,
+    "jsonNumberNotRetainable": 7567,
+    "jsonNumberNotExactRoundTrip": 7568,
+    "annotationOutsideDocument": 7569,
+    "originalRecordNotEditable": 7570,
+    "storedAnnotationRequired": 7571,
+    "rejectPendingOnly": 7572,
+    "replyParentRequired": 7573,
+    "separateReconfirmationPreviewRequired": 7574,
+    "authoredSourceTargetRequired": 7575,
+    "storedPendingSuggestionRequired": 7576,
+    "reconfirmPendingOnly": 7577,
+    "wholeGraphemeEndpointsRequired": 7578,
+    "invalidTargetNotExecutable": 7579,
+    "annotationMissing": 7580,
+    "suggestionNotPending": 7581,
+    "verifiedSourceSelectionRequired": 7582,
+    "sourceBasisChanged": 7583,
+    "editorProofRequired": 7584
   },
   "error.export": {
-    "io": null,
-    "json": null,
-    "archive": null,
-    "xml": null,
-    "dataQualification": null,
-    "nativePackageInvalid": null,
-    "lossAtLocation": {
-      "location": "text"
-    },
-    "lossReported": null
+    "io": 7145,
+    "json": 7146,
+    "archive": 7147,
+    "xml": 7148,
+    "dataQualification": 7784,
+    "nativePackageInvalid": 7785,
+    "lossAtLocation": [
+      8539,
+      {
+        "location": "text"
+      }
+    ],
+    "lossReported": 8540
   },
   "error.knowledge": {
-    "json": null,
-    "matcher": null,
-    "dataQualification": null
+    "json": 7151,
+    "matcher": 7152,
+    "dataQualification": 7786
   },
   "error.knowledge.proofreading": {
-    "typoDictionaryMissing": null,
-    "sensitiveDictionaryMissing": null,
-    "suspiciousCharacter": {
-      "codepoint": "text"
-    },
-    "sharedLexiconProvenanceRequired": null,
-    "schemeUnsupported": null,
-    "rulesOrAllowlistExceeded": null,
-    "ruleDefinitionInvalid": null,
-    "allowlistTermInvalid": null,
-    "exactNonemptySelectionRequired": null,
-    "legacyLanguageScopeUnconfirmed": null,
-    "segmentRuleBudgetReached": null,
-    "characterBudgetReached": null,
-    "pairedSymbolsCrossNested": null,
-    "openingSymbolMissing": null,
-    "closingSymbolMissing": null,
-    "resultBudgetReached": null,
-    "segmentDictionaryBudgetReached": null,
-    "inapplicableRulesOrDependencies": null
+    "typoDictionaryMissing": 7153,
+    "sensitiveDictionaryMissing": 7154,
+    "suspiciousCharacter": [
+      7155,
+      {
+        "codepoint": "text"
+      }
+    ],
+    "sharedLexiconProvenanceRequired": 7722,
+    "schemeUnsupported": 7723,
+    "rulesOrAllowlistExceeded": 7724,
+    "ruleDefinitionInvalid": 7725,
+    "allowlistTermInvalid": 7726,
+    "exactNonemptySelectionRequired": 7727,
+    "legacyLanguageScopeUnconfirmed": 7775,
+    "segmentRuleBudgetReached": 7776,
+    "characterBudgetReached": 7777,
+    "pairedSymbolsCrossNested": 7778,
+    "openingSymbolMissing": 7779,
+    "closingSymbolMissing": 7780,
+    "resultBudgetReached": 7781,
+    "segmentDictionaryBudgetReached": 7782,
+    "inapplicableRulesOrDependencies": 7783
   },
   "error.export.docxPackage": {
-    "archiveBytesExceeded": null,
-    "partCountExceeded": null,
-    "partPathUnsafe": null,
-    "symbolicLinkForbidden": null,
-    "budgetOverflow": null,
-    "expandedBytesExceeded": null,
-    "activeContentUnsupported": null,
-    "partExpansionExceeded": null,
-    "partPathDuplicate": null,
-    "activeFieldForbidden": null,
-    "altChunkUnsupported": null,
-    "mainDocumentPathUnsupported": null,
-    "contentTypesInvalid": null,
-    "macroEnabledUnsupported": null,
-    "commentRelationshipNotUnique": null,
-    "externalCommentPartForbidden": null,
-    "commentTargetMissing": null,
-    "commentPartMissing": null,
-    "partPathInvalid": null,
-    "partDirectoryMissing": null,
-    "relationshipNamespaceRequired": null,
-    "externalResourceForbidden": null,
-    "resourceRelationshipUnsafe": null
+    "archiveBytesExceeded": 7258,
+    "partCountExceeded": 7259,
+    "partPathUnsafe": 7260,
+    "symbolicLinkForbidden": 7261,
+    "budgetOverflow": 7262,
+    "expandedBytesExceeded": 7263,
+    "activeContentUnsupported": 7264,
+    "partExpansionExceeded": 7265,
+    "partPathDuplicate": 7266,
+    "activeFieldForbidden": 7267,
+    "altChunkUnsupported": 7268,
+    "mainDocumentPathUnsupported": 7269,
+    "contentTypesInvalid": 7270,
+    "macroEnabledUnsupported": 7271,
+    "commentRelationshipNotUnique": 7272,
+    "externalCommentPartForbidden": 7273,
+    "commentTargetMissing": 7274,
+    "commentPartMissing": 7275,
+    "partPathInvalid": 7276,
+    "partDirectoryMissing": 7277,
+    "relationshipNamespaceRequired": 7278,
+    "externalResourceForbidden": 7279,
+    "resourceRelationshipUnsafe": 7280
   },
   "error.export.docxReview": {
-    "commentBudgetExceeded": null,
-    "reviewIdOutOfRange": null,
-    "mathRevisionDiscussionOnly": null,
-    "commentTargetNotUnique": null,
-    "overlappingRevisionCommentOnly": null,
-    "replyParentNotExported": null,
-    "reviewCompatibilityUpgraded": null
+    "commentBudgetExceeded": 7281,
+    "reviewIdOutOfRange": 7282,
+    "mathRevisionDiscussionOnly": 7283,
+    "commentTargetNotUnique": 7284,
+    "overlappingRevisionCommentOnly": 7285,
+    "replyParentNotExported": 7286,
+    "reviewCompatibilityUpgraded": 7758
   },
   "error.export.docxStyles": {
-    "wordNamespacePrefixRequired": null,
-    "styleInheritanceCycle": null,
-    "styleInheritanceTooDeep": null
+    "wordNamespacePrefixRequired": 7287,
+    "styleInheritanceCycle": 7288,
+    "styleInheritanceTooDeep": 7289
   },
   "error.export.docxXml": {
-    "utfEightRequired": null,
-    "bytesExceeded": null,
-    "nameInvalid": null,
-    "attributeInvalid": null,
-    "closingTagMismatch": null,
-    "textInvalid": null,
-    "textOutsideRoot": null,
-    "entityInvalid": null,
-    "entityOutsideRoot": null,
-    "cdataInvalid": null,
-    "dtdOrProcessingInstructionForbidden": null,
-    "unclosed": null,
-    "rootMissing": null,
-    "multipleRoots": null
+    "utfEightRequired": 7290,
+    "bytesExceeded": 7291,
+    "nameInvalid": 7292,
+    "attributeInvalid": 7293,
+    "closingTagMismatch": 7294,
+    "textInvalid": 7295,
+    "textOutsideRoot": 7296,
+    "entityInvalid": 7297,
+    "entityOutsideRoot": 7298,
+    "cdataInvalid": 7299,
+    "dtdOrProcessingInstructionForbidden": 7300,
+    "unclosed": 7301,
+    "rootMissing": 7302,
+    "multipleRoots": 7303
   },
   "error.knowledge.sourceEdit": {
-    "utfEightRangeInvalid": null,
-    "sourcePreimageChanged": null,
-    "proposedSourceInvalid": null
+    "utfEightRangeInvalid": 7668,
+    "sourcePreimageChanged": 7669,
+    "proposedSourceInvalid": 7670
   },
   "error.knowledge.links": {
-    "percentEscapeMalformed": null,
-    "escapeMalformed": null,
-    "encodedSeparatorForbidden": null,
-    "componentEncodingInvalid": null,
-    "controlsOrBackslashesForbidden": null,
-    "inventoryPathNoncanonical": null,
-    "fragmentSeparatorUnencoded": null,
-    "fullNodeIdentityRequired": null,
-    "uuidRequired": null,
-    "fullResourceIdentityRequired": null,
-    "resourceIdentityInvalid": null,
-    "workspacePathRequired": null,
-    "workspaceAuthorityUnknown": null,
-    "platformFileUrlInvalid": null,
-    "localFileUrlRequired": null,
-    "fileAliasCanonicalizationRequired": null,
-    "fileUrlNotLocalPath": null,
-    "relativePathRequired": null,
-    "relativePathEscapesLibrary": null,
-    "pathComponentEmpty": null,
-    "canonicalFileUrlRequired": null,
-    "localFileUrlNoncanonical": null,
-    "relativePathCrossLibraryForbidden": null,
-    "admittedResourceIdentityMissing": null,
-    "canonicalResourceUrlRequired": null,
-    "resourceLocalUrlMissing": null,
-    "resourceWorkspaceIdentityMissing": null,
-    "resourcePathNotQualifiedByRoot": null,
-    "sameLibraryPathsUnqualified": null,
-    "exactAuthoredLinkRequired": null,
-    "targetOrFragmentAmbiguous": null,
-    "resolvedNodeLeftInventory": null,
-    "resolvedResourceLeftInventory": null,
-    "targetIdentityNotAdmitted": null,
-    "convertedTargetMismatch": null,
-    "linkMissingAfterReadback": null,
-    "destinationChangedAfterReadback": null,
-    "explicitSourceEditRequired": null
+    "percentEscapeMalformed": 7671,
+    "escapeMalformed": 7672,
+    "encodedSeparatorForbidden": 7673,
+    "componentEncodingInvalid": 7674,
+    "controlsOrBackslashesForbidden": 7675,
+    "inventoryPathNoncanonical": 7676,
+    "fragmentSeparatorUnencoded": 7677,
+    "fullNodeIdentityRequired": 7678,
+    "uuidRequired": 7679,
+    "fullResourceIdentityRequired": 7680,
+    "resourceIdentityInvalid": 7681,
+    "workspacePathRequired": 7682,
+    "workspaceAuthorityUnknown": 7683,
+    "platformFileUrlInvalid": 7684,
+    "localFileUrlRequired": 7685,
+    "fileAliasCanonicalizationRequired": 7686,
+    "fileUrlNotLocalPath": 7687,
+    "relativePathRequired": 7688,
+    "relativePathEscapesLibrary": 7689,
+    "pathComponentEmpty": 7690,
+    "canonicalFileUrlRequired": 7691,
+    "localFileUrlNoncanonical": 7692,
+    "relativePathCrossLibraryForbidden": 7693,
+    "admittedResourceIdentityMissing": 7694,
+    "canonicalResourceUrlRequired": 7695,
+    "resourceLocalUrlMissing": 7696,
+    "resourceWorkspaceIdentityMissing": 7697,
+    "resourcePathNotQualifiedByRoot": 7698,
+    "sameLibraryPathsUnqualified": 7699,
+    "exactAuthoredLinkRequired": 7700,
+    "targetOrFragmentAmbiguous": 7701,
+    "resolvedNodeLeftInventory": 7702,
+    "resolvedResourceLeftInventory": 7703,
+    "targetIdentityNotAdmitted": 7704,
+    "convertedTargetMismatch": 7705,
+    "linkMissingAfterReadback": 7706,
+    "destinationChangedAfterReadback": 7707,
+    "explicitSourceEditRequired": 7708
   },
   "error.knowledge.mentions": {
-    "explicitTargetRequired": null,
-    "targetNoLongerAuthorized": null,
-    "sourceWriterNotUniqueWholeGrapheme": null,
-    "ordinaryTextLeafRequired": null,
-    "targetTermChanged": null,
-    "nativeLinkBindingUnproven": null
+    "explicitTargetRequired": 7709,
+    "targetNoLongerAuthorized": 7710,
+    "sourceWriterNotUniqueWholeGrapheme": 7711,
+    "ordinaryTextLeafRequired": 7712,
+    "targetTermChanged": 7713,
+    "nativeLinkBindingUnproven": 7714
   },
   "error.knowledge.processingSettings": {
-    "versionUnsupported": null,
-    "localeCodeInvalid": null,
-    "explicitBoundedSettingsRequired": null,
-    "dependencyIdentityVersionRequired": null,
-    "universalScopeConflict": null,
-    "ruleScopeInvalid": null,
-    "ruleDependencyIdentityVersionRequired": null
+    "versionUnsupported": 7715,
+    "localeCodeInvalid": 7716,
+    "explicitBoundedSettingsRequired": 7717,
+    "dependencyIdentityVersionRequired": 7718,
+    "universalScopeConflict": 7719,
+    "ruleScopeInvalid": 7720,
+    "ruleDependencyIdentityVersionRequired": 7721
   },
   "error.export.recoveryBackup": {
-    "originalManifestMismatch": null,
-    "zipBytesExceeded": null
+    "originalManifestMismatch": 7743,
+    "zipBytesExceeded": 8541
   },
   "contentLanguage": {
-    "output": null,
-    "annotation": null,
-    "help": null
+    "output": 7812,
+    "annotation": 7813,
+    "help": 7814
   },
   "error.api.sync": {
-    "pairingIdentityMismatch": null,
-    "adoptionPreviewBudget": null,
-    "nativeValidationNoteBudget": null,
-    "nativeInputMissing": null,
-    "nativeValidationWorkerBudget": null,
-    "nativeValidationTimedOut": null,
-    "nativeResultInvalid": null,
-    "nativeProductsInvalid": null,
-    "nativeProductByteBudget": null
+    "pairingIdentityMismatch": 7835,
+    "adoptionPreviewBudget": 7836,
+    "nativeValidationNoteBudget": 10485,
+    "nativeInputMissing": 10486,
+    "nativeValidationWorkerBudget": 10487,
+    "nativeValidationTimedOut": 10488,
+    "nativeResultInvalid": 10489,
+    "nativeProductsInvalid": 10490,
+    "nativeProductByteBudget": 10491
   },
   "engine.style.label": {
-    "bodyFont": null,
-    "bodySize": null,
-    "layoutLanguage": null,
-    "layoutRegion": null,
-    "codeFont": null,
-    "paragraphLeading": null,
-    "tableStroke": null
+    "bodyFont": 7847,
+    "bodySize": 7848,
+    "layoutLanguage": 7849,
+    "layoutRegion": 7850,
+    "codeFont": 7851,
+    "paragraphLeading": 7852,
+    "tableStroke": 7853
   },
   "error.data.embeddedQuery": {
-    "queryNativeWriterNotUnique": null,
-    "unknownQueryArrangement": null,
-    "adjacentQueryAbsent": null,
-    "adjacentQueryWriterNotUnique": null,
-    "authorContentBlocksQueryMove": null,
-    "queryOccurrenceNotDirectDefinition": null,
-    "duplicateQueryKeyBlocksWriter": null,
-    "queryOccurrenceBasisExpired": null,
-    "querySourceWriterUnavailable": null,
-    "querySourceProposalExceedsBudget": null,
-    "queryCannotRoundTripBasicBuilder": null,
-    "queryCarrierAstLocationLost": null,
-    "queryCarrierArgumentAmbiguous": null,
-    "queryCarrierComputed": null,
-    "queryBuilderCannotPreserveChangedValueSource": null,
-    "queryBuilderNativeReadbackFailed": null,
-    "queryBuilderPlanReadbackMismatch": null
+    "queryNativeWriterNotUnique": 7854,
+    "unknownQueryArrangement": 7855,
+    "adjacentQueryAbsent": 7856,
+    "adjacentQueryWriterNotUnique": 7857,
+    "authorContentBlocksQueryMove": 7858,
+    "queryOccurrenceNotDirectDefinition": 7859,
+    "duplicateQueryKeyBlocksWriter": 7860,
+    "queryOccurrenceBasisExpired": 7861,
+    "querySourceWriterUnavailable": 7862,
+    "querySourceProposalExceedsBudget": 7863,
+    "queryCannotRoundTripBasicBuilder": 7864,
+    "queryCarrierAstLocationLost": 7865,
+    "queryCarrierArgumentAmbiguous": 7866,
+    "queryCarrierComputed": 7867,
+    "queryBuilderCannotPreserveChangedValueSource": 7868,
+    "queryBuilderNativeReadbackFailed": 7869,
+    "queryBuilderPlanReadbackMismatch": 7870
   },
   "error.data.narrow": {
-    "narrowFieldProfileUnavailable": null,
-    "selectedFieldConstraintRejectedProposal": null
+    "narrowFieldProfileUnavailable": 7871,
+    "selectedFieldConstraintRejectedProposal": 7872
   },
   "error.data.native": {
-    "nativeWriterOutputBudgetExceeded": null,
-    "integerOutsideI64": null,
-    "invalidFloat": null,
-    "nonfiniteFloat": null,
-    "decimalOutsideNativeRange": null,
-    "invalidCivilDate": null,
-    "invalidCivilTime": null,
-    "invalidLocalDatetime": null,
-    "invalidIntegerSeconds": null,
-    "duplicateRecordMember": null,
-    "nativeValueTraversalBudgetExceeded": null,
-    "nativeValueByteOrNodeBudgetExceeded": null,
-    "nativeExpressionByteBudgetExceeded": null,
-    "invalidTypstSyntax": null,
-    "nativeExpressionMissing": null,
-    "nativeExpressionUndecodable": null,
-    "invalidExactDecimal": null,
-    "invalidDecimal": null,
-    "decoderTraversalBudget": null,
-    "recordKeyDuplicate": null,
-    "expressionComputed": null,
-    "expressionUnsupported": null
+    "nativeWriterOutputBudgetExceeded": 7873,
+    "integerOutsideI64": 7874,
+    "invalidFloat": 7875,
+    "nonfiniteFloat": 7876,
+    "decimalOutsideNativeRange": 7877,
+    "invalidCivilDate": 7878,
+    "invalidCivilTime": 7879,
+    "invalidLocalDatetime": 7880,
+    "invalidIntegerSeconds": 7881,
+    "duplicateRecordMember": 7882,
+    "nativeValueTraversalBudgetExceeded": 7883,
+    "nativeValueByteOrNodeBudgetExceeded": 7884,
+    "nativeExpressionByteBudgetExceeded": 7885,
+    "invalidTypstSyntax": 7886,
+    "nativeExpressionMissing": 7887,
+    "nativeExpressionUndecodable": 7888,
+    "invalidExactDecimal": 7889,
+    "invalidDecimal": 7890,
+    "decoderTraversalBudget": 8486,
+    "recordKeyDuplicate": 8487,
+    "expressionComputed": 8488,
+    "expressionUnsupported": 8521
   },
   "error.data.projection": {
-    "rootControlUnavailable": null,
-    "validatorMissing": null,
-    "resourceNotLive": null,
-    "structuredSourceByteBudgetExceeded": null,
-    "directMetadataBindingUnavailableOrAmbiguous": null,
-    "certifiedAstDeclarationMissing": null,
-    "rootMetadataRequiresOneDictionary": null,
-    "rootMetadataNotDirectDictionary": null,
-    "dynamicDictionaryKey": null,
-    "rootMetadataSpreadUnsupported": null,
-    "duplicateDecodedRootKey": null,
-    "idRequiresDirectLowercaseUuidV4": null,
-    "typesRequiresDirectArrayAndStrings": null,
-    "typesRequiresDirectStringArray": null,
-    "typesContainsNonString": null,
-    "controlTypesUnqualifiedOrConflicting": null,
-    "fieldNotContributedByCurrentTypes": null,
-    "computedOrProviderUnavailableFieldReadOnly": null,
-    "nativeWriterExactReadbackFailed": null,
-    "valuePathHasNoExactAuthorExpression": null,
-    "computedValueOverwriteForbidden": null,
-    "missingNestedMemberNotWritableSlot": null,
-    "fieldEditChangedControlAuthority": null,
-    "fieldPatchNativeValueOrOrderMismatch": null,
-    "recordBranchRequiresRecordTarget": null,
-    "structuralEditCannotPreserveUntouchedSlots": null,
-    "recordMemberReorderRequiresSourceEdit": null,
-    "unknownAuthorMembersReadOnly": null,
-    "changedMemberAbsentFromNewBranch": null,
-    "certifiedMemberSeparatorMissing": null,
-    "unboundMemberAdditionForbidden": null,
-    "unboundNestedMemberCreationForbidden": null,
-    "arrayTransformationWorkBudgetExceeded": null,
-    "arrayItemPreservationBasisUncertified": null,
-    "arrayCannotOverwriteOrInventUnknownMembers": null,
-    "unboundAuthorMemberWriterUnavailable": null,
-    "nestedSourceMemberMissing": null,
-    "invalidItemOrdinal": null,
-    "typedPathSchemaMismatch": null,
-    "typeCompositionInvalidOrConflicting": null,
-    "computedTypes": null,
-    "typeChangeRequiresSameDraftFieldRepair": null,
-    "typeClosureUnavailable": null,
-    "coreAllocatedUuidV4Required": null,
-    "typeCompositionUnavailable": null,
-    "captureFieldUnbound": {
-      "fieldKey": "text"
-    },
-    "captureFieldSuppliedByKeyAndId": {
-      "fieldId": "text"
-    },
-    "nativeDefaultSourceMissing": null,
-    "requiredCaptureFieldMissing": {
-      "fieldKey": "text"
-    },
-    "creationTemplateWriterMismatch": null,
-    "nameDictionaryControlUnavailable": null,
-    "installedNameSemanticsUnavailable": {
-      "fieldId": "text"
-    },
-    "unknownNameMembersPreserved": {
-      "fieldId": "text"
-    },
-    "nameFieldStateUnavailable": {
-      "fieldId": "text",
-      "cellState": "text"
-    },
-    "requiredFieldAbsent": {
-      "fieldId": "text"
-    },
-    "fieldEditMustPreserveQualifiedControls": null,
-    "selectedFieldIdNotInstalled": null,
-    "selectedFieldNotContributedByCurrentTypes": null,
-    "resourceSelectorNotScalarRef": null,
-    "requiredResourceNotExactLiveAdmittedObject": null,
-    "resourceMetadataSlotUnavailable": null,
-    "resourceBelongsToDifferentAuthorOwner": null,
-    "ownerContextSlotUnavailable": null,
-    "requiredEventRangeUnavailable": null,
-    "unsupportedTypeValidatorInvocation": null,
-    "validationUnavailable": null,
-    "fieldEditValidationFailed": {
-      "field": "text",
-      "state": "text"
-    },
-    "typedReferenceClosureIncomplete": null,
-    "captureFieldValidationFailed": {
-      "field": "text"
-    },
-    "fieldValueInvalid": {
-      "field": "text"
-    },
-    "fieldValueUnavailable": {
-      "field": "text"
-    },
-    "constraintFieldSelectorRequired": null,
-    "constraintFieldClosureMissing": null,
-    "constraintInputNotValue": {
-      "field": "text"
-    },
-    "unboundRootOutsideTypedClosure": null,
-    "fieldTypedValueUnavailable": {
-      "field": "text"
-    },
-    "fieldAuthorMembersUnbound": {
-      "field": "text"
-    },
-    "fieldRefClosureComputed": {
-      "field": "text"
-    }
+    "rootControlUnavailable": 7891,
+    "validatorMissing": 7892,
+    "resourceNotLive": 7893,
+    "structuredSourceByteBudgetExceeded": 7894,
+    "directMetadataBindingUnavailableOrAmbiguous": 7895,
+    "certifiedAstDeclarationMissing": 7896,
+    "rootMetadataRequiresOneDictionary": 7897,
+    "rootMetadataNotDirectDictionary": 7898,
+    "dynamicDictionaryKey": 7899,
+    "rootMetadataSpreadUnsupported": 7900,
+    "duplicateDecodedRootKey": 7901,
+    "idRequiresDirectLowercaseUuidV4": 7902,
+    "typesRequiresDirectArrayAndStrings": 7903,
+    "typesRequiresDirectStringArray": 7904,
+    "typesContainsNonString": 7905,
+    "controlTypesUnqualifiedOrConflicting": 7906,
+    "fieldNotContributedByCurrentTypes": 7907,
+    "computedOrProviderUnavailableFieldReadOnly": 7908,
+    "nativeWriterExactReadbackFailed": 7909,
+    "valuePathHasNoExactAuthorExpression": 7910,
+    "computedValueOverwriteForbidden": 7911,
+    "missingNestedMemberNotWritableSlot": 7912,
+    "fieldEditChangedControlAuthority": 7913,
+    "fieldPatchNativeValueOrOrderMismatch": 7914,
+    "recordBranchRequiresRecordTarget": 7915,
+    "structuralEditCannotPreserveUntouchedSlots": 7916,
+    "recordMemberReorderRequiresSourceEdit": 7917,
+    "unknownAuthorMembersReadOnly": 7918,
+    "changedMemberAbsentFromNewBranch": 7919,
+    "certifiedMemberSeparatorMissing": 7920,
+    "unboundMemberAdditionForbidden": 7921,
+    "unboundNestedMemberCreationForbidden": 7922,
+    "arrayTransformationWorkBudgetExceeded": 7923,
+    "arrayItemPreservationBasisUncertified": 7924,
+    "arrayCannotOverwriteOrInventUnknownMembers": 7925,
+    "unboundAuthorMemberWriterUnavailable": 7926,
+    "nestedSourceMemberMissing": 7927,
+    "invalidItemOrdinal": 7928,
+    "typedPathSchemaMismatch": 7929,
+    "typeCompositionInvalidOrConflicting": 7930,
+    "computedTypes": 7931,
+    "typeChangeRequiresSameDraftFieldRepair": 7932,
+    "typeClosureUnavailable": 7933,
+    "coreAllocatedUuidV4Required": 7934,
+    "typeCompositionUnavailable": 7935,
+    "captureFieldUnbound": [
+      7936,
+      {
+        "fieldKey": "text"
+      }
+    ],
+    "captureFieldSuppliedByKeyAndId": [
+      7937,
+      {
+        "fieldId": "text"
+      }
+    ],
+    "nativeDefaultSourceMissing": 7938,
+    "requiredCaptureFieldMissing": [
+      7939,
+      {
+        "fieldKey": "text"
+      }
+    ],
+    "creationTemplateWriterMismatch": 7940,
+    "nameDictionaryControlUnavailable": 8451,
+    "installedNameSemanticsUnavailable": [
+      8452,
+      {
+        "fieldId": "text"
+      }
+    ],
+    "unknownNameMembersPreserved": [
+      8453,
+      {
+        "fieldId": "text"
+      }
+    ],
+    "nameFieldStateUnavailable": [
+      8454,
+      {
+        "fieldId": "text",
+        "cellState": "text"
+      }
+    ],
+    "requiredFieldAbsent": [
+      8455,
+      {
+        "fieldId": "text"
+      }
+    ],
+    "fieldEditMustPreserveQualifiedControls": 8456,
+    "selectedFieldIdNotInstalled": 8457,
+    "selectedFieldNotContributedByCurrentTypes": 8458,
+    "resourceSelectorNotScalarRef": 8459,
+    "requiredResourceNotExactLiveAdmittedObject": 8460,
+    "resourceMetadataSlotUnavailable": 8461,
+    "resourceBelongsToDifferentAuthorOwner": 8462,
+    "ownerContextSlotUnavailable": 8463,
+    "requiredEventRangeUnavailable": 8464,
+    "unsupportedTypeValidatorInvocation": 8465,
+    "validationUnavailable": 8489,
+    "fieldEditValidationFailed": [
+      8506,
+      {
+        "field": "text",
+        "state": "text"
+      }
+    ],
+    "typedReferenceClosureIncomplete": 8507,
+    "captureFieldValidationFailed": [
+      8508,
+      {
+        "field": "text"
+      }
+    ],
+    "fieldValueInvalid": [
+      8515,
+      {
+        "field": "text"
+      }
+    ],
+    "fieldValueUnavailable": [
+      8516,
+      {
+        "field": "text"
+      }
+    ],
+    "constraintFieldSelectorRequired": 8517,
+    "constraintFieldClosureMissing": 8518,
+    "constraintInputNotValue": [
+      8519,
+      {
+        "field": "text"
+      }
+    ],
+    "unboundRootOutsideTypedClosure": 8525,
+    "fieldTypedValueUnavailable": [
+      8526,
+      {
+        "field": "text"
+      }
+    ],
+    "fieldAuthorMembersUnbound": [
+      8527,
+      {
+        "field": "text"
+      }
+    ],
+    "fieldRefClosureComputed": [
+      8528,
+      {
+        "field": "text"
+      }
+    ]
   },
   "error.data.definitionPreflight": {
-    "hostBudgetExhausted": null,
-    "requiredNestedQueryParameterMissing": null,
-    "unknownCalleeParameter": null
+    "hostBudgetExhausted": 8056,
+    "requiredNestedQueryParameterMissing": 8057,
+    "unknownCalleeParameter": 8058
   },
   "error.data.queryAdvanced": {
-    "definitionOwnerHistoryMissingOrAmbiguous": null,
-    "definitionRevisionMissingOrAmbiguous": null,
-    "definitionCallExpansionBudgetExhausted": null,
-    "queryRequiresOneProducerNode": null,
-    "definitionCallCycle": null,
-    "parameterNameCollidesOrInvalidIdentifier": null,
-    "requiredParameterMissing": {
-      "parameterName": "text"
-    },
-    "unknownQueryParameter": null,
-    "queryPlanExpansionBudgetExhausted": null,
-    "unknownCalleeParameter": null,
-    "savedCallArgumentShapeMismatch": null,
-    "requiredCalleeParameterMissing": null,
-    "savedCallTerminalEditNeedsDefinitionValidation": null,
-    "unionAllTerminalTypesOrColumnsMismatch": null,
-    "unknownRelationOrDirection": null,
-    "queryScopeExpansionBudgetExhausted": null,
-    "unsupportedLifecycleScope": null,
-    "celSourceBudgetExceeded": null,
-    "queryProductExpansionBudgetExhausted": null,
-    "queryColumnExpansionBudgetExceeded": null,
-    "literalFieldIdRequired": null,
-    "unknownCanonicalFieldId": null,
-    "queryReadClosureBudgetExceeded": null,
-    "unknownQueryType": null,
-    "unknownRelationId": null,
-    "exactDefinitionBaselineMissing": null,
-    "parameterShapeMismatch": {
-      "parameterName": "text"
-    },
-    "tagStructureClosureBudgetExhausted": null,
-    "frozenQualifiedTagStructureUnavailable": null,
-    "tagInSubtreeArityMismatch": null,
-    "tagRootRequiresFrozenTypedParameter": null,
-    "tagRootRequiresFrozenParameterOrLiteral": null,
-    "savedCallArgumentUndecided": null,
-    "definitionSchemaBaselineMissingOrAmbiguous": null,
-    "definitionSchemaRequiresExplicitMigration": null,
-    "hostBudgetExhausted": null,
-    "frozenDirectoryBindingMissing": null,
-    "terminalScopeMustBeInScanBranches": null,
-    "relatedDirectionInvalid": null,
-    "unknownRegisteredRelationId": null,
-    "relatedRequiresDeclaredNodeIdentities": null,
-    "parameterCollidesWithTerminalColumn": null,
-    "sortNullPlacementInvalid": null,
-    "sortRequiresDeclaredScalarComparator": null,
-    "sortInputUndecided": null,
-    "consumedFieldDecoderBudgetExhausted": null,
-    "tagStructureInputUnavailable": null,
-    "temporalExpansionPartial": null,
-    "distinctRequiresTypedEqualityKeys": null,
-    "distinctKeyUndecided": null,
-    "unnestBindingCollidesWithTerminalColumn": null,
-    "unnestRequiresArray": null,
-    "whereRequiresBooleanResult": null,
-    "unknownAggregate": null,
-    "countRejectsExpression": null,
-    "aggregateExpressionRequired": null,
-    "sumRequiresIntegerOrExactDecimal": null,
-    "minMaxRequiresScalarComparator": null,
-    "duplicateGroupColumn": null,
-    "duplicateProjectionColumn": null,
-    "unnestInputUndecided": null,
-    "filterUndecided": null,
-    "groupKeyUndecided": null,
-    "aggregateInputUndecided": null,
-    "invalidSavedInteger": null,
-    "savedQueryRequiresNativeScalars": null,
-    "relatedSourceProjectionUnavailable": null,
-    "relatedEndpointQualificationUnavailable": null,
-    "relatedAssertionUndecided": null,
-    "relatedEndpointUnavailable": null,
-    "relatedScanCoveragePartial": null,
-    "unionRequiresProducer": null
+    "definitionOwnerHistoryMissingOrAmbiguous": 8059,
+    "definitionRevisionMissingOrAmbiguous": 8060,
+    "definitionCallExpansionBudgetExhausted": 8061,
+    "queryRequiresOneProducerNode": 8062,
+    "definitionCallCycle": 8063,
+    "parameterNameCollidesOrInvalidIdentifier": 8064,
+    "requiredParameterMissing": [
+      8065,
+      {
+        "parameterName": "text"
+      }
+    ],
+    "unknownQueryParameter": 8066,
+    "queryPlanExpansionBudgetExhausted": 8067,
+    "unknownCalleeParameter": 8068,
+    "savedCallArgumentShapeMismatch": 8069,
+    "requiredCalleeParameterMissing": 8070,
+    "savedCallTerminalEditNeedsDefinitionValidation": 8071,
+    "unionAllTerminalTypesOrColumnsMismatch": 8072,
+    "unknownRelationOrDirection": 8073,
+    "queryScopeExpansionBudgetExhausted": 8074,
+    "unsupportedLifecycleScope": 8075,
+    "celSourceBudgetExceeded": 8082,
+    "queryProductExpansionBudgetExhausted": 8083,
+    "queryColumnExpansionBudgetExceeded": 8084,
+    "literalFieldIdRequired": 8085,
+    "unknownCanonicalFieldId": 8086,
+    "queryReadClosureBudgetExceeded": 8087,
+    "unknownQueryType": 8088,
+    "unknownRelationId": 8089,
+    "exactDefinitionBaselineMissing": 8090,
+    "parameterShapeMismatch": [
+      8091,
+      {
+        "parameterName": "text"
+      }
+    ],
+    "tagStructureClosureBudgetExhausted": 8092,
+    "frozenQualifiedTagStructureUnavailable": 8093,
+    "tagInSubtreeArityMismatch": 8094,
+    "tagRootRequiresFrozenTypedParameter": 8095,
+    "tagRootRequiresFrozenParameterOrLiteral": 8096,
+    "savedCallArgumentUndecided": 8097,
+    "definitionSchemaBaselineMissingOrAmbiguous": 8098,
+    "definitionSchemaRequiresExplicitMigration": 8099,
+    "hostBudgetExhausted": 8100,
+    "frozenDirectoryBindingMissing": 8101,
+    "terminalScopeMustBeInScanBranches": 8102,
+    "relatedDirectionInvalid": 8103,
+    "unknownRegisteredRelationId": 8104,
+    "relatedRequiresDeclaredNodeIdentities": 8105,
+    "parameterCollidesWithTerminalColumn": 8106,
+    "sortNullPlacementInvalid": 8107,
+    "sortRequiresDeclaredScalarComparator": 8108,
+    "sortInputUndecided": 8109,
+    "consumedFieldDecoderBudgetExhausted": 8110,
+    "tagStructureInputUnavailable": 8111,
+    "temporalExpansionPartial": 8112,
+    "distinctRequiresTypedEqualityKeys": 8113,
+    "distinctKeyUndecided": 8114,
+    "unnestBindingCollidesWithTerminalColumn": 8115,
+    "unnestRequiresArray": 8116,
+    "whereRequiresBooleanResult": 8117,
+    "unknownAggregate": 8118,
+    "countRejectsExpression": 8119,
+    "aggregateExpressionRequired": 8120,
+    "sumRequiresIntegerOrExactDecimal": 8121,
+    "minMaxRequiresScalarComparator": 8122,
+    "duplicateGroupColumn": 8123,
+    "duplicateProjectionColumn": 8124,
+    "unnestInputUndecided": 8125,
+    "filterUndecided": 8126,
+    "groupKeyUndecided": 8127,
+    "aggregateInputUndecided": 8128,
+    "invalidSavedInteger": 8129,
+    "savedQueryRequiresNativeScalars": 8130,
+    "relatedSourceProjectionUnavailable": 8534,
+    "relatedEndpointQualificationUnavailable": 8535,
+    "relatedAssertionUndecided": 8536,
+    "relatedEndpointUnavailable": 8537,
+    "relatedScanCoveragePartial": 8538,
+    "unionRequiresProducer": 9798
   },
   "error.data.queryNativeProducts": {
-    "finalDocumentTitleProducerUnqualified": null,
-    "finalHtmlBodyIslandUnsupported": null,
-    "finalDocumentTitleProducersDisagree": null
+    "finalDocumentTitleProducerUnqualified": 8131,
+    "finalHtmlBodyIslandUnsupported": 8132,
+    "finalDocumentTitleProducersDisagree": 9382
   },
   "error.data.queryProviders": {
-    "queryProviderUnavailable": null,
-    "queryProviderDependencyBudgetExhausted": null
+    "queryProviderUnavailable": 8133,
+    "queryProviderDependencyBudgetExhausted": 8134
   },
   "error.data.recurrence": {
-    "requiredTextMemberMissing": {
-      "memberKey": "text"
-    },
-    "requiredIntegerMemberMissing": {
-      "memberKey": "text"
-    },
-    "memberRequiresArray": {
-      "memberKey": "text"
-    },
-    "invalidWeekday": null,
-    "exactProviderVersionUnavailable": {
-      "providerFamily": "text"
-    },
-    "invalidOccurrenceDate": null,
-    "noncanonicalOccurrenceDate": null,
-    "recurrenceRequiresCompleteDateOrInstant": null,
-    "recurrenceRequiresRecord": null,
-    "invalidRecurrenceFrequency": null,
-    "recurrenceIntervalOutOfRange": null,
-    "recurrenceCountOutOfRange": null,
-    "countAndUntilMutuallyExclusive": null,
-    "invalidRecurrenceSelector": {
-      "selectorKey": "text"
-    },
-    "invalidWeekdayOrdinal": null,
-    "weekdayOrdinalRequiresMonthlyOrYearly": null,
-    "invalidWeekStart": null,
-    "explicitFoldAndGapPolicyRequired": null,
-    "exceptionOnsetRequired": null,
-    "duplicateExceptionsForOriginalOnset": null,
-    "recurrenceDateInstantDomainsDisagree": null,
-    "recurrenceRangeRequiresBoundedStart": null,
-    "recurrenceRangeRequiresBoundedExclusiveEnd": null,
-    "recurrenceRangeDomainsDisagree": null,
-    "recurrenceRangeEmptyOrReversed": null,
-    "exceptionRequiresRecord": null,
-    "cancelForbidsReplacementData": null,
-    "replaceRequiresActualChange": null,
-    "invalidExceptionAction": null,
-    "exceptionOnsetReplacementDomainsDisagree": null,
-    "replacementTitleOrNoteRequiresText": null,
-    "invalidReplacementStatus": null,
-    "occurrenceRangeCoverageUnavailable": null,
-    "occurrenceTemplateDomainsDisagree": null,
-    "recurrenceInputByteBudgetExhausted": null,
-    "recurrenceBudgetExhausted": null,
-    "windowRequiresFiniteEndpoint": null,
-    "recurrenceInputsDomainsDisagree": null,
-    "replacementTemplateDomainsDisagree": null,
-    "windowEmptyOrReversed": null,
-    "untilPrecedesDerivedAnchor": null,
-    "unboundedWindowRequiresFiniteTermination": null,
-    "recurrenceProofBudgetExhausted": null,
-    "calendarCoverageExhausted": null,
-    "recurrenceByteBudgetExhausted": null,
-    "exceptionOnsetOutsideBaseAndRdate": null,
-    "recurrenceDecisionBudgetExhausted": null,
-    "recurrenceOccurrenceBudgetExhausted": null,
-    "recurrenceOutputByteBudgetExhausted": null,
-    "recurrenceBudgetRequiresRecord": null,
-    "recurrenceBudgetMemberUnknownOrMissing": null,
-    "negativeRecurrenceBudget": null,
-    "eventExpansionBudgetExhausted": null,
-    "eventInputByteBudgetExhausted": null,
-    "eventTitleNoteOrStatusInvalid": null,
-    "eventOutputByteBudgetExhausted": null,
-    "validationUnavailable": null,
-    "overlapInvalid": null,
-    "overlapUnavailable": null,
-    "eventOverlapInvalid": null,
-    "eventOverlapUnavailable": null,
-    "eventRangeRequired": null
+    "requiredTextMemberMissing": [
+      8135,
+      {
+        "memberKey": "text"
+      }
+    ],
+    "requiredIntegerMemberMissing": [
+      8136,
+      {
+        "memberKey": "text"
+      }
+    ],
+    "memberRequiresArray": [
+      8137,
+      {
+        "memberKey": "text"
+      }
+    ],
+    "invalidWeekday": 8138,
+    "exactProviderVersionUnavailable": [
+      8139,
+      {
+        "providerFamily": "text"
+      }
+    ],
+    "invalidOccurrenceDate": 8140,
+    "noncanonicalOccurrenceDate": 8141,
+    "recurrenceRequiresCompleteDateOrInstant": 8142,
+    "recurrenceRequiresRecord": 8143,
+    "invalidRecurrenceFrequency": 8144,
+    "recurrenceIntervalOutOfRange": 8145,
+    "recurrenceCountOutOfRange": 8146,
+    "countAndUntilMutuallyExclusive": 8147,
+    "invalidRecurrenceSelector": [
+      8148,
+      {
+        "selectorKey": "text"
+      }
+    ],
+    "invalidWeekdayOrdinal": 8149,
+    "weekdayOrdinalRequiresMonthlyOrYearly": 8150,
+    "invalidWeekStart": 8151,
+    "explicitFoldAndGapPolicyRequired": 8152,
+    "exceptionOnsetRequired": 8153,
+    "duplicateExceptionsForOriginalOnset": 8154,
+    "recurrenceDateInstantDomainsDisagree": 8155,
+    "recurrenceRangeRequiresBoundedStart": 8156,
+    "recurrenceRangeRequiresBoundedExclusiveEnd": 8157,
+    "recurrenceRangeDomainsDisagree": 8158,
+    "recurrenceRangeEmptyOrReversed": 8159,
+    "exceptionRequiresRecord": 8160,
+    "cancelForbidsReplacementData": 8161,
+    "replaceRequiresActualChange": 8162,
+    "invalidExceptionAction": 8163,
+    "exceptionOnsetReplacementDomainsDisagree": 8164,
+    "replacementTitleOrNoteRequiresText": 8165,
+    "invalidReplacementStatus": 8166,
+    "occurrenceRangeCoverageUnavailable": 8167,
+    "occurrenceTemplateDomainsDisagree": 8168,
+    "recurrenceInputByteBudgetExhausted": 8169,
+    "recurrenceBudgetExhausted": 8170,
+    "windowRequiresFiniteEndpoint": 8171,
+    "recurrenceInputsDomainsDisagree": 8172,
+    "replacementTemplateDomainsDisagree": 8173,
+    "windowEmptyOrReversed": 8174,
+    "untilPrecedesDerivedAnchor": 8175,
+    "unboundedWindowRequiresFiniteTermination": 8176,
+    "recurrenceProofBudgetExhausted": 8177,
+    "calendarCoverageExhausted": 8178,
+    "recurrenceByteBudgetExhausted": 8179,
+    "exceptionOnsetOutsideBaseAndRdate": 8180,
+    "recurrenceDecisionBudgetExhausted": 8181,
+    "recurrenceOccurrenceBudgetExhausted": 8182,
+    "recurrenceOutputByteBudgetExhausted": 8183,
+    "recurrenceBudgetRequiresRecord": 8184,
+    "recurrenceBudgetMemberUnknownOrMissing": 8185,
+    "negativeRecurrenceBudget": 8186,
+    "eventExpansionBudgetExhausted": 8187,
+    "eventInputByteBudgetExhausted": 8466,
+    "eventTitleNoteOrStatusInvalid": 8467,
+    "eventOutputByteBudgetExhausted": 8468,
+    "validationUnavailable": 8510,
+    "overlapInvalid": 8511,
+    "overlapUnavailable": 8512,
+    "eventOverlapInvalid": 8513,
+    "eventOverlapUnavailable": 8514,
+    "eventRangeRequired": 9383
   },
   "error.data.relations": {
-    "proposedEdgeCreatesConfiguredCycle": {
-      "relationId": "text"
-    },
-    "targetInventoryAmbiguous": null,
-    "sourceAssertionCardinalityExceeded": {
-      "relationId": "text"
-    },
-    "newTargetRequiresExactLiveAdmittedNode": {
-      "relationId": "text"
-    },
-    "cycleAdmissionRequiresCompleteAuthorizedGraph": {
-      "relationId": "text"
-    },
-    "exactAuthorOwnerQualificationUnavailable": null,
-    "graphSourceAssertionUnavailable": null,
-    "completeAuthorizedGraphConstraintScopeUnavailable": null,
-    "graphConstraintSourceClosureUnavailableOrOverBudget": null,
-    "proposedControlProjectionUnavailable": null,
-    "invalidAuthorField": {
-      "relationId": "text"
-    },
-    "authorFieldUnavailable": {
-      "relationId": "text"
-    },
-    "relationTargetNotRefString": {
-      "relationId": "text"
-    },
-    "selfRelationForbidden": {
-      "relationId": "text"
-    },
-    "targetQualificationUnavailable": {
-      "relationId": "text"
-    },
-    "targetTypeClosureUnavailable": {
-      "relationId": "text"
-    },
-    "targetTypeIncompatible": {
-      "relationId": "text"
-    }
+    "proposedEdgeCreatesConfiguredCycle": [
+      8188,
+      {
+        "relationId": "text"
+      }
+    ],
+    "targetInventoryAmbiguous": 8189,
+    "sourceAssertionCardinalityExceeded": [
+      8190,
+      {
+        "relationId": "text"
+      }
+    ],
+    "newTargetRequiresExactLiveAdmittedNode": [
+      8191,
+      {
+        "relationId": "text"
+      }
+    ],
+    "cycleAdmissionRequiresCompleteAuthorizedGraph": [
+      8192,
+      {
+        "relationId": "text"
+      }
+    ],
+    "exactAuthorOwnerQualificationUnavailable": 8469,
+    "graphSourceAssertionUnavailable": 8470,
+    "completeAuthorizedGraphConstraintScopeUnavailable": 8471,
+    "graphConstraintSourceClosureUnavailableOrOverBudget": 8472,
+    "proposedControlProjectionUnavailable": 8473,
+    "invalidAuthorField": [
+      8474,
+      {
+        "relationId": "text"
+      }
+    ],
+    "authorFieldUnavailable": [
+      8475,
+      {
+        "relationId": "text"
+      }
+    ],
+    "relationTargetNotRefString": [
+      8476,
+      {
+        "relationId": "text"
+      }
+    ],
+    "selfRelationForbidden": [
+      8477,
+      {
+        "relationId": "text"
+      }
+    ],
+    "targetQualificationUnavailable": [
+      8478,
+      {
+        "relationId": "text"
+      }
+    ],
+    "targetTypeClosureUnavailable": [
+      8479,
+      {
+        "relationId": "text"
+      }
+    ],
+    "targetTypeIncompatible": [
+      8480,
+      {
+        "relationId": "text"
+      }
+    ]
   },
   "error.data.schema": {
-    "schemaInstallationByteBudgetExceeded": null,
-    "duplicateType": {
-      "typeToken": "text"
-    },
-    "unknownType": {
-      "typeToken": "text"
-    },
-    "valueSemanticMismatch": {
-      "valuePath": "text",
-      "semantic": "text"
-    },
-    "unknownEnumValue": {
-      "valuePath": "text"
-    },
-    "listCardinalityMismatch": {
-      "valuePath": "text"
-    },
-    "arrayExpected": {
-      "valuePath": "text"
-    },
-    "recordExpected": {
-      "valuePath": "text"
-    },
-    "unionRequiresExactlyOneBranchMember": null,
-    "unionTagMissing": null,
-    "unionTagAmbiguous": null,
-    "unionNativeDomainNoMatch": null,
-    "unionNativeDomainAmbiguous": null,
-    "invalidUnionDiscriminator": null,
-    "unsupportedSchemaVersion": null,
-    "typeAliasUnresolved": null,
-    "fieldKeyReserved": null,
-    "fieldDefaultPolicyRequired": null,
-    "nativeDefaultSourceRequired": null,
-    "nativeCreationDefaultInvalidOrUnavailable": null,
-    "unknownFieldDefaultPolicy": null,
-    "typeFieldUnresolved": null,
-    "conflictingTypeMissing": null,
-    "typeConflictAsymmetric": null,
-    "typeValidatorReadsOutsideRequiresClosure": null,
-    "unknownBuiltinImplementation": null,
-    "builtinAbiMismatch": null,
-    "invalidProviderBudget": null,
-    "duplicatePublicTemporalFunctions": null,
-    "duplicateProviderKeyVersionInFamily": null,
-    "validatorProviderMissing": null,
-    "validatorOperationUnregistered": null,
-    "validationSignatureUnregistered": null,
-    "relationSourceTypeMissing": null,
-    "relationFieldNotOwnedBySourceType": null,
-    "relationFieldMissing": null,
-    "relationShapeContractMismatch": null,
-    "relationPolicyOrSymmetricInverseInvalid": null,
-    "relationTargetTypeIdsRequired": null,
-    "relationTargetTypeUnresolved": null,
-    "unknownRelationTargetPolicy": null,
-    "seriesCalendarProviderMissing": null,
-    "seriesZoneProviderMissing": null,
-    "unsupportedSeriesRuleOrProviderFamily": null,
-    "unknownSeriesKindsOrMultiplicity": null,
-    "invalidSeriesSubtreeRoot": null,
-    "unknownSeriesScope": null,
-    "typeRequiresDepthBudgetExceeded": null,
-    "typeRequiresCycle": null,
-    "requiredTypeMissing": null,
-    "shapeUseDepthBudgetExceeded": null,
-    "shapeUseCycle": null,
-    "shapeDefinitionMissing": null,
-    "unknownScalarCodec": null,
-    "enumEmpty": null,
-    "invalidListCardinality": null,
-    "unknownRecordPolicy": null,
-    "recordValidatorReadsOutsideLocalShape": null,
-    "unionVariantsRequired": null,
-    "memberDiscriminatorVariantCountMismatch": null,
-    "memberDiscriminatorRequiresRecordVariants": null,
-    "unionBranchDiscriminatorMustBeRequired": null,
-    "taggedUnionRequiresRecords": null,
-    "unionTagMustBeRequiredMember": null,
-    "unionTagsRequireFixedEnums": null,
-    "unionTagsOverlapOrNotFixed": null,
-    "recordPresenceVariantsMalformed": null,
-    "presenceBranchRequiresRecord": null,
-    "recordPresenceDiscriminatorOverlaps": null,
-    "unknownConstraintValidator": null,
-    "validatorInputSlotsMismatch": null,
-    "validatorParametersMismatch": null,
-    "validatorParameterTypesOrRangesMismatch": null,
-    "unknownValidatorContext": null,
-    "constraintFieldUnresolved": null,
-    "schemaMemberPathUnresolved": null,
-    "unionPathUnresolved": null,
-    "schemaPathTypeMismatch": null,
-    "relationAssertionPathUnresolved": null,
-    "relationPathRequiresExactNodeRefSlot": null,
-    "providerDataKindMissing": null,
-    "providerDataKindMismatch": null,
-    "unknownProviderData": null,
-    "invalidGregorianCoverage": null,
-    "unitTableUnitsRequired": null,
-    "unitDefinitionInvalidOrDuplicate": null,
-    "providerKeyVersionRequiresExactNonemptyStrings": null,
-    "calendarTableEpochDateRequired": null,
-    "calendarTableFiniteYearsRequired": null,
-    "calendarTableYearRequiresInteger": null,
-    "calendarTableYearsMustBeConsecutive": null,
-    "calendarYearOrderedMonthsRequired": null,
-    "monthNumberMustBePositive": null,
-    "monthLeapFlagRequiresBoolean": null,
-    "monthDaysMustBePositive": null,
-    "duplicateTableMonthNumberAndLeap": null,
-    "calendarTableCumulativeOverflow": null,
-    "calendarTableEpochCoverageOverflow": null,
-    "zoneCoverageStartRequired": null,
-    "zoneCoverageEndRequired": null,
-    "zoneCoverageMustBeOrdered": null,
-    "invalidInitialZoneOffset": null,
-    "zoneTransitionsRequired": null,
-    "zoneTransitionInstantRequired": null,
-    "zoneTransitionsOrderCoverageOrBoundsInvalid": null,
-    "validatorMissing": null,
-    "integerOutOfRange": null,
-    "decimalOutOfRange": null,
-    "invalidExactDecimal": null,
-    "customCodeRequiresCustomText": null,
-    "invalidMonthDay": null,
-    "unknownUnit": null,
-    "measurementUnitDimensionMismatch": null,
-    "negativePrecision": null,
-    "validationOperationUnavailable": null,
-    "configurationMembersUnknownOrMissing": null,
-    "identifierDuplicateOrEmpty": {
-      "identifierKind": "text"
-    },
-    "invalidInteger": null,
-    "invalidFloat": null,
-    "invalidDuration": null,
-    "explicitSameTypeComparatorRequired": null,
-    "typesConflict": {
-      "typeId": "text",
-      "conflictingTypeId": "text"
-    },
-    "requiredRecordMemberAbsent": {
-      "valuePath": "text",
-      "memberKey": "text"
-    },
-    "unknownRecordMember": {
-      "valuePath": "text",
-      "memberKey": "text"
-    },
-    "requiredCoreFieldOrContextSnapshotMissing": null,
-    "unionValueInvalidAtPath": {
-      "path": "text"
-    },
-    "validatorRejected": {
-      "validator": "text"
-    },
-    "jsonKeyDuplicate": {
-      "key": "text"
-    },
-    "jsonNumberNonfinite": null
+    "schemaInstallationByteBudgetExceeded": 8193,
+    "duplicateType": [
+      8194,
+      {
+        "typeToken": "text"
+      }
+    ],
+    "unknownType": [
+      8195,
+      {
+        "typeToken": "text"
+      }
+    ],
+    "valueSemanticMismatch": [
+      8196,
+      {
+        "valuePath": "text",
+        "semantic": "text"
+      }
+    ],
+    "unknownEnumValue": [
+      8197,
+      {
+        "valuePath": "text"
+      }
+    ],
+    "listCardinalityMismatch": [
+      8198,
+      {
+        "valuePath": "text"
+      }
+    ],
+    "arrayExpected": [
+      8199,
+      {
+        "valuePath": "text"
+      }
+    ],
+    "recordExpected": [
+      8200,
+      {
+        "valuePath": "text"
+      }
+    ],
+    "unionRequiresExactlyOneBranchMember": 8201,
+    "unionTagMissing": 8202,
+    "unionTagAmbiguous": 8203,
+    "unionNativeDomainNoMatch": 8204,
+    "unionNativeDomainAmbiguous": 8205,
+    "invalidUnionDiscriminator": 8206,
+    "unsupportedSchemaVersion": 8207,
+    "typeAliasUnresolved": 8208,
+    "fieldKeyReserved": 8209,
+    "fieldDefaultPolicyRequired": 8210,
+    "nativeDefaultSourceRequired": 8211,
+    "nativeCreationDefaultInvalidOrUnavailable": 8212,
+    "unknownFieldDefaultPolicy": 8213,
+    "typeFieldUnresolved": 8214,
+    "conflictingTypeMissing": 8215,
+    "typeConflictAsymmetric": 8216,
+    "typeValidatorReadsOutsideRequiresClosure": 8217,
+    "unknownBuiltinImplementation": 8218,
+    "builtinAbiMismatch": 8219,
+    "invalidProviderBudget": 8220,
+    "duplicatePublicTemporalFunctions": 8221,
+    "duplicateProviderKeyVersionInFamily": 8222,
+    "validatorProviderMissing": 8223,
+    "validatorOperationUnregistered": 8224,
+    "validationSignatureUnregistered": 8225,
+    "relationSourceTypeMissing": 8226,
+    "relationFieldNotOwnedBySourceType": 8227,
+    "relationFieldMissing": 8228,
+    "relationShapeContractMismatch": 8229,
+    "relationPolicyOrSymmetricInverseInvalid": 8230,
+    "relationTargetTypeIdsRequired": 8231,
+    "relationTargetTypeUnresolved": 8232,
+    "unknownRelationTargetPolicy": 8233,
+    "seriesCalendarProviderMissing": 8234,
+    "seriesZoneProviderMissing": 8235,
+    "unsupportedSeriesRuleOrProviderFamily": 8236,
+    "unknownSeriesKindsOrMultiplicity": 8237,
+    "invalidSeriesSubtreeRoot": 8238,
+    "unknownSeriesScope": 8239,
+    "typeRequiresDepthBudgetExceeded": 8240,
+    "typeRequiresCycle": 8241,
+    "requiredTypeMissing": 8242,
+    "shapeUseDepthBudgetExceeded": 8243,
+    "shapeUseCycle": 8244,
+    "shapeDefinitionMissing": 8245,
+    "unknownScalarCodec": 8246,
+    "enumEmpty": 8247,
+    "invalidListCardinality": 8248,
+    "unknownRecordPolicy": 8249,
+    "recordValidatorReadsOutsideLocalShape": 8250,
+    "unionVariantsRequired": 8251,
+    "memberDiscriminatorVariantCountMismatch": 8252,
+    "memberDiscriminatorRequiresRecordVariants": 8253,
+    "unionBranchDiscriminatorMustBeRequired": 8254,
+    "taggedUnionRequiresRecords": 8255,
+    "unionTagMustBeRequiredMember": 8256,
+    "unionTagsRequireFixedEnums": 8257,
+    "unionTagsOverlapOrNotFixed": 8258,
+    "recordPresenceVariantsMalformed": 8259,
+    "presenceBranchRequiresRecord": 8260,
+    "recordPresenceDiscriminatorOverlaps": 8261,
+    "unknownConstraintValidator": 8262,
+    "validatorInputSlotsMismatch": 8263,
+    "validatorParametersMismatch": 8264,
+    "validatorParameterTypesOrRangesMismatch": 8265,
+    "unknownValidatorContext": 8266,
+    "constraintFieldUnresolved": 8267,
+    "schemaMemberPathUnresolved": 8268,
+    "unionPathUnresolved": 8269,
+    "schemaPathTypeMismatch": 8270,
+    "relationAssertionPathUnresolved": 8271,
+    "relationPathRequiresExactNodeRefSlot": 8272,
+    "providerDataKindMissing": 8273,
+    "providerDataKindMismatch": 8274,
+    "unknownProviderData": 8275,
+    "invalidGregorianCoverage": 8276,
+    "unitTableUnitsRequired": 8277,
+    "unitDefinitionInvalidOrDuplicate": 8278,
+    "providerKeyVersionRequiresExactNonemptyStrings": 8279,
+    "calendarTableEpochDateRequired": 8280,
+    "calendarTableFiniteYearsRequired": 8281,
+    "calendarTableYearRequiresInteger": 8282,
+    "calendarTableYearsMustBeConsecutive": 8283,
+    "calendarYearOrderedMonthsRequired": 8284,
+    "monthNumberMustBePositive": 8285,
+    "monthLeapFlagRequiresBoolean": 8286,
+    "monthDaysMustBePositive": 8287,
+    "duplicateTableMonthNumberAndLeap": 8288,
+    "calendarTableCumulativeOverflow": 8289,
+    "calendarTableEpochCoverageOverflow": 8290,
+    "zoneCoverageStartRequired": 8291,
+    "zoneCoverageEndRequired": 8292,
+    "zoneCoverageMustBeOrdered": 8293,
+    "invalidInitialZoneOffset": 8294,
+    "zoneTransitionsRequired": 8295,
+    "zoneTransitionInstantRequired": 8296,
+    "zoneTransitionsOrderCoverageOrBoundsInvalid": 8297,
+    "validatorMissing": 8298,
+    "integerOutOfRange": 8299,
+    "decimalOutOfRange": 8300,
+    "invalidExactDecimal": 8301,
+    "customCodeRequiresCustomText": 8302,
+    "invalidMonthDay": 8303,
+    "unknownUnit": 8304,
+    "measurementUnitDimensionMismatch": 8305,
+    "negativePrecision": 8306,
+    "validationOperationUnavailable": 8307,
+    "configurationMembersUnknownOrMissing": 8308,
+    "identifierDuplicateOrEmpty": [
+      8309,
+      {
+        "identifierKind": "text"
+      }
+    ],
+    "invalidInteger": 8310,
+    "invalidFloat": 8311,
+    "invalidDuration": 8312,
+    "explicitSameTypeComparatorRequired": 8313,
+    "typesConflict": [
+      8481,
+      {
+        "typeId": "text",
+        "conflictingTypeId": "text"
+      }
+    ],
+    "requiredRecordMemberAbsent": [
+      8482,
+      {
+        "valuePath": "text",
+        "memberKey": "text"
+      }
+    ],
+    "unknownRecordMember": [
+      8483,
+      {
+        "valuePath": "text",
+        "memberKey": "text"
+      }
+    ],
+    "requiredCoreFieldOrContextSnapshotMissing": 8484,
+    "unionValueInvalidAtPath": [
+      8509,
+      {
+        "path": "text"
+      }
+    ],
+    "validatorRejected": [
+      8520,
+      {
+        "validator": "text"
+      }
+    ],
+    "jsonKeyDuplicate": [
+      8523,
+      {
+        "key": "text"
+      }
+    ],
+    "jsonNumberNonfinite": 8524
   },
   "error.data.tagForest": {
-    "tagRegistryUnsupportedOrOversized": null,
-    "tagDeclarationInvalidOrDuplicate": null,
-    "tagParentMissing": null,
-    "tagCannotParentItself": null,
-    "tagParentChainCycle": null,
-    "tagRootUnavailable": null,
-    "tagCandidateUnavailable": null
+    "tagRegistryUnsupportedOrOversized": 8314,
+    "tagDeclarationInvalidOrDuplicate": 8315,
+    "tagParentMissing": 8316,
+    "tagCannotParentItself": 8317,
+    "tagParentChainCycle": 8318,
+    "tagRootUnavailable": 8319,
+    "tagCandidateUnavailable": 8320
   },
   "error.data.tagRemap": {
-    "celSourceBudgetExceeded": null,
-    "celTagRefExactSourceRangeMissing": null,
-    "celLiteralRangeUnavailableOrAmbiguous": null,
-    "sourceWorkspaceTagRefImportMappingIncomplete": null,
-    "celReadbackFailed": null
+    "celSourceBudgetExceeded": 8321,
+    "celTagRefExactSourceRangeMissing": 8322,
+    "celLiteralRangeUnavailableOrAmbiguous": 8323,
+    "sourceWorkspaceTagRefImportMappingIncomplete": 8324,
+    "celReadbackFailed": 8522
   },
   "error.data.temporal": {
-    "requiredTextMemberMissing": {
-      "memberKey": "text"
-    },
-    "gregorianYearOutsideInstalledBounds": null,
-    "invalidGregorianCivilDate": null,
-    "civilDateOverflow": null,
-    "periodEndpointOutsideGregorianCoverage": null,
-    "nonemptyTextMemberRequired": {
-      "memberKey": "text"
-    },
-    "seriesPolicyUnavailable": null,
-    "periodKindOrRuleConflictsWithPolicy": null,
-    "seriesCalendarProviderUnavailable": null,
-    "seriesZoneProviderUnavailable": null,
-    "periodCalendarZoneKeysConflictWithPolicy": null,
-    "periodProviderVersionsUnavailableUnderPolicy": null,
-    "calendarPeriodExecutorUnavailable": null,
-    "gregorianPeriodKeyRequiresCanonicalAscii": null,
-    "invalidDayPeriodKey": null,
-    "noncanonicalDayKey": null,
-    "isoWeekKeyFormatRequired": null,
-    "invalidWeekYear": null,
-    "invalidIsoWeek": null,
-    "noncanonicalIsoWeekKey": null,
-    "invalidIsoWeekIncludingWeek53": null,
-    "monthKeyFormatRequired": null,
-    "invalidYear": null,
-    "invalidMonth": null,
-    "noncanonicalMonthKey": null,
-    "quarterKeyFormatRequired": null,
-    "invalidQuarter": null,
-    "noncanonicalQuarterKey": null,
-    "invalidYearKey": null,
-    "noncanonicalYearKey": null,
-    "unknownPeriodKind": null,
-    "periodOutsideInstalledCalendarCoverage": null,
-    "instantOutsideSupportedBounds": null,
-    "instantArithmeticOverflow": null,
-    "instantRequiresKnownExplicitOffset": null,
-    "instantRequiresRfc3339Separator": null,
-    "invalidInstantCivilDate": null,
-    "instantDateOutsideGregorianBounds": null,
-    "instantOffsetMissing": null,
-    "invalidInstantOffset": null,
-    "invalidOffsetHour": null,
-    "invalidOffsetMinute": null,
-    "invalidFractionalSeconds": null,
-    "invalidInstantClock": null,
-    "invalidInstantClockOrLeapSecond": null,
-    "leapSecondsUnsupported": null,
-    "instantOverflow": null,
-    "invalidCivilDate": null,
-    "civilDateOutsideGregorianBounds": null,
-    "calendarDateCalendarAbsent": null,
-    "calendarDateVersionAbsent": null,
-    "calendarDatePrecisionAbsent": null,
-    "calendarDateYearAbsent": null,
-    "precisionDateComponentTypeMismatch": null,
-    "exactCalendarProviderUnavailable": null,
-    "precisionMemberMismatch": null,
-    "calendarYearOverflow": null,
-    "calendarCoverageUnavailable": null,
-    "gregorianLeapMonthUnsupported": null,
-    "invalidDay": null,
-    "calendarTableEpochUnavailable": null,
-    "calendarTableUnavailable": null,
-    "invalidCalendarTableMonths": null,
-    "calendarTableDayOverflow": null,
-    "invalidCalendarMonthLength": null,
-    "dayOutsideCalendarMonth": null,
-    "calendarCoverageOverflow": null,
-    "dateOutsideFiniteCalendarCoverage": null,
-    "calendarExecutorUnavailable": null,
-    "temporalEndpointTypeUnsupported": null,
-    "civilInstantMixingRequiresConversion": null,
-    "coarseCrossCalendarDayBasisUnavailable": null,
-    "mixedPrecisionOrderUndecided": null,
-    "intervalRequiresRecord": null,
-    "duringAbsentEndpointsUnknown": null,
-    "rangeRequiresFiniteEndpoint": null,
-    "temporalIntervalEmptyOrReversed": null,
-    "intervalEndpointOrderUndecided": null,
-    "temporalBoundaryProofUndecided": null,
-    "openOrUnknownDurationHasNoImplicitNow": null,
-    "durationRequiresEqualGrainOrFullDayBasis": null,
-    "temporalDurationDomainsDisagree": null,
-    "civilDayOverflowOrInvalidDate": null,
-    "nextCivilDayRequiresCompleteDate": null,
-    "periodKindConflictsWithSeriesPolicy": null,
-    "periodSelectionRequiresFullGregorianDate": null,
-    "invalidPeriodSelectionDate": null,
-    "noncanonicalPeriodSelectionDate": null,
-    "invalidCalendarYear": null,
-    "calendarMonthsUnavailable": null,
-    "invalidCalendarMonthNumber": null,
-    "invalidCalendarMonthLeapFlag": null,
-    "calendarTableCoverageUnavailable": null,
-    "invalidTablePeriodKey": null,
-    "noncanonicalTablePeriodKey": null,
-    "tableWeekKeyFormatRequired": null,
-    "periodKeyOverflow": null,
-    "tableYearKeyFormatRequired": null,
-    "invalidTableQuarter": null,
-    "quarterKeyOverflow": null,
-    "invalidTableMonthOrdinal": null,
-    "invalidTableDay": null,
-    "tableKeyKindMismatch": null,
-    "periodOutsideCalendarTableCoverage": null,
-    "periodStepOverflow": null,
-    "periodStepCoverageUnavailable": null,
-    "invalidTableQuarterStart": null,
-    "zoneExecutorUnavailable": null,
-    "zoneTableCoverageUnavailable": null,
-    "zoneOffsetUnavailable": null,
-    "zoneTableTransitionsUnavailable": null,
-    "invalidZoneTransition": null,
-    "invalidZoneOffset": null,
-    "zoneCoverageUnavailable": null,
-    "zoneConversionOverflow": null,
-    "localGregorianCoverageUnavailable": null,
-    "explicitFoldPolicyRequired": null,
-    "completeLocalTimeProofCoverageUnavailable": null,
-    "periodMidnightInZoneGap": null,
-    "exactZoneProviderVersionUnavailable": null,
-    "toCivilRequiresExactInstant": null,
-    "fractionalLocalTimeNeedsExactRecurrenceContext": null,
-    "explicitGapSkipRequired": null,
-    "toInstantRequiresNativeLocalDatetime": null,
-    "invalidLocalDatetime": null,
-    "noncanonicalLocalDatetime": null
+    "requiredTextMemberMissing": [
+      8325,
+      {
+        "memberKey": "text"
+      }
+    ],
+    "gregorianYearOutsideInstalledBounds": 8326,
+    "invalidGregorianCivilDate": 8327,
+    "civilDateOverflow": 8328,
+    "periodEndpointOutsideGregorianCoverage": 8329,
+    "nonemptyTextMemberRequired": [
+      8330,
+      {
+        "memberKey": "text"
+      }
+    ],
+    "seriesPolicyUnavailable": 8331,
+    "periodKindOrRuleConflictsWithPolicy": 8332,
+    "seriesCalendarProviderUnavailable": 8333,
+    "seriesZoneProviderUnavailable": 8334,
+    "periodCalendarZoneKeysConflictWithPolicy": 8335,
+    "periodProviderVersionsUnavailableUnderPolicy": 8336,
+    "calendarPeriodExecutorUnavailable": 8337,
+    "gregorianPeriodKeyRequiresCanonicalAscii": 8338,
+    "invalidDayPeriodKey": 8339,
+    "noncanonicalDayKey": 8340,
+    "isoWeekKeyFormatRequired": 8341,
+    "invalidWeekYear": 8342,
+    "invalidIsoWeek": 8343,
+    "noncanonicalIsoWeekKey": 8344,
+    "invalidIsoWeekIncludingWeek53": 8345,
+    "monthKeyFormatRequired": 8346,
+    "invalidYear": 8347,
+    "invalidMonth": 8348,
+    "noncanonicalMonthKey": 8349,
+    "quarterKeyFormatRequired": 8350,
+    "invalidQuarter": 8351,
+    "noncanonicalQuarterKey": 8352,
+    "invalidYearKey": 8353,
+    "noncanonicalYearKey": 8354,
+    "unknownPeriodKind": 8355,
+    "periodOutsideInstalledCalendarCoverage": 8356,
+    "instantOutsideSupportedBounds": 8357,
+    "instantArithmeticOverflow": 8358,
+    "instantRequiresKnownExplicitOffset": 8359,
+    "instantRequiresRfc3339Separator": 8360,
+    "invalidInstantCivilDate": 8361,
+    "instantDateOutsideGregorianBounds": 8362,
+    "instantOffsetMissing": 8363,
+    "invalidInstantOffset": 8364,
+    "invalidOffsetHour": 8365,
+    "invalidOffsetMinute": 8366,
+    "invalidFractionalSeconds": 8367,
+    "invalidInstantClock": 8368,
+    "invalidInstantClockOrLeapSecond": 8369,
+    "leapSecondsUnsupported": 8370,
+    "instantOverflow": 8371,
+    "invalidCivilDate": 8372,
+    "civilDateOutsideGregorianBounds": 8373,
+    "calendarDateCalendarAbsent": 8374,
+    "calendarDateVersionAbsent": 8375,
+    "calendarDatePrecisionAbsent": 8376,
+    "calendarDateYearAbsent": 8377,
+    "precisionDateComponentTypeMismatch": 8378,
+    "exactCalendarProviderUnavailable": 8379,
+    "precisionMemberMismatch": 8380,
+    "calendarYearOverflow": 8381,
+    "calendarCoverageUnavailable": 8382,
+    "gregorianLeapMonthUnsupported": 8383,
+    "invalidDay": 8384,
+    "calendarTableEpochUnavailable": 8385,
+    "calendarTableUnavailable": 8386,
+    "invalidCalendarTableMonths": 8387,
+    "calendarTableDayOverflow": 8388,
+    "invalidCalendarMonthLength": 8389,
+    "dayOutsideCalendarMonth": 8390,
+    "calendarCoverageOverflow": 8391,
+    "dateOutsideFiniteCalendarCoverage": 8392,
+    "calendarExecutorUnavailable": 8393,
+    "temporalEndpointTypeUnsupported": 8394,
+    "civilInstantMixingRequiresConversion": 8395,
+    "coarseCrossCalendarDayBasisUnavailable": 8396,
+    "mixedPrecisionOrderUndecided": 8397,
+    "intervalRequiresRecord": 8398,
+    "duringAbsentEndpointsUnknown": 8399,
+    "rangeRequiresFiniteEndpoint": 8400,
+    "temporalIntervalEmptyOrReversed": 8401,
+    "intervalEndpointOrderUndecided": 8402,
+    "temporalBoundaryProofUndecided": 8403,
+    "openOrUnknownDurationHasNoImplicitNow": 8404,
+    "durationRequiresEqualGrainOrFullDayBasis": 8405,
+    "temporalDurationDomainsDisagree": 8406,
+    "civilDayOverflowOrInvalidDate": 8407,
+    "nextCivilDayRequiresCompleteDate": 8408,
+    "periodKindConflictsWithSeriesPolicy": 8409,
+    "periodSelectionRequiresFullGregorianDate": 8410,
+    "invalidPeriodSelectionDate": 8411,
+    "noncanonicalPeriodSelectionDate": 8412,
+    "invalidCalendarYear": 8413,
+    "calendarMonthsUnavailable": 8414,
+    "invalidCalendarMonthNumber": 8415,
+    "invalidCalendarMonthLeapFlag": 8416,
+    "calendarTableCoverageUnavailable": 8417,
+    "invalidTablePeriodKey": 8418,
+    "noncanonicalTablePeriodKey": 8419,
+    "tableWeekKeyFormatRequired": 8420,
+    "periodKeyOverflow": 8421,
+    "tableYearKeyFormatRequired": 8422,
+    "invalidTableQuarter": 8423,
+    "quarterKeyOverflow": 8424,
+    "invalidTableMonthOrdinal": 8425,
+    "invalidTableDay": 8426,
+    "tableKeyKindMismatch": 8427,
+    "periodOutsideCalendarTableCoverage": 8428,
+    "periodStepOverflow": 8429,
+    "periodStepCoverageUnavailable": 8430,
+    "invalidTableQuarterStart": 8431,
+    "zoneExecutorUnavailable": 8432,
+    "zoneTableCoverageUnavailable": 8433,
+    "zoneOffsetUnavailable": 8434,
+    "zoneTableTransitionsUnavailable": 8435,
+    "invalidZoneTransition": 8436,
+    "invalidZoneOffset": 8437,
+    "zoneCoverageUnavailable": 8438,
+    "zoneConversionOverflow": 8439,
+    "localGregorianCoverageUnavailable": 8440,
+    "explicitFoldPolicyRequired": 8441,
+    "completeLocalTimeProofCoverageUnavailable": 8442,
+    "periodMidnightInZoneGap": 8443,
+    "exactZoneProviderVersionUnavailable": 8444,
+    "toCivilRequiresExactInstant": 8445,
+    "fractionalLocalTimeNeedsExactRecurrenceContext": 8446,
+    "explicitGapSkipRequired": 8447,
+    "toInstantRequiresNativeLocalDatetime": 8448,
+    "invalidLocalDatetime": 8449,
+    "noncanonicalLocalDatetime": 8450
   },
   "error.data.json": {
-    "invalid": null
+    "invalid": 8485
   },
   "hostedCitationState": {
-    "proposalDraftMismatch": null,
-    "proposalRangeMissing": null,
-    "proposalChangesOutsidePatch": null
+    "proposalDraftMismatch": 8542,
+    "proposalRangeMissing": 8543,
+    "proposalChangesOutsidePatch": 8544
   },
   "hostedContentImportState": {
-    "originalBytesInvalid": null,
-    "originalBytesIncomplete": null,
-    "inspectionOriginalMismatch": null,
-    "inspectionFieldConflicts": null,
-    "originalOperationMustBeResolved": null,
-    "fixedTargetUnavailable": null,
-    "inspectExactCurrentOriginal": null,
-    "receiptMismatch": null,
-    "planCommitEligibilityMissing": null,
-    "originalFactsChanged": null,
-    "recoveryUnparseable": null,
-    "originalRequestInvalid": null,
-    "confirmationRequestInvalid": null
+    "originalBytesInvalid": 8545,
+    "originalBytesIncomplete": 8546,
+    "inspectionOriginalMismatch": 8547,
+    "inspectionFieldConflicts": 8548,
+    "originalOperationMustBeResolved": 8549,
+    "fixedTargetUnavailable": 8550,
+    "inspectExactCurrentOriginal": 8551,
+    "receiptMismatch": 8552,
+    "planCommitEligibilityMissing": 8553,
+    "originalFactsChanged": 8554,
+    "recoveryUnparseable": 8555,
+    "originalRequestInvalid": 8556,
+    "confirmationRequestInvalid": 8557
   },
   "hostedDraftCache": {
-    "recoveryUnreadable": null
+    "recoveryUnreadable": 8558
   },
   "hostedHistoryState": {
-    "restoreReceiptMismatch": null,
-    "restoreBasisMissing": null,
-    "committedReceiptMismatch": null,
-    "committedStatusCannotRegress": null,
-    "committedResultIncomplete": null,
-    "uncommittedResultRejected": null
+    "restoreReceiptMismatch": 8559,
+    "restoreBasisMissing": 8560,
+    "committedReceiptMismatch": 10211,
+    "committedStatusCannotRegress": 10212,
+    "committedResultIncomplete": 10213,
+    "uncommittedResultRejected": 10214
   },
   "hostedLinkState": {
-    "receiptBasisMismatch": null,
-    "draftNotEligible": null,
-    "proposalRangeMissing": null,
-    "proposalEncodingRangeMismatch": null,
-    "proposalChangesOutsideSelection": null
+    "receiptBasisMismatch": 8561,
+    "draftNotEligible": 8562,
+    "proposalRangeMissing": 8563,
+    "proposalEncodingRangeMismatch": 8564,
+    "proposalChangesOutsideSelection": 8565
   },
   "hostedLibraryState": {
-    "receiptRoleOrOperationMismatch": null,
-    "originalFactsChanged": null,
-    "previewSourceOrPlanMissing": null,
-    "previewOriginalSourceMismatch": null,
-    "originalControlNotWritable": {
-      "p0": "text"
-    },
-    "controlRecoveryInvalid": {
-      "p0": "text"
-    },
-    "checkOriginalControlChoice": {
-      "p0": "text"
-    },
-    "originalControlNumberInvalid": {
-      "p0": "text"
-    },
-    "basisOrOperationUnverified": null,
-    "sourceAndControlsBothChanged": null,
-    "noConfigurationChanges": null,
-    "jsonIncomplete": null,
-    "recoveryUnparseable": null,
-    "recoveryRoleMismatch": null
+    "receiptRoleOrOperationMismatch": 8566,
+    "originalFactsChanged": 8567,
+    "previewSourceOrPlanMissing": 8568,
+    "previewOriginalSourceMismatch": 8569,
+    "originalControlNotWritable": [
+      8570,
+      {
+        "p0": "text"
+      }
+    ],
+    "controlRecoveryInvalid": [
+      8571,
+      {
+        "p0": "text"
+      }
+    ],
+    "checkOriginalControlChoice": [
+      8572,
+      {
+        "p0": "text"
+      }
+    ],
+    "originalControlNumberInvalid": [
+      8573,
+      {
+        "p0": "text"
+      }
+    ],
+    "basisOrOperationUnverified": 8574,
+    "sourceAndControlsBothChanged": 8575,
+    "noConfigurationChanges": 8576,
+    "jsonIncomplete": 8577,
+    "recoveryUnparseable": 8578,
+    "recoveryRoleMismatch": 8579
   },
   "hostedMediaImportState": {
-    "collectionAuthorityMissing": null,
-    "originalBytesIncomplete": null,
-    "sizeLimitExceeded": null,
-    "collectionImportNotPermitted": null,
-    "originalOperationMustBeResolved": null,
-    "resourceNameOrBytesIncomplete": null,
-    "receiptMismatch": null,
-    "originalFactsChanged": null,
-    "previewOriginalMissing": null,
-    "locationReceiptInvalid": null,
-    "recoveryUnparseable": null,
-    "originalRequestUnparseable": null
+    "collectionAuthorityMissing": 8580,
+    "originalBytesIncomplete": 8581,
+    "sizeLimitExceeded": 8582,
+    "collectionImportNotPermitted": 8583,
+    "originalOperationMustBeResolved": 8584,
+    "resourceNameOrBytesIncomplete": 8585,
+    "receiptMismatch": 8586,
+    "originalFactsChanged": 8587,
+    "previewOriginalMissing": 8588,
+    "locationReceiptInvalid": 8589,
+    "recoveryUnparseable": 8590,
+    "originalRequestUnparseable": 8591
   },
   "hostedMediaState": {
-    "catalogIdentityMissing": null,
-    "exactResourceDeliveryMissing": null,
-    "metadataUnavailable": null,
-    "pixelDimensionsUnavailable": null,
-    "pdfPageCoordinatesUnavailable": null,
-    "mediaClockIntegerMissing": null,
-    "ticketPurposeExpiryDigestMissing": null,
-    "readResourceMetadataMismatch": null,
-    "chunkTicketMismatch": null,
-    "chunkLengthIncomplete": null,
-    "stableReferenceRequired": null,
-    "linkExactRevisionMismatch": null,
-    "resolvedReferenceMismatch": null,
-    "exactLinkedLocationUnavailable": null,
-    "annotationWriteNotPermitted": null,
-    "selectValidExactMediaTarget": null,
-    "targetResourceBasisMismatch": null
+    "catalogIdentityMissing": 8592,
+    "exactResourceDeliveryMissing": 8593,
+    "metadataUnavailable": 8594,
+    "pixelDimensionsUnavailable": 8595,
+    "pdfPageCoordinatesUnavailable": 8596,
+    "mediaClockIntegerMissing": 8597,
+    "ticketPurposeExpiryDigestMissing": 8598,
+    "readResourceMetadataMismatch": 8599,
+    "chunkTicketMismatch": 8600,
+    "chunkLengthIncomplete": 8601,
+    "stableReferenceRequired": 8602,
+    "linkExactRevisionMismatch": 8603,
+    "resolvedReferenceMismatch": 8604,
+    "exactLinkedLocationUnavailable": 8605,
+    "annotationWriteNotPermitted": 8606,
+    "selectValidExactMediaTarget": 8607,
+    "targetResourceBasisMismatch": 8608
   },
   "hostedRegistryState": {
-    "selectAuthorizedDirectorySlot": null,
-    "completeTagRegistryUnavailable": null,
-    "originalTagUnavailable": null,
-    "tagRenameUnavailable": null,
-    "parentUnavailableOrDescendant": null,
-    "tagCreationUnavailable": null,
-    "tagMovePermissionMissing": null,
-    "receiptOperationMismatch": null,
-    "originalPlanIdChanged": null,
-    "committedCannotReplay": null,
-    "previewInvalid": null,
-    "parentPreviewInvalid": null,
-    "targetCommittedEligibilityMissing": null
+    "selectAuthorizedDirectorySlot": 8609,
+    "completeTagRegistryUnavailable": 8610,
+    "originalTagUnavailable": 8611,
+    "tagRenameUnavailable": 8612,
+    "parentUnavailableOrDescendant": 8613,
+    "tagCreationUnavailable": 8614,
+    "tagMovePermissionMissing": 8615,
+    "receiptOperationMismatch": 8616,
+    "originalPlanIdChanged": 8617,
+    "committedCannotReplay": 8618,
+    "previewInvalid": 8619,
+    "parentPreviewInvalid": 8620,
+    "targetCommittedEligibilityMissing": 8621
   },
   "hostedNavigationState": {
-    "stableNoteAddressRequired": null,
-    "fragmentEncodingInvalid": null,
-    "fragmentLabelInvalid": null,
-    "targetRecoveryUnreadable": null,
-    "targetSaveUnverified": null,
-    "fragmentReceiptDraftMismatch": null,
-    "labelMainSourceRangeMissing": null
+    "stableNoteAddressRequired": 8622,
+    "fragmentEncodingInvalid": 8623,
+    "fragmentLabelInvalid": 8624,
+    "targetRecoveryUnreadable": 8625,
+    "targetSaveUnverified": 8626,
+    "fragmentReceiptDraftMismatch": 8627,
+    "labelMainSourceRangeMissing": 8628
   },
   "hostedOfficeState": {
-    "importInputIncomplete": null,
-    "importFormatOptionsMismatch": null,
-    "captionOriginalIdentityMissing": null,
-    "outputReceiptRequestMismatch": null,
-    "artifactCannotReturnToPending": null,
-    "originalOutputFileChanged": null,
-    "outputArtifactOrLossesMissing": null,
-    "confirmedOutputCannotReplacePrepared": null,
-    "importReceiptMismatch": null,
-    "originalImportPlanChanged": null,
-    "importPlanOrLossesMissing": null,
-    "committedImportCannotReplay": null,
-    "downloadArtifactMismatch": null,
-    "downloadEncodingInvalid": null,
-    "downloadLengthIncomplete": null
+    "importInputIncomplete": 8629,
+    "importFormatOptionsMismatch": 8630,
+    "captionOriginalIdentityMissing": 8631,
+    "outputReceiptRequestMismatch": 8632,
+    "artifactCannotReturnToPending": 8633,
+    "originalOutputFileChanged": 8634,
+    "outputArtifactOrLossesMissing": 8635,
+    "confirmedOutputCannotReplacePrepared": 8636,
+    "importReceiptMismatch": 8637,
+    "originalImportPlanChanged": 8638,
+    "importPlanOrLossesMissing": 8639,
+    "committedImportCannotReplay": 8640,
+    "downloadArtifactMismatch": 8641,
+    "downloadEncodingInvalid": 8642,
+    "downloadLengthIncomplete": 8643
   },
   "hostedBackupState": {
-    "receiptMismatch": null,
-    "originalFactsChanged": null,
-    "artifactUnconfirmed": null,
-    "recoveryUnparseable": null,
-    "confirmationRequestUnparseable": null,
-    "chunkArtifactMismatch": null,
-    "chunkMissingOrNoProgress": null
+    "receiptMismatch": 8644,
+    "originalFactsChanged": 8645,
+    "artifactUnconfirmed": 8646,
+    "recoveryUnparseable": 8647,
+    "confirmationRequestUnparseable": 8648,
+    "chunkArtifactMismatch": 8649,
+    "chunkMissingOrNoProgress": 8650
   },
   "hostedDefinitionState": {
-    "exactDraftPatchMissing": null,
-    "originalOrUtf16Mismatch": null,
-    "patchProposalMismatch": null,
-    "receiptIdOrDraftMismatch": null,
-    "originalReceiptMismatch": null
+    "exactDraftPatchMissing": 8651,
+    "originalOrUtf16Mismatch": 8652,
+    "patchProposalMismatch": 8653,
+    "receiptIdOrDraftMismatch": 8654,
+    "originalReceiptMismatch": 8655
   },
   "hostedQueryState": {
-    "scopeRecoveryInvalid": null,
-    "outerScopeMustStayDefault": null,
-    "recycleScopeReadNotPermitted": null,
-    "originalDirectoryUnavailable": {
-      "p0": "text"
-    },
-    "directoryLifecycleMismatch": null,
-    "providerRecoveryFingerprintMissing": null,
-    "originalChoiceUnavailable": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "seriesPolicy": null,
-    "resultColumnsOrScopeMissing": null,
-    "frozenIdOrColumnsMismatch": null,
-    "rowProjectionOrNavigationMissing": null
+    "scopeRecoveryInvalid": 8656,
+    "outerScopeMustStayDefault": 8657,
+    "recycleScopeReadNotPermitted": 8658,
+    "originalDirectoryUnavailable": [
+      8659,
+      {
+        "p0": "text"
+      }
+    ],
+    "directoryLifecycleMismatch": 8660,
+    "providerRecoveryFingerprintMissing": 8661,
+    "originalChoiceUnavailable": [
+      8662,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "seriesPolicy": 8663,
+    "resultColumnsOrScopeMissing": 8664,
+    "frozenIdOrColumnsMismatch": 8665,
+    "rowProjectionOrNavigationMissing": 8666
   },
   "hostedDraftState": {
-    "authorizedIdentityMismatch": null,
-    "authorizationVersionInvalid": null,
-    "definitionReservationLimit": null
+    "authorizedIdentityMismatch": 8667,
+    "authorizationVersionInvalid": 8668,
+    "definitionReservationLimit": 8669
   },
   "hostedStructureState": {
-    "catalogScopeMissing": null,
-    "sourceActionEligibilityMissing": null,
-    "targetFixedSlotMissing": null,
-    "templateDescriptionUnavailable": null,
-    "originalOperationMustBeResolved": null,
-    "sourceActionNotPermitted": null,
-    "selectAuthorizedFixedSlot": null,
-    "restoreOriginalRecycleIdRequired": null,
-    "propertyOriginalIncomplete": null,
-    "typeOrPropertyFormNotPermitted": null,
-    "selectAvailableTemplate": null,
-    "templateParametersIncompleteJson": null,
-    "templateParametersObjectRequired": null,
-    "receiptObjectOrIdMismatch": null,
-    "originalFactsChanged": null,
-    "exactPlanPreviewMissing": null,
-    "recoveryUnparseable": null,
-    "originalRequestUnrecoverable": null,
-    "commitRequestUnrecoverable": null
+    "catalogScopeMissing": 8670,
+    "sourceActionEligibilityMissing": 8671,
+    "targetFixedSlotMissing": 8672,
+    "templateDescriptionUnavailable": 8673,
+    "originalOperationMustBeResolved": 8674,
+    "sourceActionNotPermitted": 8675,
+    "selectAuthorizedFixedSlot": 8676,
+    "restoreOriginalRecycleIdRequired": 8677,
+    "propertyOriginalIncomplete": 8678,
+    "typeOrPropertyFormNotPermitted": 8679,
+    "selectAvailableTemplate": 8680,
+    "templateParametersIncompleteJson": 8681,
+    "templateParametersObjectRequired": 8682,
+    "receiptObjectOrIdMismatch": 8683,
+    "originalFactsChanged": 8684,
+    "exactPlanPreviewMissing": 8685,
+    "recoveryUnparseable": 8686,
+    "originalRequestUnrecoverable": 8687,
+    "commitRequestUnrecoverable": 8688
   },
   "captureDraftState": {
-    "originalEncodingInvalid": null,
-    "utf16Incomplete": null,
-    "receiptDraftRevisionMismatch": null,
-    "originalRequestUnrecoverable": null,
-    "persistenceUnconfirmed": null
+    "originalEncodingInvalid": 8689,
+    "utf16Incomplete": 8690,
+    "receiptDraftRevisionMismatch": 8691,
+    "originalRequestUnrecoverable": 8692,
+    "persistenceUnconfirmed": 8693
   },
   "outputState": {
-    "noCancellableConversion": null,
-    "originalOutputPending": null,
-    "finishOriginalBeforeGenerating": null,
-    "generationReceiptMismatch": null,
-    "generationFailedInputRetained": null,
-    "outputProcessingKeepRequest": null,
-    "fileStateUnrecognized": null,
-    "exactFileInformationMissing": null,
-    "viewExactPreviewFirst": null,
-    "acceptOutputLossesFirst": null,
-    "confirmationPreviewMismatch": null,
-    "confirmSameFileFirst": null,
-    "downloadBytesMismatch": null,
-    "bibliographyConflictStatusIncomplete": null,
-    "originalImportUnconfirmed": null,
-    "selectOriginalLocationOrCheckResult": null,
-    "importPreparationFailed": null,
-    "originalImportProcessing": null,
-    "importPreviewMismatch": null,
-    "viewImportPlanFirst": null,
-    "acceptImportLossesFirst": null,
-    "importIncomplete": null,
-    "actualImportReceiptMissing": null
+    "noCancellableConversion": 8694,
+    "originalOutputPending": 8695,
+    "finishOriginalBeforeGenerating": 8696,
+    "generationReceiptMismatch": 8697,
+    "generationFailedInputRetained": 8698,
+    "outputProcessingKeepRequest": 8699,
+    "fileStateUnrecognized": 8700,
+    "exactFileInformationMissing": 8701,
+    "viewExactPreviewFirst": 8702,
+    "acceptOutputLossesFirst": 8703,
+    "confirmationPreviewMismatch": 8704,
+    "confirmSameFileFirst": 8705,
+    "downloadBytesMismatch": 8706,
+    "bibliographyConflictStatusIncomplete": 8707,
+    "originalImportUnconfirmed": 8708,
+    "selectOriginalLocationOrCheckResult": 8709,
+    "importPreparationFailed": 8710,
+    "originalImportProcessing": 8711,
+    "importPreviewMismatch": 8712,
+    "viewImportPlanFirst": 8713,
+    "acceptImportLossesFirst": 8714,
+    "importIncomplete": 8715,
+    "actualImportReceiptMissing": 8716
   },
   "historyState": {
-    "timeUnknown": null,
-    "returnOriginalNote": null,
-    "restoreWriteNotPermitted": null,
-    "resolveOriginalSaveFirst": null,
-    "noteIdentityMismatch": null,
-    "exactOlderVersionUnavailable": null,
-    "exactReadOnlySourceMissing": null,
-    "selectSavedVersion": null,
-    "savedComparisonBasisUnavailable": null,
-    "resolveOriginalRestoreFirst": null,
-    "preparationBasisChanged": null,
-    "diskAndEditingBasisDiffer": null,
-    "restoreAlreadySent": null,
-    "continueSameRestore": null,
-    "viewRestorePreview": null,
-    "confirmationBasisChanged": null,
-    "explicitlyKeepUnsavedDraft": null,
-    "noRetryableRestore": null,
-    "committedResultUndeliverable": null,
-    "restoreReceiptIncomplete": null,
-    "queryReceiptMismatch": null,
-    "committedLaterStatusMismatch": null,
-    "laterReceiptSaveMismatch": null,
-    "committedSaveReceiptInvalid": null,
-    "committedReceiptIncomplete": null,
-    "resultCommitReceiptMismatch": null,
-    "committedDeliveryUnavailable": {
-      "p0": "text"
-    },
-    "queryOriginalRestoreResult": null,
-    "completionNotDelivered": null,
-    "noQueryableRestore": null,
-    "terminationReceiptMismatch": null,
-    "terminationUnconfirmed": null,
-    "finishCommittedDeliveryRequired": null
+    "timeUnknown": 8717,
+    "returnOriginalNote": 8718,
+    "restoreWriteNotPermitted": 8719,
+    "resolveOriginalSaveFirst": 8720,
+    "noteIdentityMismatch": 8721,
+    "exactOlderVersionUnavailable": 8722,
+    "exactReadOnlySourceMissing": 8723,
+    "selectSavedVersion": 8724,
+    "savedComparisonBasisUnavailable": 8725,
+    "resolveOriginalRestoreFirst": 8726,
+    "preparationBasisChanged": 8727,
+    "diskAndEditingBasisDiffer": 8728,
+    "restoreAlreadySent": 8729,
+    "continueSameRestore": 8730,
+    "viewRestorePreview": 8731,
+    "confirmationBasisChanged": 8732,
+    "explicitlyKeepUnsavedDraft": 8733,
+    "noRetryableRestore": 8734,
+    "committedResultUndeliverable": 8735,
+    "restoreReceiptIncomplete": 8736,
+    "queryReceiptMismatch": 8737,
+    "committedLaterStatusMismatch": 8738,
+    "laterReceiptSaveMismatch": 8739,
+    "committedSaveReceiptInvalid": 8740,
+    "committedReceiptIncomplete": 8741,
+    "resultCommitReceiptMismatch": 8742,
+    "committedDeliveryUnavailable": [
+      8743,
+      {
+        "p0": "text"
+      }
+    ],
+    "queryOriginalRestoreResult": 8744,
+    "completionNotDelivered": 8745,
+    "noQueryableRestore": 8746,
+    "terminationReceiptMismatch": 8747,
+    "terminationUnconfirmed": 8748,
+    "finishCommittedDeliveryRequired": 10210
   },
   "mediaTargetState": {
-    "exactResourceRequired": null,
-    "exactClockIntegersRequired": null,
-    "clockRangeInvalid": null,
-    "timeDenominatorInvalid": null,
-    "intervalOutsideDuration": null,
-    "pdfIndexInvalid": null,
-    "dimensionsRectangleRequired": null,
-    "rectangleIntegerPixelsRequired": null,
-    "rectangleOutsideDimensions": null
+    "exactResourceRequired": 8749,
+    "exactClockIntegersRequired": 8750,
+    "clockRangeInvalid": 8751,
+    "timeDenominatorInvalid": 8752,
+    "intervalOutsideDuration": 8753,
+    "pdfIndexInvalid": 8754,
+    "dimensionsRectangleRequired": 8755,
+    "rectangleIntegerPixelsRequired": 8756,
+    "rectangleOutsideDimensions": 8757
   },
   "contentsState": {
-    "authorOrderRecordBudget": null,
-    "authorOrderRecordMismatch": null
+    "authorOrderRecordBudget": 8758,
+    "authorOrderRecordMismatch": 8759
   },
   "originalOperation": {
-    "requestIdMissing": null,
-    "endedInputRetained": null,
-    "receiptUnconfirmed": null,
-    "awaitingConfirmation": null,
-    "deliveryErrorInvalid": null,
-    "applicableCommittedReceiptRequired": null
+    "requestIdMissing": 8760,
+    "endedInputRetained": 8761,
+    "receiptUnconfirmed": 8762,
+    "awaitingConfirmation": 8763,
+    "deliveryErrorInvalid": 10253,
+    "applicableCommittedReceiptRequired": 10254
   },
   "recognitionState": {
-    "receiptPlanMismatch": null,
-    "recoveryUnconfirmed": null,
-    "currentIdentityUnavailable": null,
-    "originalIdentityUnavailable": null,
-    "responseOriginalMismatch": null,
-    "checkOriginalImportFirst": null,
-    "originalImportUnavailable": null,
-    "finishReviewAndOperationFirst": null,
-    "queryPlanAcceptLossesFirst": null,
-    "originalOperationNotEnded": null
+    "receiptPlanMismatch": 8764,
+    "recoveryUnconfirmed": 8765,
+    "currentIdentityUnavailable": 8766,
+    "originalIdentityUnavailable": 8767,
+    "responseOriginalMismatch": 8768,
+    "checkOriginalImportFirst": 8769,
+    "originalImportUnavailable": 8770,
+    "finishReviewAndOperationFirst": 8771,
+    "queryPlanAcceptLossesFirst": 8772,
+    "originalOperationNotEnded": 8773
   },
   "recoveryTextCache": {
-    "recordUnreadable": null,
-    "updatedByAnotherPage": null
+    "recordUnreadable": 8774,
+    "updatedByAnotherPage": 8775
   },
   "sessionState": {
-    "syncDiskAndLocationChanged": null
+    "syncDiskAndLocationChanged": 8776
   },
   "sourceInputOrigin": {
-    "overlappingIdentity": null,
-    "saveUnverifiedBaselineFrozen": null,
-    "saveReceiptMismatch": null,
-    "recoveryBaselineLengthMismatch": null,
-    "nativeChangesUnmapped": null,
-    "originalBaselineRangeInvalid": null
+    "overlappingIdentity": 8777,
+    "saveUnverifiedBaselineFrozen": 8778,
+    "saveReceiptMismatch": 8779,
+    "recoveryBaselineLengthMismatch": 8780,
+    "nativeChangesUnmapped": 8781,
+    "originalBaselineRangeInvalid": 8782
   },
   "syncState": {
-    "adoptionLibraryMismatch": null,
-    "resolveRetainedOperationFirst": null,
-    "lookupIdMismatch": null,
-    "resolveOriginalSyncFirst": null,
-    "possiblyExecutedCannotReprepare": null,
-    "prepareResponseMismatch": null,
-    "responseOtherOperation": null,
-    "statusPreparationMismatch": null,
-    "readCheckOriginalPreparation": null,
-    "receiptPreparationMismatch": null,
-    "originalMayHaveEffect": null,
-    "checkOriginalPreparedState": null,
-    "cancellationResultMismatch": null
+    "adoptionLibraryMismatch": 8783,
+    "resolveRetainedOperationFirst": 8784,
+    "lookupIdMismatch": 8785,
+    "resolveOriginalSyncFirst": 8786,
+    "possiblyExecutedCannotReprepare": 8787,
+    "prepareResponseMismatch": 8788,
+    "responseOtherOperation": 8789,
+    "statusPreparationMismatch": 8790,
+    "readCheckOriginalPreparation": 8791,
+    "receiptPreparationMismatch": 8792,
+    "originalMayHaveEffect": 8793,
+    "checkOriginalPreparedState": 8794,
+    "cancellationResultMismatch": 8795
   },
   "tagNavigationState": {
-    "recoveryMismatch": null,
-    "originalUnconfirmed": {
-      "p0": "text"
-    },
-    "cancellationReceiptMismatch": null,
-    "cancellationPlanStateMissing": null,
-    "cancellationUnconfirmed": {
-      "p0": "text"
-    }
+    "recoveryMismatch": 8796,
+    "originalUnconfirmed": [
+      8797,
+      {
+        "p0": "text"
+      }
+    ],
+    "cancellationReceiptMismatch": 8798,
+    "cancellationPlanStateMissing": 8799,
+    "cancellationUnconfirmed": [
+      8800,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "processingSettingsState": {
-    "localeCodeFormat": null,
-    "languageCountLimit": null,
-    "ruleScopeRequired": null,
-    "ruleScopeCodeInvalid": null,
-    "universalRuleCannotRestrictLocale": null,
-    "dependencyIdentityVersionRequired": null,
-    "settingsShapeInvalid": null,
-    "processingLanguageInvalid": null,
-    "oldRuleScopeUnconfirmed": null,
-    "universalScope": null,
-    "scopeUnknown": null,
-    "dependencySuffix": {
-      "p0": "text"
-    }
+    "localeCodeFormat": 8801,
+    "languageCountLimit": 8802,
+    "ruleScopeRequired": 8803,
+    "ruleScopeCodeInvalid": 8804,
+    "universalRuleCannotRestrictLocale": 8805,
+    "dependencyIdentityVersionRequired": 8806,
+    "settingsShapeInvalid": 8807,
+    "processingLanguageInvalid": 8808,
+    "oldRuleScopeUnconfirmed": 8809,
+    "universalScope": 8810,
+    "scopeUnknown": 8811,
+    "dependencySuffix": [
+      8812,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "recognitionReview": {
-    "blockIdentityOrTextInvalid": null,
-    "suggestedOrderMismatch": null,
-    "candidateExactValueMissing": null,
-    "fieldUnknown": null,
-    "selectCandidateBeforeEditing": null,
-    "tableCandidateMissing": null,
-    "tableSourceMissing": null,
-    "tableTextBlocksShared": null,
-    "tableBlocksMismatch": null,
-    "backendScore": {
-      "p0": "text"
-    },
-    "confidenceUnknown": null,
-    "pageInputRequired": null,
-    "pageFormatInvalid": null,
-    "pageRangeInvalid": null,
-    "duplicatePage": null,
-    "regionInvalid": null
+    "blockIdentityOrTextInvalid": 8813,
+    "suggestedOrderMismatch": 8814,
+    "candidateExactValueMissing": 8815,
+    "fieldUnknown": 8816,
+    "selectCandidateBeforeEditing": 8817,
+    "tableCandidateMissing": 8818,
+    "tableSourceMissing": 8819,
+    "tableTextBlocksShared": 8820,
+    "tableBlocksMismatch": 8821,
+    "backendScore": [
+      8822,
+      {
+        "p0": "text"
+      }
+    ],
+    "confidenceUnknown": 8823,
+    "pageInputRequired": 8824,
+    "pageFormatInvalid": 8825,
+    "pageRangeInvalid": 8826,
+    "duplicatePage": 8827,
+    "regionInvalid": 8828
   },
   "authoringAssets": {
-    "moduleWriteNotPermitted": null,
-    "moduleOwnerOrAuthorityChanged": null,
-    "moduleOwnerMissing": null,
-    "moduleRecoveryOwnerMismatch": null
+    "moduleWriteNotPermitted": 8829,
+    "moduleOwnerOrAuthorityChanged": 8830,
+    "moduleOwnerMissing": 8831,
+    "moduleRecoveryOwnerMismatch": 8832
   },
   "authoringPanels": {
-    "annotationCursorRequired": null,
-    "annotationBasisChanged": null,
-    "numberingBasisChanged": null,
-    "nativeNumberingMapNotReady": null,
-    "reopenNumberingAfterContextChange": null,
-    "bodyWriteNotPermitted": null,
-    "headingProjectionNotReady": null,
-    "numberingPreviewUnproven": null,
-    "previewExactNumberingFirst": null,
-    "personalNumberingIdentityMissing": null,
-    "personalNumberBadge": {
-      "p0": "text"
-    },
-    "personalNumberAria": {
-      "p0": "text"
-    }
+    "annotationCursorRequired": 8833,
+    "annotationBasisChanged": 8834,
+    "numberingBasisChanged": 8835,
+    "nativeNumberingMapNotReady": 8836,
+    "reopenNumberingAfterContextChange": 8837,
+    "bodyWriteNotPermitted": 8838,
+    "headingProjectionNotReady": 8839,
+    "numberingPreviewUnproven": 8840,
+    "previewExactNumberingFirst": 8841,
+    "personalNumberingIdentityMissing": 8842,
+    "personalNumberBadge": [
+      8843,
+      {
+        "p0": "text"
+      }
+    ],
+    "personalNumberAria": [
+      8844,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "endnoteModule": {
-    "originalRecordUnverifiable": null,
-    "receiptMismatch": null,
-    "originalFactsChanged": null,
-    "ownerOrCollectionMissing": null,
-    "authorityOrDependencyChanged": null,
-    "recoveryPersistenceFailed": null,
-    "retainedOperationBasisMismatch": null,
-    "originalOperationChecking": null,
-    "bundledModuleUnverified": null,
-    "resourceCatalogIncomplete": null,
-    "locationOwnerAmbiguous": null,
-    "resourceCoveragePartial": null,
-    "existingModuleBytesUnverified": null,
-    "differentContentAtLocation": null,
-    "originalCheckedResourceUnavailable": null,
-    "sameNameResourceNotOriginal": null,
-    "existingModuleReadPermissionMissing": null,
-    "planNotCommittableOrLossy": null,
-    "originalInstallNotRegistered": null,
-    "originalInstallUnconfirmed": null,
-    "newOperationIdUnavailable": null,
-    "originalByteDigestMismatch": null,
-    "bundledVersionChanged": null,
-    "noCancelledOriginalInstall": null,
-    "originalNotExplicitlyCancelled": null,
-    "noRetryableInstall": null,
-    "originalInputUnverified": null,
-    "bundledModuleChanged": null,
-    "explicitEndUnavailable": null
+    "originalRecordUnverifiable": 8845,
+    "receiptMismatch": 8846,
+    "originalFactsChanged": 8847,
+    "ownerOrCollectionMissing": 8848,
+    "authorityOrDependencyChanged": 8849,
+    "recoveryPersistenceFailed": 8850,
+    "retainedOperationBasisMismatch": 8851,
+    "originalOperationChecking": 8852,
+    "bundledModuleUnverified": 8853,
+    "resourceCatalogIncomplete": 8854,
+    "locationOwnerAmbiguous": 8855,
+    "resourceCoveragePartial": 8856,
+    "existingModuleBytesUnverified": 8857,
+    "differentContentAtLocation": 8858,
+    "originalCheckedResourceUnavailable": 8859,
+    "sameNameResourceNotOriginal": 8860,
+    "existingModuleReadPermissionMissing": 8861,
+    "planNotCommittableOrLossy": 8862,
+    "originalInstallNotRegistered": 8863,
+    "originalInstallUnconfirmed": 8864,
+    "newOperationIdUnavailable": 8865,
+    "originalByteDigestMismatch": 8866,
+    "bundledVersionChanged": 8867,
+    "noCancelledOriginalInstall": 8868,
+    "originalNotExplicitlyCancelled": 8869,
+    "noRetryableInstall": 8870,
+    "originalInputUnverified": 8871,
+    "bundledModuleChanged": 8872,
+    "explicitEndUnavailable": 8873
   },
   "everydayState": {
-    "navigationRecordChanged": null
+    "navigationRecordChanged": 8874
   },
   "everydayWriting": {
-    "writableSessionRequired": null,
-    "paragraph": null,
-    "unorderedList": null,
-    "orderedList": null,
-    "cursorInsertionDescription": null,
-    "installedSchemaDescription": null,
-    "menuBodyBasisChanged": null,
-    "uniqueRootBlockMissing": null,
-    "levelOneHeading": null,
-    "unorderedListItem": null,
-    "orderedListItem": null,
-    "convertCurrentBlock": {
-      "p0": "text"
-    },
-    "rootBlockCursorDescription": null,
-    "moveBlockUp": null,
-    "moveBlockDown": null,
-    "moveBlockDescription": null,
-    "selectRootBlockFirst": null
+    "writableSessionRequired": 8875,
+    "paragraph": 8876,
+    "unorderedList": 8877,
+    "orderedList": 8878,
+    "cursorInsertionDescription": 8879,
+    "installedSchemaDescription": 8880,
+    "menuBodyBasisChanged": 8881,
+    "uniqueRootBlockMissing": 8882,
+    "levelOneHeading": 8883,
+    "unorderedListItem": 8884,
+    "orderedListItem": 8885,
+    "convertCurrentBlock": [
+      8886,
+      {
+        "p0": "text"
+      }
+    ],
+    "rootBlockCursorDescription": 8887,
+    "moveBlockUp": 8888,
+    "moveBlockDown": 8889,
+    "moveBlockDescription": 8890,
+    "selectRootBlockFirst": 8891
   },
   "fontReadiness": {
-    "fontApiUnavailable": null,
-    "manifestTimeout": null,
-    "manifestInvalid": null,
-    "manifestReadFailed": {
-      "p0": "text"
-    },
-    "fontParametersUnconfirmed": null,
-    "fontNotDelivered": {
-      "p0": "text"
-    },
-    "fontAddressMismatch": {
-      "p0": "text"
-    },
-    "webNativeManifestMismatch": {
-      "p0": "text"
-    },
-    "mathTableUnconfirmed": null,
-    "fontLoadTimeout": {
-      "p0": "text"
-    },
-    "fontNotLoaded": {
-      "p0": "text"
-    },
-    "fontLoadFailed": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "manifestHttpFailure": {
-      "p0": "integer"
-    }
+    "fontApiUnavailable": 8892,
+    "manifestTimeout": 8893,
+    "manifestInvalid": 8894,
+    "manifestReadFailed": [
+      8895,
+      {
+        "p0": "text"
+      }
+    ],
+    "fontParametersUnconfirmed": 8896,
+    "fontNotDelivered": [
+      8897,
+      {
+        "p0": "text"
+      }
+    ],
+    "fontAddressMismatch": [
+      8898,
+      {
+        "p0": "text"
+      }
+    ],
+    "webNativeManifestMismatch": [
+      8899,
+      {
+        "p0": "text"
+      }
+    ],
+    "mathTableUnconfirmed": 8900,
+    "fontLoadTimeout": [
+      8901,
+      {
+        "p0": "text"
+      }
+    ],
+    "fontNotLoaded": [
+      8902,
+      {
+        "p0": "text"
+      }
+    ],
+    "fontLoadFailed": [
+      8903,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "manifestHttpFailure": [
+      8904,
+      {
+        "p0": "integer"
+      }
+    ]
   },
   "mediaSelection": {
-    "resourceIdentityChanged": null,
-    "exactPdfPageUnavailable": null
+    "resourceIdentityChanged": 8905,
+    "exactPdfPageUnavailable": 8906
   },
   "noteInputRecovery": {
-    "title": null,
-    "description": null,
-    "retainedNewInput": null,
-    "restoreForEditing": null,
-    "restoredIndependentInput": null,
-    "copyRetainedInput": null,
-    "selectedUseSystemCopy": null,
-    "copiedInputRetained": null,
-    "retrievedRemoveRecord": null
+    "title": 8915,
+    "description": 8916,
+    "retainedNewInput": 8917,
+    "restoreForEditing": 8918,
+    "restoredIndependentInput": 8919,
+    "copyRetainedInput": 8920,
+    "selectedUseSystemCopy": 8921,
+    "copiedInputRetained": 8922,
+    "retrievedRemoveRecord": 8923
   },
   "pagedPreview": {
-    "pdfDataInvalid": null,
-    "pdfDecodeFailed": null,
-    "pdfUnsupportedOrOversized": null,
-    "draftPdfAria": null,
-    "downloadPdf": null,
-    "openPdfPrint": null,
-    "openPdfPrintTitle": null,
-    "viewerPrintHint": null,
-    "nativeDraftPdfTitle": null,
-    "compilingNativeDraft": null,
-    "draftChangedAwaitingResult": null,
-    "resultStaleAwaitingCurrent": null,
-    "previewUnavailableDetail": {
-      "p0": "text"
-    },
-    "draftPdfUnavailable": null,
-    "pageCountInvalid": null,
-    "nativeDraftPdfRevisionTitle": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "viewerControlsHint": null,
-    "basisChangedRecompile": null,
-    "draftPageSummary": {
-      "p0": "integer"
-    },
-    "compilingCurrentDraft": null,
-    "previewNotReady": null
+    "pdfDataInvalid": 8960,
+    "pdfDecodeFailed": 8961,
+    "pdfUnsupportedOrOversized": 8962,
+    "draftPdfAria": 8963,
+    "downloadPdf": 8964,
+    "openPdfPrint": 8965,
+    "openPdfPrintTitle": 8966,
+    "viewerPrintHint": 8967,
+    "nativeDraftPdfTitle": 8968,
+    "compilingNativeDraft": 8969,
+    "draftChangedAwaitingResult": 8970,
+    "resultStaleAwaitingCurrent": 8971,
+    "previewUnavailableDetail": [
+      8972,
+      {
+        "p0": "text"
+      }
+    ],
+    "draftPdfUnavailable": 8973,
+    "pageCountInvalid": 8974,
+    "nativeDraftPdfRevisionTitle": [
+      8975,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "viewerControlsHint": 8976,
+    "basisChangedRecompile": 8977,
+    "draftPageSummary": [
+      8978,
+      {
+        "p0": "integer"
+      }
+    ],
+    "compilingCurrentDraft": 8979,
+    "previewNotReady": 8980
   },
   "relationshipGraphState": {
-    "treeOrRootUnavailable": null
+    "treeOrRootUnavailable": 8981
   },
   "sourceStyle": {
-    "pendingTitle": null,
-    "currentTitle": null,
-    "notReadyTitle": null
+    "pendingTitle": 8982,
+    "currentTitle": 8983,
+    "notReadyTitle": 8984
   },
   "tableClipboard": {
-    "textBudgetExceeded": null,
-    "textAfterClosingQuote": null,
-    "cellBudgetExceeded": null,
-    "quoteUnclosed": null,
-    "rectangularTableRequired": null,
-    "htmlBudgetExceeded": null,
-    "singleNonNestedTableRequired": null,
-    "contentOutsideTable": null,
-    "htmlNonTextObjects": null,
-    "htmlUnsupportedStructure": null,
-    "htmlEmptyOrOversized": null,
-    "htmlSpanInvalid": null,
-    "htmlSpansOverlap": null,
-    "htmlCellBudgetExceeded": null,
-    "htmlMissingCells": null,
-    "htmlFormattingLoss": null
+    "textBudgetExceeded": 8985,
+    "textAfterClosingQuote": 8986,
+    "cellBudgetExceeded": 8987,
+    "quoteUnclosed": 8988,
+    "rectangularTableRequired": 8989,
+    "htmlBudgetExceeded": 8990,
+    "singleNonNestedTableRequired": 8991,
+    "contentOutsideTable": 8992,
+    "htmlNonTextObjects": 8993,
+    "htmlUnsupportedStructure": 8994,
+    "htmlEmptyOrOversized": 8995,
+    "htmlSpanInvalid": 8996,
+    "htmlSpansOverlap": 8997,
+    "htmlCellBudgetExceeded": 8998,
+    "htmlMissingCells": 8999,
+    "htmlFormattingLoss": 9000
   },
   "writingState": {
-    "nativeMapMissing": null,
-    "nativeByteUtf16Mismatch": null,
-    "proposalDraftMismatch": null,
-    "nativeSelectionInvalid": null,
-    "nativeTextRangeMismatch": null,
-    "nativeParagraphBoundaryMismatch": null,
-    "nativeStructureRangeMismatch": null,
-    "tableTsvColumnsMismatch": null,
-    "tableCellLimit": null,
-    "inputPersistenceUnconfirmed": null,
-    "sourceChangedCopyBeforeMerge": null,
-    "noteChangedOldOperationNotOpened": null,
-    "waitCurrentNativeMap": null,
-    "noteChangedDuringPreparation": null,
-    "newInputDuringPreparation": null,
-    "tableSourceChanged": null,
-    "readOnlySwitchEditingView": null,
-    "mapUpdatingUseSource": null,
-    "draftChangedOldProposalNotApplied": null,
-    "sharedDraftRejectedNativeResult": null,
-    "objectChangedOldActionNotRun": null,
-    "otherStructureChangeBusy": null,
-    "nativeResultPreviewMismatch": null,
-    "recoveryProposalDraftMismatch": null,
-    "sessionClosed": null,
-    "uniqueNativeTextRangeMissing": null,
-    "finishTextRegionFirst": null,
-    "textInputTargetChanged": null,
-    "compositionPendingTextRetained": null,
-    "laterInputRetainedStructureChanged": null,
-    "sourceChangedDuringWriteback": null,
-    "intermediateInputWrittenLaterRetained": null,
-    "textEntryExpired": null,
-    "listItemChanged": null,
-    "safeBodyInsertionMissing": null,
-    "selectionSourceUnproven": null,
-    "selectTextBeforeFormatting": null,
-    "sessionClosedPendingActionNotApplied": null
+    "nativeMapMissing": 9001,
+    "nativeByteUtf16Mismatch": 9002,
+    "proposalDraftMismatch": 9003,
+    "nativeSelectionInvalid": 9004,
+    "nativeTextRangeMismatch": 9005,
+    "nativeParagraphBoundaryMismatch": 9006,
+    "nativeStructureRangeMismatch": 9007,
+    "tableTsvColumnsMismatch": 9008,
+    "tableCellLimit": 9009,
+    "inputPersistenceUnconfirmed": 9010,
+    "sourceChangedCopyBeforeMerge": 9011,
+    "noteChangedOldOperationNotOpened": 9012,
+    "waitCurrentNativeMap": 9013,
+    "noteChangedDuringPreparation": 9014,
+    "newInputDuringPreparation": 9015,
+    "tableSourceChanged": 9016,
+    "readOnlySwitchEditingView": 9017,
+    "mapUpdatingUseSource": 9018,
+    "draftChangedOldProposalNotApplied": 9019,
+    "sharedDraftRejectedNativeResult": 9020,
+    "objectChangedOldActionNotRun": 9021,
+    "otherStructureChangeBusy": 9022,
+    "nativeResultPreviewMismatch": 9023,
+    "recoveryProposalDraftMismatch": 9024,
+    "sessionClosed": 9025,
+    "uniqueNativeTextRangeMissing": 9026,
+    "finishTextRegionFirst": 9027,
+    "textInputTargetChanged": 9028,
+    "compositionPendingTextRetained": 9029,
+    "laterInputRetainedStructureChanged": 9030,
+    "sourceChangedDuringWriteback": 9031,
+    "intermediateInputWrittenLaterRetained": 9032,
+    "textEntryExpired": 9033,
+    "listItemChanged": 9034,
+    "safeBodyInsertionMissing": 9035,
+    "selectionSourceUnproven": 9036,
+    "selectTextBeforeFormatting": 9037,
+    "sessionClosedPendingActionNotApplied": 9038
   },
   "libraryCreation": {
-    "nativeLocaleParameterUnproven": null,
-    "nativeLocaleCodeInvalid": null,
-    "nativeParameterOverlap": null,
-    "initialStyleUnparseable": null,
-    "originalResultUnconfirmed": null,
-    "readInitialStyleOrConfirmOriginal": null,
-    "newAbsolutePathRequired": null,
-    "presetQueryUnavailable": null,
-    "previewCreationFirst": null,
-    "receiptOperationMismatch": null,
-    "noOriginalToCheck": null,
-    "checkAllowedRecoveryAction": null,
-    "originalCannotEnd": null,
-    "resultNotChecked": null,
-    "recoveryOperationMismatch": null,
-    "otherWindowRetainsOriginal": {
-      "p0": "text"
-    },
-    "dialogLabel": null,
-    "newLibraryPath": null,
-    "initialDocumentLanguage": null,
-    "initialDocumentRegion": null,
-    "initialRootContent": null,
-    "rootModeNone": null,
-    "rootModeBlank": null,
-    "rootModeQueries": null,
-    "rootTitle": null,
-    "selectInitialQueries": null,
-    "initialQueryAria": {
-      "p0": "text"
-    },
-    "originalChoicesRetainedSuffix": {
-      "p0": "text"
-    },
-    "previewCreation": null,
-    "checkPathAndLayoutDefaults": null,
-    "viewOriginalRecovery": null,
-    "endUnstartedOriginal": null,
-    "confirmSameCreation": null,
-    "newRootPreview": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "untitled": null,
-    "rootIdentityDescription": null,
-    "initialSchemaDescription": null,
-    "advancedNativeInitialStyle": null,
-    "originalOperation": {
-      "p0": "text"
-    },
-    "nativeLocaleDefaultsDescription": null,
-    "recoveryRecordUnparseable": null,
-    "originalOperationStatus": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "keepStateEndOriginal": null,
-    "verifyOriginalWrittenContents": null,
-    "continueOnlyMissingParts": null,
-    "createLibraryDescription": null,
-    "documentLanguage": null,
-    "documentRegion": null,
-    "originalReceiptInvalid": null,
-    "deliveryErrorInvalid": null,
-    "committedDeliveryPendingPrefix": null,
-    "committedStatusMismatch": null,
-    "recoveryProtocolInvalid": null
+    "nativeLocaleParameterUnproven": 9039,
+    "nativeLocaleCodeInvalid": 9040,
+    "nativeParameterOverlap": 9041,
+    "initialStyleUnparseable": 9042,
+    "originalResultUnconfirmed": 9043,
+    "readInitialStyleOrConfirmOriginal": 9044,
+    "newAbsolutePathRequired": 9045,
+    "presetQueryUnavailable": 9046,
+    "previewCreationFirst": 9047,
+    "receiptOperationMismatch": 9048,
+    "noOriginalToCheck": 9049,
+    "checkAllowedRecoveryAction": 9050,
+    "originalCannotEnd": 9051,
+    "resultNotChecked": 9052,
+    "recoveryOperationMismatch": 9053,
+    "otherWindowRetainsOriginal": [
+      9054,
+      {
+        "p0": "text"
+      }
+    ],
+    "dialogLabel": 9055,
+    "newLibraryPath": 9056,
+    "initialDocumentLanguage": 9057,
+    "initialDocumentRegion": 9058,
+    "initialRootContent": 9059,
+    "rootModeNone": 9060,
+    "rootModeBlank": 9061,
+    "rootModeQueries": 9062,
+    "rootTitle": 9063,
+    "selectInitialQueries": 9064,
+    "initialQueryAria": [
+      9065,
+      {
+        "p0": "text"
+      }
+    ],
+    "originalChoicesRetainedSuffix": [
+      9066,
+      {
+        "p0": "text"
+      }
+    ],
+    "previewCreation": 9067,
+    "checkPathAndLayoutDefaults": 9068,
+    "viewOriginalRecovery": 9069,
+    "endUnstartedOriginal": 9070,
+    "confirmSameCreation": 9071,
+    "newRootPreview": [
+      9072,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "untitled": 9073,
+    "rootIdentityDescription": 9074,
+    "initialSchemaDescription": 9075,
+    "advancedNativeInitialStyle": 9076,
+    "originalOperation": [
+      9077,
+      {
+        "p0": "text"
+      }
+    ],
+    "nativeLocaleDefaultsDescription": 9078,
+    "recoveryRecordUnparseable": 9079,
+    "originalOperationStatus": [
+      9080,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "keepStateEndOriginal": 9081,
+    "verifyOriginalWrittenContents": 9082,
+    "continueOnlyMissingParts": 9083,
+    "createLibraryDescription": 9084,
+    "documentLanguage": 9085,
+    "documentRegion": 9086,
+    "originalReceiptInvalid": 10256,
+    "deliveryErrorInvalid": 10257,
+    "committedDeliveryPendingPrefix": 10258,
+    "committedStatusMismatch": 10259,
+    "recoveryProtocolInvalid": 10260
   },
   "libraryTrash": {
-    "restoreUnsupportedContent": null,
-    "resolveOriginalBeforeNew": null,
-    "locationAndNameRequired": null,
-    "preparingExactChanges": null,
-    "prepareRequestMismatch": null,
-    "checkLocationAndAllChanges": null,
-    "originalRequestRetainedSuffix": null,
-    "noConfirmablePreparedRestore": null,
-    "executingConfirmedRestore": null,
-    "checkingOriginalResult": null,
-    "statusOtherOperation": null,
-    "originalPrepareIdChanged": null,
-    "originalStillPrepared": null,
-    "originalPreparationFound": null,
-    "failureOriginalRecordRetained": {
-      "p0": "text"
-    },
-    "restoredOpenInformationUnavailable": null,
-    "restoredOpened": null,
-    "restoredOpenIncomplete": {
-      "p0": "text"
-    },
-    "resultRequestMismatch": null,
-    "resultPreparedMismatch": null,
-    "restoreComplete": null,
-    "restoreNotApplied": null,
-    "restoreUnconfirmedNoRepeat": null,
-    "resultUnknownSuffix": null,
-    "title": null,
-    "description": null,
-    "readingRecords": null,
-    "confirmedOriginalRestore": null,
-    "restorePreview": null,
-    "restoreNameSummary": {
-      "p0": "text"
-    },
-    "targetParentSummary": {
-      "p0": "text"
-    },
-    "pendingOtherLibrary": {
-      "p0": "text"
-    },
-    "fileChangeCount": {
-      "p0": "integer"
-    },
-    "changeRestoreTo": null,
-    "changeRestoreCopyTo": null,
-    "changeMoveTo": null,
-    "changeRename": null,
-    "changeMoveOutRecycle": null,
-    "changeRestoreContentTo": null,
-    "changeFallback": null,
-    "cancelPreparation": null,
-    "executeConfirmedOriginal": null,
-    "confirmRestore": null,
-    "openRestoredNote": null,
-    "noReadableRecords": null,
-    "recordsReadIncomplete": null,
-    "refreshRecords": null,
-    "committedStatusCannotRegress": null,
-    "statusContractMismatch": null,
-    "originalEnded": null
+    "restoreUnsupportedContent": 9087,
+    "resolveOriginalBeforeNew": 9088,
+    "locationAndNameRequired": 9089,
+    "preparingExactChanges": 9090,
+    "prepareRequestMismatch": 9091,
+    "checkLocationAndAllChanges": 9092,
+    "originalRequestRetainedSuffix": 9093,
+    "noConfirmablePreparedRestore": 9094,
+    "executingConfirmedRestore": 9095,
+    "checkingOriginalResult": 9096,
+    "statusOtherOperation": 9097,
+    "originalPrepareIdChanged": 9098,
+    "originalStillPrepared": 9099,
+    "originalPreparationFound": 9100,
+    "failureOriginalRecordRetained": [
+      9101,
+      {
+        "p0": "text"
+      }
+    ],
+    "restoredOpenInformationUnavailable": 9102,
+    "restoredOpened": 9103,
+    "restoredOpenIncomplete": [
+      9104,
+      {
+        "p0": "text"
+      }
+    ],
+    "resultRequestMismatch": 9105,
+    "resultPreparedMismatch": 9106,
+    "restoreComplete": 9107,
+    "restoreNotApplied": 9108,
+    "restoreUnconfirmedNoRepeat": 9109,
+    "resultUnknownSuffix": 9110,
+    "title": 9111,
+    "description": 9112,
+    "readingRecords": 9113,
+    "confirmedOriginalRestore": 9114,
+    "restorePreview": 9115,
+    "restoreNameSummary": [
+      9116,
+      {
+        "p0": "text"
+      }
+    ],
+    "targetParentSummary": [
+      9117,
+      {
+        "p0": "text"
+      }
+    ],
+    "pendingOtherLibrary": [
+      9118,
+      {
+        "p0": "text"
+      }
+    ],
+    "fileChangeCount": [
+      9119,
+      {
+        "p0": "integer"
+      }
+    ],
+    "changeRestoreTo": 9120,
+    "changeRestoreCopyTo": 9121,
+    "changeMoveTo": 9122,
+    "changeRename": 9123,
+    "changeMoveOutRecycle": 9124,
+    "changeRestoreContentTo": 9125,
+    "changeFallback": 9126,
+    "cancelPreparation": 9127,
+    "executeConfirmedOriginal": 9128,
+    "confirmRestore": 9129,
+    "openRestoredNote": 9130,
+    "noReadableRecords": 9131,
+    "recordsReadIncomplete": 9132,
+    "refreshRecords": 9133,
+    "committedStatusCannotRegress": 10218,
+    "statusContractMismatch": 10219,
+    "originalEnded": 10220
   },
   "stylePanel": {
-    "unresolvedDraftCannotReread": null,
-    "sourceEditedControlsPaused": null,
-    "nativeParameterNotUnique": null,
-    "valueTypeMismatch": null,
-    "numberOutOfRange": null,
-    "selectNativeOption": null,
-    "cannotPrepare": null,
-    "noChanges": null,
-    "prepareBasisMismatch": null,
-    "viewPreparedSourceFirst": null,
-    "saveReceiptPlanMismatch": null,
-    "operationPending": null,
-    "syntaxInvalid": null,
-    "styleEntryNotUnique": null,
-    "parameterUndeclaredOrRepeated": null,
-    "parameterComputedOrAdvanced": null,
-    "nameCustomized": null,
-    "nativeElementUnconfirmed": null,
-    "ruleScopeUnconfirmed": null,
-    "languageChinese": null,
-    "languageJapanese": null,
-    "regionUnspecified": null,
-    "regionChinaMainland": null,
-    "regionHongKong": null,
-    "regionTaiwan": null,
-    "regionUnitedStates": null,
-    "regionUnitedKingdom": null,
-    "regionJapan": null,
-    "regionKorea": null,
-    "regionFrance": null,
-    "regionGermany": null,
-    "retainNativeValue": {
-      "p0": "text"
-    },
-    "title": null,
-    "nativeStyleDescription": null,
-    "automaticallyApplyStyle": null,
-    "advancedNativeSource": null,
-    "sourceEditingDescription": null,
-    "moduleSource": null,
-    "openStyleFileSource": null,
-    "restoreReadSettings": null,
-    "viewChanges": null,
-    "applyLibraryStyle": null,
-    "committedRereadSuffix": null,
-    "unconfirmedRetrySameSuffix": null,
-    "draftUnapplied": null,
-    "confirmSamePreparation": null,
-    "rereadCommittedSettings": null,
-    "confirmSameSave": null,
-    "noLosslessSimplifiedControls": null,
-    "readStyleRestoredDiskUnchanged": null,
-    "nativeChangesToSave": null,
-    "beforeOperation": null,
-    "afterOperation": null,
-    "preparedCheckApply": null,
-    "styleSavedRecompiling": null,
-    "styleSavedRefreshFailed": {
-      "p0": "text"
-    },
-    "stillProcessingDraftRetained": null
+    "unresolvedDraftCannotReread": 9134,
+    "sourceEditedControlsPaused": 9135,
+    "nativeParameterNotUnique": 9136,
+    "valueTypeMismatch": 9137,
+    "numberOutOfRange": 9138,
+    "selectNativeOption": 9139,
+    "cannotPrepare": 9140,
+    "noChanges": 9141,
+    "prepareBasisMismatch": 9142,
+    "viewPreparedSourceFirst": 9143,
+    "saveReceiptPlanMismatch": 9144,
+    "operationPending": 9145,
+    "syntaxInvalid": 9146,
+    "styleEntryNotUnique": 9147,
+    "parameterUndeclaredOrRepeated": 9148,
+    "parameterComputedOrAdvanced": 9149,
+    "nameCustomized": 9150,
+    "nativeElementUnconfirmed": 9151,
+    "ruleScopeUnconfirmed": 9152,
+    "languageChinese": 9153,
+    "languageJapanese": 9154,
+    "regionUnspecified": 9155,
+    "regionChinaMainland": 9156,
+    "regionHongKong": 9157,
+    "regionTaiwan": 9158,
+    "regionUnitedStates": 9159,
+    "regionUnitedKingdom": 9160,
+    "regionJapan": 9161,
+    "regionKorea": 9162,
+    "regionFrance": 9163,
+    "regionGermany": 9164,
+    "retainNativeValue": [
+      9165,
+      {
+        "p0": "text"
+      }
+    ],
+    "title": 9166,
+    "nativeStyleDescription": 9167,
+    "automaticallyApplyStyle": 9168,
+    "advancedNativeSource": 9169,
+    "sourceEditingDescription": 9170,
+    "moduleSource": 9171,
+    "openStyleFileSource": 9172,
+    "restoreReadSettings": 9173,
+    "viewChanges": 9174,
+    "applyLibraryStyle": 9175,
+    "committedRereadSuffix": 9176,
+    "unconfirmedRetrySameSuffix": 9177,
+    "draftUnapplied": 9178,
+    "confirmSamePreparation": 9179,
+    "rereadCommittedSettings": 9180,
+    "confirmSameSave": 9181,
+    "noLosslessSimplifiedControls": 9182,
+    "readStyleRestoredDiskUnchanged": 9183,
+    "nativeChangesToSave": 9184,
+    "beforeOperation": 9185,
+    "afterOperation": 9186,
+    "preparedCheckApply": 9187,
+    "styleSavedRecompiling": 9188,
+    "styleSavedRefreshFailed": [
+      9189,
+      {
+        "p0": "text"
+      }
+    ],
+    "stillProcessingDraftRetained": 9190
   },
   "workspaceTools": {
-    "toolbar": null,
-    "createdNoteOpenResultMissing": null,
-    "importReceiptLibraryLocationMissing": null,
-    "compileBeforeProofreading": null,
-    "openLibraryFirst": null,
-    "libraryChangedRereadSuggestions": null,
-    "linksAnnotations": null,
-    "queriesViews": null,
-    "sync": null,
-    "processingDefaultsVocabulary": null,
-    "sharedDefaultsCommitted": null,
-    "noteResources": null,
-    "previousResourceImportConfirmed": null,
-    "previousImportIncomplete": null,
-    "resourceSizeLimit": null,
-    "noteChangedSelectResourceAgain": null,
-    "importResource": null,
-    "resourceCopyDescription": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "currentResourceManifest": null,
-    "import": null,
-    "resourceImportUnconfirmed": null,
-    "draftChangedPrepareAgain": null,
-    "linkSourceChangesIncomplete": null,
-    "linkProposalPreviewMismatch": null,
-    "linkUpdatedInDraft": null,
-    "committedUiUpdateIncomplete": null,
-    "openLibraryBeforeStyle": null,
-    "importCommittedStatusMismatch": null,
-    "resourceImportDeliveryPending": null,
-    "originalImportEnded": null,
-    "originalImportPending": null,
-    "originalImportResultPending": null
+    "toolbar": 9191,
+    "createdNoteOpenResultMissing": 9192,
+    "importReceiptLibraryLocationMissing": 9193,
+    "compileBeforeProofreading": 9194,
+    "openLibraryFirst": 9195,
+    "libraryChangedRereadSuggestions": 9196,
+    "linksAnnotations": 9197,
+    "queriesViews": 9198,
+    "sync": 9199,
+    "processingDefaultsVocabulary": 9200,
+    "sharedDefaultsCommitted": 9201,
+    "noteResources": 9202,
+    "previousResourceImportConfirmed": 9203,
+    "previousImportIncomplete": 9204,
+    "resourceSizeLimit": 9205,
+    "noteChangedSelectResourceAgain": 9206,
+    "importResource": 9207,
+    "resourceCopyDescription": [
+      9208,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "currentResourceManifest": 9209,
+    "import": 9210,
+    "resourceImportUnconfirmed": 9211,
+    "draftChangedPrepareAgain": 9212,
+    "linkSourceChangesIncomplete": 9213,
+    "linkProposalPreviewMismatch": 9214,
+    "linkUpdatedInDraft": 9215,
+    "committedUiUpdateIncomplete": 9216,
+    "openLibraryBeforeStyle": 9217,
+    "importCommittedStatusMismatch": 10261,
+    "resourceImportDeliveryPending": 10262,
+    "originalImportEnded": 10263,
+    "originalImportPending": 10264,
+    "originalImportResultPending": 10265
   },
   "remoteSync": {
-    "title": null,
-    "description": null,
-    "serviceAddress": null,
-    "fullSyncCredential": null,
-    "transferProgress": null,
-    "progressCounts": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "text"
-    },
-    "finishPreparationOrTransfer": null,
-    "readDirectorySelectObject": null,
-    "pairingChanged": null,
-    "confirmingOriginalTransfer": null,
-    "readRemoteCatalog": null,
-    "readingRemoteCatalog": null,
-    "remoteObject": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "remoteObjectCount": {
-      "p0": "integer"
-    },
-    "uploadSelectedLocal": null,
-    "receiveSelectedRemote": null,
-    "stopRemoteTransfer": null,
-    "readingOriginalTransferStatus": null
+    "title": 9218,
+    "description": 9219,
+    "serviceAddress": 9220,
+    "fullSyncCredential": 9221,
+    "transferProgress": 9222,
+    "progressCounts": [
+      9223,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "text"
+      }
+    ],
+    "finishPreparationOrTransfer": 9224,
+    "readDirectorySelectObject": 9225,
+    "pairingChanged": 9226,
+    "confirmingOriginalTransfer": 9227,
+    "readRemoteCatalog": 9228,
+    "readingRemoteCatalog": 9229,
+    "remoteObject": [
+      9230,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "remoteObjectCount": [
+      9231,
+      {
+        "p0": "integer"
+      }
+    ],
+    "uploadSelectedLocal": 9232,
+    "receiveSelectedRemote": 9233,
+    "stopRemoteTransfer": 9234,
+    "readingOriginalTransferStatus": 9235
   },
   "syncRevalidation": {
-    "kindLibraryBookmark": null,
-    "kindPropertyDefinitions": null,
-    "keepOriginalVersion": {
-      "p0": "text"
-    },
-    "useRepairedContent": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "object": null,
-    "decision": null,
-    "localOriginalVersion": null,
-    "reviewedVersion": null,
-    "checkWithTransactionOrDependencies": null,
-    "semanticDependencies": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "noOtherObjects": null,
-    "technicalVersionsRequest": null,
-    "title": null,
-    "description": null,
-    "candidateDescription": null,
-    "candidateHistoryMissingPieces": null,
-    "readActualDependencies": null,
-    "resolveUnconfirmedRepairInput": null,
-    "reviewSelectionChanged": null,
-    "confirmDependenciesPreview": null,
-    "receivedBranchCount": {
-      "p0": "integer"
-    },
-    "dependencyCandidateOnly": null,
-    "keepCompleteVersion": {
-      "p0": "text"
-    },
-    "technicalCommitDependencies": null,
-    "selectedDecision": {
-      "p0": "text"
-    },
-    "unselectedNoDecision": null,
-    "keepBranchDescription": null,
-    "readOriginalFile": {
-      "p0": "text"
-    },
-    "resolveFileRepairInput": null,
-    "fileReadBasisChanged": null,
-    "repairContent": {
-      "p0": "text"
-    },
-    "adoptFileRepair": null,
-    "repairAdoptedRereadDependencies": null,
-    "sameAsOriginalKeepRevision": null,
-    "repairUnadopted": null,
-    "discardUnadoptedInput": null,
-    "actualReviewBasis": null,
-    "checkReviewBeforePreview": null,
-    "annotationTargetState": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "targetVerified": null,
-    "discussionRetainedTargetUnavailable": null
+    "kindLibraryBookmark": 9236,
+    "kindPropertyDefinitions": 9237,
+    "keepOriginalVersion": [
+      9238,
+      {
+        "p0": "text"
+      }
+    ],
+    "useRepairedContent": [
+      9239,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "object": 9240,
+    "decision": 9241,
+    "localOriginalVersion": 9242,
+    "reviewedVersion": 9243,
+    "checkWithTransactionOrDependencies": 9244,
+    "semanticDependencies": [
+      9245,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "noOtherObjects": 9246,
+    "technicalVersionsRequest": 9247,
+    "title": 9248,
+    "description": 9249,
+    "candidateDescription": 9250,
+    "candidateHistoryMissingPieces": 9251,
+    "readActualDependencies": 9252,
+    "resolveUnconfirmedRepairInput": 9253,
+    "reviewSelectionChanged": 9254,
+    "confirmDependenciesPreview": 9255,
+    "receivedBranchCount": [
+      9256,
+      {
+        "p0": "integer"
+      }
+    ],
+    "dependencyCandidateOnly": 9257,
+    "keepCompleteVersion": [
+      9258,
+      {
+        "p0": "text"
+      }
+    ],
+    "technicalCommitDependencies": 9259,
+    "selectedDecision": [
+      9260,
+      {
+        "p0": "text"
+      }
+    ],
+    "unselectedNoDecision": 9261,
+    "keepBranchDescription": 9262,
+    "readOriginalFile": [
+      9263,
+      {
+        "p0": "text"
+      }
+    ],
+    "resolveFileRepairInput": 9264,
+    "fileReadBasisChanged": 9265,
+    "repairContent": [
+      9266,
+      {
+        "p0": "text"
+      }
+    ],
+    "adoptFileRepair": 9267,
+    "repairAdoptedRereadDependencies": 9268,
+    "sameAsOriginalKeepRevision": 9269,
+    "repairUnadopted": 9270,
+    "discardUnadoptedInput": 9271,
+    "actualReviewBasis": 9272,
+    "checkReviewBeforePreview": 9273,
+    "annotationTargetState": [
+      9274,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "targetVerified": 9275,
+    "discussionRetainedTargetUnavailable": 9276
   },
   "error.api": {
-    "workerIoFailure": null,
-    "workerExecutableUnavailable": null,
-    "workerStartFailed": null,
-    "workerInputEncodingFailed": null,
-    "workerPipeFailure": null,
-    "workerOutputEncodingFailed": null,
-    "workerRequestInvalid": null,
-    "workerFrozenEncodingInvalid": null,
-    "workerNotesInputBudget": null,
-    "workerNotesFrozenFilesRequired": null,
-    "workerNotesSizeOverflow": null,
-    "workerNotesFrozenFilesBudget": null,
-    "workerNotesSourceBudget": null,
-    "workerNotesResultBudget": null,
-    "workerRenderInputBudget": null,
-    "workerRenderSizeOverflow": null,
-    "workerRenderFrozenFilesBudget": null,
-    "launchRootUnavailable": null,
-    "launchPathUnavailable": null,
-    "launchDocumentUnavailable": null,
-    "workerOutputBudget": null,
-    "workerDiagnosticBudget": null,
-    "jsonDataInvalid": null,
-    "jsonSyntaxInvalid": null,
-    "jsonContentTypeRequired": null,
-    "requestBodyBudget": null,
-    "requestBodyUnavailable": null,
-    "launchSessionUnavailable": null
+    "workerIoFailure": 9298,
+    "workerExecutableUnavailable": 9299,
+    "workerStartFailed": 9300,
+    "workerInputEncodingFailed": 9301,
+    "workerPipeFailure": 9302,
+    "workerOutputEncodingFailed": 9303,
+    "workerRequestInvalid": 9304,
+    "workerFrozenEncodingInvalid": 9305,
+    "workerNotesInputBudget": 9306,
+    "workerNotesFrozenFilesRequired": 9307,
+    "workerNotesSizeOverflow": 9308,
+    "workerNotesFrozenFilesBudget": 9309,
+    "workerNotesSourceBudget": 9310,
+    "workerNotesResultBudget": 9311,
+    "workerRenderInputBudget": 9312,
+    "workerRenderSizeOverflow": 9313,
+    "workerRenderFrozenFilesBudget": 9314,
+    "launchRootUnavailable": 9316,
+    "launchPathUnavailable": 9317,
+    "launchDocumentUnavailable": 9318,
+    "workerOutputBudget": 9867,
+    "workerDiagnosticBudget": 9868,
+    "jsonDataInvalid": 10116,
+    "jsonSyntaxInvalid": 10117,
+    "jsonContentTypeRequired": 10118,
+    "requestBodyBudget": 10119,
+    "requestBodyUnavailable": 10120,
+    "launchSessionUnavailable": 10163
   },
   "hostedCitations": {
-    "inputCacheUnparseable": null,
-    "catalogFormatUnconfirmed": null,
-    "catalogReadIncomplete": null,
-    "insertionDescription": null,
-    "receiptCurrentBasisMissing": null,
-    "basisChangedReread": null,
-    "checkWritableDraftAndSave": null,
-    "proposalEnteredDraft": {
-      "p0": "text"
-    },
-    "proposalIncomplete": null,
-    "authorizationChanged": null,
-    "recoveryNotWritable": null,
-    "inputNotDurable": null,
-    "checkDraftAndOriginalSave": null,
-    "nativeKeyInvalid": null,
-    "originalWorkUnavailable": null,
-    "citationBindingEnteredDraft": null,
-    "proposalIncompleteOriginalRetained": null,
-    "title": null,
-    "readControlsAndRelations": null,
-    "citationReadIncomplete": null,
-    "navigationIncomplete": null,
-    "catalogPartial": null,
-    "workLabel": null,
-    "selectAuthorizedWork": null,
-    "originalWorkOutsideCatalog": null,
-    "nativeCitationKey": null,
-    "addProposalToDraft": null
+    "inputCacheUnparseable": 9384,
+    "catalogFormatUnconfirmed": 9385,
+    "catalogReadIncomplete": 9386,
+    "insertionDescription": 9387,
+    "receiptCurrentBasisMissing": 9388,
+    "basisChangedReread": 9389,
+    "checkWritableDraftAndSave": 9390,
+    "proposalEnteredDraft": [
+      9391,
+      {
+        "p0": "text"
+      }
+    ],
+    "proposalIncomplete": 9392,
+    "authorizationChanged": 9393,
+    "recoveryNotWritable": 9394,
+    "inputNotDurable": 9395,
+    "checkDraftAndOriginalSave": 9396,
+    "nativeKeyInvalid": 9397,
+    "originalWorkUnavailable": 9398,
+    "citationBindingEnteredDraft": 9399,
+    "proposalIncompleteOriginalRetained": 9400,
+    "title": 9401,
+    "readControlsAndRelations": 9402,
+    "citationReadIncomplete": 9403,
+    "navigationIncomplete": 9404,
+    "catalogPartial": 9405,
+    "workLabel": 9406,
+    "selectAuthorizedWork": 9407,
+    "originalWorkOutsideCatalog": 9408,
+    "nativeCitationKey": 9409,
+    "addProposalToDraft": 9410
   },
   "hostedContentImport": {
-    "nativePackage": null,
-    "inspectOriginal": null,
-    "prepareFixedSlotImport": null,
-    "recoveryUnparseable": null,
-    "fixedSlot": null,
-    "format": null,
-    "original": null,
-    "title": null,
-    "description": null,
-    "refreshSlots": null,
-    "authorizationChanged": null,
-    "recoveryNotWritable": null,
-    "originalRequestNotDurable": null,
-    "originalSizeLimit": null,
-    "originalReadNotPrepared": null,
-    "slotCatalogUnconfirmed": null,
-    "selectSlotFormatOriginal": null,
-    "originalCanCreate": null,
-    "originalConflictsOrUnmappedReferences": null,
-    "committedDraftRetained": null,
-    "uploadPlanPrepared": null,
-    "factsCheckedNotFalseSuccess": null,
-    "checkOriginalUploadLosses": null,
-    "memberScopeUnconfirmed": null,
-    "selectAuthorizedEmptySlot": null,
-    "targetUnavailableSuffix": null,
-    "originalSlotUnavailable": null,
-    "currentOriginalSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "readingSuffix": null,
-    "selectOriginalHint": null,
-    "discardCorruptRecovery": null,
-    "exactOriginalInspection": null,
-    "originalInspectionSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "canPrepareCreation": null,
-    "cannotPrepare": null,
-    "originalOperation": null,
-    "originalUploadSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text",
-      "p3": "integer"
-    },
-    "idRetainedAwaitingAuthorization": null,
-    "laterInputRetainedOriginalPlanOnly": null,
-    "planRecordCount": {
-      "p0": "text"
-    },
-    "lossConsentAria": null,
-    "lossConsentLabel": null,
-    "commitOriginalPlan": null,
-    "queryOriginalOperation": null,
-    "retryCompleteOriginalRequest": null,
-    "endUninstalledOriginal": null,
-    "locatorNotReadPermission": null,
-    "viewAuthorizedMembers": null,
-    "endCompletedReceiptKeepOriginal": null,
-    "authorizedMembers": null,
-    "membersPartial": null,
-    "membersScopeDescription": null,
-    "openMember": {
-      "p0": "text"
-    }
+    "nativePackage": 9411,
+    "inspectOriginal": 9412,
+    "prepareFixedSlotImport": 9413,
+    "recoveryUnparseable": 9414,
+    "fixedSlot": 9415,
+    "format": 9416,
+    "original": 9417,
+    "title": 9418,
+    "description": 9419,
+    "refreshSlots": 9420,
+    "authorizationChanged": 9421,
+    "recoveryNotWritable": 9422,
+    "originalRequestNotDurable": 9423,
+    "originalSizeLimit": 9424,
+    "originalReadNotPrepared": 9425,
+    "slotCatalogUnconfirmed": 9426,
+    "selectSlotFormatOriginal": 9427,
+    "originalCanCreate": 9428,
+    "originalConflictsOrUnmappedReferences": 9429,
+    "committedDraftRetained": 9430,
+    "uploadPlanPrepared": 9431,
+    "factsCheckedNotFalseSuccess": 9432,
+    "checkOriginalUploadLosses": 9433,
+    "memberScopeUnconfirmed": 9434,
+    "selectAuthorizedEmptySlot": 9435,
+    "targetUnavailableSuffix": 9436,
+    "originalSlotUnavailable": 9437,
+    "currentOriginalSummary": [
+      9438,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "readingSuffix": 9439,
+    "selectOriginalHint": 9440,
+    "discardCorruptRecovery": 9441,
+    "exactOriginalInspection": 9442,
+    "originalInspectionSummary": [
+      9443,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "canPrepareCreation": 9444,
+    "cannotPrepare": 9445,
+    "originalOperation": 9446,
+    "originalUploadSummary": [
+      9447,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text",
+        "p3": "integer"
+      }
+    ],
+    "idRetainedAwaitingAuthorization": 9448,
+    "laterInputRetainedOriginalPlanOnly": 9449,
+    "planRecordCount": [
+      9450,
+      {
+        "p0": "text"
+      }
+    ],
+    "lossConsentAria": 9451,
+    "lossConsentLabel": 9452,
+    "commitOriginalPlan": 9453,
+    "queryOriginalOperation": 9454,
+    "retryCompleteOriginalRequest": 9455,
+    "endUninstalledOriginal": 9456,
+    "locatorNotReadPermission": 9457,
+    "viewAuthorizedMembers": 9458,
+    "endCompletedReceiptKeepOriginal": 9459,
+    "authorizedMembers": 9460,
+    "membersPartial": 9461,
+    "membersScopeDescription": 9462,
+    "openMember": [
+      9463,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "hostedMediaImport": {
-    "prepareCollectionImport": null,
-    "collection": null,
-    "name": null,
-    "original": null,
-    "title": null,
-    "description": null,
-    "readAllowed": null,
-    "readDenied": null,
-    "downloadAllowed": null,
-    "downloadDenied": null,
-    "importAllowed": null,
-    "importDenied": null,
-    "recycledReadOnlySuffix": null,
-    "originalCollectionUnavailable": {
-      "p0": "text"
-    },
-    "recoveryNotWritable": null,
-    "storageUnavailable": null,
-    "originalSizeLimit": null,
-    "inputChangedDuringRead": null,
-    "originalReadRequestPersistenceRequired": null,
-    "resultUnconfirmed": null,
-    "readingKeepInput": null,
-    "committedLocatorNotAuthority": null,
-    "planPrepared": null,
-    "originalEndedNotSaved": null,
-    "originalNeedsVerification": null,
-    "originalSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "readingSuffix": null,
-    "selectOriginalHint": null,
-    "recoveryUnparseable": null,
-    "discardCorruptRecovery": null,
-    "originalOperation": null,
-    "originalOwnershipSummary": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "uploadPreviewUnavailable": null,
-    "laterInputChangedBasis": null,
-    "queryOriginalOperation": null,
-    "retryOriginalPreparation": null,
-    "commitOriginalPlan": null,
-    "inputOrAuthorityChanged": null,
-    "endUninstalledOriginal": null,
-    "locatorRequiresIndependentAuthority": null,
-    "clearCompletedReceiptKeepFile": null
+    "prepareCollectionImport": 9464,
+    "collection": 9465,
+    "name": 9466,
+    "original": 9467,
+    "title": 9468,
+    "description": 9469,
+    "readAllowed": 9470,
+    "readDenied": 9471,
+    "downloadAllowed": 9472,
+    "downloadDenied": 9473,
+    "importAllowed": 9474,
+    "importDenied": 9475,
+    "recycledReadOnlySuffix": 9476,
+    "originalCollectionUnavailable": [
+      9477,
+      {
+        "p0": "text"
+      }
+    ],
+    "recoveryNotWritable": 9478,
+    "storageUnavailable": 9479,
+    "originalSizeLimit": 9480,
+    "inputChangedDuringRead": 9481,
+    "originalReadRequestPersistenceRequired": 9482,
+    "resultUnconfirmed": 9483,
+    "readingKeepInput": 9484,
+    "committedLocatorNotAuthority": 9485,
+    "planPrepared": 9486,
+    "originalEndedNotSaved": 9487,
+    "originalNeedsVerification": 9488,
+    "originalSummary": [
+      9489,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "readingSuffix": 9490,
+    "selectOriginalHint": 9491,
+    "recoveryUnparseable": 9492,
+    "discardCorruptRecovery": 9493,
+    "originalOperation": 9494,
+    "originalOwnershipSummary": [
+      9495,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "uploadPreviewUnavailable": 9496,
+    "laterInputChangedBasis": 9497,
+    "queryOriginalOperation": 9498,
+    "retryOriginalPreparation": 9499,
+    "commitOriginalPlan": 9500,
+    "inputOrAuthorityChanged": 9501,
+    "endUninstalledOriginal": 9502,
+    "locatorRequiresIndependentAuthority": 9503,
+    "clearCompletedReceiptKeepFile": 9504
   },
   "hostedRegistry": {
-    "originalSelectionUnavailable": null,
-    "recoveryUnparseable": null,
-    "authorizationChanged": null,
-    "recoveryNotWritable": null,
-    "requestNotDurable": null,
-    "catalogFormatUnconfirmed": null,
-    "committedNavigationOnly": null,
-    "checkProposalThenCommit": null,
-    "factsCheckedNotFalseSuccess": null,
-    "readAuthorizedCatalogFirst": null,
-    "addressEligibilityUnconfirmed": null,
-    "authorizedTag": null,
-    "authorizedDirectory": null,
-    "copyVerifiedAddress": null,
-    "checkingSelectedTagIdentity": null,
-    "title": null,
-    "refreshCatalogs": null,
-    "navigationScopeDescription": null,
-    "directoryCatalogPartial": null,
-    "checkDirectory": {
-      "p0": "text"
-    },
-    "tagCatalogPartial": null,
-    "tagReadUnavailable": null,
-    "authorizedTagCatalog": null,
-    "proposal": null,
-    "operationKind": null,
-    "admitDirectory": null,
-    "createTag": null,
-    "renameTag": null,
-    "moveTag": null,
-    "directorySlot": null,
-    "selectSlot": null,
-    "targetTag": null,
-    "completeStructureNotReadable": null,
-    "tagDisplayName": null,
-    "sameNameTagCount": {
-      "p0": "integer"
-    },
-    "prepareProposal": null,
-    "originalOperation": null,
-    "idAwaitingAuthorization": null,
-    "originalTag": null,
-    "proposedName": null,
-    "originalParent": null,
-    "proposedParent": null,
-    "commitOriginalProposal": null,
-    "checkOriginalOperation": null,
-    "endUninstalledOriginal": null,
-    "checkCurrentOriginalAddress": null,
-    "prepareAnotherOperation": null
+    "originalSelectionUnavailable": 9505,
+    "recoveryUnparseable": 9506,
+    "authorizationChanged": 9507,
+    "recoveryNotWritable": 9508,
+    "requestNotDurable": 9509,
+    "catalogFormatUnconfirmed": 9510,
+    "committedNavigationOnly": 9511,
+    "checkProposalThenCommit": 9512,
+    "factsCheckedNotFalseSuccess": 9513,
+    "readAuthorizedCatalogFirst": 9514,
+    "addressEligibilityUnconfirmed": 9515,
+    "authorizedTag": 9516,
+    "authorizedDirectory": 9517,
+    "copyVerifiedAddress": 9518,
+    "checkingSelectedTagIdentity": 9519,
+    "title": 9520,
+    "refreshCatalogs": 9521,
+    "navigationScopeDescription": 9522,
+    "directoryCatalogPartial": 9523,
+    "checkDirectory": [
+      9524,
+      {
+        "p0": "text"
+      }
+    ],
+    "tagCatalogPartial": 9525,
+    "tagReadUnavailable": 9526,
+    "authorizedTagCatalog": 9527,
+    "proposal": 9528,
+    "operationKind": 9529,
+    "admitDirectory": 9530,
+    "createTag": 9531,
+    "renameTag": 9532,
+    "moveTag": 9533,
+    "directorySlot": 9534,
+    "selectSlot": 9535,
+    "targetTag": 9536,
+    "completeStructureNotReadable": 9537,
+    "tagDisplayName": 9538,
+    "sameNameTagCount": [
+      9539,
+      {
+        "p0": "integer"
+      }
+    ],
+    "prepareProposal": 9540,
+    "originalOperation": 9541,
+    "idAwaitingAuthorization": 9542,
+    "originalTag": 9543,
+    "proposedName": 9544,
+    "originalParent": 9545,
+    "proposedParent": 9546,
+    "commitOriginalProposal": 9547,
+    "checkOriginalOperation": 9548,
+    "endUninstalledOriginal": 9549,
+    "checkCurrentOriginalAddress": 9550,
+    "prepareAnotherOperation": 9551
   },
   "hostedBackup": {
-    "recoveryUnparseable": null,
-    "authorizationChanged": null,
-    "recoveryNotWritable": null,
-    "requestNotDurable": null,
-    "eligibilityUnconfirmed": null,
-    "generatedOriginalArtifact": null,
-    "committedArtifactUnavailable": null,
-    "planPrepared": null,
-    "factsCheckedNotFalseSuccess": null,
-    "generationNotPermitted": null,
-    "checkOriginalPlan": null,
-    "closeReceiptUnconfirmed": null,
-    "artifactNotAuthorizedForDownload": null,
-    "downloadLengthIncomplete": null,
-    "downloadDigestMismatch": null,
-    "verifiedDelivery": {
-      "p0": "text"
-    },
-    "title": null,
-    "description": null,
-    "discardCorruptRecovery": null,
-    "prepareBackup": null,
-    "refreshEligibility": null,
-    "originalRequest": null,
-    "idAwaitingAuthorization": null,
-    "committedArtifactUnavailableNoReplacement": null,
-    "consentAria": null,
-    "consentLabel": null,
-    "generateOriginalPlan": null,
-    "queryOriginalRequest": null,
-    "retryOriginalPreparation": null,
-    "endUninstalledPlan": null,
-    "downloadOriginalBackup": null,
-    "closeArtifact": null,
-    "endCompletedReceipt": null
+    "recoveryUnparseable": 9552,
+    "authorizationChanged": 9553,
+    "recoveryNotWritable": 9554,
+    "requestNotDurable": 9555,
+    "eligibilityUnconfirmed": 9556,
+    "generatedOriginalArtifact": 9557,
+    "committedArtifactUnavailable": 9558,
+    "planPrepared": 9559,
+    "factsCheckedNotFalseSuccess": 9560,
+    "generationNotPermitted": 9561,
+    "checkOriginalPlan": 9562,
+    "closeReceiptUnconfirmed": 9563,
+    "artifactNotAuthorizedForDownload": 9564,
+    "downloadLengthIncomplete": 9565,
+    "downloadDigestMismatch": 9566,
+    "verifiedDelivery": [
+      9567,
+      {
+        "p0": "text"
+      }
+    ],
+    "title": 9568,
+    "description": 9569,
+    "discardCorruptRecovery": 9570,
+    "prepareBackup": 9571,
+    "refreshEligibility": 9572,
+    "originalRequest": 9573,
+    "idAwaitingAuthorization": 9574,
+    "committedArtifactUnavailableNoReplacement": 9575,
+    "consentAria": 9576,
+    "consentLabel": 9577,
+    "generateOriginalPlan": 9578,
+    "queryOriginalRequest": 9579,
+    "retryOriginalPreparation": 9580,
+    "endUninstalledPlan": 9581,
+    "downloadOriginalBackup": 9582,
+    "closeArtifact": 9583,
+    "endCompletedReceipt": 9584
   },
   "diagramRender": {
-    "widthOutOfRange": null,
-    "pngContentUnsupported": null,
-    "externalResourcesDisallowed": null,
-    "styleNeedsExternalResources": null,
-    "dimensionsMissing": null,
-    "imageTooTall": null,
-    "pngUnavailable": null,
-    "pngFailed": null
+    "widthOutOfRange": 9585,
+    "pngContentUnsupported": 9586,
+    "externalResourcesDisallowed": 9587,
+    "styleNeedsExternalResources": 9588,
+    "dimensionsMissing": 9589,
+    "imageTooTall": 9590,
+    "pngUnavailable": 9591,
+    "pngFailed": 9592
   },
   "diagramState": {
-    "sourceLengthInvalid": null,
-    "sourceControlCharacters": null,
-    "offlineSourceUnsupported": null,
-    "exactPngSizeUnsupported": null,
-    "pngSizeMismatch": null,
-    "identityInvalid": null,
-    "sourceBasisChanged": null,
-    "draftSizeLimit": null,
-    "imageSourceMismatch": null
+    "sourceLengthInvalid": 9593,
+    "sourceControlCharacters": 9594,
+    "offlineSourceUnsupported": 9595,
+    "exactPngSizeUnsupported": 9596,
+    "pngSizeMismatch": 9597,
+    "identityInvalid": 9598,
+    "sourceBasisChanged": 9599,
+    "draftSizeLimit": 9600,
+    "imageSourceMismatch": 9601
   },
   "diagramPanel": {
-    "noteNotEditable": null,
-    "openEditableNoteFirst": null,
-    "closeKeepInput": null,
-    "mermaidSource": null,
-    "pngWidth": null,
-    "diagramLocation": null,
-    "newDiagramAtEnd": null,
-    "diagramChoice": {
-      "p0": "integer",
-      "p1": "text",
-      "p2": "text"
-    },
-    "sourceChangedSuffix": null,
-    "generatePngPreview": null,
-    "generatingOffline": null,
-    "pngGeneratedSummary": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "confirmImageWriteDraft": null,
-    "noteOrPermissionChanged": null,
-    "diagramWrittenToDraft": null,
-    "pngPreviewAlt": null,
-    "sourceOrSizeChanged": null,
-    "sourceAndPngDescription": null,
-    "pngWidthRange": null
+    "noteNotEditable": 9602,
+    "openEditableNoteFirst": 9603,
+    "closeKeepInput": 9604,
+    "mermaidSource": 9605,
+    "pngWidth": 9606,
+    "diagramLocation": 9607,
+    "newDiagramAtEnd": 9608,
+    "diagramChoice": [
+      9609,
+      {
+        "p0": "integer",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "sourceChangedSuffix": 9610,
+    "generatePngPreview": 9611,
+    "generatingOffline": 9612,
+    "pngGeneratedSummary": [
+      9613,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "confirmImageWriteDraft": 9614,
+    "noteOrPermissionChanged": 9615,
+    "diagramWrittenToDraft": 9616,
+    "pngPreviewAlt": 9617,
+    "sourceOrSizeChanged": 9618,
+    "sourceAndPngDescription": 9619,
+    "pngWidthRange": 9620
   },
   "latexInsertion": {
-    "openEditableNoteFirst": null,
-    "selectionCharacterBoundaryInvalid": null,
-    "noteOrSelectionBasisChanged": null,
-    "draftChangedDuringPreview": null,
-    "nativeFormulaCompileFailed": null,
-    "completeDocumentPreview": null,
-    "layoutRequiresPagination": null,
-    "noteOrEligibilityChanged": null,
-    "formulaEnteredDraft": null,
-    "insertConfirmationHint": null,
-    "replaceConfirmationHint": null
+    "openEditableNoteFirst": 9621,
+    "selectionCharacterBoundaryInvalid": 9622,
+    "noteOrSelectionBasisChanged": 9623,
+    "draftChangedDuringPreview": 9624,
+    "nativeFormulaCompileFailed": 9625,
+    "completeDocumentPreview": 9626,
+    "layoutRequiresPagination": 9627,
+    "noteOrEligibilityChanged": 9628,
+    "formulaEnteredDraft": 9629,
+    "insertConfirmationHint": 9630,
+    "replaceConfirmationHint": 9631
   },
   "mathLatex": {
-    "supportFractionsRoots": null,
-    "supportOperators": null,
-    "supportDelimiters": null,
-    "supportEnvironments": null,
-    "supportText": null,
-    "unsupportedExecution": null,
-    "depthLimit": {
-      "p0": "integer"
-    },
-    "commandAfterBackslashMissing": null,
-    "duplicateScript": {
-      "p0": "text"
-    },
-    "superscriptPrefix": null,
-    "subscriptPrefix": null,
-    "groupClosingBraceMissing": null,
-    "argumentMissing": null,
-    "textBracesRequired": {
-      "p0": "text"
-    },
-    "textDepthLimit": {
-      "p0": "integer"
-    },
-    "textCommandNotExecuted": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "textCharacterEscapeRequired": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "textClosingBraceMissing": {
-      "p0": "text"
-    },
-    "delimiterUnsupported": null,
-    "rightDelimiterMissing": null,
-    "environmentUnsupported": {
-      "p0": "text"
-    },
-    "cellLimit": {
-      "p0": "integer"
-    },
-    "customRowSpacingUnsupported": null,
-    "environmentEndMissing": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "environmentEndMismatch": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "casesColumnLimit": null,
-    "matrixColumnsMismatch": null,
-    "atomLimit": {
-      "p0": "integer"
-    },
-    "unsafeCommandNotExecuted": {
-      "p0": "text"
-    },
-    "rootIndexIncomplete": null,
-    "unexpectedCommand": {
-      "p0": "text"
-    },
-    "commandUnknown": {
-      "p0": "text"
-    },
-    "unexpectedCharacter": {
-      "p0": "text"
-    },
-    "characterNeedsTextOrEscape": {
-      "p0": "text"
-    },
-    "chineseTextSemantics": null,
-    "characterMathMeaningUnsupported": {
-      "p0": "text"
-    },
-    "inputLimit": {
-      "p0": "integer"
-    },
-    "controlCharactersUnsupported": null,
-    "unicodeIncomplete": null,
-    "outerDelimiterUnclosed": null,
-    "formulaInputRequired": null,
-    "dialogLabel": null,
-    "originalInputLabel": null,
-    "insertionMode": null,
-    "inlineFormula": null,
-    "displayFormula": null,
-    "convertPreview": null,
-    "confirmInsert": null,
-    "cancelInsertion": null,
-    "nativeEditingDescription": null,
-    "conversionSupport": null,
-    "inputChangedConvertAgain": null,
-    "diagnosticCharacterRange": {
-      "p0": "text",
-      "p1": "integer",
-      "p2": "integer"
-    },
-    "generatingPreview": null,
-    "sourcePreviewGenerated": null,
-    "previewGenerated": null,
-    "previewFailedInputRetained": {
-      "p0": "text"
-    },
-    "insertedOriginalRetained": null,
-    "insertionFailedInputRetained": {
-      "p0": "text"
-    },
-    "cancelledDraftUnchanged": null,
-    "insertionBusy": null
+    "supportFractionsRoots": 9632,
+    "supportOperators": 9633,
+    "supportDelimiters": 9634,
+    "supportEnvironments": 9635,
+    "supportText": 9636,
+    "unsupportedExecution": 9637,
+    "depthLimit": [
+      9638,
+      {
+        "p0": "integer"
+      }
+    ],
+    "commandAfterBackslashMissing": 9639,
+    "duplicateScript": [
+      9640,
+      {
+        "p0": "text"
+      }
+    ],
+    "superscriptPrefix": 9641,
+    "subscriptPrefix": 9642,
+    "groupClosingBraceMissing": 9643,
+    "argumentMissing": 9644,
+    "textBracesRequired": [
+      9645,
+      {
+        "p0": "text"
+      }
+    ],
+    "textDepthLimit": [
+      9646,
+      {
+        "p0": "integer"
+      }
+    ],
+    "textCommandNotExecuted": [
+      9647,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "textCharacterEscapeRequired": [
+      9648,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "textClosingBraceMissing": [
+      9649,
+      {
+        "p0": "text"
+      }
+    ],
+    "delimiterUnsupported": 9650,
+    "rightDelimiterMissing": 9651,
+    "environmentUnsupported": [
+      9652,
+      {
+        "p0": "text"
+      }
+    ],
+    "cellLimit": [
+      9653,
+      {
+        "p0": "integer"
+      }
+    ],
+    "customRowSpacingUnsupported": 9654,
+    "environmentEndMissing": [
+      9655,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "environmentEndMismatch": [
+      9656,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "casesColumnLimit": 9657,
+    "matrixColumnsMismatch": 9658,
+    "atomLimit": [
+      9659,
+      {
+        "p0": "integer"
+      }
+    ],
+    "unsafeCommandNotExecuted": [
+      9660,
+      {
+        "p0": "text"
+      }
+    ],
+    "rootIndexIncomplete": 9661,
+    "unexpectedCommand": [
+      9662,
+      {
+        "p0": "text"
+      }
+    ],
+    "commandUnknown": [
+      9663,
+      {
+        "p0": "text"
+      }
+    ],
+    "unexpectedCharacter": [
+      9664,
+      {
+        "p0": "text"
+      }
+    ],
+    "characterNeedsTextOrEscape": [
+      9665,
+      {
+        "p0": "text"
+      }
+    ],
+    "chineseTextSemantics": 9666,
+    "characterMathMeaningUnsupported": [
+      9667,
+      {
+        "p0": "text"
+      }
+    ],
+    "inputLimit": [
+      9668,
+      {
+        "p0": "integer"
+      }
+    ],
+    "controlCharactersUnsupported": 9669,
+    "unicodeIncomplete": 9670,
+    "outerDelimiterUnclosed": 9671,
+    "formulaInputRequired": 9672,
+    "dialogLabel": 9673,
+    "originalInputLabel": 9674,
+    "insertionMode": 9675,
+    "inlineFormula": 9676,
+    "displayFormula": 9677,
+    "convertPreview": 9678,
+    "confirmInsert": 9679,
+    "cancelInsertion": 9680,
+    "nativeEditingDescription": 9681,
+    "conversionSupport": 9682,
+    "inputChangedConvertAgain": 9683,
+    "diagnosticCharacterRange": [
+      9684,
+      {
+        "p0": "text",
+        "p1": "integer",
+        "p2": "integer"
+      }
+    ],
+    "generatingPreview": 9685,
+    "sourcePreviewGenerated": 9686,
+    "previewGenerated": 9687,
+    "previewFailedInputRetained": [
+      9688,
+      {
+        "p0": "text"
+      }
+    ],
+    "insertedOriginalRetained": 9689,
+    "insertionFailedInputRetained": [
+      9690,
+      {
+        "p0": "text"
+      }
+    ],
+    "cancelledDraftUnchanged": 9691,
+    "insertionBusy": 9692
   },
   "mathSelection": {
-    "notCurrentNativeMathTree": null,
-    "formulaNoLongerInProjection": null,
-    "uniqueCurrentSourceRangeMissing": null,
-    "subexpressionSourceUnproven": null,
-    "rangeLabel": null,
-    "chooseRangeKind": null,
-    "wholeFormula": null,
-    "symbol": null,
-    "subexpression": null,
-    "candidateRange": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "integer",
-      "p3": "integer"
-    },
-    "actualSourceRange": null,
-    "noProvenRange": null,
-    "useRange": null,
-    "sourceChangedInputRetained": null
+    "notCurrentNativeMathTree": 9693,
+    "formulaNoLongerInProjection": 9694,
+    "uniqueCurrentSourceRangeMissing": 9695,
+    "subexpressionSourceUnproven": 9696,
+    "rangeLabel": 9697,
+    "chooseRangeKind": 9698,
+    "wholeFormula": 9699,
+    "symbol": 9700,
+    "subexpression": 9701,
+    "candidateRange": [
+      9702,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "integer",
+        "p3": "integer"
+      }
+    ],
+    "actualSourceRange": 9703,
+    "noProvenRange": 9704,
+    "useRange": 9705,
+    "sourceChangedInputRetained": 9706
   },
   "nativeCitation": {
-    "sourceBoundaryRequired": null,
-    "multipleWorkKeys": null,
-    "suggestedKeyInvalid": null,
-    "suggestedKeyConflict": null,
-    "formNormal": null,
-    "formNarrative": null,
-    "formAuthorOnly": null,
-    "formYearOnly": null,
-    "formFullEntry": null,
-    "formBibliographyOnly": null,
-    "catalogUnavailable": null,
-    "catalogPartial": null,
-    "authorizedScopeRead": null,
-    "typeNoteLink": null,
-    "typeFormalCitation": null,
-    "typeCrossReference": null,
-    "insertionType": null,
-    "citationForm": null,
-    "supplementPlaceholder": null,
-    "customDisplayPlaceholder": null,
-    "searchTargets": null,
-    "selectTarget": null,
-    "targetAria": null,
-    "nativeKeyPlaceholder": null,
-    "selectPublishedWork": null,
-    "formAndStyleDescription": null,
-    "authoredDisplayDescription": null,
-    "insertFormalCitation": null,
-    "insertNoteLink": null,
-    "insertNativeCitation": null,
-    "selectLocalTarget": null,
-    "unlabelledTargetChoice": {
-      "p0": "text",
-      "p1": "text"
-    },
-    "crossReferenceTarget": null,
-    "crossReferenceNumber": null,
-    "crossReferencePage": null,
-    "crossReferenceCustomText": null,
-    "crossReferenceForm": null,
-    "newLabelPlaceholder": null,
-    "insertCrossReference": null,
-    "labelAndReferenceDescription": null,
-    "previewLabelRenameScope": null,
-    "renameAuthorScopeLabel": null,
-    "labelRenameDescription": null,
-    "bindingsAndSourceCitations": null,
-    "authorizedTargetUnavailable": null,
-    "bindingWithoutProvenSource": null,
-    "authoredSlotCount": {
-      "p0": "integer"
-    },
-    "htmlMemberCounts": {
-      "p0": "integer",
-      "p1": "integer"
-    },
-    "locateDisplayMainSource": {
-      "p0": "integer"
-    },
-    "dynamicOwnershipUnproven": null,
-    "renameKeyTo": {
-      "p0": "text"
-    },
-    "previewCompleteKeyRename": null,
-    "renameOwnedKey": null,
-    "locateSourceKey": {
-      "p0": "text"
-    },
-    "sourceFormStyle": {
-      "p0": "text",
-      "p1": "text",
-      "p2": "text"
-    },
-    "explicitNativeExpression": null,
-    "inheritedSetRule": null,
-    "inheritedStyleBibliography": null,
-    "bibliographyOnlySuffix": null,
-    "nativeExpressionNoSafeControl": null,
-    "keepCurrentOrInherited": null,
-    "slotCitationForm": {
-      "p0": "text"
-    },
-    "slotSupplement": {
-      "p0": "text"
-    },
-    "updateChangedParametersOnly": null,
-    "updateOneCitation": null,
-    "citationStylePlaceholder": null,
-    "updateOnlyCitationStyle": null,
-    "updateOneNativeStyle": null,
-    "incomingBySourceNote": null,
-    "authoredIncomingUnproven": null,
-    "noneFoundScopeIncomplete": null,
-    "sourceCitationCount": {
-      "p0": "text",
-      "p1": "integer"
-    },
-    "noteLinkDisplayText": null,
-    "authorizedCurrentTitle": {
-      "p0": "text"
-    },
-    "locateNativeLink": null,
-    "currentTitleOriginalBody": {
-      "p0": "text"
-    },
-    "targetUnavailableOldTitleHidden": null,
-    "updateSelectedLinkText": null,
-    "sourceCandidateTypeUnconfirmed": null,
-    "unappliedOldSourceInput": null,
-    "oldInputRetained": null
+    "sourceBoundaryRequired": 9707,
+    "multipleWorkKeys": 9708,
+    "suggestedKeyInvalid": 9709,
+    "suggestedKeyConflict": 9710,
+    "formNormal": 9711,
+    "formNarrative": 9712,
+    "formAuthorOnly": 9713,
+    "formYearOnly": 9714,
+    "formFullEntry": 9715,
+    "formBibliographyOnly": 9716,
+    "catalogUnavailable": 9717,
+    "catalogPartial": 9718,
+    "authorizedScopeRead": 9719,
+    "typeNoteLink": 9720,
+    "typeFormalCitation": 9721,
+    "typeCrossReference": 9722,
+    "insertionType": 9723,
+    "citationForm": 9724,
+    "supplementPlaceholder": 9725,
+    "customDisplayPlaceholder": 9726,
+    "searchTargets": 9727,
+    "selectTarget": 9728,
+    "targetAria": 9729,
+    "nativeKeyPlaceholder": 9730,
+    "selectPublishedWork": 9731,
+    "formAndStyleDescription": 9732,
+    "authoredDisplayDescription": 9733,
+    "insertFormalCitation": 9734,
+    "insertNoteLink": 9735,
+    "insertNativeCitation": 9736,
+    "selectLocalTarget": 9737,
+    "unlabelledTargetChoice": [
+      9738,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "crossReferenceTarget": 9739,
+    "crossReferenceNumber": 9740,
+    "crossReferencePage": 9741,
+    "crossReferenceCustomText": 9742,
+    "crossReferenceForm": 9743,
+    "newLabelPlaceholder": 9744,
+    "insertCrossReference": 9745,
+    "labelAndReferenceDescription": 9746,
+    "previewLabelRenameScope": 9747,
+    "renameAuthorScopeLabel": 9748,
+    "labelRenameDescription": 9749,
+    "bindingsAndSourceCitations": 9750,
+    "authorizedTargetUnavailable": 9751,
+    "bindingWithoutProvenSource": 9752,
+    "authoredSlotCount": [
+      9753,
+      {
+        "p0": "integer"
+      }
+    ],
+    "htmlMemberCounts": [
+      9754,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "locateDisplayMainSource": [
+      9755,
+      {
+        "p0": "integer"
+      }
+    ],
+    "dynamicOwnershipUnproven": 9756,
+    "renameKeyTo": [
+      9757,
+      {
+        "p0": "text"
+      }
+    ],
+    "previewCompleteKeyRename": 9758,
+    "renameOwnedKey": 9759,
+    "locateSourceKey": [
+      9760,
+      {
+        "p0": "text"
+      }
+    ],
+    "sourceFormStyle": [
+      9761,
+      {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    ],
+    "explicitNativeExpression": 9762,
+    "inheritedSetRule": 9763,
+    "inheritedStyleBibliography": 9764,
+    "bibliographyOnlySuffix": 9765,
+    "nativeExpressionNoSafeControl": 9766,
+    "keepCurrentOrInherited": 9767,
+    "slotCitationForm": [
+      9768,
+      {
+        "p0": "text"
+      }
+    ],
+    "slotSupplement": [
+      9769,
+      {
+        "p0": "text"
+      }
+    ],
+    "updateChangedParametersOnly": 9770,
+    "updateOneCitation": 9771,
+    "citationStylePlaceholder": 9772,
+    "updateOnlyCitationStyle": 9773,
+    "updateOneNativeStyle": 9774,
+    "incomingBySourceNote": 9775,
+    "authoredIncomingUnproven": 9776,
+    "noneFoundScopeIncomplete": 9777,
+    "sourceCitationCount": [
+      9778,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "noteLinkDisplayText": 9779,
+    "authorizedCurrentTitle": [
+      9780,
+      {
+        "p0": "text"
+      }
+    ],
+    "locateNativeLink": 9781,
+    "currentTitleOriginalBody": [
+      9782,
+      {
+        "p0": "text"
+      }
+    ],
+    "targetUnavailableOldTitleHidden": 9783,
+    "updateSelectedLinkText": 9784,
+    "sourceCandidateTypeUnconfirmed": 9785,
+    "unappliedOldSourceInput": 9786,
+    "oldInputRetained": 9787
   },
   "officeImportOptions": {
-    "configuredExternalSoftware": null,
-    "captionInspectionExpired": null,
-    "captionPairingRequired": null,
-    "captionObjectPairOnce": null
+    "configuredExternalSoftware": 9788,
+    "captionInspectionExpired": 9789,
+    "captionPairingRequired": 9790,
+    "captionObjectPairOnce": 9791
   },
   "error.core.posix": {
-    "fileScopeUnavailable": null,
-    "incompatibleFileScope": null,
-    "nonUtf8Name": null,
-    "nulName": null,
-    "basenameRequired": null,
-    "nativeFilesystemRequired": null,
-    "opaqueHandleSizeUnsupported": null,
-    "serviceCredentialsRequired": null,
-    "absoluteEnrollmentRequired": null,
-    "traversalForbidden": null,
-    "administratorEnrollmentRequired": null,
-    "distinctOsIdentitiesRequired": null,
-    "foreignMachine": null,
-    "deviceKeyProtectionRequired": null,
-    "deviceKeyOutsideProfileRequired": null,
-    "nonLoginServiceRequired": null,
-    "physicalRootMismatch": null,
-    "authorityChanged": null,
-    "outsideControlledRoot": null,
-    "privateOrdinaryEntryRequired": null,
-    "filesystemChanged": null,
-    "namespaceReadsUnavailable": null,
-    "namespaceReadConflict": null,
-    "readParentUnavailable": null,
-    "depthBudget": null,
-    "admissionBudget": null,
-    "symbolicOrSpecialEntry": null,
-    "descriptorAuthorityRequired": null,
-    "originalEntryChangedBeforeOpen": null,
-    "negativeModifiedTime": null,
-    "modifiedTimeRange": null,
-    "currentCoordinateUnavailable": null,
-    "truncatedDirectoryEntry": null,
-    "invalidDirectoryEntry": null,
-    "unterminatedDirectoryEntry": null,
-    "leafRequired": null,
-    "crossRootMove": null,
-    "entryParentUnavailable": null,
-    "rootMoveForbidden": null,
-    "entryBindingUnavailable": null,
-    "originalEntryChanged": null,
-    "parentRequired": null,
-    "participantBudget": null,
-    "independentRootsRequired": null,
-    "participantMissing": null,
-    "canonicalWitnessChanged": null,
-    "directoryWitnessChanged": null,
-    "movingRootMissing": null,
-    "sourceParentMissing": null,
-    "directoryNotRetained": null,
-    "targetParentMissing": null,
-    "directoryAlreadyRetained": null,
-    "freshRootBirthRequired": null,
-    "extendedKeyAclForbidden": null,
-    "exactUtf8BasenameRequired": null,
-    "workerAccountRequired": null,
-    "exclusiveServiceGroupRequired": null,
-    "rootPathRequired": null,
-    "rootPermissionsRequired": null,
-    "enrollmentChanged": null,
-    "pathOutsideRoot": null,
-    "privilegeBoundaryRequired": null,
-    "namespaceTraversal": null,
-    "sourceBasenameRequired": null,
-    "movingBasenameRequired": null,
-    "relativeTraversal": null,
-    "movingParentRequired": null,
-    "directoryParentRequired": null,
-    "privateTraversal": null,
-    "outputParentRequired": null,
-    "pathTraversal": null,
-    "createdParentRequired": null,
-    "enrollmentUuidRequired": null,
-    "outputBasenameRequired": null,
-    "ordinaryEntryRequired": null
+    "fileScopeUnavailable": 9815,
+    "incompatibleFileScope": 9816,
+    "nonUtf8Name": 9817,
+    "nulName": 9818,
+    "basenameRequired": 9819,
+    "nativeFilesystemRequired": 9820,
+    "opaqueHandleSizeUnsupported": 9821,
+    "serviceCredentialsRequired": 9822,
+    "absoluteEnrollmentRequired": 9823,
+    "traversalForbidden": 9824,
+    "administratorEnrollmentRequired": 9825,
+    "distinctOsIdentitiesRequired": 9826,
+    "foreignMachine": 9827,
+    "deviceKeyProtectionRequired": 9828,
+    "deviceKeyOutsideProfileRequired": 9829,
+    "nonLoginServiceRequired": 9830,
+    "physicalRootMismatch": 9831,
+    "authorityChanged": 9832,
+    "outsideControlledRoot": 9833,
+    "privateOrdinaryEntryRequired": 9834,
+    "filesystemChanged": 9835,
+    "namespaceReadsUnavailable": 9836,
+    "namespaceReadConflict": 9837,
+    "readParentUnavailable": 9838,
+    "depthBudget": 9839,
+    "admissionBudget": 9840,
+    "symbolicOrSpecialEntry": 9841,
+    "descriptorAuthorityRequired": 9842,
+    "originalEntryChangedBeforeOpen": 9843,
+    "negativeModifiedTime": 9844,
+    "modifiedTimeRange": 9845,
+    "currentCoordinateUnavailable": 9846,
+    "truncatedDirectoryEntry": 9847,
+    "invalidDirectoryEntry": 9848,
+    "unterminatedDirectoryEntry": 9849,
+    "leafRequired": 9850,
+    "crossRootMove": 9851,
+    "entryParentUnavailable": 9852,
+    "rootMoveForbidden": 9853,
+    "entryBindingUnavailable": 9854,
+    "originalEntryChanged": 9855,
+    "parentRequired": 9856,
+    "participantBudget": 9857,
+    "independentRootsRequired": 9858,
+    "participantMissing": 9859,
+    "canonicalWitnessChanged": 9860,
+    "directoryWitnessChanged": 9861,
+    "movingRootMissing": 9862,
+    "sourceParentMissing": 9863,
+    "directoryNotRetained": 9864,
+    "targetParentMissing": 9865,
+    "directoryAlreadyRetained": 9866,
+    "freshRootBirthRequired": 9869,
+    "extendedKeyAclForbidden": 9870,
+    "exactUtf8BasenameRequired": 9871,
+    "workerAccountRequired": 9872,
+    "exclusiveServiceGroupRequired": 9873,
+    "rootPathRequired": 9874,
+    "rootPermissionsRequired": 9875,
+    "enrollmentChanged": 9876,
+    "pathOutsideRoot": 10504,
+    "privilegeBoundaryRequired": 10505,
+    "namespaceTraversal": 10506,
+    "sourceBasenameRequired": 10507,
+    "movingBasenameRequired": 10508,
+    "relativeTraversal": 10509,
+    "movingParentRequired": 10510,
+    "directoryParentRequired": 10511,
+    "privateTraversal": 10512,
+    "outputParentRequired": 10513,
+    "pathTraversal": 10514,
+    "createdParentRequired": 10515,
+    "enrollmentUuidRequired": 10516,
+    "outputBasenameRequired": 10517,
+    "ordinaryEntryRequired": 10518
   },
   "loss.core.nativeImport": {
-    "generatedBibliographyRetained": null,
-    "resourceModuleContextRetained": null,
-    "settingsRetained": null
+    "generatedBibliographyRetained": 9878,
+    "resourceModuleContextRetained": 9879,
+    "settingsRetained": 9880
   },
   "loss.core.nativeExport": {
-    "unregisteredFileOmitted": null
+    "unregisteredFileOmitted": 9881
   },
   "error.core.sync.cloneLayout": {
-    "trashPlacementRequired": null,
-    "placementGraphIncomplete": null,
-    "originalCreateTreeRequired": null,
-    "namespaceOverlap": null
+    "trashPlacementRequired": 9882,
+    "placementGraphIncomplete": 9883,
+    "originalCreateTreeRequired": 9884,
+    "namespaceOverlap": 9885
   },
   "error.core.sync.memberRetirement": {
-    "exactFileRevisionsRequired": null,
-    "placementParentInvalid": null,
-    "historicalBlobMissing": null,
-    "fileNamesAliased": null
+    "exactFileRevisionsRequired": 9886,
+    "placementParentInvalid": 9887,
+    "historicalBlobMissing": 9888,
+    "fileNamesAliased": 9889
   },
   "error.core.sync.replica": {
-    "setupNodeDuplicate": null,
-    "directoryMarkerIdentityMissing": null,
-    "directoryMarkerNotAdmitted": null,
-    "capturedFileMissing": null,
-    "originalCutPhysicalEvidenceMissing": null,
-    "capturedFileChangedDuringBinding": null,
-    "capturedNodeCanonicalSourceMissing": null,
-    "capturedSourceIdentityChanged": null,
-    "initialParentCheckpointMissing": null,
-    "publicationCommitOrderMissing": null,
-    "eventCommitOrderMissing": null,
-    "publicationObjectLocatorMissing": null,
-    "operationCrossesBindings": null,
-    "compoundOriginalApplicationRequired": null,
-    "relocatedObjectBasisMissing": null,
-    "relocatedCanonicalFileBasisMissing": null,
-    "relocatedCanonicalRevisionMissing": null,
-    "nodeCreationIdentityMissing": null,
-    "objectFileOutsideOwner": null,
-    "directoryIdentityMissing": null,
-    "directoryIdentityAlreadyPresent": null,
-    "nodeIdentityAlreadyPresent": null,
-    "originalBlobMissing": null
+    "setupNodeDuplicate": 9890,
+    "directoryMarkerIdentityMissing": 9891,
+    "directoryMarkerNotAdmitted": 9892,
+    "capturedFileMissing": 9893,
+    "originalCutPhysicalEvidenceMissing": 9894,
+    "capturedFileChangedDuringBinding": 9895,
+    "capturedNodeCanonicalSourceMissing": 9896,
+    "capturedSourceIdentityChanged": 9897,
+    "initialParentCheckpointMissing": 9898,
+    "publicationCommitOrderMissing": 9899,
+    "eventCommitOrderMissing": 9900,
+    "publicationObjectLocatorMissing": 9901,
+    "operationCrossesBindings": 9902,
+    "compoundOriginalApplicationRequired": 9903,
+    "relocatedObjectBasisMissing": 9904,
+    "relocatedCanonicalFileBasisMissing": 9905,
+    "relocatedCanonicalRevisionMissing": 9906,
+    "nodeCreationIdentityMissing": 9907,
+    "objectFileOutsideOwner": 9908,
+    "directoryIdentityMissing": 9909,
+    "directoryIdentityAlreadyPresent": 9910,
+    "nodeIdentityAlreadyPresent": 9911,
+    "originalBlobMissing": 9912
   },
   "error.core.sync.revalidation": {
-    "proposalSelectionInvalid": null,
-    "unrelatedBlobs": null,
-    "stateEvidenceInvalid": null,
-    "queryRowNodeOwnerRequired": null,
-    "adoptionInstalledOwnerRequired": null,
-    "adoptionObservedAfterMissing": null
+    "proposalSelectionInvalid": 9913,
+    "unrelatedBlobs": 9914,
+    "stateEvidenceInvalid": 9915,
+    "queryRowNodeOwnerRequired": 9916,
+    "adoptionInstalledOwnerRequired": 9917,
+    "adoptionObservedAfterMissing": 9918
   },
   "error.core.sync.revalidationWriter": {
-    "receivedCutSelectionInvalid": null,
-    "installationReplicaMismatch": null,
-    "reviewReplicaMismatch": null,
-    "decisionOriginalApplicationRequired": null,
-    "proposalAfterStatesMismatch": null,
-    "adoptionOriginalApplicationRequired": null,
-    "adoptionNoWriteTransactionRequired": null,
-    "adoptionOriginalRequestRequired": null,
-    "adoptionOriginalUpdateRequired": null,
-    "externalAdoptionCannotRewrite": null,
-    "adoptionOriginalPublicationRequired": null,
-    "adoptionPublicationMismatch": null,
-    "adoptionCannotCreateOwner": null,
-    "adoptionOriginalCutChanged": null,
-    "evidenceOriginalApplicationRequired": null,
-    "historicalBlobDigestChanged": null,
-    "evidenceOriginalRootMismatch": null,
-    "absentConfigurationUnsupported": null,
-    "annotationPreservedAwaitingReconnection": {
-      "annotationId": "text"
-    },
-    "annotationTargetQualificationUnavailable": null
+    "receivedCutSelectionInvalid": 9919,
+    "installationReplicaMismatch": 9920,
+    "reviewReplicaMismatch": 9921,
+    "decisionOriginalApplicationRequired": 9922,
+    "proposalAfterStatesMismatch": 9923,
+    "adoptionOriginalApplicationRequired": 9924,
+    "adoptionNoWriteTransactionRequired": 9925,
+    "adoptionOriginalRequestRequired": 9926,
+    "adoptionOriginalUpdateRequired": 9927,
+    "externalAdoptionCannotRewrite": 9928,
+    "adoptionOriginalPublicationRequired": 9929,
+    "adoptionPublicationMismatch": 9930,
+    "adoptionCannotCreateOwner": 9931,
+    "adoptionOriginalCutChanged": 9932,
+    "evidenceOriginalApplicationRequired": 9933,
+    "historicalBlobDigestChanged": 9934,
+    "evidenceOriginalRootMismatch": 9935,
+    "absentConfigurationUnsupported": 9936,
+    "annotationPreservedAwaitingReconnection": [
+      9953,
+      {
+        "annotationId": "text"
+      }
+    ],
+    "annotationTargetQualificationUnavailable": 9954
   },
   "error.core.sync.store": {
-    "storedRecordDigestMismatch": null,
-    "storedManifestNotCanonical": null,
-    "recordDigestMismatch": null,
-    "manifestRecordBudget": null,
-    "manifestNotCanonical": null,
-    "blobRecordBudget": null,
-    "transferRecordBudget": null,
-    "receivedRevisionAmbiguous": null,
-    "replicaFamilyMismatch": null,
-    "recordInventoryIncomplete": null,
-    "recordNameNotUtf8": null,
-    "recordUnexpected": null,
-    "recordByteBudget": null,
-    "immutableRecordDiffers": null
+    "storedRecordDigestMismatch": 9937,
+    "storedManifestNotCanonical": 9938,
+    "recordDigestMismatch": 9939,
+    "manifestRecordBudget": 9940,
+    "manifestNotCanonical": 9941,
+    "blobRecordBudget": 9942,
+    "transferRecordBudget": 9943,
+    "receivedRevisionAmbiguous": 9944,
+    "replicaFamilyMismatch": 9945,
+    "recordInventoryIncomplete": 9946,
+    "recordNameNotUtf8": 9947,
+    "recordUnexpected": 9948,
+    "recordByteBudget": 9949,
+    "immutableRecordDiffers": 9950
   },
   "error.core.sync.transport": {
-    "pairedFamilyMismatch": null,
-    "unrelatedEntries": null
+    "pairedFamilyMismatch": 9951,
+    "unrelatedEntries": 9952
   },
   "loss.core.hostedFeature": {
-    "wordLayout": null,
-    "wordListNumbering": null,
-    "wordFormatRevision": null,
-    "wordCommentTarget": null,
-    "wordNestedRevision": null,
-    "wordLink": null,
-    "wordImageFormat": null,
-    "wordImageLayout": null,
-    "wordImageMissing": null,
-    "wordField": null,
-    "wordStructure": null,
-    "wordTableLayout": null,
-    "docxImport": null,
-    "generatedBibliography": null,
-    "resourceModuleContext": null,
-    "settings": null,
-    "unregisteredFiles": null,
-    "contentImport": null,
-    "structureCopy": null
+    "wordLayout": 9955,
+    "wordListNumbering": 9956,
+    "wordFormatRevision": 9957,
+    "wordCommentTarget": 9958,
+    "wordNestedRevision": 9959,
+    "wordLink": 9960,
+    "wordImageFormat": 9961,
+    "wordImageLayout": 9962,
+    "wordImageMissing": 9963,
+    "wordField": 9964,
+    "wordStructure": 9965,
+    "wordTableLayout": 9966,
+    "docxImport": 9967,
+    "generatedBibliography": 9968,
+    "resourceModuleContext": 9969,
+    "settings": 9970,
+    "unregisteredFiles": 9971,
+    "contentImport": 9972,
+    "structureCopy": 9973
   },
   "error.data.taskReminder": {
-    "memberTextRequired": {
-      "member": "text"
-    },
-    "directRecordRequired": null,
-    "membersNotClosed": null,
-    "requiredMemberMissing": null,
-    "intentByteBudget": null,
-    "identityInvalid": null,
-    "instantDueRequired": null,
-    "advanceOutOfRange": null,
-    "advanceOverflow": null,
-    "dueDayInputRequired": null,
-    "civilDueUnavailable": null,
-    "civilDueInvalid": null,
-    "calendarProviderUnavailable": null,
-    "clockMissing": null,
-    "nativeTimeRequired": null,
-    "clockInvalid": null,
-    "clockNotCanonical": null,
-    "clockLeapSecondUnsupported": null,
-    "fractionOutOfRange": null,
-    "zoneProviderUnavailable": null,
-    "foldInvalid": null,
-    "civilTimeInGap": null,
-    "civilTimeAmbiguous": null,
-    "kindUnknown": null,
-    "minuteOverflow": null,
-    "minuteCoverageUnavailable": null,
-    "civilDayOutOfBounds": null,
-    "completeCivilDueRequired": null,
-    "selectorCardinality": null,
-    "validationUnavailable": null,
-    "resolutionInvalid": null
+    "memberTextRequired": [
+      9976,
+      {
+        "member": "text"
+      }
+    ],
+    "directRecordRequired": 9977,
+    "membersNotClosed": 9978,
+    "requiredMemberMissing": 9979,
+    "intentByteBudget": 9980,
+    "identityInvalid": 9981,
+    "instantDueRequired": 9982,
+    "advanceOutOfRange": 9983,
+    "advanceOverflow": 9984,
+    "dueDayInputRequired": 9985,
+    "civilDueUnavailable": 9986,
+    "civilDueInvalid": 9987,
+    "calendarProviderUnavailable": 9988,
+    "clockMissing": 9989,
+    "nativeTimeRequired": 9990,
+    "clockInvalid": 9991,
+    "clockNotCanonical": 9992,
+    "clockLeapSecondUnsupported": 9993,
+    "fractionOutOfRange": 9994,
+    "zoneProviderUnavailable": 9995,
+    "foldInvalid": 9996,
+    "civilTimeInGap": 9997,
+    "civilTimeAmbiguous": 9998,
+    "kindUnknown": 9999,
+    "minuteOverflow": 10000,
+    "minuteCoverageUnavailable": 10001,
+    "civilDayOutOfBounds": 10002,
+    "completeCivilDueRequired": 10003,
+    "selectorCardinality": 10004,
+    "validationUnavailable": 10005,
+    "resolutionInvalid": 10006
   },
   "error.reminder": {
-    "clockBeforeEpoch": null,
-    "clockOverflow": null,
-    "originalNotificationInvalid": null,
-    "deliveryDescriptionBudget": null,
-    "stateInvalid": null,
-    "librarySelectionInvalid": null,
-    "subscriptionInvalid": null,
-    "originalEffectInvalid": null,
-    "activationDuplicate": null,
-    "originalSummaryMissing": null,
-    "summaryRequiresPreCallFailure": null,
-    "recordBudget": null,
-    "summaryMembersInvalid": null,
-    "summaryEffectMismatch": null,
-    "summaryActivationDuplicate": null,
-    "settingsMutationInvalid": null,
-    "stateByteBudget": null,
-    "librariesMissing": null,
-    "libraryIdentityMissing": null,
-    "libraryIdentityFieldsInvalid": null,
-    "foreignDevice": null,
-    "deviceMismatch": null,
-    "revisionOverflow": null,
-    "recordCursorInvalid": null,
-    "originalRecordMissing": null,
-    "originalLibraryMissing": null,
-    "originalLibraryRootChanged": null,
-    "openTargetIdentityChanged": null,
-    "openLibraryChanged": null,
-    "reminderIdMissing": null,
-    "definitionMissing": null,
-    "triggerMissing": null,
-    "selectionChanged": null,
-    "liveTaskUnavailable": null,
-    "taskLocationUnavailable": null,
-    "taskLocationChanged": null,
-    "taskReferenceInvalid": null,
-    "taskLibraryMismatch": null,
-    "qualifiedTaskSourceMissing": null,
-    "savedObjectNotTask": null,
-    "savedTaskStatusInvalid": null,
-    "savedTaskStatusUnavailable": null,
-    "sessionUnavailable": null,
-    "dependencyConflict": null,
-    "inputGuardCountBudget": null,
-    "dependencyOutsideLibrary": null,
-    "inputParentChanged": null,
-    "inputByteOverflow": null,
-    "inputGuardByteBudget": null,
-    "inputChangedBeforeDecision": null,
-    "inputChangedDuringDecision": null,
-    "selectedRootMismatch": null,
-    "libraryChangedDuringSelection": null,
-    "librarySelectionMissing": null,
-    "subscriptionIdentityInvalid": null,
-    "subscriptionMissing": null,
-    "saveBeforeEnable": null,
-    "selectLibraryFirst": null,
-    "selectedLibraryDisabledOrChanged": null,
-    "notDue": null,
-    "requiresMissedSummary": null,
-    "attemptCounterOverflow": null,
-    "summaryMemberCountInvalid": null,
-    "summaryMemberNotMissed": null,
-    "summaryMemberDuplicate": null,
-    "summaryMemberHandled": null,
-    "summaryMemberEffectPossible": null,
-    "summaryAttemptCounterOverflow": null,
-    "permitAlreadyAdmitted": null,
-    "permitChanged": null,
-    "notificationMemberHandled": null,
-    "originalSelectionMissing": null,
-    "minuteEndedBeforeCall": null,
-    "definitionChanged": null,
-    "externalPermitAlreadyAdmitted": null,
-    "deliveryResultMismatch": null,
-    "unknownCannotBecomePreCallFailure": null,
-    "notificationCursorInvalid": null,
-    "originalMemberMissing": null,
-    "originalMemberLibraryMissing": null,
-    "osHistoryMismatch": null,
-    "originalEffectMissing": null,
-    "originalSummaryMemberMissing": null,
-    "activationInvalid": null,
-    "activationUnavailable": null,
-    "defaultConfigurationOccupied": null,
-    "minuteBoundaryMissing": null,
-    "mutationIdInvalid": null,
-    "mutationInputConflict": null,
-    "settingsChanged": null,
-    "settingsRevisionOverflow": null,
-    "taskNotEligible": null,
-    "readyDefinitionMissing": null,
-    "candidateChanged": null,
-    "libraryNotSelected": null,
-    "notEnabled": null,
-    "permitExpired": null,
-    "osNotificationMissing": null,
-    "temporalValueInvalid": null,
-    "savedFieldUnavailable": {
-      "field": "text"
-    },
-    "libraryIdentityChanged": null,
-    "savedTriggerUnavailable": null,
-    "scheduleTargetChanged": null,
-    "stateVersionUnsupported": null,
-    "summaryCooldownInvalid": null,
-    "summaryClockRollback": null,
-    "summaryOverflowInvalid": null,
-    "summaryPrepareCapacity": null
+    "clockBeforeEpoch": 10009,
+    "clockOverflow": 10010,
+    "originalNotificationInvalid": 10011,
+    "deliveryDescriptionBudget": 10012,
+    "stateInvalid": 10013,
+    "librarySelectionInvalid": 10014,
+    "subscriptionInvalid": 10015,
+    "originalEffectInvalid": 10016,
+    "activationDuplicate": 10017,
+    "originalSummaryMissing": 10018,
+    "summaryRequiresPreCallFailure": 10019,
+    "recordBudget": 10020,
+    "summaryMembersInvalid": 10021,
+    "summaryEffectMismatch": 10022,
+    "summaryActivationDuplicate": 10023,
+    "settingsMutationInvalid": 10024,
+    "stateByteBudget": 10025,
+    "librariesMissing": 10026,
+    "libraryIdentityMissing": 10027,
+    "libraryIdentityFieldsInvalid": 10028,
+    "foreignDevice": 10029,
+    "deviceMismatch": 10030,
+    "revisionOverflow": 10031,
+    "recordCursorInvalid": 10032,
+    "originalRecordMissing": 10033,
+    "originalLibraryMissing": 10034,
+    "originalLibraryRootChanged": 10035,
+    "openTargetIdentityChanged": 10036,
+    "openLibraryChanged": 10037,
+    "reminderIdMissing": 10038,
+    "definitionMissing": 10039,
+    "triggerMissing": 10040,
+    "selectionChanged": 10041,
+    "liveTaskUnavailable": 10042,
+    "taskLocationUnavailable": 10043,
+    "taskLocationChanged": 10044,
+    "taskReferenceInvalid": 10045,
+    "taskLibraryMismatch": 10046,
+    "qualifiedTaskSourceMissing": 10047,
+    "savedObjectNotTask": 10048,
+    "savedTaskStatusInvalid": 10049,
+    "savedTaskStatusUnavailable": 10050,
+    "sessionUnavailable": 10051,
+    "dependencyConflict": 10052,
+    "inputGuardCountBudget": 10053,
+    "dependencyOutsideLibrary": 10054,
+    "inputParentChanged": 10055,
+    "inputByteOverflow": 10056,
+    "inputGuardByteBudget": 10057,
+    "inputChangedBeforeDecision": 10058,
+    "inputChangedDuringDecision": 10059,
+    "selectedRootMismatch": 10060,
+    "libraryChangedDuringSelection": 10061,
+    "librarySelectionMissing": 10062,
+    "subscriptionIdentityInvalid": 10063,
+    "subscriptionMissing": 10064,
+    "saveBeforeEnable": 10065,
+    "selectLibraryFirst": 10066,
+    "selectedLibraryDisabledOrChanged": 10067,
+    "notDue": 10068,
+    "requiresMissedSummary": 10069,
+    "attemptCounterOverflow": 10070,
+    "summaryMemberCountInvalid": 10071,
+    "summaryMemberNotMissed": 10072,
+    "summaryMemberDuplicate": 10073,
+    "summaryMemberHandled": 10074,
+    "summaryMemberEffectPossible": 10075,
+    "summaryAttemptCounterOverflow": 10076,
+    "permitAlreadyAdmitted": 10077,
+    "permitChanged": 10078,
+    "notificationMemberHandled": 10079,
+    "originalSelectionMissing": 10080,
+    "minuteEndedBeforeCall": 10081,
+    "definitionChanged": 10082,
+    "externalPermitAlreadyAdmitted": 10083,
+    "deliveryResultMismatch": 10084,
+    "unknownCannotBecomePreCallFailure": 10085,
+    "notificationCursorInvalid": 10086,
+    "originalMemberMissing": 10087,
+    "originalMemberLibraryMissing": 10088,
+    "osHistoryMismatch": 10089,
+    "originalEffectMissing": 10090,
+    "originalSummaryMemberMissing": 10091,
+    "activationInvalid": 10092,
+    "activationUnavailable": 10093,
+    "defaultConfigurationOccupied": 10094,
+    "minuteBoundaryMissing": 10095,
+    "mutationIdInvalid": 10096,
+    "mutationInputConflict": 10097,
+    "settingsChanged": 10098,
+    "settingsRevisionOverflow": 10099,
+    "taskNotEligible": 10100,
+    "readyDefinitionMissing": 10101,
+    "candidateChanged": 10102,
+    "libraryNotSelected": 10103,
+    "notEnabled": 10104,
+    "permitExpired": 10105,
+    "osNotificationMissing": 10106,
+    "temporalValueInvalid": 10107,
+    "savedFieldUnavailable": [
+      10108,
+      {
+        "field": "text"
+      }
+    ],
+    "libraryIdentityChanged": 10109,
+    "savedTriggerUnavailable": 10110,
+    "scheduleTargetChanged": 10111,
+    "stateVersionUnsupported": 10115,
+    "summaryCooldownInvalid": 10184,
+    "summaryClockRollback": 10185,
+    "summaryOverflowInvalid": 10186,
+    "summaryPrepareCapacity": 10187
   },
   "status.reminder": {
-    "externalSubmissionUnknown": null
+    "externalSubmissionUnknown": 10112
   },
   "error.device": {
-    "reminderRecordInvalid": null,
-    "recordInterrupted": {
-      "point": "text"
-    }
+    "reminderRecordInvalid": 10113,
+    "recordInterrupted": [
+      10114,
+      {
+        "point": "text"
+      }
+    ]
   },
   "error.localService": {
-    "bindFailed": {
-      "port": "text"
-    },
-    "documentEncodingFailed": null
+    "bindFailed": [
+      10121,
+      {
+        "port": "text"
+      }
+    ],
+    "documentEncodingFailed": 10122
   },
   "error.core.originalScope.draft": {
-    "retainedScopeDiffers": null,
-    "inputScopeDiffers": null,
-    "participantDiffers": null
+    "retainedScopeDiffers": 10123,
+    "inputScopeDiffers": 10124,
+    "participantDiffers": 10125
   },
   "error.core.originalScope.actor": {
-    "unsupportedOriginalScope": null,
-    "noInputReferencesPlan": null,
-    "qualifiedLibraryRequired": null,
-    "proposalOwnerDiffers": null,
-    "fileSaveScopeDiffers": null,
-    "transactionOwnerDiffers": null,
-    "noInputRequiresEmptyCancelledFence": null,
-    "noInputMetadataBudget": null,
-    "fenceScopeChanged": null,
-    "fenceOutsideNamespace": null,
-    "fenceNamespaceInvalid": null,
-    "fenceNamespaceDiffers": null,
-    "fenceLeafInvalid": null,
-    "originalOwnerUnqualified": null,
-    "noInputBackupOwnerAbsent": null,
-    "unboundBackupOwnerDiffers": null,
-    "planInputOwnerDiffers": null
+    "unsupportedOriginalScope": 10126,
+    "noInputReferencesPlan": 10127,
+    "qualifiedLibraryRequired": 10128,
+    "proposalOwnerDiffers": 10129,
+    "fileSaveScopeDiffers": 10130,
+    "transactionOwnerDiffers": 10131,
+    "noInputRequiresEmptyCancelledFence": 10132,
+    "noInputMetadataBudget": 10133,
+    "fenceScopeChanged": 10134,
+    "fenceOutsideNamespace": 10135,
+    "fenceNamespaceInvalid": 10136,
+    "fenceNamespaceDiffers": 10137,
+    "fenceLeafInvalid": 10138,
+    "originalOwnerUnqualified": 10139,
+    "noInputBackupOwnerAbsent": 10140,
+    "unboundBackupOwnerDiffers": 10141,
+    "planInputOwnerDiffers": 10142
   },
   "error.core.originalScope.creation": {
-    "physicalResultUnavailable": null,
-    "originalNotRetained": null,
-    "originalNotCommittedCreation": null
+    "physicalResultUnavailable": 10143,
+    "originalNotRetained": 10144,
+    "originalNotCommittedCreation": 10145
   },
   "error.core.originalScope.save": {
-    "originalNotFileSave": null,
-    "requestParticipantsDiffer": null,
-    "frozenFingerprintDiffers": null,
-    "syncOwnerDiffers": null,
-    "planParticipantsOrReceiptInvalid": null,
-    "saveAsBirthUnavailable": null,
-    "physicalIdentityMissing": null,
-    "originalLibraryUnavailable": null,
-    "physicalOwnerLibraryDiffers": null,
-    "admittedLocationNotUnique": null,
-    "physicalObjectDiffers": null,
-    "deliveryOwnerOrScopeChanged": null
+    "originalNotFileSave": 10146,
+    "requestParticipantsDiffer": 10147,
+    "frozenFingerprintDiffers": 10148,
+    "syncOwnerDiffers": 10149,
+    "planParticipantsOrReceiptInvalid": 10150,
+    "saveAsBirthUnavailable": 10153,
+    "physicalIdentityMissing": 10154,
+    "originalLibraryUnavailable": 10155,
+    "physicalOwnerLibraryDiffers": 10156,
+    "admittedLocationNotUnique": 10157,
+    "physicalObjectDiffers": 10158,
+    "deliveryOwnerOrScopeChanged": 10159
   },
   "error.core.originalScope.operation": {
-    "transactionIdentityOrKindDiffers": null,
-    "planResultContractUnsupported": null
+    "transactionIdentityOrKindDiffers": 10151,
+    "planResultContractUnsupported": 10152
   },
   "error.core.originalScope.backup": {
-    "libraryIdentityDiffers": null,
-    "unqualifiedScopeDiffers": null,
-    "logicalPhysicalIdentityConflict": null
+    "libraryIdentityDiffers": 10160,
+    "unqualifiedScopeDiffers": 10161,
+    "logicalPhysicalIdentityConflict": 10162
   },
   "error.core.fileSaveScope": {
-    "qualifiedMetadataBudgetExceeded": null,
-    "originalLibraryRootNotAbsolute": null,
-    "retainedInputScopeUnsupported": null,
-    "retainedFileSaveScopeUnsupported": null,
-    "originalLocatorContradictsAdmission": null,
-    "fileParentMissing": null,
-    "ancestorOwnerUnproven": null,
-    "physicalOwnerChanged": null,
-    "targetContradictsScope": null
+    "qualifiedMetadataBudgetExceeded": 10165,
+    "originalLibraryRootNotAbsolute": 10166,
+    "retainedInputScopeUnsupported": 10167,
+    "retainedFileSaveScopeUnsupported": 10168,
+    "originalLocatorContradictsAdmission": 10169,
+    "fileParentMissing": 10170,
+    "ancestorOwnerUnproven": 10171,
+    "physicalOwnerChanged": 10172,
+    "targetContradictsScope": 10173
   },
   "error.core.originalDelivery": {
-    "originalOpenFileUnavailable": null,
-    "saveRetryDiffers": null,
-    "physicalResultUnavailable": null,
-    "producerMemberMismatch": null
+    "originalOpenFileUnavailable": 10179,
+    "saveRetryDiffers": 10180,
+    "physicalResultUnavailable": 10181,
+    "producerMemberMismatch": 10182
   },
   "fileSave": {
-    "invalidOriginalReceipt": null
+    "invalidOriginalReceipt": 10255
   },
   "error.export.docx.math": {
-    "spacingWidthApproximate": {
-      "width": "text"
-    },
-    "spacingWidthUnspecified": null,
-    "argumentMissing": {
-      "element": "text"
-    },
-    "fractionLineWidthUnsupported": null,
-    "accentLimitUnsupported": null,
-    "accentLowerUpperUnsupported": null,
-    "multipleSeparatorsUnsupported": null,
-    "matrixRowUnsupported": null,
-    "matrixCellUnsupported": null,
-    "structureUnsupported": {
-      "element": "text"
-    },
-    "variantUnsupported": {
-      "variant": "text"
-    }
+    "spacingWidthApproximate": [
+      10268,
+      {
+        "width": "text"
+      }
+    ],
+    "spacingWidthUnspecified": 10269,
+    "argumentMissing": [
+      10270,
+      {
+        "element": "text"
+      }
+    ],
+    "fractionLineWidthUnsupported": 10271,
+    "accentLimitUnsupported": 10272,
+    "accentLowerUpperUnsupported": 10273,
+    "multipleSeparatorsUnsupported": 10274,
+    "matrixRowUnsupported": 10275,
+    "matrixCellUnsupported": 10276,
+    "structureUnsupported": [
+      10277,
+      {
+        "element": "text"
+      }
+    ],
+    "variantUnsupported": [
+      10278,
+      {
+        "variant": "text"
+      }
+    ]
   },
   "error.core.deviceState": {
-    "clientPreferencesDisappearedDuringDeviceQualification": null
+    "clientPreferencesDisappearedDuringDeviceQualification": 10350
   },
   "error.core.hostedDestination": {
-    "originalUniqueChildCapabilityIsUnavailable": null,
-    "originalUniqueChildEvidenceExceedsItsByteBudget": null,
-    "uniqueChildMemberMetadataExceedsItsBudget": null,
-    "uniqueChildMemberBudgetIsExhausted": null,
-    "retainedUniqueChildMembersExceedTheConfiguredBudget": null
+    "originalUniqueChildCapabilityIsUnavailable": 10382,
+    "originalUniqueChildEvidenceExceedsItsByteBudget": 10383,
+    "uniqueChildMemberMetadataExceedsItsBudget": 10384,
+    "uniqueChildMemberBudgetIsExhausted": 10385,
+    "retainedUniqueChildMembersExceedTheConfiguredBudget": 10386
   },
   "error.core.hostedLibraryTests": {
-    "exactOriginalResourceDiffers": null
+    "exactOriginalResourceDiffers": 10394
   },
   "error.core.lib": {
-    "anotherProposalArrivedAfterThisRecoveryViewReopenAndCompareThe": null,
-    "theOriginalLibraryActivationDoesNotIdentifyItsRetainedDecision": null
+    "anotherProposalArrivedAfterThisRecoveryViewReopenAndCompareThe": 10395,
+    "theOriginalLibraryActivationDoesNotIdentifyItsRetainedDecision": 10396
   },
   "error.core.fieldWire": {
-    "incompleteFieldContainsDuplicateOrInvalidNativeMembers": null,
-    "incompleteFieldContainsUnknownOrMissingNativeMembers": null,
-    "nativeScalarInputMustBeAString": null,
-    "incompleteJSONEscape": null,
-    "invalidUTF16Escape": null,
-    "invalidJSONStringEscape": null,
-    "incompleteFieldIsNotAClosedNativeValue": null,
-    "nativeFieldKindIsMissing": null,
-    "nativeFieldKindMustBeAnIdentifier": null,
-    "nativeBooleanIsInvalid": null,
-    "incompleteNativeScalarHasNoExactOriginalControlAddress": null,
-    "nativeListIsInvalid": null,
-    "nativeRecordIsInvalid": null,
-    "nativeMemberIdentifiersMustBeCompleteRetainUnfinishedKeyInputSeparately": null,
-    "nativeRecordKeysAreDuplicated": null,
-    "incompleteFieldHasAnUnknownNativeKind": null,
-    "incompleteFieldWireIsInvalidJSON": null,
-    "aCompleteNativeFieldMustUseValidState": null
+    "incompleteFieldContainsDuplicateOrInvalidNativeMembers": 10404,
+    "incompleteFieldContainsUnknownOrMissingNativeMembers": 10405,
+    "nativeScalarInputMustBeAString": 10406,
+    "incompleteJSONEscape": 10407,
+    "invalidUTF16Escape": 10408,
+    "invalidJSONStringEscape": 10409,
+    "incompleteFieldIsNotAClosedNativeValue": 10410,
+    "nativeFieldKindIsMissing": 10411,
+    "nativeFieldKindMustBeAnIdentifier": 10412,
+    "nativeBooleanIsInvalid": 10413,
+    "incompleteNativeScalarHasNoExactOriginalControlAddress": 10414,
+    "nativeListIsInvalid": 10415,
+    "nativeRecordIsInvalid": 10416,
+    "nativeMemberIdentifiersMustBeCompleteRetainUnfinishedKeyInputSeparately": 10417,
+    "nativeRecordKeysAreDuplicated": 10418,
+    "incompleteFieldHasAnUnknownNativeKind": 10419,
+    "incompleteFieldWireIsInvalidJSON": 10420,
+    "aCompleteNativeFieldMustUseValidState": 10421
   },
   "error.core.adopt": {
-    "originalWorkspaceControlIsUnavailable": null
+    "originalWorkspaceControlIsUnavailable": 10422
   },
   "error.core.apply": {
-    "theOriginalRetiredSourceIsUnavailable": null,
-    "incomingFileEscapedRoot": null
+    "theOriginalRetiredSourceIsUnavailable": 10423,
+    "incomingFileEscapedRoot": 10424
   },
   "error.core.replica": {
-    "capturedReplicaFileDisappeared": null,
-    "publicationLacksItsDurableCommitOrder": null,
-    "replicaEventLacksCommitOrder": null
+    "capturedReplicaFileDisappeared": 10425,
+    "publicationLacksItsDurableCommitOrder": 10426,
+    "replicaEventLacksCommitOrder": 10427
   },
   "error.core.store": {
-    "existingImmutableRecordDiffers": null
+    "existingImmutableRecordDiffers": 10428
   },
   "error.api.captureApi": {
-    "theRetainedDeviceIdentityIsNotQualifiedForThisCoreProfile": null,
-    "onlyAnAuthorRecoveryCheckpointIsDurableQueryTheOriginalOperation": null,
-    "noDurableOriginalCaptureRequest": null,
-    "thisRouteOnlyDispatchesTheOriginalLocalCaptureRequest": null,
-    "originalTargetMovedAfterFreezingRetainAndSettleThisOriginalAttempt": null
+    "theRetainedDeviceIdentityIsNotQualifiedForThisCoreProfile": 10429,
+    "onlyAnAuthorRecoveryCheckpointIsDurableQueryTheOriginalOperation": 10430,
+    "noDurableOriginalCaptureRequest": 10431,
+    "thisRouteOnlyDispatchesTheOriginalLocalCaptureRequest": 10432,
+    "originalTargetMovedAfterFreezingRetainAndSettleThisOriginalAttempt": 10433
   },
   "error.api.dataApi": {
-    "schemaSerializationFailed": null,
-    "theOriginalCaptureSchemaIdentityOrShapeChangedRawInputIs": null,
-    "typedCaptureRequiresItsOriginalSchemaIdentityAndSemanticDigest": null
+    "schemaSerializationFailed": 10434,
+    "theOriginalCaptureSchemaIdentityOrShapeChangedRawInputIs": 10435,
+    "typedCaptureRequiresItsOriginalSchemaIdentityAndSemanticDigest": 10436
   },
   "error.api.desktopApi": {
-    "theActualDesktopStatusIsUnavailable": null,
-    "theExactOriginalSessionIDIsRequired": null
+    "theActualDesktopStatusIsUnavailable": 10437,
+    "theExactOriginalSessionIDIsRequired": 10438
   },
   "error.api.knowledgeApi": {
-    "templateSettingsCouldNotBeEncoded": null
+    "templateSettingsCouldNotBeEncoded": 10439
   },
   "error.api.lib": {
-    "sessionLocationsAreUnavailable": null,
-    "sessionRenderProjectionsAreUnavailable": null,
-    "sessionEditorProjectionsAreUnavailable": null
+    "sessionLocationsAreUnavailable": 10440,
+    "sessionRenderProjectionsAreUnavailable": 10441,
+    "sessionEditorProjectionsAreUnavailable": 10442
   },
   "error.api.mod": {
-    "ownerHeaderExceedsItsFixedBudget": null,
-    "ownerHeaderLengthIsInvalid": null,
-    "ownerBodyLengthCannotBeRepresented": null,
-    "ownerBodyExceedsItsFixedBudget": null,
-    "theOriginalNotificationDeviceIsNotCurrent": null,
-    "theOriginalNotificationAddressDiffers": null,
-    "theOriginalStartupDeviceIsNotCurrent": null,
-    "theExactPreparedCaptureRecordDiffers": null
+    "ownerHeaderExceedsItsFixedBudget": 10443,
+    "ownerHeaderLengthIsInvalid": 10444,
+    "ownerBodyLengthCannotBeRepresented": 10445,
+    "ownerBodyExceedsItsFixedBudget": 10446,
+    "theOriginalNotificationDeviceIsNotCurrent": 10467,
+    "theOriginalNotificationAddressDiffers": 10468,
+    "theOriginalStartupDeviceIsNotCurrent": 10469,
+    "theExactPreparedCaptureRecordDiffers": 10470
   },
   "error.api.windows": {
-    "theOwnerResultDoesNotMatchTheOriginalRequest": null,
-    "theVerifiedOwnerHandshakeDoesNotMatchThisPhysicalProfileAnd": null,
-    "localListenerHasNoPort": null,
-    "localOwnerCredentialIsUnavailable": null,
-    "ownerRoleAndLocalServiceAuthorityDiffer": null,
-    "hostResultExceedsTheFixedOutputBudget": null,
-    "hostedOwnerHasNoLocalBusinessBridge": null,
-    "localAuthorityIsUnavailable": null,
-    "unknownLocalOperation": null,
-    "originalReplyExceedsTheFixedOutputBudget": null,
-    "hostedOwnerAcceptsOnlyItsExactLifecycleControl": null,
-    "hostControlDoesNotAcceptBusinessOrSecretBytes": null,
-    "secretSidebandIsForbiddenForThisOperation": null,
-    "transientSyncCredentialIsMissing": null,
-    "syncPureInputIsInvalid": null,
-    "syncConnectionPureInputIsMissing": null,
-    "syncPureInputCannotContainCredentials": null,
-    "credentialIsNotASCII": null
+    "theOwnerResultDoesNotMatchTheOriginalRequest": 10447,
+    "theVerifiedOwnerHandshakeDoesNotMatchThisPhysicalProfileAnd": 10448,
+    "localListenerHasNoPort": 10449,
+    "localOwnerCredentialIsUnavailable": 10450,
+    "ownerRoleAndLocalServiceAuthorityDiffer": 10451,
+    "hostResultExceedsTheFixedOutputBudget": 10452,
+    "hostedOwnerHasNoLocalBusinessBridge": 10453,
+    "localAuthorityIsUnavailable": 10454,
+    "unknownLocalOperation": 10455,
+    "originalReplyExceedsTheFixedOutputBudget": 10456,
+    "hostedOwnerAcceptsOnlyItsExactLifecycleControl": 10457,
+    "hostControlDoesNotAcceptBusinessOrSecretBytes": 10458,
+    "secretSidebandIsForbiddenForThisOperation": 10459,
+    "transientSyncCredentialIsMissing": 10460,
+    "syncPureInputIsInvalid": 10461,
+    "syncConnectionPureInputIsMissing": 10462,
+    "syncPureInputCannotContainCredentials": 10463,
+    "credentialIsNotASCII": 10464
   },
   "error.api.structure": {
-    "theOriginalCreationOperationIDMustBeACanonicalUUID": null,
-    "authorizedStructureSourcesExceedThe5000MemberBudget": null
+    "theOriginalCreationOperationIDMustBeACanonicalUUID": 10465,
+    "authorizedStructureSourcesExceedThe5000MemberBudget": 10466
   },
   "error.api.scheduler": {
-    "theDesktopStoppedAcceptingNotificationSubmissions": null
+    "theDesktopStoppedAcceptingNotificationSubmissions": 10471
   },
   "error.api.capture": {
-    "captureRequestKindDiffers": null,
-    "theOriginalCaptureRequestContainsUnfinishedAuthorInputOriginalTextAnd": null
+    "captureRequestKindDiffers": 10472,
+    "theOriginalCaptureRequestContainsUnfinishedAuthorInputOriginalTextAnd": 10473
   },
   "error.api.members": {
-    "authorizedStructureMembersExceedThe5000MemberBudget": null
+    "authorizedStructureMembersExceedThe5000MemberBudget": 10474
   },
   "error.capture": {
-    "versionUnsupported": {
-      "actual": "text",
-      "expected": "text"
-    },
-    "fieldIdentityRequired": {
-      "field": "text"
-    }
+    "versionUnsupported": [
+      10475,
+      {
+        "actual": "text",
+        "expected": "text"
+      }
+    ],
+    "fieldIdentityRequired": [
+      10477,
+      {
+        "field": "text"
+      }
+    ]
   },
   "error.sync": {
-    "nativeCompileUnqualified": null
+    "nativeCompileUnqualified": 10476
   },
   "error.notification": {
-    "preparationFailed": null,
-    "submissionUnknown": null
+    "preparationFailed": 10481,
+    "submissionUnknown": 10482
   },
   "error.api.worker": {
-    "deadline": null,
-    "inputBudget": null,
-    "nonzeroExit": null,
-    "outputRejected": null,
-    "supervisionLost": null,
-    "setupFailed": null,
-    "inputEncoding": null,
-    "cancelled": null,
-    "transportFailed": null,
-    "streamBudget": null,
-    "processExitUnknown": null
+    "deadline": 10492,
+    "inputBudget": 10493,
+    "nonzeroExit": 10494,
+    "outputRejected": 10495,
+    "supervisionLost": 10496,
+    "setupFailed": 10497,
+    "inputEncoding": 10498,
+    "cancelled": 10499,
+    "transportFailed": 10500,
+    "streamBudget": 10501,
+    "processExitUnknown": 10502
   },
   "error.api.broker": {
-    "originalResultUnknown": null
+    "originalResultUnknown": 10503
   },
   "workspaceRibbon": {
-    "label": null,
-    "file": null,
-    "home": null,
-    "insert": null,
-    "knowledge": null,
-    "review": null,
-    "view": null,
-    "collapse": null,
-    "expand": null
+    "label": 10528,
+    "file": 10529,
+    "home": 10530,
+    "insert": 10531,
+    "knowledge": 10532,
+    "review": 10533,
+    "view": 10534,
+    "collapse": 10535,
+    "expand": 10536
   },
   "localChrome": {
-    "files": null,
-    "document": null,
-    "preferences": null,
-    "panes": null,
-    "blocks": null,
-    "note": null,
-    "exchange": null,
-    "library": null,
-    "objects": null,
-    "review": null,
-    "navigation": null,
-    "history": null,
-    "text": null,
-    "content": null,
-    "annotations": null
+    "files": 10537,
+    "document": 10538,
+    "preferences": 10539,
+    "panes": 10540,
+    "blocks": 10541,
+    "note": 10542,
+    "exchange": 10543,
+    "library": 10544,
+    "objects": 10545,
+    "review": 10546,
+    "navigation": 10547,
+    "history": 10548,
+    "text": 10549,
+    "content": 10550,
+    "annotations": 10551
   },
   "hostedChrome": {
-    "editing": null,
-    "format": null,
-    "content": null,
-    "inspector": null,
-    "navigation": null,
-    "files": null,
-    "library": null,
-    "settings": null,
-    "note": null,
-    "knowledge": null,
-    "review": null,
-    "preview": null
+    "editing": 10552,
+    "format": 10553,
+    "content": 10554,
+    "inspector": 10555,
+    "navigation": 10556,
+    "files": 10557,
+    "library": 10558,
+    "settings": 10559,
+    "note": 10560,
+    "knowledge": 10561,
+    "review": 10562,
+    "preview": 10563
   }
 };

@@ -1,13 +1,13 @@
-import { messageParamsByNamespace, type MessageKey, type MessageParameterTypes, type MessageParamsMap } from "./ui-messages";
+import { messageDefinitions, type MessageDefinition, type MessageKey, type MessageParameterTypes, type MessageParamsMap } from "./ui-messages";
 import { parseStrictJson } from "./strict-json";
 export type UiLocale = "zh-CN" | "en-US";
 export type { MessageKey } from "./ui-messages";
 export type MessageParams<K extends MessageKey> = MessageParamsMap[K];
 type MessageCatalog = Readonly<Partial<Record<MessageKey, string>>>;
-const catalogs = new Map<UiLocale, Readonly<Record<MessageKey, string>>>();
+const catalogs = new Map<UiLocale, readonly string[]>();
 const loading = new Map<UiLocale, Promise<void>>();
 
-export function installDefaultUiCatalog(catalog: Readonly<Record<MessageKey, string>>): void {
+export function installDefaultUiCatalog(catalog: readonly string[]): void {
     catalogs.set("zh-CN", catalog);
 }
 
@@ -76,16 +76,20 @@ type LocalMessageArgs<K extends MessageKey> = {
     ];
 }[K];
 const noMessageParameters: MessageParameterTypes = Object.freeze({});
-function parameterTypesFor(key: string): MessageParameterTypes | undefined {
+function messageDefinition(key: string): MessageDefinition | undefined {
     const separator = key.lastIndexOf(".");
     if (separator < 1)
         return;
     const namespace = key.slice(0, separator), leaf = key.slice(separator + 1);
-    if (!Object.hasOwn(messageParamsByNamespace, namespace))
+    if (!Object.hasOwn(messageDefinitions, namespace))
         return;
-    const names = messageParamsByNamespace[namespace];
+    const names = messageDefinitions[namespace];
     if (Object.hasOwn(names, leaf))
-        return names[leaf] ?? noMessageParameters;
+        return names[leaf];
+}
+function parameterTypesFor(key: string): MessageParameterTypes | undefined {
+    const definition = messageDefinition(key);
+    return typeof definition === "number" ? noMessageParameters : definition?.[1];
 }
 export function message<K extends MessageKey>(key: K, ...args: MessageArgs<K>): UiMessage<K> {
     const spec = parseUiMessage({ key, params: args[0] ?? {} });
@@ -195,8 +199,11 @@ export function normalizeUiLocale(value: unknown): UiLocale {
 /** Pure template resolution: unknown languages and absent translations use the Chinese source. */
 export function renderUiMessage(locale: unknown, spec: UiDisplayMessage, translations?: MessageCatalog): string {
     const language = normalizeUiLocale(locale);
-    const catalog = language === "zh-CN" ? catalogs.get(language) : translations ?? catalogs.get(language);
-    const template = catalog?.[spec.key] ?? catalogs.get("zh-CN")?.[spec.key];
+    const definition = messageDefinition(spec.key);
+    const index = typeof definition === "number" ? definition : definition?.[0];
+    const catalog = catalogs.get(language);
+    const template = index === undefined ? undefined
+        : (language === "en-US" && translations ? translations[spec.key] : catalog?.[index]) ?? catalogs.get("zh-CN")?.[index];
     if (!template)
         throw new Error(`UI locale catalog is unavailable: ${language}`);
     return renderUiTemplate(template, (key: string) => {
