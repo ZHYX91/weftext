@@ -108,6 +108,14 @@ def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def window_manager_ready(process):
+    require(process.poll() is None, "original openbox process exited before readiness")
+    response = subprocess.run(["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"],
+                              check=False, capture_output=True, text=True, timeout=8)
+    token = response.stdout.split()[-1:] if response.returncode == 0 else []
+    return bool(token and token[0].startswith("0x") and int(token[0], 16))
+
+
 def main():
     require(len(sys.argv) == 8, "expected EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT")
     evidence, executable, profile, enrollment, policy, note, root = map(Path, sys.argv[1:])
@@ -121,11 +129,13 @@ def main():
     digest = hashlib.sha256(original).hexdigest()
     require(os.geteuid() != 0 and os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"),
             "expected an ordinary UID with owned X11 and D-Bus")
-    wm = subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with ((evidence / "window-manager.stdout").open("xb") as stdout,
+          (evidence / "window-manager.stderr").open("xb") as stderr):
+        wm = subprocess.Popen(["openbox"], stdout=stdout, stderr=stderr)
     receipts = []
     successful = False
     try:
-        wait_for(lambda: wm.poll() is None and xdotool("getwindowfocus"), "window manager not ready")
+        wait_for(lambda: window_manager_ready(wm), "window manager not ready")
         for case in ("clean", "edit", "reopen"):
             with (evidence / f"{case}.stdout").open("xb") as stdout, (evidence / f"{case}.stderr").open("xb") as stderr:
                 app = subprocess.Popen([str(executable), str(profile), str(enrollment), str(policy), str(note),

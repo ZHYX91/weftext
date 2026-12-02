@@ -820,7 +820,7 @@ def evidence(stage):
             files.extend(author / name for name in names)
             driver = author / "driver"
             if driver.is_dir() and not driver.is_symlink():
-                files.extend(driver / f"{case}.{stream}" for case in ("clean", "edit", "reopen")
+                files.extend(driver / f"{case}.{stream}" for case in ("window-manager", "clean", "edit", "reopen")
                              for stream in ("stdout", "stderr"))
     blocked, filtering_available = [], True
     try:
