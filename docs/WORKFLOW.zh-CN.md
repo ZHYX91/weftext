@@ -27,6 +27,8 @@ translation_status: source
 
 查询数组展开的定向分配基准使用 `cargo test --locked -p weftext-data --test query_expansion query_expansion_allocations -- --ignored --nocapture`。在基线和候选上用相同测试源码和 Rust 配置运行。基准分别走普通查询与高级查询，在 1,000 个别名、256 KiB 正文和一行预算下，统计执行线程请求的累计分配字节。进程峰值工作集另由 HTTP 基准记录。
 
+2026-12-03 的 Chromium 158 对照以 `79e7143` 为基线，使用 `13038ef` 的本地和 Hosted 生产前端。两入口均冷缓存加载同一批合成业务响应，首组 JS 请求各 6 个，解码 JS 各减少 439,442 字节，受控服务的 gzip 传输各减少约 87 kB。同一对照逐条核对两套字典，并在两入口实际切语言和打开识别面板。结果度量前端资源加载；原生冷启动耗时另行验收。
+
 纯文档改动运行 `python scripts/check.py`。涉及 schema、类型/时间算法或模型时运行 `python scripts/check.py --models`。实现切片增加自己的格式、静态分析和必要测试；跨平台、文件故障、权限、编辑和 Office 输出按真实影响选场景。失败记录实际原因；不通过删断言或改期望掩盖问题。
 
 `python scripts/mvp.py check` 运行全部检查，也可用重复的 `--group` 选择 `source`、`scripts`、`frontend`、`browser`、`cli`、`rust`、`http`。分组不推断改动影响，也不授予未运行组通过。`source` 不要求 Cargo 或 Node；`scripts` 运行脚本合同；`frontend` 安装锁定依赖、测试并构建；`browser` 用已安装的 Chrome／Chromium 运行明确登记的开发前端回归，无需构建 Rust 程序。后三组消费同批冻结产品角色。默认完整入口包括 `browser`，保留原 CLI 在较长 Rust 检查之前的次序，以及全部 HTTP 脚本。真实容量测试集中于 `reminder_device_state::integration_tests::capacity`，仍由完整 Rust 组逐项执行；64／65 成员、1024／1025 输入、合法 ledger 容量和真实 5 秒 permit 均不缩减。
