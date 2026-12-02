@@ -4486,6 +4486,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "weftext-app",
+ "weftext-core",
 ]
 
 [[package]]

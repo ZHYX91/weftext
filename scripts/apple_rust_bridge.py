@@ -6,11 +6,14 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
+import shlex
 import shutil
 import struct
 import sys
 import tomllib
+import uuid
 
 from apple import ROOT, run_command, save
 
@@ -41,13 +44,13 @@ def bundled_frontend() -> dict:
     return files
 
 
-def compiled_object(payload: bytes, expected_platform: int, minimum: str) -> dict:
-    """Inspect the actual thin ARM64 Mach-O relocatable and its build command."""
+def compiled_object(payload: bytes, expected_platform: int, minimum: str, executable=False) -> dict:
+    """Inspect a thin ARM64 Mach-O and its actual build command."""
     if len(payload) < 32:
         raise ValueError("Truncated Rust bridge Mach-O")
     magic, cpu, _, kind, count, size, _, _ = struct.unpack_from("<8I", payload)
-    if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 1) or size > len(payload) - 32:
-        raise ValueError("Expected an arm64 Mach-O relocatable")
+    if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 2 if executable else 1) or size > len(payload) - 32:
+        raise ValueError("Unexpected arm64 Mach-O file type")
     offset, limit = 32, 32 + size
     versions = []
     for _ in range(count):
@@ -64,7 +67,7 @@ def compiled_object(payload: bytes, expected_platform: int, minimum: str) -> dic
     major, minor = map(int, minimum.split("."))
     if offset != limit or versions != [(expected_platform, (major << 16) | (minor << 8))]:
         raise ValueError("Unexpected Rust bridge Mach-O platform or deployment target")
-    return {"architecture": "arm64", "fileType": "MH_OBJECT",
+    return {"architecture": "arm64", "fileType": "MH_EXECUTE" if executable else "MH_OBJECT",
             "platform": expected_platform, "minimumOS": minimum}
 
 
@@ -100,7 +103,88 @@ def sdk_environment(env: dict, sdk_path: str, developer: Path, variable: str, mi
     return {**env, "SDKROOT": str(sdk), variable: minimum}
 
 
-def build(state_root: Path, developer_dir: Path, commit: str) -> None:
+def original_native_link_flags(output: str) -> list[str]:
+    matches = re.findall(r"^note: native-static-libs: (.+)$", output, re.MULTILINE)
+    if len(matches) != 1:
+        raise ValueError("Expected one original rustc native static-library link list")
+    return shlex.split(matches[0])
+
+
+def verify_swift_link(run: Path, target: str, env: dict, cargo: list[str], command) -> dict:
+    sdk, _, minimum, native_platform = TARGETS[target]
+    macos = target == "aarch64-apple-darwin"
+    static_log = command(cargo + ["rustc", "--locked", "-p", CRATE, "--target", target,
+        "--features", "linked-profile-probe", "--example", "apple-linked-profile-probe",
+        "--", "--print", "native-static-libs"], target + "-link-fixture-rust", 1200, env)
+    link_flags = original_native_link_flags(static_log)
+    archive = run / "cargo-target" / target / "debug" / "examples" / "libapple_linked_profile_probe.a"
+    with archive.open("rb") as source:
+        if source.read(8) != b"!<arch>\n":
+            raise ValueError("Expected the original linked-profile fixture static archive")
+
+    apple = ROOT / "platforms" / "apple"
+    probe = apple / "LinkProbe"
+    c_module = apple / "Sources" / "CWeftextAppleLocalHost"
+    host = apple / "Sources" / "WeftextAppleHost"
+    executable = run / "roles" / (target + "-linked-profile-probe")
+    swift_target = ("arm64-apple-macosx" if macos else "arm64-apple-ios") + minimum
+    command(["/usr/bin/xcrun", "--sdk", sdk, "swiftc", "-target", swift_target, "-sdk", env["SDKROOT"],
+             "-I", str(c_module),
+             "-import-objc-header", str(probe / "link_probe.h"), "-parse-as-library",
+             *map(str, sorted(host.glob("*.swift"))), str(probe / "LinkedProfileProbe.swift"),
+             str(archive), *link_flags, "-o", str(executable)], target + "-link-fixture-swift", 300, env)
+    observed = compiled_object(executable.read_bytes(), native_platform, minimum, executable=True)
+    outcome = {"machO": observed, "executable": {"artifact": executable.relative_to(run).as_posix(), **digest(executable)},
+               "rustArchive": digest(archive), "ran": False}
+    if macos:
+        output = command([str(executable)], "macos-linked-profile-refusal", 120, env)
+        if ("Weftext linked Swift and Rust observed controlledRootRequired before profile mutation" not in output or
+                "Weftext unentitled Swift fixture refused an Application Support descriptor" not in output):
+            raise ValueError("Linked Swift did not observe the original real Rust Core refusal")
+        outcome.update(ran=True, originalCoreError="controlledRootRequired", profileUnchanged=True)
+    return outcome
+
+
+def verify_sandbox_profile(run: Path, source: Path, env: dict, command) -> dict:
+    bundle = run / "SandboxProfileProbe.app"
+    executable = bundle / "Contents" / "MacOS" / "SandboxProfileProbe"
+    executable.parent.mkdir(parents=True)
+    shutil.copy2(source, executable)
+    name = "org.weftext.test.sandbox-profile-" + uuid.uuid4().hex
+    info = {"CFBundleIdentifier": name, "CFBundleExecutable": executable.name,
+            "CFBundlePackageType": "APPL", "CFBundleVersion": "1"}
+    (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    entitlements = {"com.apple.security.app-sandbox": True}
+    requested = run / "sandbox-entitlements.plist"
+    requested.write_bytes(plistlib.dumps(entitlements))
+    command(["/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", str(requested),
+             str(bundle)], "macos-sandbox-fixture-sign", 60, env)
+    command(["/usr/bin/codesign", "--verify", "--strict", str(bundle)], "macos-sandbox-signature", 60, env)
+    output = command(["/usr/bin/codesign", "--display", "--entitlements", ":-", str(bundle)],
+                     "macos-sandbox-entitlements", 60, env)
+    first, last = output.find("<?xml"), output.find("</plist>")
+    if first < 0 or last < first or plistlib.loads(output[first:last + 8].encode()) != entitlements:
+        raise ValueError("The signed Mac fixture did not retain exactly App Sandbox")
+    canary = run / "synthetic-sandbox-external-canary"
+    canary.write_bytes(b"synthetic external sandbox canary\n")
+    canary.chmod(0o600)
+    control = command([str(source), "--external-canary-control", str(canary)],
+                      "macos-sandbox-canary-control", 120, env)
+    if "Weftext unentitled control opened the exact external canary" not in control:
+        raise ValueError("The external canary lacks its unsandboxed control reading")
+    output = command([str(executable), "--sandbox-profile", str(canary)], "macos-sandbox-profile", 120, env)
+    if "Weftext App Sandbox denied external canary and opened OS Application Support read descriptor" not in output:
+        raise ValueError("The original signed fixture did not establish a confined read descriptor")
+    retained = run / "roles" / "macos-sandbox-profile-probe"
+    shutil.copy2(executable, retained)
+    return {"bundleIdentifier": name, "signedExecutable": {
+                "artifact": retained.relative_to(run).as_posix(), **digest(retained)},
+            "effectiveSandboxObserved": True, "profileReadDescriptorObserved": True}
+
+
+def build(state_root: Path, developer_dir: Path, commit: str, swift_link=False, sandbox_profile=False) -> None:
+    if sandbox_profile and not swift_link:
+        raise ValueError("The separate sandbox experiment requires the linked fixture")
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise ValueError("Apple Rust bridge qualification requires native Apple Silicon macOS")
     if not re.fullmatch(r"[0-9a-f]{40}", commit) or not state_root.is_absolute() or not developer_dir.is_absolute():
@@ -121,7 +205,7 @@ def build(state_root: Path, developer_dir: Path, commit: str) -> None:
         env.pop(key, None)
     env.update(DEVELOPER_DIR=str(developer), RUSTUP_HOME=str(run / "rustup"),
                CARGO_HOME=str(run / "cargo-home"), CARGO_TARGET_DIR=str(run / "cargo-target"),
-               CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="2")
+               CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never")
     record = {"schemaVersion": 1, "kind": "appleRustLocalHostCodegen", "head": commit, "state": "running",
               "developerDirectory": str(developer), "commands": [], "targets": {},
               "swiftLinked": False, "runtimeValidated": False, "productValidated": False}
@@ -161,6 +245,8 @@ def build(state_root: Path, developer_dir: Path, commit: str) -> None:
         if "host: aarch64-apple-darwin" not in rustc or f"release: {version}" not in rustc:
             raise ValueError("Rust did not use the exact requested Apple Silicon toolchain")
 
+        if swift_link:
+            record["swiftLinkProbe"] = {}
         for target, (sdk, deploy_var, minimum, native_platform) in TARGETS.items():
             sdk_path = command(["/usr/bin/xcrun", "--sdk", sdk, "--show-sdk-path"], target + "-sdk", 60)
             target_env = sdk_environment(env, sdk_path, developer, deploy_var, minimum)
@@ -178,8 +264,16 @@ def build(state_root: Path, developer_dir: Path, commit: str) -> None:
                 if "test result: ok. 1 passed; 0 failed; 0 ignored" not in output:
                     raise ValueError("The original native Rust observer test did not execute")
                 record["macosObserverContract"] = test
+            if swift_link:
+                linked = verify_swift_link(run, target, target_env, cargo, command)
+                record["swiftLinkProbe"][target] = linked
+                if sandbox_profile and target == "aarch64-apple-darwin":
+                    record["macosSandboxProfileProbe"] = verify_sandbox_profile(
+                        run, run / linked["executable"]["artifact"], target_env, command)
             save(run, record)
 
+        if swift_link:
+            record.update(swiftLinked=True, swiftLinkScope="standalone profile-refusal fixture")
         if bundled_frontend() != frontend or {name: digest(ROOT / name) for name in inputs} != record["inputs"]:
             raise ValueError("Original Rust bridge build inputs changed")
         if command(["git", "rev-parse", "HEAD"], "git-after-head", 15).strip() != commit:
@@ -199,5 +293,7 @@ if __name__ == "__main__":
     parser.add_argument("--state-root", type=Path, required=True)
     parser.add_argument("--developer-dir", type=Path, required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--swift-link-probe", action="store_true")
+    parser.add_argument("--sandbox-profile-probe", action="store_true")
     args = parser.parse_args()
-    build(args.state_root, args.developer_dir, args.commit)
+    build(args.state_root, args.developer_dir, args.commit, args.swift_link_probe, args.sandbox_profile_probe)

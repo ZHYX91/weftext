@@ -2,8 +2,17 @@ name: Apple Rust LocalService bridge codegen
 
 on:
   workflow_dispatch:
+    inputs:
+      swift_link_probe:
+        description: Link both SDK executables and run the macOS original-refusal fixture
+        type: boolean
+        default: false
+      sandbox_profile_probe:
+        description: Also run the disposable ad-hoc macOS App Sandbox experiment
+        type: boolean
+        default: false
   push:
-    branches: ['test/apple-rust-local-host-*']
+    branches: ['test/apple-rust-local-host-*', 'test/apple-rust-link-probe-*', 'test/apple-sandbox-profile-*']
 
 permissions:
   contents: read
@@ -20,6 +29,8 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: '1'
+      WEFTEXT_SWIFT_LINK_PROBE: ${{ inputs.swift_link_probe || inputs.sandbox_profile_probe || startsWith(github.ref, 'refs/heads/test/apple-rust-link-probe-') || startsWith(github.ref, 'refs/heads/test/apple-sandbox-profile-') }}
+      WEFTEXT_SANDBOX_PROFILE_PROBE: ${{ inputs.sandbox_profile_probe || startsWith(github.ref, 'refs/heads/test/apple-sandbox-profile-') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -36,8 +47,12 @@ jobs:
       - name: Check receipt and Apple target selection
         run: python -B scripts/test_apple_rust_bridge.py
       - name: Emit the exact Rust bridge for the installed Apple SDKs
+        shell: bash
         run: |
-          python -B scripts/apple_rust_bridge.py \
+          args=()
+          if [[ "$WEFTEXT_SWIFT_LINK_PROBE" == true ]]; then args+=(--swift-link-probe); fi
+          if [[ "$WEFTEXT_SANDBOX_PROFILE_PROBE" == true ]]; then args+=(--sandbox-profile-probe); fi
+          python -B scripts/apple_rust_bridge.py "${args[@]}" \
             --commit "$GITHUB_SHA" --developer-dir "$DEVELOPER_DIR" \
             --state-root "$RUNNER_TEMP/weftext-apple-rust-local-host-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - run: python -B scripts/check_ci_checkout.py
@@ -49,6 +64,7 @@ jobs:
           path: |
             ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/result.json
             ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/embedded-frontend.json
+            ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/sandbox-entitlements.plist
             ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/*.log
             ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/roles/*
           if-no-files-found: error

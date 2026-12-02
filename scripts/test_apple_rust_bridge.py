@@ -15,6 +15,27 @@ def object_bytes(native_platform, major):
 
 
 class AppleRustBridgeBuildTests(unittest.TestCase):
+    def test_linked_executable_requires_its_original_platform_and_file_type(self):
+        payload = bytearray(object_bytes(2, 16))
+        struct.pack_into("<I", payload, 12, 2)
+        self.assertEqual(bridge.compiled_object(payload, 2, "16.0", executable=True)["fileType"], "MH_EXECUTE")
+        with self.assertRaises(ValueError):
+            bridge.compiled_object(payload, 2, "16.0")
+        with self.assertRaises(ValueError):
+            bridge.compiled_object(payload, 7, "16.0", executable=True)
+
+    def test_link_flags_have_one_exact_rustc_source(self):
+        report = 'note: native-static-libs: -framework Security -lSystem -L "/tmp/Exact SDK"\n'
+        self.assertEqual(bridge.original_native_link_flags(report),
+                         ["-framework", "Security", "-lSystem", "-L", "/tmp/Exact SDK"])
+        for invalid in ("", report + report):
+            with self.assertRaises(ValueError):
+                bridge.original_native_link_flags(invalid)
+
+    def test_sandbox_fixture_is_explicit_and_needs_the_linked_fixture(self):
+        with self.assertRaisesRegex(ValueError, "requires the linked fixture"):
+            bridge.build(Path(), Path(), "", sandbox_profile=True)
+
     def test_device_ios_and_macos_mach_o_cannot_substitute_for_each_other(self):
         self.assertEqual(bridge.compiled_object(object_bytes(1, 13), 1, "13.0")["minimumOS"], "13.0")
         self.assertEqual(bridge.compiled_object(object_bytes(2, 16), 2, "16.0")["platform"], 2)
