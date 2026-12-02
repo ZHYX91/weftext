@@ -15,3 +15,17 @@ GTK 窗口加载 `weftext-bundle://app/index.html`。WebProcess 扩展绑定实�
 在装有 GTK4／WebKitGTK 6 开发库的 Linux 候选构建机上，运行 `bash platforms/linux/desktop/build.sh /absolute/new-build-output`。在服务身份自己的图形会话中启动生成的 `weftext-gtk-viewer`，依次传入 profile、登记、worker 策略、管理笔记和知识库根目录的绝对路径。WebProcess 扩展应放在可执行文件同级的 `web-process-extensions` 目录。本入口生成可验收的查看器候选。分发和目标图形环境需要各自的验收。
 
 托管测试分支用 `--qualification` 构建资格验证程序。它的 WebView 必须显示实际的管理 Typst 投影，并通过原生端口回读种子摘要和 broker 渲染结果。验证还直接确认原生写入拒绝、根目录外 Open 拒绝和外部导航拒绝。原服务 UID 分别使用独立持有的显示会话，执行首次打开及重开。监督进程核对两份源码摘要，以及 GTK 进程、worker cgroup 和原 broker 的退出回执。
+
+## Ubuntu 24.04 Debian 候选包
+
+在 Ubuntu 24.04 上，以普通用户从指定提交的干净检出构建。构建机需要 Python 3.11 或更新版本、`dpkg-dev`、C 编译器、`pkg-config`、`libgtk-4-dev`（GTK ≥ 4.14）、`libwebkitgtk-6.0-dev`（WebKitGTK ≥ 2.48），以及项目的 Node.js 和 Rust 工具链。为输出指定源码树外尚不存在的绝对路径。
+
+```bash
+commit="$(git rev-parse HEAD)"
+python3 platforms/linux/desktop/package.py build /absolute/new-package-output --commit "$commit"
+python3 platforms/linux/desktop/package.py check /absolute/new-package-output --commit "$commit"
+```
+
+候选包使用 release 构建的实际内嵌前端、GTK 程序及同级 WebProcess 扩展，并通过 apt 声明系统运行库依赖。构建在核对包内容、权限、属主和摘要后写入 `PACKAGE.json`，记录 Git 提交和树、锁文件、前端产物、工具和构建库版本，以及载荷和包的 SHA-256。可一起保留 `.deb` 和回执，在安装前独立执行 `check`。
+
+在受控目标环境中，用 `sudo apt install /absolute/path/to/candidate.deb` 安装。安装提供 `/usr/bin/weftext-gtk-viewer`，原服务身份可在其合格图形会话里按上文传入相同的路径及可选 `--draft-author`。包只安装程序、扩展、命令链接和许可文本。受控 enrollment、私有 profile、worker broker、合格图形会话由现有部署负责。包内容核验、目标环境安装与图形验收、正式发布各有独立结论。

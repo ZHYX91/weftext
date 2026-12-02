@@ -17,3 +17,17 @@ Append `--draft-author` to use the controlled Draft editing window for the quali
 On a Linux candidate build host with GTK4 and WebKitGTK 6 development libraries, use `bash platforms/linux/desktop/build.sh /absolute/new-build-output`. Run the resulting `weftext-gtk-viewer` in the service-owned graphical session with absolute profile, enrollment, worker policy, managed note and library root arguments, in that order. The WebProcess extension must stay beside the binary under `web-process-extensions`. This build entry produces a testable viewer candidate. Distribution and the target graphical environment require separate acceptance.
 
 The hosted test branch builds a qualification executable with `--qualification`. Its WebView must display the real managed Typst projection and return the seed digest and broker Render result through the original native port. It checks a direct native write refusal, an outside-root Open rejection and a foreign navigation rejection. The enrolled service UID uses separate, owned displays for the initial open and reopen. The supervisor verifies both source digests and that the GTK processes, worker cgroup and original broker exited.
+
+## Ubuntu 24.04 Debian candidate
+
+Build as an unprivileged user on Ubuntu 24.04 from a clean checkout of the specified commit. The build host needs Python 3.11 or later, `dpkg-dev`, a C compiler, `pkg-config`, `libgtk-4-dev` (GTK ≥ 4.14), `libwebkitgtk-6.0-dev` (WebKitGTK ≥ 2.48), and the project’s Node.js and Rust toolchains. Choose a new absolute output path outside the source tree.
+
+```bash
+commit="$(git rev-parse HEAD)"
+python3 platforms/linux/desktop/package.py build /absolute/new-package-output --commit "$commit"
+python3 platforms/linux/desktop/package.py check /absolute/new-package-output --commit "$commit"
+```
+
+The candidate uses the actual embedded frontend, GTK executable and adjacent WebProcess extension from the release build, with apt dependencies for the system runtime libraries. After checking the archive contents, permissions, owners and digests, the build writes `PACKAGE.json` with the Git commit and tree, lockfiles, frontend outputs, tool and build-library versions, and SHA-256 digests for the payload and package. Retain the `.deb` and its receipt together to run `check` independently before installing.
+
+On the controlled target, install with `sudo apt install /absolute/path/to/candidate.deb`. The package provides `/usr/bin/weftext-gtk-viewer`. The enrolled service identity can pass the same paths and optional `--draft-author` argument in its qualified graphical session. The package installs the executable, extension, command link and license text. The existing deployment provides controlled enrollment, the private profile, worker broker and qualified graphical session. Archive verification, installation and graphical acceptance on the target, and public release have separate results.
