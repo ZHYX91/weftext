@@ -235,7 +235,7 @@ impl NativeLocalHost {
         let envelope = decode_envelope(original, &surface.binding)?;
         let route = operation(envelope.kind)?;
         let lease = self.reserve(surface, envelope.request_id, original.len())?;
-        let body = decode_body(route.0, envelope.body_base64)?;
+        let body = decode_body(&route.0, envelope.body_base64)?;
         let request = Request::builder()
             .method(route.0)
             .uri(route.1)
@@ -471,8 +471,8 @@ fn decode_envelope<'a>(
     Ok(envelope)
 }
 
-fn decode_body(method: Method, encoded: &str) -> Result<Vec<u8>, DispatchError> {
-    if method == Method::GET && !encoded.is_empty() {
+fn decode_body(method: &Method, encoded: &str) -> Result<Vec<u8>, DispatchError> {
+    if *method == Method::GET && !encoded.is_empty() {
         return Err(DispatchError::EnvelopeInvalid);
     }
     STANDARD

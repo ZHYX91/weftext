@@ -54,7 +54,7 @@ fn envelope_has_exact_fields_incarnation_and_cut_before_business_bytes() {
     let original = good.to_string();
     let decoded = decode_envelope(original.as_bytes(), &bound).unwrap();
     assert_eq!(
-        decode_body(Method::POST, decoded.body_base64).err(),
+        decode_body(&Method::POST, decoded.body_base64).err(),
         Some(DispatchError::EnvelopeInvalid)
     );
 }
@@ -66,17 +66,17 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
     let request = envelope(&bound, CallKind::Save, &STANDARD.encode(body)).to_string();
     let decoded = decode_envelope(request.as_bytes(), &bound).unwrap();
     assert_eq!(
-        decode_body(Method::POST, decoded.body_base64).unwrap(),
+        decode_body(&Method::POST, decoded.body_base64).unwrap(),
         body.as_bytes()
     );
     for bytes in ["YQ", "YR==", "YQ==\n"] {
         assert_eq!(
-            decode_body(Method::POST, bytes),
+            decode_body(&Method::POST, bytes),
             Err(DispatchError::EnvelopeInvalid)
         );
     }
     assert_eq!(
-        decode_body(Method::GET, "YQ=="),
+        decode_body(&Method::GET, "YQ=="),
         Err(DispatchError::EnvelopeInvalid)
     );
     assert_eq!(operation(CallKind::Save), Ok((Method::POST, "/api/save")));
