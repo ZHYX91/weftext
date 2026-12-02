@@ -1,4 +1,4 @@
-"""Pure ownership guards only; never starts simctl, Xcode or any OS process."""
+"""Pure build qualification and ownership checks without Apple tools or OS processes."""
 from pathlib import Path
 from contextlib import nullcontext
 import errno
@@ -64,6 +64,58 @@ class SimulatorOwnershipTests(unittest.TestCase):
     def test_duplicate_inventory_keys_are_not_silently_rebound(self):
         with self.assertRaises(ValueError):
             ENTRY.strict_inventory('{"devices":{},"devices":{"different":[]}}')
+
+
+class BuildQualificationTests(unittest.TestCase):
+    def test_runtime_inventory_only_required_for_requested_simulator_execution(self):
+        for simulator_tests in (False, True):
+            with self.subTest(simulator_tests=simulator_tests), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                (root / "apple.py").touch()
+                package = root / "platforms" / "apple"
+                tests = package / "Tests" / "WeftextAppleHostTests"
+                tests.mkdir(parents=True)
+                (tests / "NativeWebSurfaceTests.swift").write_text("func testBridge() {}", encoding="utf-8")
+                developer = root / "Developer"
+                tool = developer / "usr" / "bin" / "xcodebuild"
+                tool.parent.mkdir(parents=True)
+                tool.touch()
+                state = root / "state"
+                runtime_failure = RuntimeError("TEST runtime inventory unavailable")
+                commands = []
+
+                def run_command(argv, run, label, env, timeout, record, cwd=package):
+                    commands.append((argv, label))
+                    if "simctl" in argv and "runtimes" in argv:
+                        raise runtime_failure
+                    return {
+                        "macos-tests": "Test Case testBridge passed",
+                        "schemes": '{"workspace":{"schemes":["WeftextAppleHost"]}}',
+                    }.get(label, "")
+
+                with patch.object(ENTRY.sys, "platform", "darwin"), patch.object(ENTRY, "ROOT", root), \
+                        patch.object(ENTRY, "PACKAGE", package), patch.object(ENTRY, "__file__", root / "apple.py"), \
+                        patch.object(ENTRY, "run_command", side_effect=run_command), \
+                        patch.object(ENTRY, "freeze_roles"), patch.object(ENTRY, "print", create=True):
+                    if simulator_tests:
+                        with self.assertRaises(RuntimeError) as raised:
+                            ENTRY.build(state, developer, simulator_tests=True)
+                        self.assertIs(raised.exception, runtime_failure)
+                    else:
+                        self.assertEqual(ENTRY.build(state, developer), 0)
+
+                self.assertIn("ios-sdk-build", [label for _, label in commands])
+                simulator_commands = [label for argv, label in commands if "simctl" in argv]
+                if simulator_tests:
+                    self.assertEqual(simulator_commands, [
+                        "simulator-help-create", "simulator-help-bootstatus",
+                        "simulator-help-shutdown", "simulator-runtimes",
+                    ])
+                else:
+                    self.assertEqual(simulator_commands, [])
+                receipt = json.loads(next(state.glob("*/result.json")).read_text(encoding="utf-8"))
+                self.assertEqual(receipt["state"], "failed" if simulator_tests else "passed")
+                self.assertEqual(receipt["mechanismValidation"]["iOSSimulatorRuntime"], "not run")
 
 
 class CommandProcess:

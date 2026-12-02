@@ -49,7 +49,7 @@ def static_check() -> None:
         p.read_text(encoding="utf-8", errors="strict")
     subprocess.run([sys.executable, str(PACKAGE / "HarnessTests" / "test_simulator.py")],
                    cwd=ROOT, check=True, timeout=30)
-    print("Apple source inventory and pure ownership guards passed; Swift/SDK/runtime validation was not run.")
+    print("Apple source inventory and pure build harness checks passed; Swift/SDK/runtime validation was not run.")
 
 
 def run_command(argv: list[str], run: Path, label: str, env: dict[str, str], timeout: int,
@@ -460,7 +460,6 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) 
             ("first-launch", ["/usr/bin/xcodebuild", "-checkFirstLaunchStatus"]),
             ("sdks", ["/usr/bin/xcodebuild", "-showsdks"]),
             ("swift", ["/usr/bin/xcrun", "swift", "--version"]),
-            ("runtimes", ["/usr/bin/xcrun", "simctl", "list", "runtimes", "--json"]),
         ]:
             run_command(argv, run, label, env, 60, record)
         macos_output = run_command(["/usr/bin/xcrun", "swift", "test", "--package-path", str(package_input),
