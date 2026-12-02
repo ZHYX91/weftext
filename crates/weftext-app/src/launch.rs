@@ -278,7 +278,7 @@ pub async fn desktop() -> Result<(), ServeError> {
         let _ = args;
         Err(ServeError {
             code: "desktopUnsupported",
-            diagnostic: "This native desktop role requires Windows 11 x64",
+            diagnostic: "This native desktop role requires Windows 10 22H2 x64 or later",
             local_origin: None,
         })
     }
