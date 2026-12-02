@@ -50,6 +50,8 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 显式选择 `swift_link_probe` 或推送到 `test/apple-rust-link-probe-*`，工作流会对两个 SDK 目标用同一个静态夹具链接原 Swift 源码及 Rust 桥／App。macOS 执行该夹具并须在创建 profile 前观察 Core 原始的 `controlledRootRequired` 拒绝。iPhoneOS 产物验证设备目标链接，保持未启动。单独选择 `sandbox_profile_probe` 或 `test/apple-sandbox-profile-*` 可增加一次可丢弃的临时签名 macOS bundle 试验。它对照 App Sandbox 签名前后对同一个合成文件的读取，再核验签名进程取得的只读 Application Support 描述符。原生描述符供后续 Apple profile 资格验证使用。获接纳的 Core profile、业务调用和已安装 iOS 的实际运行仍须分别验收。 [Apple App Sandbox 容器](https://developer.apple.com/documentation/security/protecting-user-data-with-app-sandbox)
 
+2026-12-03，`0077489` 的临时签名 macOS bundle 用实际 Application Support 描述符验证原 APFS 读取租约，包括拒绝并发锁、读回准确字节和释放后重取。独立的 `2bfcf13` 将 Swift／Rust 链接夹具编译为 iPhone 模拟器目标，并装入原 iOS 18.5 iPhone 16。该次通过 25 项宿主测试，核对已装入的程序，观察到原 Core 在改动前拒绝未核验 profile，最后确认原 App 退出和原设备关机。该 App 使用模拟器目标；真机和产品 profile 各自验收。 [签名 macOS 读取租约](https://github.com/ZHYX91/weftext/actions/runs/46994634061) · [链接版 iPhone 模拟器](https://github.com/ZHYX91/weftext/actions/runs/46993827887)
+
 正式 Core 的 Darwin／iOS 存储资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及安装流程仍未接齐。外部 picker／bookmark 只能授予具体文件能力，不能冒充 Core 的物理文件身份或事务后端；原件必须保留，导入／导出需原操作记录。未交付能力不显示为可用。
 
 ## APFS 存储探针

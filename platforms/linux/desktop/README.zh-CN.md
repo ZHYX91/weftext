@@ -29,3 +29,5 @@ python3 platforms/linux/desktop/package.py check /absolute/new-package-output --
 候选包使用 release 构建的实际内嵌前端、GTK 程序及同级 WebProcess 扩展，并通过 apt 声明系统运行库依赖。构建在核对包内容、权限、属主和摘要后写入 `PACKAGE.json`，记录 Git 提交和树、锁文件、前端产物、工具和构建库版本，以及载荷和包的 SHA-256。可一起保留 `.deb` 和回执，在安装前独立执行 `check`。
 
 在受控目标环境中，用 `sudo apt install /absolute/path/to/candidate.deb` 安装。安装提供 `/usr/bin/weftext-gtk-viewer`，原服务身份可在其合格图形会话里按上文传入相同的路径及可选 `--draft-author`。包只安装程序、扩展、命令链接和许可文本。受控 enrollment、私有 profile、worker broker、合格图形会话由现有部署负责。包内容核验、目标环境安装与图形验收、正式发布各有独立结论。
+
+2026-12-03，`77c4f07` 在 Ubuntu 24.04 amd64 通过原包读回、apt 安装、dpkg 文件归属核对，登记身份也从已安装命令启动了原生窗口并用 Alt+F4 正常退出。测试核对原稿和库外对照文件逐字保全、原显示和 worker 清退，并卸载本次安装。该次覆盖已安装的默认查看器。 [Ubuntu 安装包与原生窗口](https://github.com/ZHYX91/weftext/actions/runs/46994467298)
