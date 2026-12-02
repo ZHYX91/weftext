@@ -378,6 +378,16 @@ impl Core {
         operation: &str,
         owner: &weftext_knowledge::NodeRef,
     ) -> Result<OpenedDocument> {
+        let (original, _) = self.actor_feature_original_node(resource, operation, owner)?;
+        self.reopen_original_operation_member(&original, owner)
+    }
+
+    fn actor_feature_original_node(
+        &self,
+        resource: &str,
+        operation: &str,
+        owner: &weftext_knowledge::NodeRef,
+    ) -> Result<(String, ActorFeatureStatus)> {
         let record = self
             .actor_feature_record(resource, operation)?
             .ok_or_else(conflict)?;
@@ -387,7 +397,61 @@ impl Core {
         if status.status != "committed" || !status.node_refs.iter().any(|node| node == owner) {
             return Err(conflict());
         }
-        self.reopen_original_operation_member(&record.core_operation_id, owner)
+        Ok((record.core_operation_id, status))
+    }
+
+    pub fn local_recognition_scope(root: &Path) -> String {
+        format!(
+            "local-recognition:{}",
+            hash(root.to_string_lossy().as_bytes())
+        )
+    }
+
+    /// Qualify the exact receipt as the library's recognition actor, then
+    /// open its original physical member as the current local author.
+    pub fn open_local_recognition_result(
+        &mut self,
+        target_session: &str,
+        root: &Path,
+        operation: &str,
+        owner: &weftext_knowledge::NodeRef,
+    ) -> Result<OpenedDocument> {
+        self.sync_local_owner()?;
+        self.check_actor_session(target_session)?;
+        if self.sessions[target_session].root.as_path() != root {
+            return Err(conflict());
+        }
+        let actor = Self::local_recognition_scope(root);
+        let original = self.with_actor_for_root(&actor, root, |core| {
+            let (original, status) =
+                core.actor_feature_original_node("recognition", operation, owner)?;
+            if status.intent_kind != FeatureIntentKind::ImportRecognized.name() {
+                return Err(conflict());
+            }
+            Ok(original)
+        })?;
+        let document = self.reopen_original_operation_member(&original, owner)?;
+        let writable = (|| {
+            let session = &self.sessions[&document.session_id];
+            let scope = session.file_scope.as_ref().map_err(Clone::clone)?;
+            if !matches!(scope, QualifiedInputScope::Library { binding }
+                if binding.workspace_id == owner.workspace_id)
+            {
+                return Err(conflict());
+            }
+            self.validate_current_file_save_scope(scope, &session.path)?;
+            let parent = ParentGuard::acquire(&self.backend, &session.path)?;
+            let file = parent.open_file(true, false)?;
+            if stamp(&file)? != session.stamp {
+                return Err(conflict());
+            }
+            Ok(())
+        })();
+        if let Err(error) = writable {
+            self.sessions.remove(&document.session_id);
+            return Err(error);
+        }
+        Ok(document)
     }
     /// Describe shared-role writes from the immutable original actor Plan.
     /// Hosts must authorize these effects separately from destination slots.

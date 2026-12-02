@@ -141,6 +141,8 @@ weftext-cli.exe serve --data-dir "D:\Weftext-Local-State" --open "D:\Project\cha
 
 确认前核对原页、每页／区域状态、来源及损失；部分结果和格式损失须分别接受。只有显式确认的字段进入笔记：可映射当前库已安装、适用的可选 text／decimal／date FieldId 与 TypeId，未映射项为可编辑正文，不创建隐形 schema。原件、只读历史证据、作者源和字段通过同一 Core 计划创建；原 jobId／operationId 查询不重跑／重复创建。原件、模型、规则、目标或授权变化使旧待确认计划失效。进程中断的逐页检查点可恢复查看，缺最终完整性复核时不能直接导入，须显式新作业重跑。原始提取文本与来源／损失 JSON 共用独立下载授权，与导入授权分开，准确摘要相互绑定；作者核对后的修改保存在笔记中。
 
+本地打开已提交的识别结果时，Core 核对当前资料库资格、原识别操作及其登记笔记，再为该物理笔记建立普通本地作者会话。再次打开沿用原笔记和历史；后续输入按普通草稿和保存处理。
+
 安装入口为 `scripts/recognition/install.py`，固定清单为 `resources/recognition/runtime-lock.json`（均在交付包的 `source.zip` 中）。运行前按 [独立安装说明](../scripts/recognition/README.zh-CN.md) 配置 `WEFTEXT_RECOGNITION_RUNTIME` 为绝对路径。产品包不包含 Python／PDFium／Tesseract 或模型的整套再分发包。输入上限 16 MiB、100 页、300 DPI／40 MP、每页 60 秒、整作业 15 分钟、共两个执行名额及新保留资料 256 MiB。初始执行端为 Windows 本地／自托管；其他平台安装与模型再分发按 IM10 留待 v0.7。权限及 API 见 [SERVER](SERVER.zh-CN.md)。
 
 **链接与引用。** 统一入口区分普通链接、带显示文字链接、稳定片段和正式文献引用；更新文字、选择同 Work 的既有键及改名均是明确草稿提案，不按同名合并身份。复制形式分别保留准确身份／片段；Web 深链只使用明确配置的部署来源，缺路由时不可用。hosted 仅按获权目标实际编译的唯一标签及准确主稿范围定位，并核对真实个人草稿；失败保留原编辑器，只有明确选择才仅打开笔记。生成／外部标签无准确范围时明确不可定位。文献引用与普通语义链接分别分类；动态或未知原生规则保源，实际输出逐项说明可更新域、固定文字或未转换。详细范围见 [SERVER](SERVER.zh-CN.md)、[ROADMAP](ROADMAP.zh-CN.md) CR01–16；应用 URI 可解析不替代外部应用唤起的平台验收。

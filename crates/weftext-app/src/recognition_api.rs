@@ -1299,10 +1299,7 @@ fn local_context(state: &AppState, target: &Target) -> Result<Context, ApiError>
             .map_err(|_| changed())?,
     );
     Ok(Context {
-        scope: format!(
-            "local-recognition:{}",
-            hash(loc.root.to_string_lossy().as_bytes())
-        ),
+        scope: Core::local_recognition_scope(&loc.root),
         resource: "recognition".into(),
         root: loc.root,
         parent,
@@ -1387,10 +1384,7 @@ fn local_claim(state: &AppState, id: &str) -> Result<(Claim, Context), ApiError>
         .collect::<Vec<_>>();
     let store = lock_store(state)?;
     for (session_id, loc) in locations {
-        let scope = format!(
-            "local-recognition:{}",
-            hash(loc.root.to_string_lossy().as_bytes())
-        );
+        let scope = Core::local_recognition_scope(&loc.root);
         if let Ok(claim) = store.recognition.claim(&scope, id) {
             let mut target = claim.request.target.clone();
             target.session_id = Some(session_id);
@@ -1524,18 +1518,21 @@ async fn local_open_result(
 ) -> ApiResult {
     uuid(&req.operation_id)?;
     let context = local_context(&state, &req.target)?;
+    let target_session = req.target.session_id.ok_or_else(changed)?;
     let app = state.clone();
     let document = core_call(&state, move |core| {
-        core.with_actor_for_root(&context.scope, &context.root, |core| {
-            let opened = core.actor_feature_open_original_node(
-                &context.resource,
-                &req.operation_id,
-                &req.node,
-            )?;
-            let document = serde_json::to_value(opened)?;
-            crate::remember_with_core(&app, core, &document)?;
-            Ok(document)
-        })
+        let opened = core.open_local_recognition_result(
+            &target_session,
+            &context.root,
+            &req.operation_id,
+            &req.node,
+        )?;
+        let document = serde_json::to_value(&opened)?;
+        if let Err(error) = crate::remember_with_core(&app, core, &document) {
+            core.close_session(&opened.session_id)?;
+            return Err(error);
+        }
+        Ok(document)
     })
     .await?;
     Ok(Json(document))
