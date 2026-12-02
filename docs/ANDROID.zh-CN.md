@@ -9,6 +9,8 @@ translation_status: source
 
 `platforms/android/host` 是 Kotlin／系统 WebView 的原生宿主库。单独的 `:engine` 模块连接共同 Engine 的隔离 JNI 执行。`weftext-android-local-host-ffi` 让组合库把 Activity 绑定到自己已接纳的 Rust `NativeLocalHost`。初始合同仅提供 `Capabilities`。原绑定或 Activity 表面退役时，宿主撤销交付。Android 离线编辑仍须接齐已核验的生产 profile、应用入口和设备验收。AAR 编译和库测试各自证明其覆盖范围。
 
+可选的 `android-settled-read` 准入使用 Android 原描述符持有固定私有 profile，并打开同一个 Core。它要求已有 profile、空日志、私有目录和准确实例锁，核验时不创建或转换 profile，随后只提供缩减的 Capabilities 返回。打开文档、恢复和作者变更仍须各自接通已核验的生命周期。
+
 ## WebView 与生命周期
 
 `NativeHostActivity` 要求 Application 的实际 composition root 提供 `NativeSurfaceHost`。每次创建或进程恢复都产生新 surface generation 和新的消息对象，旧 WebView 历史、Core Session、授权、作者字节和结果回执不会塞入 Android Bundle。Bundle 仅保存滚动位置；草稿恢复必须来自原 Core 的持久记录。返回操作等待实际 owner 的草稿保留/关闭资格；Activity 退役只撤 UI 回包能力，不能取消 Core 已接受的作者提交。`onStop` 通知 owner，系统栏与真实 IME insets 由系统回调调整。

@@ -205,6 +205,7 @@ pub struct NativeLocalHost {
     state: AppState,
     router: Router,
     controlled_workers: Option<Transport>,
+    settled_read: bool,
     admission: Arc<Mutex<Admission>>,
     native_work: work::Registry,
     jobs: work::Registry,
@@ -237,6 +238,25 @@ impl NativeLocalHost {
             Ok((core, data, None))
         })
         .await
+    }
+
+    /// Starts the original App service over one retained, empty settled
+    /// Android profile. A managed initial document would need a different
+    /// admission that can qualify and restore its actual Draft.
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub async fn open_android_settled(
+        no_backup_coordinates: PathBuf,
+        original: weftext_core::android_storage::AndroidEmptyJournalProfile,
+    ) -> io::Result<Self> {
+        let mut owner = Self::open_with(None, move || {
+            let (core, data) =
+                weftext_core::Core::open_android_settled(no_backup_coordinates, original)
+                    .map_err(io::Error::other)?;
+            Ok((core, data, None))
+        })
+        .await?;
+        owner.settled_read = true;
+        Ok(owner)
     }
 
     /// An installed Linux host can attach only to its explicit administrator
@@ -295,6 +315,7 @@ impl NativeLocalHost {
             state,
             router,
             controlled_workers,
+            settled_read: false,
             admission: Arc::new(Mutex::new(Admission {
                 open: true,
                 issued: false,
@@ -373,7 +394,7 @@ impl NativeLocalHost {
             binding: surface.binding(),
             calls: NATIVE_CALLS
                 .iter()
-                .filter_map(|&(kind, _)| surface_operation(kind, controlled, author).ok())
+                .filter_map(|&(kind, _)| self.offered_operation(kind, controlled, author).ok())
                 .collect(),
         })
     }
@@ -395,7 +416,7 @@ impl NativeLocalHost {
         };
         let envelope = decode_envelope(original, &surface.binding)?;
         let controlled = self.controlled_workers.is_some() || (cfg!(test) && author);
-        let route = surface_operation(envelope.kind, controlled, author)?;
+        let route = self.offered_operation(envelope.kind, controlled, author)?;
         let lease = self.reserve(surface, envelope.request_id, original.len())?;
         let method = match route.method {
             LocalMethod::Get => Method::GET,
@@ -416,6 +437,9 @@ impl NativeLocalHost {
             .map_err(|_| DispatchError::OperationUnavailable)?;
         if let Some(workers) = &self.controlled_workers {
             request.extensions_mut().insert(workers.clone());
+        }
+        if self.settled_read {
+            request.extensions_mut().insert(NativeSettledReadRequest);
         }
 
         // Register under the same lock that closes admission. A request still
@@ -459,6 +483,18 @@ impl NativeLocalHost {
             surface: surface.binding.clone(),
             runtime: self.runtime.clone(),
         })
+    }
+
+    fn offered_operation(
+        &self,
+        kind: CallKind,
+        controlled: bool,
+        author: bool,
+    ) -> Result<SurfaceCall, DispatchError> {
+        if self.settled_read && kind != CallKind::Capabilities {
+            return Err(DispatchError::OperationUnavailable);
+        }
+        surface_operation(kind, controlled, author)
     }
 
     fn reserve(
@@ -531,6 +567,10 @@ impl NativeLocalHost {
 pub(crate) struct NativeBusinessRequest {
     pub(crate) controlled: bool,
 }
+
+/// The original App owner admitted only the settled Android read surface.
+#[derive(Clone, Copy)]
+pub(crate) struct NativeSettledReadRequest;
 
 impl NativeBusinessRequest {
     pub(crate) fn permits_settlement(self, request_kind: &str) -> bool {

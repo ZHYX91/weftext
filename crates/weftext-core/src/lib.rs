@@ -641,6 +641,16 @@ pub struct Core {
     query_text_index: weftext_data::QueryTextIndex,
     query_product_index: Option<query_product_index::QueryProductIndex>,
 }
+enum ProfileAdmission<'a> {
+    CreateOrOpen,
+    Existing {
+        physical_identity: &'a str,
+        device_id: &'a str,
+    },
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    SettledRead,
+}
+
 impl Core {
     /// Poll the local editor only at explicit unlocked-leaf boundaries in a
     /// read-only Query capture. The caller retains the exclusive Core lease.
@@ -703,7 +713,7 @@ impl Core {
         Self::with_backend(data_dir, BackendContext::local()?)
     }
     pub fn with_backend(data_dir: impl AsRef<Path>, backend: BackendContext) -> Result<Self> {
-        Self::open_profile(data_dir.as_ref(), backend, None)
+        Self::open_profile(data_dir.as_ref(), backend, ProfileAdmission::CreateOrOpen)
     }
     /// Reopen only the exact existing physical profile and already qualified
     /// device. Missing roots, lock or private namespaces are never created.
@@ -715,14 +725,46 @@ impl Core {
         Self::open_profile(
             data_dir.as_ref(),
             BackendContext::local()?,
-            Some((physical_identity, device_id)),
+            ProfileAdmission::Existing {
+                physical_identity,
+                device_id,
+            },
         )
     }
+
+    /// Open the exact Android descriptor-bound profile with an original empty
+    /// journal. This feature admits a bounded reader without layout repair.
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub fn open_android_settled(
+        no_backup_coordinates: PathBuf,
+        original: android_storage::AndroidEmptyJournalProfile,
+    ) -> Result<(Self, PathBuf)> {
+        let backend = BackendContext::android_settled(no_backup_coordinates, original)?;
+        let path = backend.android_profile_coordinates().to_path_buf();
+        let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
+        Ok((core, path))
+    }
+
+    /// Recheck the descriptor-bound cut before accepting a settled bootstrap.
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub fn verify_android_settled(&self) -> Result<()> {
+        self.backend.check_path(&self.data_dir)
+    }
+
     fn open_profile(
         data_dir: &Path,
         backend: BackendContext,
-        expected: Option<(&str, &str)>,
+        admission: ProfileAdmission<'_>,
     ) -> Result<Self> {
+        let (expected, create, settled) = match admission {
+            ProfileAdmission::CreateOrOpen => (None, true, false),
+            ProfileAdmission::Existing {
+                physical_identity,
+                device_id,
+            } => (Some((physical_identity, device_id)), false, false),
+            #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+            ProfileAdmission::SettledRead => (None, false, true),
+        };
         let data_dir = absolute_path(data_dir)?;
         let original = if let Some((physical_identity, _)) = expected {
             let profile = profile_identity::qualify_existing_profile(&data_dir)?;
@@ -737,12 +779,12 @@ impl Core {
             None
         };
         backend.check_path(&data_dir)?;
-        if expected.is_none() {
+        if create {
             backend.create_private_directory(&data_dir)?;
         }
         let data_guard = ParentGuard::acquire(&backend, &data_dir.join("instance.lock"))?;
-        let instance_lock = instance_lock(&backend, &data_dir, expected.is_none())?;
-        if expected.is_none() {
+        let instance_lock = instance_lock(&backend, &data_dir, create, !settled)?;
+        if create {
             backend.create_private_directory(&data_dir.join("journal"))?;
             backend.create_private_directory(&data_dir.join("drafts"))?;
             backend.create_private_directory(&data_dir.join("draft-history"))?;
@@ -804,7 +846,7 @@ impl Core {
         // identity before this point. They too must complete the one-time
         // object-preserving relocation; refusing them would strand the
         // original journal simply because the GUI uses open_existing().
-        core.initialize_journal_layout(true)?;
+        core.initialize_journal_layout(!settled)?;
         core.load_journals()?;
         drop(original);
         Ok(core)
@@ -1885,9 +1927,10 @@ fn instance_lock(
     backend: &BackendContext,
     data_dir: &Path,
     create: bool,
+    write: bool,
 ) -> Result<backend::BoundFile> {
     let guard = ParentGuard::acquire(backend, &data_dir.join("instance.lock"))?;
-    let opened = match guard.open_file(true, false) {
+    let opened = match guard.open_file(write, false) {
         Err(error) if error.code == "missing" && create => guard.open_file(true, true),
         other => other,
     };
@@ -1897,12 +1940,19 @@ fn instance_lock(
         }
         error
     })?;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(
+        target_os = "linux",
+        all(target_os = "android", feature = "android-settled-read")
+    ))]
     {
         use std::os::fd::AsRawFd;
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } < 0 {
-            let mut error: CoreError = std::io::Error::last_os_error().into();
-            error.code = "instanceBusy".into();
+            let observed = std::io::Error::last_os_error();
+            let busy = observed.raw_os_error() == Some(libc::EWOULDBLOCK);
+            let mut error: CoreError = observed.into();
+            if cfg!(target_os = "linux") || busy {
+                error.code = "instanceBusy".into();
+            }
             return Err(error);
         }
     }

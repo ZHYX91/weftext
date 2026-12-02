@@ -704,7 +704,15 @@ async fn bootstrap(
     State(state): State<AppState>,
     native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
     author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))] settled: Option<
+        axum::Extension<local_service::native::NativeSettledReadRequest>,
+    >,
 ) -> ApiResult {
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    if settled.is_some() {
+        core_call(&state, |core| core.verify_android_settled()).await?;
+        return Ok(bootstrap_reply(None, None, Vec::new(), false, false));
+    }
     // The launch document is a locator, never a reusable source/Draft snapshot.
     // A browser reload must observe Core's current original identity and Draft.
     let launch = state.initial.clone();
@@ -762,14 +770,30 @@ async fn bootstrap(
         ),
         None => (None, None),
     };
-    Ok(Json(
+    Ok(bootstrap_reply(
+        initial,
+        initial_error,
+        recovery,
+        !native.is_some_and(|axum::Extension(request)| request.controlled),
+        true,
+    ))
+}
+
+fn bootstrap_reply(
+    initial: Option<Value>,
+    initial_error: Option<Value>,
+    recovery: Vec<weftext_core::RecoveryInfo>,
+    ordinary_files: bool,
+    full_capabilities: bool,
+) -> Json<Value> {
+    Json(
         json!({"version":env!("CARGO_PKG_VERSION"),"platform":std::env::consts::OS,
         "initialDocument":initial,"initialDocumentError":initial_error,"recoveries":recovery,
-        "capabilities":{"ordinaryFiles":!native.is_some_and(|axum::Extension(request)| request.controlled),
-        "folderNodes":true,"sourceEditing":true,
-        "boundedRichEditing":true,"nativeTypst":true,"serverSync":false,"officeExport":true,
-        "localNoteTimeline":true,"embeddedQueryViews":true}}),
-    ))
+        "capabilities":{"ordinaryFiles":ordinary_files,
+        "folderNodes":full_capabilities,"sourceEditing":full_capabilities,
+        "boundedRichEditing":full_capabilities,"nativeTypst":full_capabilities,"serverSync":false,"officeExport":full_capabilities,
+        "localNoteTimeline":full_capabilities,"embeddedQueryViews":full_capabilities}}),
+    )
 }
 async fn open(
     State(state): State<AppState>,

@@ -4,6 +4,9 @@ version = "0.7.0-rc.11"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
+[features]
+android-settled-read = []
+
 [dependencies]
 weftext-messages = { path = "../weftext-messages" }
 weftext-enrollment = { path = "../weftext-enrollment" }

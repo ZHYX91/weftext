@@ -139,6 +139,8 @@ impl BoundFile {
 pub struct BackendContext {
     #[cfg(target_os = "linux")]
     root: std::sync::Arc<platform::ControlledRoot>,
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    android: std::sync::Arc<android::settled::SettledRead>,
 }
 impl BackendContext {
     /// The original sealed Linux authority retained by this backend. Consumers
@@ -156,7 +158,14 @@ impl BackendContext {
                 {
                     ancestor.starts_with(&self.root.path)
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+                {
+                    ancestor.starts_with(self.android.root())
+                }
+                #[cfg(not(any(
+                    target_os = "linux",
+                    all(target_os = "android", feature = "android-settled-read")
+                )))]
                 {
                     let _ = ancestor;
                     true
@@ -297,12 +306,35 @@ impl BackendContext {
             root: platform::ControlledRoot::admit(enrollment, Some(profile))?,
         })
     }
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) fn android_settled(
+        no_backup_coordinates: PathBuf,
+        original: android::AndroidEmptyJournalProfile,
+    ) -> Result<Self> {
+        Ok(Self {
+            android: std::sync::Arc::new(android::settled::SettledRead::admit(
+                no_backup_coordinates,
+                original,
+            )?),
+        })
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) fn android_profile_coordinates(&self) -> &Path {
+        self.android.root()
+    }
+
     pub(crate) fn check_path(&self, path: &Path) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
             self.root.check_path(path)?;
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+        self.android.check_path(path)?;
+        #[cfg(not(any(
+            target_os = "linux",
+            all(target_os = "android", feature = "android-settled-read")
+        )))]
         {
             let _ = path;
         }
@@ -314,7 +346,14 @@ impl BackendContext {
         {
             platform::create_private_directory(&self.root, path)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+        {
+            Err(android::settled::read_scope())
+        }
+        #[cfg(not(any(
+            target_os = "linux",
+            all(target_os = "android", feature = "android-settled-read")
+        )))]
         {
             Ok(std::fs::create_dir_all(path)?)
         }
@@ -2221,8 +2260,12 @@ pub mod android;
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) use super::android::settled::ParentGuard;
     use super::*;
+    #[cfg(not(all(target_os = "android", feature = "android-settled-read")))]
     pub(crate) struct ParentGuard;
+    #[cfg(not(all(target_os = "android", feature = "android-settled-read")))]
     impl ParentGuard {
         pub fn directory_entries(
             &self,

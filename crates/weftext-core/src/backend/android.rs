@@ -14,10 +14,16 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+#[cfg(feature = "android-settled-read")]
+pub(crate) mod settled;
+
 // Android filesystem app IDs, including secondary users and work profiles.
 const APP_ID_OFFSET: u32 = 100_000;
 const FIRST_APP_ID: u32 = 10_000;
 const LAST_APP_ID: u32 = 19_999;
+const PROFILE_LEAF: &CStr = c"weftext-profile";
+const JOURNAL_LEAF: &CStr = c"journal";
+const INSTANCE_LOCK_LEAF: &CStr = c"instance.lock";
 const OBJECT_TOKEN_ATTRIBUTE: &CStr = c"user.weftext.app-private-object-v1";
 const TOKEN_BYTES: usize = 16;
 const MAX_COMPONENT_BYTES: usize = 255;
@@ -85,6 +91,30 @@ impl AndroidPrivateStorage {
         relative: &Path,
         expected: AndroidStorageToken,
     ) -> io::Result<AndroidOriginalDirectory<'_>> {
+        self.open_original_directory_from(&self.root, relative, expected)
+    }
+
+    /// Retain the exact previously enrolled child of this framework root.
+    /// The caller supplies the original token from trusted enrollment.
+    pub fn open_existing_profile(
+        self,
+        expected: AndroidStorageToken,
+    ) -> io::Result<AndroidPrivateProfile> {
+        let directory = self.open_owned(&self.root, PROFILE_LEAF, Kind::Directory)?;
+        require_original_token(&directory, expected)?;
+        Ok(AndroidPrivateProfile {
+            owner: self,
+            directory,
+            expected,
+        })
+    }
+
+    fn open_original_directory_from(
+        &self,
+        root: &File,
+        relative: &Path,
+        expected: AndroidStorageToken,
+    ) -> io::Result<AndroidOriginalDirectory<'_>> {
         let bytes = relative.as_os_str().as_bytes();
         if bytes.len() > MAX_RELATIVE_PATH_BYTES {
             return Err(invalid_input(
@@ -95,7 +125,7 @@ impl AndroidPrivateStorage {
             .split(|byte| *byte == b'/')
             .map(name_component)
             .collect::<io::Result<Vec<_>>>()?;
-        let mut directory = self.root.try_clone()?;
+        let mut directory = root.try_clone()?;
         for component in components {
             directory = self.open_owned(&directory, &component, Kind::Directory)?;
         }
@@ -106,11 +136,118 @@ impl AndroidPrivateStorage {
         })
     }
 
+    fn open_original_file_from(
+        &self,
+        parent: &File,
+        leaf: &OsStr,
+        expected: AndroidStorageToken,
+    ) -> io::Result<AndroidOriginalFile<'_>> {
+        let name = name_component(leaf.as_bytes())?;
+        let file = self.open_owned(parent, &name, Kind::File)?;
+        require_original_token(&file, expected)?;
+        Ok(AndroidOriginalFile { file, _owner: self })
+    }
+
     fn open_owned(&self, parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
         let opened = open_relative(parent, name, kind)?;
         qualify_metadata(&opened, self.uid, kind)?;
         require_mount(&opened, self.mount)?;
         Ok(opened)
+    }
+}
+
+/// The fixed enrolled Android profile and its original application lease.
+/// New opens stay relative to that profile and require its original token.
+pub struct AndroidPrivateProfile {
+    owner: AndroidPrivateStorage,
+    directory: File,
+    expected: AndroidStorageToken,
+}
+
+impl AndroidPrivateProfile {
+    /// Admit the first settled reader only for an original, empty journal.
+    /// The retained directory is inspected directly, without layout repair.
+    pub fn require_empty_journal(
+        self,
+        journal_token: AndroidStorageToken,
+        instance_token: AndroidStorageToken,
+    ) -> io::Result<AndroidEmptyJournalProfile> {
+        self.require_original_profile()?;
+        let journal = self
+            .owner
+            .open_owned(&self.directory, JOURNAL_LEAF, Kind::Directory)?;
+        require_original_token(&journal, journal_token)?;
+        require_empty_directory(&journal)?;
+        let instance = self
+            .owner
+            .open_owned(&self.directory, INSTANCE_LOCK_LEAF, Kind::File)?;
+        require_original_token(&instance, instance_token)?;
+        Ok(AndroidEmptyJournalProfile {
+            profile: self,
+            journal,
+            journal_token,
+            instance,
+            instance_token,
+        })
+    }
+
+    pub fn open_original_directory(
+        &self,
+        relative: &Path,
+        expected: AndroidStorageToken,
+    ) -> io::Result<AndroidOriginalDirectory<'_>> {
+        self.require_original_profile()?;
+        self.owner
+            .open_original_directory_from(&self.directory, relative, expected)
+    }
+
+    pub fn open_original_file(
+        &self,
+        leaf: &OsStr,
+        expected: AndroidStorageToken,
+    ) -> io::Result<AndroidOriginalFile<'_>> {
+        self.require_original_profile()?;
+        self.owner
+            .open_original_file_from(&self.directory, leaf, expected)
+    }
+
+    fn require_original_profile(&self) -> io::Result<()> {
+        let current = self
+            .owner
+            .open_owned(&self.owner.root, PROFILE_LEAF, Kind::Directory)?;
+        require_same_file(&current, &self.directory)?;
+        require_original_token(&current, self.expected)
+    }
+}
+
+/// Holds an original profile lease and its known empty journal FD.
+pub struct AndroidEmptyJournalProfile {
+    profile: AndroidPrivateProfile,
+    journal: File,
+    journal_token: AndroidStorageToken,
+    instance: File,
+    instance_token: AndroidStorageToken,
+}
+
+impl AndroidEmptyJournalProfile {
+    /// Verify the cut again immediately before handing it to Core.
+    pub fn verify(&self) -> io::Result<()> {
+        self.profile.require_original_profile()?;
+        let journal = self.profile.owner.open_owned(
+            &self.profile.directory,
+            JOURNAL_LEAF,
+            Kind::Directory,
+        )?;
+        require_same_file(&journal, &self.journal)?;
+        require_original_token(&journal, self.journal_token)?;
+        require_empty_directory(&journal)?;
+        let instance = self.profile.owner.open_owned(
+            &self.profile.directory,
+            INSTANCE_LOCK_LEAF,
+            Kind::File,
+        )?;
+        require_same_file(&instance, &self.instance)?;
+        require_original_token(&instance, self.instance_token)
     }
 }
 
@@ -128,13 +265,8 @@ impl AndroidOriginalDirectory<'_> {
         leaf: &OsStr,
         expected: AndroidStorageToken,
     ) -> io::Result<AndroidOriginalFile<'_>> {
-        let name = name_component(leaf.as_bytes())?;
-        let file = self.owner.open_owned(&self.directory, &name, Kind::File)?;
-        require_original_token(&file, expected)?;
-        Ok(AndroidOriginalFile {
-            file,
-            _owner: self.owner,
-        })
+        self.owner
+            .open_original_file_from(&self.directory, leaf, expected)
     }
 }
 
@@ -215,6 +347,62 @@ fn qualify_metadata(file: &File, uid: u32, kind: Kind) -> io::Result<Metadata> {
         ));
     }
     Ok(metadata)
+}
+
+fn require_same_file(current: &File, original: &File) -> io::Result<()> {
+    let current = current.metadata()?;
+    let original = original.metadata()?;
+    if current.dev() != original.dev() || current.ino() != original.ino() {
+        return Err(denied("The enrolled Android directory changed"));
+    }
+    Ok(())
+}
+
+fn require_empty_directory(directory: &File) -> io::Result<()> {
+    struct Stream(*mut libc::DIR);
+    impl Drop for Stream {
+        fn drop(&mut self) {
+            // SAFETY: a successful fdopendir owns exactly one descriptor.
+            unsafe { libc::closedir(self.0) };
+        }
+    }
+
+    // Start a fresh directory position. fdopendir takes ownership only when
+    // it succeeds, and never shares the held directory's read position.
+    let reader = open_relative(directory, c".", Kind::Directory)?;
+    require_same_file(&reader, directory)?;
+    // SAFETY: reader still owns the live, readable directory descriptor.
+    let stream = unsafe { libc::fdopendir(reader.as_raw_fd()) };
+    if stream.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    std::mem::forget(reader);
+    let stream = Stream(stream);
+    loop {
+        // SAFETY: readdir uses the original live stream and thread-local errno.
+        let entry = unsafe {
+            *libc::__errno() = 0;
+            libc::readdir(stream.0)
+        };
+        if entry.is_null() {
+            // SAFETY: __errno returns the current thread's errno slot.
+            let error = unsafe { *libc::__errno() };
+            return if error == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::from_raw_os_error(error))
+            };
+        }
+        // SAFETY: readdir returned a live dirent whose d_name is terminated.
+        // The name is used before advancing the stream.
+        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+        if name != c"." && name != c".." {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "The original Android journal requires reconciliation",
+            ));
+        }
+    }
 }
 
 fn observed_mount(file: &File) -> io::Result<u64> {
