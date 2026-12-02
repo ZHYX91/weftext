@@ -100,7 +100,6 @@ async fn document_flush(
     )?))
 }
 
-#[cfg(windows)]
 pub(crate) fn verify_document_close(
     core: &mut weftext_core::Core,
     request: weftext_core::DocumentDraftFlush,

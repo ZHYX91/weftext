@@ -1,4 +1,5 @@
 //! In-process business dispatch for a native composition root.
+mod author;
 use super::{InitialDocument, app_state, business_routes, close_jobs};
 use crate::{
     AppState,
@@ -6,6 +7,8 @@ use crate::{
     compiler_worker::Transport,
     work,
 };
+pub use author::NativeAuthorCloseProof;
+pub(crate) use author::NativeAuthorRequest;
 use axum::{
     Router,
     body::{Body, HttpBody, to_bytes},
@@ -70,6 +73,7 @@ pub enum DispatchError {
     RequestBusy,
     RequestAlreadyActive,
     ResultUnknown,
+    AuthorFrozen,
 }
 
 impl DispatchError {
@@ -83,6 +87,7 @@ impl DispatchError {
             Self::RequestBusy => "requestBusy",
             Self::RequestAlreadyActive => "requestAlreadyActive",
             Self::ResultUnknown => "resultUnknown",
+            Self::AuthorFrozen => "authorFrozen",
         }
     }
 }
@@ -145,7 +150,9 @@ impl Drop for NativeSurface {
 
 struct Admission {
     open: bool,
+    issued: bool,
     surfaces: BTreeMap<String, Arc<SurfaceBinding>>,
+    author: Option<author::AuthorSurface>,
     requests: BTreeSet<String>,
     request_bytes: usize,
 }
@@ -163,6 +170,13 @@ impl Admission {
         }
         if !self.open {
             return Err(DispatchError::HostClosing);
+        }
+        if self
+            .author
+            .as_ref()
+            .is_some_and(author::AuthorSurface::is_frozen)
+        {
+            return Err(DispatchError::AuthorFrozen);
         }
         Ok(())
     }
@@ -276,7 +290,9 @@ impl NativeLocalHost {
             controlled_workers,
             admission: Arc::new(Mutex::new(Admission {
                 open: true,
+                issued: false,
                 surfaces: BTreeMap::new(),
+                author: None,
                 requests: BTreeSet::new(),
                 request_bytes: 0,
             })),
@@ -287,12 +303,30 @@ impl NativeLocalHost {
     }
 
     pub fn issue_surface(&self) -> Result<NativeSurface, DispatchError> {
+        self.issue_surface_mode(false)
+    }
+
+    /// The trusted controlled composition root may choose the bounded Draft
+    /// author surface before offering any other surface on this owner.
+    pub fn issue_author_surface(&self) -> Result<NativeSurface, DispatchError> {
+        if self.controlled_workers.is_none() {
+            return Err(DispatchError::OperationUnavailable);
+        }
+        self.issue_surface_mode(true)
+    }
+
+    fn issue_surface_mode(&self, author: bool) -> Result<NativeSurface, DispatchError> {
         let mut admission = self
             .admission
             .lock()
             .map_err(|_| DispatchError::OwnerUnavailable)?;
         if !admission.open {
             return Err(DispatchError::HostClosing);
+        }
+        if admission.author.is_some()
+            || (author && (admission.issued || !author::managed_initial(&self.state)))
+        {
+            return Err(DispatchError::OperationUnavailable);
         }
         if admission.surfaces.len() == MAX_SURFACES {
             return Err(DispatchError::RequestBusy);
@@ -306,6 +340,10 @@ impl NativeLocalHost {
         admission
             .surfaces
             .insert(binding.surface_id.clone(), binding.clone());
+        admission.issued = true;
+        if author {
+            admission.author = Some(author::AuthorSurface::default());
+        }
         Ok(NativeSurface {
             binding,
             owner: Arc::downgrade(&self.admission),
@@ -321,13 +359,14 @@ impl NativeLocalHost {
             .lock()
             .map_err(|_| DispatchError::OwnerUnavailable)?;
         admission.admit_surface(&surface.binding)?;
-        let controlled = self.controlled_workers.is_some();
+        let author = admission.author.is_some();
+        let controlled = self.controlled_workers.is_some() || (cfg!(test) && author);
         Ok(SurfaceContract {
             schema_version: WIRE_VERSION,
             binding: surface.binding(),
             calls: NATIVE_CALLS
                 .iter()
-                .filter_map(|&(kind, _)| operation(kind, controlled).ok())
+                .filter_map(|&(kind, _)| surface_operation(kind, controlled, author).ok())
                 .collect(),
         })
     }
@@ -339,19 +378,28 @@ impl NativeLocalHost {
         surface: &NativeSurface,
         original: &[u8],
     ) -> Result<NativeCall, DispatchError> {
-        self.admission
-            .lock()
-            .map_err(|_| DispatchError::OwnerUnavailable)?
-            .admit_surface(&surface.binding)?;
+        let author = {
+            let admission = self
+                .admission
+                .lock()
+                .map_err(|_| DispatchError::OwnerUnavailable)?;
+            admission.admit_surface(&surface.binding)?;
+            admission.author.is_some()
+        };
         let envelope = decode_envelope(original, &surface.binding)?;
-        let controlled = self.controlled_workers.is_some();
-        let route = operation(envelope.kind, controlled)?;
+        let controlled = self.controlled_workers.is_some() || (cfg!(test) && author);
+        let route = surface_operation(envelope.kind, controlled, author)?;
         let lease = self.reserve(surface, envelope.request_id, original.len())?;
         let method = match route.method {
             LocalMethod::Get => Method::GET,
             LocalMethod::Post => Method::POST,
         };
         let body = decode_body(&method, envelope.body_base64)?;
+        let author_session = if author {
+            author::business_session(envelope.kind, &body)?
+        } else {
+            None
+        };
         let mut request = Request::builder()
             .method(method)
             .uri(route.path)
@@ -365,14 +413,25 @@ impl NativeLocalHost {
 
         // Register under the same lock that closes admission. A request still
         // decoding when shutdown wins cannot reach the business handlers.
-        let active = {
-            let admission = self
+        let (active, opening) = {
+            let mut admission = self
                 .admission
                 .lock()
                 .map_err(|_| DispatchError::OwnerUnavailable)?;
             admission.admit_surface(&surface.binding)?;
-            Accepted::new(self.native_work.clone())
+            let opening = admission
+                .author
+                .as_mut()
+                .map(|mode| mode.accept(envelope.kind, author_session.as_deref()))
+                .transpose()?
+                .unwrap_or(false);
+            (Accepted::new(self.native_work.clone()), opening)
         };
+        let author_request =
+            author.then(|| NativeAuthorRequest::new(&self.admission, &surface.binding));
+        if let Some(author_request) = &author_request {
+            request.extensions_mut().insert(author_request.clone());
+        }
         let router = self.router.clone();
         let reply_budget = self.reply_budget.clone();
         let binding = surface.binding.clone();
@@ -380,6 +439,9 @@ impl NativeLocalHost {
         let work_lease = lease.clone();
         let task = work::spawn_owned(&self.runtime, self.jobs.clone(), async move {
             let result = execute(router, request, request_id, binding, reply_budget).await;
+            if opening && let Some(author_request) = author_request {
+                author_request.finished_opening();
+            }
             drop(work_lease);
             active.finish();
             result
@@ -429,6 +491,9 @@ impl NativeLocalHost {
         if !admission.recognizes(&surface.binding) {
             return Err(DispatchError::SurfaceUnavailable);
         }
+        if admission.author.is_some() {
+            return Err(DispatchError::OperationUnavailable);
+        }
         admission.retire(&surface.binding);
         Ok(())
     }
@@ -436,10 +501,18 @@ impl NativeLocalHost {
     /// Stops admission and drains accepted work. This leaves the original Core
     /// owned and does not prove an input cut, an author close or Core release.
     pub async fn stop_admission_and_drain(&self) -> io::Result<()> {
-        self.admission
-            .lock()
-            .map_err(|_| io::Error::other(DispatchError::OwnerUnavailable))?
-            .open = false;
+        {
+            let mut admission = self
+                .admission
+                .lock()
+                .map_err(|_| io::Error::other(DispatchError::OwnerUnavailable))?;
+            if admission.author.is_some() {
+                return Err(io::Error::other(
+                    "The controlled author surface needs its original close proof",
+                ));
+            }
+            admission.open = false;
+        }
         let native = self.native_work.drain().await;
         close_jobs(&self.state, || self.jobs.mark_failed());
         native.and(self.jobs.drain().await)
@@ -632,6 +705,17 @@ fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchEr
         .native_local_route()
         .ok_or(DispatchError::OperationUnavailable)?;
     Ok(SurfaceCall { kind, method, path })
+}
+
+fn surface_operation(
+    kind: CallKind,
+    controlled: bool,
+    author: bool,
+) -> Result<SurfaceCall, DispatchError> {
+    if author && !author::offers(kind) {
+        return Err(DispatchError::OperationUnavailable);
+    }
+    operation(kind, controlled)
 }
 
 #[derive(Serialize)]

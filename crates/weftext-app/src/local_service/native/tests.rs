@@ -219,6 +219,34 @@ async fn original_status_media_and_binary_body_are_preserved_with_a_delivery_bud
     );
 }
 
+#[test]
+fn author_mode_offers_only_existing_calls_for_its_initial_document() {
+    use CallKind::*;
+    let calls: Vec<_> = NATIVE_CALLS
+        .iter()
+        .map(|&(kind, _)| kind)
+        .filter(|&kind| surface_operation(kind, true, true).is_ok())
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            Capabilities,
+            Render,
+            DraftPersist,
+            DraftResume,
+            EditorSnapshot,
+            EmbeddedQueryDiscover
+        ]
+    );
+    for kind in [Open, SessionRelease, Save, OperationSettle] {
+        assert_eq!(
+            surface_operation(kind, true, true),
+            Err(DispatchError::OperationUnavailable)
+        );
+        assert!(surface_operation(kind, true, false).is_ok());
+    }
+}
+
 #[tokio::test]
 async fn native_reply_bytes_equal_the_original_base64_envelope() {
     #[derive(Serialize)]
@@ -515,6 +543,248 @@ async fn native_release_retires_exact_sessions_and_keeps_the_original_author_dra
     }
 
     host.stop_admission_and_drain().await.unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign_proofs() {
+    use crate::CoreTestFixture;
+    use sha2::{Digest, Sha256};
+    use std::{
+        future::{Future, poll_fn},
+        task::Poll,
+    };
+    use weftext_core::{Core, DocumentDraftEvidence, DocumentDraftFlush};
+
+    let directory = tempfile::tempdir().unwrap();
+    let data = directory.path().join("private");
+    let root = directory.path().join("library");
+    let (path, original_source) = {
+        let mut seed = Core::new(&data).unwrap();
+        seed.create_library(&root).unwrap();
+        let note = seed.create_note_fixture(&root, &root, "Note").unwrap();
+        (PathBuf::from(note.path), note.source)
+    };
+    let initial = InitialDocument {
+        path: path.clone(),
+        root: Some(root.clone()),
+    };
+    let host = NativeLocalHost::open(data.clone(), Some(initial))
+        .await
+        .unwrap();
+    assert_eq!(
+        host.issue_author_surface().err(),
+        Some(DispatchError::OperationUnavailable)
+    );
+    // Exercise the shared state machine with the real Core for this test. A
+    // production Windows owner cannot select the Linux-controlled mode.
+    let surface = host.issue_surface_mode(true).unwrap();
+    assert_eq!(
+        host.issue_surface().err(),
+        Some(DispatchError::OperationUnavailable)
+    );
+    assert_eq!(
+        host.retire_delivery(&surface).err(),
+        Some(DispatchError::OperationUnavailable)
+    );
+    assert!(host.stop_admission_and_drain().await.is_err());
+    let (status, bootstrap) = json_reply(call(&host, &surface, CallKind::Capabilities, b"")).await;
+    assert_eq!(status, 200, "{bootstrap}");
+    let session = bootstrap["initialDocument"]["sessionId"].as_str().unwrap();
+    let base = bootstrap["initialDocument"]["baseId"].as_str().unwrap();
+    let other = host
+        .state
+        .core
+        .lock()
+        .unwrap()
+        .open(&path, Some(root.clone()))
+        .unwrap();
+    let first_source = format!("{original_source}\nfirst actual input 甲\n");
+    let latest_source = format!("{original_source}\nlatest actual input 乙\n");
+    let first_input = new_id();
+    let latest_input = new_id();
+    let request = |source: &str, input: &str| DocumentDraftFlush {
+        session_id: session.into(),
+        base_id: base.into(),
+        source_digest: format!("{:x}", Sha256::digest(source.as_bytes())),
+        input_id: Some(input.into()),
+    };
+    let first_request = || request(&first_source, &first_input);
+    let latest_request = || request(&latest_source, &latest_input);
+    assert!(
+        host.prepare_author_close(&surface, first_request())
+            .await
+            .is_err()
+    );
+    let saved_view = || {
+        request(
+            &original_source,
+            bootstrap["initialDocument"]["viewInputId"]
+                .as_str()
+                .unwrap(),
+        )
+    };
+    let core_view = host
+        .state
+        .core
+        .lock()
+        .unwrap()
+        .flush_document_draft(saved_view())
+        .unwrap();
+    assert_eq!(core_view.evidence, DocumentDraftEvidence::SavedView);
+    assert!(
+        host.prepare_author_close(&surface, saved_view())
+            .await
+            .is_err()
+    );
+    let body = |target: &str, source: &str, input: &str, revision| {
+        json!({"sessionId":target,"baseId":base,"source":source,"inputId":input,"inputRevision":revision}).to_string()
+    };
+    let foreign_draft = envelope(
+        surface.binding(),
+        CallKind::DraftPersist,
+        &STANDARD.encode(body(&other.session_id, &first_source, &first_input, 1)),
+    )
+    .to_string();
+    assert_eq!(
+        host.dispatch(&surface, foreign_draft.as_bytes()).err(),
+        Some(DispatchError::OperationUnavailable)
+    );
+    let first = body(session, &first_source, &first_input, 1);
+    let (status, ack) = json_reply(call(
+        &host,
+        &surface,
+        CallKind::DraftPersist,
+        first.as_bytes(),
+    ))
+    .await;
+    assert_eq!(status, 200, "{ack}");
+    assert_eq!(
+        ack,
+        json!({"ok":true,"inputRevision":1,"evidence":"authorDraft"})
+    );
+    let first_proof = host
+        .prepare_author_close(&surface, first_request())
+        .await
+        .unwrap();
+    let unrelated_surface = NativeSurface {
+        binding: Arc::new(binding()),
+        owner: Weak::new(),
+    };
+    assert!(
+        host.retire_author_surface(&unrelated_surface, first_proof.clone())
+            .await
+            .is_err()
+    );
+
+    let latest = body(session, &latest_source, &latest_input, 2);
+    let next = call(&host, &surface, CallKind::DraftPersist, latest.as_bytes());
+    let nested = host.jobs.enter();
+    let mut cancelled = Box::pin(host.retire_author_surface(&surface, first_proof.clone()));
+    assert!(
+        poll_fn(|cx| Poll::Ready(cancelled.as_mut().poll(cx)))
+            .await
+            .is_pending()
+    );
+    let late = envelope(
+        surface.binding(),
+        CallKind::DraftPersist,
+        &STANDARD.encode(latest),
+    )
+    .to_string();
+    assert_eq!(
+        host.dispatch(&surface, late.as_bytes()).err(),
+        Some(DispatchError::AuthorFrozen)
+    );
+    let overlapping = host
+        .retire_author_surface(&surface, first_proof.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        overlapping
+            .get_ref()
+            .and_then(|err| err.downcast_ref::<DispatchError>()),
+        Some(&DispatchError::AuthorFrozen)
+    );
+    drop(cancelled);
+    assert!(host.surface_contract(&surface).is_ok());
+    drop(nested);
+    assert!(
+        host.retire_author_surface(&surface, first_proof.clone())
+            .await
+            .is_err()
+    );
+    let (status, ack) = json_reply(next).await;
+    assert_eq!(status, 200, "{ack}");
+    assert_eq!(
+        ack,
+        json!({"ok":true,"inputRevision":2,"evidence":"authorDraft"})
+    );
+    // The Core may acknowledge an exact retry without adopting it as the
+    // current input. This older reply must never replace the newest proof.
+    let (status, duplicate) = json_reply(call(
+        &host,
+        &surface,
+        CallKind::DraftPersist,
+        first.as_bytes(),
+    ))
+    .await;
+    assert_eq!(status, 200, "{duplicate}");
+    assert!(
+        host.retire_author_surface(&surface, first_proof)
+            .await
+            .is_err()
+    );
+    assert!(host.surface_contract(&surface).is_ok());
+
+    let stale = host
+        .prepare_author_close(&surface, latest_request())
+        .await
+        .unwrap();
+    assert_eq!(stale.receipt().evidence, DocumentDraftEvidence::AuthorDraft);
+    let generation = body(session, &latest_source, &latest_input, 3);
+    let (status, ack) = json_reply(call(
+        &host,
+        &surface,
+        CallKind::DraftPersist,
+        generation.as_bytes(),
+    ))
+    .await;
+    assert_eq!(status, 200, "{ack}");
+    assert_eq!(ack["inputRevision"], 3);
+    assert!(host.retire_author_surface(&surface, stale).await.is_err());
+    let proof = host
+        .prepare_author_close(&surface, latest_request())
+        .await
+        .unwrap();
+    host.retire_author_surface(&surface, proof.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        host.dispatch(&surface, late.as_bytes()).err(),
+        Some(DispatchError::SurfaceUnavailable)
+    );
+    assert!(host.retire_author_surface(&surface, proof).await.is_err());
+    assert!(!host.state.locations.lock().unwrap().contains_key(session));
+    assert_eq!(
+        host.state
+            .core
+            .lock()
+            .unwrap()
+            .flush_document_draft(latest_request())
+            .unwrap_err()
+            .code,
+        "sessionMissing"
+    );
+    host.stop_admission_and_drain().await.unwrap();
+    drop(host);
+    let mut core = Core::new(data).unwrap();
+    let recovered = core.open(&path, Some(root)).unwrap();
+    assert_eq!(
+        recovered.recovered_draft.as_deref(),
+        Some(latest_source.as_str())
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original_source.as_bytes());
 }
 
 #[cfg(windows)]

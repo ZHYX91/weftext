@@ -703,6 +703,7 @@ struct LinkRequest {
 async fn bootstrap(
     State(state): State<AppState>,
     native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
+    author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
 ) -> ApiResult {
     // The launch document is a locator, never a reusable source/Draft snapshot.
     // A browser reload must observe Core's current original identity and Draft.
@@ -742,6 +743,11 @@ async fn bootstrap(
         Some(Ok(document)) => {
             let document = value(document)?;
             remember(&state, &document).await?;
+            if let Some(axum::Extension(author)) = author {
+                author
+                    .opened(&document)
+                    .map_err(|_| ApiError::internal(UiMessage::error_file_service_incomplete()))?;
+            }
             (Some(document), None)
         }
         Some(Err(error)) => (
@@ -948,10 +954,19 @@ async fn save_as(
 }
 async fn draft(
     State(state): State<AppState>,
+    author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
     RequestJson(req): RequestJson<DraftRequest>,
 ) -> ApiResult {
     let revision = req.input_revision;
+    let acknowledge = author
+        .map(|axum::Extension(author)| author.draft_acknowledger(&req))
+        .transpose()
+        .map_err(|_| ApiError::bad(UiMessage::error_reopen_source()))?;
     let evidence = draft_lane::persist(&state, req).await?;
+    if let Some(acknowledge) = acknowledge {
+        acknowledge(evidence.clone())
+            .map_err(|_| ApiError::internal(UiMessage::error_file_service_incomplete()))?;
+    }
     Ok(Json(
         json!({"ok":true,"inputRevision":revision,"evidence":evidence}),
     ))

@@ -4390,7 +4390,7 @@ mod tests {
             ));
             let mut previous_session = initial.session_id.clone();
             for _ in 0..2 {
-                let Json(result) = ok(crate::bootstrap(State(state.clone()), None).await);
+                let Json(result) = ok(crate::bootstrap(State(state.clone()), None, None).await);
                 let fresh = &result["initialDocument"];
                 assert!(result["initialDocumentError"].is_null());
                 assert_eq!(fresh["source"], changed);
@@ -4446,7 +4446,7 @@ mod tests {
             let namesake = core.create_note_fixture(&root, &root, "Launch").unwrap();
             assert_ne!(namesake.node_id, initial.node_id);
         }
-        let Json(result) = ok(crate::bootstrap(State(state.clone()), None).await);
+        let Json(result) = ok(crate::bootstrap(State(state.clone()), None, None).await);
         let moved = &result["initialDocument"];
         assert_eq!(moved["nodeId"].as_str(), initial.node_id.as_deref());
         assert_eq!(moved["recoveredDraft"], draft);
@@ -4455,7 +4455,7 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::rename(&path, path.with_extension("retained-original")).unwrap();
         std::fs::write(&path, &bytes).unwrap();
-        let Json(unavailable) = ok(crate::bootstrap(State(state.clone()), None).await);
+        let Json(unavailable) = ok(crate::bootstrap(State(state.clone()), None, None).await);
         assert!(unavailable["initialDocument"].is_null());
         assert!(unavailable["initialDocumentError"]["code"].is_string());
         assert!(unavailable["recoveries"].is_array());
