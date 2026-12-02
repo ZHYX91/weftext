@@ -135,8 +135,7 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
                 loaded = true
                 pendingScroll?.let { (x, y) -> view.scrollTo(x, y) }; pendingScroll = null
                 publication?.let { v.evaluateJavascript(it.publishScript, null) }
-                runCatching { documentScript?.remove() }
-                documentScript = null
+                removeDocumentScript()
             }
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
                 retire(); host.transportFailure(if (detail.didCrash()) "webContentCrashed" else "webContentKilled")
@@ -154,13 +153,15 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
         check(guard.current() && !loadRequested)
         loadRequested = true
         try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                ownerRequested = true
+                val contract = LocalContractPublication.prepare(guard, host.opened(guard.generation, guard.objectName))
+                documentScript = WebViewCompat.addDocumentStartJavaScript(view, contract.documentStartScript,
+                    setOf(SurfaceGuard.ORIGIN))
+                publication = contract
+            } else {
                 throw IllegalStateException("webDocumentStartUnavailable")
-            ownerRequested = true
-            val contract = LocalContractPublication.prepare(guard, host.opened(guard.generation, guard.objectName))
-            documentScript = WebViewCompat.addDocumentStartJavaScript(view, contract.documentStartScript,
-                setOf(SurfaceGuard.ORIGIN))
-            publication = contract
+            }
             entryPending.set(true)
             view.loadUrl(SurfaceGuard.ORIGIN + ASSET_ENTRY)
         } catch (error: Exception) {
@@ -178,14 +179,22 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
         if (!guard.current()) return
         if (loaded) view.scrollTo(x, y) else pendingScroll = Pair(x, y)
     }
+    private fun removeDocumentScript() {
+        val installed = documentScript ?: return
+        documentScript = null
+        runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                installed.remove()
+            }
+        }
+    }
     fun retire() {
         if (!guard.current()) return
         guard.retire() // retire before removing listeners or notifying the owner.
         entryPending.set(false)
         entryVerified.set(false)
         publication = null
-        runCatching { documentScript?.remove() }
-        documentScript = null
+        removeDocumentScript()
         try {
             runCatching {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
