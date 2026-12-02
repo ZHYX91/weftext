@@ -115,8 +115,12 @@ async fn release_session(
         ));
     }
     let id = request.session_id.clone();
-    core_call(&state, move |core| core.close_session(&id)).await?;
-    crate::forget_session_projection(&state, &request.session_id)?;
+    let projection = state.clone();
+    core_call(&state, move |core| {
+        core.close_session(&id)?;
+        Ok(crate::forget_session_projection(&projection, &id))
+    })
+    .await??;
     // Closing only an unadopted OpenResult is deliberately not a flush or a
     // native surface close permit. Its Draft and operation facts are untouched.
     Ok(Json(
@@ -222,6 +226,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+        // Stage the real same-Session Open result as if its handler were
+        // suspended after Core returned and before the shared publisher ran.
+        let earlier_id = id.to_owned();
+        let earlier = value(
+            core_call(&state, move |core| core.reopen_local_session(&earlier_id))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(earlier["sessionId"], id);
+
         let response = client
             .post(format!("{base}/api/session/release"))
             .header("x-weftext-token", &token)
@@ -230,9 +245,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let late = crate::remember(&state, &earlier).await.unwrap_err();
+        assert_eq!(late.code, "sessionMissing");
         assert!(!state.locations.lock().unwrap().contains_key(id));
         assert!(!state.renders.lock().unwrap().contains_key(id));
         assert!(!state.editor_versions.lock().unwrap().contains_key(id));
+        let mapping = client
+            .post(format!("{base}/api/editor-map"))
+            .header("x-weftext-token", &token)
+            .json(&serde_json::json!({"sessionId": id, "source": "original source", "serial": 1}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mapping.status(), reqwest::StatusCode::BAD_REQUEST);
         assert_eq!(drafts(), original);
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "original source");
         let response = client

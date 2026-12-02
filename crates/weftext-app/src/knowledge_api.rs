@@ -3264,7 +3264,7 @@ async fn operation_delivery(
             Ok(Some(document)) => {
                 output["documentDisposition"] = json!(disposition);
                 let document = value(document)?;
-                remember(state, &document)?;
+                remember(state, &document).await?;
                 if let Some(expected) = &expected_source {
                     let matches = document["source"].as_str() == Some(expected.as_str());
                     output["documentSourceMatchesCommit"] = json!(matches);
@@ -3315,7 +3315,13 @@ async fn operation_delivery(
             let operation_id = receipt.operation_id.clone();
             let session = id.clone();
             match core_call(state,move|core|core.refresh_local_operation_session(&operation_id,&session)).await {
-                Ok(Some(document))=>{let document=value(document)?;remember(state,&document)?;affected.push(json!({"priorSessionId":id,"documentDisposition":"rebound","document":document}));},
+                Ok(Some(document)) => {
+                    let document = value(document)?;
+                    match remember(state, &document).await {
+                        Ok(()) => affected.push(json!({"priorSessionId":id,"documentDisposition":"rebound","document":document})),
+                        Err(error) => affected.push(json!({"priorSessionId":id,"documentDisposition":"rebound","documentError":value(error)?})),
+                    }
+                }
                 Ok(None)=>{},
                 Err(error)=>affected.push(json!({"priorSessionId":id,"documentDisposition":"rebound","documentError":value(error)?})),
             }
@@ -3478,9 +3484,9 @@ pub(crate) async fn file_save_delivery(
         .await?;
         output["committedSource"] = json!(source);
         let document = value(document)?;
+        remember(state, &document).await?;
         output["documentSourceMatchesCommit"] =
             json!(document["source"] == output["committedSource"]);
-        remember(state, &document)?;
         output["document"] = document;
         Ok::<(), ApiError>(())
     }
@@ -4757,7 +4763,7 @@ mod tests {
             initial: None,
         };
         let document = json!({"sessionId":opened.session_id,"path":opened.path,"root":opened.root});
-        remember(&state, &document).ok().unwrap();
+        crate::remember_with_core(&state, &state.core.lock().unwrap(), &document).unwrap();
         let context = Context {
             session_id: document["sessionId"].as_str().unwrap().into(),
             source,
@@ -5496,7 +5502,7 @@ mod tests {
         .await
         .unwrap();
         let child_value = value(&child).ok().unwrap();
-        remember(&state, &child_value).ok().unwrap();
+        remember(&state, &child_value).await.unwrap();
         let dirty_source = format!("{}未保存的子草稿", child.source);
         let child_id = child.session_id.clone();
         let draft = dirty_source.clone();

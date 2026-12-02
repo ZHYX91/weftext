@@ -1875,6 +1875,7 @@ mod tests {
             &state,
             &json!({"sessionId":opened.session_id,"path":opened.path,"root":opened.root}),
         )
+        .await
         .ok()
         .unwrap();
         let (mut set, _evidence) = resource_set(&state, &opened.session_id).await.unwrap();

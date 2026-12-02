@@ -509,6 +509,22 @@ mod tests {
 }
 
 impl Core {
+    /// Check the original actor and in-memory coordinates before an app
+    /// publishes an OpenedDocument location. This neither reopens nor rebases it.
+    pub fn check_session_projection(&self, id: &str, path: &Path, root: &Path) -> Result<()> {
+        self.check_actor_session(id)?;
+        let session = &self.sessions[id];
+        if path.as_os_str() != Path::new(session.path.to_string_lossy().as_ref()).as_os_str()
+            || root.as_os_str() != Path::new(session.root.to_string_lossy().as_ref()).as_os_str()
+        {
+            return Err(CoreError::new(
+                "sourceIdentityChanged",
+                UiMessage::error_core_original_delivery_original_open_file_unavailable(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Refresh an existing local writer, never select a replacement by its name
     /// or bytes. A missing Session has no authority to reopen an old tab.
     pub fn reopen_local_session(&mut self, session_id: &str) -> Result<OpenedDocument> {

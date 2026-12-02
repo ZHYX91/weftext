@@ -259,7 +259,11 @@ fn app_state(
         initial,
     };
     if let Some(document) = state.initial.as_ref() {
-        api::remember(&state, document).map_err(io::Error::other)?;
+        let core = state
+            .core
+            .lock()
+            .map_err(|_| io::Error::other("Core is unavailable"))?;
+        api::remember_with_core(&state, &core, document).map_err(io::Error::other)?;
     }
     Ok(state)
 }

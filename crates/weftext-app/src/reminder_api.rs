@@ -238,7 +238,7 @@ async fn open(
         })
         .await?,
     )?;
-    remember(&state, &document)?;
+    remember(&state, &document).await?;
     Ok(Json(document))
 }
 async fn activation(
@@ -307,7 +307,7 @@ async fn open_activation(
         })
         .await?,
     )?;
-    remember(&state, &document)?;
+    remember(&state, &document).await?;
     Ok(Json(document))
 }
 async fn handle(

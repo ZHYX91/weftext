@@ -461,7 +461,7 @@ fn value<T: Serialize>(v: T) -> Result<Value, ApiError> {
     serde_json::to_value(v)
         .map_err(|_| ApiError::internal(UiMessage::error_response_encoding_failed()))
 }
-fn remember(state: &AppState, document: &Value) -> Result<(), ErrorDescription> {
+fn document_location(document: &Value) -> Result<(String, Location), ErrorDescription> {
     let id = document["sessionId"]
         .as_str()
         .ok_or_else(|| ErrorDescription::new(UiMessage::error_file_session_missing()))?;
@@ -471,18 +471,50 @@ fn remember(state: &AppState, document: &Value) -> Result<(), ErrorDescription> 
     let root = document["root"]
         .as_str()
         .ok_or_else(|| ErrorDescription::new(UiMessage::error_dependency_root_missing()))?;
+    Ok((
+        id.to_owned(),
+        Location {
+            path: path.into(),
+            root: root.into(),
+        },
+    ))
+}
+
+fn register_session_location(
+    state: &AppState,
+    core: &Core,
+    id: String,
+    location: Location,
+) -> Result<(), CoreError> {
+    // Core stays locked through publication and through close/forget. Other
+    // projection operations take only locations -> editor_versions -> renders.
+    core.check_session_projection(&id, &location.path, &location.root)?;
     state
         .locations
         .lock()
-        .map_err(|_| ErrorDescription::new(UiMessage::error_file_session_unavailable()))?
-        .insert(
-            id.to_owned(),
-            Location {
-                path: path.into(),
-                root: root.into(),
-            },
-        );
+        .map_err(|_| {
+            CoreError::new(
+                "sessionProjectionUnavailable",
+                UiMessage::error_file_session_unavailable(),
+            )
+        })?
+        .insert(id, location);
     Ok(())
+}
+
+fn remember_with_core(state: &AppState, core: &Core, document: &Value) -> Result<(), CoreError> {
+    let (id, location) = document_location(document)
+        .map_err(|error| CoreError::new("sessionProjectionUnavailable", error))?;
+    register_session_location(state, core, id, location)
+}
+
+async fn remember(state: &AppState, document: &Value) -> Result<(), ApiError> {
+    let (id, location) = document_location(document)?;
+    let app = state.clone();
+    core_call(state, move |core| {
+        register_session_location(&app, core, id, location)
+    })
+    .await
 }
 fn location(state: &AppState, id: &str) -> Result<Location, LocationError> {
     with_session_location(state, id, Location::clone)
@@ -709,7 +741,7 @@ async fn bootstrap(
     let (initial, initial_error) = match reopened {
         Some(Ok(document)) => {
             let document = value(document)?;
-            remember(&state, &document)?;
+            remember(&state, &document).await?;
             (Some(document), None)
         }
         Some(Err(error)) => (
@@ -744,7 +776,7 @@ async fn open(
         })
         .await?,
     )?;
-    remember(&state, &doc)?;
+    remember(&state, &doc).await?;
     Ok(Json(doc))
 }
 async fn inventory(
@@ -784,16 +816,17 @@ pub(crate) async fn library_creation_output(
     let id = receipt.operation_id.clone();
     let mut output = value(&receipt)?;
     let delivery = core_call(state, move |core| core.reopen_local_library_creation(&id)).await;
-    let delivered = (|| -> Result<(), ApiError> {
+    let delivered = async {
         let (library, document) = delivery?;
         output["library"] = value(library)?;
         if let Some(document) = document {
             let document = value(document)?;
-            remember(state, &document)?;
+            remember(state, &document).await?;
             output["rootDocument"] = document;
         }
-        Ok(())
-    })();
+        Ok::<(), ApiError>(())
+    }
+    .await;
     if let Err(error) = delivered {
         output["deliveryError"] = json!(error);
     }
@@ -1532,7 +1565,7 @@ mod worker_capture_tests {
             sync_remote: Default::default(),
             initial: None,
         };
-        remember(&state, &value(&opened).unwrap()).unwrap();
+        remember(&state, &value(&opened).unwrap()).await.unwrap();
         let _core = state.core.lock().unwrap();
         let _active = state.render_gate.clone().try_acquire_owned().unwrap();
         let mut request = std::pin::pin!(compile_output(

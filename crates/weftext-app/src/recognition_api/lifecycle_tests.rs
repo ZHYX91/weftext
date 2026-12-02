@@ -21,7 +21,7 @@ async fn local_reply_read_failure_still_finishes_its_one_accepted_execution() {
         sync_remote: Default::default(),
         initial: None,
     };
-    remember(&state, &document).unwrap();
+    remember(&state, &document).await.unwrap();
     state.exports.lock().unwrap().recognition = Store::new(temporary.path().join("recognition"));
     let request: Start = serde_json::from_value(json!({
         "jobId": uuid::Uuid::new_v4().to_string(),

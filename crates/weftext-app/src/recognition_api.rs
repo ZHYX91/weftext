@@ -1524,14 +1524,20 @@ async fn local_open_result(
 ) -> ApiResult {
     uuid(&req.operation_id)?;
     let context = local_context(&state, &req.target)?;
+    let app = state.clone();
     let document = core_call(&state, move |core| {
         core.with_actor_for_root(&context.scope, &context.root, |core| {
-            core.actor_feature_open_original_node(&context.resource, &req.operation_id, &req.node)
+            let opened = core.actor_feature_open_original_node(
+                &context.resource,
+                &req.operation_id,
+                &req.node,
+            )?;
+            let document = serde_json::to_value(opened)?;
+            crate::remember_with_core(&app, core, &document)?;
+            Ok(document)
         })
     })
     .await?;
-    let document = value(document)?;
-    remember(&state, &document)?;
     Ok(Json(document))
 }
 async fn local_settle(

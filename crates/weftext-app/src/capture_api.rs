@@ -524,7 +524,7 @@ async fn open_result(State(state): State<AppState>, Json(req): Json<OpenResult>)
         })
         .await?,
     )?;
-    remember(&state, &document)?;
+    remember(&state, &document).await?;
     Ok(Json(document))
 }
 async fn flush(State(state): State<AppState>, Json(req): Json<Flush>) -> ApiResult {

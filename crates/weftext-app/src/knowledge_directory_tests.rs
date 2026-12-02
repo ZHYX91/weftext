@@ -100,7 +100,7 @@ fn fixture() -> Fixture {
         initial: None,
     };
     for document in &documents {
-        remember(&state, document).unwrap();
+        crate::remember_with_core(&state, &state.core.lock().unwrap(), document).unwrap();
     }
     for context in &contexts {
         observe(&state, context).unwrap();

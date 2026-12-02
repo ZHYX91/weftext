@@ -1450,7 +1450,7 @@ async fn open_entity(
     if document["kind"] == "managedTrash" {
         document["readOnly"] = json!(true);
     }
-    remember(&state, &document)?;
+    remember(&state, &document).await?;
     Ok(Json(document))
 }
 
@@ -3029,7 +3029,7 @@ async fn save_definition(
     .await;
     match replay {
         Ok(Some(replayed)) => {
-            return definition_write_response(&state, replayed, req.serial, &req.source);
+            return definition_write_response(&state, replayed, req.serial, &req.source).await;
         }
         Ok(None) => {}
         Err(error) => {
@@ -3185,7 +3185,7 @@ async fn save_definition(
         Ok((document, definition, outcome, patch))
     })
     .await?;
-    definition_write_response(&state, write, serial, &before_source)
+    definition_write_response(&state, write, serial, &before_source).await
 }
 
 fn definition_host(
@@ -3307,7 +3307,7 @@ fn replay_saved_definition(
     Ok(Some((document, definition, outcome, patch)))
 }
 
-fn definition_write_response(
+async fn definition_write_response(
     state: &AppState,
     write: DefinitionWrite,
     serial: u64,
@@ -3325,9 +3325,9 @@ fn definition_write_response(
             .unwrap_or(&outcome.receipt.base_id)
     );
     output["committedSource"] = json!(patch.source);
-    let delivered = (|| -> Result<(), ApiError> {
+    let delivered = async {
         let document = value(document.map_err(ApiError::from)?)?;
-        remember(state, &document)?;
+        remember(state, &document).await?;
         output["documentSourceMatchesCommit"] =
             json!(document_matches_committed_source(&document, &patch.source));
         output["document"] = document;
@@ -3335,8 +3335,9 @@ fn definition_write_response(
         output["patches"] = patch_output["patches"].clone();
         output["serial"] = json!(serial);
         output["sourceHash"] = patch_output["sourceHash"].clone();
-        Ok(())
-    })();
+        Ok::<(), ApiError>(())
+    }
+    .await;
     if let Err(error) = delivered {
         output["documentError"] = value(error)?;
     }
@@ -4198,7 +4199,7 @@ mod tests {
         .await);
         let original = document.source.clone();
         let document = serde_json::to_value(document).unwrap();
-        remember(&state, &document).unwrap();
+        remember(&state, &document).await.unwrap();
         let missing = format!(
             "weftext-tag://{}/{}",
             tag.split('/').nth(2).unwrap(),
