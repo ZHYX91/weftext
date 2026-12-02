@@ -2752,13 +2752,13 @@ impl Core {
             let capture = binding.captured.as_ref().unwrap();
             let admitted = facts.resource_admitted(
                 id,
-                &birth.workspace_id,
-                &birth.node_id,
+                &owner.workspace_id,
+                &owner.node_id,
                 &capture.stamp.identity,
             )?;
             result.push(ManagedResourcePreviewItem {
                 resource_id: id.into(),
-                resource_ref: format!("weftext-resource://{}/{id}", birth.workspace_id),
+                resource_ref: format!("weftext-resource://{}/{id}", owner.workspace_id),
                 path: f.path.clone(),
                 bytes,
                 base_id: f.base_id.clone(),
