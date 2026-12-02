@@ -77,6 +77,7 @@ CHECKS = (
     BrowserCheck('test_source_search_pattern_browser.mjs', GATE),
     BrowserCheck('test_query_controls_browser.mjs', GATE, report_directory='query-controls'),
     BrowserCheck('test_ui_locale_components_browser.mjs', GATE, report_directory='locale-components'),
+    BrowserCheck('test_recognition_browser.mjs', GATE, report_directory='recognition'),
     BrowserCheck('test_capture_startup_locale_browser.mjs', GATE),
     BrowserCheck('test_capture_recovery_browser.mjs', GATE, report_directory='capture-recovery'),
 
@@ -90,7 +91,6 @@ CHECKS = (
     BrowserCheck('test_node_contents_browser.mjs', FRONTEND_REPORT),
     BrowserCheck('test_personal_input_storage_browser.mjs', FRONTEND_REPORT_ENV),
     BrowserCheck('test_reading_outline_location_browser.mjs', FRONTEND),
-    BrowserCheck('test_recognition_browser.mjs', FRONTEND_REPORT),
     BrowserCheck('test_ribbon_dock_view_browser.mjs', FRONTEND),
     BrowserCheck('test_source_search_composition_browser.mjs', FRONTEND),
     BrowserCheck('test_task_reminder_components_browser.mjs', FRONTEND_REPORT),

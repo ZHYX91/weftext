@@ -31,7 +31,7 @@ translation_status: source
 
 纯文档改动运行 `python scripts/check.py`。涉及 schema、类型/时间算法或模型时运行 `python scripts/check.py --models`。实现切片增加自己的格式、静态分析和必要测试；跨平台、文件故障、权限、编辑和 Office 输出按真实影响选场景。失败记录实际原因；不通过删断言或改期望掩盖问题。
 
-`python scripts/mvp.py check` 运行全部检查，也可用重复的 `--group` 选择 `source`、`scripts`、`frontend`、`browser`、`cli`、`rust`、`http`。分组不推断改动影响，也不授予未运行组通过。`source` 不要求 Cargo 或 Node；`scripts` 运行脚本合同；`frontend` 安装锁定依赖、测试并构建；`browser` 用已安装的 Chrome／Chromium 运行明确登记的开发前端回归，无需构建 Rust 程序。后三组消费同批冻结产品角色。默认完整入口包括 `browser`，保留原 CLI 在较长 Rust 检查之前的次序，以及全部 HTTP 脚本。真实容量测试集中于 `reminder_device_state::integration_tests::capacity`，仍由完整 Rust 组逐项执行；64／65 成员、1024／1025 输入、合法 ledger 容量和真实 5 秒 permit 均不缩减。
+`python scripts/mvp.py check` 运行全部检查，也可用重复的 `--group` 选择 `source`、`scripts`、`frontend`、`browser`、`cli`、`rust`、`http`。分组不推断改动影响，也不授予未运行组通过。`source` 不要求 Cargo 或 Node；`scripts` 运行脚本合同；`frontend` 安装锁定依赖、测试并构建；`browser` 用已安装的 Chrome／Chromium 运行明确登记的开发前端回归，无需构建 Rust 程序。后三组消费同批冻结产品角色。默认完整入口包括 `browser`，保留原 CLI 在较长 Rust 检查之前的次序，以及全部 HTTP 脚本。识别面板的常规浏览器场景验证当前接口契约、撤权和原结果显示，使用受控业务响应。识别运行时与真实产物由对应产品场景验收。真实容量测试集中于 `reminder_device_state::integration_tests::capacity`，仍由完整 Rust 组逐项执行；64／65 成员、1024／1025 输入、合法 ledger 容量和真实 5 秒 permit 均不缩减。
 
 Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser`，共用一次依赖安装。浏览器组覆盖链接诊断与文档导航迟到、标题组合输入、源码组合输入收尾与撤销／重做、当前选区插入、完整字符跳转、表格边界与工作面板焦点、窄窗布局、源码搜索、Query 参数与同票据取消、组件语言切换。它们注入 Core 夹具，不能证明安装版、真实系统 IME、辅助技术或原生桌面验收。需要明确选择已安装浏览器时，设置 `WEFTEXT_BROWSER_EXECUTABLE`；浏览器模块始终从 `app` 锁定的公开 `playwright-core` 开发依赖加载。`WEFTEXT_BROWSER_REPORT` 可指定源码树外的新绝对证据目录，默认使用独立临时目录。每个脚本的原始 stdout、stderr 和退出事实都保存在同一报告根，失败停止后续脚本并保留原输出；CI 在失败时上传该目录。入口拒绝覆盖已有目录，不下载浏览器。Windows `package` 只运行 `PACKAGE_CHECK_GROUPS` 定义的交付检查，避免重复执行这组开发浏览器夹具；它仍须完成同批 GUI／CLI 的全部交付检查和后续原生验收。
 

@@ -280,6 +280,7 @@ class EntrySelection(unittest.TestCase):
                 ['selected-node', 'scripts/test_work_panel_browser.mjs', str(report / 'work-panel')],
                 ['selected-node', 'scripts/test_query_controls_browser.mjs', str(report / 'query-controls')],
                 ['selected-node', 'scripts/test_ui_locale_components_browser.mjs', str(report / 'locale-components')],
+                ['selected-node', 'scripts/test_recognition_browser.mjs', str(report / 'recognition')],
                 ['selected-node', 'scripts/test_capture_recovery_browser.mjs', str(report / 'capture-recovery')],
             ])
             self.assertIn(['selected-node', 'scripts/test_capture_startup_locale_browser.mjs'], commands)
