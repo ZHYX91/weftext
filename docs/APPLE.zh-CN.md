@@ -64,4 +64,6 @@ python scripts/apple.py probe-apfs --state-root <APFS 上全新的绝对目录> 
 
 工作流还在原 APFS 夹具卷上运行一项仅用于测试的合成私有 profile 试点。它先把保留的输出目录和夹具目录与原生回执核对，只新建一个子目录，并核验原有效所有者、目录模式 `0700`、文件模式 `0600`、无扩展 ACL 及准确的相对位置身份。独立打开的同一锁对象描述符必须在原锁的最后一个描述符关闭前被非阻塞排他 `flock` 拒绝。试点验证 `renameatx_np` 的 `RENAME_EXCL` 保留已占用目标，并把原暂存对象和字节发布到未占用的名称。日志记录发布前暂存文件的 `fsync` 和 `F_FULLFSYNC`，以及发布后两次目录同步。共享作者目录、应用沙箱、同 UID 的其他进程和崩溃恢复均超出这些观察范围。[Darwin 锁实现](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_descrip.c#L5506) · [Apple 排他重命名能力](https://developer.apple.com/documentation/foundation/urlresourcekey/volumesupportsexclusiverenamingkey)
 
+macOS enrollment 可从已获准的 APFS 目录描述符取得只读租约。它保留准确的同卷原 profile 子目录和原 `instance.lock` 打开文件描述，校验所有者、权限和扩展 ACL，并在有界读取准确文件名前后复核两处原位置。租约只协调遵循协议的所有者。Core 仍须独立核定原日志已结算，并接纳所读记录。
+
 依据：[WebKit 带回复消息](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply)、[页面来源](https://developer.apple.com/documentation/webkit/wkframeinfo)、[Apple 目录能力](https://developer.apple.com/documentation/uikit/providing-access-to-directories)、[Xcode 的 Swift package](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode)。

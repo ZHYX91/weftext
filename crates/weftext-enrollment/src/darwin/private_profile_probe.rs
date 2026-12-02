@@ -2,10 +2,13 @@
 //! Directory and flock observations here do not establish an App Sandbox or an
 //! exclusion fence over a same-UID process that ignores the advisory lock.
 
-use super::{DarwinApfsDescriptorKind, DarwinApfsReadIdentity, qualify_apfs_read_descriptor};
+use super::{
+    DarwinApfsDescriptorKind, DarwinApfsReadIdentity, qualify_apfs_read_descriptor,
+    require_absent_acl,
+};
 use crate::darwin::placement::exact_entry_id;
 use std::{
-    ffi::{CStr, c_void},
+    ffi::CStr,
     fmt::Write as _,
     fs::{File, OpenOptions},
     io::{self, Read, Write},
@@ -26,12 +29,6 @@ const OLD_BYTES: &[u8] = b"original APFS collision fixture\n";
 const DIR_FLAGS: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY;
 const CREATE_FILE: libc::c_int = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL;
 const ENTRY_LIMIT: usize = 64;
-const ACL_TYPE_EXTENDED: libc::c_int = 0x00000100; // Darwin <sys/acl.h>
-
-unsafe extern "C" {
-    fn acl_get_fd_np(fd: libc::c_int, acl_type: libc::c_int) -> *mut c_void;
-    fn acl_free(acl: *mut c_void) -> libc::c_int;
-}
 
 struct Observed {
     file: File,
@@ -206,21 +203,6 @@ fn rename_exclusive(parent: &File, from: &CStr, to: &CStr) -> io::Result<()> {
     let fd = parent.as_raw_fd();
     // SAFETY: both fixed names are relative to this same held directory.
     checked(unsafe { libc::renameatx_np(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_EXCL) })
-}
-
-fn require_absent_acl(file: &File) -> io::Result<()> {
-    // SAFETY: Darwin libc takes a live descriptor and returns solely owned storage.
-    let acl = unsafe { acl_get_fd_np(file.as_raw_fd(), ACL_TYPE_EXTENDED) };
-    if !acl.is_null() {
-        // SAFETY: exactly one release of the non-null ACL from libc.
-        checked(unsafe { acl_free(acl) })?;
-        return Err(not_private());
-    }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(libc::ENOENT) {
-        return Ok(());
-    }
-    Err(error)
 }
 
 fn sync(file: &File, step: &str) -> io::Result<()> {

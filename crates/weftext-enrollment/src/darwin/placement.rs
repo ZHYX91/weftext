@@ -1,4 +1,7 @@
-use super::{DarwinApfsDescriptorKind, DarwinApfsReadIdentity, qualify_apfs_read_descriptor};
+use super::{
+    DarwinApfsDescriptorKind, DarwinApfsReadIdentity, qualify_apfs_read_descriptor,
+    require_absent_acl,
+};
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::{File, Metadata};
 use std::io;
@@ -30,6 +33,18 @@ pub struct DarwinApfsReadLeaf {
     directory_entry_budget: usize,
 }
 
+/// One original existing profile with its held read-only instance-lock descriptor.
+/// The advisory lease excludes cooperating profile owners. Core must separately
+/// admit a settled journal and determine which records can be used.
+pub struct DarwinApfsReadLease {
+    support: Arc<Directory>,
+    name: CString,
+    profile: DarwinApfsReadDirectory,
+    original_lock: DarwinApfsReadLeaf,
+    directory_entry_budget: usize,
+    uid: libc::uid_t,
+}
+
 impl DarwinApfsReadDirectory {
     /// The caller must supply the original directory capability and retain any
     /// operating-system access scope that governs its use.
@@ -56,21 +71,12 @@ impl DarwinApfsReadDirectory {
         leaf: &OsStr,
         directory_entry_budget: usize,
     ) -> io::Result<DarwinApfsReadLeaf> {
-        let leaf = leaf.as_bytes();
-        if leaf.is_empty()
-            || leaf.len() >= NATIVE_NAME_CAPACITY
-            || leaf == b"."
-            || leaf == b".."
-            || leaf.contains(&b'/')
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "expected one APFS directory entry name",
-            ));
-        }
-        let leaf = CString::new(leaf)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let (file, identity) = self.0.open_exact(&leaf, directory_entry_budget)?;
+        let leaf = native_leaf(leaf)?;
+        let (file, identity) = self.0.open_exact(
+            &leaf,
+            DarwinApfsDescriptorKind::RegularFile,
+            directory_entry_budget,
+        )?;
         let bound = DarwinApfsReadLeaf {
             parent: Arc::clone(&self.0),
             leaf,
@@ -80,6 +86,78 @@ impl DarwinApfsReadDirectory {
         };
         bound.check_placement()?;
         Ok(bound)
+    }
+
+    /// Hold the exact existing private child and original instance lock using
+    /// only the already authorized root. Fresh profiles are refused.
+    pub fn lease_existing_profile(
+        &self,
+        name: &OsStr,
+        directory_entry_budget: usize,
+    ) -> io::Result<DarwinApfsReadLease> {
+        // SAFETY: getuid/geteuid only read the process's current credentials.
+        let (real, uid) = unsafe { (libc::getuid(), libc::geteuid()) };
+        if uid == 0 || uid != real {
+            return Err(not_private());
+        }
+        let name = native_leaf(name)?;
+        let (profile, _) = self.0.open_exact(
+            &name,
+            DarwinApfsDescriptorKind::Directory,
+            directory_entry_budget,
+        )?;
+        require_private(&profile, uid, 0o700)?;
+        let profile = Self::from_authorized_descriptor(profile)?;
+        let original_lock =
+            profile.open_leaf(OsStr::new("instance.lock"), directory_entry_budget)?;
+        require_private(&original_lock.file, uid, 0o600)?;
+        // SAFETY: the original open file description stays owned by the lease.
+        let status = unsafe {
+            libc::flock(
+                original_lock.file.as_raw_fd(),
+                libc::LOCK_EX | libc::LOCK_NB,
+            )
+        };
+        if status != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let lease = DarwinApfsReadLease {
+            support: Arc::clone(&self.0),
+            name,
+            profile,
+            original_lock,
+            directory_entry_budget,
+            uid,
+        };
+        lease.check()?;
+        Ok(lease)
+    }
+}
+
+impl DarwinApfsReadLease {
+    /// Observe a bounded exact original leaf under the held private lease.
+    pub fn read_leaf(&self, name: &OsStr, maximum_bytes: usize) -> io::Result<Vec<u8>> {
+        self.check()?;
+        let leaf = self.profile.open_leaf(name, self.directory_entry_budget)?;
+        require_private(&leaf.file, self.uid, 0o600)?;
+        let bytes = leaf.read_bounded(maximum_bytes)?;
+        require_private(&leaf.file, self.uid, 0o600)?;
+        self.check()?;
+        Ok(bytes)
+    }
+
+    fn check(&self) -> io::Result<()> {
+        let (current, identity) = self.support.open_exact(
+            &self.name,
+            DarwinApfsDescriptorKind::Directory,
+            self.directory_entry_budget,
+        )?;
+        if identity != self.profile.0.identity {
+            return Err(changed());
+        }
+        require_private(&current, self.uid, 0o700)?;
+        self.original_lock.check_placement()?;
+        require_private(&self.original_lock.file, self.uid, 0o600)
     }
 }
 
@@ -114,9 +192,11 @@ impl DarwinApfsReadLeaf {
     }
 
     fn check_placement(&self) -> io::Result<()> {
-        let (_, current) = self
-            .parent
-            .open_exact(&self.leaf, self.directory_entry_budget)?;
+        let (_, current) = self.parent.open_exact(
+            &self.leaf,
+            DarwinApfsDescriptorKind::RegularFile,
+            self.directory_entry_budget,
+        )?;
         if current != self.identity || qualify_apfs_read_descriptor(&self.file)? != self.identity {
             return Err(changed());
         }
@@ -128,13 +208,18 @@ impl Directory {
     fn open_exact(
         &self,
         leaf: &CStr,
+        expected_kind: DarwinApfsDescriptorKind,
         directory_entry_budget: usize,
     ) -> io::Result<(File, DarwinApfsReadIdentity)> {
         if qualify_apfs_read_descriptor(&self.file)? != self.identity {
             return Err(changed());
         }
-        let observed = exact_entry_id(&self.file, leaf, libc::DT_REG, directory_entry_budget)?;
-        let file = open_relative(&self.file, leaf, libc::O_NONBLOCK)?;
+        let (entry_kind, flags) = match expected_kind {
+            DarwinApfsDescriptorKind::Directory => (libc::DT_DIR, libc::O_DIRECTORY),
+            DarwinApfsDescriptorKind::RegularFile => (libc::DT_REG, libc::O_NONBLOCK),
+        };
+        let observed = exact_entry_id(&self.file, leaf, entry_kind, directory_entry_budget)?;
+        let file = open_relative(&self.file, leaf, flags)?;
         let identity = qualify_apfs_read_descriptor(&file)?;
         if file.metadata()?.dev() != self.device
             || identity.volume_uuid != self.identity.volume_uuid
@@ -144,12 +229,42 @@ impl Directory {
                 "relative APFS read crossed a volume",
             ));
         }
-        if identity.kind != DarwinApfsDescriptorKind::RegularFile || identity.object_id != observed
-        {
+        if identity.kind != expected_kind || identity.object_id != observed {
             return Err(changed());
         }
         Ok((file, identity))
     }
+}
+
+fn native_leaf(leaf: &OsStr) -> io::Result<CString> {
+    let bytes = leaf.as_bytes();
+    if bytes.is_empty()
+        || bytes.len() >= NATIVE_NAME_CAPACITY
+        || bytes == b"."
+        || bytes == b".."
+        || bytes.contains(&b'/')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected one APFS directory entry name",
+        ));
+    }
+    CString::new(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
+}
+
+fn require_private(file: &File, uid: libc::uid_t, mode: u32) -> io::Result<()> {
+    let metadata = file.metadata()?;
+    if metadata.uid() != uid || metadata.mode() & 0o7777 != mode {
+        return Err(not_private());
+    }
+    require_absent_acl(file)
+}
+
+fn not_private() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "APFS profile owner or mode is not private",
+    )
 }
 
 fn open_relative(directory: &File, name: &CStr, flags: libc::c_int) -> io::Result<File> {
@@ -283,7 +398,119 @@ fn changed() -> io::Error {
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::symlink;
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, symlink};
+
+    fn private_profile(parent: &std::path::Path) -> io::Result<std::path::PathBuf> {
+        let profile = parent.join("PrivateProfile");
+        fs::DirBuilder::new().mode(0o700).create(&profile)?;
+        for (name, bytes) in [
+            ("instance.lock", b"".as_slice()),
+            ("original.json", b"original"),
+        ] {
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(profile.join(name))?
+                .write_all(bytes)?;
+        }
+        Ok(profile)
+    }
+
+    #[test]
+    fn original_readonly_lock_excludes_an_independent_holder_and_bounds_exact_bytes()
+    -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let profile = private_profile(fixture.path())?;
+        let support =
+            DarwinApfsReadDirectory::from_authorized_descriptor(File::open(fixture.path())?)?;
+        let name = OsStr::new("PrivateProfile");
+        let lease = support.lease_existing_profile(name, 16)?;
+        assert_eq!(
+            support
+                .lease_existing_profile(name, 16)
+                .err()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            lease.read_leaf(OsStr::new("original.json"), 8)?,
+            b"original"
+        );
+        assert_eq!(
+            lease
+                .read_leaf(OsStr::new("original.json"), 7)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::FileTooLarge
+        );
+        assert!(lease.read_leaf(OsStr::new("Original.json"), 16).is_err());
+        assert!(lease.read_leaf(OsStr::new("../original.json"), 16).is_err());
+        assert!(
+            support
+                .lease_existing_profile(OsStr::new("privateprofile"), 16)
+                .is_err()
+        );
+        fs::set_permissions(&profile, fs::Permissions::from_mode(0o750))?;
+        assert_eq!(
+            lease
+                .read_leaf(OsStr::new("original.json"), 16)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        fs::set_permissions(&profile, fs::Permissions::from_mode(0o700))?;
+        assert!(
+            support
+                .lease_existing_profile(OsStr::new("missing"), 16)
+                .is_err()
+        );
+        assert!(!fixture.path().join("missing").exists());
+        drop(lease);
+        assert!(support.lease_existing_profile(name, 16).is_ok());
+        assert_eq!(fs::read(profile.join("original.json"))?, b"original");
+        Ok(())
+    }
+
+    #[test]
+    fn readonly_lease_refuses_a_replaced_lock_or_profile_even_with_equal_bytes() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let profile = private_profile(fixture.path())?;
+        let support =
+            DarwinApfsReadDirectory::from_authorized_descriptor(File::open(fixture.path())?)?;
+        let name = OsStr::new("PrivateProfile");
+        let lock = profile.join("instance.lock");
+        let lease = support.lease_existing_profile(name, 16)?;
+        fs::rename(&lock, profile.join("old.lock"))?;
+        assert!(support.lease_existing_profile(name, 16).is_err());
+        assert!(!lock.exists());
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&lock)?;
+        assert_eq!(
+            lease
+                .read_leaf(OsStr::new("original.json"), 16)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        drop(lease);
+        let lease = support.lease_existing_profile(name, 16)?;
+        fs::rename(&profile, fixture.path().join("OriginalProfile"))?;
+        private_profile(fixture.path())?;
+        assert_eq!(
+            lease
+                .read_leaf(OsStr::new("original.json"), 16)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        Ok(())
+    }
 
     #[test]
     fn only_exact_relative_regular_leaf_reads_under_the_original_directory() -> io::Result<()> {

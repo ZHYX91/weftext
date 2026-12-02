@@ -80,7 +80,7 @@ mod darwin;
 #[cfg(target_os = "macos")]
 pub use darwin::{
     DarwinApfsDescriptorKind, DarwinApfsReadDirectory, DarwinApfsReadIdentity, DarwinApfsReadLeaf,
-    qualify_apfs_read_descriptor,
+    DarwinApfsReadLease, qualify_apfs_read_descriptor,
 };
 
 #[cfg(target_os = "linux")]

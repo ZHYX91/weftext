@@ -1,3 +1,4 @@
+use std::ffi::c_void;
 use std::fs::File;
 use std::io;
 use std::mem::{MaybeUninit, size_of};
@@ -5,13 +6,39 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 
 mod placement;
-pub use placement::{DarwinApfsReadDirectory, DarwinApfsReadLeaf};
+pub use placement::{DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease};
 
 #[cfg(test)]
 mod private_profile_probe;
 
 const ATTRIBUTE_HEADER: usize = size_of::<u32>() + size_of::<libc::attribute_set_t>();
 const VOLUME_UUID_OFFSET: usize = ATTRIBUTE_HEADER + size_of::<libc::vol_capabilities_attr_t>();
+const ACL_TYPE_EXTENDED: libc::c_int = 0x00000100; // Darwin <sys/acl.h>
+
+unsafe extern "C" {
+    fn acl_get_fd_np(fd: libc::c_int, acl_type: libc::c_int) -> *mut c_void;
+    fn acl_free(acl: *mut c_void) -> libc::c_int;
+}
+
+fn require_absent_acl(file: &File) -> io::Result<()> {
+    // SAFETY: Darwin libc takes a live descriptor and returns owned storage.
+    let acl = unsafe { acl_get_fd_np(file.as_raw_fd(), ACL_TYPE_EXTENDED) };
+    if !acl.is_null() {
+        // SAFETY: exactly one release of the non-null ACL from libc.
+        if unsafe { acl_free(acl) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "extended APFS ACL is present",
+        ));
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ENOENT) {
+        return Ok(());
+    }
+    Err(error)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DarwinApfsDescriptorKind {
