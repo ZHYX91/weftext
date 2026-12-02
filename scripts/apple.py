@@ -344,8 +344,6 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
     record["selectedSimulatorTools"] = tools
     save(run, record)
     base = [tools["simctl"]]
-    for command in ("create", "bootstatus", "shutdown"):
-        run_command(base + ["help", command], run, "simulator-help-" + command, env, 30, record, package)
     runtimes = strict_inventory(run_command(base + ["list", "runtimes", "--json"], run,
                                "simulator-runtimes", env, 60, record, package))
     architecture = record["hostArchitecture"]

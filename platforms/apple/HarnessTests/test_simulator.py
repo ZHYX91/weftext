@@ -262,15 +262,17 @@ class BuildQualificationTests(unittest.TestCase):
                 simulator_commands = [label for argv, label in commands if Path(argv[0]).name == "simctl"]
                 self.assertEqual(qualify.call_count, int(simulator_tests))
                 if simulator_tests:
-                    self.assertEqual(simulator_commands, [
-                        "simulator-help-create", "simulator-help-bootstatus",
-                        "simulator-help-shutdown", "simulator-runtimes",
-                    ])
+                    self.assertEqual(simulator_commands, ["simulator-runtimes"])
                 else:
                     self.assertEqual(simulator_commands, [])
                 receipt = json.loads(next(state.glob("*/result.json")).read_text(encoding="utf-8"))
                 self.assertEqual(receipt["state"], "failed" if simulator_tests else "passed")
                 self.assertEqual(receipt["mechanismValidation"]["iOSSimulatorRuntime"], "not run")
+                if simulator_tests:
+                    self.assertFalse(receipt["simulator"]["createAttempted"])
+                    self.assertFalse(receipt["simulator"]["bootAttempted"])
+                    self.assertIsNone(receipt["simulator"]["udid"])
+                    self.assertFalse(receipt["simulator"]["cleanupUnknown"])
 
 
 class CommandProcess:
