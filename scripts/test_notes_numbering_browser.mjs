@@ -131,7 +131,10 @@ async function numbering(page, isHosted) {
   const endpoint = isHosted ? '/api/hosted/editor/preview' : '/api/editor/preview', response = page.waitForResponse(reply => reply.url().endsWith(endpoint) && reply.status() === 200);
   await click(page, '预览文档编号'); const preview = await (await response).json(); assert.ok(preview.ok && preview.tree); assert.equal(await page.getByRole('dialog').getByText(/一、重复标题：无编号 →/).count(), 2);
   await click(page, '应用到文档（一次草稿修改）'); await sourceChanged(page, { includes: ['weftext:heading-numbering'] }, isHosted);
-  const beforePersonal = await rawSource(page, isHosted); await page.getByLabel('此篇个人辅助序号显示', { exact: true }).selectOption('show'); await click(page, '关闭');
+  const beforePersonal = await rawSource(page, isHosted), personal = page.getByLabel('此篇个人辅助序号显示', { exact: true });
+  assert.equal(await personal.isEnabled(), true, 'personal display remains available for the same readable note after the document edit');
+  assert.equal(await page.getByRole('button', { name: '应用到文档（一次草稿修改）', exact: true }).isDisabled(), true, 'the prior author preview cannot be reused after its source changed');
+  await page.getByLabel('此篇个人辅助序号显示', { exact: true }).selectOption('show'); await click(page, '关闭');
   assert.equal(await rawSource(page, isHosted), beforePersonal);
   return beforePersonal;
 }

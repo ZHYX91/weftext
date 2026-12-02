@@ -6,6 +6,7 @@ import { history, isolateHistory, undo, redo } from "@codemirror/commands";
 import { createSourceState, type SourceEditorEvent, type SourcePatch, type SourceSelection } from "./editor";
 import { writingRange, WritingController, type WritingMap, type WritingResult, type WritingBuffer } from "./writing";
 import type { RenderNode } from "./types";
+import { NumberingController } from "./numbering-panel";
 import { documentNotesHost, numberingHost, numberingPreviewHeadings, personalNumberingKeys, personalNumberingVisible, type AuthoringPanelsEnvironment, type AuthoringProjection } from "./authoring-panels-adapter";
 
 function native(key: string, role: string, content: string, source: string, from: number, to: number, children?: RenderNode[]): RenderNode {
@@ -59,6 +60,20 @@ test("numbering opens a pure native afterSource preview before one shared Draft/
   const h = harness(), host = numberingHost(h.env, personal);
   try { const preview = await host.preview(action); assert.deepEqual(h.calls, ["pure-edit", "compile-proposal"]); assert.equal(h.editor.source, "= 标题"); assert.equal(preview.headings?.[0].after, "一"); await host.apply(action); assert.deepEqual(h.calls, ["pure-edit", "compile-proposal", "apply-edit"]); assert.equal(h.editor.source, preview.afterSource); h.editor.undo(); assert.equal(h.editor.source, "= 标题"); }
   finally { h.controller.dispose(); }
+});
+test("personal display survives a same-session draft edit without reviving author preview or revoked access", async () => {
+  const h = harness(), values = new Map<string, string>(); let display = false;
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
+  const host = numberingHost(h.env, { ...personal, display: value => { display = value; } }), panel = new NumberingController(host, storage);
+  try {
+    panel.change(action); await panel.prepare(); assert.ok(panel.preview); await panel.apply();
+    assert.equal(panel.available, true); assert.equal(panel.canPropose, false);
+    panel.setPersonal("show"); assert.equal(display, true); assert.equal(values.get(personal.noteKey), "show");
+    await assert.rejects(panel.apply()); await assert.rejects(panel.prepare());
+    h.revoke(); assert.equal(panel.available, false);
+    assert.throws(() => panel.setPersonal("hide")); assert.throws(() => panel.setPersonalDefault(true));
+    assert.equal(values.get(personal.noteKey), "show"); assert.equal(values.has(personal.defaultKey), false);
+  } finally { h.controller.dispose(); }
 });
 test("pending endnote qualification never bypasses the independent author write right", async () => {
   const h = harness();

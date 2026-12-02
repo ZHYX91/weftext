@@ -59,6 +59,7 @@ export class NumberingController {
     valid = true;
     private generation = 0;
     private readonly binding: string;
+    private retired = false;
     constructor(readonly host: NumberingHost, private storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = localStorage) {
         this.action = structuredClone(host.inspection().settings ?? { scheme: "decimal", start: 1, maxLevel: 9, excludeLabels: [] });
         this.binding = host.binding?.() ?? "";
@@ -68,7 +69,10 @@ export class NumberingController {
     }
     get personalVisible(): boolean { return this.personal === "default" ? this.storage.getItem(this.host.personalDefaultKey) === "show" : this.personal === "show"; }
     get personalDefaultVisible(): boolean { return this.storage.getItem(this.host.personalDefaultKey) === "show"; }
-    get available(): boolean { return this.host.readable?.() !== false && (this.host.binding?.() ?? "") === this.binding; }
+    get available(): boolean {
+        if (this.host.readable?.() === false || (this.host.binding?.() ?? "") !== this.binding) this.retired = true;
+        return !this.retired;
+    }
     get canPropose(): boolean { const inspection = this.host.inspection(); return this.available && (inspection.editable || inspection.frozenEndnotesRequired); }
     invalidate(): void { this.preview = null; this.valid = false; this.generation++; }
     observeSurface(element: HTMLElement, changed: () => void): () => void {
@@ -83,6 +87,7 @@ export class NumberingController {
         }) ?? (() => { });
     }
     setPersonal(mode: "default" | "show" | "hide"): void {
+        if (!this.available) throw new UiError(uiMessage("numberingPanel.noteOrReadPermissionChanged"));
         if (mode === "default")
             this.storage.removeItem(this.host.personalNoteKey);
         else
@@ -90,7 +95,7 @@ export class NumberingController {
         this.personal = mode;
         this.host.displayPersonal(this.personalVisible);
     }
-    setPersonalDefault(enabled: boolean): void { this.storage.setItem(this.host.personalDefaultKey, enabled ? "show" : "hide"); this.host.displayPersonal(this.personalVisible); }
+    setPersonalDefault(enabled: boolean): void { if (!this.available) throw new UiError(uiMessage("numberingPanel.noteOrReadPermissionChanged")); this.storage.setItem(this.host.personalDefaultKey, enabled ? "show" : "hide"); this.host.displayPersonal(this.personalVisible); }
     change(action: HeadingNumberingIntent): void {
         if (this.busy || !this.available || this.host.composing?.())
             throw new UiError(uiMessage("numberingPanel.previewOrCompositionPending"));

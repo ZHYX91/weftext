@@ -141,7 +141,9 @@ export function numberingHost(environment: AuthoringPanelsEnvironment, personal:
         },
         personalDefaultKey: personal.defaultKey, personalNoteKey: personal.noteKey, displayPersonal: personal.display,
         readable: environment.readable, composing: () => controller.state.composing,
-        binding: () => { const now = controller.snapshot; return JSON.stringify([now.sessionId, now.serial, now.generation]); },
+        // Personal preferences belong to the still-readable document session, not
+        // the mutable source revision. Author actions remain fenced by current().
+        binding: () => controller.snapshot.sessionId,
         authorInputs: () => controller.authorInputs(), closeGuard: guard => controller.registerCloseGuard(guard),
         observeState: (element: HTMLElement, update: () => void) => controller.observeSurface(element, update),
     };
