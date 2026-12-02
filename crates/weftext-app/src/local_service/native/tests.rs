@@ -219,6 +219,57 @@ async fn original_status_media_and_binary_body_are_preserved_with_a_delivery_bud
     );
 }
 
+#[tokio::test]
+async fn native_reply_bytes_equal_the_original_base64_envelope() {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PreviousReply<'a> {
+        schema_version: u32,
+        request_id: &'a str,
+        #[serde(flatten)]
+        binding: &'a SurfaceBinding,
+        status: u16,
+        content_type: Option<&'a str>,
+        body_base64: String,
+    }
+
+    const MEDIA: &str = "application/octet-stream; tag=\"input\"";
+    let request_id = new_id();
+    let bound = Arc::new(binding());
+    let budget = Arc::new(Semaphore::new(MAX_REPLY_BYTES));
+    for size in [0, 1, 2, 3, 767, 768, 769, 65_537] {
+        let body: Vec<u8> = (0..size).map(|index| index as u8).collect();
+        let raw = body.clone();
+        let router = Router::new().route(
+            "/api/bootstrap",
+            get(
+                move || async move { (StatusCode::CONFLICT, [(header::CONTENT_TYPE, MEDIA)], raw) },
+            ),
+        );
+        let request = Request::get("/api/bootstrap").body(Body::empty()).unwrap();
+        let actual = execute(
+            router,
+            request,
+            request_id.clone(),
+            bound.clone(),
+            budget.clone(),
+        )
+        .await
+        .unwrap();
+        let previous = serde_json::to_vec(&PreviousReply {
+            schema_version: WIRE_VERSION,
+            request_id: &request_id,
+            binding: &bound,
+            status: StatusCode::CONFLICT.as_u16(),
+            content_type: Some(MEDIA),
+            body_base64: STANDARD.encode(body),
+        })
+        .unwrap();
+        assert_eq!(actual.bytes, previous, "native reply at body length {size}");
+    }
+    assert_eq!(budget.available_permits(), MAX_REPLY_BYTES);
+}
+
 #[cfg(not(windows))]
 #[tokio::test]
 async fn in_process_start_keeps_the_existing_local_backend_authority() {

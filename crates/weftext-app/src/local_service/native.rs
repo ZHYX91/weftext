@@ -11,8 +11,8 @@ use axum::{
     body::{Body, HttpBody, to_bytes},
     http::{Method, Request, header},
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
-use serde::{Deserialize, Serialize};
+use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
+use serde::{Deserialize, Serialize, Serializer};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, io,
@@ -630,7 +630,12 @@ struct Reply<'a> {
     binding: &'a SurfaceBinding,
     status: u16,
     content_type: Option<&'a str>,
-    body_base64: String,
+    #[serde(rename = "bodyBase64", serialize_with = "serialize_reply_body")]
+    body: &'a [u8],
+}
+
+fn serialize_reply_body<S: Serializer>(body: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(&Base64Display::new(body, &STANDARD))
 }
 
 async fn execute(
@@ -673,9 +678,11 @@ async fn execute(
         binding: &binding,
         status: parts.status.as_u16(),
         content_type: media,
-        body_base64: STANDARD.encode(body),
+        body: &body,
     };
-    let bytes = serde_json::to_vec(&reply).map_err(|_| DispatchError::ResultUnknown)?;
+    // Encode into the final JSON without a separate whole-body base64 String.
+    let mut bytes = Vec::with_capacity(REPLY_OVERHEAD + body.len().div_ceil(3) * 4);
+    serde_json::to_writer(&mut bytes, &reply).map_err(|_| DispatchError::ResultUnknown)?;
     if bytes.len() > credit.num_permits() {
         return Err(DispatchError::ResultUnknown);
     }
