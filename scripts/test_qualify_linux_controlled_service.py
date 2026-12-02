@@ -22,28 +22,52 @@ class ControlledQualification(unittest.TestCase):
                 "revisionId": "33333333-3333-4333-a333-333333333333"}
         release = {"matchedOriginalSession": True, "staleRenderStatus": 400, "staleRenderCode": "invalid_request",
                    "staleOpenStatus": 409, "staleOpenCode": "sessionMissing", "freshRenderedHtmlSha256": "a" * 64}
-        value = {"kind": "weftext-controlled-native-host-qa/v3", "sourceSha256": source_sha,
+        expected = {"settlementOperationId": "45555555-5555-4555-9555-555555555555",
+                    "draftSourceSha256": "1" * 64, "continuedSourceSha256": "2" * 64}
+        contract = {"wireVersion": 1, "bindingMatched": True, "callCount": 15}
+        editor = {"draftEvidence": "authorDraft", "draftSourceSha256": expected["draftSourceSha256"],
+                  "continuedSourceSha256": expected["continuedSourceSha256"], "editorRenderedHtmlSha256": "3" * 64,
+                  "queryLabel": "weftext-query-native-pilot", "queryState": "unadmitted", "changedWitnessCode": "draftChanged",
+                  "continuedInputRevision": 2, "savedSourcePreserved": True}
+        settlement = {"operationId": expected["settlementOperationId"], "requestKind": "save", "originalWireSha256": "4" * 64,
+                      "unofferedKindCode": "nativeLocalOperationUnavailable", "saveNotDispatched": True,
+                      "statusAfterReopen": "resolved"}
+        value = {"kind": "weftext-controlled-native-host-qa/v4", "sourceSha256": source_sha,
                  "rendered": True, "sameProfileReopened": True, "competingWriterRejected": True,
                  "outsideRootRejected": True, "renderedHtmlSha256": "c" * 64, "assetManifestSha256": "d" * 64,
-                 "nativeSave": save, "sessionRelease": release}
-        self.assertEqual(qualification.verify_native_host(value, source_sha, operation, saved_sha), value)
+                 "nativeSave": save, "sessionRelease": release, "surfaceContract": contract,
+                 "nativeEditor": editor, "operationSettlement": settlement}
+
+        def verify(receipt):
+            return qualification.verify_native_host(receipt, source_sha, operation, saved_sha, expected)
+
+        self.assertEqual(verify(value), value)
         for invalid in ({"sourceSha256": "a" * 64}, {"competingWriterRejected": False},
                         {"sameProfileReopened": False}, {"rendered": 1}, {"assetManifestSha256": 4},
-                        {"kind": "weftext-controlled-native-host-qa/v2"}, {"nativeSave": None}):
+                        {"kind": "weftext-controlled-native-host-qa/v3"}, {"nativeSave": None}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "Incomplete"):
-                qualification.verify_native_host({**value, **invalid}, source_sha, operation, saved_sha)
+                verify({**value, **invalid})
         for invalid in ({"matchedOriginalSession": False}, {"staleRenderStatus": 200},
                         {"staleRenderCode": "compiler_unavailable"}, {"staleOpenStatus": 400},
                         {"staleOpenCode": "outsideRoot"}, {"freshRenderedHtmlSha256": "missing"}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "original session release"):
-                qualification.verify_native_host({**value, "sessionRelease": {**release, **invalid}},
-                                                 source_sha, operation, saved_sha)
+                verify({**value, "sessionRelease": {**release, **invalid}})
         for invalid in ({"operationId": "another"}, {"savedSourceSha256": source_sha},
                         {"replyAbandoned": False}, {"status": "saved"}, {"retainedResultVersions": 2},
                         {"retainedResultVersions": True}, {"revisionId": "missing"}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "original native Save"):
-                qualification.verify_native_host({**value, "nativeSave": {**save, **invalid}},
-                                                 source_sha, operation, saved_sha)
+                verify({**value, "nativeSave": {**save, **invalid}})
+        for name, original, failure, invalid_values in (
+            ("surfaceContract", contract, "surface contract", ({"callCount": 14}, {"bindingMatched": False})),
+            ("nativeEditor", editor, "native Draft", ({"draftEvidence": "savedView"}, {"draftSourceSha256": saved_sha},
+             {"continuedSourceSha256": expected["draftSourceSha256"]}, {"queryState": "admitted"},
+             {"continuedInputRevision": 1}, {"changedWitnessCode": "unknown"}, {"savedSourcePreserved": False})),
+            ("operationSettlement", settlement, "never-dispatched", ({"operationId": operation},
+             {"originalWireSha256": "not a digest"}, {"saveNotDispatched": False}, {"statusAfterReopen": "committed"})),
+        ):
+            for invalid in invalid_values:
+                with self.subTest(section=name, invalid=invalid), self.assertRaisesRegex(RuntimeError, failure):
+                    verify({**value, name: {**original, **invalid}})
 
     def test_exact_run_and_own_unit_coordinates(self):
         stage, unit, coordinate, group = qualification.paths("123-4")

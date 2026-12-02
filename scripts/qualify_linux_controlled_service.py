@@ -43,6 +43,14 @@ SYSTEMD_FIELDS = ("Id", "Description", "ControlGroup", "LoadState", "ActiveState
                   "MainPID", "ExecMainCode", "ExecMainStatus", "Result")
 EVIDENCE_LIMIT = 16 * 1024 * 1024
 NATIVE_SAVE_SUFFIX = "\r\n\r\nNative original-save recovery · 原稿 😀\r\n".encode("utf-8")
+NATIVE_DRAFT_SUFFIX = (
+    "\r\n\r\n= Native draft recovery witness\r\n\r\n未提交草稿，原稿完整 😀\r\n\r\n"
+    '#metadata((kind: "weftext.query", key: "f8597b15-6b7f-4a6a-9b52-c2732730fe41", '
+    'binding: (schema: "weftext-config://58c47256-bfce-4d29-a037-b83a3a644fb0/schema", '
+    'revision: "8a81e35f-ad48-4c12-af4f-3d2607102fa9", language: "weftext.query.cel.v1"), '
+    'where: "true")) <weftext-query-native-pilot>\r\n'
+)
+NATIVE_DRAFT_CONTINUATION = "\r\n续接同一原草稿，不提交原稿。 😀\r\n"
 
 
 def require(condition, message):
@@ -372,15 +380,23 @@ def supervisor(stage, coordinates, group):
                 "The Hosted probe changed the original synthetic source")
         expected.update(NATIVE_SAVE_SUFFIX)
         saved_sha = expected.hexdigest()
+        settlement_id = str(uuid.uuid4())
+        editor_fixture = {"settlementOperationId": settlement_id, "draftSuffix": NATIVE_DRAFT_SUFFIX,
+                          "continuationSuffix": NATIVE_DRAFT_CONTINUATION}
+        expected.update(NATIVE_DRAFT_SUFFIX.encode("utf-8"))
+        draft_sha = expected.hexdigest()
+        expected.update(NATIVE_DRAFT_CONTINUATION.encode("utf-8"))
+        editor_expected = {"settlementOperationId": settlement_id, "draftSourceSha256": draft_sha,
+                           "continuedSourceSha256": expected.hexdigest()}
         with ((stage / "native-host.stdout.log").open("xb") as out,
               (stage / "native-host.stderr.log").open("xb") as err):
             command(*user_command(user, str(stage / "native-host"), value["serviceEnrollment"],
                                   value["dataDir"], value["workerBrokerPolicy"], str(stage / "root/library"),
                                   str(stage / "ordinary.typ"), value["sourceSha256"], operation_id,
-                                  base64.b64encode(NATIVE_SAVE_SUFFIX).decode("ascii")),
+                                  base64.b64encode(NATIVE_SAVE_SUFFIX).decode("ascii"), json.dumps(editor_fixture)),
                     stdout=out, stderr=err, timeout=60, env=private_env())
         native = verify_native_host(json_file(stage / "native-host.stdout.log"), value["sourceSha256"],
-                                    operation_id, saved_sha)
+                                    operation_id, saved_sha, editor_expected)
         require(digest(source_path) == saved_sha, "The supervisor's native Save byte readback differs")
         result["nativeHost"] = native
         result["passed"] = True
@@ -411,9 +427,9 @@ def supervisor(stage, coordinates, group):
     return 0 if result["passed"] else 1
 
 
-def verify_native_host(receipt, source_sha, operation_id, saved_sha):
+def verify_native_host(receipt, source_sha, operation_id, saved_sha, editor_expected):
     require(isinstance(receipt, dict)
-            and receipt.get("kind") == "weftext-controlled-native-host-qa/v3"
+            and receipt.get("kind") == "weftext-controlled-native-host-qa/v4"
             and receipt.get("sourceSha256") == source_sha
             and all(receipt.get(field) is True for field in ("rendered", "sameProfileReopened",
                                                              "competingWriterRejected", "outsideRootRejected"))
@@ -438,6 +454,31 @@ def verify_native_host(receipt, source_sha, operation_id, saved_sha):
             and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
                              saved["revisionId"]),
             "Incomplete original native Save and recovery receipt")
+    contract = receipt.get("surfaceContract")
+    require(isinstance(contract, dict) and type(contract.get("wireVersion")) is int
+            and contract["wireVersion"] == 1 and contract.get("bindingMatched") is True
+            and type(contract.get("callCount")) is int and contract["callCount"] == 15,
+            "Incomplete native surface contract receipt")
+    editor = receipt.get("nativeEditor")
+    require(isinstance(editor, dict) and editor.get("draftEvidence") == "authorDraft"
+            and editor.get("draftSourceSha256") == editor_expected["draftSourceSha256"]
+            and editor.get("continuedSourceSha256") == editor_expected["continuedSourceSha256"]
+            and len({saved_sha, editor["draftSourceSha256"], editor["continuedSourceSha256"]}) == 3
+            and isinstance(editor.get("editorRenderedHtmlSha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", editor["editorRenderedHtmlSha256"])
+            and editor.get("queryLabel") == "weftext-query-native-pilot" and editor.get("queryState") == "unadmitted"
+            and editor.get("changedWitnessCode") == "draftChanged"
+            and type(editor.get("continuedInputRevision")) is int and editor["continuedInputRevision"] == 2
+            and editor.get("savedSourcePreserved") is True,
+            "Incomplete original native Draft and editor cut receipt")
+    settlement = receipt.get("operationSettlement")
+    require(isinstance(settlement, dict) and settlement.get("operationId") == editor_expected["settlementOperationId"]
+            and settlement["operationId"] != operation_id and settlement.get("requestKind") == "save"
+            and isinstance(settlement.get("originalWireSha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", settlement["originalWireSha256"])
+            and settlement.get("unofferedKindCode") == "nativeLocalOperationUnavailable"
+            and settlement.get("saveNotDispatched") is True and settlement.get("statusAfterReopen") == "resolved",
+            "Incomplete never-dispatched native settlement receipt")
     return receipt
 
 
