@@ -3,7 +3,7 @@
 Supply a newly built executable explicitly. Every scan uses the actual rendering
 and proofreading workers. Owned libraries, state, HTTP records and process logs
 are retained; this suite does not establish browser, Office or IME acceptance.
-Only the tests declared below run, including through unittest discovery.
+Only the tests declared below run.
 """
 import uuid
 from _creation_result import created_document
@@ -17,12 +17,11 @@ import sys
 import tempfile
 import unittest
 
-import test_hosted as hosted_harness
+from _hosted_fixture import Server, digest, uid
 from test_hosted_library import HostedLibrary
 
 
 ARTIFACT_PARENT = None
-EXECUTABLE = None
 MARKER = 'LCSharedDictionaryToken'
 MESSAGE = 'OWNED_PRIVATE_SHARED_DICTIONARY_SENTINEL'
 
@@ -41,11 +40,11 @@ def dictionary(version='1'):
         'scopedAllowlist': []}
 
 
-class EvidenceServer(hosted_harness.Server):
-    def __init__(self, args, prefix, hosted=False):
+class EvidenceServer(Server):
+    def __init__(self, executable, args, prefix, hosted=False):
         self.prefix = prefix
         self.closed = False
-        super().__init__(args, hosted=hosted)
+        super().__init__(executable, args, hosted=hosted)
 
     def close(self):
         if self.closed:
@@ -66,9 +65,6 @@ class SharedProcessingIntegration(HostedLibrary):
     def setUpClass(cls):
         cls.evidence = Path(tempfile.mkdtemp(prefix='weftext-v061-processing-integration-',
                                              dir=ARTIFACT_PARENT))
-        retained_json(cls.evidence / 'candidate.json', {
-            'executable': str(EXECUTABLE),
-            'sha256': hashlib.sha256(EXECUTABLE.read_bytes()).hexdigest()})
         print(f'Shared processing fixtures (retained): {cls.evidence}', flush=True)
 
     def record(self, route, request, code, response, actor):
@@ -78,55 +74,53 @@ class SharedProcessingIntegration(HostedLibrary):
                                     ensure_ascii=False) + '\n')
 
     def setUp(self):
+        candidate = self.evidence / 'candidate.json'
+        if not candidate.exists():
+            retained_json(candidate, {
+                'executable': str(self.executable),
+                'sha256': hashlib.sha256(self.executable.read_bytes()).hexdigest()})
         self.folder = self.evidence / self._testMethodName
         self.folder.mkdir()
         self.data = self.folder / 'state'
         self.root = self.folder / 'library'
-        self.server = None
-        local = EvidenceServer([ '--data-dir', str(self.data)],
-                               self.folder / 'bootstrap')
-        try:
+        self.addCleanup(self.close)
+        with EvidenceServer(self.executable, ['--data-dir', str(self.data)],
+                            self.folder / 'bootstrap') as local:
             def call(route, request):
                 code, result, _ = local.call(route, request)
                 self.record(route, request, code, result, 'owned-bootstrap')
                 self.assertEqual(code, 200, result)
                 return result
-            call('/api/library/create', {'path': str(self.root), 'operationId': hosted_harness.uid()})
+            call('/api/library/create', {'path': str(self.root), 'operationId': uid()})
             self.docs = {}
             for name, text in (('Shared', MARKER), ('Other', '独立的原稿😀')):
                 doc = created_document(call('/api/note/create', {'root': str(self.root), 'parent': str(self.root),
-                    'name': name, 'operationId': hosted_harness.uid()}))
+                    'name': name, 'operationId': uid()}))
                 source = doc['source'] + '\n\n' + text + '\n'
                 call('/api/save', {'sessionId': doc['sessionId'], 'baseId': doc['baseId'],
-                    'source': source, 'operationId': hosted_harness.uid()})
+                    'source': source, 'operationId': uid()})
                 self.docs[name] = doc
-        finally:
-            local.close()
         self.tokens = {actor: secrets.token_urlsafe(32) for actor in ('alice', 'bob', 'admin')}
         full = {'read': True, 'write': True, 'history': True, 'download': True,
                 'annotations': {'read': True, 'write': True, 'target': True,
                                 'accept': True, 'proofread': True}}
         self.config = {'deployment': 'v061-processing-integration', 'bind': '127.0.0.1:0',
-            'root': str(self.root), 'adminTokenSha256': hosted_harness.digest(self.tokens['admin']),
+            'root': str(self.root), 'adminTokenSha256': digest(self.tokens['admin']),
             'files': {name: {'path': f'{name}/{name}.typ', 'title': name, 'editable': True}
                       for name in self.docs}, 'users': {
-                'alice': {'enabled': True, 'tokenSha256': hosted_harness.digest(self.tokens['alice']),
+                'alice': {'enabled': True, 'tokenSha256': digest(self.tokens['alice']),
                     'grants': {name: copy.deepcopy(full) for name in self.docs},
                     'library': {'settings': {'read': True, 'write': True}, 'styleUse': False}},
-                'bob': {'enabled': True, 'tokenSha256': hosted_harness.digest(self.tokens['bob']),
+                'bob': {'enabled': True, 'tokenSha256': digest(self.tokens['bob']),
                     'grants': {'Shared': copy.deepcopy(full)}, 'library': {'styleUse': False}}}}
         self.config_path = self.folder / 'server.json'
         self.start_number = 0
         self.start()
 
-    def tearDown(self):
-        if self.server is not None:
-            self.server.close()
-
     def start(self):
         retained_json(self.config_path, self.config)
         self.start_number += 1
-        self.server = EvidenceServer([ '--data-dir', str(self.data),
+        self.server = EvidenceServer(self.executable, ['--data-dir', str(self.data),
             '--server-config', str(self.config_path)],
             self.folder / f'hosted-{self.start_number:02d}', hosted=True)
 
@@ -177,7 +171,7 @@ class SharedProcessingIntegration(HostedLibrary):
 
     def request(self, profile, result, options):
         return {'resource': 'Shared', 'basis': profile['basis'],
-            'operationId': hosted_harness.uid(), 'intent': {'annotationLocale': 'zh-CN', 'kind': 'annotationProofread',
+            'operationId': uid(), 'intent': {'annotationLocale': 'zh-CN', 'kind': 'annotationProofread',
                 'scanId': result['scanId'], 'options': options,
                 'findings': [finding['id'] for finding in result['findings']
                              if finding['ruleId'] == 'owned.shared.dictionary'], 'ignore': False}}
@@ -324,13 +318,9 @@ def new_tests():
             if name.startswith('test_v061_')]
 
 
-def suite(only=()):
-    return unittest.TestSuite(SharedProcessingIntegration(name) for name in new_tests()
+def suite(executable, only=()):
+    return unittest.TestSuite(SharedProcessingIntegration(name, executable=executable) for name in new_tests()
         if not only or name in only or f'SharedProcessingIntegration.{name}' in only)
-
-
-def load_tests(_loader, _tests, _pattern):
-    return suite()
 
 
 def main():
@@ -349,16 +339,15 @@ def main():
         return 0
     if bool(args.executable) == bool(args.executable_option):
         parser.error('Supply exactly one newly built executable, positional or --executable')
-    global EXECUTABLE, ARTIFACT_PARENT
-    EXECUTABLE = (args.executable or args.executable_option).resolve(strict=True)
-    if not EXECUTABLE.is_file():
+    global ARTIFACT_PARENT
+    executable = (args.executable or args.executable_option).resolve(strict=True)
+    if not executable.is_file():
         parser.error('The executable must be a file')
     ARTIFACT_PARENT = args.artifacts_dir.resolve(strict=True) if args.artifacts_dir else None
-    hosted_harness.EXE = EXECUTABLE
-    result = unittest.TextTestRunner(verbosity=2).run(suite(args.only))
+    result = unittest.TextTestRunner(verbosity=2).run(suite(executable, args.only))
     if hasattr(SharedProcessingIntegration, 'evidence'):
         retained_json(SharedProcessingIntegration.evidence / 'results.json', {
-            'executable': str(EXECUTABLE), 'testsRun': result.testsRun,
+            'executable': str(executable), 'testsRun': result.testsRun,
             'successful': result.wasSuccessful(),
             'failures': [{'test': str(test), 'traceback': trace} for test, trace in result.failures],
             'errors': [{'test': str(test), 'traceback': trace} for test, trace in result.errors]})

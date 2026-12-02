@@ -17,9 +17,8 @@ import time
 import uuid
 import zipfile
 
-import test_hosted
 from _creation_result import created_document
-from test_hosted import Server, uid
+from _hosted_fixture import Server, uid
 
 
 class ProcessIo(ctypes.Structure):
@@ -113,9 +112,8 @@ def request(server, route, payload):
     return response
 
 
-def provision(data, root, size, *, full_text=False):
-    server = Server(['--data-dir', str(data)])
-    try:
+def provision(executable, data, root, size, *, full_text=False):
+    with Server(executable, ['--data-dir', str(data)]) as server:
         request(server, '/api/library/create', {'path': str(root), 'operationId': uid()})
         anchor = created_document(request(server, '/api/note/create', {
             'root': str(root), 'parent': str(root), 'name': 'Fixture anchor', 'operationId': uid(),
@@ -135,11 +133,9 @@ def provision(data, root, size, *, full_text=False):
         if full_text:
             (root / 'Synthetic/shared-query-text.typ').write_text('shared baseline\n', encoding='utf-8')
         return hashlib.sha256(archive).hexdigest()
-    finally:
-        server.close()
 
 
-def measure(data, root, size, samples, output):
+def measure(executable, data, root, size, samples, output):
     status = {'name': 'status', 'expr': 'status'}
     order = [{'expr': 'status', 'descending': False, 'nulls': 'last'}]
     cases = [
@@ -149,8 +145,7 @@ def measure(data, root, size, samples, output):
          min(2, size)),
     ]
     for name, plan, expected in cases:
-        server = Server(['--data-dir', str(data)])
-        try:
+        with Server(executable, ['--data-dir', str(data)]) as server:
             timings = []
             for _ in range(samples + 1):
                 start = time.perf_counter_ns()
@@ -180,15 +175,13 @@ def measure(data, root, size, samples, output):
                 'powershell.exe', '-NoProfile', '-Command',
                 f'(Get-Process -Id {server.process.pid}).PeakWorkingSet64',
             ], text=True, timeout=10)
-        finally:
-            server.close()
         warm = sorted(timings[1:])
         output.append({'case': name, 'firstRequestMs': timings[0], 'warmSamplesMs': timings[1:],
                        'p50Ms': statistics.median(warm), 'p95Ms': warm[math.ceil(.95 * samples) - 1],
                        'serverPeakWorkingSetBytes': int(peak), 'expectedRowsBeforeTake': expected})
 
 
-def measure_full_text(data, root, size, samples, output, *, profile=False):
+def measure_full_text(executable, data, root, size, samples, output, *, profile=False):
     if size < 40:
         raise ValueError('Use at least 40 notes to exercise coverage beyond the former limit')
 
@@ -210,8 +203,7 @@ def measure_full_text(data, root, size, samples, output, *, profile=False):
             raise ValueError(f'Unexpected full-text coverage or incremental work for {name}: {sample}')
         return elapsed
 
-    server = Server(['--data-dir', str(data)])
-    try:
+    with Server(executable, ['--data-dir', str(data)]) as server:
         expected = (size + 1) // 2
         measured(server, 'cold', 'needle search', expected, size + 1)
         warm = [measured(server, 'warm', 'needle search', expected, 0) for _ in range(samples)]
@@ -236,21 +228,13 @@ def measure_full_text(data, root, size, samples, output, *, profile=False):
             'powershell.exe', '-NoProfile', '-Command',
             f'(Get-Process -Id {server.process.pid}).PeakWorkingSet64',
         ], text=True, timeout=10)
-    finally:
-        server.close()
-    server = Server(['--data-dir', str(data)])
-    try:
+    with Server(executable, ['--data-dir', str(data)]) as server:
         measured(server, 'restart-warm', 'shared revision', 2, 0)
-    finally:
-        server.close()
     if size == 40:
         (data / 'query-products.json').write_bytes(b'{"format":"damaged synthetic index"}')
-        server = Server(['--data-dir', str(data)])
-        try:
+        with Server(executable, ['--data-dir', str(data)]) as server:
             measured(server, 'rebuild-corrupt-index', 'shared revision', 2, size + 1)
             measured(server, 'rebuilt-index-reused', 'shared revision', 2, 0)
-        finally:
-            server.close()
     ordered = sorted(warm)
     return {'p50Ms': statistics.median(warm), 'p95Ms': ordered[math.ceil(.95 * samples) - 1],
             'serverPeakWorkingSetBytes': int(peak)}
@@ -272,19 +256,19 @@ def main():
     evidence = args.output.resolve()
     if evidence.is_relative_to(Path(__file__).resolve().parents[1]):
         parser.error('Store benchmark evidence outside the source checkout')
-    test_hosted.EXE = args.executable.resolve(strict=True)
-    with test_hosted.EXE.open('rb') as binary:
+    executable = args.executable.resolve(strict=True)
+    with executable.open('rb') as binary:
         executable_hash = hashlib.file_digest(binary, 'sha256').hexdigest()
     evidence.mkdir()
     data, root = evidence / 'state', evidence / 'Library'
     result = {'executableSha256': executable_hash, 'platform': platform.platform(), 'notes': args.notes,
               'logicalCpuCount': os.cpu_count(), 'samplesPerCase': args.samples, 'cases': [], 'complete': False}
     try:
-        result['fixtureArchiveSha256'] = provision(data, root, args.notes, full_text=args.full_text)
+        result['fixtureArchiveSha256'] = provision(executable, data, root, args.notes, full_text=args.full_text)
         if args.full_text:
-            result['fullText'] = measure_full_text(data, root, args.notes, args.samples, result['cases'], profile=args.profile)
+            result['fullText'] = measure_full_text(executable, data, root, args.notes, args.samples, result['cases'], profile=args.profile)
         else:
-            measure(data, root, args.notes, args.samples, result['cases'])
+            measure(executable, data, root, args.notes, args.samples, result['cases'])
         result['complete'] = True
     finally:
         (evidence / 'query-timings.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')

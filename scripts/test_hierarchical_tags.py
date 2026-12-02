@@ -6,12 +6,12 @@ private journal is rewritten. --artifacts-dir selects an explicit owned parent;
 the default uses independent temporary directories, including from frozen sources.
 """
 from _creation_result import created_document
+from _native_tag_fixture import native_tags
 import argparse
 import base64
 import copy
 import hashlib
 import http.client
-import io
 import json
 from pathlib import Path
 import tempfile
@@ -20,56 +20,27 @@ import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
-import zipfile
 
-import test_hosted
-from test_hosted import Server, uid
-
-ARTIFACTS = None
-
-
-def native_tags(schema, count=3, mutate=None):
-    """A real complete upload, with no foreign Core records or claimed custody."""
-    workspace, node = uid(), uid()
-    ids = [uid() for _ in range(count)]
-    document = {'version': 2, 'tags': [dict(tagId=tag, displayName='同名/path',
-        parentTagId=ids[index - 1] if index else None) for index, tag in enumerate(ids)]}
-    if mutate:
-        mutate(document)
-    leaf = f'weftext-tag://{workspace}/{ids[-1]}'
-    source = (f'#metadata((id: "{node}", types: ("person",), tags: ((ref: "{leaf}",), '
-              f'(text: "{leaf}",)))) <weftext>\n原始引用文字保留😀\n')
-    files = {'.weftext-schema.json': schema.encode(),
-             '.weftext-tags.json': json.dumps(document, ensure_ascii=False).encode(),
-             'Imported/Imported.typ': source.encode()}
-    roles = {'.weftext-schema.json': {'role': 'schema'},
-             '.weftext-tags.json': {'role': 'tags'},
-             'Imported/Imported.typ': {'role': 'source', 'nodeId': node}}
-    manifest = dict(format='weftext.native-package', version=2, packageId=uid(),
-        workspaceId=workspace, scope='library', schemaPath='.weftext-schema.json', losses=[],
-        entries={name: {**roles[name], 'bytes': len(value),
-                       'sha256': hashlib.sha256(value).hexdigest()} for name, value in files.items()})
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr('manifest.json', json.dumps(manifest))
-        for name, value in files.items():
-            archive.writestr(name, value)
-    return buffer.getvalue(), document, manifest, source
-
+from _hosted_fixture import Server, uid
 
 class HierarchicalTags(unittest.TestCase):
+    def __init__(self, methodName, *, executable, artifacts=None):
+        super().__init__(methodName)
+        self.executable = executable
+        self.artifacts = artifacts
+
     def setUp(self):
-        self.folder = Path(tempfile.mkdtemp(prefix='tag-', dir=ARTIFACTS))
+        self.folder = Path(tempfile.mkdtemp(prefix='tag-', dir=self.artifacts))
         (self.folder / 'test-case.txt').write_text(self._testMethodName, 'utf-8')
         self.data, self.root = self.folder / 'state', self.folder / 'Library'
         self.timings = []
-        self.server = Server([ '--data-dir', str(self.data)])
+        self.server = Server(self.executable, ['--data-dir', str(self.data)])
+        self.addCleanup(lambda: self.server.close())
         self.library = self.call('/api/library/create', {'path': str(self.root), 'operationId': uid()})
         self.doc = self.note('Anchor')
         print('Hierarchical tags evidence:', self.folder, flush=True)
 
     def tearDown(self):
-        self.server.close()
         (self.folder / 'timings.json').write_text(json.dumps(self.timings, indent=2), 'utf-8')
 
     def call(self, route, body=None, status=200, timeout=300):
@@ -265,7 +236,7 @@ class HierarchicalTags(unittest.TestCase):
         # Discard the response body rather than accepting its receipt.
         connection.close()
         self.server.close()
-        self.server = Server([ '--data-dir', str(self.data)])
+        self.server = Server(self.executable, ['--data-dir', str(self.data)])
         status = self.call('/api/operations/status', {'operationId': preview['operationId']})
         self.assertEqual(status['status'], 'committed')
         replay = self.call('/api/navigation/create-tag', request)
@@ -350,22 +321,24 @@ class HierarchicalTags(unittest.TestCase):
 
 
 def main(argv=None):
-    global ARTIFACTS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('executable', type=Path)
     parser.add_argument('tests', nargs='*', help='Optional exact test method names')
     parser.add_argument('--artifacts-dir', type=Path,
         help='Explicit owned evidence parent; default is the system temporary directory')
     arguments = parser.parse_args(argv)
-    names = unittest.defaultTestLoader.getTestCaseNames(HierarchicalTags)
+    names = unittest.TestLoader().getTestCaseNames(HierarchicalTags)
     if set(arguments.tests) - set(names):
         parser.error('Unknown exact tests: ' + ', '.join(sorted(set(arguments.tests) - set(names))))
-    ARTIFACTS = arguments.artifacts_dir.resolve() if arguments.artifacts_dir else None
-    if ARTIFACTS is not None:
-        ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    test_hosted.EXE = arguments.executable.resolve(strict=True)
-    print('Candidate:', test_hosted.EXE, hashlib.sha256(test_hosted.EXE.read_bytes()).hexdigest(), flush=True)
-    suite = unittest.TestSuite(HierarchicalTags(name) for name in (arguments.tests or names))
+    if not arguments.executable.is_file():
+        parser.error(f'Executable does not exist: {arguments.executable}')
+    executable = arguments.executable.resolve(strict=True)
+    artifacts = arguments.artifacts_dir.resolve() if arguments.artifacts_dir else None
+    if artifacts is not None:
+        artifacts.mkdir(parents=True, exist_ok=True)
+    print('Candidate:', executable, hashlib.sha256(executable.read_bytes()).hexdigest(), flush=True)
+    suite = unittest.TestSuite(HierarchicalTags(name, executable=executable, artifacts=artifacts)
+                               for name in (arguments.tests or names))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1
 

@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 
 import mvp
 from _http_test_suite import run_http_suite
+import browser_checks
 import build_receipt as receipt
 from build_receipt import PACKAGE_CHECK_GROUPS
 from test_build_receipt import Fixture
@@ -34,11 +35,16 @@ class HostedSuiteSelection(unittest.TestCase):
         ran = []
 
         class Parent(unittest.TestCase):
+            def __init__(self, methodName, *, executable):
+                super().__init__(methodName)
+                self.executable = executable
+
             def test_parent(self):
                 ran.append('parent')
 
         class Child(Parent):
             def test_first(self):
+                self.assertEqual(self.executable, Path(sys.executable).resolve())
                 ran.append('first')
 
             def test_second(self):
@@ -99,7 +105,7 @@ class EntrySelection(unittest.TestCase):
             executable = root / 'fake-cli.exe'
             executable.write_bytes(b'entry-selection-only; never executed')
             deep_source = root / ('frozen-' * 45) / 'source/scripts/test_hierarchical_tags.py'
-            selected = unittest.defaultTestLoader.getTestCaseNames(tags.HierarchicalTags)[0]
+            selected = unittest.TestLoader().getTestCaseNames(tags.HierarchicalTags)[0]
             arguments = [str(executable), selected]
             parent = root / 'evidence'
             if explicit:
@@ -107,19 +113,20 @@ class EntrySelection(unittest.TestCase):
             result = SimpleNamespace(wasSuccessful=lambda: True)
             runner = SimpleNamespace(run=Mock(return_value=result))
             with patch.object(tags, '__file__', str(deep_source)), \
-                    patch.object(tags, 'ARTIFACTS', None), \
-                    patch.object(tags.test_hosted, 'EXE', None), \
                     patch.object(tags.unittest, 'TextTestRunner', return_value=runner), \
                     redirect_stdout(io.StringIO()):
                 self.assertEqual(tags.main(arguments), 0)
-                self.assertEqual(tags.ARTIFACTS, parent.resolve() if explicit else None)
-                self.assertEqual([test._testMethodName for test in runner.run.call_args.args[0]], [selected])
-                case = tags.HierarchicalTags(selected)
+                suite = runner.run.call_args.args[0]
+                self.assertEqual([test._testMethodName for test in suite], [selected])
+                (case,) = suite
+                self.assertEqual(case.executable, executable.resolve())
+                self.assertEqual(case.artifacts, parent.resolve() if explicit else None)
                 server = SimpleNamespace(close=Mock())
-                with patch.object(tags, 'Server', return_value=server), \
+                with patch.object(tags, 'Server', return_value=server) as start, \
                         patch.object(case, 'call', return_value={}), \
                         patch.object(case, 'note', return_value={}):
                     case.setUp()
+                start.assert_called_once_with(executable.resolve(), ['--data-dir', str(case.data)])
                 self.assertEqual(case.folder.parent, parent.resolve() if explicit else Path(tempfile.gettempdir()).resolve())
                 self.assertFalse(case.folder.is_relative_to(deep_source.parent))
                 # Exercise the exact longest control-output name that failed
@@ -131,6 +138,7 @@ class EntrySelection(unittest.TestCase):
                     stream.write(b'owned fixture, no process')
                 self.assertEqual(output.read_bytes(), b'owned fixture, no process')
                 case.tearDown()
+                self.assertTrue(case.doCleanups())
                 server.close.assert_called_once_with()
 
     def test_package_copy_uses_unique_nonredacted_token_and_never_overwrites(self):
@@ -230,23 +238,26 @@ class EntrySelection(unittest.TestCase):
             root, report = Path(directory) / 'source', Path(directory) / 'evidence'
             (root / 'scripts').mkdir(parents=True)
             report.mkdir()
-            (root / 'scripts/first.py').write_text(
+            first = browser_checks.BrowserCheck('test_first_browser.mjs', browser_checks.GATE)
+            second = browser_checks.BrowserCheck('test_second_browser.mjs', browser_checks.GATE)
+            (root / first.path).write_text(
                 'import sys\nprint("kept stdout")\nprint("kept stderr", file=sys.stderr)\nsys.exit(7)\n',
                 encoding='utf-8')
-            (root / 'scripts/second.py').write_text(
+            (root / second.path).write_text(
                 'from pathlib import Path\nPath("second-ran").write_text("unexpected")\n', encoding='utf-8')
-            with patch.object(mvp, 'BROWSER_CHECK_SCRIPTS', ('first.py', 'second.py')), \
+            with patch.object(browser_checks, 'CHECKS', (first, second)), \
+                    patch.object(browser_checks, 'FRONTEND_HELPERS', ()), \
                     redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr, \
                     self.assertRaises(mvp.subprocess.CalledProcessError) as failure:
                 mvp.run_browser_checks(sys.executable, root, dict(mvp.os.environ), report)
             self.assertEqual(failure.exception.returncode, 7)
-            self.assertIn('kept stdout', (report / 'first.stdout.log').read_text(encoding='utf-8'))
-            self.assertIn('kept stderr', (report / 'first.stderr.log').read_text(encoding='utf-8'))
-            self.assertEqual(mvp.json.loads((report / 'first.json').read_text(encoding='utf-8'))['exitCode'], 7)
+            self.assertIn('kept stdout', (report / 'test_first_browser.stdout.log').read_text(encoding='utf-8'))
+            self.assertIn('kept stderr', (report / 'test_first_browser.stderr.log').read_text(encoding='utf-8'))
+            self.assertEqual(mvp.json.loads((report / 'test_first_browser.json').read_text(encoding='utf-8'))['exitCode'], 7)
             self.assertIn('kept stdout', stdout.getvalue())
             self.assertIn('kept stderr', stderr.getvalue())
             self.assertFalse((root / 'second-ran').exists())
-            self.assertFalse((report / 'second.json').exists())
+            self.assertFalse((report / 'test_second_browser.json').exists())
 
     def test_default_checks_include_browser_but_package_checks_do_not(self):
         self.assertIn('browser', mvp.selected_groups())
@@ -255,24 +266,23 @@ class EntrySelection(unittest.TestCase):
     def test_browser_components_receive_their_own_report_directory(self):
         import subprocess
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / 'source'
             report = Path(directory) / 'reports'
-            root.mkdir()
             report.mkdir()
-            scripts = ('test_query_controls_browser.mjs', 'test_ui_locale_components_browser.mjs',
-                       'test_source_composition_browser.mjs', 'test_source_history_browser.mjs')
             def completed(command, **options):
                 return subprocess.CompletedProcess(command, 0)
-            with patch.object(mvp, 'BROWSER_CHECK_SCRIPTS', scripts), \
-                    patch.object(mvp.subprocess, 'run', side_effect=completed) as runner, \
+            with patch.object(mvp.subprocess, 'run', side_effect=completed) as runner, \
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                mvp.run_browser_checks(Path('selected-node'), root, {}, report)
-            self.assertEqual([call.args[0] for call in runner.call_args_list], [
-                ['selected-node', 'scripts/test_query_controls_browser.mjs', str(report / 'query-controls')],
-                ['selected-node', 'scripts/test_ui_locale_components_browser.mjs', str(report / 'locale-components')],
+                mvp.run_browser_checks(Path('selected-node'), mvp.ROOT, {}, report)
+            commands = [call.args[0] for call in runner.call_args_list]
+            self.assertEqual([command for command in commands if len(command) > 2], [
                 ['selected-node', 'scripts/test_source_composition_browser.mjs', str(report / 'source-composition')],
                 ['selected-node', 'scripts/test_source_history_browser.mjs', str(report / 'source-history')],
+                ['selected-node', 'scripts/test_work_panel_browser.mjs', str(report / 'work-panel')],
+                ['selected-node', 'scripts/test_query_controls_browser.mjs', str(report / 'query-controls')],
+                ['selected-node', 'scripts/test_ui_locale_components_browser.mjs', str(report / 'locale-components')],
             ])
+            self.assertIn(['selected-node', 'scripts/test_capture_startup_locale_browser.mjs'], commands)
+            self.assertNotIn('scripts/test_capture_workspace_browser.mjs', [command[1] for command in commands])
 
     def test_browser_report_rejects_source_or_existing_output_without_overwriting(self):
         with tempfile.TemporaryDirectory() as directory:

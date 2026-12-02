@@ -6,10 +6,9 @@ content is compared to the exact originally saved bytes, not a newer head.
 import uuid
 import hashlib
 import shutil
-import sys
-import unittest
 
-from test_hosted import Server, uid
+from _hosted_fixture import Server, uid
+from _http_test_suite import run_http_suite
 from test_sync import Sync
 
 
@@ -71,7 +70,7 @@ class ReceivedHistory(Sync):
         self.assertEqual(reopened['source'], original['source'])
         self.assertEqual(reopened['recoveredDraft'], draft)
         self.b.close()
-        self.b = Server([ '--data-dir', str(self.folder / 'state-b')])
+        self.b = Server(self.executable, ['--data-dir', str(self.folder / 'state-b')])
         self.assertEqual(self.history()['versions'], records)
         self.assertEqual(self.open(self.b, self.rb)['recoveredDraft'], draft)
 
@@ -116,7 +115,7 @@ class ReceivedHistory(Sync):
         self.assertEqual(error['error']['code'], 'syncIncomplete')
         self.assertEqual(self.open(self.b, self.rb)['source'], original)
         self.b.close()
-        self.b = Server([ '--data-dir', str(self.folder / 'state-b')])
+        self.b = Server(self.executable, ['--data-dir', str(self.folder / 'state-b')])
         self.assertEqual(self.history(), page)
         self.call(self.b, '/api/sync/receive', identity=self.identity, directory=str(self.exchange))
         self.assertEqual(self.history()['coverage'], 'complete')
@@ -174,7 +173,7 @@ class ReceivedHistory(Sync):
         receipt = self.commit(self.a, plan)
         self.assertEqual(receipt['status'], 'committed')
         self.a.close()
-        self.a = Server([ '--data-dir', str(self.folder / 'state-a')])
+        self.a = Server(self.executable, ['--data-dir', str(self.folder / 'state-a')])
         restored = self.call(self.a, '/api/sync/operation', operationId=request['operationId'])
         self.assertEqual(restored['request'], request)
         self.assertEqual(restored['plan']['planId'], plan['planId'])
@@ -218,7 +217,4 @@ class ReceivedHistory(Sync):
 
 
 if __name__ == '__main__':
-    # Only this file's new cases; the imported base owns separate regression tests.
-    suite = unittest.TestSuite(ReceivedHistory(name) for name in sorted(vars(ReceivedHistory))
-                               if name.startswith('test_'))
-    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+    raise SystemExit(run_http_suite(ReceivedHistory))

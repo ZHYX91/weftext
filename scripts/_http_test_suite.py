@@ -22,6 +22,7 @@ def run_http_suite(case):
     if unknown:
         parser.error('Unknown test selection: ' + ', '.join(sorted(unknown)))
 
-    suite = unittest.TestSuite(case(name) for name in sorted(selected))
+    executable = args.executable.resolve()
+    suite = unittest.TestSuite(case(name, executable=executable) for name in sorted(selected))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

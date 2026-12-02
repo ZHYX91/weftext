@@ -12,8 +12,8 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import OwnedWorkerObservation, event_time_ns, timed_call
 from html.parser import HTMLParser
-from test_hosted import uid
-from test_hosted_query import HostedQuery
+from _hosted_fixture import uid, require, require_equal
+from test_hosted_query import HostedQuery, HostedQueryFixture
 from test_hosted_office import HostedOffice
 
 
@@ -30,7 +30,7 @@ def visible_html_text(markup):
     return ''.join(parser.parts)
 
 
-class HostedLibrary(HostedQuery):
+class HostedLibraryFixture(HostedQueryFixture):
     ROLES = ('schema', 'settings', 'rules', 'style')
 
     def grant_library(self, roles=ROLES, actor='alice', write=True, style_use=True):
@@ -40,11 +40,11 @@ class HostedLibrary(HostedQuery):
 
     def library_read(self, role, actor='alice'):
         result = self.call('library/read', {'role': role}, actor)
-        self.assertEqual(result['role'], role)
-        self.assertIsInstance(result['basis'], str)
-        self.assertIsInstance(result['source'], str)
-        self.assertNotIn(str(self.root), json.dumps(result))
-        self.assertNotIn(str(self.data), json.dumps(result))
+        require_equal(result['role'], role)
+        require(isinstance(result['basis'], str), 'Hosted library basis is not a string')
+        require(isinstance(result['source'], str), 'Hosted library source is not a string')
+        require(str(self.root) not in json.dumps(result), 'Hosted library response disclosed the fixture library path')
+        require(str(self.data) not in json.dumps(result), 'Hosted library response disclosed the fixture state path')
         return result
 
     def library_prepare(self, role, source=None, actor='alice', basis=None, **extra):
@@ -63,9 +63,11 @@ class HostedLibrary(HostedQuery):
                   f'#let library-style(body) = {{\n  set text(size: {size})\n'
                   f'  [{marker}]\n  body\n}}\n')
         plan, request = self.library_prepare('style', source, enabled=True)
-        self.assertEqual(self.library_commit(plan)['status'], 'committed')
+        require_equal(self.library_commit(plan)['status'], 'committed')
         return plan, request
 
+
+class HostedLibrary(HostedLibraryFixture, HostedQuery):
     def test_library_closed_permissions_and_safe_catalog(self):
         self.assertEqual(self.call('library')['roles'], [])
         for role in self.ROLES:

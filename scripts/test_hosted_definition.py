@@ -8,7 +8,7 @@ import uuid
 from _creation_result import created_document
 import json
 
-from test_hosted import digest, uid
+from _hosted_fixture import digest, uid
 from test_hosted_query import HostedQuery
 
 

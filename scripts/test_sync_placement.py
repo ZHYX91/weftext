@@ -11,14 +11,14 @@ Set WEFTEXT_SYNC_EVIDENCE_DIR to a fresh owned output directory.
 """
 import uuid
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import hashlib
 import json
 import os
 from pathlib import Path
 import sys
-import unittest
 
-from test_hosted import uid
+from _hosted_fixture import uid
 from test_sync_compound import SyncCompound, evidence_directory, physical_identity, png, tree_state
 
 
@@ -313,7 +313,7 @@ class SyncPlacement(SyncCompound):
         self.assertFalse((self.rb / 'RenamedLeft').exists())
 
 
-def browser_fixture(output):
+def browser_fixture(executable, output):
     """Owned live fixture for the separate swap UI consumer, not a product API.
 
     The browser drives the actual application. A verify command only runs the
@@ -322,7 +322,8 @@ def browser_fixture(output):
     """
     os.environ['WEFTEXT_SYNC_EVIDENCE_DIR'] = str(Path(output).resolve())
     SyncPlacement.setUpClass()
-    case = SyncPlacement('test_sync_placement_exchange_original_request_restart_and_late_raw_preservation')
+    case = SyncPlacement('test_sync_placement_exchange_original_request_restart_and_late_raw_preservation',
+                         executable=executable)
     try:
         case.setUp()
         case.layout = 'exchange'
@@ -355,14 +356,6 @@ if __name__ == '__main__':
     if len(sys.argv) > 2 and sys.argv[2] == '--browser-fixture':
         if len(sys.argv) != 4 or not Path(sys.argv[1]).is_file():
             sys.exit('Usage: test_sync_placement.py <candidate.exe> --browser-fixture <fresh_output>')
-        browser_fixture(sys.argv[3])
+        browser_fixture(Path(sys.argv[1]).resolve(strict=True), sys.argv[3])
         sys.exit(0)
-    available = {name for name in SyncPlacement.__dict__ if name.startswith('test_sync_placement_')}
-    selected = set(sys.argv[2:])
-    unknown = selected - available
-    if unknown:
-        sys.exit('Unknown test selection: ' + ', '.join(sorted(unknown)))
-    if len(sys.argv) < 2 or not Path(sys.argv[1]).is_file():
-        sys.exit('Usage: test_sync_placement.py <candidate.exe> [exact_test_name ...]')
-    suite = unittest.TestSuite(SyncPlacement(name) for name in sorted(selected or available))
-    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+    raise SystemExit(run_http_suite(SyncPlacement))

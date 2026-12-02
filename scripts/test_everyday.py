@@ -3,30 +3,31 @@
 Own fixtures are retained; no foreground input, real libraries or cleanup.
 """
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import json
 import base64
 import hashlib
 from pathlib import Path
-import sys
 import tempfile
 import unittest
-import uuid
-from test_hosted import Server
+from _hosted_fixture import Server, uid
 from test_local_features import tiny_png
 
-def uid(): return str(uuid.uuid4())
-
 class Everyday(unittest.TestCase):
+    def __init__(self, methodName, *, executable):
+        super().__init__(methodName)
+        self.executable = executable
+
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp(prefix='weftext-everyday-'))
         self.root = self.folder/'library'
         self.data = self.folder/'state'
-        self.server = Server(['--data-dir',str(self.data)])
+        self.server = Server(self.executable, ['--data-dir',str(self.data)])
+        self.addCleanup(lambda: self.server.close())
         self.call('/api/library/create',{'path':str(self.root),'operationId':uid()})
         self.doc = created_document(self.call('/api/note/create',{'root':str(self.root),'parent':str(self.root),'name':'TEST-note','operationId':uid()}))
         self.serial = 0
         print('Everyday evidence:',self.folder,flush=True)
-    def tearDown(self): self.server.close()
     def call(self,route,body=None,status=200):
         code,value,_=self.server.call(route,body)
         self.assertEqual(code,status,value)
@@ -63,7 +64,7 @@ class Everyday(unittest.TestCase):
         self.assertTrue(proposal['draftOnly']);self.assertEqual(Path(self.doc['path']).read_bytes(),original)
         pending=self.call('/api/query/definition/pending',self.basis(proposal['source']))
         self.assertEqual(pending['operationId'],request['operationId'])
-        self.server.close();self.server=Server(['--data-dir',str(self.data)])
+        self.server.close();self.server=Server(self.executable, ['--data-dir',str(self.data)])
         self.doc=self.call('/api/open',{'path':self.doc['path'],'root':str(self.root)});self.serial=0
         pending=self.call('/api/query/definition/pending',self.basis(proposal['source']))
         self.assertEqual(pending['operationId'],request['operationId'])
@@ -143,4 +144,5 @@ class Everyday(unittest.TestCase):
         pixels=self.call('/api/query/preview-resource',{'root':str(self.root),'entityKey':owner,'revision':'observed-source:'+preview['sourceBaseId'],'resource':descriptor['resource'],'resourceRevision':descriptor['revision']})
         self.assertEqual(pixels,payload)
 
-if __name__=='__main__': unittest.main(argv=[sys.argv[0],*sys.argv[2:]])
+if __name__ == '__main__':
+    raise SystemExit(run_http_suite(Everyday))

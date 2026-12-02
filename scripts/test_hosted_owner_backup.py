@@ -12,10 +12,11 @@ from pathlib import Path
 import sys
 import zipfile
 
-from test_hosted import Hosted, uid, digest
+from test_hosted import Hosted
+from _hosted_fixture import uid, digest, HostedFixture, require, require_equal
 
 
-class HostedOwnerBackup(Hosted):
+class HostedOwnerBackupFixture(HostedFixture):
     def enable_backup(self):
         self.spool = self.folder / 'backup-output'
         self.spool.mkdir()
@@ -43,20 +44,22 @@ class HostedOwnerBackup(Hosted):
         while True:
             value = self.call('owner-backup/download', {
                 'requestId': committed['requestId'], 'digest': artifact['digest'], 'offset': offset})
-            self.assertEqual(value['offset'], offset)
+            require_equal(value['offset'], offset)
             part = base64.b64decode(value['base64'], validate=True)
-            self.assertLessEqual(len(part), 65536)
-            self.assertEqual(value['nextOffset'], offset + len(part))
+            require(len(part) <= 65536, 'Backup chunk exceeds the delivery limit')
+            require_equal(value['nextOffset'], offset + len(part))
             parts.append(part)
             if value['done']:
                 break
-            self.assertGreater(value['nextOffset'], offset)
+            require(value['nextOffset'] > offset, 'Backup continuation did not advance')
             offset = value['nextOffset']
         data = b''.join(parts)
-        self.assertEqual(len(data), artifact['length'])
-        self.assertEqual(hashlib.sha256(data).hexdigest(), artifact['digest'])
+        require_equal(len(data), artifact['length'])
+        require_equal(hashlib.sha256(data).hexdigest(), artifact['digest'])
         return data
 
+
+class HostedOwnerBackup(HostedOwnerBackupFixture, Hosted):
     def test_independent_operator_and_read_export_download_grants(self):
         self.assertFalse(self.call('owner-backup')['enabled'])
         self.prepare_backup(status=404)

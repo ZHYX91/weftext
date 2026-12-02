@@ -12,10 +12,11 @@ from pathlib import Path
 import subprocess
 
 from build_receipt import selected_node
-from test_hosted import Hosted, Server, digest, uid
+from test_hosted import Hosted
+from _hosted_fixture import digest, uid, HostedFixture, require, require_equal
 
 
-class HostedHistory(Hosted):
+class HostedHistoryFixture(HostedFixture):
     def hosted_consumer(self, scenario, **documents):
         # Run the actual hosted consumer functions with substituted DOM/editor
         # boundaries and this fixture's real authorized HTTP transport. Tokens
@@ -31,13 +32,63 @@ class HostedHistory(Hosted):
                                 encoding='utf-8')
         # Even a failing frontend assertion must not print the credential.
         output = (result.stdout + result.stderr).replace(self.tokens['alice'], '[credential]')
-        self.assertEqual(result.returncode, 0, output[-12000:])
+        require_equal(result.returncode, 0, lambda: output[-12000:])
         record = json.loads(result.stdout)
         serialized = json.dumps(record, ensure_ascii=False, indent=2)
-        self.assertNotIn(self.tokens['alice'], serialized)
+        require(self.tokens['alice'] not in serialized, 'Hosted consumer evidence contains its test credential')
         (self.folder / 'hosted-consumer.json').write_text(serialized, 'utf-8')
         return record
 
+    def timeline(self, doc, actor='alice'):
+        return self.call('history/list', {'sessionId': doc['sessionId']}, actor)
+
+    def read_version(self, doc, version, actor='alice', status=200):
+        return self.call('history/read', {'sessionId': doc['sessionId'],
+                                         'versionId': version}, actor, status)
+
+    def versions(self, resource='Shared'):
+        doc = self.open(resource)
+        metadata = doc['source'].split('\n', 1)[0]
+        sources = []
+        for letter in 'ABC':
+            source = metadata + f'\r\n\r\n= 版本 {letter}🌿\r\n准确正文 {letter}。\r\n'
+            doc = self.save_current(doc, source)
+            sources.append(source)
+        timeline = self.timeline(doc)
+        # Hosted operation IDs are actor scoped. Locate the actual version by
+        # its exact bytes, never by wall-clock order or the external request ID.
+        found = {}
+        for row in timeline['versions']:
+            if row['status'] == 'available':
+                source = self.read_version(doc, row['versionId'])['source']
+                if source in sources:
+                    found[source] = row['versionId']
+        require_equal(set(found), set(sources))
+        return doc, [{'source': source, 'id': found[source]} for source in sources]
+
+    def restore_request(self, doc, version, *, source=None, serial=1,
+                        action='none', operation=None, actor='alice'):
+        source = doc['source'] if source is None else source
+        ack = self.call('draft', {'sessionId': doc['sessionId'], 'baseId': doc['baseId'], 'source': source, 'inputId': uid(), 'inputRevision': 1}, actor) if doc.get('rights', {}).get('write') else {}
+        request = dict(resource=doc['resource'], sessionId=doc['sessionId'],
+                       baseId=doc['baseId'], versionId=version, source=source,
+                       sourceHash=digest(source), serial=serial,
+                       operationId=operation or uid(), draftAction=action, inputRevision=ack.get('inputRevision'))
+        self.call('editor/map', {key: request[key] for key in
+                                ['sessionId', 'source', 'sourceHash', 'serial']}, actor)
+        return request
+
+    def restore_status(self, operation, resource='Shared', actor='alice'):
+        return self.call('history/status', {'resource': resource, 'operationId': operation}, actor)
+
+    def no_physical_paths(self, value):
+        serialized = json.dumps(value, ensure_ascii=False).replace('\\\\', '\\')
+        for path in (self.root, self.data):
+            require(str(path) not in serialized, 'Hosted history leaked a native physical path')
+            require(path.as_posix() not in serialized, 'Hosted history leaked a portable physical path')
+
+
+class HostedHistory(HostedHistoryFixture, Hosted):
     def test_history_consumer_actual_history_navigation_retries_newer_original_cut(self):
         previous, target = self.open(), self.open()
         result = self.hosted_consumer('navigationRetry', previous=previous, target=target)
@@ -75,67 +126,6 @@ class HostedHistory(Hosted):
         self.server.close()
         self.start()
         self.assertEqual(self.open()['source'], result['restoredSource'])
-
-    def timeline(self, doc, actor='alice'):
-        return self.call('history/list', {'sessionId': doc['sessionId']}, actor)
-
-    def read_version(self, doc, version, actor='alice', status=200):
-        return self.call('history/read', {'sessionId': doc['sessionId'],
-                                         'versionId': version}, actor, status)
-
-    def versions(self, resource='Shared'):
-        doc = self.open(resource)
-        metadata = doc['source'].split('\n', 1)[0]
-        sources = []
-        for letter in 'ABC':
-            source = metadata + f'\r\n\r\n= 版本 {letter}🌿\r\n准确正文 {letter}。\r\n'
-            doc = self.save_current(doc, source)
-            sources.append(source)
-        timeline = self.timeline(doc)
-        # Hosted operation IDs are actor scoped. Locate the actual version by
-        # its exact bytes, never by wall-clock order or the external request ID.
-        found = {}
-        for row in timeline['versions']:
-            if row['status'] == 'available':
-                source = self.read_version(doc, row['versionId'])['source']
-                if source in sources:
-                    found[source] = row['versionId']
-        self.assertEqual(set(found), set(sources))
-        return doc, [{'source': source, 'id': found[source]} for source in sources]
-
-    def restore_request(self, doc, version, *, source=None, serial=1,
-                        action='none', operation=None, actor='alice'):
-        source = doc['source'] if source is None else source
-        ack = self.call('draft', {'sessionId': doc['sessionId'], 'baseId': doc['baseId'], 'source': source, 'inputId': uid(), 'inputRevision': 1}, actor) if doc.get('rights', {}).get('write') else {}
-        request = dict(resource=doc['resource'], sessionId=doc['sessionId'],
-                       baseId=doc['baseId'], versionId=version, source=source,
-                       sourceHash=digest(source), serial=serial,
-                       operationId=operation or uid(), draftAction=action, inputRevision=ack.get('inputRevision'))
-        self.call('editor/map', {key: request[key] for key in
-                                ['sessionId', 'source', 'sourceHash', 'serial']}, actor)
-        return request
-
-    def restore_status(self, operation, resource='Shared', actor='alice'):
-        return self.call('history/status', {'resource': resource, 'operationId': operation}, actor)
-
-    def no_physical_paths(self, value):
-        serialized = json.dumps(value, ensure_ascii=False).replace('\\\\', '\\')
-        for path in (self.root, self.data):
-            self.assertNotIn(str(path), serialized)
-            self.assertNotIn(path.as_posix(), serialized)
-
-    def local(self, action):
-        self.server.close()
-        local = Server([ '--data-dir', str(self.data)])
-        def api(route, data):
-            code, result, _ = local.call(route, data)
-            self.assertEqual(code, 200, str(result)[:1500])
-            return result
-        try:
-            return action(api)
-        finally:
-            local.close()
-            self.start()
 
     def test_history_consumer_exact_versions_and_comparisons_preserve_both_drafts(self):
         doc, versions = self.versions()

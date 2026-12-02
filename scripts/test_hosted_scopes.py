@@ -13,13 +13,13 @@ from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import OwnedWorkerObservation, event_time_ns, timed_call, freeze_policy_changes, apply_inflight_revocation, verify_policy_changes
 from pathlib import Path
 
-from test_hosted import uid
+from _hosted_fixture import uid, require, require_equal
 from test_hosted_definition import HostedDefinition
 from test_hosted_office import HostedOffice
-from test_hosted_query import HostedQuery
+from test_hosted_query import HostedQuery, HostedQueryFixture
 
 
-class HostedScopes(HostedQuery):
+class HostedScopesFixture(HostedQueryFixture):
     def prepare_scopes(self):
         self.prepare_query()
         self.refs = {}
@@ -57,7 +57,7 @@ class HostedScopes(HostedQuery):
     def commit_local(self, api, preview):
         result = api('/api/operations/commit', {
             'operationId': preview['operationId'], 'planId': preview['planId']})
-        self.assertEqual(result['status'], 'committed')
+        require_equal(result['status'], 'committed')
         return result
 
     def operation_local(self, api, intent):
@@ -76,26 +76,26 @@ class HostedScopes(HostedQuery):
 
     def rows(self, plan, **extra):
         output = self.query(plan, **extra)
-        self.assertEqual(output['result']['coverage'], 'complete', output)
+        require_equal(output['result']['coverage'], 'complete', lambda: output)
         self.no_paths(output)
         return output['result']['rows']
 
     def no_paths(self, output):
         text = json.dumps(output, ensure_ascii=False).replace('\\\\', '\\')
         for path in (self.root, self.data):
-            self.assertNotIn(str(path), text)
-            self.assertNotIn(path.as_posix(), text)
-        self.assertNotIn('Volume{', text)
-        self.assertNotIn('PRIVATE_', text)
+            require(str(path) not in text, 'Hosted Query disclosed a native physical path')
+            require(path.as_posix() not in text, 'Hosted Query disclosed a portable physical path')
+        require('Volume{' not in text, 'Hosted Query disclosed a volume path')
+        require('PRIVATE_' not in text, 'Hosted Query disclosed hidden fixture data')
 
     def unavailable(self, plan, **extra):
         code, output, _ = self.server.call('/api/hosted/query', {
             'fields': ['tasks/status'], 'plan': plan, **extra}, self.tokens['fields'])
         if code == 200:
-            self.assertEqual(output['result']['coverage'], 'partial', output)
+            require_equal(output['result']['coverage'], 'partial', lambda: output)
         else:
-            self.assertIn(code, [400, 404, 409], output)
-            self.assertNotIn('queryId', output)
+            require(code in [400, 404, 409], 'Unauthorized scope did not return a rejection', lambda: output)
+            require('queryId' not in output, 'Unauthorized scope acquired a query handle')
         self.no_paths(output)
         return code, output
 
@@ -103,6 +103,35 @@ class HostedScopes(HostedQuery):
         self.server.close()
         self.start()
 
+    def trash_shared(self):
+        def readonly(users):
+            for user in users.values():
+                for resource in ('Shared', 'Child'):
+                    if resource not in user['grants']:
+                        continue
+                    rights = user['grants'][resource]
+                    rights.update(write=False, history=False, download=False)
+                    rights.pop('annotations', None)
+                    rights.pop('office', None)
+                    for field in rights.get('fields', {}).values():
+                        field['write'] = False
+        self.policy(readonly)
+        self.config['users'] = copy.deepcopy(self.call('admin/policy', actor='admin')['users'])
+        def trash(api):
+            receipt = self.operation_local(api, {'kind': 'trashNode', 'source': str(self.root / 'Shared')})
+            target = Path(receipt['path'])
+            self.trash_operation = receipt['operationId']
+            for resource, leaf in [('Shared', 'Shared.typ'), ('Child', 'Child/Child.typ')]:
+                workspace, node = self.refs[resource.lower()].split('://', 1)[1].split('/')
+                self.config['files'][resource].update(path=(target / leaf).relative_to(self.root).as_posix(),
+                    editable=False, importable=False, lifecycle='trash',
+                    expectedNode={'workspaceId': workspace, 'nodeId': node})
+            self.config['directories']['shared'].update(
+                path=target.relative_to(self.root).as_posix(), lifecycle='trash')
+        self.local(trash)
+
+
+class HostedScopes(HostedScopesFixture, HostedQuery):
     def test_scope_independent_catalog_hidden_unknown_and_empty(self):
         self.prepare_scopes()
         catalog = self.call('query/catalog', actor='fields')
@@ -274,33 +303,6 @@ class HostedScopes(HostedQuery):
         self.assertIn(code, [404, 409], error)
         self.assertEqual((self.root / 'Other/Other.typ').read_text('utf-8'), doc['source'])
         self.assertEqual(rules.read_bytes(), changed)
-
-    def trash_shared(self):
-        def readonly(users):
-            for user in users.values():
-                for resource in ('Shared', 'Child'):
-                    if resource not in user['grants']:
-                        continue
-                    rights = user['grants'][resource]
-                    rights.update(write=False, history=False, download=False)
-                    rights.pop('annotations', None)
-                    rights.pop('office', None)
-                    for field in rights.get('fields', {}).values():
-                        field['write'] = False
-        self.policy(readonly)
-        self.config['users'] = copy.deepcopy(self.call('admin/policy', actor='admin')['users'])
-        def trash(api):
-            receipt = self.operation_local(api, {'kind': 'trashNode', 'source': str(self.root / 'Shared')})
-            target = Path(receipt['path'])
-            self.trash_operation = receipt['operationId']
-            for resource, leaf in [('Shared', 'Shared.typ'), ('Child', 'Child/Child.typ')]:
-                workspace, node = self.refs[resource.lower()].split('://', 1)[1].split('/')
-                self.config['files'][resource].update(path=(target / leaf).relative_to(self.root).as_posix(),
-                    editable=False, importable=False, lifecycle='trash',
-                    expectedNode={'workspaceId': workspace, 'nodeId': node})
-            self.config['directories']['shared'].update(
-                path=target.relative_to(self.root).as_posix(), lifecycle='trash')
-        self.local(trash)
 
     def test_scope_trash_is_explicit_readonly_and_restore_invalidates_old_qualification(self):
         self.prepare_scopes()

@@ -75,16 +75,7 @@ async function releaseQuery(holder, query, before, focusName, keepWatching = fal
 try {
   await start(); await api('/api/library/create', { path: root, operationId: randomUUID() }); const anchor = createdDocument(await api('/api/note/create', { root, parent: root, name: 'Anchor', operationId: randomUUID() }));
   const schema = await api('/api/data/schema', { root }); await writeFile(path.join(out, 'schema.json'), schema.source);
-  const helper = path.join(out, 'owned-native-fixture.py'); await writeFile(helper, String.raw`import json,sys
-from pathlib import Path
-sys.path.insert(0,str(Path(sys.argv[1])/'scripts'))
-from test_hierarchical_tags import native_tags
-out=Path(sys.argv[2]);schema=(out/'schema.json').read_text('utf-8')
-for count in (5000,5001):
- payload,tree,manifest,source=native_tags(schema,count)
- (out/('chain-'+str(count)+'.weftext')).write_bytes(payload)
- (out/('original-'+str(count)+'.json')).write_text(json.dumps({'tree':tree,'manifest':manifest,'source':source},ensure_ascii=False),'utf-8')
-`, 'utf8'); execFileSync(python, [helper, repo, out], { windowsHide: true, timeout: 60000 });
+  execFileSync(python, [path.join(repo, 'scripts', '_native_tag_fixture.py'), out], { windowsHide: true, timeout: 60000 });
   const uploaded = await readFile(path.join(out, 'chain-5000.weftext')), beforeImport = performance.now();
   const imported = await api('/api/exchange/prepare', { root, parent: root, name: 'FiveThousand', format: 'native', bytesBase64: uploaded.toString('base64'), sessionId: anchor.sessionId, baseId: anchor.baseId, operationId: randomUUID() }); assert.equal(imported.kind, 'importNative');
   assert.equal((await api('/api/exchange/commit', { operationId: imported.operationId, planId: imported.planId, acceptLosses: true })).status, 'committed');

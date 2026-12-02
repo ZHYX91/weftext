@@ -25,12 +25,10 @@ import tempfile
 import time
 import unittest
 
-import test_hosted
-from test_hosted import Server, digest, uid
+from _hosted_fixture import Server, digest, uid
 from test_sync_compound import physical_identity, tree_state
 
 
-EVIDENCE = None
 TABLE_BODY = ('\n= Before\n\n#table(columns: 2, [same], [same], [中文😀], [])'
               '\n\nAfter exact bytes 🌿\n')
 NOTES_BODY = ('\n= Heading <first>\n\nText #footnote[old note] <original-note>\n\n'
@@ -52,10 +50,15 @@ def write_json(path, value):
 
 
 class RetainedHTTP(unittest.TestCase):
+    def __init__(self, methodName, *, executable, evidence):
+        super().__init__(methodName)
+        self.executable = executable
+        self.evidence = evidence
+
     def setUp(self):
         if os.name != 'nt':
             self.fail('Windows physical-identity acceptance requires Windows; it is not a skip/pass')
-        self.folder = EVIDENCE / f'c{CASES.index(self._testMethodName) + 1:02}'
+        self.folder = self.evidence / f'c{CASES.index(self._testMethodName) + 1:02}'
         self.folder.mkdir()
         write_json(self.folder / 'case.json', {'test': self._testMethodName})
         self.servers = []
@@ -64,7 +67,7 @@ class RetainedHTTP(unittest.TestCase):
         args = [ '--data-dir', str(state)]
         if config is not None:
             args += ['--server-config', str(config)]
-        server = Server(args, hosted=config is not None)
+        server = Server(self.executable, args, hosted=config is not None)
         server.evidence_label = label
         server.evidence_index = len(self.servers)
         server.evidence_closed = False
@@ -705,7 +708,6 @@ CASES = sorted(name for name in RetainedHTTP.__dict__ if name.startswith('test_'
 
 
 def main():
-    global EVIDENCE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('exe', nargs='?', help='Exact candidate executable to exercise')
     parser.add_argument('tests', nargs='*', help='Exact test names from --list')
@@ -723,24 +725,23 @@ def main():
     exe = Path(args.exe).resolve(strict=True)
     if not exe.is_file():
         parser.error('exe must be a file')
-    test_hosted.EXE = exe
     selected = args.tests or CASES
     parent = args.evidence_dir or (Path(os.environ['WEFTEXT_V061_EVIDENCE_DIR'])
                                     if os.environ.get('WEFTEXT_V061_EVIDENCE_DIR') else None)
     if parent is not None:
         parent = parent.resolve()
         parent.mkdir(parents=True, exist_ok=True)
-        EVIDENCE = parent / ('authoring-' + uid()[:8])
-        EVIDENCE.mkdir()
+        evidence = parent / ('authoring-' + uid()[:8])
+        evidence.mkdir()
     else:
-        EVIDENCE = Path(tempfile.mkdtemp(prefix='weftext-v061-authoring-'))
-    write_json(EVIDENCE / 'candidate.json', {'exe': str(exe), 'sha256': hashlib.sha256(exe.read_bytes()).hexdigest(),
+        evidence = Path(tempfile.mkdtemp(prefix='weftext-v061-authoring-'))
+    write_json(evidence / 'candidate.json', {'exe': str(exe), 'sha256': hashlib.sha256(exe.read_bytes()).hexdigest(),
                'bytes': exe.stat().st_size, 'tests': selected, 'python': sys.version, 'platform': sys.platform,
                'evidenceScope': 'actual HTTP only; keyboard/IME/clipboard/Undo UI/Office are separate acceptance'})
-    print('Retained v0.6.1 authoring evidence:', EVIDENCE, flush=True)
-    suite = unittest.TestSuite(RetainedHTTP(name) for name in selected)
+    print('Retained v0.6.1 authoring evidence:', evidence, flush=True)
+    suite = unittest.TestSuite(RetainedHTTP(name, executable=exe, evidence=evidence) for name in selected)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-    write_json(EVIDENCE / 'result.json', {'successful': result.wasSuccessful(), 'testsRun': result.testsRun,
+    write_json(evidence / 'result.json', {'successful': result.wasSuccessful(), 'testsRun': result.testsRun,
                'failures': [{'test': str(test), 'traceback': detail} for test, detail in result.failures],
                'errors': [{'test': str(test), 'traceback': detail} for test, detail in result.errors],
                'skipped': [{'test': str(test), 'reason': reason} for test, reason in result.skipped]})

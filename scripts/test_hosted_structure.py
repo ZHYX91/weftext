@@ -10,13 +10,13 @@ import base64
 import copy
 import json
 
-from test_hosted import uid
-from test_hosted_history import HostedHistory
+from _hosted_fixture import uid, require, require_equal
+from test_hosted_history import HostedHistory, HostedHistoryFixture
 from test_hosted_library import visible_html_text
 from test_local_features import tiny_png, units
 
 
-class HostedStructure(HostedHistory):
+class HostedStructureFixture(HostedHistoryFixture):
     def prepare_structure(self):
         self.directory_refs = {}
 
@@ -71,12 +71,12 @@ class HostedStructure(HostedHistory):
 
     def execute(self, request, actor='alice', accept_losses=False):
         plan = self.prepare(request, actor)
-        self.assertEqual(plan['status'], 'prepared', plan)
-        self.assertTrue(plan['commitAllowed'], plan)
+        require_equal(plan['status'], 'prepared', lambda: plan)
+        require(plan['commitAllowed'], 'Prepared structure plan cannot be confirmed', lambda: plan)
         result = self.call('structure/commit', {
             'resource': request['resource'], 'operationId': request['operationId'],
             'planId': plan['planId'], 'acceptLosses': accept_losses}, actor)
-        self.assertEqual(result['status'], 'committed', result)
+        require_equal(result['status'], 'committed', lambda: result)
         self.no_physical_paths(result)
         return result
 
@@ -84,6 +84,8 @@ class HostedStructure(HostedHistory):
         return self.call('structure/' + route, {
             'resource': request['resource'], 'operationId': request['operationId']}, actor, status)
 
+
+class HostedStructure(HostedStructureFixture, HostedHistory):
     def test_structure_independent_create_destination_and_post_create_read(self):
         self.prepare_structure()
         request = self.request('create', 'Created', destination='Created', capture={'title': '创建😀', 'body': '#not-code 中文', 'bodyMode': 'text'})

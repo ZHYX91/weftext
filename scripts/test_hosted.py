@@ -1,94 +1,34 @@
 """Real hosted HTTP boundaries against owned disposable libraries; no desktop input."""
 from _http_test_suite import run_http_suite
-from _cli_serve import launch_serve
-from _creation_result import created_document
-import copy
+from _hosted_fixture import HostedFixture, uid
 import hashlib
 import json
 from pathlib import Path
-import secrets
 import tempfile
 import unittest
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 import uuid
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import (OwnedWorkerObservation, event_time_ns, timed_call,
                                    freeze_policy_revocation, apply_inflight_revocation,
                                    verify_revocation_delivery)
 
-EXE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
-def uid(): return str(uuid.uuid4())
-def digest(text): return hashlib.sha256(text.encode()).hexdigest()
+class Hosted(unittest.TestCase, HostedFixture):
+    def __init__(self, methodName='runTest', *, executable):
+        super().__init__(methodName)
+        self.executable = Path(executable).resolve(strict=True)
+        self.server = None
+        self._ordered_drafts = {}
 
-class Server:
-    def __init__(self, args, hosted=False, *, expected_default_data_dir=None, evidence_parent=None):
-        self.owner = launch_serve(EXE, args, hosted=hosted, expected_default_data_dir=expected_default_data_dir,
-                                  evidence_parent=evidence_parent)
-        self.process = self.owner.process
-        self.url, self.token = self.owner.ready['base'], self.owner.ready['token']
-        self.hosted = hosted
-
-    def close(self):
-        return self.owner.stop()
-
-    def call(self, route, data=None, token=None, headers=None):
-        auth = {'Authorization': 'Bearer ' + (token or '')} if self.hosted else {'X-Weftext-Token': self.token}
-        req = Request(self.url + route, data=None if data is None else json.dumps(data).encode(),
-                      headers={'Content-Type':'application/json', **auth, **(headers or {})})
-        try:
-            response = urlopen(req, timeout=40)
-        except HTTPError as e:
-            response = e
-        with response:
-            raw = response.read()
-            value = json.loads(raw) if 'json' in response.headers.get('Content-Type','') else raw
-            return response.status, value, response.headers
-
-class Hosted(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.evidence = Path(tempfile.mkdtemp(prefix='weftext-hosted-'))
         print('Hosted evidence:', cls.evidence, flush=True)
 
     def setUp(self):
-        self.folder = self.evidence / self._testMethodName
-        self.folder.mkdir()
-        self.data = self.folder / 'state'
-        self.root = self.folder / 'library'
-        local = Server(['--data-dir',str(self.data)])
-        try:
-            self.assertEqual(local.call('/api/library/create', {'path':str(self.root),'operationId':uid()})[0],200)
-            self.docs = {}
-            for name, content in [('Shared','初始共同正文'),('Other','独立正文'),('Secret','HIDDEN_PAYLOAD_987')]:
-                code, doc, _ = local.call('/api/note/create',{'root':str(self.root),'parent':str(self.root),'name':name,'operationId':uid()})
-                self.assertEqual(code,200,doc)
-                doc = created_document(doc)
-                doc['source'] += content
-                code, _, _ = local.call('/api/save',{'sessionId':doc['sessionId'],'baseId':doc['baseId'],'source':doc['source'],'operationId':uid()})
-                self.assertEqual(code,200)
-                self.docs[name] = doc
-        finally:
-            local.close()
-        self.tokens = {id:secrets.token_urlsafe(32) for id in ['alice','bob','reader','admin']}
-        full = {'read':True,'write':True,'history':True,'download':True}
-        self.config = {'deployment':'test','bind':'127.0.0.1:0','root':str(self.root),
-                       'adminTokenSha256':digest(self.tokens['admin']),
-                       'files':{name:{'path':f'{name}/{name}.typ','title':name,'editable':True} for name in self.docs},
-                       'users':{
-                           'alice':{'enabled':True,'tokenSha256':digest(self.tokens['alice']),'grants':{name:full.copy() for name in self.docs}},
-                           'bob':{'enabled':True,'tokenSha256':digest(self.tokens['bob']),'grants':{name:full.copy() for name in ['Shared','Other']}},
-                           'reader':{'enabled':True,'tokenSha256':digest(self.tokens['reader']),'grants':{'Shared':{'read':True}}}}}
-        self.config_path = self.folder/'server.json'
-        self.start()
-
-    def start(self):
-        self.config_path.write_text(json.dumps(self.config),'utf-8')
-        self.server = Server(['--data-dir',str(self.data),'--server-config',str(self.config_path)],hosted=True)
-
-    def tearDown(self): self.server.close()
+        self.initialize(self.executable, self.evidence / self._testMethodName)
+        self.addCleanup(self.close)
+        self.seed()
 
     def test_device_reminder_capabilities_are_absent_from_hosted_routes(self):
         device = self.data / 'device-state'
@@ -110,50 +50,6 @@ class Hosted(unittest.TestCase):
                     code, result, _ = self.server.call('/api/reminders/'+route,body,self.tokens[actor])
                     self.assertEqual(code,404,result)
                     self.assertEqual(records(),before)
-
-    def call(self, route, data=None, actor='alice', status=200, headers=None):
-        # Fresh authorized source Saves need a real durable ACK even when the
-        # Save is expected to conflict; otherwise draftChanged masks the case.
-        # Original retries reuse the already frozen request and ordinal.
-        counters = self.__dict__.setdefault('_ordered_drafts', {})
-        if route == 'save' and status in (200, 409) and data is not None and 'inputRevision' not in data:
-            ack = self.call('draft', {'sessionId': data['sessionId'], 'baseId': data['baseId'],
-                                    'source': data['source'], 'inputId': uid(), 'inputRevision': counters.get(data['sessionId'], 0) + 1}, actor)
-            data['inputRevision'] = ack['inputRevision']
-        if route == 'draft' and status == 200 and data is not None:
-            data['inputRevision'] = max(data.get('inputRevision', 1), counters.get(data['sessionId'], 0) + 1)
-        code, result, returned = self.server.call('/api/hosted/'+route,data,self.tokens.get(actor,'x'*40),headers)
-        if route == 'draft' and code == 200:
-            counters[data['sessionId']] = result['inputRevision']
-        self.assertEqual(code,status,str(result)[:1500])
-        if status == 200: self.assertEqual(returned.get('Cache-Control'),'no-store')
-        return result
-    def open(self,name='Shared',actor='alice'): return self.call('open',{'resource':name},actor)
-    def save(self,doc,source,actor='alice',status=200,op=None):
-        req={'sessionId':doc['sessionId'],'baseId':doc['baseId'],'source':source,'operationId':op or uid()}
-        return self.call('save',req,actor,status),req
-    def save_current(self, doc, source):
-        status, original = self.save(doc, source)
-        return self.committed_document(doc, source, status, original)
-
-    def committed_document(self, doc, source, status, original):
-        self.assertEqual(original['sessionId'], doc['sessionId'])
-        self.assertEqual(original['baseId'], doc['baseId'])
-        self.assertEqual(original['source'], source)
-        self.assertEqual(status['status'], 'committed')
-        self.assertEqual(status['operationId'], original['operationId'])
-        self.assertEqual(status['resource'], doc['resource'])
-        self.assertIsInstance(status['baseId'], str)
-        self.assertTrue(status['baseId'])
-        self.assertNotIn('recoveryIssue', status)
-        path = self.root / self.config['files'][status['resource']]['path']
-        self.assertEqual(path.read_bytes(), source.encode('utf-8'))
-        return {**doc, 'source': source, 'baseId': status['baseId']}
-
-    def policy(self, transform):
-        old=self.call('admin/policy',actor='admin')
-        users=copy.deepcopy(old['users']);transform(users)
-        return self.call('admin/policy',{'expectedGeneration':old['generation'],'users':users},'admin')
 
     def test_repeated_close_releases_sessions_without_discarding_personal_drafts(self):
         original = self.open()
@@ -328,6 +224,7 @@ class Hosted(unittest.TestCase):
             evidence.write(json.dumps(trace, ensure_ascii=False, indent=2))
         verify_revocation_delivery(policy_request, target, readback, trace, body,
                                    (401, 'authentication', 'error.api.hosted.authenticationExpired', 'html'))
+
 
 if __name__ == '__main__':
     raise SystemExit(run_http_suite(Hosted))

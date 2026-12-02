@@ -17,42 +17,6 @@ await mkdir(out, { recursive: false });
 const result = { exe, sha256: createHash('sha256').update(await readFile(exe)).digest('hex'), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], httpFailures: [], completed: false };
 result.frontend = dev ? 'current Vite sources; component integration only' : 'embedded candidate';
 result.resourceDiagnostics = process.env.WEFTEXT_TEST_RESOURCE_DIAGNOSTICS === '1';
-const helper = path.join(out, 'owned-fixture.py');
-await writeFile(helper, String.raw`import json,sys,uuid
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-from _creation_result import created_document
-test_hosted.EXE=Path(sys.argv[2]);out=Path(sys.argv[3]);c=test_hosted.Hosted("runTest");c.evidence=out
-body='\n= 一、重复标题 <alpha>\n\n正文#footnote[*中文脚注*] <memo>。再次#footnote(<memo>)。\n\n#figure(table(columns:2,[甲],[乙]),caption:[原始表题]) <tab>\n\n$ x+y $\n\n= 一、重复标题 <beta>\n'
-c.setUp()
-try:
- c.server.close();local=test_hosted.Server(['--data-dir',str(c.data)])
- try:
-  code,doc,_=local.call('/api/open',{'path':str(c.root/'Shared/Shared.typ'),'root':str(c.root)});assert code==200,doc
-  source=doc['source']+body;code,receipt,_=local.call('/api/save',{'sessionId':doc['sessionId'],'baseId':doc['baseId'],'source':source,'operationId':str(uuid.uuid4())});assert code==200,receipt
-  owner={'workspaceId':doc['workspaceId'],'nodeId':doc['nodeId']}
- finally:local.close()
- c.config['files']['Shared']['inputs']=['notes-assets/*']
- c.config['resourceCollections']={'notes-assets':{'owner':'Shared','expectedOwner':owner,'title':'Notes assets'}}
- for actor in ['alice','bob','reader']:c.config['users'][actor]['resourceCollections']={'notes-assets':{'read':True,'download':True,'import':actor=='alice'}}
- c.config_path.write_text(json.dumps(c.config),'utf-8')
- c.start()
- def grant_collections(users):
-  for actor in ['alice','bob','reader']:users[actor]['resourceCollections']={'notes-assets':{'read':True,'download':True,'import':actor=='alice'}}
- c.policy(grant_collections)
- c.server.close()
- localroot=out/'local-library';localdata=out/'local-state';local=test_hosted.Server(['--data-dir',str(localdata)])
- try:
-  code,value,_=local.call('/api/library/create',{'path':str(localroot),'operationId':str(uuid.uuid4())});assert code==200,value
-  code,ldoc,_=local.call('/api/note/create',{'root':str(localroot),'parent':str(localroot),'name':'Notes','operationId':str(uuid.uuid4())});assert code==200,ldoc
-  ldoc=created_document(ldoc)
-  local_source=ldoc['source']+body;code,value,_=local.call('/api/save',{'sessionId':ldoc['sessionId'],'baseId':ldoc['baseId'],'source':local_source,'operationId':str(uuid.uuid4())});assert code==200,value
- finally:local.close()
- (out/'fixture.json').write_text(json.dumps({'root':str(c.root),'data':str(c.data),'configPath':str(c.config_path),'tokens':c.tokens,'source':source,'localRoot':str(localroot),'localData':str(localdata),'localPath':ldoc['path'],'localSource':local_source},ensure_ascii=False),'utf-8')
-finally:
- if c.server.process.poll() is None:c.server.close()
-`, 'utf8');
 let fixture, browser, local, hosted, stderr = '';
 const stderrByScope = { local: '', hosted: '' }, stderrEvents = [], apiEvents = [], contexts = new Set();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -218,7 +182,7 @@ async function numberingWithEndnote(page, isHosted) {
 }
 async function hostedAPI(route, body, actor = 'alice') { const response = await fetch(hosted.base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + fixture.tokens[actor], 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value; }
 try {
-  execFileSync(python, [helper, repo, exe, out], { windowsHide: true }); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8'));
+  execFileSync(python, [path.join(repo, 'scripts', '_notes_numbering_fixture.py'), exe, out], { windowsHide: true }); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8'));
   browser = await chromium.launch({ headless: true, ...(process.env.WEFTEXT_CHROMIUM ? { executablePath: process.env.WEFTEXT_CHROMIUM } : { channel: 'chrome' }) });
   local = await start(['--data-dir', fixture.localData, '--open', fixture.localPath, '--root', fixture.localRoot], false);
   const page = await observedPage('local');

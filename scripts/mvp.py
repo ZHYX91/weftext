@@ -13,6 +13,7 @@ import tomllib
 from uuid import uuid4
 
 from artifact_lifecycle import ArtifactInvocation, frozen_owner_source, plan_retirement
+from browser_checks import load_browser_registry
 from cargo_cache import CargoCache, digest_json, stream_owned_process, target_lock
 from build_receipt import (PACKAGE_CHECK_GROUPS, NpmTool, QualifiedArtifacts, RECEIPT, load_receipt,
                            publish_receipt, qualify, selected_node, verify_qualified)
@@ -25,28 +26,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MONOTONIC_PERMIT_TEST = ('reminder_device_state::integration_tests::capacity::'
                          'reminder_64_member_permit_checks_within_its_real_monotonic_lifetime')
 CHECK_GROUPS = ('source', 'scripts', 'frontend', 'browser', 'cli', 'rust', 'http')
-# These exercise the actual development UI with injected Core fixtures. Scripts
-# requiring a compiled candidate or a dedicated environment remain explicit.
-BROWSER_CHECK_SCRIPTS = (
-    'test_local_link_diagnostic_jump_browser.mjs',
-    'test_local_link_navigation_browser.mjs',
-    'test_outline_search_browser.mjs',
-    'test_source_composition_browser.mjs',
-    'test_source_history_browser.mjs',
-    'test_reading_edit_switch_browser.mjs',
-    'test_citation_live_selection_browser.mjs',
-    'test_selection_review_browser.mjs',
-    'test_home_inbox_browser.mjs',
-    'test_source_goto_line_browser.mjs',
-    'test_table_boundary_app_browser.mjs',
-    'test_work_panel_app_browser.mjs',
-    'test_work_panel_browser.mjs',
-    'test_narrow_inspector_reader_browser.mjs',
-    'test_source_search_pattern_browser.mjs',
-    'test_query_controls_browser.mjs',
-    'test_ui_locale_components_browser.mjs',
-    'test_capture_startup_locale_browser.mjs',
-)
 CHECK_SCRIPTS = [
     'test_mvp.py', 'test_commit_delivery.py', 'test_local_features.py', 'test_outputs.py',
     'test_v05_completion.py', 'test_review_interchange.py', 'test_hosted.py',
@@ -253,14 +232,9 @@ def browser_report_directory(root, environment):
 
 
 def run_browser_checks(node, root, environment, report):
-    for script in BROWSER_CHECK_SCRIPTS:
-        component_reports = {'test_work_panel_browser.mjs': 'work-panel',
-                             'test_query_controls_browser.mjs': 'query-controls',
-                             'test_ui_locale_components_browser.mjs': 'locale-components',
-                             'test_source_composition_browser.mjs': 'source-composition',
-                             'test_source_history_browser.mjs': 'source-history'}
-        output = [report / component_reports[script]] if script in component_reports else []
-        command = [str(value) for value in (node, 'scripts/' + script, *output)]
+    for check in load_browser_registry(root).default_checks:
+        script = check.script
+        command = [str(value) for value in (node, check.path, *check.default_arguments(report))]
         stem = Path(script).stem
         stdout, stderr = report / (stem + '.stdout.log'), report / (stem + '.stderr.log')
         fact_path = report / (stem + '.json')

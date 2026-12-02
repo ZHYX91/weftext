@@ -1,56 +1,27 @@
+import { prepareHostedFixture, startHostedFixture } from './_hosted_browser_fixture.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
-import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
+import { stopServe, stringifyServeJson } from './_cli_serve.mjs';
 // Actual hosted link/mention UI. Clipboard calls use an isolated in-page stub.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright'), python = process.env.WEFTEXT_PYTHON;
 assert.ok(python && path.isAbsolute(python), 'Use the generic absolute Python runtime');
-const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
+const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = fileURLToPath(new URL('..', import.meta.url));
 await mkdir(out, { recursive: false });
-const sha = bytes => createHash('sha256').update(bytes).digest('hex'), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], clipboard: 'Injected in-page recorder; no host clipboard access', completed: false };
-const helper = path.join(out, 'owned-fixture.py');
-await writeFile(helper, String.raw`import json,sys
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-test_hosted.EXE=Path(sys.argv[2])
-from test_hosted_knowledge_links import HostedKnowledgeLinks
-out=Path(sys.argv[3]);c=HostedKnowledgeLinks("runTest");c.evidence=out/"fixture";c.evidence.mkdir();c.setUp()
-try:
- def schema(api):
-  s=api('/api/data/schema',{'root':str(c.root)})
-  p=api('/api/data/schema/prepare',{'root':str(c.root),'source':s['source'],'beforeSource':s['source'],'beforeRevision':s['revision'],'operationId':test_hosted.uid()})
-  api('/api/data/schema/install',{'operationId':p['operationId'],'planId':p['planId']})
- c.local(schema)
- shared=c.open();shared_ref=c.call('navigation/ref',{'sessionId':shared['sessionId']})['reference']
- other=c.replace_body('Other','白云山','= 章节 <章>\n\n#link("'+shared_ref+'")[稳定回链]\n#link("../Shared/Shared.typ")[路径回链]',aliases=('OnlySchemaName','重名'))
- other_ref=c.call('navigation/ref',{'sessionId':other['sessionId']})['reference']
- secret=c.replace_body('Secret','山','SECRET_BODY_NOT_A_GRAPH_PREVIEW',aliases=('山南路','重名'))
- secret_ref=c.call('navigation/ref',{'sessionId':secret['sessionId']})['reference']
- body='白云山南路 OnlySchemaName 重名 章节 章\n\n#link("'+other_ref+'#%E7%AB%A0")[*保持显示😀文字*]\n#link("../Other/Other.typ")[相对原文]\n#link("'+secret_ref+'")[隐藏目标]\n#link("file:///D:/authored/keep.typ#%E7%AB%A0")[*原作者文件地址*]'
- body+='\n#link(\"'+other_ref+'#lost\")[失效一]\n#link(\"'+other_ref+'#lost\")[失效二]'
- shared=c.replace_body('Shared','当前笔记',body)
- c.policy(lambda users:users['alice']['grants']['Secret'].update(fields={'core/aliases':{'read':True}}))
- def readonly_other(users):
-  for user in users.values():
-   grant=user.get('grants',{}).get('Other')
-   if grant:
-    grant['write']=False
-    for field in grant.get('fields',{}).values():field['write']=False
- c.policy(readonly_other);c.config['users']=c.call('admin/policy',actor='admin')['users']
- c.server.close();c.config['files']['Other']['editable']=False;c.config_path.write_text(json.dumps(c.config),'utf-8')
- (out/'fixture.json').write_text(json.dumps({'root':str(c.root),'data':str(c.data),'configPath':str(c.config_path),'config':c.config,'tokens':c.tokens,'refs':{'Shared':shared_ref,'Other':other_ref,'Secret':secret_ref},'sources':{'Shared':shared['source'],'Other':other['source'],'Secret':secret['source']}},ensure_ascii=False),'utf-8')
-finally:c.server.close()
-`, 'utf8');
+
 let fixture, server, browser, page, observer, base, uiBase, vite, stderr = '', localCalls = 0; const routeErrors = [], holders = [];
-async function start() { const child = spawnServe(exe, ['--data-dir', fixture.data, '--server-config', fixture.configPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = ''; child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes); for (let i = 0; i < 300; i++) { const match = serveReady(child); if (match) { base = match.base; return child; } if (child.exitCode !== null) throw new Error(stderr); await pause(100); } await stopServe(child); throw new Error('startup timeout'); }
-async function stop(child) { await stopServe(child); }
+async function start() {
+  const ready = await startHostedFixture(exe, fixture, bytes => { stderr += bytes; });
+  base = ready.base;
+  return ready.child;
+}
 async function api(route, body, actor = 'alice', expected = 200) { const response = await fetch(base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + fixture.tokens[actor] }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await response.json(); assert.equal(response.status, expected, JSON.stringify(value)); return value; }
 async function policy(edit) { const old = await api('admin/policy', undefined, 'admin'); edit(old.users); return api('admin/policy', { expectedGeneration: old.generation, users: old.users }, 'admin'); }
 const response = (target, predicate) => { const promise = target.waitForResponse(predicate, { timeout: 30000 }); promise.catch(() => {}); return promise; };
@@ -73,7 +44,7 @@ function held(pattern, { before = false, statuses = [200], predicate = () => tru
 async function release(holder, target = page) { holder.release(); await holder.finished; await target.unroute(holder.pattern, holder.handler); }
 async function passed(message) { result.cases.push(message); await writeFile(path.join(out, 'progress.json'), stringifyServeJson(result, 2)); console.log(message); }
 try {
-  await writeFile(path.join(out, 'fixture-setup.log'), execFileSync(python, [helper, repo, exe, out], { windowsHide: true, stdio: 'pipe', timeout: 240000 })); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8')); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
+  fixture = await prepareHostedFixture(python, exe, out, 'knowledge_links'); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, observer] = await Promise.all([browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage()), browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage())]);
   for (const target of [page, observer]) { target.setDefaultTimeout(30000); target.on('pageerror', error => result.pageErrors.push(String(error))); target.on('console', message => { if (message.type() === 'error') result.consoleErrors.push(message.text()); }); target.on('dialog', dialog => dialog.accept()); target.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/') && !pathname.startsWith('/api/hosted/')) localCalls++; }); }
   await connected(page, 'alice'); await author(); const reference = fixture.refs.Other + '#%E7%AB%A0', profile = await readLinks();
@@ -111,4 +82,4 @@ try {
   await policy(users=>{users.reader.enabled=false;}); await release(modalRevoke); await page.getByRole('button',{name:'连接',exact:true}).waitFor(); assert.equal(await page.getByRole('dialog',{name:'个人关系规则预览',exact:true}).count(),0); await passed('revoking the actor while a personal-rule preview is open removes its protected titles, scope and controls without saving a rule');
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
-finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stop(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }
+finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }

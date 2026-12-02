@@ -9,7 +9,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import OwnedWorkerObservation, event_time_ns, timed_call, freeze_policy_changes, apply_inflight_revocation, verify_policy_changes
-from test_hosted import uid
+from _hosted_fixture import uid
 from test_hosted_definition import HostedDefinition
 from test_hosted_query import HostedQuery
 from test_hosted_office import HostedOffice

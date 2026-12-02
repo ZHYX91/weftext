@@ -14,14 +14,13 @@ import socket
 import tempfile
 import time
 import traceback
-import test_hosted
+from _hosted_fixture import Server, uid
 from _creation_result import created_document
 
 
 def run(executable, evidence):
     evidence.mkdir(parents=True, exist_ok=False)
     state, root = evidence / 'state', evidence / 'TEST-library'
-    test_hosted.EXE = executable
     server = None
     owned = []
     events = (evidence / 'http.jsonl').open('w', encoding='utf-8')
@@ -29,7 +28,7 @@ def run(executable, evidence):
 
     def start():
         nonlocal server
-        server = test_hosted.Server([ '--data-dir', str(state)])
+        server = Server(executable, ['--data-dir', str(state)])
         owned.append({'pid': server.process.pid, 'url': server.url, 'startedAt': time.time()})
 
     def stop():
@@ -64,12 +63,12 @@ def run(executable, evidence):
 
     try:
         start()
-        call('/api/library/create', {'path': str(root), 'operationId': test_hosted.uid()})
-        create = {'root': str(root), 'parent': str(root), 'name': 'Original', 'operationId': test_hosted.uid()}
+        call('/api/library/create', {'path': str(root), 'operationId': uid()})
+        create = {'root': str(root), 'parent': str(root), 'name': 'Original', 'operationId': uid()}
         first = call('/api/note/create', create)
         doc = created_document(first, create['operationId'])
         assert created_document(call('/api/note/create', create))['nodeId'] == doc['nodeId']
-        save = {'sessionId': doc['sessionId'], 'baseId': doc['baseId'], 'source': doc['source'] + '\nsubmitted S', 'operationId': test_hosted.uid()}
+        save = {'sessionId': doc['sessionId'], 'baseId': doc['baseId'], 'source': doc['source'] + '\nsubmitted S', 'operationId': uid()}
         receipt = call('/api/save', save)
         stop(); start()
         fact = call('/api/operations/status', {'operationId': save['operationId']})
@@ -78,14 +77,14 @@ def run(executable, evidence):
         fresh = fact['document']
         assert fresh['sessionId'] != doc['sessionId']
         waiting = save['source'] + '\nwaiting input Y'
-        call('/api/save', {'sessionId': fresh['sessionId'], 'baseId': fresh['baseId'], 'source': waiting, 'operationId': test_hosted.uid()})
+        call('/api/save', {'sessionId': fresh['sessionId'], 'baseId': fresh['baseId'], 'source': waiting, 'operationId': uid()})
         later = call('/api/operations/status', {'operationId': save['operationId']})
         assert later['committedSource'] == save['source'] and later['document']['source'] == waiting
         assert later['documentSourceMatchesCommit'] is False
         assert Path(doc['path']).read_text('utf-8') == waiting
 
         save_as_path = evidence / 'TEST-save-as.typ'
-        save_as = {'sessionId': later['document']['sessionId'], 'path': str(save_as_path), 'source': waiting, 'operationId': test_hosted.uid()}
+        save_as = {'sessionId': later['document']['sessionId'], 'path': str(save_as_path), 'source': waiting, 'operationId': uid()}
         saved_as = call('/api/save-as', save_as)
         assert saved_as['status'] == 'saved' and saved_as['documentSourceMatchesCommit'] is True
         assert saved_as['document']['path'] == str(save_as_path)
@@ -114,7 +113,7 @@ def run(executable, evidence):
         assert qualified_refresh['source'] == waiting and qualified_refresh['sessionId'] == saved_as['document']['sessionId']
 
         # The rejected author JSON cannot be parsed a second time to settle it.
-        invalid = {'sessionId': later['document']['sessionId'], 'baseId': later['document']['baseId'], 'source': waiting + '\ud800', 'operationId': test_hosted.uid()}
+        invalid = {'sessionId': later['document']['sessionId'], 'baseId': later['document']['baseId'], 'source': waiting + '\ud800', 'operationId': uid()}
         call('/api/save', invalid, 400)
         assert call('/api/operations/status', {'operationId': invalid['operationId']})['status'] == 'unknown'
         invalid_fence = fence(invalid, 'save')
@@ -127,14 +126,14 @@ def run(executable, evidence):
         assert Path(doc['path']).read_text('utf-8') == waiting
         delayed = {**invalid, 'source': waiting + '\nlate corrected payload'}
         assert call('/api/save', delayed, 409)['error']['code'] == 'operationCancelled'
-        new_save = {**delayed, 'operationId': test_hosted.uid()}
+        new_save = {**delayed, 'operationId': uid()}
         assert call('/api/save', new_save)['status'] == 'saved'
 
-        history_created = call('/api/note/create', {**create, 'name': 'History', 'operationId': test_hosted.uid()})
+        history_created = call('/api/note/create', {**create, 'name': 'History', 'operationId': uid()})
         history_doc = created_document(history_created)
-        history_saved = call('/api/save', {'sessionId': history_doc['sessionId'], 'baseId': history_doc['baseId'], 'source': history_doc['source'] + '\nnewer history version', 'operationId': test_hosted.uid()})
+        history_saved = call('/api/save', {'sessionId': history_doc['sessionId'], 'baseId': history_doc['baseId'], 'source': history_doc['source'] + '\nnewer history version', 'operationId': uid()})
         before_history = call('/api/history/list', {'sessionId': history_doc['sessionId']})
-        restore = {'sessionId': history_doc['sessionId'], 'baseId': history_saved['baseId'], 'versionId': history_created['operationId'], 'operationId': test_hosted.uid(), 'draftAction': 'none'}
+        restore = {'sessionId': history_doc['sessionId'], 'baseId': history_saved['baseId'], 'versionId': history_created['operationId'], 'operationId': uid(), 'draftAction': 'none'}
         assert call('/api/history/status', {'operationId': restore['operationId']})['status'] == 'missing'
         restored = call('/api/history/restore', restore)
         assert restored['status'] == 'committed' and restored['operationId'] == restore['operationId']
@@ -155,12 +154,12 @@ def run(executable, evidence):
         assert call('/api/history/restore', restore) == restored
         after_history = call('/api/history/list', {'sessionId': history_doc['sessionId']})
         assert len(after_history['versions']) == len(before_history['versions']) + 1
-        changed_restore = call('/api/history/restore', {**restore, 'versionId': test_hosted.uid()}, 409)
+        changed_restore = call('/api/history/restore', {**restore, 'versionId': uid()}, 409)
         assert changed_restore['error']['code'] == 'operationConflict'
 
-        capture = {'root': str(root), 'parent': str(root), 'name': 'Capture', 'types': ['task'], 'title': None, 'fields': {'tasks/status': {'kind': 'text', 'value': 'open'}}, 'body': 'TEST capture', 'operationId': test_hosted.uid()}
+        capture = {'root': str(root), 'parent': str(root), 'name': 'Capture', 'types': ['task'], 'title': None, 'fields': {'tasks/status': {'kind': 'text', 'value': 'open'}}, 'body': 'TEST capture', 'operationId': uid()}
         capture_first = call('/api/data/capture', capture)
-        period = {'root': str(root), 'parent': str(root), 'name': 'Period', 'seriesKey': 'work-log', 'kind': 'week', 'key': '2020-W53', 'title': None, 'body': 'TEST period', 'operationId': test_hosted.uid()}
+        period = {'root': str(root), 'parent': str(root), 'name': 'Period', 'seriesKey': 'work-log', 'kind': 'week', 'key': '2020-W53', 'title': None, 'body': 'TEST period', 'operationId': uid()}
         period_first = call('/api/data/period/create', period)
         schema = root / '.weftext-schema.json'
         previous = schema.read_bytes() if schema.exists() else None
@@ -187,8 +186,8 @@ def run(executable, evidence):
         retained.rename(original_dir)
 
         # The original result follows its physical birth, not an old pathname.
-        parent = created_document(call('/api/note/create', {**create, 'name': 'DeliveryParent', 'operationId': test_hosted.uid()}))
-        original_request = {**create, 'name': 'DeliveryX', 'operationId': test_hosted.uid()}
+        parent = created_document(call('/api/note/create', {**create, 'name': 'DeliveryParent', 'operationId': uid()}))
+        original_request = {**create, 'name': 'DeliveryX', 'operationId': uid()}
         original_receipt = call('/api/note/create', original_request)
         original_x = created_document(original_receipt)
         x_bytes = Path(original_x['path']).read_bytes()
@@ -196,9 +195,9 @@ def run(executable, evidence):
         x_identity = identity(original_x['path'])
         journal_files = [state / 'journal' / (original_request['operationId'])[:2] / f"{original_request['operationId']}.{suffix}.json" for suffix in ('plan', 'commit', 'births', 'materialized')]
         original_journal = {str(file): hashlib.sha256(file.read_bytes()).hexdigest() for file in journal_files if file.exists()}
-        move = call('/api/operations/prepare', {'root': str(root), 'operationId': test_hosted.uid(), 'intent': {'kind': 'moveNode', 'source': original_receipt['path'], 'parent': str(Path(parent['path']).parent)}})
+        move = call('/api/operations/prepare', {'root': str(root), 'operationId': uid(), 'intent': {'kind': 'moveNode', 'source': original_receipt['path'], 'parent': str(Path(parent['path']).parent)}})
         moved = call('/api/operations/commit', {'operationId': move['operationId'], 'planId': move['planId']})
-        y = created_document(call('/api/note/create', {**original_request, 'operationId': test_hosted.uid()}))
+        y = created_document(call('/api/note/create', {**original_request, 'operationId': uid()}))
         for route, payload in [('/api/operations/status', {'operationId': original_request['operationId']}), ('/api/note/create', original_request)]:
             delivered = call(route, payload)
             assert all(delivered[key] == original_receipt[key] for key in ('operationId', 'planId', 'path', 'nodeIds', 'status'))
@@ -216,7 +215,7 @@ def run(executable, evidence):
 
         # Library creation retains its fact while the original root cannot be
         # delivered; copied controls in another physical directory do not count.
-        library_request = {'path': str(evidence / 'TEST-library-result'), 'operationId': test_hosted.uid(), 'options': {'initialRoot': {'title': '', 'queries': []}}}
+        library_request = {'path': str(evidence / 'TEST-library-result'), 'operationId': uid(), 'options': {'initialRoot': {'title': '', 'queries': []}}}
         library_receipt = call('/api/library/create', library_request)
         assert library_receipt['rootDocument']['workspaceId'] == library_receipt['workspaceId']
         library_root = Path(library_request['path']); held_library = evidence / 'TEST-preserved-original-library'
@@ -228,49 +227,49 @@ def run(executable, evidence):
         assert library_delivered['rootDocument']['nodeId'] == library_receipt['rootDocument']['nodeId']
 
         schema_basis = call('/api/data/schema', {'root': str(root)})
-        schema_plan = call('/api/data/schema/prepare', {'root': str(root), 'operationId': test_hosted.uid(), 'source': schema_basis['source'], 'beforeSource': schema_basis['source'], 'beforeRevision': schema_basis['revision']})
+        schema_plan = call('/api/data/schema/prepare', {'root': str(root), 'operationId': uid(), 'source': schema_basis['source'], 'beforeSource': schema_basis['source'], 'beforeRevision': schema_basis['revision']})
         call('/api/data/schema/install', {'operationId': schema_plan['operationId'], 'planId': schema_plan['planId']})
-        owner = created_document(call('/api/note/create', {**create, 'name': 'DefinitionReplay', 'operationId': test_hosted.uid()}))
-        definition_request = {'sessionId': owner['sessionId'], 'baseId': owner['baseId'], 'source': owner['source'], 'serial': 1, 'label': 'weftext-query-original', 'plan': {'types': [], 'select': [], 'order': []}, 'operationId': test_hosted.uid()}
+        owner = created_document(call('/api/note/create', {**create, 'name': 'DefinitionReplay', 'operationId': uid()}))
+        definition_request = {'sessionId': owner['sessionId'], 'baseId': owner['baseId'], 'source': owner['source'], 'serial': 1, 'label': 'weftext-query-original', 'plan': {'types': [], 'select': [], 'order': []}, 'operationId': uid()}
         definition = call('/api/query/definition/save', definition_request)
         definition_bytes = Path(owner['path']).read_bytes()
         stop(); start()  # Neither a live Core Session nor App location survives.
         definition_replay = call('/api/query/definition/save', definition_request)
         assert definition_replay['status'] == 'committed' and definition_replay['baseId'] == definition['baseId']
         assert definition_replay['document']['sessionId'] != owner['sessionId']
-        for field, value in [('sessionId', test_hosted.uid()), ('baseId', test_hosted.uid()), ('source', owner['source'] + '\nchanged')]:
+        for field, value in [('sessionId', uid()), ('baseId', uid()), ('source', owner['source'] + '\nchanged')]:
             assert call('/api/query/definition/save', {**definition_request, field: value}, 409)['error']['code'] == 'operationConflict'
         assert Path(owner['path']).read_bytes() == definition_bytes
 
-        setup_request = {'root': str(root), 'operationId': test_hosted.uid()}
+        setup_request = {'root': str(root), 'operationId': uid()}
         setup = call('/api/sync/enable', setup_request)
         setup_fact = call('/api/operations/status', {'operationId': setup_request['operationId']})
         assert setup_fact['status'] == 'committed' and setup_fact['kind'] == 'enableSync'
         assert setup_fact['identity'] == setup['identity'] and setup_fact['replicaId'] == setup['replicaId']
         assert call('/api/operations/settle', fence(setup_request, 'operation')) == setup_fact
 
-        cancelled = test_hosted.uid()
+        cancelled = uid()
         call('/api/operations/settle', fence({'operationId': cancelled}, 'newNode'))
         blocked = call('/api/note/create', {**create, 'name': 'NeverCreated', 'operationId': cancelled}, 409)
         assert blocked['error']['code'] == 'operationCancelled' and not (root / 'NeverCreated').exists()
-        backup = call('/api/operations/prepare', {'root': str(root), 'operationId': test_hosted.uid(), 'intent': {'kind': 'backupLibrary', 'destination': str(evidence / 'TEST-backup')}})
+        backup = call('/api/operations/prepare', {'root': str(root), 'operationId': uid(), 'intent': {'kind': 'backupLibrary', 'destination': str(evidence / 'TEST-backup')}})
         assert call('/api/operations/commit', {'operationId': backup['operationId'], 'planId': backup['planId']})['status'] == 'committed'
         assert not (evidence / 'TEST-backup/private/journal' / cancelled[:2] / f'{cancelled}.resolution.json').exists()
         # Reusing A's old root path for independently admitted B must neither
         # include A's private facts nor let A's bounded foreign header block B.
         reused = evidence / 'TEST-reused-library-root'
-        library_a = call('/api/library/create', {'path': str(reused), 'operationId': test_hosted.uid()})
-        a_request = {'root': str(reused), 'parent': str(reused), 'name': 'A', 'operationId': test_hosted.uid()}
+        library_a = call('/api/library/create', {'path': str(reused), 'operationId': uid()})
+        a_request = {'root': str(reused), 'parent': str(reused), 'name': 'A', 'operationId': uid()}
         a_receipt = call('/api/note/create', a_request); a_doc = created_document(a_receipt)
         call('/api/draft', {'inputId': str(uuid.uuid4()), 'baseId': a_doc['baseId'], 'inputRevision': 1, 'sessionId': a_doc['sessionId'], 'source': a_doc['source'] + '\nA original private draft'})
         device_input = evidence / 'TEST-device-input.typ'; device_input.write_text('device input', encoding='utf-8')
         device_doc = call('/api/open', {'path': str(device_input)})
         nested = reused / 'nested'; nested.mkdir()
         ordinary_path = nested / 'ordinary.typ'
-        ordinary_as = {'sessionId': device_doc['sessionId'], 'path': str(ordinary_path), 'source': 'A PRIVATE ordinary SaveAs', 'operationId': test_hosted.uid()}
+        ordinary_as = {'sessionId': device_doc['sessionId'], 'path': str(ordinary_path), 'source': 'A PRIVATE ordinary SaveAs', 'operationId': uid()}
         ordinary_result = call('/api/save-as', ordinary_as)
         ordinary = call('/api/open', {'path': str(ordinary_path)})
-        ordinary_save = {'sessionId': ordinary['sessionId'], 'baseId': ordinary['baseId'], 'source': 'A PRIVATE ordinary Save S', 'operationId': test_hosted.uid()}
+        ordinary_save = {'sessionId': ordinary['sessionId'], 'baseId': ordinary['baseId'], 'source': 'A PRIVATE ordinary Save S', 'operationId': uid()}
         call('/api/save', ordinary_save)
         call('/api/draft', {'inputId': str(uuid.uuid4()), 'baseId': ordinary['baseId'], 'inputRevision': 1, 'sessionId': ordinary['sessionId'], 'source': 'A PRIVATE later input Y'})
         a_ids = set()
@@ -281,27 +280,27 @@ def run(executable, evidence):
                 a_ids.add(saved_plan['operationId'])
         assert {ordinary_as['operationId'], ordinary_save['operationId']} <= a_ids
         a_private = evidence / 'TEST-A-complete-backup'
-        a_backup = call('/api/operations/prepare', {'root': str(reused), 'operationId': test_hosted.uid(), 'intent': {'kind': 'backupLibrary', 'destination': str(a_private)}})
+        a_backup = call('/api/operations/prepare', {'root': str(reused), 'operationId': uid(), 'intent': {'kind': 'backupLibrary', 'destination': str(a_private)}})
         call('/api/operations/commit', {'operationId': a_backup['operationId'], 'planId': a_backup['planId']})
         assert all((a_private / 'private/journal' / (op)[:2] / f'{op}.plan.json').is_file() for op in (ordinary_as['operationId'], ordinary_save['operationId']))
         a_journal = {file: file.read_bytes() for file in (state / 'journal').rglob('*.json') if file.name.split('.')[0] in a_ids}
         retained_a = evidence / 'TEST-preserved-A-root'; reused.rename(retained_a)
-        library_b = call('/api/library/create', {'path': str(reused), 'operationId': test_hosted.uid()})
+        library_b = call('/api/library/create', {'path': str(reused), 'operationId': uid()})
         assert library_b['workspaceId'] != library_a['workspaceId']
         call('/api/draft', {'inputId': str(uuid.uuid4()), 'baseId': ordinary['baseId'], 'inputRevision': 2, 'sessionId': ordinary['sessionId'], 'source': 'A PRIVATE input after path reuse'})
         stop(); start()  # The original scope must survive a Core restart.
-        b_request = {**a_request, 'name': 'B', 'operationId': test_hosted.uid()}
+        b_request = {**a_request, 'name': 'B', 'operationId': uid()}
         b_doc = created_document(call('/api/note/create', b_request))
         call('/api/draft', {'inputId': str(uuid.uuid4()), 'baseId': b_doc['baseId'], 'inputRevision': 1, 'sessionId': b_doc['sessionId'], 'source': b_doc['source'] + '\nB selected private draft'})
         b_backup = evidence / 'TEST-B-only-backup'
-        b_plan = call('/api/operations/prepare', {'root': str(reused), 'operationId': test_hosted.uid(), 'intent': {'kind': 'backupLibrary', 'destination': str(b_backup)}})
+        b_plan = call('/api/operations/prepare', {'root': str(reused), 'operationId': uid(), 'intent': {'kind': 'backupLibrary', 'destination': str(b_backup)}})
         assert call('/api/operations/commit', {'operationId': b_plan['operationId'], 'planId': b_plan['planId']})['status'] == 'committed'
         for file, original in a_journal.items():
             assert file.read_bytes() == original and not (b_backup / 'private' / file.relative_to(state)).exists()
         assert (retained_a / 'A/A.typ').read_text('utf-8') == a_doc['source']
         private_drafts = list((b_backup / 'private/drafts').glob('*.json'))
         assert private_drafts and all(json.loads(file.read_text('utf-8'))['scope']['binding']['workspaceId'] == library_b['workspaceId'] for file in private_drafts)
-        orphan = test_hosted.uid()
+        orphan = uid()
         original_evidence = state / 'journal' / (orphan)[:2] / f'{orphan}.install.json'
         original_evidence.parent.mkdir(exist_ok=True)
         original_evidence.write_bytes(b'TEST retained unknown install evidence')

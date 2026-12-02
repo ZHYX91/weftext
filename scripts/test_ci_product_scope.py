@@ -1,11 +1,13 @@
 """Only an explicit frontend/doc-only PR may omit native Windows checks."""
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import ci_product_scope as scope
+import browser_checks as browser
 
 
 class ScopeTests(unittest.TestCase):
@@ -19,7 +21,9 @@ class ScopeTests(unittest.TestCase):
     def test_native_dependencies_packaging_ci_contracts_and_unknown_paths_keep_windows(self):
         for path in ('crates/weftext-core/src/lib.rs', 'Cargo.lock', 'app/package-lock.json',
                      'packaging/windows/host-contract.json', '.github/workflows/product.yml',
-                     'app/src/types.ts', 'scripts/mvp.py', 'scripts/new_check.mjs', 'new-file.txt'):
+                     'app/src/types.ts', 'scripts/mvp.py', 'scripts/browser_checks.py',
+                     'scripts/test_capture_workspace_browser.mjs', 'scripts/test_capture_mount_browser.mjs',
+                     'scripts/_cli_serve.mjs', 'scripts/new_check.mjs', 'new-file.txt'):
             with self.subTest(path=path):
                 self.assertTrue(scope.needs_windows(['app/src/editor.ts', path]))
 
@@ -74,6 +78,43 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(required)
         self.assertIn('native Windows acceptance was not run', reason)
         reader.assert_called_once_with('a' * 40, 'b' * 40)
+
+    def test_scope_tracks_a_new_default_check_from_the_same_registry(self):
+        with tempfile.TemporaryDirectory(prefix='browser-registry-') as directory:
+            root = Path(directory)
+            check = browser.BrowserCheck('nested/test_new_browser.mjs', browser.GATE)
+            script = root / check.path
+            script.parent.mkdir(parents=True)
+            script.touch()
+            with patch.object(scope, 'ROOT', root), patch.object(browser, 'FRONTEND_HELPERS', ()), \
+                    patch.object(browser, 'CHECKS', (check,)):
+                self.assertEqual(browser.load_browser_registry(root).default_checks, (check,))
+                self.assertFalse(scope.select_scope('pull_request', self.event, Mock(return_value=[check.path]))[0])
+
+    def test_unregistered_missing_duplicate_and_invalid_browser_declarations_fail(self):
+        with tempfile.TemporaryDirectory(prefix='browser-registry-') as directory:
+            root = Path(directory)
+            check = browser.BrowserCheck('test_first_browser.mjs', browser.GATE)
+            script = root / check.path
+            script.parent.mkdir()
+            script.touch()
+            nested = script.parent / 'nested/test_new_browser.mjs'
+            nested.parent.mkdir()
+            nested.touch()
+            stale = replace(check, script='test_deleted_browser.mjs')
+            cases = (
+                ((check,), 'unregistered=.*scripts/nested/test_new_browser.mjs'),
+                ((check, stale), 'missing=.*scripts/test_deleted_browser.mjs'),
+                ((check, check), 'Duplicate browser check declaration'),
+                ((replace(check, mode='unknown'),), 'Invalid browser check declaration'),
+                ((replace(check, report_directory='../outside'),), 'Invalid or duplicate browser report directory'),
+                ((replace(check, environment=('WEFTEXT_TEST_EXECUTABLE',)),), 'cannot require extra inputs'),
+            )
+            for checks, message in cases:
+                with self.subTest(checks=checks), patch.object(scope, 'ROOT', root), \
+                        patch.object(browser, 'CHECKS', checks), patch.object(browser, 'FRONTEND_HELPERS', ()), \
+                        self.assertRaisesRegex(ValueError, message):
+                    scope.select_scope('push', {}, Mock())
 
 
 if __name__ == '__main__':

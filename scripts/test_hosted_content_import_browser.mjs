@@ -1,49 +1,30 @@
+import { prepareHostedFixture, startHostedFixture } from './_hosted_browser_fixture.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
-import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
+import { stopServe, stringifyServeJson } from './_cli_serve.mjs';
 // Real fixed-slot content import. No local exchange endpoint is used by the UI.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright'), python = process.env.WEFTEXT_PYTHON;
 assert.ok(python && path.isAbsolute(python));
-const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]);
 await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex'), pause = ms => new Promise(r => setTimeout(r, ms));
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], completed: false };
-const helper = path.join(out, 'owned-fixture.py');
-await writeFile(helper, String.raw`import json,sys,base64
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-test_hosted.EXE=Path(sys.argv[2])
-from test_hosted_content_import import HostedContentImport,native_upload,bibliography_upload
-out=Path(sys.argv[3]);c=HostedContentImport("runTest");c.evidence=out/"fixture";c.evidence.mkdir();c.setUp()
-try:
- c.prepare_imports();c.server.close()
- for slot in ['ABA','Quota','Unknown','Revoke','Late','Conflict']:
-  c.config['contentImportSlots'][slot]={'parent':'import-root','name':slot,'title':slot,'inputs':[slot+'/*']}
- c.start();c.grant_import(members={'read':True,'write':True,'history':True},resources={'read':True})
- c.grant_import(actor='bob');c.policy(lambda users:users['bob'].update(grants={}))
- c.config['users']=c.call('admin/policy',actor='admin')['users'];source=c.open()['source']
- native,manifest=native_upload(c.schema_source);loss,_=native_upload(c.schema_source,derived=True)
- (out/'native.weftext').write_bytes(native);(out/'loss.weftext').write_bytes(loss)
- for format in ['bibtex','csl-json','ris']:(out/('original.'+format)).write_bytes(bibliography_upload(format,'Browser Publication '+format))
- publication={'kind':'record','value':[{'key':'kind','value':{'kind':'text','value':'article'}},{'key':'title','value':{'kind':'text','value':'Preserved exact title'}}]}
- (out/'conflict.csl-json').write_text(json.dumps([{'id':'originalKey','type':'article-journal','title':'Externally changed title','weftext':{'version':1,'publication':publication}}]),'utf-8')
- (out/'fixture.json').write_text(json.dumps({'root':str(c.root),'data':str(c.data),'configPath':str(c.config_path),'config':c.config,'tokens':c.tokens,'source':source,'manifest':manifest},ensure_ascii=False),'utf-8')
-finally:c.server.close()
-`, 'utf8');
+
 let fixture, server, browser, page, bob, base, stderr = '', localCalls = 0; const holders = [], routeErrors = [];
 function bounded(promise, name, ms = 45000) { let timer; return Promise.race([promise, new Promise((_, reject) => timer = setTimeout(() => reject(new Error('Timed out: ' + name)), ms))]).finally(() => clearTimeout(timer)); }
-async function start() { const child = spawnServe(exe, ['--data-dir', fixture.data, '--server-config', fixture.configPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = ''; child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes); for (let i = 0; i < 300; i++) { const match = serveReady(child); if (match) { base = match.base; return child; } if (child.exitCode !== null) throw new Error(stderr); await pause(100); } await stopServe(child); throw new Error('Owned startup timeout'); }
-async function stop(child) { await stopServe(child); }
+async function start() {
+  const ready = await startHostedFixture(exe, fixture, bytes => { stderr += bytes; });
+  base = ready.base;
+  return ready.child;
+}
 async function api(route, body, actor = 'alice', expected = 200) { const reply = await fetch(base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + fixture.tokens[actor] }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await reply.json(); assert.equal(reply.status, expected, JSON.stringify(value)); return value; }
 async function policy(edit) { const old = await api('admin/policy', undefined, 'admin'); edit(old.users); return api('admin/policy', { expectedGeneration: old.generation, users: old.users }, 'admin'); }
-async function restart(edit = () => {}) { fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; fixture.config.bind = new URL(base).host; edit(fixture.config); await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stop(server); server = null; server = await start(); }
+async function restart(edit = () => {}) { fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; fixture.config.bind = new URL(base).host; edit(fixture.config); await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stopServe(server); server = null; server = await start(); }
 const response = (target, predicate) => { const p = target.waitForResponse(predicate, { timeout: 45000 }); p.catch(() => {}); return p; };
 const click = (name, target = page) => target.getByRole('button', { name, exact: true }).click();
 async function buttonReady(name, target = page) { await target.waitForFunction(name => [...document.querySelectorAll('button')].some(b => b.textContent === name && !b.disabled), name); }
@@ -67,7 +48,7 @@ async function settle(target = page) { await buttonReady('结束原未安装资�
 async function members(target = page) { const p = response(target, r => r.url().endsWith('/api/hosted/import/members')); await click('查看独立获权的导入成员', target); const reply = await p; assert.equal(reply.status(), 200); const value = await reply.json(); await target.locator('#content-import').getByRole('button', { name: /^打开导入成员/ }).first().waitFor(); return value; }
 async function ownedRename(from, to) { const root = path.resolve(fixture.root) + path.sep; assert.ok(path.resolve(from).startsWith(root) && path.resolve(to).startsWith(root)); let failure; for (let i = 0; i < 100; i++) { try { await rename(from, to); return; } catch (e) { if (!['EBUSY', 'EPERM'].includes(e.code)) throw e; failure = e; await pause(50); } } throw failure; }
 try {
-  await writeFile(path.join(out, 'fixture-setup.log'), execFileSync(python, [helper, repo, exe, out], { windowsHide: true, timeout: 240000 })); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8')); await writeFile(fixture.configPath, JSON.stringify(fixture.config)); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version(); [page, bob] = await Promise.all([browser.newContext({ viewport: { width: 1460, height: 1100 } }).then(c => c.newPage()), browser.newContext({ viewport: { width: 1460, height: 1100 } }).then(c => c.newPage())]); for (const target of [page, bob]) { target.setDefaultTimeout(45000); target.on('pageerror', e => result.pageErrors.push(String(e))); target.on('console', m => { if (m.type() === 'error') result.consoleErrors.push(m.text()); }); target.on('request', r => { if (new URL(r.url()).pathname.startsWith('/api/') && !new URL(r.url()).pathname.startsWith('/api/hosted/')) localCalls++; }); }
+  fixture = await prepareHostedFixture(python, exe, out, 'content_import'); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version(); [page, bob] = await Promise.all([browser.newContext({ viewport: { width: 1460, height: 1100 } }).then(c => c.newPage()), browser.newContext({ viewport: { width: 1460, height: 1100 } }).then(c => c.newPage())]); for (const target of [page, bob]) { target.setDefaultTimeout(45000); target.on('pageerror', e => result.pageErrors.push(String(e))); target.on('console', m => { if (m.type() === 'error') result.consoleErrors.push(m.text()); }); target.on('request', r => { if (new URL(r.url()).pathname.startsWith('/api/') && !new URL(r.url()).pathname.startsWith('/api/hosted/')) localCalls++; }); }
   let refusedLibrary = false;
   const unavailableLibrary = async route => { refusedLibrary = true; await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'temporaryUnavailable', message: 'Injected independent library catalog failure' } }) }); };
   await page.route('**/api/hosted/library', unavailableLibrary);
@@ -108,4 +89,4 @@ try {
   await connected(bob, 'bob'); await upload('Revoke', 'native', 'native.weftext', bob); await inspect(bob); const revoked = held('**/api/hosted/import/prepare'); await bob.route(revoked.pattern, revoked.handler); await click('准备固定槽资料导入', bob); const originalRevoked = await revoked.observed; const old = await bob.evaluate(() => ({ me: JSON.parse(sessionStorage.getItem('weftext-hosted-identity')), keys: Object.keys(sessionStorage).filter(k => k.startsWith('weftext-hosted-content-import:')) })); assert.ok(old.keys.length); await bob.evaluate(() => { window.importRemove = Storage.prototype.removeItem; Storage.prototype.removeItem = function(key) { if (key.startsWith('weftext-hosted-')) throw new DOMException('injected remove refusal', 'SecurityError'); return window.importRemove.call(this, key); }; }); await policy(users => users.bob.contentImports = {}); await release(revoked, bob); await bob.waitForFunction(() => document.querySelector('#content-import').hidden); assert.ok(await bob.evaluate(keys => keys.every(k => sessionStorage.getItem(k) !== null), old.keys)); await bob.reload(); await ready(bob, true); assert.equal(await bob.locator('.content-import-pending').count(), 0); assert.ok(!await bob.locator('#content-import').innerText().then(text => text.includes(originalRevoked.request.operationId))); await policy(users => users.bob.contentImports = fixture.config.users.bob.contentImports); await click('全部文档', bob); await ready(bob); assert.equal(await bob.locator('.content-import-pending').count(), 0); assert.equal(await bob.getByLabel('资料导入原件', { exact: true }).isVisible(), true); await upload('Late', 'native', 'native.weftext', bob); await inspect(bob); const late = held('**/api/hosted/import/prepare'); await bob.route(late.pattern, late.handler); await click('准备固定槽资料导入', bob); await late.observed; await workspaceCommand(bob, 'file', '退出并清除本页缓存'); await bob.getByLabel('访问凭据', { exact: true }).fill(fixture.tokens.reader); await click('连接', bob); await ready(bob); await release(late, bob); assert.equal(await bob.evaluate(() => JSON.parse(sessionStorage.getItem('weftext-hosted-identity')).actor), 'reader'); assert.equal(await bob.locator('.content-import-pending').count(), 0); await bob.screenshot({ path: path.join(out, 'success-import-actor-isolation.png'), fullPage: true }); await passed('revocation clears import DOM despite failed deletion, old generation keys cannot restore after reload, explicit reauthorization refresh reconnects the panel and held old-actor proposal cannot refill the new reader');
   assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); assert.equal(localCalls, 0); result.completed = true;
 } catch (e) { result.failure = String(e.stack ?? e); for (const [name, target] of [['alice', page], ['bob', bob]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw e; }
-finally { holders.forEach(h => h.release()); await browser?.close(); await stop(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.stderrBytes = Buffer.byteLength(stderr); result.ownedProcessesClosed = (!browser || !browser.isConnected()) && (!server || server.exitCode !== null || server.signalCode !== null); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases.length, routeErrors })); }
+finally { holders.forEach(h => h.release()); await browser?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.stderrBytes = Buffer.byteLength(stderr); result.ownedProcessesClosed = (!browser || !browser.isConnected()) && (!server || server.exitCode !== null || server.signalCode !== null); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases.length, routeErrors })); }

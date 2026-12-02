@@ -1,5 +1,6 @@
+import { prepareHostedFixture, startHostedFixture } from './_hosted_browser_fixture.mjs';
 import { workspaceTab, workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
-import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
+import { stopServe, stringifyServeJson } from './_cli_serve.mjs';
 // Owned, headless hosted library consumer acceptance. Native Core operations
 // provision the fixture; browser consumers never call a local endpoint.
 import { createRequire } from 'node:module';
@@ -11,50 +12,19 @@ import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright'), python = process.env.WEFTEXT_PYTHON;
 assert.ok(python && path.isAbsolute(python), 'WEFTEXT_PYTHON must be a generic absolute runtime');
 assert.ok(!process.env.WEFTEXT_DEV_FRONTEND, 'Hosted library acceptance must use the candidate embedded frontend');
-const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
+const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]);
 await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex'), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], completed: false };
-const helper = path.join(out, 'owned-fixture.py'), manifest = path.join(out, 'fixture.json');
-await writeFile(helper, `import copy,json,secrets,sys
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-from _creation_result import created_document
-test_hosted.EXE=Path(sys.argv[2])
-from test_hosted import digest,uid
-from test_hosted_library import HostedLibrary
-out=Path(sys.argv[3]);c=HostedLibrary("runTest");c.evidence=out/"fixture";c.evidence.mkdir();c.setUp()
-try:
- order_refs={}
- def provision_order(api):
-  order_refs["parent"]=api("/api/navigation/capture",{"root":str(c.root),"path":str(c.root/"Shared")})["targetRef"]
-  order_refs["hidden"]=api("/api/navigation/capture",{"root":str(c.root),"path":str(c.root/"Secret")})["targetRef"]
-  for name in ["Order-A","Order-B"]:
-   child=created_document(api("/api/note/create",{"root":str(c.root),"parent":str(c.root/"Shared"),"name":name,"operationId":uid()}))
-   order_refs[name]=api("/api/navigation/capture",{"root":str(c.root),"path":str(Path(child["path"]).parent)})["targetRef"]
-  c.config["directories"]={"order-parent":{"path":"Shared","title":"Author order parent","reference":order_refs["parent"]},"hidden-order-parent":{"path":"Secret","title":"Hidden order parent","reference":order_refs["hidden"]}}
- c.local(provision_order)
- c.tokens["executor"]=secrets.token_urlsafe(32)
- def grants(users):
-  users["alice"]["library"]={**{r:{"read":True,"write":True} for r in c.ROLES},"styleUse":True,"reorderNodes":True}
-  users["alice"]["navigation"]={"directories":["order-parent"]}
-  users["alice"]["grants"]["Shared"].update(office={"export":True,"download":True},query={"products":{"body":True}})
-  users["alice"]["grants"]["Other"].update(query={"products":{"body":True}})
-  users["reader"]["library"]={"schema":{"read":True,"write":False},"styleUse":False}
-  users["bob"].update(grants={},library={"style":{"read":True,"write":True},"styleUse":False})
-  users["executor"]={"enabled":True,"tokenSha256":digest(c.tokens["executor"]),"grants":{"Shared":{"read":True}},"library":{"styleUse":True}}
- c.policy(grants);c.config["users"]=copy.deepcopy(c.call("admin/policy",actor="admin")["users"])
- payload={"root":str(c.root),"data":str(c.data),"configPath":str(c.config_path),"config":c.config,"tokens":c.tokens,"docs":c.docs,"orderRefs":order_refs}
- (out/"fixture.json").write_text(json.dumps(payload,ensure_ascii=False),"utf-8")
-finally:
- c.server.close()
-`, 'utf8');
+
 let fixture, server, browser, page, base, stderr = '', localCalls = 0; const heldRoutes = [], routeErrors = [], diagnosticReads = [], consumerPages = new Map(), pendingRequests = new Map();
 function requestBasis(request){try{return JSON.parse(JSON.stringify(request.postDataJSON(),(key,value)=>['source','beforeSource'].includes(key)&&typeof value==='string'?{sha256:sha(value),bytes:Buffer.byteLength(value)}:value));}catch{return undefined;}}
-async function start() { const child = spawnServe(exe, ['--data-dir', fixture.data, '--server-config', fixture.configPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = ''; child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes); for (let i = 0; i < 300; i++) { const match = serveReady(child); if (match) { base = match.base; return child; } if (child.exitCode !== null) throw new Error(stderr); await pause(100); } await stopServe(child); throw new Error('startup timeout'); }
-async function stop(child) { await stopServe(child); }
-async function restart() { const previous = base; fixture.config.bind = new URL(base).host; fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stop(server); server = null; server = await start(); assert.equal(base, previous); }
+async function start() {
+  const ready = await startHostedFixture(exe, fixture, bytes => { stderr += bytes; });
+  base = ready.base;
+  return ready.child;
+}
+async function restart() { const previous = base; fixture.config.bind = new URL(base).host; fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stopServe(server); server = null; server = await start(); assert.equal(base, previous); }
 async function api(route, body, actor = 'alice', expected = 200) { const response = await fetch(base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + fixture.tokens[actor] }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await response.json(); assert.equal(response.status, expected, JSON.stringify(value)); return value; }
 async function click(name, target = page) { await target.getByRole('button', { name, exact: true }).click(); }
 async function ready(target = page) { await workspaceCommand(target, 'file', '办公输出与导入'); await target.getByLabel('Office 输出格式', { exact: true }).waitFor(); await target.waitForLoadState('networkidle'); const commands = await workspaceTab(target, 'file'); const library = commands.getByRole('button', { name: '库配置', exact: true }); if (await library.isEnabled()) await library.click(); }
@@ -79,7 +49,7 @@ function bounded(promise, label) { let timer; return Promise.race([promise, new 
 function held(pattern, lose = false) { let resume, report, finish; const resumed = new Promise(resolve => resume = resolve), observed = new Promise(resolve => report = resolve), finished = new Promise(resolve => finish = resolve); let selected = false; const handler = async route => { if (selected) { await route.continue(); return; } selected = true; try { const response = await route.fetch(), body = await response.json(); assert.equal(response.status(), 200, JSON.stringify(body)); report({ body, request: route.request().postDataJSON() }); if (lose) await route.abort('failed'); else { await resumed; await route.fulfill({ response }); } } catch (error) { routeErrors.push(pattern + ': ' + String(error)); report({ error }); await route.abort('failed').catch(() => {}); } finally { finish(); } }; const value = { pattern, handler, get observed() { return bounded(observed, pattern + ' response'); }, get finished() { return bounded(finished, pattern + ' handler'); }, release: () => resume() }; heldRoutes.push(value); return value; }
 async function externalSettings(source) { const before = await api('library/read', { role: 'settings' }), plan = await api('library/prepare', { role: 'settings', basis: before.basis, operationId: randomUUID(), source }); return api('library/commit', { role: 'settings', operationId: plan.operationId, planId: plan.planId }); }
 try {
-  execFileSync(python, [helper, repo, exe, out], { windowsHide: true, stdio: 'pipe', timeout: 180000 }); fixture = JSON.parse(await readFile(manifest, 'utf8')); await writeFile(fixture.configPath, JSON.stringify(fixture.config)); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version(); const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true }), independent = await browser.newContext(); page = await context.newPage(); const reader = await independent.newPage(), writer = await independent.newPage(), executor = await independent.newPage();
+  fixture = await prepareHostedFixture(python, exe, out, 'library'); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version(); const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true }), independent = await browser.newContext(); page = await context.newPage(); const reader = await independent.newPage(), writer = await independent.newPage(), executor = await independent.newPage();
   for (const [actor, target] of [['alice',page],['reader',reader],['bob',writer],['executor',executor]]) { consumerPages.set(actor,target);target.setDefaultTimeout(20000); target.on('pageerror', error => result.pageErrors.push(String(error))); target.on('console', message => { if (message.type() === 'error') result.consoleErrors.push(message.text()); }); target.on('dialog', dialog => dialog.accept()); target.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/') && !pathname.startsWith('/api/hosted/')) localCalls++;if(pathname.startsWith('/api/'))pendingRequests.set(request,{actor,route:pathname,startedAt:Date.now(),basis:requestBasis(request)}); });target.on('requestfinished',request=>pendingRequests.delete(request));target.on('requestfailed',request=>{(result.requestFailures??=[]).push({actor,route:new URL(request.url()).pathname,error:request.failure()?.errorText,basis:requestBasis(request)});pendingRequests.delete(request);});target.on('response',response=>{if(response.status()<400)return;const entry={actor,route:new URL(response.url()).pathname,status:response.status(),basis:requestBasis(response.request())};(result.failedResponses??=[]).push(entry);diagnosticReads.push(response.text().then(body=>entry.body=body.slice(0,2000)).catch(error=>entry.readFailure=String(error)));}); }
   await connected(reader, 'reader'); assert.equal(await reader.getByLabel('托管库配置角色', { exact: true }).locator('option').count(), 1); await readRole('schema', reader); assert.equal(await reader.getByLabel('托管库配置完整源码', { exact: true }).getAttribute('readonly'), ''); assert.equal(await reader.getByRole('button', { name: '准备库配置变更', exact: true }).isDisabled(), true);
   await connected(writer, 'bob'); await readRole('style', writer); assert.equal(await writer.locator('#documents button').count(), 0); assert.equal(await writer.getByLabel('托管库配置角色', { exact: true }).locator('option').count(), 1); assert.equal(await writer.getByLabel('托管库配置完整源码', { exact: true }).getAttribute('readonly'), null);
@@ -158,4 +128,4 @@ try {
   result.cases.push('revocation clears configuration/source/preview DOM before failed cache deletion; an old actor reply cannot clear or populate the new actor; revoke/regrant/reload cannot revive old cache or commit the old plan');
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error);result.pendingRequests=[...pendingRequests.values()].map(value=>({...value,elapsedMs:Date.now()-value.startedAt}));await page?.screenshot({path:path.join(out,'failure.png'),fullPage:true}).catch(()=>{});result.failurePages=[];for(const [actor,target] of consumerPages){const state=await target.evaluate(()=>{let identity;try{const value=JSON.parse(sessionStorage.getItem('weftext-hosted-identity')??'null');if(value)identity={actor:value.actor,deployment:value.deployment,generation:value.generation};}catch{}return{identity,status:document.querySelector('#status')?.textContent,loginHidden:document.querySelector('#login')?.hidden,workspaceHidden:document.querySelector('#workspace')?.hidden,officeHidden:document.querySelector('#office')?.hidden,libraryHidden:document.querySelector('#library')?.hidden,bodyText:document.body.innerText.slice(0,12000)};}).catch(error=>({snapshotError:String(error)}));result.failurePages.push({actor,...state});await target.screenshot({path:path.join(out,`failure-${actor}.png`),fullPage:true}).catch(()=>{});await writeFile(path.join(out,`failure-${actor}.html`),await target.content().catch(()=>''));}throw error; }
-finally { heldRoutes.forEach(route => route.release()); await browser?.close();await Promise.allSettled(diagnosticReads);await stop(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = true; await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, cases: result.cases, completed: result.completed, pageErrors: result.pageErrors })); }
+finally { heldRoutes.forEach(route => route.release()); await browser?.close();await Promise.allSettled(diagnosticReads);await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = true; await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, cases: result.cases, completed: result.completed, pageErrors: result.pageErrors })); }

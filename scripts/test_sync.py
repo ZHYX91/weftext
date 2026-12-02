@@ -3,16 +3,20 @@ fixtures are retained; this never drives a desktop or borrows another project.
 """
 import uuid
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import copy
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
-from test_hosted import Server, uid
+from _hosted_fixture import Server, uid
 
 
 class Sync(unittest.TestCase):
+    def __init__(self, methodName, *, executable):
+        super().__init__(methodName)
+        self.executable = executable
+
     @classmethod
     def setUpClass(cls):
         cls.evidence = Path(tempfile.mkdtemp(prefix='weftext-sync-'))
@@ -21,9 +25,9 @@ class Sync(unittest.TestCase):
     def setUp(self):
         self.folder = self.evidence / self._testMethodName
         self.folder.mkdir()
-        self.a = Server([ '--data-dir', str(self.folder / 'state-a')])
+        self.a = Server(self.executable, ['--data-dir', str(self.folder / 'state-a')])
         self.addCleanup(lambda: self.a.close())
-        self.b = Server([ '--data-dir', str(self.folder / 'state-b')])
+        self.b = Server(self.executable, ['--data-dir', str(self.folder / 'state-b')])
         self.addCleanup(lambda: self.b.close())
         self.ra, self.rb = self.folder / 'library-a', self.folder / 'library-b'
         self.call(self.a, '/api/library/create', path=str(self.ra), operationId=uid())
@@ -114,7 +118,7 @@ class Sync(unittest.TestCase):
         # Do not use the first receipt; restart recovers the original durable decision.
         self.commit(self.b, plan)
         self.b.close()
-        self.b = Server([ '--data-dir', str(self.folder / 'state-b')])
+        self.b = Server(self.executable, ['--data-dir', str(self.folder / 'state-b')])
         result = self.call(self.b, '/api/operations/status', operationId=plan['operationId'])
         self.assertEqual(result['status'], 'committed')
         recovered = self.call(self.b, '/api/sync/operation', operationId=plan['operationId'])
@@ -152,4 +156,4 @@ class Sync(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main(argv=[sys.argv[0]], verbosity=2)
+    raise SystemExit(run_http_suite(Sync))

@@ -4,7 +4,8 @@ import json
 import copy
 import time
 from concurrent.futures import ThreadPoolExecutor
-from test_hosted import Hosted, uid, digest
+from test_hosted import Hosted
+from _hosted_fixture import uid, digest
 from owned_worker_observer import (SUPPORTED, OwnedWorkerObservation, event_time_ns, timed_call,
     apply_inflight_mutation, verify_inflight_change, freeze_policy_changes,
     apply_inflight_revocation, verify_policy_changes)

@@ -12,6 +12,7 @@ must return 200; an older candidate's syncStructureRequired is never a pass.
 """
 import uuid
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import base64
 import ctypes
 from ctypes import wintypes
@@ -21,12 +22,11 @@ import os
 from pathlib import Path
 import shutil
 import struct
-import sys
 import tempfile
 import unittest
 import zlib
 
-from test_hosted import Server, uid
+from _hosted_fixture import Server, uid
 
 
 def evidence_directory(prefix):
@@ -101,6 +101,10 @@ def tree_state(root):
 
 
 class SyncCompound(unittest.TestCase):
+    def __init__(self, methodName, *, executable):
+        super().__init__(methodName)
+        self.executable = executable
+
     @classmethod
     def setUpClass(cls):
         if os.name != 'nt':
@@ -214,7 +218,7 @@ class SyncCompound(unittest.TestCase):
         self.received = None
 
     def start_server(self, args, label):
-        server = Server(args)
+        server = Server(self.executable, args)
         server.evidence_name = label
         server.evidence_index = len(self.servers)
         server.evidence_closed = False
@@ -579,12 +583,4 @@ class SyncCompound(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    available = {name for name in SyncCompound.__dict__ if name.startswith('test_sync_compound_')}
-    selected = set(sys.argv[2:])
-    unknown = selected - available
-    if unknown:
-        sys.exit('Unknown test selection: ' + ', '.join(sorted(unknown)))
-    if len(sys.argv) < 2 or not Path(sys.argv[1]).is_file():
-        sys.exit('Usage: test_sync_compound.py <candidate.exe> [exact_test_name ...]')
-    suite = unittest.TestSuite(SyncCompound(name) for name in sorted(selected or available))
-    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+    raise SystemExit(run_http_suite(SyncCompound))
