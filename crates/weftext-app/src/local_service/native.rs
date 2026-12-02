@@ -388,6 +388,7 @@ impl NativeLocalHost {
             task,
             lease,
             surface: surface.binding.clone(),
+            runtime: self.runtime.clone(),
         })
     }
 
@@ -519,9 +520,21 @@ pub struct NativeCall {
     task: JoinHandle<Result<ReplyBytes, DispatchError>>,
     lease: Arc<RequestLease>,
     surface: Arc<SurfaceBinding>,
+    runtime: Handle,
 }
 
 impl NativeCall {
+    /// Observe accepted work on its original owner runtime. Adapters with foreign
+    /// callbacks can give the observer its own drop handling if delivery is lost.
+    pub fn observe_reply(
+        self,
+        deliver: impl FnOnce(Result<NativeReply, DispatchError>) + Send + 'static,
+    ) {
+        drop(self.runtime.clone().spawn(async move {
+            deliver(self.reply().await);
+        }));
+    }
+
     /// Dropping the observer detaches delivery and leaves the original task
     /// running. A successful return is still fenced by the adapter's platform
     /// surface before it sends any reply back to the renderer.

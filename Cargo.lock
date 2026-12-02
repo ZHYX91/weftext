@@ -4470,6 +4470,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "weftext-apple-local-host-ffi"
+version = "0.7.0-rc.11"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "weftext-app",
+]
+
+[[package]]
 name = "weftext-core"
 version = "0.7.0-rc.11"
 dependencies = [

@@ -37,8 +37,12 @@ def static_check() -> None:
     required = ["Package.swift", "Sources/WeftextAppleHost/SurfaceGate.swift",
                 "Sources/WeftextAppleHost/BundledAssets.swift",
                 "Sources/WeftextAppleHost/NativeWebSurface.swift",
+                "Sources/WeftextAppleHost/RustLocalHost.swift",
+                "Sources/CWeftextAppleLocalHost/module.modulemap",
+                "Sources/CWeftextAppleLocalHost/include/weftext_apple_local_host_v1.h",
                 "Tests/WeftextAppleHostTests/SurfaceGateTests.swift",
                 "Tests/WeftextAppleHostTests/NativeWebSurfaceTests.swift",
+                "Tests/WeftextAppleHostTests/RustLocalHostTests.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiter.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiterTests.swift",
                 "HarnessTests/test_simulator.py", "StorageProbe/main.c"]

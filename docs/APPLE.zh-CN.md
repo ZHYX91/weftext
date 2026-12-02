@@ -10,9 +10,9 @@ translation_status: source
 
 `platforms/apple` 是面向 macOS 13／iOS 16 及以后系统的 Swift 宿主库，当前不是可安装的 Weftext 产品。[首轮 CI](https://github.com/ZHYX91/weftext/actions/runs/39703298589) 已在实际 macOS 15.7.9 arm64／Xcode 16.4／Swift 6.1.2 上通过编译与五项纯策略 XCTest，并完成 iOS Simulator SDK 的 arm64／x86_64 编译。[后续 CI](https://github.com/ZHYX91/weftext/actions/runs/39727579932) 又通过包含真实 WKWebView 的全部十二项宿主测试及 generic iOS Simulator SDK 构建；对应宿主源码未变。这些结果只覆盖宿主 fixture，没有运行 iOS Simulator 或完整 Rust Core 产品，不能关闭 LC10、IM10、输入法或辅助技术要求。
 
-`NativeWebSurface` 必须由实际 composition root 注入 `AppleHostPort` 和同次产品构建的 `BundledAssets`，且显式选择准确的 WebKit data store。库没有默认业务执行器、HTTP 代理、占位 Core 或替代编辑器。Swift 不解码或重新编码业务 JSON，不维护第二份 CallKind 路由表；正式适配器仍须进入同一个 Rust Host、固定业务注册表和严格原请求解码，获权在正文解析前。响应同样保留原 typed bytes。
+`NativeWebSurface` 由应用 composition root 注入 `AppleHostPort` 和同次产品构建的 `BundledAssets`，且显式选择准确的 WebKit data store。`RustAppleHostPort` 使用 `weftext-apple-local-host-ffi` 提供的[版本 1 C ABI](../platforms/apple/Sources/CWeftextAppleLocalHost/include/weftext_apple_local_host_v1.h)。Rust composition root 从已接纳的 `NativeLocalHost` 创建绑定，并保持原 owner 的运行时存活直至排空。ABI 不授予 profile 或文件系统权限。Swift 将原始请求字节交给同一个 owner、调用注册表和业务解码器，并在回调期间复制原始响应字节。
 
-每个实际 WebView 和文档代次都须由 `AppleHostPort.issueDocument` 取得原生 owner 签发的 `AppleHostDocument`。适配器使用 Rust `NativeLocalHost::surface_contract` 的原始元数据构造 `AppleLocalContract`，保留不透明的 Rust surface，沿原桥传递业务字节。可信主文档启动时获得深度冻结的 `window.weftextNative.localContract`，其中只有 schema 版本 1、owner／surface 绑定和 owner 提供的调用目录。签发失败时不开始导航。退役停止该文档的交付，已接纳操作继续归属原 owner。AppKit／UIKit 仍须接入实际 Rust owner 及合格 Core profile。
+每个实际 WebView 和文档代次都由 `AppleHostPort.issueDocument` 取得原生 owner 签发的 `AppleHostDocument`。适配器使用 Rust `NativeLocalHost::surface_contract` 的原始元数据构造 `AppleLocalContract`，保留不透明的 Rust surface，沿原桥传递业务字节。可信主文档启动时获得深度冻结的 `window.weftextNative.localContract`，其中只有 schema 版本 1、owner／surface 绑定和 owner 提供的调用目录。签发失败时不开始导航。提交被拒时由 Swift 回收回调上下文。提交获接纳后正好回收一次，即使界面已退役或观察任务在结果可知前结束。退役和取消停止向该文档交付，已接纳操作继续归属原 owner。AppKit／UIKit 仍须取得接纳 Apple Core profile 的生产入口并接齐完整应用。
 
 宿主记录原 WebKit 导航的初始加载、提交、完成与终止失败。应用仍须观察自己页面的实际就绪。导航失败或 WebContent 进程终止时停止界面交付。owner 退役失败或仍在加载的页面后，下一次尝试使用新的 WebView，将一次性进入资格交给新请求。若 WebKit 未启动导航，调用方可显式发起一次新加载。
 
