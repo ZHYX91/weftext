@@ -5,7 +5,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use weftext_core::{LibrarySearchNote, LibrarySearchPage};
+use weftext_core::{CoreError, LibrarySearchNote, LibrarySearchPage};
 
 const HIT_LIMIT: usize = 80;
 
