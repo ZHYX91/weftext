@@ -1,7 +1,14 @@
 //! Trusted managed-note recovery. No surface capability or business router is exposed.
-use super::{DispatchError, NativeLocalHost, work};
-use std::{io, path::PathBuf, sync::Arc};
-use weftext_core::{Core, CoreError, ManagedSaveDisposition, RecoveryInfo};
+use super::{DispatchError, NativeLocalHost, business_routes, work};
+use crate::AppState;
+use crate::local_service::{InitialDocument, hydrate_initial_document};
+use serde_json::Value;
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use weftext_core::{Core, CoreError, ManagedSaveCandidates, ManagedSaveDisposition, RecoveryInfo};
 use weftext_knowledge::NodeRef;
 use weftext_messages::UiMessage;
 
@@ -10,6 +17,41 @@ pub struct ManagedSaveRecoveryTarget {
     pub root: PathBuf,
     pub path: PathBuf,
     pub owner: NodeRef,
+}
+
+impl ManagedSaveRecoveryTarget {
+    fn candidates(
+        &self,
+        core: &Core,
+        id: Option<&str>,
+    ) -> weftext_core::Result<ManagedSaveCandidates> {
+        core.managed_note_save_candidates(&self.root, &self.path, &self.owner, id)
+    }
+
+    fn hydrate(&self, state: &AppState, core: &mut Core) -> io::Result<Arc<Value>> {
+        let initial = InitialDocument {
+            path: self.path.clone(),
+            root: Some(self.root.clone()),
+        };
+        hydrate_initial_document(state, core, initial, |opened| {
+            if opened.kind != "managed"
+                || opened.workspace_id.as_ref() != Some(&self.owner.workspace_id)
+                || opened.node_id.as_ref() != Some(&self.owner.node_id)
+                || Path::new(&opened.path) != self.path
+                || Path::new(&opened.root) != self.root
+            {
+                return Err(io::Error::other(recovery_changed()));
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Retains the original controlled App/Core whether the note can open or
+/// must first review an interrupted Save.
+pub enum ManagedNoteLaunch {
+    Editor(NativeLocalHost),
+    Recovery(NativeManagedSaveRecovery),
 }
 
 struct Binding {
@@ -97,56 +139,96 @@ impl ManagedSaveRecoveryReadback {
 
 #[cfg(target_os = "linux")]
 impl NativeLocalHost {
-    /// Before opening an editor, try the exact managed note's pending Save
-    /// under the existing controlled profile and original process owner.
-    pub async fn open_controlled_save_recovery(
+    /// Qualify one managed note before issuing any renderer capability.
+    pub async fn open_controlled_managed_note(
         data: PathBuf,
         enrollment: PathBuf,
         worker_policy: PathBuf,
         target: ManagedSaveRecoveryTarget,
-    ) -> io::Result<Option<NativeManagedSaveRecovery>> {
+    ) -> io::Result<ManagedNoteLaunch> {
         let host = Self::open_controlled(data, enrollment, worker_policy, None).await?;
-        NativeManagedSaveRecovery::from_host(host, target).await
+        ManagedNoteLaunch::from_host(host, target).await
     }
 }
 
-impl NativeManagedSaveRecovery {
+impl ManagedNoteLaunch {
     async fn from_host(
         host: NativeLocalHost,
         target: ManagedSaveRecoveryTarget,
-    ) -> io::Result<Option<Self>> {
+    ) -> io::Result<Self> {
+        enum Startup {
+            Editor(Arc<Value>),
+            Recovery(String),
+        }
         let target = Arc::new(target);
         let original = target.clone();
+        let state = host.state.clone();
         let found = run_core(&host, move |core| {
-            let candidates = core.managed_note_save_candidates(
-                &original.root,
-                &original.path,
-                &original.owner,
-                None,
-            )?;
-            Ok(candidates
+            let pending = original
+                .candidates(core, None)?
                 .candidates
                 .into_iter()
-                .find(|candidate| candidate.disposition == ManagedSaveDisposition::RecoveryPending)
-                .map(|candidate| candidate.operation_id))
+                .find(|candidate| candidate.disposition == ManagedSaveDisposition::RecoveryPending);
+            Ok(match pending {
+                Some(candidate) => Ok(Startup::Recovery(candidate.operation_id)),
+                None => original.hydrate(&state, core).map(Startup::Editor),
+            })
         })
-        .await;
+        .await
+        .and_then(std::convert::identity);
         match found {
-            Ok(Some(operation_id)) => Ok(Some(Self {
+            Ok(Startup::Editor(document)) => Ok(Self::Editor(editor(host, document))),
+            Ok(Startup::Recovery(operation_id)) => Ok(Self::Recovery(NativeManagedSaveRecovery {
                 host,
                 binding: Arc::new(Binding {
                     target,
                     operation_id,
                 }),
             })),
-            Ok(None) => {
-                host.stop_admission_and_drain().await?;
-                Ok(None)
-            }
             Err(error) => {
                 host.stop_admission_and_drain().await?;
                 Err(error)
             }
+        }
+    }
+}
+
+fn editor(mut host: NativeLocalHost, document: Arc<Value>) -> NativeLocalHost {
+    host.state.initial = Some(document);
+    host.router = business_routes().with_state(host.state.clone());
+    host
+}
+
+impl NativeManagedSaveRecovery {
+    /// Publish an editor only after the original operation is terminal and the
+    /// same note still qualifies to open. A refusal returns this recovery owner.
+    pub async fn into_editor(self) -> Result<NativeLocalHost, (Box<Self>, io::Error)> {
+        let binding = self.binding.clone();
+        let state = self.host.state.clone();
+        let hydrated = run_core(&self.host, move |core| {
+            let target = &binding.target;
+            let exact = target.candidates(core, Some(&binding.operation_id))?;
+            let [candidate] = exact.candidates.as_slice() else {
+                return Err(recovery_changed());
+            };
+            if !matches!(
+                candidate.disposition,
+                ManagedSaveDisposition::Committed | ManagedSaveDisposition::Resolved
+            ) || target
+                .candidates(core, None)?
+                .candidates
+                .iter()
+                .any(|candidate| candidate.disposition == ManagedSaveDisposition::RecoveryPending)
+            {
+                return Err(recovery_changed());
+            }
+            Ok(target.hydrate(&state, core))
+        })
+        .await
+        .and_then(std::convert::identity);
+        match hydrated {
+            Ok(document) => Ok(editor(self.host, document)),
+            Err(error) => Err((Box::new(self), error)),
         }
     }
 
@@ -157,13 +239,9 @@ impl NativeManagedSaveRecovery {
     pub async fn inspect(&self) -> io::Result<ManagedSaveRecoveryReadback> {
         let binding = self.binding.clone();
         run_core(&self.host, move |core| {
-            let target = &binding.target;
-            let current = core.managed_note_save_candidates(
-                &target.root,
-                &target.path,
-                &target.owner,
-                Some(&binding.operation_id),
-            )?;
+            let current = binding
+                .target
+                .candidates(core, Some(&binding.operation_id))?;
             let [candidate] = current.candidates.as_slice() else {
                 return Err(recovery_changed());
             };
@@ -270,11 +348,24 @@ mod tests {
         .unwrap();
         drop(core);
         let host = NativeLocalHost::open(profile.clone(), None).await.unwrap();
+        let ManagedNoteLaunch::Editor(editor) = ManagedNoteLaunch::from_host(host, target(&note))
+            .await
+            .unwrap()
+        else {
+            panic!("a committed operation must start the editor");
+        };
+        assert_eq!(editor.state.initial.as_ref().unwrap()["source"], after);
+        assert!(Core::new(&profile).is_err());
+        editor.stop_admission_and_drain().await.unwrap();
+        drop(editor);
+
+        let mut mismatched = target(&note);
+        mismatched.owner = target(&other).owner;
+        let host = NativeLocalHost::open(profile.clone(), None).await.unwrap();
         assert!(
-            NativeManagedSaveRecovery::from_host(host, target(&note))
+            ManagedNoteLaunch::from_host(host, mismatched)
                 .await
-                .unwrap()
-                .is_none()
+                .is_err()
         );
 
         // Keep the actual Core-produced Plan and author file. Move the test
@@ -288,20 +379,34 @@ mod tests {
         )
         .unwrap();
         let host = NativeLocalHost::open(profile.clone(), None).await.unwrap();
-        assert!(
-            NativeManagedSaveRecovery::from_host(host, target(&other))
+        let ManagedNoteLaunch::Editor(other_editor) =
+            ManagedNoteLaunch::from_host(host, target(&other))
                 .await
                 .unwrap()
-                .is_none()
-        );
+        else {
+            panic!("another note's interrupted Save must not open recovery here");
+        };
+        other_editor.stop_admission_and_drain().await.unwrap();
+        drop(other_editor);
         let host = NativeLocalHost::open(profile.clone(), None).await.unwrap();
-        let owner = NativeManagedSaveRecovery::from_host(host, target(&note))
+        let original_core = Arc::as_ptr(&host.state.core);
+        let original_id = host.owner_id.clone();
+        let original_generation = host.owner_generation.clone();
+        let ManagedNoteLaunch::Recovery(owner) = ManagedNoteLaunch::from_host(host, target(&note))
             .await
             .unwrap()
-            .unwrap();
+        else {
+            panic!("the interrupted Save must start recovery");
+        };
         assert_eq!(owner.operation_id(), id);
         assert!(owner.host.state.initial.is_none());
+        assert!(owner.host.state.locations.lock().unwrap().is_empty());
+        assert!(owner.host.admission.lock().unwrap().surfaces.is_empty());
         assert!(Core::new(&profile).is_err());
+        let owner = match owner.into_editor().await {
+            Err((owner, _)) => *owner,
+            Ok(_) => panic!("an active Save must keep recovery ownership"),
+        };
         let observed = owner.inspect().await.unwrap();
         assert_eq!(observed.observation(), After);
         assert_eq!(observed.before_source(), before);
@@ -331,10 +436,47 @@ mod tests {
         assert_eq!(owner.inspect().await.unwrap().observation(), Resolved);
         assert!(resolution.is_file());
         assert_eq!(fs::read(&path).unwrap(), after.as_bytes());
-        owner.drain().await.unwrap();
-        assert!(owner.inspect().await.is_err());
+        fs::write(
+            &path,
+            b"current source no longer declares the original node",
+        )
+        .unwrap();
+        let owner = match owner.into_editor().await {
+            Err((owner, _)) => *owner,
+            Ok(_) => panic!("an invalid current note must keep recovery ownership"),
+        };
+        assert!(owner.host.state.initial.is_none());
+        assert!(owner.host.state.locations.lock().unwrap().is_empty());
+        fs::write(&path, &after).unwrap();
+        let editor = match owner.into_editor().await {
+            Ok(editor) => editor,
+            Err((_, error)) => panic!("resolved recovery must open its original note: {error}"),
+        };
+        assert_eq!(Arc::as_ptr(&editor.state.core), original_core);
+        assert_eq!(editor.owner_id, original_id);
+        assert_eq!(editor.owner_generation, original_generation);
+        let initial = editor.state.initial.as_ref().unwrap();
+        assert_eq!(initial["source"], after);
+        assert_eq!(initial["nodeId"], target(&note).owner.node_id);
+        let response = tower::Service::call(
+            &mut editor.router.clone(),
+            axum::http::Request::builder()
+                .uri("/api/bootstrap")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let boot: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(boot["initialDocument"]["source"], after);
+        assert_eq!(boot["initialDocument"]["nodeId"], initial["nodeId"]);
+        editor.stop_admission_and_drain().await.unwrap();
         assert!(Core::new(&profile).is_err());
-        drop(owner);
+        drop(editor);
         let reopened = Core::new(&profile).unwrap();
         assert_eq!(
             reopened.local_operation_status(&id).unwrap()["status"],

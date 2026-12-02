@@ -219,30 +219,17 @@ impl LocalService {
 }
 
 fn app_state(
-    mut core: weftext_core::Core,
+    core: weftext_core::Core,
     data: PathBuf,
     initial_document: Option<InitialDocument>,
     port: u16,
 ) -> io::Result<api::AppState> {
-    let initial = initial_document
-        .map(|document| {
-            let path = std::path::absolute(document.path)?;
-            let root = document.root.map(std::path::absolute).transpose()?;
-            let opened = core.open(path, root).map_err(io::Error::other)?;
-            serde_json::to_value(opened).map(Arc::new).map_err(|error| {
-                let mut error = api::CoreError::from(error);
-                error.explanation =
-                    weftext_messages::UiMessage::error_local_service_document_encoding_failed();
-                io::Error::other(error)
-            })
-        })
-        .transpose()?;
     let token = format!(
         "{}{}",
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
-    let state = api::AppState {
+    let mut state = api::AppState {
         draft_lane: Default::default(),
         core: Arc::new(Mutex::new(core)),
         token: Arc::from(token.as_str()),
@@ -256,16 +243,47 @@ fn app_state(
         native_status: Default::default(),
         render_gate: Arc::new(tokio::sync::Semaphore::new(1)),
         sync_remote: Arc::new(Mutex::new(api::remote_sync::Store::default())),
-        initial,
+        initial: None,
     };
-    if let Some(document) = state.initial.as_ref() {
-        let core = state
+    if let Some(document) = initial_document {
+        let mut core = state
             .core
             .lock()
             .map_err(|_| io::Error::other("Core is unavailable"))?;
-        api::remember_with_core(&state, &core, document).map_err(io::Error::other)?;
+        state.initial = Some(hydrate_initial_document(
+            &state,
+            &mut core,
+            document,
+            |_| Ok(()),
+        )?);
     }
     Ok(state)
+}
+
+fn hydrate_initial_document(
+    state: &api::AppState,
+    core: &mut weftext_core::Core,
+    initial: InitialDocument,
+    validate_opened: impl FnOnce(&weftext_core::OpenedDocument) -> io::Result<()>,
+) -> io::Result<Arc<serde_json::Value>> {
+    let path = std::path::absolute(initial.path)?;
+    let root = initial.root.map(std::path::absolute).transpose()?;
+    let opened = core.open(path, root).map_err(io::Error::other)?;
+    let hydrated = validate_opened(&opened).and_then(|()| {
+        let document = serde_json::to_value(&opened).map_err(|error| {
+            let mut error = api::CoreError::from(error);
+            error.explanation =
+                weftext_messages::UiMessage::error_local_service_document_encoding_failed();
+            io::Error::other(error)
+        })?;
+        api::remember_with_core(state, core, &document).map_err(io::Error::other)?;
+        Ok(Arc::new(document))
+    });
+    if hydrated.is_err() {
+        core.close_session(&opened.session_id)
+            .map_err(io::Error::other)?;
+    }
+    hydrated
 }
 
 async fn open_core_with_listener<G, F>(

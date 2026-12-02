@@ -19,8 +19,8 @@ use axum::{
 use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
 #[cfg(target_os = "linux")]
 pub use recovery::{
-    ManagedSaveRecoveryObservation, ManagedSaveRecoveryReadback, ManagedSaveRecoveryTarget,
-    NativeManagedSaveRecovery,
+    ManagedNoteLaunch, ManagedSaveRecoveryObservation, ManagedSaveRecoveryReadback,
+    ManagedSaveRecoveryTarget, NativeManagedSaveRecovery,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use std::{
