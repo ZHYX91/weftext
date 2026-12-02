@@ -158,6 +158,7 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
         stopThumbnails();
         const active = document.activeElement as HTMLElement | null, focusedRow = active?.closest<HTMLElement>("[data-entry-path]"), focusedPath = focusedRow?.dataset.entryPath;
         const focusedRole = focusedRow && panel.contains(focusedRow) ? active?.dataset.controlRole : undefined;
+        const focusedOnRow = active === focusedRow;
         const focusedSectionControl = active && panel.contains(active) ? active.dataset.sectionControl : undefined;
         const scroll = panel.scrollTop;
         if (preserveScroll) for (const body of rows.querySelectorAll<HTMLElement>("[data-section-body]"))
@@ -216,6 +217,12 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
                 title = button(() => `${uiTextValue(entry.title || entry.name)} · ${uiTextValue(entry.identityStatus === "admitted" ? uiMessage("queryColumn.note") : entry.kind === "directory" ? uiMessage("nodeContents.directoryKind") : identityLabel)}`, () => { selections.clear(); selections.add(entry.path); updateSelection(); });
             title.dataset.controlRole = "title";
             title.ondblclick = () => { void Promise.resolve(open()).catch(error => host.notify(String(error))); };
+            title.onkeydown = event => {
+                if (!event.isComposing && !event.repeat && event.key === "Enter") {
+                    event.preventDefault();
+                    void Promise.resolve(open()).catch(error => host.notify(String(error)));
+                }
+            };
             const menu = () => {
                 if (!selections.has(entry.path)) {
                     selections.clear();
@@ -335,9 +342,9 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
         }
         updateSelection();
         panel.scrollTop = scroll;
-        if (focusedPath && focusedRole !== undefined) {
+        if (focusedPath && (focusedOnRow || focusedRole !== undefined)) {
             const replacement = [...rows.querySelectorAll<HTMLElement>("[data-entry-path]")].find(item => item.dataset.entryPath === focusedPath);
-            const control = [...replacement?.querySelectorAll<HTMLElement>("button,input") ?? []].find(item => item.dataset.controlRole === focusedRole);
+            const control = focusedOnRow ? replacement : [...replacement?.querySelectorAll<HTMLElement>("button,input") ?? []].find(item => item.dataset.controlRole === focusedRole);
             control?.focus({ preventScroll: true });
         }
         else if (focusedSectionControl) {
