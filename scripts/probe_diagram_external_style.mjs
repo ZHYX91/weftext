@@ -19,6 +19,7 @@ try {
   const { createServer } = await import(pathToFileURL(path.join(repo, 'app/node_modules/vite/dist/node/index.js')).href);
   server = await createServer({ root: path.join(repo, 'app'), cacheDir: path.join(output, 'vite-cache'), configFile: false, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'diagram-style-probe', configureServer(server) {
     server.middlewares.use('/__diagram_style_probe', (_, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(`<!doctype html><meta charset="utf-8"><body><script type="module">
+import '/src/ui-locale-default.ts';
 import { validateDiagramSource } from '/src/diagram-state.ts';
 import { renderDiagramPng } from '/src/diagram-render.ts';
 const parse = DOMParser.prototype.parseFromString;

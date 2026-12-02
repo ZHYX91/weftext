@@ -1,6 +1,7 @@
 // Invoked by scripts/test_hosted_history.py against its disposable hosted server.
 // Production functions and OrderedDraft run unchanged; only DOM/editor boundaries
 // use the existing lifecycle fixture. HTTP always crosses hosted authorization.
+import "./ui-locale-default";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -190,8 +191,11 @@ async function consumedCut() {
   const restored = await api("history/restore", { resource: target.resource, sessionId: target.sessionId, baseId: target.baseId,
     source: submitted, sourceHash, serial: c.source.serial, versionId: config.versionId, operationId: crypto.randomUUID(), inputRevision: original.inputRevision, draftAction: "retain" });
   assert.equal(restored.status, "committed");
-  await assert.rejects(c.open("Other"));
+  await assert.rejects(c.open("Other"), (error: unknown) =>
+    error instanceof UiError && error.message === uiTextValue(uiMessage("hostedEditor.draftOrSessionChanged")));
   assert.equal(c.doc.resource, "Other");
+  assert.ok(effects.some(effect => effect.path === "/api/hosted/draft" && effect.status === 409),
+    "navigation must reach the Core refusal of the consumed cut");
   c.token = "another-current-credential";
   await c.retryHostedRetirements();
   assert.deepEqual([...c.hostedWriterRetirements.keys()].sort(), [previous.sessionId, target.sessionId].sort());
