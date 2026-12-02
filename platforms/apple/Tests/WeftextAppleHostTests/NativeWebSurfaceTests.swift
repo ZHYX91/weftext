@@ -111,7 +111,7 @@ private final class HostedFixture {
 
     static func snapshot(_ surface: NativeWebSurface, phase: String) -> String {
         let view = surface.webView
-        let common = "WK fixture phase=\(phase) url=\(view.url?.absoluteString ?? "nil") loading=\(view.isLoading) progress=\(view.estimatedProgress) bounds=\(view.bounds) attached=\(view.window != nil) originalDelegate=\(view.navigationDelegate === surface)"
+        let common = "WK fixture phase=\(phase) url=\(view.url?.absoluteString ?? "nil") navigation=\(surface.loadState) loading=\(view.isLoading) progress=\(view.estimatedProgress) bounds=\(view.bounds) attached=\(view.window != nil) originalDelegate=\(view.navigationDelegate === surface)"
         #if os(macOS)
         return common + " windowVisible=\(view.window?.isVisible ?? false) windowKey=\(view.window?.isKeyWindow ?? false)"
         #elseif os(iOS)
@@ -197,16 +197,24 @@ final class NativeWebSurfaceTests: XCTestCase {
         do {
             try await until("visible native test host", deadline: fixture.readinessDeadline) { _ in fixture.isReady }
             try surface.loadTrustedDocument()
-            try await until("trusted load state", deadline: fixture.readinessDeadline) { _ in
-                surface.webView.url == AppleAppOrigin.entry && !surface.webView.isLoading && surface.webView.estimatedProgress >= 1
-            }
-            try await until("trusted entry readiness", deadline: fixture.readinessDeadline) { deadline in
-                try await self.javascript("return document.readyState === 'complete' && typeof window.weftextNative === 'object';",
-                                          in: surface, phase: "trusted-ready", deadline: deadline) as? Bool == true
-            }
+            try await requireTrustedPage(fixture)
         } catch {
             print(HostedFixture.snapshot(surface, phase: "ready-failed: \(error)"))
             throw error
+        }
+    }
+
+    @MainActor
+    private func requireTrustedPage(_ fixture: HostedFixture) async throws {
+        let surface = fixture.surface
+        try await until("trusted navigation completion", deadline: fixture.readinessDeadline) { _ in
+            if case .failed(let failure) = surface.loadState { throw failure }
+            return surface.loadState == .finished && surface.webView.url == AppleAppOrigin.entry
+                && !surface.webView.isLoading && surface.webView.estimatedProgress >= 1
+        }
+        try await until("trusted entry readiness", deadline: fixture.readinessDeadline) { deadline in
+            try await self.javascript("return document.readyState === 'complete' && typeof window.weftextNative === 'object';",
+                                      in: surface, phase: "trusted-ready", deadline: deadline) as? Bool == true
         }
     }
 
@@ -225,6 +233,40 @@ final class NativeWebSurfaceTests: XCTestCase {
         XCTAssertEqual(host.calls.first?.bytes, request)
         XCTAssertEqual(host.completed, 1)
         XCTAssertEqual(surface.webView.url, AppleAppOrigin.entry)
+    }
+
+    @MainActor
+    func testOriginalNavigationFailureRequiresExplicitRetirementBeforeRetry() async throws {
+        let host = RecordingHost()
+        let fixture = try makeFixture(host)
+        let surface = fixture.surface
+        defer { host.finishPending(); fixture.close() }
+        try await until("visible native test host", deadline: fixture.readinessDeadline) { _ in fixture.isReady }
+        try surface.loadTrustedDocument()
+        let original = try XCTUnwrap(surface.trustedNavigation)
+
+        // Inject failures through the real delegate with WebKit's actual navigation identity.
+        let failure = NSError(domain: "WeftextTests.Navigation", code: 17)
+        surface.webView(surface.webView, didFailProvisionalNavigation: original, withError: failure)
+        let expected: NativeWebSurface.LoadState = .failed(.beforeCommit(domain: failure.domain, code: failure.code))
+        XCTAssertEqual(surface.loadState, expected)
+        XCTAssertThrowsError(try surface.loadTrustedDocument())
+        surface.webView(surface.webView, didFinish: original)
+        XCTAssertEqual(surface.loadState, expected)
+
+        surface.retire()
+        XCTAssertEqual(surface.loadState, .idle)
+        try surface.loadTrustedDocument()
+        let replacement = try XCTUnwrap(surface.trustedNavigation)
+        XCTAssertFalse(replacement === original)
+        surface.webView(surface.webView, didFail: original, withError: failure)
+        XCTAssertTrue(surface.trustedNavigation === replacement)
+        try await requireTrustedPage(fixture)
+
+        surface.webViewWebContentProcessDidTerminate(surface.webView)
+        XCTAssertEqual(surface.loadState, .failed(.contentProcessTerminated))
+        XCTAssertThrowsError(try surface.loadTrustedDocument())
+        XCTAssertTrue(host.calls.isEmpty)
     }
 
     @MainActor
@@ -276,6 +318,7 @@ final class NativeWebSurfaceTests: XCTestCase {
             try await until("navigation rejection \(target)") { _ in denied.count > before }
             let afterNavigation = try await javascript("return window.documentWitness;", in: surface) as? String
             XCTAssertEqual(afterNavigation, witness)
+            XCTAssertEqual(surface.loadState, .finished)
         }
         XCTAssertThrowsError(try surface.loadTrustedDocument())
         XCTAssertTrue(host.calls.isEmpty)
@@ -335,7 +378,8 @@ final class NativeWebSurfaceTests: XCTestCase {
         // load() is asynchronous. The old complete document also has weftextNative until commit.
         // Require observable replacement of its JS global before using the new document as an oracle.
         try await until("replacement document commit") { deadline in
-            guard !surface.webView.isLoading else { return false }
+            if case .failed(let failure) = surface.loadState { throw failure }
+            guard surface.loadState == .finished, !surface.webView.isLoading else { return false }
             return try await self.javascript("""
                 return typeof window.documentWitness === 'undefined' &&
                   document.readyState === 'complete' && typeof window.weftextNative === 'object';

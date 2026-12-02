@@ -10,7 +10,22 @@ public protocol AppleHostPort: AnyObject {
 
 /// Main-thread owned WKWebView surface, common to AppKit and UIKit containers.
 public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+    public enum LoadFailure: Error, Equatable {
+        case notStarted
+        case beforeCommit(domain: String, code: Int)
+        case afterCommit(domain: String, code: Int)
+        case contentProcessTerminated
+    }
+
+    public enum LoadState: Equatable {
+        case idle, requested, provisional, committed, finished
+        case failed(LoadFailure)
+    }
+
     public let webView: WKWebView
+    /// Native navigation state for this document only. Finished does not establish author readiness.
+    public private(set) var loadState: LoadState = .idle
+    private(set) var trustedNavigation: WKNavigation?
     /// The composition root may offer its real input-close workflow after a denied reload/navigation.
     /// The callback itself grants no replacement-document or author-input permission.
     public var onNavigationRejected: ((URL?) -> Void)?
@@ -39,7 +54,10 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
     /// The caller must first obtain the actual Core input-close proof before replacing a live document.
     public func loadTrustedDocument() throws {
         precondition(Thread.isMainThread)
-        guard !gate.active else { throw AppleHostFailure.documentAlreadyActive }
+        guard loadState == .idle || loadState == .failed(.notStarted) else {
+            throw AppleHostFailure.documentAlreadyActive
+        }
+        loadState = .requested
         let generation = gate.beginDocument().uuidString.lowercased()
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: Self.handler, contentWorld: .page)
@@ -62,12 +80,23 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
         """
         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart,
                                                forMainFrameOnly: true, in: .page))
-        webView.load(URLRequest(url: AppleAppOrigin.entry))
+        guard let navigation = webView.load(URLRequest(url: AppleAppOrigin.entry)) else {
+            loadState = .failed(.notStarted)
+            stopDelivery()
+            throw LoadFailure.notStarted
+        }
+        trustedNavigation = navigation
     }
 
     /// Detaches UI delivery. This cannot release the Core owner or prove any pending write stopped.
     public func retire() {
         precondition(Thread.isMainThread)
+        loadState = .idle
+        stopDelivery()
+    }
+
+    private func stopDelivery() {
+        trustedNavigation = nil
         gate.retire()
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: Self.handler, contentWorld: .page)
@@ -135,7 +164,49 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
         decisionHandler(.allow)
     }
 
-    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { retire() }
+    private func ownsNavigation(_ navigation: WKNavigation?, in webView: WKWebView) -> Bool {
+        precondition(Thread.isMainThread)
+        guard let navigation else { return false }
+        return webView === self.webView && navigation === trustedNavigation
+    }
+
+    public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard ownsNavigation(navigation, in: webView) else { return }
+        loadState = .provisional
+    }
+
+    public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard ownsNavigation(navigation, in: webView) else { return }
+        loadState = .committed
+    }
+
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard ownsNavigation(navigation, in: webView) else { return }
+        trustedNavigation = nil
+        loadState = .finished
+    }
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                        withError error: Error) {
+        guard ownsNavigation(navigation, in: webView) else { return }
+        let details = error as NSError
+        loadState = .failed(.beforeCommit(domain: details.domain, code: details.code))
+        stopDelivery()
+    }
+
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard ownsNavigation(navigation, in: webView) else { return }
+        let details = error as NSError
+        loadState = .failed(.afterCommit(domain: details.domain, code: details.code))
+        stopDelivery()
+    }
+
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        precondition(Thread.isMainThread)
+        guard webView === self.webView, gate.active else { return }
+        loadState = .failed(.contentProcessTerminated)
+        stopDelivery()
+    }
 }
 
 private final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
