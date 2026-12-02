@@ -147,9 +147,8 @@ impl Core {
                 disposition,
             });
         }
-        if stamp(&file)? != observed
-            || stamp(&guard.open_file(false, false)?)?.identity != observed.identity
-        {
+        let named = guard.open_file(false, false)?;
+        if stamp(&file)? != observed || stamp(&named)?.identity != observed.identity {
             return Err(wrong_owner());
         }
         Ok(ManagedSaveCandidates {
