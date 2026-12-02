@@ -217,8 +217,9 @@ class FrozenWorkerBoundaryTest {
     @Test fun measureNativeAppPrivateStorageMechanisms() {
         val fixture = "weftext-storage-${UUID.randomUUID().toString().replace("-", "")}"
         val fd = Os.open(context.noBackupFilesDir.path,
-            OsConstants.O_RDONLY or OsConstants.O_DIRECTORY or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC, 0)
+            OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC or OsConstants.O_NONBLOCK, 0)
         val report = try {
+            check(OsConstants.S_ISDIR(Os.fstat(fd).st_mode)) { "appPrivateRootNotDirectory" }
             ParcelFileDescriptor.dup(fd).use { root ->
                 JSONObject(NativePrivateStorageProbe.inspect(root.fd, fixture))
             }
