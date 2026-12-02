@@ -13,12 +13,13 @@ import type { PersonalInputBackend, PersonalInputBundle } from "./personal-input
 import { OrderedDraft } from "./ordered-draft";
 import { applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft } from "./hosted-state";
 import { freezeOriginalAttempt } from "./original-operation";
-import { unavailableCommittedHistory } from "./hosted-history-state";
+import { currentHostedHistoryResult, unavailableCommittedHistory } from "./hosted-history-state";
+import { restoreBufferDisposition } from "./history-state";
 
 // Execute the production lifecycle functions and their actual logout/pagehide
 // registrations. DOM/editor panels and HTTP are the only substituted boundaries.
 const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(new URL("./hosted.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["sessionAudience", "sessionAudienceCurrent", "previewCurrentDocument", "closeOwnedSession", "confirmHostedRetirementCuts", "confirmDraftBasis", "releaseViewSessions", "retryHostedRetirements", "capturedDraftAck", "queueHostedWriterRetirement", "retireHostedWriters", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "persistHostedDraft", "hostedHistoryBasis", "finishUnavailableHistory", "save", "refreshOpenSession", "clearDisplay", "retirePersonalCopy", "controls", "retain", "personalAudience", "unresolvedPersonalSave", "observePersonalWrite", "persistPersonalInputs", "open", "checkedSaveStatus", "readDocumentReference", "publishDocumentReference", "installDocument", "verifyPersonalIdentity", "recoverPersonalOperation", "qualifyPersonalOriginalRoute", "finishPersonalOperation"]);
+const names = new Set(["sessionAudience", "sessionAudienceCurrent", "previewCurrentDocument", "closeOwnedSession", "confirmHostedRetirementCuts", "confirmDraftBasis", "rereadDraftComparison", "releaseViewSessions", "retryHostedRetirements", "capturedDraftAck", "queueHostedWriterRetirement", "retireHostedWriters", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "persistHostedDraft", "hostedHistoryBasis", "acknowledgeHistory", "finishUnavailableHistory", "save", "refreshOpenSession", "clearDisplay", "retirePersonalCopy", "controls", "retain", "personalAudience", "unresolvedPersonalSave", "observePersonalWrite", "persistPersonalInputs", "open", "checkedSaveStatus", "readDocumentReference", "publishDocumentReference", "installDocument", "verifyPersonalIdentity", "recoverPersonalOperation", "qualifyPersonalOriginalRoute", "finishPersonalOperation"]);
 const statements = sourceFile.statements.filter(node =>
   ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text)
   || ts.isExpressionStatement(node) && (node.getText(sourceFile).startsWith('el("logout").onclick') || node.getText(sourceFile).startsWith('window.addEventListener("pagehide"')));
@@ -36,7 +37,7 @@ export async function hostedSessionFixture() {
   };
   const context: any = {
     hostedWriterRetirements: new Map(), orderedDrafts:new WeakMap(), OrderedDraft, hostedDocumentDraft, hostedOpenedDraft, qualifyHostedDraft,
-    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, unavailableCommittedHistory, crypto,
+    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, currentHostedHistoryResult, unavailableCommittedHistory, restoreBufferDisposition, crypto,
     HostedError, ApiError, UiError, uiMessage, locale, uiTextValue, setUiText, setUiAttr, parseUiMessage, decodeRawDiagnostics, decodeErrorCauses, descriptionUiText, errorUiText, displayMessage, uiDisplayParameter, localeDisposals: 0, interfaceLocale: { dispose() { context.localeDisposals++; } }, mountInterfaceLocale() {},
     el, window: { addEventListener(name: string, listener: (event: any) => void) { const prior = listeners.get(name); listeners.set(name, event => { prior?.(event); listener(event); }); } },
     document: { querySelectorAll() { return []; } },
@@ -55,7 +56,7 @@ export async function hostedSessionFixture() {
     identity: { actor: "alice", deployment: "space", generation: 0 }, token: "alice-credential",
     verifiedPersonalAudience: JSON.stringify(["space", "alice"]),
     stableReference: undefined, retiredStructureSessions: new Set<string>(), retiredStructureSources: new Set<string>(),
-    structureDocuments: [], compareRequired: false, busy: false, expiredSessionId: undefined, draftTimer: undefined,
+    structureDocuments: [], compareRequired: false, comparisonRereadRequired: new WeakSet(), busy: false, expiredSessionId: undefined, draftTimer: undefined,
     clearNodeNavigation() {}, clearTimeout, AbortSignal,
     status(message: unknown) { context.lastStatus = uiTextValue(message); },
     sessionStorage: { getItem(key: string) { return storage.get(key) ?? null; }, setItem(key: string, value: string) { storage.set(key, value); }, removeItem(key: string) { storage.delete(key); } },

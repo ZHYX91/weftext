@@ -357,6 +357,122 @@ test("explicit comparison installs only its frozen known basis before the next a
  }
 });
 
+test("history comparison needs a qualified reread only when the comparison came from another session", async () => {
+  for (const independent of [false, true]) {
+    const f = await fixture(), c = f.context, original = c.doc;
+    Object.assign(original, { sessionId: crypto.randomUUID(), baseId: crypto.randomUUID(), source: "original saved C" });
+    const restoredSource = "restored saved A", observedSource = independent ? "independently saved F" : restoredSource;
+    const observed = { ...original, sessionId: independent ? crypto.randomUUID() : original.sessionId, baseId: crypto.randomUUID(), source: observedSource };
+    const pendingRef = deferred<void>(), releasedRef = deferred<void>(), reopened: typeof observed[] = [];
+    const source = c.source;
+    Object.assign(source, {
+      value: "retained input E", serial: 2, authorInputId: crypto.randomUUID(),
+      flush: async () => {}, checkNavigationCapacity() {},
+      open(_sessionId: string, _resource: string, value: string) { this.value = value; },
+      applyHistorySource() { assert.fail("a dirty restore keeps the original author buffer"); },
+    });
+    c.draft = { source: source.value, baseSource: original.source, basis: { sessionId: original.sessionId, baseId: original.baseId }, inputId: source.authorInputId };
+    const record = {
+      request: { resource: original.resource, operationId: "original-restore" },
+      basis: { sessionId: original.sessionId, baseId: original.baseId, source: source.value, baseSource: original.source,
+        inputId: source.authorInputId, serial: source.serial, dirty: true, path: `resource:${original.resource}`, nodeId: "node", workspaceId: "workspace", root: "" },
+      status: { status: "committed", resultStatus: "available", resultBasis: independent ? "superseded" : "current",
+        currentRevision: independent ? "later-version" : "restore-version", result: { source: restoredSource, receipt: { revisionId: "restore-version" } } },
+    };
+    const reference = "weftext-node://workspace/node", requests: { path: string; body: any }[] = [];
+    c.history.installStatus = () => record.status;
+    c.history.documentChanged = () => {};
+    c.knowledgeAuthorChanged = () => {};
+    c.queries.authorChanged = () => {};
+    c.queries.refreshCatalog = async () => {};
+    c.cached = (resource: string) => c.draftCache.read(resource);
+    c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc?.sessionId, source: source.value, serial: source.serial });
+    c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+    c.requestJson = async (path: string, body: any) => {
+      requests.push({ path, body });
+      if (path === "me") return c.identity;
+      if (path === "open") {
+        if (body.sessionId) return observed;
+        const qualified = { ...observed, sessionId: crypto.randomUUID(), baseId: crypto.randomUUID() };
+        reopened.push(qualified);
+        return qualified;
+      }
+      if (path === "navigation/ref") {
+        if (body.sessionId === reopened[0]?.sessionId) {
+          pendingRef.resolve();
+          await releasedRef.promise;
+        }
+        return { resource: original.resource, reference };
+      }
+      if (path === "history/status") return record.status;
+      if (path === "draft") return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: body.inputRevision };
+      assert.equal(path, "draft/resolve");
+      return { status: "draftRebased" };
+    };
+    assert.equal(await c.acknowledgeHistory(record), "superseded");
+    assert.equal(c.doc, independent ? original : observed);
+    assert.equal(f.nodes.get("current").textContent, observedSource);
+    assert.equal(f.nodes.get("save").disabled, true);
+    assert.equal(f.nodes.get("rebase").disabled, independent);
+    assert.equal(f.nodes.get("comparison-reread").hidden, !independent);
+    assert.equal(c.draft.baseSource, original.source);
+
+    if (independent) {
+      await assert.rejects(c.confirmDraftBasis(), /重新读取与核对/);
+      assert.equal(requests.some(request => request.path === "draft/resolve"), false);
+      const lateReread = c.rereadDraftComparison();
+      await pendingRef.promise;
+      source.value = "later input F while rereading";
+      source.serial++;
+      source.authorInputId = crypto.randomUUID();
+      await c.retain();
+      releasedRef.resolve();
+      await lateReread;
+      assert.equal(c.doc, original);
+      assert.equal(f.nodes.get("rebase").disabled, true);
+      assert.equal(f.nodes.get("comparison-reread").disabled, false);
+      assert.equal(c.draftCache.read(original.resource).source, source.value);
+      await c.rereadDraftComparison();
+      assert.equal(c.doc, reopened[1]);
+      assert.equal(f.nodes.get("comparison-reread").hidden, true);
+      assert.equal(f.nodes.get("rebase").disabled, false);
+      assert.equal(f.nodes.get("current").textContent, observedSource);
+      assert.equal(c.draft.baseSource, original.source);
+      assert.equal(c.draft.source, "later input F while rereading");
+    }
+    const confirming = c.doc, latestInput = source.value;
+    await c.confirmDraftBasis();
+    assert.deepEqual(JSON.parse(JSON.stringify(requests.filter(request => request.path === "draft/resolve").map(request => request.body))),
+      [{ sessionId: confirming.sessionId, source: latestInput }]);
+    assert.equal(c.draft.baseSource, observedSource);
+    assert.equal(c.draft.basis.baseId, confirming.baseId);
+    assert.equal(c.compareRequired, false);
+  }
+});
+
+test("a late comparison confirmation cannot clear a newer independent comparison", async () => {
+  for (const phase of ["flush", "response"] as const) {
+    const f = await fixture(), c = f.context, selected = c.doc;
+    const started = deferred<void>(), released = deferred<void>();
+    const hold = () => { started.resolve(); return released.promise; };
+    Object.assign(c.source, { value: "retained input", authorInputId: crypto.randomUUID(), flush: phase === "flush" ? hold : async () => {} });
+    c.compareRequired = true;
+    let resolves = 0;
+    c.requestJson = async (path: string) => { assert.equal(path, "draft/resolve"); resolves++; await hold(); return { status: "draftRebased" }; };
+    const rejected = assert.rejects(c.confirmDraftBasis());
+    await started.promise;
+    c.comparisonRereadRequired.add(selected);
+    c.controls();
+    released.resolve();
+    await rejected;
+    assert.equal(resolves, phase === "response" ? 1 : 0);
+    assert.equal(c.compareRequired, true);
+    assert.equal(c.draft.baseSource, "saved source");
+    assert.equal(f.nodes.get("rebase").disabled, true);
+    assert.equal(f.nodes.get("comparison-reread").hidden, false);
+  }
+});
+
 test("navigation retirement replays the latest actual Y transmission after two lost replies without issuing S under revision 3", async () => {
   const f = await fixture(), c = f.context, previous = { ...c.doc }, captured = c.sessionAudience();
   const target = { ...previous, sessionId: "target-writer", baseId: "base-B", source: "B" };

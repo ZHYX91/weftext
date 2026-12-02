@@ -4182,7 +4182,7 @@ export interface MessageParamsMap {
   "hostedShell.officeImportOutput": {  };
   "hostedShell.hostedNativeContentLiteratureImport": {  };
   "hostedShell.hostedFullRecoveryBackup": {  };
-  "hostedShell.remotePreviewEdition": {  };
+  "hostedShell.remoteWriting": {  };
   "hostedShell.logoutClearCache": {  };
   "hostedShell.connectSpace": {  };
   "hostedShell.credentialsDescription": {  };
@@ -15094,7 +15094,7 @@ export const messageParamsByNamespace: Readonly<Record<string, Readonly<Record<s
     "officeImportOutput": null,
     "hostedNativeContentLiteratureImport": null,
     "hostedFullRecoveryBackup": null,
-    "remotePreviewEdition": null,
+    "remoteWriting": null,
     "logoutClearCache": null,
     "connectSpace": null,
     "credentialsDescription": null,

@@ -21338,9 +21338,9 @@
       "en-US": "Hosted complete recovery backup",
       "params": {}
     },
-    "hostedShell.remotePreviewEdition": {
-      "zh-CN": "远端写作 · 0.6 预览版",
-      "en-US": "Remote writing · 0.6 preview",
+    "hostedShell.remoteWriting": {
+      "zh-CN": "远端写作",
+      "en-US": "Hosted writing",
       "params": {}
     },
     "hostedShell.logoutClearCache": {

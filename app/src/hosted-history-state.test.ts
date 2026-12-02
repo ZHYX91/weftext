@@ -119,7 +119,7 @@ function historyConsumerFixture(later=false) {
   flush:async()=>{},open(session:string,resource:string,value:string){assert.ok(references.has(resource),"history must bind the producer before opening it");producers.push({session,resource,value,reference:references.get(resource)});this.value=value;},refreshQueries(){},
   personalInputReference(resource:string,reference:string){references.set(resource,reference);},
   applyHistorySource(value:string){historyApplications.push(value);this.value=value;this.serial++;}};
- const context:any={doc:original,draft:{source:source.value,baseSource:original.source,basis:{sessionId:original.sessionId,baseId:original.baseId}},source,requestEpoch:1,authorizationEpoch:0,compareRequired:false,
+ const context:any={doc:original,draft:{source:source.value,baseSource:original.source,basis:{sessionId:original.sessionId,baseId:original.baseId}},source,requestEpoch:1,authorizationEpoch:0,compareRequired:false,comparisonRereadRequired:new WeakSet(),
   token:"original",identity:{actor:"alice",deployment:"space",generation:0},AbortSignal,
   OrderedDraft,orderedDrafts:new WeakMap(),hostedWriterRetirements:new Map(),currentHostedHistoryResult,restoreBufferDisposition,
   uiMessage:message,UiError,HostedError,sessionAudience:()=>({credential:context.token,authorization:context.authorizationEpoch,actor:context.identity.actor,deployment:context.identity.deployment,generation:context.identity.generation}),

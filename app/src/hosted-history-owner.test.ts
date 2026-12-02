@@ -41,7 +41,7 @@ function fixture() {
     personalCopyVersion: 0, personalCopyEditor: undefined, personalCopyMount: document.createElement("section"), personalInputList: document.createElement("div"),
     everydayNavigation: { clear() {} }, everydayBar: document.createElement("div"), actionVersion: 0, busy: false, draftTimer: undefined, expiredSessionId: undefined,
     openDocumentTitles: new Map(), openDocumentButtons: new Map(), documentTabs: document.createElement("nav"), closeHostedInspector() {},
-    retiredStructureSessions: new Set(), retiredStructureSources: new Set(), structureDocuments: [], clearNodeNavigation() {}, compareRequired: false,
+    retiredStructureSessions: new Set(), retiredStructureSources: new Set(), structureDocuments: [], clearNodeNavigation() {}, compareRequired: false, comparisonRereadRequired: new WeakSet(),
     cachePrefix: "alice-cache", stableReference: undefined, draftCache: { clearMemory() {} }, sessionStorage: { removeItem() {} }, controls() {},
     status(message: unknown) { context.lastStatus = uiTextValue(message as any); },
     fetch: async (url: string, options: RequestInit) => {

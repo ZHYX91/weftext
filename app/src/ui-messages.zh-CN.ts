@@ -4183,7 +4183,7 @@ export const zhCN: Readonly<Record<MessageKey, string>> = {
   "hostedShell.officeImportOutput": "Office 导入与输出",
   "hostedShell.hostedNativeContentLiteratureImport": "托管原生资料与文献导入",
   "hostedShell.hostedFullRecoveryBackup": "托管完整恢复资料备份",
-  "hostedShell.remotePreviewEdition": "远端写作 · 0.6 预览版",
+  "hostedShell.remoteWriting": "远端写作",
   "hostedShell.logoutClearCache": "退出并清除本页缓存",
   "hostedShell.connectSpace": "连接写作空间",
   "hostedShell.credentialsDescription": "输入管理员提供的个人访问凭据。",

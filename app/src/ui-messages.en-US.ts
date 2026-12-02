@@ -4183,7 +4183,7 @@ export const enUS: Readonly<Record<MessageKey, string>> = {
   "hostedShell.officeImportOutput": "Office import and output",
   "hostedShell.hostedNativeContentLiteratureImport": "Hosted native content and literature import",
   "hostedShell.hostedFullRecoveryBackup": "Hosted complete recovery backup",
-  "hostedShell.remotePreviewEdition": "Remote writing · 0.6 preview",
+  "hostedShell.remoteWriting": "Hosted writing",
   "hostedShell.logoutClearCache": "Sign out and clear this page’s cache",
   "hostedShell.connectSpace": "Connect to your writing space",
   "hostedShell.credentialsDescription": "Enter the personal access credentials provided by your administrator.",

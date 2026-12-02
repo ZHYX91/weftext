@@ -118,7 +118,7 @@ const { requestJson, requestBytes, runQuery: runHostedQuery } = createHostedRequ
 
 const root = document.querySelector<HTMLElement>("#hosted")!;
 root.classList.add("hosted-shell");
-root.innerHTML = `<header><span class="brand">Weftext</span><span><span data-ui-message="hostedShell.remotePreviewEdition"></span></span><button id="logout" hidden><span data-ui-message="hostedShell.logoutClearCache"></span></button></header>
+root.innerHTML = `<header><span class="brand">Weftext</span><span data-ui-message="hostedShell.remoteWriting"></span><button id="logout" hidden><span data-ui-message="hostedShell.logoutClearCache"></span></button></header>
 <form id="login"><h1><span data-ui-message="hostedShell.connectSpace"></span></h1><p><span data-ui-message="hostedShell.credentialsDescription"></span></p><label><span data-ui-message="hostedShell.accessCredentials"></span><input id="token" type="password" autocomplete="off" required minlength="32"></label><button><span data-ui-message="hostedShell.connect"></span></button></form>
 <p id="status" role="status" aria-live="polite"><span data-ui-message="hostedShell.notConnected"></span></p>
 <section id="workspace" hidden><aside><h2><span data-ui-message="hostedShell.accessibleDocuments"></span></h2><form id="search"><input id="term" data-ui-aria-label="hostedShell.searchAuthorizedDocuments" aria-label="" data-ui-placeholder="hostedShell.searchDocumentsPlaceholder" placeholder=""><button><span data-ui-message="hostedShell.search"></span></button></form><button id="refresh"><span data-ui-message="hostedShell.allDocuments"></span></button><nav id="documents" data-ui-aria-label="hostedShell.documents" aria-label=""></nav></aside>
@@ -127,7 +127,7 @@ root.innerHTML = `<header><span class="brand">Weftext</span><span><span data-ui-
 <p id="stable-link" hidden><label><span data-ui-message="hostedShell.authorizedStableNoteLink"></span><input id="node-reference" data-ui-aria-label="hostedShell.authorizedStableNoteLink" aria-label="" readonly></label><button id="copy-reference" disabled><span data-ui-message="hostedShell.copyStableNoteLink"></span></button></p>
 <section id="node-navigation" data-ui-aria-label="hostedShell.stableFragmentNavigation" aria-label="" hidden></section>
 <section id="source" data-ui-aria-label="hostedShell.hostedDocumentEditor" aria-label=""></section>
-<section id="comparison" hidden><h2><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></h2><p><span data-ui-message="hostedShell.comparisonDescription"></span></p><pre id="current"></pre><button id="rebase"><span data-ui-message="hostedShell.confirmCurrentSaveBasis"></span></button></section>
+<section id="comparison" hidden><h2><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></h2><p><span data-ui-message="hostedShell.comparisonDescription"></span></p><pre id="current"></pre><button id="rebase"><span data-ui-message="hostedShell.confirmCurrentSaveBasis"></span></button><button id="comparison-reread" hidden><span data-ui-message="hostedShell.rereadAndCheck"></span></button></section>
 <section id="history-list" data-ui-aria-label="hostedShell.hostedNoteTimeline" aria-label="" hidden></section>
 
 <section id="personal-inputs" data-ui-aria-label="hostedShell.personalUnuploadedInputOperations" aria-label="" hidden></section>
@@ -522,6 +522,8 @@ let actionVersion = 0;
 let requestEpoch = 0;
 let authorizationEpoch = 0;
 let compareRequired = false;
+// A comparison from an independent Session cannot rebase the initiating writer.
+const comparisonRereadRequired = new WeakSet<Doc>();
 let installingDocument = false;
 let draftTimer: ReturnType<typeof setTimeout> | undefined;
 let expiredSessionId: string | undefined;
@@ -1070,6 +1072,7 @@ async function acknowledgeHistory(record: HostedHistoryRecord): Promise<"applied
         // Keep the initiating producer. A returned comparison never grants
         // a different writer permission to adopt this editor's later input.
         if (target !== selected) orderedDrafts.set(target, draftOrder(selected));
+        if (fresh.sessionId !== selected.sessionId) comparisonRereadRequired.add(selected);
         doc = target;
         source.open(target.sessionId, target.resource, retainedSource);
         source.disabled = !target.rights.write;
@@ -1129,6 +1132,7 @@ async function finishUnavailableHistory(record: HostedHistoryRecord): Promise<vo
         draft = { ...draft, source: retainedSource };
         source.open(fresh.sessionId, fresh.resource, retainedSource);
         source.disabled = !fresh.rights.write;
+        comparisonRereadRequired.delete(fresh);
         compareRequired = true;
         el("comparison").hidden = false;
         setUiText(el("current"), fresh.source);
@@ -1289,7 +1293,11 @@ function controls() {
         el<HTMLButtonElement>(id).disabled = busy || !doc || source.pausedSession && id === "preview";
     el<HTMLButtonElement>("download").disabled = busy || !doc?.rights.download || source.pausedSession;
     el<HTMLButtonElement>("history").disabled = busy || !doc?.rights.history || source.pausedSession;
-    el<HTMLButtonElement>("rebase").disabled = busy || !doc?.rights.write || source.pausedSession || !!draft?.pending;
+    const rereadComparison = compareRequired && !!doc && comparisonRereadRequired.has(doc);
+    el<HTMLButtonElement>("rebase").disabled = busy || !doc?.rights.write || source.pausedSession || !!draft?.pending || !compareRequired || rereadComparison;
+    const reread = el<HTMLButtonElement>("comparison-reread");
+    reread.hidden = !rereadComparison;
+    reread.disabled = busy || !rereadComparison;
     el<HTMLButtonElement>("copy-reference").disabled = busy || !stableReference || stableReference.sessionId !== doc?.sessionId;
 }
 function retain(): Promise<BrowserProposalAck | undefined> {
@@ -1808,6 +1816,7 @@ function installDocument(opened: Doc, retainedDraft: HostedDraft, reference: str
         installingDocument = false;
     }
     setUiText(el("title"), opened.title);
+    comparisonRereadRequired.delete(opened);
     compareRequired = opened.recoveredDraftConflict || draftDisposition(opened.source, draft) === "compare";
     el("comparison").hidden = !compareRequired;
     setUiText(el("current"), compareRequired ? opened.source : "");
@@ -2054,17 +2063,26 @@ el("refresh").onclick = () => void run(async () => {
 el<HTMLFormElement>("search").onsubmit = e => { e.preventDefault(); void run(() => list(el<HTMLInputElement>("term").value.trim())); };
 el("save").onclick = () => void run(save);
 el("reopen").onclick = () => void run(() => open(doc!.resource));
+el("comparison-reread").onclick = () => void run(rereadDraftComparison);
 el("rebase").onclick = () => void run(confirmDraftBasis);
+async function rereadDraftComparison(): Promise<void> {
+    if (doc && compareRequired && comparisonRereadRequired.has(doc))
+        await open(doc.resource);
+}
 async function confirmDraftBasis(): Promise<void> {
-    if (!doc || !draft)
+    if (!doc || !draft || !compareRequired)
         return;
-    const selected = doc, retained = draft, epoch = requestEpoch;
+    const selected = doc, retained = draft, epoch = requestEpoch, audience = sessionAudience();
+    if (comparisonRereadRequired.has(selected))
+        throw new UiError(uiMessage("hostedShell.rereadAndCheck"));
+    const current = () => doc === selected && draft === retained && requestEpoch === epoch && sessionAudienceCurrent(audience)
+        && compareRequired && !comparisonRereadRequired.has(selected);
     await source.flush();
-    if (doc !== selected || draft !== retained || requestEpoch !== epoch)
+    if (!current())
         throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     const basis = { sessionId: selected.sessionId, baseId: selected.baseId, source: source.value, inputId: source.authorInputId };
     const resolved = await requestJson<{ status: string }>("draft/resolve", { sessionId: basis.sessionId, source: basis.source }, { policy: "currentDocument" });
-    if (resolved.status !== "draftRebased" || doc !== selected || draft !== retained || requestEpoch !== epoch || selected.baseId !== basis.baseId || source.value !== basis.source || source.authorInputId !== basis.inputId)
+    if (resolved.status !== "draftRebased" || !current() || selected.baseId !== basis.baseId || source.value !== basis.source || source.authorInputId !== basis.inputId)
         throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     retained.baseSource = selected.source;
     retained.basis = { sessionId: basis.sessionId, baseId: basis.baseId };
