@@ -11,7 +11,7 @@ translation_status: source
 
 2026-10-25，固定开发提交 `6698572` 已完成下文阶段 1–3 的实现和本地受影响验收，设计及产品 CI 均已通过。阶段 4 先有 `af16918` 的有界原生库／Capture、关窗恢复和并发启动实测，`9d469e6` 再通过非模态提示的多窗口复验及两个输入表面的真实拼音有界任务，准确范围见 MVP。2026-11-30 补录阶段 5 的原候选实测，范围见下表。暂不进入 v0.8，完整原生窗口、安装和各平台仍按最终候选分别验收。
 
-## 当前完成与缺口对账（更新于 2026-11-30）
+## 当前完成与缺口对账（更新于 2026-12-03）
 
 产品里程碑从 v0.1 开始；更早的设计和原型不另授予“v0.0 产品已验收”状态。下表汇总现有范围，原候选结果仍见 [MVP](MVP.zh-CN.md) 及 WORKFLOW 的同一候选记录。已实现、原范围已验、当前候选待验和未接成产品分别判断，不按版本号或测试数量推定完成。
 
@@ -24,7 +24,7 @@ translation_status: source
 | v0.6.3 | 日常导航／写作、属性／多 Query、普通根预设、链接诊断、多级标签、二维图谱／标题结构、作者顺序和缩略图已接入；各切片及 rc 稳定化证据可按影响复用。 | 整版 UX01–12／TAG01–10 的完整任务、同任务参照、真实 IME、原 Undo、完整性能及辅助技术尚未关闭。 |
 | v0.7 阶段 1–3 | 输入／活动文档、journal／路径／读取及 worker／授权交付修复已在 `6698572` 完成本地受影响验收，设计及产品 CI 已通过，见 MVP 的准确范围。 | 不把不同源码的旧结果合成为一次本地整产品通过；接近超时预算的读取仍需阶段 4 测量。原并发启动失败及其后续修复实测分别保留。 |
 | v0.7 阶段 4–5 | Windows GUI／CLI、Capture、关闭保稿、常驻／提醒和 ZIP／MSIX 打包基础已接入。2026-11-30，基于 `fc25b08` 的 0.7.0-rc.11 在预装依赖的 Windows 11 验证了损坏更新拒绝、原位升级和卸载重装，并核对草稿、作者原字节及安装版 PDF。另分别通过了安装版 CLI／Core 生成的 DOCX 在 Windows 10 Word 中的原作者标记读回，以及 Windows 11 的一个固定 LibreOffice 用例。 | 最终候选仍需核验 DSK01–10 相关链路，包括清洁系统的离线依赖补装、系统通知／登录启动、睡眠恢复、其余真实输入和辅助技术场景。独立 Capture 草稿切换及重开仍待最终原生验收。Office 结果限于已跑流程。ZIP 的通知／登录启动不可用。 |
-| v0.7 阶段 6–7 | 受控 Linux Render／Notes 服务、Android 与 Apple 原生宿主基础已有各自有限检查。 | 完整 Linux／macOS 桌面和 Android／iOS 移动产品尚未交付；文件后端、Core／Host／Engine 接线、输入／生命周期、安装及设备验收须逐端补齐，见 [Linux](LINUX-WORKERS.zh-CN.md)、[Android](ANDROID.zh-CN.md) 和 [Apple](APPLE.zh-CN.md)。 |
+| v0.7 阶段 6–7 | 托管 Ubuntu 的 `aaa76f4` 通过真实受控服务验收，覆盖 Core 建库、独立普通客户端授权与隔离、Render／Notes 提案及进程清退。Android 的 `0d37df5` 通过 AAR、JVM、lint 和双 ABI instrumentation 编译。Apple 的 `57da0dc` 通过 macOS 宿主与 iOS SDK 门禁，`d38f10f` 在真实 APFS 验证了跨进程原对象重开和文件／目录同步返回。[Linux](https://github.com/ZHYX91/weftext/actions/runs/46961973088) · [Android](https://github.com/ZHYX91/weftext/actions/runs/46961705868) · [Apple SDK](https://github.com/ZHYX91/weftext/actions/runs/46958809138) · [APFS](https://github.com/ZHYX91/weftext/actions/runs/46959039313) | 完整 Linux／macOS 桌面和 Android／iOS 移动产品尚未交付；文件后端、Core／Host／Engine 接线、输入／生命周期、安装及设备验收须逐端补齐，见 [Linux](LINUX-WORKERS.zh-CN.md)、[Android](ANDROID.zh-CN.md) 和 [Apple](APPLE.zh-CN.md)。 |
 | v0.7 阶段 8 | 已定义整版候选收口条件。 | 汇总各平台固定源码／产物结果，关闭上述仍影响交付的旧缺口和受影响全链回归；整版 v0.7 尚未完成，正式发布另行处理。 |
 
 按 [WORKFLOW](WORKFLOW.zh-CN.md) 复用身份、实现、依赖和环境均适用的证据，只补受影响链路与原未验项，不重跑所有历史版本。失败、工具错误和未运行分别记录；本次对账不删除原件、不重写旧通过，也不改变后置范围。
