@@ -1,11 +1,10 @@
 // Headless component-contract tests. Real OCR/Core acceptance is a separate gate.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { chromium } from './_browser_runtime.mjs';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), out = path.resolve(process.argv[2]);
 await mkdir(out, { recursive: false });
 const { createServer } = await import(pathToFileURL(path.join(repo, 'app/node_modules/vite/dist/node/index.js')).href);
@@ -57,7 +56,7 @@ function completed(body) {
   return {version:1,jobId:body.jobId,status:body.options.purpose==='resource'?'complete':result.status,inputSha256,optionsDigest:'b'.repeat(64),resultDigest:digest(JSON.stringify(result)),result:body.options.purpose==='resource'?undefined:result,scheme,expiresAt:Date.now()+60000};
 }
 try {
-  browser = await chromium.launch({headless:true,...(process.env.WEFTEXT_BROWSER_EXECUTABLE?{executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE}:{})});
+  browser = await chromium.launch({ ...(process.env.WEFTEXT_BROWSER_EXECUTABLE ? { executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE } : { channel: 'chrome' }), headless: true });
   const context = await browser.newContext({ viewport:{width:1440,height:1000},acceptDownloads:true }); page = await context.newPage(); page.on('pageerror',e=>errors.push(String(e)));
   await page.addInitScript(()=>{window.TEST_URLS=new Set();const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=b=>{const u=create(b);window.TEST_URLS.add(u);return u;};URL.revokeObjectURL=u=>{window.TEST_URLS.delete(u);return revoke(u);};});
   await page.route('**/__recognition/**',async route=>{
