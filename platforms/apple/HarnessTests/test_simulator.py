@@ -4,6 +4,7 @@ from contextlib import nullcontext
 import errno
 import importlib.util
 import json
+import plistlib
 import subprocess
 import tempfile
 import unittest
@@ -66,6 +67,75 @@ class SimulatorOwnershipTests(unittest.TestCase):
             ENTRY.strict_inventory('{"devices":{},"devices":{"different":[]}}')
 
 
+class SimulatorQualificationTests(unittest.TestCase):
+    def test_runtime_qualification_matches_the_observed_host_architecture(self):
+        runtime = {"identifier": ENTRY.SIMULATOR_RUNTIME, "version": "18.5", "buildversion": "22F77",
+                   "isAvailable": True, "supportedDeviceTypes": [{"identifier": ENTRY.SIMULATOR_DEVICE_TYPE}]}
+        for architecture, other in (("arm64", "x86_64"), ("x86_64", "arm64")):
+            with self.subTest(architecture=architecture):
+                row = {**runtime, "supportedArchitectures": [architecture]}
+                self.assertIs(ENTRY.simulator_runtime({"runtimes": [row]}, architecture), row)
+                with self.assertRaises(ValueError):
+                    ENTRY.simulator_runtime({"runtimes": [row]}, other)
+                with self.assertRaises(ValueError):
+                    ENTRY.simulator_runtime({"runtimes": [row, row]}, architecture)
+        with self.assertRaises(ValueError):
+            ENTRY.host_architecture("aarch64")
+
+    def test_xcresult_qualifies_only_the_exact_device_build_architecture_and_count(self):
+        udid = SimulatorOwnershipTests.UDID
+        counts = {"passedTests": 3, "failedTests": 0, "skippedTests": 0, "expectedFailures": 0}
+        device = {"deviceId": udid, "architecture": "x86_64", "osVersion": "18.5", "osBuildNumber": "22F77",
+                  "platform": "iOS Simulator", "modelName": "iPhone 16"}
+        configuration = {"device": device, **counts}
+        summary = {"result": "Passed", "totalTestCount": 3, "devicesAndConfigurations": [configuration], **counts}
+        self.assertIs(ENTRY.simulator_test_receipt(summary, udid, "x86_64", "22F77", 3), device)
+        for change in ({"architecture": "arm64"}, {"osBuildNumber": "22F88"}, {"osVersion": "18.4"},
+                       {"deviceId": "9AEB2000-0000-4000-8000-000000000003"}):
+            changed = {**configuration, "device": {**device, **change}}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ENTRY.simulator_test_receipt({**summary, "devicesAndConfigurations": [changed]},
+                                             udid, "x86_64", "22F77", 3)
+        for change in ({"devicesAndConfigurations": [configuration, configuration]}, {"skippedTests": 1},
+                       {"failedTests": 1}, {"totalTestCount": 4}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ENTRY.simulator_test_receipt({**summary, **change}, udid, "x86_64", "22F77", 3)
+
+    def test_simulator_test_bundle_mach_o_matches_native_host(self):
+        for host, binary in (("x86_64", "x86_64"), ("arm64", "arm64"), ("x86_64", "arm64")):
+            with self.subTest(host=host, binary=binary), tempfile.TemporaryDirectory() as directory:
+                run = Path(directory).resolve()
+                bundle = run / "ios-tests" / "Build" / "Products" / "Test.xctest"
+                bundle.mkdir(parents=True)
+                (bundle / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Test"}))
+                (bundle / "Test").write_bytes(bytes.fromhex("cffaedfe") + bytes(28))
+                record = {"simulatorTestsRequested": True, "hostArchitecture": host}
+                observations = iter(("TEST Mach-O bundle", binary, "MH_BUNDLE"))
+                with patch.object(ENTRY, "run_command", side_effect=lambda *args: next(observations)):
+                    if host != binary:
+                        with self.assertRaises(ValueError):
+                            ENTRY.freeze_roles(run, run, {}, record, require_complete=False)
+                    else:
+                        ENTRY.freeze_roles(run, run, {}, record, require_complete=False)
+                        self.assertEqual(record["roles"]["ios-simulator-test-bundle"]["architectures"], [host])
+
+    def test_webkit_overlay_is_scoped_to_the_owned_xctest_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory).resolve()
+            library = bundle / "Contents/Resources/RuntimeRoot/System/Cryptexes/OS/usr/lib/swift/libswiftWebKit.dylib"
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b"TEST overlay")
+            original = {"DEVELOPER_DIR": "TEST Xcode"}
+            runtime = {"bundlePath": str(bundle)}
+            environment, receipt = ENTRY.simulator_test_environment(runtime, original)
+            key = "TEST_RUNNER_DYLD_FALLBACK_LIBRARY_PATH"
+            self.assertNotIn(key, original)
+            self.assertEqual(environment[key], str(library.parent))
+            self.assertEqual(receipt["library"], str(library))
+            with self.assertRaises(ValueError):
+                ENTRY.simulator_test_environment(runtime, environment)
+
+
 class BuildQualificationTests(unittest.TestCase):
     def test_runtime_inventory_only_required_for_requested_simulator_execution(self):
         for simulator_tests in (False, True):
@@ -86,9 +156,10 @@ class BuildQualificationTests(unittest.TestCase):
 
                 def run_command(argv, run, label, env, timeout, record, cwd=package):
                     commands.append((argv, label))
-                    if "simctl" in argv and "runtimes" in argv:
+                    if Path(argv[0]).name == "simctl" and "runtimes" in argv:
                         raise runtime_failure
                     return {
+                        "architecture": "x86_64",
                         "macos-tests": "Test Case testBridge passed",
                         "schemes": '{"workspace":{"schemes":["WeftextAppleHost"]}}',
                     }.get(label, "")
@@ -96,7 +167,8 @@ class BuildQualificationTests(unittest.TestCase):
                 with patch.object(ENTRY.sys, "platform", "darwin"), patch.object(ENTRY, "ROOT", root), \
                         patch.object(ENTRY, "PACKAGE", package), patch.object(ENTRY, "__file__", root / "apple.py"), \
                         patch.object(ENTRY, "run_command", side_effect=run_command), \
-                        patch.object(ENTRY, "freeze_roles"), patch.object(ENTRY, "print", create=True):
+                        patch.object(ENTRY, "freeze_roles"), patch.object(ENTRY, "print", create=True), \
+                        patch.object(ENTRY, "qualify_simulator_tools", return_value={"simctl": "/test/simctl"}) as qualify:
                     if simulator_tests:
                         with self.assertRaises(RuntimeError) as raised:
                             ENTRY.build(state, developer, simulator_tests=True)
@@ -105,7 +177,8 @@ class BuildQualificationTests(unittest.TestCase):
                         self.assertEqual(ENTRY.build(state, developer), 0)
 
                 self.assertIn("ios-sdk-build", [label for _, label in commands])
-                simulator_commands = [label for argv, label in commands if "simctl" in argv]
+                simulator_commands = [label for argv, label in commands if Path(argv[0]).name == "simctl"]
+                self.assertEqual(qualify.call_count, int(simulator_tests))
                 if simulator_tests:
                     self.assertEqual(simulator_commands, [
                         "simulator-help-create", "simulator-help-bootstatus",

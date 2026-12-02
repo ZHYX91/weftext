@@ -34,9 +34,11 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 产物角色单独固定在本次 `roles/`：实际 macOS XCTest bundle 的 Mach-O 可执行文件、宿主可重定位对象和通用 iOS Simulator 宿主对象。各角色记录原路径、长度、SHA-256、magic、实际 `file`／`lipo`／`otool` 观察；缺失或歧义拒绝完成构建。编译失败也保留已存在的角色和原失败。测试 bundle 单个二进制只用于独立字节核验，不冒充可独立安装的应用或完整测试包；编译中间文件数量不证明产品角色。
 
-`--run-simulator-tests` 是默认关闭的额外 OS 机制步骤。它核验已安装的 iOS 18.5 runtime、iPhone 16 类型和实际工具帮助，使用本次唯一 UUID 名称创建一次设备；原清单中已有的 UDID 不能接管。创建原回执先保存，再校原 UDID／名称／类型／runtime，全部 boot、测试和 shutdown 只用这个 UDID。创建结果未知时仅沿原唯一 tuple 查询，不重新创建或猜现有设备。
+`--run-simulator-tests` 是默认关闭的额外 OS 机制步骤。它按实测 Mac 架构核验已安装的 iOS 18.5 runtime 与 iPhone 16 类型，从明确选择的 Xcode 解析实际工具，并使用本次唯一 UUID 名称创建一次设备；原清单中已有的 UDID 不能接管。创建原回执先保存，再校原 UDID／名称／类型／runtime，全部 boot、测试和 shutdown 只用这个 UDID。创建结果未知时仅沿原唯一 tuple 查询，不重新创建或猜现有设备。
 
-启动完成最多等 180 秒，实际 iOS XCTest 最多 600 秒，shutdown 最多 60 秒；结束必须重新观察原 tuple 的 `Shutdown`。失败或未知不标清理成功，不 erase、全局关闭、下载 runtime、接受许可、设置 team 或签名补救。额外步骤编译并运行当前 Swift／WebKit 用例，iOS 分支使用实际 UIKit XCTest runner，不能 skip 或用零项替代。原 `.xcresult` 有界归档及实际 iOS 测试 bundle 二进制也固定到 `roles/`。当前这套 Simulator 步骤尚未执行；即使通过也只证明该模拟器的宿主库机制，不证明 Core／Engine、真机、IME／AT 或完整产品。
+启动完成最多等 540 秒，启动后设备清单最多 90 秒，实际 iOS XCTest 最多 600 秒，shutdown 最多 60 秒；结束必须重新观察原 tuple 的 `Shutdown`。失败或未知不标清理成功，不 erase、全局关闭、下载 runtime、接受许可、设置 team 或签名补救。额外步骤编译并运行当前 Swift／WebKit 用例，iOS 分支使用实际 UIKit XCTest runner，不能 skip 或用零项替代。原 `.xcresult` 有界归档及实际 iOS 测试 bundle 二进制也固定到 `roles/`。通过需要实际执行全部计划用例、读取准确设备及 runtime 版本构建和架构的原 `.xcresult`、确认测试可执行文件架构匹配，并回读设备关机。iOS 18.5 的 WebKit overlay 仅作用于该 XCTest runner，保留 iOS 16 部署下限。[此前隔离试验](https://github.com/ZHYX91/weftext/actions/runs/43758683824) 的 15 项 iOS 用例有 14 项通过，余下一项停在可信入口加载。当前源码须有自己的运行回执，验收范围是记录中 Simulator 的宿主库机制。
+
+[iOS Simulator 宿主运行工作流](../.github/workflows/apple-simulator.yml) 使用 `macos-15-intel` 上已安装的 Xcode 26.3。工作流进入默认分支后可针对相应 ref 手动执行。在此之前，显式推送准确候选提交到 `test/apple-simulator-*` 可在合并前触发同一任务。任务保留各自的 Apple 工具、运行测试及关机回执。
 
 运行 `python platforms/apple/HarnessTests/test_simulator.py` 可跨平台检查构建资格与所有权。这些检查覆盖命令选择、进程监管及 Simulator 原设备身份，无需启动 Apple 工具。
 

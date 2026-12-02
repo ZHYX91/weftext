@@ -1,0 +1,46 @@
+name: iOS Simulator host runtime
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test/apple-simulator-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-simulator-runtime
+  cancel-in-progress: false
+
+jobs:
+  ios-simulator:
+    name: iPhone 16 Simulator host XCTest
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Run the host XCTest suite on one owned Simulator
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python scripts/apple.py build --state-root "$RUNNER_TEMP/weftext-apple-simulator-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --developer-dir "$DEVELOPER_DIR" --run-simulator-tests
+      - run: python scripts/check_ci_checkout.py
+      - name: Preserve original Simulator records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-simulator-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-apple-simulator-${{ github.run_id }}-${{ github.run_attempt }}/**/result.json
+            ${{ runner.temp }}/weftext-apple-simulator-${{ github.run_id }}-${{ github.run_attempt }}/**/*.log
+            ${{ runner.temp }}/weftext-apple-simulator-${{ github.run_id }}-${{ github.run_attempt }}/**/roles/*
+          if-no-files-found: error
+          retention-days: 7
