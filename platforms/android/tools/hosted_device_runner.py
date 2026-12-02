@@ -1,6 +1,7 @@
 """Instrumentation-only runtime for the isolated GitHub-hosted Ubuntu job."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -113,10 +114,14 @@ def core_storage_facts(report: dict, storage, expected_uid: int) -> dict:
         raise ValueError("Instrumentation did not report one Core capability observation")
     fact = observations[0]
     expected = {"result": 0, "package": storage.PACKAGE, "uid": expected_uid, "api": 35, "abi": "x86_64"}
-    if (set(fact) != {*expected, "pid"} or any(
+    if (set(fact) != {*expected, "pid", "hardLinkOutcome", "hardLinkErrno"} or any(
             type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
             or type(fact["pid"]) is not int or fact["pid"] <= 1):
         raise ValueError("Core capability test did not pass as the exact installed app on the API 35 AVD")
+    outcome, error = fact["hardLinkOutcome"], fact["hardLinkErrno"]
+    if (type(error) is not int or not ((outcome == "coreRejected" and error == 0)
+                                      or (outcome == "platformDenied" and error in (errno.EACCES, errno.EPERM)))):
+        raise ValueError("Core capability test lacks an exact hard-link outcome and errno")
     return fact
 
 

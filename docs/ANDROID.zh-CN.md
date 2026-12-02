@@ -64,7 +64,7 @@ Engine 夹具从 Cargo 产物消息取得实际动态库路径，记录长度、
 
 选择 `run_storage_capability` 或把包含工作流关注路径变更的准确候选推到 `test/android-storage-capability-*`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。
 
-夹具先创建一次性对象，再调用实际 Core 的 Android 只读接口。它检查独立的根目录租约、同挂载点内按 FD 相对打开、目录和文件原令牌读回、无效路径段和符号链接拒绝、多硬链接文件拒绝，并区分同名同字节替代件与保留的原件。释放首个租约后，它在同一进程重新取得租约并再次读取原件。已部署 Core Profile、生产写入、设备重启、断电行为与 arm64 真机各有独立验收条件。
+夹具先创建一次性对象，再调用实际 Core 的 Android 只读接口。它检查独立的根目录租约、同挂载点内按 FD 相对打开、目录和文件原令牌读回、无效路径段和符号链接拒绝，并区分同名同字节替代件与保留的原件。系统允许创建硬链接时，夹具核验 Core 拒绝存在多个硬链接的文件。系统以 `EACCES` 或 `EPERM` 拒绝创建时，夹具记录原始 errno，并核验硬链接名称不存在。释放首个租约后，它在同一进程重新取得租约并再次读取原件。已部署 Core Profile、生产写入、设备重启、断电行为与 arm64 真机各有独立验收条件。
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 

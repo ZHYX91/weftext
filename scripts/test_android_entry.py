@@ -336,13 +336,22 @@ class AndroidEntryTests(unittest.TestCase):
                      f"package:{package} uid:10210\npackage:foreign uid:10211"):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "No unique application UID"):
                 hosted_runner.installed_storage_uid(text, package)
-        fact = {"package": package, "api": 35, "abi": "x86_64", "pid": 302, "uid": 10210, "result": 0}
+        fact = {"package": package, "api": 35, "abi": "x86_64", "pid": 302, "uid": 10210, "result": 0,
+                "hardLinkOutcome": "coreRejected", "hardLinkErrno": 0}
 
         def outcome(value, name=storage_build.TEST_NAME):
             return {"testNames": [name],
                     "statusEvents": [{"code": 2, "values": {"weftextAndroidCoreCapability": json.dumps(value)}}]}
 
         self.assertEqual(hosted_runner.core_storage_facts(outcome(fact), storage_build, 10210), fact)
+        for error in (1, 13):
+            denied = {**fact, "hardLinkOutcome": "platformDenied", "hardLinkErrno": error}
+            self.assertEqual(hosted_runner.core_storage_facts(outcome(denied), storage_build, 10210), denied)
+        for label, error in (("coreRejected", 13), ("platformDenied", 0), ("platformDenied", 95),
+                             ("platformDenied", True)):
+            invalid = {**fact, "hardLinkOutcome": label, "hardLinkErrno": error}
+            with self.assertRaisesRegex(ValueError, "exact hard-link outcome"):
+                hosted_runner.core_storage_facts(outcome(invalid), storage_build, 10210)
         with self.assertRaisesRegex(ValueError, "reviewed Core capability case"):
             hosted_runner.core_storage_facts(outcome(fact, "other"), storage_build, 10210)
         for fabricated in ({**fact, "uid": 10211}, {**fact, "abi": "arm64-v8a"}, {**fact, "result": False}):

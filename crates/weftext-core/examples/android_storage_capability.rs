@@ -125,7 +125,7 @@ fn original_bytes(
     Ok(bytes)
 }
 
-fn exercise(root: BorrowedFd<'_>) -> Result<(), i32> {
+fn exercise(root: BorrowedFd<'_>) -> Result<i32, i32> {
     let owner = checked(
         root.try_clone_to_owned()
             .and_then(AndroidPrivateStorage::qualify),
@@ -224,21 +224,37 @@ fn exercise(root: BorrowedFd<'_>) -> Result<(), i32> {
         15,
     )?;
     // SAFETY: both names are fixture leaves beneath one held descriptor.
-    checked(
-        syscall(unsafe { libc::linkat(profile, SOURCE.as_ptr(), profile, HARD_LINK.as_ptr(), 0) }),
-        16,
-    )?;
-    require(
-        original_bytes(&owner, "original.typ", directory_token, file_token)
-            .err()
-            .is_some_and(|error| error.kind() == io::ErrorKind::PermissionDenied),
-        16,
-    )?;
-    // SAFETY: this exact link was created above in the fixture.
-    checked(
-        syscall(unsafe { libc::unlinkat(profile, HARD_LINK.as_ptr(), 0) }),
-        16,
-    )?;
+    let link =
+        syscall(unsafe { libc::linkat(profile, SOURCE.as_ptr(), profile, HARD_LINK.as_ptr(), 0) });
+    let hard_link_errno = match link {
+        Ok(()) => {
+            require(
+                original_bytes(&owner, "original.typ", directory_token, file_token)
+                    .err()
+                    .is_some_and(|error| error.kind() == io::ErrorKind::PermissionDenied),
+                16,
+            )?;
+            // SAFETY: this exact link was created above in the fixture.
+            checked(
+                syscall(unsafe { libc::unlinkat(profile, HARD_LINK.as_ptr(), 0) }),
+                23,
+            )?;
+            0
+        }
+        Err(error) => match error.raw_os_error() {
+            Some(errno @ (libc::EACCES | libc::EPERM)) => {
+                require(
+                    original_bytes(&owner, "hard-link", directory_token, file_token)
+                        .err()
+                        .and_then(|error| error.raw_os_error())
+                        == Some(libc::ENOENT),
+                    24,
+                )?;
+                errno
+            }
+            _ => return checked(Err(error), 16),
+        },
+    };
 
     // SAFETY: both names are fixture leaves beneath one held descriptor.
     checked(
@@ -271,10 +287,13 @@ fn exercise(root: BorrowedFd<'_>) -> Result<(), i32> {
             22,
         )? == ORIGINAL,
         22,
-    )
+    )?;
+    Ok(hard_link_errno)
 }
 
 /// JNI entry used only by the disposable Android instrumentation APK.
+/// A completed run returns zero for Core rejection or the original
+/// permission errno for an OS-denied hard link. Failures encode the stage.
 ///
 /// # Safety
 /// The test must hold `root_fd` open for the duration of this synchronous call.
@@ -290,7 +309,7 @@ pub unsafe extern "system" fn Java_org_weftext_android_storage_NativeCoreStorage
     // SAFETY: the test holds the ParcelFileDescriptor through this call.
     let root = unsafe { BorrowedFd::borrow_raw(root_fd) };
     match exercise(root) {
-        Ok(()) => 0,
+        Ok(hard_link_errno) => hard_link_errno,
         Err(stage) => stage,
     }
 }

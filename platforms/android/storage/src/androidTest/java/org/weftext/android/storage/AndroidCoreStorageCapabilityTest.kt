@@ -24,15 +24,23 @@ class AndroidCoreStorageCapabilityTest {
             check(OsConstants.S_ISDIR(Os.fstat(fd).st_mode)) { "appPrivateRootNotDirectory" }
             ParcelFileDescriptor.dup(fd).use { root -> NativeCoreStorageCapability.exercise(root.fd) }
         } finally { Os.close(fd) }
+        val hardLinkOutcome = when (result) {
+            0 -> "coreRejected"
+            OsConstants.EACCES, OsConstants.EPERM -> "platformDenied"
+            else -> null
+        }
         val report = JSONObject()
-            .put("result", result)
+            .put("result", if (hardLinkOutcome == null) result else 0)
+            .put("hardLinkOutcome", hardLinkOutcome ?: JSONObject.NULL)
+            .put("hardLinkErrno", if (hardLinkOutcome == null) JSONObject.NULL else result)
             .put("package", context.packageName)
             .put("api", Build.VERSION.SDK_INT)
             .put("abi", Build.SUPPORTED_ABIS.first())
             .put("pid", Process.myPid())
             .put("uid", Process.myUid())
         instrumentation.sendStatus(2, Bundle().apply { putString("weftextAndroidCoreCapability", report.toString()) })
-        assertEquals("Core capability returned stage ${result / 4096}, errno ${result % 4096}", 0, result)
+        assertEquals("Core capability returned stage ${result / 4096}, errno ${result % 4096}",
+            0, report.getInt("result"))
     }
 }
 
