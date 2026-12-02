@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel component', developmentOnly: true,
   limits: ['Bounded host returns schema, registry and a strict local Query result; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
@@ -437,6 +437,62 @@ try {
     await controls.getByRole('button', { name: 'Adopt complete condition' }).click();
     assert.equal(await page.evaluate(() => window.fixture.groupPlan.where), await editor.inputValue());
     await controls.evaluate(el => el.remove());
+  });
+  await check('keyboard edits keep focus with the affected grouping row or the replacement plan controls', async () => {
+    await page.evaluate(async () => {
+      const { queryPlanControls } = await import('/src/query-plan-controls.ts');
+      const { parseQueryPlan } = await import('/src/query-plan.ts');
+      const plan = parseQueryPlan(JSON.stringify({ group: {
+        keys: [{ name: 'title', expr: 'title' }],
+        aggregates: [{ name: 'first', op: 'count' }, { name: 'second', op: 'count' }],
+      } }));
+      const related = parseQueryPlan('{}');
+      const schema = { definitions: {}, aliases: {}, types: [], fields: [], relations: [{ id: 'project' }] };
+      const fixture = document.createElement('section'), relationFixture = document.createElement('section');
+      fixture.id = 'query-group-focus-fixture';
+      relationFixture.id = 'query-relation-focus-fixture';
+      fixture.append(queryPlanControls(plan, null, () => {}));
+      relationFixture.append(queryPlanControls(related, schema, () => {}));
+      document.body.append(fixture, relationFixture);
+      Object.assign(window.fixture, { focusPlan: plan, focusRelationPlan: related });
+    });
+    const assertFocus = async locator => assert.equal(await locator.evaluate(el => document.activeElement === el), true);
+    const activate = async locator => { await locator.focus(); await page.keyboard.press('Enter'); };
+    const grouping = page.locator('#query-group-focus-fixture');
+    const group = grouping.getByText("Grouping and aggregates (author's query)", { exact: true });
+    await activate(group);
+    const rows = grouping.locator('.query-group-column');
+    const metric = rows.nth(1).getByLabel('Function for this metric');
+    await metric.focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await metric.inputValue(), 'countValues');
+    await assertFocus(metric);
+    await page.keyboard.press('Tab');
+    await assertFocus(rows.nth(1).locator('textarea'));
+
+    await activate(rows.nth(2).getByRole('button', { name: 'Move up' }));
+    assert.deepEqual(await page.evaluate(() => window.fixture.focusPlan.group.aggregates.map(row => row.name)), ['second', 'first']);
+    const moved = rows.nth(1).getByLabel('Output column name');
+    assert.equal(await moved.inputValue(), 'second');
+    await assertFocus(moved);
+    await activate(rows.first().getByRole('button', { name: 'Remove column' }));
+    await assertFocus(rows.first().getByLabel('Output column name'));
+    await activate(rows.last().getByRole('button', { name: 'Remove column' }));
+    await assertFocus(rows.first().getByLabel('Output column name'));
+    await activate(rows.first().getByRole('button', { name: 'Remove column' }));
+    await assertFocus(group);
+
+    const stage = grouping.getByText('Filter and calculate result rows', { exact: true });
+    await activate(stage);
+    await grouping.getByLabel('Result filter (CEL, optional)').fill('title != ""');
+    await activate(grouping.getByRole('button', { name: 'Apply result filter and calculation' }));
+    assert.equal(await page.evaluate(() => window.fixture.focusPlan.where), 'title != ""');
+    await assertFocus(stage);
+
+    const relation = page.locator('#query-relation-focus-fixture .query-relation-controls');
+    await activate(relation.getByRole('button', { name: 'Add a hop' }));
+    assert.equal(await page.evaluate(() => window.fixture.focusRelationPlan.advanced.related.relation), 'project');
+    await assertFocus(relation);
   });
   result.requests = await page.evaluate(() => window.fixture.calls);
   result.notifications = await page.evaluate(() => window.fixture.notifications);

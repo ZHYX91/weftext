@@ -23,13 +23,11 @@ export class NavigationAttempt {
     async releaseUnowned(owns: (id: string) => boolean, release: (id: string) => Promise<void>): Promise<void> {
         // Check ownership immediately before each release. A comparison can
         // retain a handle even when the editor keeps its original producer.
-        const errors: unknown[] = [];
         for (const id of this.#sessions) {
             if (owns(id)) continue;
             try { await release(id); }
-            catch (error) { errors.push(error); }
+            catch { /* The release owner already reported the failure. Continue the remaining cleanup. */ }
         }
-        if (errors.length) throw errors[0];
     }
 }
 
@@ -42,6 +40,7 @@ export class LocalNavigation<Document> {
         current(): Document | null;
         live(document: Document): boolean;
         owns(sessionId: string): boolean;
+        /** The host reports a failed release for the original session before rejecting. */
         release(sessionId: string): Promise<void>;
     }) {}
 
