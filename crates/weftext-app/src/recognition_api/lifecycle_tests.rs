@@ -310,5 +310,5 @@ async fn original_recognition_result_reopens_as_a_writable_local_author() {
     assert_eq!(std::fs::read(retained).unwrap(), source.as_bytes());
 
     stop.send(()).unwrap();
-    host.await.unwrap().outcome.unwrap();
+    host.await.unwrap().unwrap();
 }

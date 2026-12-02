@@ -960,22 +960,26 @@ async fn resume_draft(
     State(state): State<AppState>,
     native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
     request: Request,
-) -> Result<Json<Value>, Response> {
-    let req: weftext_core::ResumeDraftRequest = if native.is_some() {
+) -> Response {
+    let parsed: Result<weftext_core::ResumeDraftRequest, Response> = if native.is_some() {
         RequestJson::from_request(request, &state)
             .await
             .map(|RequestJson(value)| value)
-            .map_err(IntoResponse::into_response)?
+            .map_err(IntoResponse::into_response)
     } else {
         Json::from_request(request, &state)
             .await
             .map(|Json(value)| value)
-            .map_err(IntoResponse::into_response)?
+            .map_err(IntoResponse::into_response)
     };
-    core_call(&state, move |core| core.resume_recovered_draft(req))
-        .await
-        .map_err(IntoResponse::into_response)?;
-    Ok(Json(json!({"ok":true})))
+    let request = match parsed {
+        Ok(request) => request,
+        Err(rejection) => return rejection,
+    };
+    match core_call(&state, move |core| core.resume_recovered_draft(request)).await {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 async fn recovery(State(state): State<AppState>) -> ApiResult {
     Ok(Json(value(core_call(&state, |c| c.recoveries()).await?)?))
