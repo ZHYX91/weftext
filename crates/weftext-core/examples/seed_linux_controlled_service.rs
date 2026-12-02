@@ -5,8 +5,9 @@ fn seed() -> Result<(), Box<dyn std::error::Error>> {
     use sha2::{Digest, Sha256};
     use std::path::PathBuf;
     use weftext_core::{BackendContext, Core, SaveRequest};
+    use weftext_export::docx::{ENDNOTES_MODULE, ENDNOTES_MODULE_FILENAME};
 
-    const MODULE: &[u8] = include_bytes!("../../weftext-export/assets/weftext-endnotes.typ");
+    let module = ENDNOTES_MODULE.as_bytes();
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let [enrollment, profile, library] = args.as_slice() else {
         return Err("expected enrollment, private profile and absent library paths".into());
@@ -25,8 +26,8 @@ fn seed() -> Result<(), Box<dyn std::error::Error>> {
     let import = core.prepare_import_resource(
         library,
         &path,
-        "weftext-endnotes.typ",
-        MODULE.to_vec(),
+        ENDNOTES_MODULE_FILENAME,
+        module.to_vec(),
         &module_operation,
     )?;
     if core
@@ -59,7 +60,7 @@ fn seed() -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         serde_json::json!({
             "sourceSha256": format!("{:x}", Sha256::digest(reopened.source.as_bytes())),
-            "moduleSha256": format!("{:x}", Sha256::digest(MODULE)),
+            "moduleSha256": format!("{:x}", Sha256::digest(module)),
             "owner": node.owner,
         })
     );
