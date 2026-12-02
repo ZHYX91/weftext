@@ -671,7 +671,7 @@ def _verify_dump(text: str, expected: dict[str, str | int]) -> None:
         raise ValueError("SDK Manifest observation disagrees with the reviewed exact plan")
 
 
-def _instrumentation(text: str, expected_class: str, expected_count: int) -> dict:
+def _instrumentation_events(text: str, expected_class: str, expected_count: int) -> dict:
     statuses: list[dict] = []
     current: dict[str, str] = {}
     terminal: list[int] = []
@@ -693,15 +693,21 @@ def _instrumentation(text: str, expected_class: str, expected_count: int) -> dic
         raise ValueError("Instrumentation class/count does not match reviewed plan")
     if re.search(r"INSTRUMENTATION_RESULT: (?:shortMsg|longMsg|Error)=", text):
         raise ValueError("Instrumentation process reported an error")
-    storage_events = [json.loads(status["values"]["weftextPrivateStorageFacts"]) for status in statuses
+    return {"tests": expected_count, "failures": 0, "testNames": sorted(name[1] for name in names),
+            "terminalCode": -1, "statusEvents": statuses}
+
+
+def _instrumentation(text: str, expected_class: str, expected_count: int) -> dict:
+    report = _instrumentation_events(text, expected_class, expected_count)
+    storage_events = [json.loads(status["values"]["weftextPrivateStorageFacts"]) for status in report["statusEvents"]
                       if status["code"] == 2 and "weftextPrivateStorageFacts" in status["values"]]
     if (len(storage_events) != 1 or storage_events[0].get("abi") != "x86_64" or
             storage_events[0].get("mechanismsObserved") is not True or
             storage_events[0].get("qualifiedCoreIdentity") is not False or
             storage_events[0].get("powerLossVerified") is not False):
         raise ValueError("Native storage probe did not report the reviewed x86_64 mechanisms")
-    return {"tests": expected_count, "failures": 0, "testNames": sorted(name[1] for name in names),
-            "terminalCode": -1, "privateStorage": storage_events[0], "statusEvents": statuses}
+    report["privateStorage"] = storage_events[0]
+    return report
 
 
 class _Run:

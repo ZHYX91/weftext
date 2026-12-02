@@ -30,6 +30,8 @@ ENGINE_TASKS = [":engine:assembleDebug", ":engine:lintDebug", ":engine:compileDe
                 ":engine:assembleDebugAndroidTest"]
 TEST_CLASS = "org.weftext.android.host.FrozenWorkerBoundaryTest"
 TEST_COUNT = 7
+ENGINE_TEST_CLASS = "org.weftext.android.engine.IsolatedEngineWorkerTest"
+ENGINE_TEST_COUNT = 3
 
 
 def run_owned_windows_tree(command: list[str], environment: dict[str, str], output, record: dict, report: Path) -> int:
@@ -444,13 +446,13 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, engine: bool =
         report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
         raise
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    if hosted and not engine and code == 0 and arguments.retain_device_fixture:
+    if hosted and code == 0 and arguments.retain_device_fixture:
         fixture = state / "device-fixture"
         fixture.mkdir(exist_ok=False)
         shutil.copyfile(report, fixture / "result.json")
         selected = fixture / "fixture.apk"
         shutil.copyfile(apks[0], selected)
-        if digest(selected) != record["artifactRoles"]["osInstrumentation"]["sha256"]:
+        if digest(selected) != record["artifactRoles"][fixture_role]["sha256"]:
             raise ValueError("Staged instrumentation artifact differs from the compile receipt")
     print(json.dumps({"schemaVersion": 1, "kind": kind, "exitCode": code,
                       "report": str(report), "runtimeValidated": False}, ensure_ascii=False))
@@ -474,7 +476,9 @@ def device_module(name: str = "device_runner"):
 
 
 def run_hosted_device(arguments: argparse.Namespace) -> int:
-    state, revision = github_compile_state(arguments.state_root, prefix="weftext-android-device")
+    engine = arguments.profile == "engine"
+    prefix = "weftext-android-engine-device" if engine else "weftext-android-device"
+    state, revision = github_compile_state(arguments.state_root, prefix=prefix)
     module = device_module()
     fixture = module._path(arguments.fixture)
     sdk = absolute_directory(arguments.sdk)
@@ -483,7 +487,9 @@ def run_hosted_device(arguments: argparse.Namespace) -> int:
     hosted = device_module("hosted_device_runner")
     return hosted.run(state=state, revision=revision, sdk=sdk, java=java, avdmanager=avdmanager, fixture=fixture,
                       current_sources=check()["sources"], entry_sha=digest(Path(__file__)), shared=module,
-                      test_class=TEST_CLASS, test_count=TEST_COUNT)
+                      test_class=ENGINE_TEST_CLASS if engine else TEST_CLASS,
+                      test_count=ENGINE_TEST_COUNT if engine else TEST_COUNT,
+                      engine=device_module("engine_build") if engine else None)
 
 
 def prepare_device(arguments: argparse.Namespace) -> int:
@@ -551,9 +557,11 @@ def main() -> int:
         target.add_argument("--allow-dependency-downloads", action="store_true")
     hosted.add_argument("--retain-device-fixture", action="store_true")
     engine.add_argument("--rust-bin", required=True)
+    engine.add_argument("--retain-device-fixture", action="store_true")
     hosted_device = commands.add_parser("ci-device", help="Run the exact CI instrumentation fixture inside a private hosted VM namespace")
     for name in ("sdk", "java-home", "avdmanager", "fixture", "state-root"):
         hosted_device.add_argument("--" + name, required=True)
+    hosted_device.add_argument("--profile", choices=("host", "engine"), default="host")
     planner = commands.add_parser("device-plan", help="Prepare exact isolated OS-probe commands without starting a device")
     for name in ("sdk", "java-home", "state-root", "build-result"):
         planner.add_argument("--" + name, required=True)

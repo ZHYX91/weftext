@@ -21,10 +21,19 @@ SDK_REVISIONS = {"platform-tools": "37.0.3", "emulator": "37.3.10", "build-tools
 ADB_PORT, CONSOLE_PORT, DEVICE_PORT = 5047, 5580, 5581
 SERIAL = f"emulator-{CONSOLE_PORT}"
 STORAGE_REOPEN_CLASS = "org.weftext.android.host.NativePrivateStorageReopenTest"
+ENGINE_CASES = {
+    "render-admitted": "RENDER",
+    "render-unavailable": "RENDER",
+    "query-admitted": "RENDER",
+    "notes-module": "NOTES",
+    "render-typed-failure": "RENDER",
+}
+ENGINE_TESTS = {"frozenRenderAndQueryUseOnlyOriginalBytes", "notesUsesTheExactPackagedCompilerModule",
+                "typedRenderFailureReturnsThroughTheSameIsolatedPipe"}
 
 
 def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
-                     sources: dict, entry_sha: str, shared):
+                     sources: dict, entry_sha: str, shared, engine=None):
     receipt = fixture / "result.json"
     apk = fixture / "fixture.apk"
     if any(path.is_symlink() or not path.is_file() for path in (receipt, apk)):
@@ -33,19 +42,66 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
         raise ValueError("Hosted fixture input exceeds its expected size budget")
     data = receipt.read_bytes()
     build = json.loads(data)
-    required = {"kind": "androidHostedCompile", "scope": "hostLibraryCompileOnly", "state": "passed", "exitCode": 0,
+    kind, scope, role_name = (("androidHostedCompile", "hostLibraryCompileOnly", "osInstrumentation")
+                              if engine is None else
+                              ("androidHostedEngineCompile", "isolatedEngineCompileOnly", "engineInstrumentation"))
+    required = {"kind": kind, "scope": scope, "state": "passed", "exitCode": 0,
                 "sourceCommit": revision, "workflowRunId": run_id, "workflowRunAttempt": attempt,
                 "sourcesUnchanged": True, "sources": sources, "entrySha256": entry_sha, "runtimeValidated": False}
     if any(key not in build or build[key] != value for key, value in required.items()):
         raise ValueError("Compile receipt does not bind this workflow attempt and exact source")
     actual_sha = shared._sha(apk)
-    role = build.get("artifactRoles", {}).get("osInstrumentation", {})
+    role = build.get("artifactRoles", {}).get(role_name, {})
     if role.get("sha256") != actual_sha or build.get("artifacts", {}).get(role.get("path")) != actual_sha:
         raise ValueError("Exact hosted instrumentation APK digest mismatch")
     manifest = shared.instrumentation_manifest(apk)
-    if manifest != build.get("instrumentationManifest") or shared.instrumentation_probe_libraries(apk) != build.get("storageProbeLibraries"):
-        raise ValueError("Hosted instrumentation manifest or ABI roles differ from compile evidence")
-    return apk, manifest, {"apkSha256": actual_sha, "compileReceiptSha256": hashlib.sha256(data).hexdigest()}
+    if manifest != build.get("instrumentationManifest"):
+        raise ValueError("Hosted instrumentation manifest differs from compile evidence")
+    observed = {"apkSha256": actual_sha, "compileReceiptSha256": hashlib.sha256(data).hexdigest(),
+                "fixtureRole": role_name}
+    if engine is None:
+        if shared.instrumentation_probe_libraries(apk) != build.get("storageProbeLibraries"):
+            raise ValueError("Hosted storage ABI roles differ from compile evidence")
+    else:
+        native = build.get("engineNative", {})
+        if (set(native) != set(engine.ABIS) or any(
+                native[abi].get("target") != target or native[abi].get("machine") != machine
+                or native[abi].get("api") != 30 or native[abi].get("exitCode") != 0
+                or native[abi].get("exports") != sorted(engine.EXPORTS)
+                for abi, (target, machine) in engine.ABIS.items())):
+            raise ValueError("Hosted Engine build does not qualify both original native ABIs")
+        if manifest["package"] != "org.weftext.android.engine.test":
+            raise ValueError("Hosted Engine instrumentation package differs from its fixed role")
+        libraries = engine.verify_packaged(apk, "lib", native)
+        if libraries != build.get("engineApkLibraries"):
+            raise ValueError("Hosted Engine APK ABI readback differs from compile evidence")
+        assets = build.get("engineFixtures", {})
+        if set(assets) != set(engine.FIXTURES):
+            raise ValueError("Hosted Engine fixture assets are incomplete")
+        engine.verify_fixture_assets(apk, assets)
+        observed["engineLibraries"] = libraries
+    return apk, manifest, observed
+
+
+def engine_worker_facts(report: dict) -> list[dict]:
+    if set(report["testNames"]) != ENGINE_TESTS:
+        raise ValueError("Instrumentation did not exercise all three reviewed Engine cases")
+    observations = [json.loads(status["values"]["weftextEngineWorker"]) for status in report["statusEvents"]
+                    if status["code"] == 2 and "weftextEngineWorker" in status["values"]]
+    if (len(observations) != len(ENGINE_CASES) or any(not isinstance(fact, dict) for fact in observations)
+            or {fact.get("case") for fact in observations} != set(ENGINE_CASES)):
+        raise ValueError("Instrumentation did not report the exact Engine worker operations")
+    for fact in observations:
+        if (fact.get("kind") != ENGINE_CASES[fact["case"]] or fact.get("terminated") is not True
+                or any(type(fact.get(key)) is not int or fact[key] <= 0
+                       for key in ("ownerPid", "ownerUid", "workerPid", "workerUid", "bytes"))
+                or fact["ownerPid"] == fact["workerPid"] or fact["ownerUid"] == fact["workerUid"]
+                or fact["bytes"] > 24 * 1024 * 1024
+                or not re.fullmatch(r"[0-9a-f]{64}", str(fact.get("sha256", "")))):
+            raise ValueError("An Engine worker lacks its original identity, digest or termination")
+    if len({(fact["ownerPid"], fact["ownerUid"]) for fact in observations}) != 1:
+        raise ValueError("Engine worker observations were not produced by one instrumentation owner")
+    return observations
 
 
 def qualify_namespace() -> dict:
@@ -289,9 +345,10 @@ def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence
 
 
 def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, fixture: Path,
-        current_sources: dict, entry_sha: str, shared, test_class: str, test_count: int) -> int:
+        current_sources: dict, entry_sha: str, shared, test_class: str, test_count: int, engine=None) -> int:
     state.mkdir(exist_ok=False)
-    record = {"schemaVersion": 1, "kind": "androidHostedEmulator", "scope": "hostLibraryOsMechanismsOnly",
+    record = {"schemaVersion": 1, "kind": "androidHostedEmulator",
+              "scope": "hostLibraryOsMechanismsOnly" if engine is None else "isolatedEngineWorkerOnly",
               "sourceCommit": revision, "state": "failed", "runtimeValidated": False, "productCoreValidated": False}
     owner = None
     code = 1
@@ -299,7 +356,8 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
         record["namespace"] = qualify_namespace()
         record["kvmApiVersion"] = check_kvm()
         apk, manifest, receipt = fixture_identity(fixture, revision, os.environ["GITHUB_RUN_ID"],
-                                                 os.environ["GITHUB_RUN_ATTEMPT"], current_sources, entry_sha, shared)
+                                                 os.environ["GITHUB_RUN_ATTEMPT"], current_sources, entry_sha,
+                                                 shared, engine)
         record.update(receipt)
         metadata = {path: shared._properties(sdk / path / "source.properties") for path in SDK_REVISIONS}
         if {path: properties.get("Pkg.Revision") for path, properties in metadata.items()} != SDK_REVISIONS:
@@ -362,14 +420,18 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
         try:
             report = owner.adb_call("instrument", "shell", "am", "instrument", "-w", "-r", "-e", "class", test_class,
                                     manifest["package"] + "/" + manifest["runner"], seconds=300)
-            record["tests"] = shared._instrumentation(report, test_class, test_count)
-            storage_reopen = {"scope": "sameUidFreshProcessStorageMechanisms", "package": manifest["package"],
-                              "apkSha256": receipt["apkSha256"], "avd": identity["ro.boot.qemu.avd_name"],
-                              "expectedUid": record["tests"]["privateStorage"]["uid"],
-                              "qualifiedCoreIdentity": False, "rebootVerified": False, "powerLossVerified": False,
-                              "passed": False}
-            record["storageProcessReopen"] = storage_reopen
-            exercise_storage_reopen(owner, shared, manifest, storage_reopen)
+            if engine is None:
+                record["tests"] = shared._instrumentation(report, test_class, test_count)
+                storage_reopen = {"scope": "sameUidFreshProcessStorageMechanisms", "package": manifest["package"],
+                                  "apkSha256": receipt["apkSha256"], "avd": identity["ro.boot.qemu.avd_name"],
+                                  "expectedUid": record["tests"]["privateStorage"]["uid"],
+                                  "qualifiedCoreIdentity": False, "rebootVerified": False, "powerLossVerified": False,
+                                  "passed": False}
+                record["storageProcessReopen"] = storage_reopen
+                exercise_storage_reopen(owner, shared, manifest, storage_reopen)
+            else:
+                record["tests"] = shared._instrumentation_events(report, test_class, test_count)
+                record["engineWorkerObservations"] = engine_worker_facts(record["tests"])
         finally:
             uninstalled = (owner.adb_call("uninstall", "uninstall", manifest["package"], seconds=30) == "Success" and
                            not owner.adb_call("after-uninstall", "shell", "pm", "list", "packages", "--user", "0", manifest["package"]))

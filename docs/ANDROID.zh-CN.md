@@ -58,7 +58,7 @@ GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产�
 
 [Android 工作流](../.github/workflows/android.yml) 有单独的 Engine 编译任务。通过手动运行的 `build_engine` 选项启用，或把包含工作流关注路径变更的准确候选推送到 `test/android-engine-*`。任务先构建同检出的前端并运行可移植 FFI 测试，再调用 `ci-engine-build`。该入口增加 `--rust-bin`，要求安装 Rust 1.99.1 及 `x86_64-linux-android`、`aarch64-linux-android` 目标。状态根为本次独占的 `RUNNER_TEMP/weftext-android-engine-<run>-<attempt>`。入口绑定 NDK Clang、Cargo 锁定源与原前端资源，编译两份 Android API 30 ELF 动态库。它用 NDK 工具核两份库的架构及 `JNI_OnLoad`、`weftext_frozen_worker_v1`，再从 AAR 和 APK 读回原库摘要与测试用的样式、笔记模块字节。新 Cargo 缓存首次需要明确允许依赖下载。默认 OS 门禁保持原入口。
 
-Engine APK 中的 `org.weftext.android.engine.IsolatedEngineWorkerTest` 预期在受管设备上验证实际隔离 UID、原 Binder 终态、动态冻结渲染和 Query、原模块 Notes 与类型化失败。当前入口产物和这些设备用例仍待执行核验。
+通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。`IsolatedEngineWorkerTest` 以三个用例执行五个原 worker，记录动态冻结渲染、缺失文件、Query、原模块 Notes 与类型化失败对应的 Binder PID／UID、回复摘要和终态。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 

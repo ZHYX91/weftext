@@ -1,13 +1,41 @@
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
 import zipfile
 
 import engine_build
+import hosted_device_runner
 
 
 class ArtifactReadback(unittest.TestCase):
+    def test_engine_runtime_requires_every_original_worker_identity_and_death(self):
+        observations = [
+            {"case": case, "kind": kind, "ownerPid": 42, "ownerUid": 12000,
+             "workerPid": 43 + index, "workerUid": 99000 + index, "bytes": 17,
+             "sha256": "a" * 64, "terminated": True}
+            for index, (case, kind) in enumerate(hosted_device_runner.ENGINE_CASES.items())
+        ]
+
+        def report():
+            return {"testNames": list(hosted_device_runner.ENGINE_TESTS),
+                    "statusEvents": [{"code": 2, "values": {"weftextEngineWorker": json.dumps(fact)}}
+                                     for fact in observations]}
+
+        self.assertEqual(hosted_device_runner.engine_worker_facts(report()), observations)
+        observations[0]["terminated"] = False
+        with self.assertRaises(ValueError):
+            hosted_device_runner.engine_worker_facts(report())
+        observations[0]["terminated"] = True
+        observations[0]["workerUid"] = observations[0]["ownerUid"]
+        with self.assertRaises(ValueError):
+            hosted_device_runner.engine_worker_facts(report())
+        observations[0]["workerUid"] = 99000
+        observations.pop()
+        with self.assertRaises(ValueError):
+            hosted_device_runner.engine_worker_facts(report())
+
     def test_decoded_symbols_reject_a_second_jni_or_worker_export(self):
         declarations = """\
      4: 0000 128 FUNC GLOBAL DEFAULT   12 JNI_OnLoad
