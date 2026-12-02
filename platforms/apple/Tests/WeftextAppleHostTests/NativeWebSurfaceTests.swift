@@ -47,6 +47,7 @@ private final class RecordingHost: AppleHostPort {
 @MainActor
 private final class HostedFixture {
     let surface: NativeWebSurface
+    private let pack: TestAppleAssetPack
     let readinessDeadline = ProcessInfo.processInfo.systemUptime + 12
     #if os(macOS)
     private let window: NSWindow
@@ -56,8 +57,9 @@ private final class HostedFixture {
     private let root: UIViewController
     #endif
 
-    init(surface: NativeWebSurface) {
+    init(surface: NativeWebSurface, pack: TestAppleAssetPack) {
         self.surface = surface
+        self.pack = pack
         let frame = CGRect(x: 0, y: 0, width: 640, height: 480)
         #if os(macOS)
         _ = NSApplication.shared
@@ -139,11 +141,14 @@ final class NativeWebSurfaceTests: XCTestCase {
     private enum Failure: Error { case timeout(String) }
 
     @MainActor
-    private func makeFixture(_ host: RecordingHost) throws -> HostedFixture {
-        let html = Data("<!doctype html><html><head><meta charset=\"utf-8\"></head><body>Bridge fixture</body></html>".utf8)
-        let assets = try BundledAssets(files: ["index.html": AppleAsset(bytes: html, mimeType: "text/html")])
-        let surface = NativeWebSurface(host: host, assets: assets, dataStore: .nonPersistent())
-        return HostedFixture(surface: surface)
+    private func makeFixture(_ host: RecordingHost, resources: [String: TestAppleAssetPack.Member] = [:],
+                             head: String = "") throws -> HostedFixture {
+        var members = resources
+        members["/index.html"] = ("<!doctype html><html><head><meta charset=\"utf-8\">" + head +
+                                  "</head><body>Bridge fixture</body></html>", "text/html")
+        let pack = try TestAppleAssetPack(members)
+        let surface = NativeWebSurface(host: host, assets: try pack.load(), dataStore: .nonPersistent())
+        return HostedFixture(surface: surface, pack: pack)
     }
 
     /// Completion-handler form gives each real WebKit call its own XCTest deadline, including Promises.
@@ -432,6 +437,25 @@ final class NativeWebSurfaceTests: XCTestCase {
             """, in: surface, phase: "actual-subframe-rejection") as? String
         // Missing payload would be invalidEnvelope in the main frame. This proves the actual frame gate.
         XCTAssertTrue(result?.contains("invalidOrigin") == true, result ?? "missing subframe rejection")
+        XCTAssertTrue(host.calls.isEmpty)
+    }
+
+    @MainActor
+    func testActualWebKitLoadsManifestModuleAndStyleFromOriginRoot() async throws {
+        let host = RecordingHost()
+        let fixture = try makeFixture(host, resources: [
+            "/assets/main.mjs": ("import { value } from './part.mjs'; window.packResult = value;", "text/javascript"),
+            "/assets/part.mjs": ("export const value = 'pack module';", "text/javascript"),
+            "/assets/pack.css": ("body { color: rgb(11, 22, 33); }", "text/css")
+        ], head: """
+        <link rel="stylesheet" crossorigin href="/assets/pack.css">
+        <script type="module" crossorigin src="/assets/main.mjs"></script>
+        """)
+        defer { host.finishPending(); fixture.close() }
+        try await ready(fixture)
+        let witness = try await javascript("return [window.packResult ?? '', getComputedStyle(document.body).color];",
+                                           in: fixture.surface) as? [String]
+        XCTAssertEqual(witness, ["pack module", "rgb(11, 22, 33)"])
         XCTAssertTrue(host.calls.isEmpty)
     }
 

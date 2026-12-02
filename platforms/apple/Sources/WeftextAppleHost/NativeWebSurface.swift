@@ -229,7 +229,7 @@ private final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
                 "Content-Type": asset.mimeType,
                 "Content-Length": String(asset.bytes.count),
                 "X-Content-Type-Options": "nosniff",
-                "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; worker-src 'self' blob:; frame-src 'none'; base-uri 'none'; form-action 'none'"
+                "Content-Security-Policy": BundledAssets.contentSecurityPolicy
             ])!
             urlSchemeTask.didReceive(response)
             urlSchemeTask.didReceive(asset.bytes)
