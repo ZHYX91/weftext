@@ -46,6 +46,8 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 运行 `python platforms/apple/HarnessTests/test_simulator.py` 可跨平台检查构建资格与所有权。这些检查覆盖命令选择、进程监管及 Simulator 原设备身份，无需启动 Apple 工具。
 
+独立的 [Apple Rust 桥工作流](../.github/workflows/apple-rust-local-host.yml) 从准确检出编译真实的 `weftext-apple-local-host-ffi` 库及其 App 依赖。它用同一份源码生成嵌入前端，使用锁定的 Rust 工具链，并保留 macOS 13 和 iPhoneOS 16 的 arm64 可重定位对象、Rust 库及相应 SDK 和对象回执。它也在 macOS 上运行原 Rust 回调所有权单元测试。工作流进入默认分支后可以选择 ref 手动触发，合并前可显式推送到 `test/apple-rust-local-host-*`。此任务与 Swift／XCTest 和 Simulator 工作流独立。Swift 链接、获接纳的 Apple Core profile、应用或设备运行仍须分别验收。 [Rust Apple 目标](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
+
 正式 Core 的 Darwin／iOS 存储资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及安装流程仍未接齐。外部 picker／bookmark 只能授予具体文件能力，不能冒充 Core 的物理文件身份或事务后端；原件必须保留，导入／导出需原操作记录。未交付能力不显示为可用。
 
 ## APFS 存储探针

@@ -46,6 +46,8 @@ The [iOS Simulator host runtime workflow](../.github/workflows/apple-simulator.y
 
 Run the cross-platform build qualification and ownership checks with `python platforms/apple/HarnessTests/test_simulator.py`. These checks exercise command selection, process supervision and original Simulator identity without launching Apple tools.
 
+The separate [Apple Rust bridge workflow](../.github/workflows/apple-rust-local-host.yml) compiles the real `weftext-apple-local-host-ffi` library and its App dependencies from the exact checkout. It builds the embedded frontend from the same source, uses the pinned Rust toolchain, and retains the arm64 relocatable objects and Rust libraries for macOS 13 and iPhoneOS 16 with their SDK and object receipts. It also runs the original Rust callback-ownership unit test on macOS. Dispatch it on the desired ref after it reaches the default branch, or use an explicit `test/apple-rust-local-host-*` push before merge. This is independent of the Swift/XCTest and Simulator workflows. Swift linking, an admitted Apple Core profile, and app or device execution remain separate gates. [Rust Apple targets](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
+
 Formal Darwin/iOS Core storage qualification, the common Host C ABI, system file capabilities, macOS sandboxed XPC frozen workers, iOS WebContent/Wasm Engine, application lifecycle/input preservation, notifications and installation remain unconnected. An external picker/bookmark grants a particular file capability, not Core physical identity or a transactional backend. Preserve originals and use original-operation records for imports/exports. Undelivered capabilities must not appear available.
 
 ## APFS storage probe

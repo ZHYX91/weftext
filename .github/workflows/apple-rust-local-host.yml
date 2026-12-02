@@ -1,0 +1,55 @@
+name: Apple Rust LocalService bridge codegen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test/apple-rust-local-host-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-rust-local-host-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  codegen:
+    name: macOS and iPhoneOS arm64 Rust bridge
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Check receipt and Apple target selection
+        run: python -B scripts/test_apple_rust_bridge.py
+      - name: Emit the exact Rust bridge for the installed Apple SDKs
+        run: |
+          python -B scripts/apple_rust_bridge.py \
+            --commit "$GITHUB_SHA" --developer-dir "$DEVELOPER_DIR" \
+            --state-root "$RUNNER_TEMP/weftext-apple-rust-local-host-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - run: python -B scripts/check_ci_checkout.py
+      - name: Preserve Apple Rust bridge receipts, logs and binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/result.json
+            ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/embedded-frontend.json
+            ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+            ${{ runner.temp }}/weftext-apple-rust-local-host-${{ github.run_id }}-${{ github.run_attempt }}/roles/*
+          if-no-files-found: error
+          retention-days: 7
