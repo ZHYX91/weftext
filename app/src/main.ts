@@ -149,6 +149,7 @@ const modes: {
     { id: "write", title: uiMessage("shell.viewVisualEditing"), short: "V04", hint: uiMessage("shell.viewVisualEditingDescription") },
     { id: "read", title: uiMessage("shell.viewReading"), short: "V05", hint: uiMessage("shell.viewReadingDescription") },
 ];
+type DraftEvidence = "authorDraft" | "savedView";
 interface LiveDocument {
     navigationKey: string;
     adoptedCreationId?: string;
@@ -162,6 +163,7 @@ interface LiveDocument {
     draftTimer?: ReturnType<typeof setTimeout>;
     draftChain: Promise<void>;
     draftFailure: UiText | null;
+    controlledDraftWrite?: { revision: number; state: "pending" | DraftEvidence };
     rendering: number;
     renderGeneration: number;
     lastSave?: {
@@ -1617,8 +1619,11 @@ function renderTopbar(): void {
     headerSave.disabled = !current || saveBusy(current);
     if (current) {
         headerSaveState.className = `save-state ${current.session.dirty ? "dirty" : ""}`;
-        setUiText(headerSaveState, saveState(current));
-        setUiAttr(headerSaveState, "title", saveState(current));
+        const state = saveState(current);
+        if (!linuxControlledAuthor || headerSaveState.textContent !== uiTextValue(state)) {
+            setUiText(headerSaveState, state);
+            setUiAttr(headerSaveState, "title", state);
+        }
         setUiText(headerSave.lastChild!, saveBusy(current) ? uiMessage("shell.saveAwaitingConfirmationEllipsis") : uiMessage("common.save"));
     }
     if (documentFileControls) {
@@ -1627,7 +1632,18 @@ function renderTopbar(): void {
         documentFileControls.timeline.disabled = !current?.session.opened.nodeId || !current?.session.opened.workspaceId;
     }
 }
-function saveState(doc: LiveDocument): UiText { return doc.writing.state.pending ? uiMessage("shell.textAwaitingConfirmation") : doc.session.opened.recoveredDraftConflict ? uiMessage("shell.recoveredDraftDiskConflict") : historyPanel.hasPending(historyContext(doc)) ? uiMessage("shell.originalHistoryRestorePending") : doc.session.savePending ? uiMessage("shell.saving") : pendingSave(doc) ? uiMessage("shell.saveResultAwaitingConfirmation") : doc.draftFailure ? uiMessage("shell.draftRecoveryWriteFailed") : doc.session.recovered ? uiMessage("shell.draftRecovered") : doc.session.dirty ? uiMessage("shell.unsaved") : uiMessage("shell.saved"); }
+function saveState(doc: LiveDocument): UiText {
+    if (linuxControlledAuthor) {
+        const write = doc.controlledDraftWrite;
+        if (doc.writing.state.composing) return uiMessage("shell.textAwaitingConfirmation");
+        if (doc.draftTimer !== undefined || write?.state === "pending") return uiMessage("shell.controlledDraftSaving");
+        if (doc.draftFailure) return uiMessage("shell.draftRecoveryWriteFailed");
+        if (write?.state === "authorDraft" && doc.session.acknowledgedInputRevision === write.revision)
+            return uiMessage("shell.controlledDraftSaved");
+        return uiMessage(doc.session.recovered ? "shell.draftRecovered" : "shell.controlledDraftMode");
+    }
+    return doc.writing.state.pending ? uiMessage("shell.textAwaitingConfirmation") : doc.session.opened.recoveredDraftConflict ? uiMessage("shell.recoveredDraftDiskConflict") : historyPanel.hasPending(historyContext(doc)) ? uiMessage("shell.originalHistoryRestorePending") : doc.session.savePending ? uiMessage("shell.saving") : pendingSave(doc) ? uiMessage("shell.saveResultAwaitingConfirmation") : doc.draftFailure ? uiMessage("shell.draftRecoveryWriteFailed") : doc.session.recovered ? uiMessage("shell.draftRecovered") : doc.session.dirty ? uiMessage("shell.unsaved") : uiMessage("shell.saved");
+}
 function renderTabs(): void {
     const ids = JSON.stringify(documents.map(doc => doc.session.opened.sessionId));
     if (tabs.dataset.ids === ids) {
@@ -1703,7 +1719,7 @@ function renderStatus(): void {
         right.append(icon("alert"), el("span", "", uiMessage("shell.previewErrorSourceRetained")));
     if (doc.draftFailure)
         right.append(el("span", "error-label", displayMessage("shell.recoveryDraftNotWritten", { p0: uiDisplayParameter(doc.draftFailure) })));
-    else if (session.dirty && session.lastDraftSource === session.source)
+    else if (!linuxControlledAuthor && session.dirty && session.lastDraftSource === session.source)
         right.append(el("span", "", uiMessage("shell.recoveryDraftRetained")));
 }
 async function showHome(): Promise<void> {
@@ -2717,6 +2733,11 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
         const sessionId = doc.session.opened.sessionId;
         const inputRevision = doc.session.issueDraftRevision();
         const inputId = doc.session.inputId, baseId = doc.session.baseId;
+        const controlledWrite = linuxControlledAuthor ? { revision: inputRevision, state: "pending" as const } : undefined;
+        if (controlledWrite) {
+            doc.controlledDraftWrite = controlledWrite;
+            if (doc === current) renderTopbar();
+        }
         const request = doc.draftChain.catch(() => undefined).then(async () => libraryCloseActivity.run(async () => {
 
             const recovery = doc.session.recoveryContinuation;
@@ -2727,11 +2748,13 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
                 }
                 doc.session.recoveryContinuationSettled = true;
             }
-            const ack = await api<{ ok: boolean; inputRevision: number; evidence: "authorDraft" | "savedView" }>("/api/draft", { sessionId, source, inputRevision, inputId, baseId });
+            const ack = await api<{ ok: boolean; inputRevision: number; evidence: DraftEvidence }>("/api/draft", { sessionId, source, inputRevision, inputId, baseId });
             if (doc.session.opened.sessionId !== sessionId || !ack || ack.ok !== true || !["authorDraft","savedView"].includes(ack.evidence) || ack.inputRevision !== inputRevision) throw new UiError(uiMessage("shell.querySavedNewInputRetained"));
             doc.session.acknowledgeDraft(source, serial, inputRevision, inputId);
             await openedSessions.retireHandedOffWriters(doc);
             doc.draftFailure = null;
+            if (controlledWrite && doc.controlledDraftWrite === controlledWrite)
+                doc.controlledDraftWrite = { revision: inputRevision, state: ack.evidence };
 
         }));
         doc.draftChain = request;
@@ -2739,6 +2762,8 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
             await request;
         }
         catch (error) {
+            if (controlledWrite && doc.controlledDraftWrite === controlledWrite)
+                doc.controlledDraftWrite = undefined;
             const failure = error instanceof ApiError && error.code === "tooLarge"
                 ? new ApiError(error.code, uiMessage("shell.sourceSizeLimitExceeded"), error.diagnostics, error.details, error.causes)
                 : error;
@@ -2746,8 +2771,10 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
             throw failure;
         }
         finally {
-            if (doc === current)
+            if (doc === current) {
+                if (controlledWrite) renderTopbar();
                 renderStatus();
+            }
         }
     } finally { finishNativeActivity(); }
 }
@@ -3054,7 +3081,10 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         scheduleRender(doc);
         if (current === doc)
             refreshChrome();
-    }, () => { if (!linuxControlledAuthor) void saveDocument(doc).catch(showError); }, undefined, session.inputId);
+    }, () => {
+        const save = linuxControlledAuthor ? doc.writing.deferUntilCompositionEnds(() => persistDraft(doc)) : saveDocument(doc);
+        void save.catch(showError);
+    }, undefined, session.inputId);
     editor.observe(event => {
         if (event.kind === "reveal" && !editor.revealed && doc?.mode === "focus") {
             activeSourceOrigin = null;
@@ -4041,6 +4071,7 @@ function mountWorkspaceRibbon(): void {
     ]);
 }
 if (linuxControlledAuthor) {
+    headerSaveState.setAttribute("role", "status");
     shell.style.gridTemplateColumns = "minmax(0, 1fr)";
     for (const element of [dock.left, dock.right, headerSidebarToggle, everydayBar, headerHome, headerSave, ribbon.element, workPanel.element, workPanel.statusButton])
         element.remove();

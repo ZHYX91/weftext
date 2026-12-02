@@ -53978,6 +53978,21 @@
       "zh-CN": "本人副本已可靠保留；原输入、原操作和资料正文未改变。",
       "en-US": "The personal copy is durably retained. The original input, operation and document source are unchanged.",
       "params": {}
+    },
+    "shell.controlledDraftMode": {
+      "zh-CN": "草稿模式",
+      "en-US": "Draft mode",
+      "params": {}
+    },
+    "shell.controlledDraftSaving": {
+      "zh-CN": "正在保存草稿",
+      "en-US": "Saving draft",
+      "params": {}
+    },
+    "shell.controlledDraftSaved": {
+      "zh-CN": "草稿已保存",
+      "en-US": "Draft saved",
+      "params": {}
     }
   }
 }

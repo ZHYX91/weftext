@@ -10573,6 +10573,9 @@ export interface MessageParamsMap {
   "personalInput.copyChanged": {  };
   "personalInput.copyOnlyCannotRestore": {  };
   "personalInput.copyFinished": {  };
+  "shell.controlledDraftMode": {  };
+  "shell.controlledDraftSaving": {  };
+  "shell.controlledDraftSaved": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -16006,7 +16009,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "closeRecoveryWriteFrozen": 10304,
     "closeDocumentSwitchFrozen": 10305,
     "closeLateOpenFrozen": 10306,
-    "closeSaveFrozen": 10307
+    "closeSaveFrozen": 10307,
+    "controlledDraftMode": 10572,
+    "controlledDraftSaving": 10573,
+    "controlledDraftSaved": 10574
   },
   "hostedShell": {
     "bodyCannotSave": 2865,

@@ -62,12 +62,19 @@ try {
  async function installFixture(target, controlled) {
  const currentDocument=controlled ? {...doc,source:source+'\n'+noteLine+'\n',baseId:createHash('sha256').update(source+'\n'+noteLine+'\n').digest('hex')} : doc;
  const unavailable=[];
+ const draftReplies=new Map();
  await target.route('**/api/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    const body=route.request().postDataJSON()??{};
    if (controlled && !['/api/bootstrap','/api/render','/api/editor-map','/api/draft','/api/draft/resume','/api/query/embedded/discover'].includes(path)) {
      unavailable.push(path);
      return route.fulfill({status:403,json:{}});
+   }
+   if (controlled && path==='/api/draft') {
+     const held=draftReplies.get(body.source);
+     draftReplies.delete(body.source);
+     const evidence=held ? await held : body.source===currentDocument.source ? 'savedView' : 'authorDraft';
+     return route.fulfill({json:{ok:true,inputRevision:body.inputRevision,evidence}});
    }
    const currentSource=body.source??currentDocument.source;
    if (path==='/api/render' && currentSource===holdRender?.source) await holdRender.promise;
@@ -85,7 +92,11 @@ try {
    };
    return route.fulfill(path in fixtures ? {json:fixtures[path]}:{status:404,json:{}});
  });
- return {currentDocument,unavailable};
+ return {currentDocument,unavailable, holdDraft(source) {
+   const {promise,resolve}=Promise.withResolvers();
+   draftReplies.set(source,promise);
+   return resolve;
+ }};
  }
  await installFixture(page,false);
  await page.goto(url);
@@ -382,7 +393,48 @@ try {
  });
  assert.deepEqual(nativePosition,{from:paragraphStart+word,to:paragraphStart+word+6,active:true,source:native.currentDocument.source});
  assert.equal(await nativePage.locator('.mode-styled').count(),0);
+
+ const draftStatus=nativePage.locator('.save-state[role="status"]');
+ const expectDraftStatus=text=>draftStatus.and(nativePage.getByText(text,{exact:true})).waitFor();
+ const draftRequest=source=>nativePage.waitForRequest(request=>
+   new URL(request.url()).pathname==='/api/draft' && request.postDataJSON()?.source===source);
+ const pressSave=()=>nativeEditor.press('ControlOrMeta+s');
+ const [unchanged]=await Promise.all([draftRequest(native.currentDocument.source),pressSave()]);
+ assert.equal((await (await unchanged.response()).json()).evidence,'savedView');
+ await expectDraftStatus('草稿模式');
+ await draftStatus.evaluate(element=>{
+   window.draftStatusChanges=[];
+   new MutationObserver(()=>window.draftStatusChanges.push(element.textContent))
+     .observe(element,{childList:true,subtree:true,characterData:true});
+ });
+
+ const editedSource=native.currentDocument.source.replace(paragraphText,paragraphText.replace('before','earlier'));
+ const laterSource=editedSource.replace('earlier','earlier today');
+ const releaseEarlier=native.holdDraft(editedSource), releaseLater=native.holdDraft(laterSource);
+ try {
+   await nativePage.keyboard.insertText('earlier');
+   const [earlier]=await Promise.all([draftRequest(editedSource),pressSave()]);
+   await expectDraftStatus('正在保存草稿');
+   await nativePage.keyboard.insertText(' today');
+   const laterRequest=draftRequest(laterSource);
+   await pressSave();
+   releaseEarlier('authorDraft');
+   const later=await laterRequest;
+   const earlierBody=earlier.postDataJSON(), laterBody=later.postDataJSON();
+   assert.equal(laterBody.sessionId,native.currentDocument.sessionId);
+   assert.equal(laterBody.baseId,native.currentDocument.baseId);
+   assert.notEqual(laterBody.inputId,earlierBody.inputId);
+   assert.ok(laterBody.inputRevision>earlierBody.inputRevision);
+   await expectDraftStatus('正在保存草稿');
+   assert.equal(await nativePage.evaluate(()=>window.draftStatusChanges.includes('草稿已保存')),false);
+   releaseLater('authorDraft');
+   await expectDraftStatus('草稿已保存');
+   assert.equal(await nativeEditor.evaluate(element=>element.cmTile.root.view.state.doc.toString()),laterSource);
+ } finally {
+   releaseEarlier('authorDraft');
+   releaseLater('authorDraft');
+ }
  assert.deepEqual(native.unavailable,[]);
  assert.deepEqual(nativeErrors,[]);
- console.log('PASS controlled Draft UI: footnotes stay readable, exact reading selection opens bare source, and no unsupported command or request is offered');
+ console.log('PASS controlled Draft UI: exact reading selection opens bare source; Ctrl+S reports only the current Draft acknowledgement and sends no unsupported request');
 } finally {await browser.close(); await vite.close();}

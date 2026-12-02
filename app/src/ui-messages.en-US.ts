@@ -10572,5 +10572,8 @@ export const enUS: readonly string[] = [
   "Finish editing the current personal copy first.",
   "The personal copy or its input changed. Current input is retained; check it before retrying.",
   "A separate personal copy can be edited or copied; it cannot restore an author draft or grant document write access.",
-  "The personal copy is durably retained. The original input, operation and document source are unchanged."
+  "The personal copy is durably retained. The original input, operation and document source are unchanged.",
+  "Draft mode",
+  "Saving draft",
+  "Draft saved"
 ];
