@@ -17,7 +17,10 @@ try {
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>localStorage.setItem('weftext-view','read'));
  const title='Chapter target';
- const filler=Array.from({length:90},(_,i)=>`Paragraph ${i+1} before the chapter.`).join('\n\n');
+ // Windows Chromium extends a double-click selection over trailing whitespace.
+ // A punctuation boundary keeps the trusted gesture on the exact source word.
+ const paragraphText='Paragraph 45 before, then the chapter.';
+ const filler=Array.from({length:90},(_,i)=>i===44 ? paragraphText : `Paragraph ${i+1} before the chapter.`).join('\n\n');
  const source=`${filler}\n\n= ${title}\n\nThe🙂 end.\n`;
  const sourceHash=createHash('sha256').update(source).digest('hex');
  const from=source.indexOf(title),to=from+title.length;
@@ -109,7 +112,6 @@ try {
  await reader.waitFor();
  await page.waitForFunction(scroll=>Math.abs(document.querySelector('.mode-read .flow-pane').scrollTop-scroll)<2,readScroll);
  assert.equal(await page.locator('.view-caption .read-edit-shortcut').evaluate(e=>e===document.activeElement),true);
- const paragraphText='Paragraph 45 before the chapter.';
  const paragraph=reader.getByText(paragraphText,{exact:true});
  // Scroll using the normal continuous reader, with no outline jump or text selection.
  await reader.evaluate(e=>{e.scrollTop=0;});
