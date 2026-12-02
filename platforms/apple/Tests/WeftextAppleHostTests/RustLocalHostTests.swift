@@ -108,6 +108,40 @@ private final class TransportProbe {
 }
 
 final class RustLocalHostTests: XCTestCase {
+    func testContractBindingRequiresCanonicalVersionFourAndRFCVariant() throws {
+        let names = ["ownerId", "ownerGeneration", "surfaceId", "surfaceEpoch"]
+        let values = [
+            "00112233-4455-4677-8899-aabbccddeeff",
+            "00112233-4455-4677-9899-aabbccddeeff",
+            "00112233-4455-4677-a899-aabbccddeeff",
+            "00112233-4455-4677-b899-aabbccddeeff"
+        ]
+        let original = Dictionary(uniqueKeysWithValues: zip(names, values))
+        func contract(_ binding: [String: String]) throws -> AppleLocalContract {
+            let body: [String: Any] = [
+                "schemaVersion": 1, "binding": binding,
+                "calls": [["kind": "capabilities", "method": "get", "path": "/api/capabilities"]]
+            ]
+            return try AppleLocalContract(ownerJSON: JSONSerialization.data(withJSONObject: body))
+        }
+
+        XCTAssertEqual(try contract(original).binding.surfaceEpoch, values[3])
+        for name in names {
+            for rejected in [
+                "00112233-4455-1677-a899-aabbccddeeff",
+                "00112233-4455-4677-7899-aabbccddeeff",
+                "00112233-4455-4677-c899-aabbccddeeff",
+                "00112233-4455-4677-A899-AABBCCDDEEFF"
+            ] {
+                var binding = original
+                binding[name] = rejected
+                XCTAssertThrowsError(try contract(binding)) { error in
+                    XCTAssertEqual(error as? AppleHostFailure, .invalidEnvelope)
+                }
+            }
+        }
+    }
+
     @MainActor
     func testSynchronousCallbackCopiesOriginalBytesAndBalancesOwnerAndSurfaceRetains() async throws {
         let probe = TransportProbe()

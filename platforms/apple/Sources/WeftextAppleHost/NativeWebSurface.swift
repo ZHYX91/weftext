@@ -14,16 +14,22 @@ public struct AppleLocalContract: Encodable, Sendable {
         fileprivate init?(_ fields: [String: String]) {
             guard fields.count == 4, let ownerId = fields["ownerId"],
                   let ownerGeneration = fields["ownerGeneration"], let surfaceId = fields["surfaceId"],
-                  let surfaceEpoch = fields["surfaceEpoch"],
-                  [ownerId, ownerGeneration, surfaceId, surfaceEpoch].allSatisfy({ value in
-                      UUID(uuidString: value)?.uuidString.lowercased() == value &&
-                          value.dropFirst(14).first == "4" &&
-                          value.dropFirst(19).first.map { "89ab".contains($0) } == true
-                  }) else { return nil }
+                  let surfaceEpoch = fields["surfaceEpoch"] else { return nil }
+            let identifiers = [ownerId, ownerGeneration, surfaceId, surfaceEpoch]
+            guard identifiers.allSatisfy(Self.isCanonicalVersionFour) else { return nil }
             self.ownerId = ownerId
             self.ownerGeneration = ownerGeneration
             self.surfaceId = surfaceId
             self.surfaceEpoch = surfaceEpoch
+        }
+
+        private static func isCanonicalVersionFour(_ value: String) -> Bool {
+            guard let parsed = UUID(uuidString: value),
+                  parsed.uuidString.lowercased() == value else { return false }
+            let octets = parsed.uuid
+            let version = octets.6 >> 4
+            let variant = octets.8 >> 6
+            return version == 4 && variant == 2
         }
     }
 
