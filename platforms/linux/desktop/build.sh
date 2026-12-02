@@ -7,9 +7,14 @@ test_sources=()
 rust_profile=release
 rust_output=release
 if [[ $# == 2 ]]; then
-  [[ "$2" == --qualification ]]
-  viewer=weftext-gtk-viewer-qualification
-  test_sources=(-DWF_GTK_VIEWER_QUALIFICATION platforms/linux/desktop/qualify.c)
+  case "$2" in
+    --qualification)
+      viewer=weftext-gtk-viewer-qualification
+      test_sources=(-DWF_GTK_VIEWER_QUALIFICATION platforms/linux/desktop/qualify.c)
+      ;;
+    --author-qualification) ;;
+    *) exit 2 ;;
+  esac
   rust_profile=dev
   rust_output=debug
 fi

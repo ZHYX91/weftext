@@ -132,21 +132,24 @@ def install_inputs(stage, report):
     report["imageSha256"] = images
 
 
-def install_gtk_viewer(stage, report):
+def install_gtk_viewer(stage, report, *, author=False):
     target = stage / "gtk-viewer"
     extensions = target / "web-process-extensions"
     target.mkdir(mode=0o755)
     target.chmod(0o755)
     extensions.mkdir(mode=0o755)
     extensions.chmod(0o755)
-    build = CHECKOUT / "target" / GTK_VIEWER
+    executable = "weftext-gtk-viewer" if author else GTK_VIEWER
+    build = CHECKOUT / "target" / executable
     inputs = {
-        GTK_VIEWER: (build / GTK_VIEWER, 0o755),
+        executable: (build / executable, 0o755),
         "web-process-extensions/libweftext-gtk-viewer.so":
             (build / "web-process-extensions/libweftext-gtk-viewer.so", 0o444),
         "verify-frame-qualification.py":
             (CHECKOUT / "platforms/linux/frame-qualification/verify-frame-qualification.py", 0o444),
     }
+    if author:
+        inputs["qualify_author.py"] = (CHECKOUT / "platforms/linux/desktop/qualify_author.py", 0o444)
     report["gtkViewerImageSha256"] = {}
     for name, (source, mode) in inputs.items():
         with source.open("rb") as reader, (target / name).open("xb") as writer:
@@ -454,6 +457,60 @@ def qualify_gtk_viewer(stage, group, user, value, source):
             "outsideSourceSha256": hashes[str(outside)]}
 
 
+def qualify_gtk_author(stage, group, user, value, source):
+    target = stage / "gtk-viewer"
+    case = "draft-author"
+    casegroup = group / case
+    casegroup.mkdir(mode=0o755)
+    evidence = stage / "service-evidence" / case
+    home, runtime, driver = (evidence / name for name in ("home", "runtime", "driver"))
+    for directory in (evidence, home, runtime, driver):
+        directory.mkdir(mode=0o700)
+        os.chown(directory, user["uid"], user["gid"])
+    original = digest(source)
+    require(original == value["sourceSha256"], "The original author input differs from Core seed")
+
+    def place_process():
+        (casegroup / "cgroup.procs").write_text(str(os.getpid()), encoding="ascii")
+        require(Path("/proc/self/cgroup").read_text().strip() == "0::/" + str(casegroup.relative_to(CGROUP)),
+                "The author driver is outside its original cgroup")
+
+    verifier = target / "verify-frame-qualification.py"
+    arguments = user_command(
+        user, "/usr/bin/dbus-run-session", "--", "/usr/bin/xvfb-run", "-a",
+        "-e", str(evidence / f"{case}.xvfb.log"), "-s", "-screen 0 1200x850x24 -nolisten tcp",
+        PYTHON, "-B", str(verifier), "run", str(evidence), case,
+        PYTHON, "-B", str(target / "qualify_author.py"), str(driver), str(target / "weftext-gtk-viewer"),
+        value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
+        str(source), str(source.parents[1]),
+    )
+    status = None
+    with ((evidence / f"{case}.owner.stdout.log").open("xb") as out,
+          (evidence / f"{case}.owner.stderr.log").open("xb") as err):
+        try:
+            status = subprocess.run(arguments, timeout=150, stdout=out, stderr=err, preexec_fn=place_process,
+                                    env=private_env(HOME=str(home), GDK_BACKEND="x11", GTK_A11Y="atspi",
+                                                    XDG_RUNTIME_DIR=str(runtime))).returncode
+        finally:
+            new(evidence / "launch.json", {"exitCode": status, "uid": user["uid"], "sourceSha256": original})
+            command(PYTHON, "-B", str(verifier), "stop", str(evidence), case, timeout=8)
+    require(status == 0, "The original GTK Draft author window did not pass")
+    wait_until(lambda: populated(casegroup) == "0", 10, "The original GTK Draft author process tree remains")
+    casegroup.rmdir()
+    result = json_file(evidence / f"{case}.stdout.log")
+    cases = result["cases"]
+    require(result["kind"] == "weftext-gtk-author-window/v1" and result["recoveredDraftExact"] is True
+            and result["originalSourceSha256"] == original == digest(source)
+            and [item["case"] for item in cases] == ["clean", "edit", "reopen"]
+            and len({item["pid"] for item in cases}) == 3
+            and all(item["exitCode"] == 0 and item["sourceSha256"] == original for item in cases)
+            and cases[0]["editorSha256"] == original != cases[1]["editorSha256"] == cases[2]["editorSha256"],
+            "The GTK author receipt does not prove the expected edit and exact reopen")
+    closeout = json_file(evidence / f"{case}.xvfb-closeout.json")
+    require(closeout["state"] in ("absent", "exited"), "The original author display did not exit")
+    return {**result, "displayCloseout": closeout["state"], "processTree": "empty"}
+
+
 def supervisor(stage, coordinates, group):
     result = {"brokerCloseout": "not-started", "workerTree": "not-started", "passed": False}
     broker = None
@@ -477,7 +534,9 @@ def supervisor(stage, coordinates, group):
         value = fixture(stage / "fixture.json")
         user = json_file(stage / "principals.json")["service"]
         source_path = stage / "root/library/Probe/Probe.typ"
-        if (stage / "gtk-viewer").is_dir():
+        if (stage / "gtk-viewer/qualify_author.py").is_file():
+            result["gtkAuthor"] = qualify_gtk_author(stage, group, user, value, source_path)
+        elif (stage / "gtk-viewer").is_dir():
             result["gtkViewer"] = qualify_gtk_viewer(stage, group, user, value, source_path)
         else:
             operation_id = str(uuid.uuid4())
@@ -651,8 +710,8 @@ def administer(args):
         require(output("/usr/bin/findmnt", "-n", "-o", "FSTYPE", "--target", str(CGROUP)) == "cgroup2",
                 "The VM does not expose unified native cgroups")
         prepare(stage, group / "workers", report)
-        if args.gtk_viewer:
-            install_gtk_viewer(stage, report)
+        if args.gtk_viewer or args.gtk_author:
+            install_gtk_viewer(stage, report, author=args.gtk_author)
         require(unit_status(unit)["LoadState"] == "not-found" and not group.exists(),
                 "A previous unit or cgroup already exists")
         requested = True
@@ -753,6 +812,16 @@ def evidence(stage):
                     f"{case}.xvfb.log", f"{case}.stdout.log", f"{case}.stderr.log",
                     f"{case}.owner.stdout.log", f"{case}.owner.stderr.log",
                 ))
+        author = parent / "draft-author"
+        if author.is_dir() and not author.is_symlink():
+            names = ("launch.json", "draft-author.display.json", "draft-author.xvfb-closeout.json",
+                     "draft-author.xvfb.log", "draft-author.stdout.log", "draft-author.stderr.log",
+                     "draft-author.owner.stdout.log", "draft-author.owner.stderr.log")
+            files.extend(author / name for name in names)
+            driver = author / "driver"
+            if driver.is_dir() and not driver.is_symlink():
+                files.extend(driver / f"{case}.{stream}" for case in ("clean", "edit", "reopen")
+                             for stream in ("stdout", "stderr"))
     blocked, filtering_available = [], True
     try:
         tokens = stage / "actor-tokens.json"
@@ -815,9 +884,12 @@ def main():
     parser.add_argument("--commit", default="")
     parser.add_argument("--tree", default="")
     parser.add_argument("--image", default="")
-    parser.add_argument("--gtk-viewer", action="store_true")
+    desktop = parser.add_mutually_exclusive_group()
+    desktop.add_argument("--gtk-viewer", action="store_true")
+    desktop.add_argument("--gtk-author", action="store_true")
     args = parser.parse_args()
-    require(not args.gtk_viewer or args.mode == "administer", "The GTK viewer is an administrator qualification")
+    require(not (args.gtk_viewer or args.gtk_author) or args.mode == "administer",
+            "The GTK desktop is an administrator qualification")
     if args.mode in ("administer", "evidence"):
         trusted_guest(args.runner)
         require(not args.inputs, "Unexpected external arguments")
