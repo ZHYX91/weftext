@@ -42,13 +42,15 @@ IMAGES = {"weftext-cli": "target/debug/weftext-cli", "broker": "target/debug/wef
 SYSTEMD_FIELDS = ("Id", "Description", "ControlGroup", "LoadState", "ActiveState", "SubState",
                   "MainPID", "ExecMainCode", "ExecMainStatus", "Result")
 EVIDENCE_LIMIT = 16 * 1024 * 1024
+GTK_VIEWER = "weftext-gtk-viewer-qualification"
+GTK_VIEWER_CASES = ("original", "reopened")
 NATIVE_SAVE_SUFFIX = "\r\n\r\nNative original-save recovery · 原稿 😀\r\n".encode("utf-8")
-NATIVE_DRAFT_SUFFIX = (
-    "\r\n\r\n= Native draft recovery witness\r\n\r\n未提交草稿，原稿完整 😀\r\n\r\n"
+NATIVE_DRAFT_SUFFIX = "\r\n\r\n= Native draft recovery witness\r\n\r\n未提交草稿，原稿完整 😀\r\n\r\n"
+NATIVE_DRAFT_QUERY = (
     '#metadata((kind: "weftext.query", key: "f8597b15-6b7f-4a6a-9b52-c2732730fe41", '
     'binding: (schema: "weftext-config://58c47256-bfce-4d29-a037-b83a3a644fb0/schema", '
     'revision: "8a81e35f-ad48-4c12-af4f-3d2607102fa9", language: "weftext.query.cel.v1"), '
-    'where: "true")) <weftext-query-native-pilot>\r\n'
+    'where: "true")) <weftext-query-native-pilot>'
 )
 NATIVE_DRAFT_CONTINUATION = "\r\n续接同一原草稿，不提交原稿。 😀\r\n"
 
@@ -127,6 +129,30 @@ def install_inputs(stage, report):
         installed.chmod(0o755)
         images[name] = digest(installed)
     report["imageSha256"] = images
+
+
+def install_gtk_viewer(stage, report):
+    target = stage / "gtk-viewer"
+    extensions = target / "web-process-extensions"
+    target.mkdir(mode=0o755)
+    target.chmod(0o755)
+    extensions.mkdir(mode=0o755)
+    extensions.chmod(0o755)
+    build = CHECKOUT / "target" / GTK_VIEWER
+    inputs = {
+        GTK_VIEWER: (build / GTK_VIEWER, 0o755),
+        "web-process-extensions/libweftext-gtk-viewer.so":
+            (build / "web-process-extensions/libweftext-gtk-viewer.so", 0o444),
+        "verify-frame-qualification.py":
+            (CHECKOUT / "platforms/linux/frame-qualification/verify-frame-qualification.py", 0o444),
+    }
+    report["gtkViewerImageSha256"] = {}
+    for name, (source, mode) in inputs.items():
+        with source.open("rb") as reader, (target / name).open("xb") as writer:
+            shutil.copyfileobj(reader, writer)
+        (target / name).chmod(mode)
+        report["gtkViewerImageSha256"][name] = digest(target / name)
+    extensions.chmod(0o555)
 
 
 def create_principals(stage, report):
@@ -304,6 +330,13 @@ def populated(group):
     return dict(line.split() for line in (group / "cgroup.events").read_text().splitlines())["populated"]
 
 
+def native_editor_draft_bytes(saved_source):
+    head, marker, rest = saved_source.partition(b"<weftext>")
+    require(marker and marker not in rest, "Expected one original root metadata label in the synthetic source")
+    return (head + marker + b"\r\n\r\n" + NATIVE_DRAFT_QUERY.encode("utf-8") + b"\r\n"
+            + rest + NATIVE_DRAFT_SUFFIX.encode("utf-8"))
+
+
 def service_with_witness(stage):
     users, tokens = json_file(stage / "principals.json"), json_file(stage / "actor-tokens.json")
     launcher = str(stage / "qualify_linux_controlled_service.py")
@@ -350,6 +383,68 @@ def service_with_witness(stage):
             process.stdout.close()
 
 
+def qualify_gtk_viewer(stage, group, user, value, source):
+    target = stage / "gtk-viewer"
+    entry = target / GTK_VIEWER
+    verifier = target / "verify-frame-qualification.py"
+    outside = stage / "ordinary.typ"
+    hashes = {str(path): digest(path) for path in (source, outside)}
+    require(hashes[str(source)] == value["sourceSha256"], "The original viewer input differs from Core seed")
+    receipts = {}
+    leases = set()
+    for case in GTK_VIEWER_CASES:
+        casegroup = group / f"viewer-{case}"
+        casegroup.mkdir(mode=0o755)
+        evidence = stage / "service-evidence" / f"gtk-viewer-{case}"
+        evidence.mkdir(mode=0o700)
+        runtime = evidence / "runtime"
+        runtime.mkdir(mode=0o700)
+        for directory in (evidence, runtime):
+            os.chown(directory, user["uid"], user["gid"])
+
+        def place_process():
+            (casegroup / "cgroup.procs").write_text(str(os.getpid()), encoding="ascii")
+
+        arguments = user_command(
+            user, "/usr/bin/dbus-run-session", "--", "/usr/bin/xvfb-run", "-a",
+            "-e", str(evidence / f"{case}.xvfb.log"), "-s", "-screen 0 1024x768x24 -nolisten tcp",
+            PYTHON, "-B", str(verifier), "run", str(evidence), case, str(entry),
+            value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
+            str(source), str(source.parents[1]), str(outside), hashes[str(source)], value["expectedText"],
+        )
+        status = 1
+        with ((evidence / f"{case}.owner.stdout.log").open("xb") as out,
+              (evidence / f"{case}.owner.stderr.log").open("xb") as err):
+            try:
+                status = subprocess.run(arguments, timeout=48, stdout=out, stderr=err, preexec_fn=place_process,
+                                        env=private_env(GDK_BACKEND="x11", XDG_RUNTIME_DIR=str(runtime))).returncode
+            finally:
+                new(evidence / "launch.json", {"exitCode": status, "uid": user["uid"],
+                                               "sourceSha256": hashes[str(source)]})
+                command(PYTHON, "-B", str(verifier), "stop", str(evidence), case, timeout=8)
+        require(status == 0, "The running controlled GTK viewer did not pass")
+        wait_until(lambda: populated(casegroup) == "0", 10, "The original GTK process tree remains")
+        casegroup.rmdir()
+        require(all(digest(Path(path)) == expected for path, expected in hashes.items()),
+                "The GTK viewer changed the original or outside-root source")
+
+        receipt = json_file(evidence / f"{case}.stdout.log")
+        checked = {"bundledProjection", "exactOpenedSource", "brokerRender", "nativeWriteRejected",
+                   "outsideRootRejected", "foreignNavigationRejected", "coreDrained"}
+        require(set(receipt) == checked | {"ownerId"} and all(receipt[name] is True for name in checked)
+                and re.fullmatch(r"[0-9a-f-]{36}", receipt["ownerId"]), "Invalid original GTK viewer receipt")
+        closeout = json_file(evidence / f"{case}.xvfb-closeout.json")
+        require(closeout["state"] in ("absent", "exited"), "The original viewer display did not exit")
+        original = closeout["original"]
+        leases.add((original["pid"], original["startTicks"]))
+        receipts[case] = {**receipt, "displayCloseout": closeout["state"], "processTree": "empty"}
+    require(len(leases) == len(GTK_VIEWER_CASES)
+            and len({receipt["ownerId"] for receipt in receipts.values()}) == len(GTK_VIEWER_CASES),
+            "The viewer did not reopen the original profile under a new owner/display")
+    return {"cases": receipts, "originalSourceSha256": hashes[str(source)],
+            "outsideSourceSha256": hashes[str(outside)]}
+
+
 def supervisor(stage, coordinates, group):
     result = {"brokerCloseout": "not-started", "workerTree": "not-started", "passed": False}
     broker = None
@@ -374,16 +469,22 @@ def supervisor(stage, coordinates, group):
         user = json_file(stage / "principals.json")["service"]
         operation_id = str(uuid.uuid4())
         source_path = stage / "root/library/Probe/Probe.typ"
+        if (stage / "gtk-viewer").is_dir():
+            result["gtkViewer"] = qualify_gtk_viewer(stage, group, user, value, source_path)
+            result["passed"] = True
+            return 0
         with source_path.open("rb") as original:
-            expected = hashlib.file_digest(original, "sha256")
-        require(expected.hexdigest() == value["sourceSha256"],
+            original_bytes = original.read(2 * 1024 * 1024 + 1)
+        require(len(original_bytes) <= 2 * 1024 * 1024
+                and hashlib.sha256(original_bytes).hexdigest() == value["sourceSha256"],
                 "The Hosted probe changed the original synthetic source")
-        expected.update(NATIVE_SAVE_SUFFIX)
-        saved_sha = expected.hexdigest()
+        saved_bytes = original_bytes + NATIVE_SAVE_SUFFIX
+        saved_sha = hashlib.sha256(saved_bytes).hexdigest()
         settlement_id = str(uuid.uuid4())
         editor_fixture = {"settlementOperationId": settlement_id, "draftSuffix": NATIVE_DRAFT_SUFFIX,
+                          "queryCarrier": NATIVE_DRAFT_QUERY,
                           "continuationSuffix": NATIVE_DRAFT_CONTINUATION}
-        expected.update(NATIVE_DRAFT_SUFFIX.encode("utf-8"))
+        expected = hashlib.sha256(native_editor_draft_bytes(saved_bytes))
         draft_sha = expected.hexdigest()
         expected.update(NATIVE_DRAFT_CONTINUATION.encode("utf-8"))
         editor_expected = {"settlementOperationId": settlement_id, "draftSourceSha256": draft_sha,
@@ -467,6 +568,7 @@ def verify_native_host(receipt, source_sha, operation_id, saved_sha, editor_expe
             and isinstance(editor.get("editorRenderedHtmlSha256"), str)
             and re.fullmatch(r"[0-9a-f]{64}", editor["editorRenderedHtmlSha256"])
             and editor.get("queryLabel") == "weftext-query-native-pilot" and editor.get("queryState") == "unadmitted"
+            and editor.get("lateQueryState") == "unparsed" and editor.get("lateQueryWritable") is False
             and editor.get("changedWitnessCode") == "draftChanged"
             and type(editor.get("continuedInputRevision")) is int and editor["continuedInputRevision"] == 2
             and editor.get("savedSourcePreserved") is True,
@@ -514,6 +616,8 @@ def administer(args):
         require(output("/usr/bin/findmnt", "-n", "-o", "FSTYPE", "--target", str(CGROUP)) == "cgroup2",
                 "The VM does not expose unified native cgroups")
         prepare(stage, group / "workers", report)
+        if args.gtk_viewer:
+            install_gtk_viewer(stage, report)
         require(unit_status(unit)["LoadState"] == "not-found" and not group.exists(),
                 "A previous unit or cgroup already exists")
         requested = True
@@ -605,6 +709,14 @@ def evidence(stage):
                 files.extend(directory / name for name in names)
                 files.extend(path for path in directory.iterdir()
                              if re.fullmatch(r"[a-zA-Z0-9-]+\.(?:stdout|stderr)\.bin", path.name))
+        for case in GTK_VIEWER_CASES:
+            directory = parent / f"gtk-viewer-{case}"
+            if directory.is_dir() and not directory.is_symlink():
+                files.extend(directory / name for name in (
+                    "launch.json", f"{case}.display.json", f"{case}.xvfb-closeout.json",
+                    f"{case}.xvfb.log", f"{case}.stdout.log", f"{case}.stderr.log",
+                    f"{case}.owner.stdout.log", f"{case}.owner.stderr.log",
+                ))
     blocked, filtering_available = [], True
     try:
         tokens = stage / "actor-tokens.json"
@@ -667,7 +779,9 @@ def main():
     parser.add_argument("--commit", default="")
     parser.add_argument("--tree", default="")
     parser.add_argument("--image", default="")
+    parser.add_argument("--gtk-viewer", action="store_true")
     args = parser.parse_args()
+    require(not args.gtk_viewer or args.mode == "administer", "The GTK viewer is an administrator qualification")
     if args.mode in ("administer", "evidence"):
         trusted_guest(args.runner)
         require(not args.inputs, "Unexpected external arguments")

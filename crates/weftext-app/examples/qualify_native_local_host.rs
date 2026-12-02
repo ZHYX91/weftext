@@ -23,6 +23,7 @@ mod linux {
     struct EditorFixture {
         settlement_operation_id: String,
         draft_suffix: String,
+        query_carrier: String,
         continuation_suffix: String,
     }
 
@@ -189,14 +190,10 @@ mod linux {
         surface: &NativeSurface,
         document: &Value,
         draft: &str,
+        query: &str,
     ) -> Result<String, Box<dyn Error>> {
-        let cut = json!({"sessionId":document["sessionId"],"source":draft,"serial":1});
+        let cut = json!({"sessionId":document["sessionId"],"source":draft,"serial":2});
         let digest = format!("{:x}", Sha256::digest(draft.as_bytes()));
-        let query_end = format!("<{QUERY_LABEL}>");
-        let query = draft
-            .lines()
-            .find(|line| line.ends_with(&query_end))
-            .ok_or("missing native embedded Query fixture")?;
         let (status, map) =
             call(host, surface, CallKind::EditorSnapshot, Some(cut.clone())).await?;
         let has_heading = map["structures"].as_array().is_some_and(|entries| {
@@ -218,6 +215,22 @@ mod linux {
             )
             .into());
         }
+        require_query_cut(host, surface, &cut, query, true, "unadmitted").await?;
+        render(host, surface, &cut, DRAFT_HEADING).await
+    }
+
+    async fn require_query_cut(
+        host: &NativeLocalHost,
+        surface: &NativeSurface,
+        cut: &Value,
+        query: &str,
+        writable: bool,
+        pending_state: &str,
+    ) -> Result<(), Box<dyn Error>> {
+        let source = cut["source"]
+            .as_str()
+            .ok_or("missing native Query source")?;
+        let digest = format!("{:x}", Sha256::digest(source.as_bytes()));
         let (status, discovery) = call(
             host,
             surface,
@@ -233,13 +246,14 @@ mod linux {
         };
         if status != 200
             || discovery["sourceHash"] != digest
-            || discovery["source"] != draft
+            || discovery["source"] != source
             || discovery["serial"] != cut["serial"]
             || discovery["syntaxValid"] != true
             || occurrence["label"] != QUERY_LABEL
             || occurrence["kind"] != "definition"
             || occurrence["key"] != QUERY_KEY
             || occurrence["range"]["raw"] != query
+            || occurrence["writable"] != writable
         {
             return Err(format!(
                 "native Query discovery did not bind the draft cut: {status} {discovery}"
@@ -253,13 +267,13 @@ mod linux {
             Some(cut.clone()),
         )
         .await?;
-        if status != 200 || pending != json!({"operationId":null,"queryState":"unadmitted"}) {
+        if status != 200 || pending != json!({"operationId":null,"queryState":pending_state}) {
             return Err(format!(
-                "the unadmitted draft Query acquired an operation: {status} {pending}"
+                "native pending lookup expected {pending_state} without an operation: {status} {pending}"
             )
             .into());
         }
-        render(host, surface, &cut, DRAFT_HEADING).await
+        Ok(())
     }
 
     async fn require_status(
@@ -408,6 +422,7 @@ mod linux {
         let editor: EditorFixture = serde_json::from_slice(editor_fixture.as_encoded_bytes())?;
         if editor.settlement_operation_id == operation_id
             || editor.draft_suffix.is_empty()
+            || editor.query_carrier.is_empty()
             || editor.continuation_suffix.is_empty()
         {
             return Err(
@@ -626,11 +641,34 @@ mod linux {
             );
         }
 
-        let draft = format!("{saved_source}{}", editor.draft_suffix);
+        // A carrier after the existing import/body is discoverable, but cannot
+        // qualify as a saved definition in the complete source.
+        let late = format!(
+            "{saved_source}{}{}\r\n",
+            editor.draft_suffix, editor.query_carrier
+        );
+        let late_cut = json!({"sessionId":original["sessionId"],"source":late,"serial":1});
+        require_query_cut(
+            &reopened,
+            &second,
+            &late_cut,
+            &editor.query_carrier,
+            false,
+            "unparsed",
+        )
+        .await?;
+        let header = weftext_engine::certify_metadata_declaration(&saved_source, "weftext")
+            .ok_or("original note lacks a certified root metadata declaration")?;
+        let (head, tail) = saved_source.split_at(header.to);
+        let draft = format!(
+            "{head}\r\n\r\n{}\r\n{tail}{}",
+            editor.query_carrier, editor.draft_suffix
+        );
         let continued = format!("{draft}{}", editor.continuation_suffix);
         persist_draft(&reopened, &second, &original, &draft, 1).await?;
         let editor_rendered_digest =
-            qualify_editor_cut(&reopened, &second, &original, &draft).await?;
+            qualify_editor_cut(&reopened, &second, &original, &draft, &editor.query_carrier)
+                .await?;
         let settlement_digest = settle_unsent_save(
             &reopened,
             &second,
@@ -779,6 +817,8 @@ mod linux {
                     "draftSourceSha256": format!("{:x}", Sha256::digest(draft.as_bytes())),
                     "editorRenderedHtmlSha256": editor_rendered_digest,
                     "queryLabel": QUERY_LABEL,
+                    "lateQueryState": "unparsed",
+                    "lateQueryWritable": false,
                     "queryState": "unadmitted",
                     "changedWitnessCode": "draftChanged",
                     "continuedInputRevision": 2,

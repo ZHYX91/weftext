@@ -13,6 +13,17 @@ import qualify_linux_controlled_service as qualification
 
 
 class ControlledQualification(unittest.TestCase):
+    def test_editor_draft_keeps_the_query_in_the_original_native_header(self):
+        header = b'#metadata((types: ())) <weftext>'
+        body = b'\n\n#import "weftext-endnotes.typ": endnotes\n\nSaved author text.\n'
+        query = qualification.NATIVE_DRAFT_QUERY.encode("utf-8")
+        result = qualification.native_editor_draft_bytes(header + body)
+        self.assertEqual(result, header + b"\r\n\r\n" + query + b"\r\n" + body
+                         + qualification.NATIVE_DRAFT_SUFFIX.encode("utf-8"))
+        for original in (body, header + body + header):
+            with self.subTest(original=original), self.assertRaisesRegex(RuntimeError, "one original root metadata"):
+                qualification.native_editor_draft_bytes(original)
+
     def test_native_receipt_requires_exact_render_and_one_original_save_after_lost_delivery(self):
         source_sha = "b" * 64
         saved_sha = "e" * 64
@@ -28,6 +39,7 @@ class ControlledQualification(unittest.TestCase):
         editor = {"draftEvidence": "authorDraft", "draftSourceSha256": expected["draftSourceSha256"],
                   "continuedSourceSha256": expected["continuedSourceSha256"], "editorRenderedHtmlSha256": "3" * 64,
                   "queryLabel": "weftext-query-native-pilot", "queryState": "unadmitted", "changedWitnessCode": "draftChanged",
+                  "lateQueryState": "unparsed", "lateQueryWritable": False,
                   "continuedInputRevision": 2, "savedSourcePreserved": True}
         settlement = {"operationId": expected["settlementOperationId"], "requestKind": "save", "originalWireSha256": "4" * 64,
                       "unofferedKindCode": "nativeLocalOperationUnavailable", "saveNotDispatched": True,
@@ -61,6 +73,7 @@ class ControlledQualification(unittest.TestCase):
             ("surfaceContract", contract, "surface contract", ({"callCount": 14}, {"bindingMatched": False})),
             ("nativeEditor", editor, "native Draft", ({"draftEvidence": "savedView"}, {"draftSourceSha256": saved_sha},
              {"continuedSourceSha256": expected["draftSourceSha256"]}, {"queryState": "admitted"},
+             {"lateQueryState": "unadmitted"}, {"lateQueryWritable": True},
              {"continuedInputRevision": 1}, {"changedWitnessCode": "unknown"}, {"savedSourcePreserved": False})),
             ("operationSettlement", settlement, "never-dispatched", ({"operationId": operation},
              {"originalWireSha256": "not a digest"}, {"saveNotDispatched": False}, {"statusAfterReopen": "committed"})),
