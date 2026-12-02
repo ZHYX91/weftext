@@ -16,3 +16,9 @@ translation_status: source
 完整编码输入与回复的上限分别为 96 MiB、256 MiB。owner 限制在途请求数、合计输入字节和未释放的编码回包。业务处理仍按各入口自己的预算运行。原请求和回复释放后，才可复用传输 `requestId`。丢失已接纳请求的回包时，继续按正文内原操作 ID 核验。回包超限记 `resultUnknown`，不能作为发起另一操作的依据。
 
 页面退役只停止该页面新请求及回包交付。已接纳的业务在打开 Host 时使用的原 Tokio runtime 中继续。应用须持有该 runtime 直到排空。关闭接纳后可排空本 owner 已接纳的请求及登记的后续工作。此时原 Core 仍归该 owner，排空不会授予保稿关闭资格。联接 [Apple](APPLE.zh-CN.md) 和 [Android](ANDROID.zh-CN.md) 的实际平台页面仍须接齐持久文件后端、worker、输入冻结与 Core 保稿核验。
+
+## 冻结编译
+
+`weftext_app::frozen_worker::run` 是各平台隔离 Engine worker 的 App 入口。外部 owner 选定 Render 或 Notes 角色，再提交原冻结字节。Render 执行流式与分页渲染和批量 Query 产品，Notes 执行核对原依赖的笔记编辑。worker 使用冻结文件和随产品内嵌的字体。输入上限为 96 MiB，写入上限为 24 MiB。
+
+调用方负责实际隔离和原 worker 终态核验。入口返回错误时，已写出的部分字节不可当作回复。原 Render 类型化失败只在输出前写入，Notes 沿用原失败合同。Windows 和受控 Linux 服务继续沿各自原进程监管流程运行同一实现。

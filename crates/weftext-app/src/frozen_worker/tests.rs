@@ -1,0 +1,175 @@
+use super::*;
+use serde_json::Value;
+use std::path::Path;
+
+const SOURCE: &str = "#let chosen = \"shared.typ\"\n#include chosen\n";
+const FROZEN: &[u8] = "FrozenSharedWitness 中文😀\n".as_bytes();
+
+fn render_request(root: &Path, frozen: Value) -> Value {
+    json!({
+        "source": SOURCE,
+        "path": root.join("note.typ"),
+        "root": root,
+        "frozen_files": frozen,
+    })
+}
+
+fn product(role: Role, input: &Value) -> Value {
+    let input = serde_json::to_vec(input).unwrap();
+    let mut output = Vec::new();
+    run(role, &input, &mut output).unwrap();
+    serde_json::from_slice(&output).unwrap()
+}
+
+fn has_dependency(product: &Value, path: &str, status: &str) -> bool {
+    product["dependencies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|file| file["path"] == path && file["status"] == status)
+}
+
+#[test]
+fn frozen_dynamic_render_and_query_use_only_admitted_bytes() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    std::fs::write(root.join("shared.typ"), "AmbientFileMustStayUnavailable").unwrap();
+    let encoded = json!({"shared.typ": STANDARD.encode(FROZEN)});
+    let rendered = product(Role::Render, &render_request(root, encoded.clone()));
+    assert_eq!(rendered["ok"], true, "{rendered}");
+    let html = rendered["html"].as_str().unwrap();
+    assert!(html.contains("FrozenSharedWitness"));
+    assert!(!html.contains("AmbientFileMustStayUnavailable"));
+    assert!(has_dependency(&rendered, "shared.typ", "loaded"));
+
+    let missing = product(Role::Render, &render_request(root, json!({})));
+    assert_eq!(missing["ok"], false, "{missing}");
+    assert!(has_dependency(&missing, "shared.typ", "unavailable"));
+    assert!(
+        std::fs::read_to_string(root.join("shared.typ"))
+            .unwrap()
+            .contains("AmbientFileMustStayUnavailable")
+    );
+
+    let batch = product(
+        Role::Render,
+        &json!({
+            "root": root,
+            "style": null,
+            "frozenFiles": encoded,
+            "querySources": [
+                {"source": SOURCE, "path": root.join("note.typ")},
+                {"source": "= Other\nDistinctSecondProduct\n", "path": root.join("other.typ")},
+            ],
+        }),
+    );
+    let rows = batch["queryProducts"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let first = &rows[0]["Ok"];
+    assert!(
+        first["products"]["body"]
+            .as_str()
+            .unwrap()
+            .contains("FrozenSharedWitness")
+    );
+    assert!(has_dependency(first, "shared.typ", "loaded"));
+    assert!(
+        rows[1]["Ok"]["products"]["body"]
+            .as_str()
+            .unwrap()
+            .contains("DistinctSecondProduct")
+    );
+}
+
+#[test]
+fn notes_reply_contains_exact_edit_and_original_module_evidence() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let source =
+        "#metadata((id:\"8f3fe32e-e7ce-47f7-a731-dda1eb15480f\",types:())) <weftext>\n正文";
+    let units = source.encode_utf16().count();
+    let module = include_bytes!("../../../weftext-export/assets/weftext-endnotes.typ");
+    let mut request = json!({
+        "input": {
+            "source": source,
+            "path": root.join("note.typ"),
+            "root": root,
+            "frozen_files": {
+                "note.typ": STANDARD.encode(source),
+                "weftext-endnotes.typ": STANDARD.encode(module),
+            },
+            "style": {
+                "path": "default-style.typ",
+                "source": weftext_engine::DEFAULT_LIBRARY_STYLE,
+                "enabled": true,
+                "entryFunction": "library-style",
+            },
+        },
+        "request": {
+            "sourceHash": weftext_engine::source_hash(source),
+            "intent": {
+                "kind": "nativeNote",
+                "action": {
+                    "kind": "insertEndnote",
+                    "at": {"from": source.len(), "to": source.len(),
+                        "utf16From": units, "utf16To": units, "raw": "", "writable": true},
+                    "body": {"mode": "source", "value": "中文 *强调*\n\n第二段"},
+                },
+            },
+        },
+    });
+    let output = product(Role::Notes, &request);
+    let edit = &output["edit"];
+    let edited = edit["source"].as_str().unwrap();
+    assert!(edited.contains("#box[#endnote(id:"));
+    assert_eq!(edit["sourceHash"], weftext_engine::source_hash(edited));
+    assert!(has_dependency(&output, "weftext-endnotes.typ", "loaded"));
+    assert!(!root.join("note.typ").exists());
+
+    request["input"]["frozen_files"]["weftext-endnotes.typ"] = json!(STANDARD.encode(b"wrong"));
+    std::fs::write(root.join("weftext-endnotes.typ"), module).unwrap();
+    let mut output = Vec::new();
+    let error = run(
+        Role::Notes,
+        &serde_json::to_vec(&request).unwrap(),
+        &mut output,
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .downcast_ref::<weftext_engine::EngineError>()
+            .is_some()
+    );
+    assert!(output.is_empty());
+}
+
+#[test]
+fn portable_boundary_preserves_typed_render_failures_and_rejects_bad_results() {
+    let mut output = Vec::new();
+    run(Role::Render, b"{", &mut output).unwrap();
+    let failure = crate::decode_compiler_worker_output(&output, false).unwrap_err();
+    assert_eq!(failure.code, "worker_product_error");
+    for malformed in [
+        &b"true"[..],
+        &b"{\"weftextRenderWorkerFailure\":{\"version\":2,\"code\":\"product_error\"}}"[..],
+    ] {
+        assert!(crate::decode_compiler_worker_output(malformed, false).is_err());
+    }
+    let mut output = Vec::new();
+    assert!(run(Role::Notes, b"{", &mut output).is_err());
+    assert!(output.is_empty());
+}
+
+#[test]
+fn bounded_writer_rejects_an_oversize_write_without_extending_the_reply() {
+    let mut bytes = Vec::new();
+    let mut writer = Output::new(&mut bytes, 3);
+    assert!(writer.is_unused());
+    writer.write_all(b"a").unwrap();
+    assert_eq!(
+        writer.write_all(b"bcd").unwrap_err().kind(),
+        io::ErrorKind::FileTooLarge
+    );
+    assert!(!writer.is_unused());
+    assert_eq!(bytes, b"a");
+}

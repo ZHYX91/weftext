@@ -26,6 +26,8 @@ use weftext_messages::{DiagnosticOrigin, ErrorDescription, RawDiagnostic, UiMess
 #[cfg(test)]
 mod error_contract_tests;
 
+pub mod frozen_worker;
+
 #[cfg(test)]
 trait CoreTestFixture {
     /// Seed one current author cut in a fresh fixture Session.
@@ -2304,60 +2306,12 @@ async fn assets(request: Request) -> Response {
 }
 
 fn notes_worker_main() -> Result<(), Box<dyn std::error::Error>> {
-    use base64::Engine as _;
-    use std::io::{Read, Write};
+    use std::io::Read;
     let mut bytes = Vec::new();
     std::io::stdin()
-        .take(96 * 1024 * 1024 + 1)
+        .take(frozen_worker::MAX_INPUT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() > 96 * 1024 * 1024 {
-        return Err(ErrorDescription::new(UiMessage::error_api_worker_notes_input_budget()).into());
-    }
-    let NotesWorkerRequest { input, request } =
-        serde_json::from_slice(&bytes).map_err(|error| {
-            ErrorDescription::new(UiMessage::error_api_worker_request_invalid())
-                .diagnostic(DiagnosticOrigin::Json, error.to_string())
-        })?;
-    let mut files = std::collections::BTreeMap::new();
-    let mut total = 0usize;
-    for (path, bytes) in input.frozen_files {
-        let decoded = base64::engine::general_purpose::STANDARD.decode(bytes)?;
-        total = total
-            .checked_add(decoded.len())
-            .ok_or("Note edit size overflow")?;
-        if total > 64 * 1024 * 1024 {
-            return Err(ErrorDescription::new(
-                UiMessage::error_api_worker_notes_frozen_files_budget(),
-            )
-            .into());
-        }
-        files.insert(path, decoded);
-    }
-    if input.source.len() > weftext_core::MAX_SOURCE_BYTES {
-        return Err(
-            ErrorDescription::new(UiMessage::error_api_worker_notes_source_budget()).into(),
-        );
-    }
-    let engine = weftext_engine::Engine::new_with_system_fonts(false)?;
-    let output = engine.edit_notes_frozen_with_dependencies(
-        &weftext_engine::FrozenRenderRequest {
-            source: input.source,
-            path: input.path,
-            root: input.root,
-            files,
-            style: input.style,
-        },
-        &request,
-    )?;
-    let output =
-        serde_json::to_vec(&json!({"edit": output.edit, "dependencies": output.dependencies}))?;
-    if output.len() > 24 * 1024 * 1024 {
-        return Err(
-            ErrorDescription::new(UiMessage::error_api_worker_notes_result_budget()).into(),
-        );
-    }
-    std::io::stdout().write_all(&output)?;
-    Ok(())
+    frozen_worker::execute(frozen_worker::Role::Notes, &bytes, &mut std::io::stdout())
 }
 
 /// Add read-navigation structure from this exact native compilation. This is
@@ -2374,60 +2328,16 @@ fn flow_render_response(
 }
 
 fn worker_main() -> Result<(), Box<dyn std::error::Error>> {
-    use base64::Engine as _;
     use std::io::{Read, Write};
     let mut input = String::new();
     std::io::stdin()
-        .take(96 * 1024 * 1024 + 1)
+        .take(frozen_worker::MAX_INPUT_BYTES as u64 + 1)
         .read_to_string(&mut input)?;
-    if input.len() > 96 * 1024 * 1024 {
-        return Err(
-            ErrorDescription::new(UiMessage::error_api_worker_render_input_budget()).into(),
-        );
-    }
-    let input = match serde_json::from_str::<RenderWorkerInput>(&input)? {
-        RenderWorkerInput::Document(input) => input,
-        RenderWorkerInput::Query(batch) => {
-            let output = batch.render()?;
-            serde_json::to_writer(std::io::stdout().lock(), &output)?;
-            std::io::stdout().flush()?;
-            return Ok(());
-        }
-    };
-    if input.source.len() > weftext_core::MAX_SOURCE_BYTES {
-        return Err("Compile source exceeds the local budget".into());
-    }
-    let engine = weftext_engine::Engine::new_with_system_fonts(false)?;
-    let output = {
-        let mut decoded = std::collections::BTreeMap::new();
-        let mut total = 0usize;
-        for (path, bytes) in input.frozen_files {
-            let bytes = base64::engine::general_purpose::STANDARD.decode(bytes)?;
-            total = total
-                .checked_add(bytes.len())
-                .ok_or("Compile input size overflow")?;
-            if total > 64 * 1024 * 1024 {
-                return Err(ErrorDescription::new(
-                    UiMessage::error_api_worker_render_frozen_files_budget(),
-                )
-                .into());
-            }
-            decoded.insert(path, bytes);
-        }
-        let request = weftext_engine::FrozenRenderRequest {
-            source: input.source,
-            path: input.path,
-            root: input.root,
-            files: decoded,
-            style: input.style,
-        };
-        if input.paged {
-            serde_json::to_value(engine.render_frozen_paged(&request)?)?
-        } else {
-            flow_render_response(&engine.render_frozen(&request)?, &request.source)?
-        }
-    };
-    serde_json::to_writer(std::io::stdout().lock(), &output)?;
+    frozen_worker::execute(
+        frozen_worker::Role::Render,
+        input.as_bytes(),
+        &mut std::io::stdout().lock(),
+    )?;
     std::io::stdout().flush()?;
     Ok(())
 }
