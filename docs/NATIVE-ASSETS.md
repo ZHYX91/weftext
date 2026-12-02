@@ -26,4 +26,8 @@ The only read alias is `/` for `/index.html`. A native window still grants top-l
 
 The host must keep network connections, frames, forms, objects and base URI changes blocked. It may load its own scripts, styles and fonts, local or inline images, and same-origin or blob-based workers, including the actual bundled PDF worker. Preserve `nosniff` and the existing surface ownership checks. Verify the platform loads the real scripts, CSS, workers and fonts at their origin-root URLs. A successful asset build establishes its byte inventory. Native WebView runtime and the [business transport](NATIVE-HOST.md) have separate acceptance.
 
+## Android packaging
+
+Stage the selected members and `manifest.json` at the root of the APK's `assets/weftext/` directory. The native application composition supplies the build-pinned digest through `NativeSurfaceHost.nativeAssetManifestSha256`. The reader first checks the bounded manifest against that digest. It then opens each requested APK member once, verifies its full SHA-256 and length in chunks, and rewinds that same `AssetInputStream` before handing it to WebView. A resource that cannot rewind, disagrees with the manifest or falls outside its exact origin and path produces a blocked response. Static loading does not pre-read the fonts. Access to the main-frame entry requires the original, explicitly scheduled load, and the bridge only opens after that entry's bytes pass verification. Testing packaged resource loading on Android hardware or the emulator remains a separate gate.
+
 Platform owners and acceptance scope are described in [Apple](APPLE.md) and [Android](ANDROID.md).

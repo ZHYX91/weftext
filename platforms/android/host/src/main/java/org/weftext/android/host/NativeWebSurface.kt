@@ -15,10 +15,13 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** The composition root must supply the real shared owner; there is no default handler. */
 interface NativeSurfaceHost {
+    /** Trusted package input from the exact App asset export; never read from the WebView. */
+    val nativeAssetManifestSha256: String
     fun opened(generation: String, messageObject: String)
     /** Exact UTF-8, never JNI modified-UTF8 String or a normalized/reencoded Core body. */
     fun dispatch(message: ByteArray, reply: (ByteArray) -> Unit)
@@ -32,10 +35,13 @@ interface NativeSurfaceHost {
 
 @SuppressLint("SetJavaScriptEnabled")
 class NativeWebSurface(private val activity: Activity, private val host: NativeSurfaceHost) {
+    private val bundled = BundledAssets(activity.assets, host.nativeAssetManifestSha256)
     val view = WebView(activity)
     private val guard = SurfaceGuard()
     private val inflight = AtomicInteger()
-    private val bundled = BundledAssets(activity.assets)
+    private val entryPending = AtomicBoolean()
+    private val entryVerified = AtomicBoolean()
+    private var loadRequested = false
     private var loaded = false
     private var pendingScroll: Pair<Int, Int>? = null
     init {
@@ -57,7 +63,7 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
           WebViewCompat.addWebMessageListener(view, guard.objectName, setOf(SurfaceGuard.ORIGIN)) {
                 _, message, origin, mainFrame, reply ->
-            if (!guard.accepts(origin.toString(), mainFrame)) return@addWebMessageListener
+            if (!entryVerified.get() || !guard.accepts(origin.toString(), mainFrame)) return@addWebMessageListener
             val text = try { message.data } catch (_: Exception) { null }
                 ?: return@addWebMessageListener
             if (text.length > SurfaceGuard.MAX_MESSAGE_BYTES) {
@@ -97,8 +103,20 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
           }
         } else throw IllegalStateException("webMessageListenerUnavailable")
         view.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse =
-                bundled.response(request.url.toString(), request.method)
+            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse {
+                val url = request.url.toString()
+                if (!guard.current()) return BundledAssets.denied()
+                val entry = request.isForMainFrame
+                if (entry && (request.method != "GET" || SurfaceGuard.assetPath(url) != ASSET_ENTRY ||
+                        !entryPending.compareAndSet(true, false))) return BundledAssets.denied()
+                val response = bundled.response(url, request.method, entry)
+                if (entry) {
+                    val verified = response.statusCode == 200
+                    entryVerified.set(verified)
+                    if (!verified) v.post { if (guard.current()) host.transportFailure("bundleEntryUnavailable") }
+                }
+                return response
+            }
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                 if (request.isForMainFrame && request.hasGesture() && request.url.scheme == "https" &&
                     !request.url.host.isNullOrEmpty() && request.url.host != "appassets.androidplatform.net" &&
@@ -107,7 +125,8 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
                 return true // No navigation can carry the privileged bridge elsewhere.
             }
             override fun onPageFinished(v: WebView, url: String) {
-                if (!guard.current() || SurfaceGuard.assetPath(url) != "index.html") return
+                if (loaded || !guard.current() || !entryVerified.get() || SurfaceGuard.assetPath(url) != ASSET_ENTRY)
+                    return
                 loaded = true
                 pendingScroll?.let { (x, y) -> view.scrollTo(x, y) }; pendingScroll = null
                 v.evaluateJavascript("window.dispatchEvent(new CustomEvent('weftext-native-surface'," +
@@ -125,7 +144,13 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
         }
         host.opened(guard.generation, guard.objectName)
     }
-    fun load() { check(guard.current()); view.loadUrl(SurfaceGuard.ORIGIN + "/index.html") }
+    fun load() {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        check(guard.current() && !loadRequested)
+        loadRequested = true
+        entryPending.set(true)
+        view.loadUrl(SurfaceGuard.ORIGIN + ASSET_ENTRY)
+    }
     fun requestBack(onPermitted: () -> Unit) {
         if (guard.current()) host.requestClose { view.post { if (guard.current()) onPermitted() } }
     }
@@ -137,6 +162,8 @@ class NativeWebSurface(private val activity: Activity, private val host: NativeS
     fun retire() {
         if (!guard.current()) return
         guard.retire() // retire before removing listeners or notifying the owner.
+        entryPending.set(false)
+        entryVerified.set(false)
         try {
             runCatching {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))

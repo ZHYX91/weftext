@@ -25,4 +25,8 @@ cargo run --release --locked -p weftext-app --features native-asset-tool --bin w
 
 宿主继续拒绝网络连接、frame、表单、对象和 base URI 变更。允许同源脚本、样式、字体，本地或内联图片，以及同源或 Blob worker，包含真正随包交付的 PDF worker。保留 `nosniff` 和现有页面所有权检查。各平台还须验证脚本、样式、worker 和字体实际从 origin 根路径加载。资源构建成功建立本次字节清单。原生 WebView 运行及[业务传输](NATIVE-HOST.zh-CN.md)分别验收。
 
+## Android 打包
+
+把选定成员和 `manifest.json` 放入 APK 的 `assets/weftext/` 根目录。由原生应用组装入口通过 `NativeSurfaceHost.nativeAssetManifestSha256` 提供原构建固定的摘要。读取端先按摘要核对有上限的清单。每次请求只打开一次对应的 APK 成员，分块核对完整 SHA-256 和长度，再将同一个 `AssetInputStream` 回卷交给 WebView。无法回卷、与清单不符，或超出准确 origin 和路径的资源返回阻止响应。字体随请求读取。主文档只能使用宿主原先明确发起的加载，入口字节核验通过后才启用消息桥。实际 Android 真机或模拟器上的包内资源加载另行验收。
+
 平台所有者与验收范围见 [Apple](APPLE.zh-CN.md) 和 [Android](ANDROID.zh-CN.md)。

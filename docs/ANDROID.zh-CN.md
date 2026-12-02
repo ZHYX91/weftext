@@ -15,7 +15,7 @@ translation_status: source
 
 WebView 只加载 APK assets 的 `https://appassets.androidplatform.net/`。文件/content 访问、混合内容、任意下载、页面权限和网络请求被拒绝；外链只能由实际用户手势交还宿主。消息 listener 同时核实际 origin、实际 main-frame 和存活 generation，不相信 payload 自报。老 generation 的回包被丢弃。每个 surface 最多八个在途请求；输入 96 MiB、回复 256 MiB。字符串严格转标准 UTF-8，非法 surrogate/UTF-8 被拒绝，非 BMP、NUL 和 CRLF 不经 JNI modified UTF-8 或 shell 改写。`weftext-native-surface` 仅通知平台消息对象，不能表示 Core ready。
 
-最终 APK 必须把**同一产品构建**的 `app/dist` 原样打包到 `assets/weftext/`，包括资源与字体，并接正式前端 native transport。当前库不嵌入替代编辑器，不把浏览器 resize 或输入字面拼音当真实移动/IME 验收。
+最终 APK 必须将[同一产品构建导出的原生资源包](NATIVE-ASSETS.zh-CN.md)打包到 `assets/weftext/`，由原生应用组装入口提供产物的清单摘要，并接正式前端 native transport。APK 资源按请求核验后交付。移动端／IME 仍须完成现有预编辑和生命周期验收。
 
 ## SAF 原件与交付
 

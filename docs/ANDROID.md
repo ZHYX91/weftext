@@ -16,7 +16,7 @@ translation_status: synced
 
 WebView loads only APK assets at `https://appassets.androidplatform.net/`. File/content access, mixed content, arbitrary downloads, page permissions and network requests are denied. Only a real user gesture can hand an external link to the host. The listener checks actual origin, actual main frame and live generation, without trusting payload claims. Replies for retired generations are discarded. Each surface permits eight in-flight calls; input is bounded to 96 MiB, replies to 256 MiB. Strict standard UTF-8 rejects malformed surrogates/UTF-8; astral characters, NUL and CRLF are not rewritten through JNI modified UTF-8 or a shell. `weftext-native-surface` announces the platform message object only; it cannot mean Core ready.
 
-The final APK must package the **same product build's** `app/dist` unchanged under `assets/weftext/`, including resources and fonts, and connect the formal frontend native transport. This library embeds no substitute editor. Browser resizing and literal pinyin do not establish actual mobile/IME acceptance.
+The final APK must package the [native asset export from the same product build](NATIVE-ASSETS.md) under `assets/weftext/`, supply the artifact's manifest digest through its native application composition, and connect the formal frontend native transport. Each requested APK asset is verified before delivery. The existing preedit and lifecycle tests still define mobile/IME acceptance.
 
 ## SAF originals and delivery
 
