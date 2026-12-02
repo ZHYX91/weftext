@@ -1,4 +1,4 @@
-//! Process-owned work tracking. Dropping a request/JoinHandle does not make an
+//! Owner-scoped work tracking. Dropping a request/JoinHandle does not make an
 //! accepted Core write, conversion or child process disappear.
 use std::{
     future::Future,
@@ -11,6 +11,8 @@ use tokio::{sync::Notify, task::JoinHandle};
 
 #[derive(Clone, Default)]
 pub(crate) struct Registry(Arc<Inner>);
+
+tokio::task_local! { static OWNER: Registry; }
 
 #[derive(Default)]
 struct Inner {
@@ -28,17 +30,26 @@ impl Drop for Permit {
     }
 }
 
-// A disconnected waiter can no longer observe a JoinError. Keep the outcome
-// with the run that must prove all of its work completed before replying.
-struct QueryJob(Option<Permit>);
-impl QueryJob {
+// A disconnected waiter can no longer observe a JoinError. Keep faults with
+// the owner or Query that needs proof all its accepted work completed.
+struct ObservedJob {
+    permit: Option<Permit>,
+    check: bool,
+}
+impl ObservedJob {
+    fn new(permit: Option<Permit>, check: bool) -> Self {
+        Self { permit, check }
+    }
+
     fn finish(mut self) {
-        self.0.take();
+        self.permit.take();
     }
 }
-impl Drop for QueryJob {
+impl Drop for ObservedJob {
     fn drop(&mut self) {
-        if let Some(permit) = &self.0 {
+        if self.check
+            && let Some(permit) = &self.permit
+        {
             permit.0.mark_failed();
         }
     }
@@ -77,9 +88,15 @@ impl Registry {
     }
 }
 
-pub(crate) fn registry() -> &'static Registry {
+fn process_registry() -> &'static Registry {
     static REGISTRY: OnceLock<Registry> = OnceLock::new();
     REGISTRY.get_or_init(Registry::default)
+}
+
+pub(crate) fn registry() -> Registry {
+    OWNER
+        .try_with(Clone::clone)
+        .unwrap_or_else(|_| process_registry().clone())
 }
 
 pub(crate) fn fault() {
@@ -87,22 +104,51 @@ pub(crate) fn fault() {
     let _ = crate::query_runs::CURRENT.try_with(|run| run.jobs.mark_failed());
 }
 
+/// Starts an independent root task for its actual owner. It does not inherit
+/// another owner's work registry or Query ticket from the caller.
+pub(crate) fn spawn_owned<F>(
+    runtime: &tokio::runtime::Handle,
+    owner: Registry,
+    future: F,
+) -> JoinHandle<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let job = ObservedJob::new(Some(owner.enter()), true);
+    runtime.spawn(OWNER.scope(owner, async move {
+        let output = future.await;
+        job.finish();
+        output
+    }))
+}
+
 pub(crate) fn spawn<F>(future: F) -> JoinHandle<F::Output>
 where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    let permit = registry().enter();
+    let owner = OWNER.try_with(Clone::clone).ok();
+    let permit = owner
+        .as_ref()
+        .map_or_else(|| process_registry().enter(), Registry::enter);
     let query = crate::query_runs::CURRENT.try_with(Arc::clone).ok();
-    let job = QueryJob(query.as_ref().map(|q| q.jobs.enter()));
+    let query_job = ObservedJob::new(query.as_ref().map(|q| q.jobs.enter()), true);
+    let owner_job = ObservedJob::new(Some(permit), owner.is_some());
     tokio::spawn(async move {
-        let _permit = permit;
-        let output = match query {
-            Some(run) => crate::query_runs::CURRENT.scope(run, future).await,
-            None => future.await,
+        let task = async move {
+            let output = match query {
+                Some(run) => crate::query_runs::CURRENT.scope(run, future).await,
+                None => future.await,
+            };
+            query_job.finish();
+            owner_job.finish();
+            output
         };
-        job.finish();
-        output
+        match owner {
+            Some(owner) => OWNER.scope(owner, task).await,
+            None => task.await,
+        }
     })
 }
 
@@ -111,17 +157,29 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
-    let permit = registry().enter();
+    let owner = OWNER.try_with(Clone::clone).ok();
+    let permit = owner
+        .as_ref()
+        .map_or_else(|| process_registry().enter(), Registry::enter);
     let query = crate::query_runs::CURRENT.try_with(Arc::clone).ok();
-    let job = QueryJob(query.as_ref().map(|q| q.jobs.enter()));
+    let query_job = ObservedJob::new(query.as_ref().map(|q| q.jobs.enter()), true);
+    let owner_job = ObservedJob::new(Some(permit), owner.is_some());
     tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        let output = match query {
-            Some(run) => crate::query_runs::CURRENT.sync_scope(run.clone(), || run.read(operation)),
-            None => operation(),
+        let task = move || {
+            let output = match query {
+                Some(run) => {
+                    crate::query_runs::CURRENT.sync_scope(run.clone(), || run.read(operation))
+                }
+                None => operation(),
+            };
+            query_job.finish();
+            owner_job.finish();
+            output
         };
-        job.finish();
-        output
+        match owner {
+            Some(owner) => OWNER.sync_scope(owner, task),
+            None => task(),
+        }
     })
 }
 
@@ -149,5 +207,52 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn scoped_owner_tracks_nested_work_and_contains_faults() {
+        use std::time::Duration;
+        use tokio::{sync::oneshot, time::timeout};
+
+        let first = Registry::default();
+        let second = Registry::default();
+        let (started, starting) = oneshot::channel();
+        let (release, released) = oneshot::channel();
+        let runtime = tokio::runtime::Handle::current();
+        drop(spawn_owned(&runtime, second.clone(), async move {
+            spawn_blocking(move || {
+                drop(spawn(async move {
+                    started.send(()).unwrap();
+                    released.await.unwrap();
+                }));
+            })
+            .await
+            .unwrap();
+        }));
+        timeout(Duration::from_secs(2), starting)
+            .await
+            .unwrap()
+            .unwrap();
+        first.drain().await.unwrap();
+        spawn_owned(&runtime, first.clone(), async { fault() })
+            .await
+            .unwrap();
+        assert!(first.drain().await.is_err());
+        assert!(
+            timeout(Duration::from_millis(20), second.drain())
+                .await
+                .is_err()
+        );
+        release.send(()).unwrap();
+        timeout(Duration::from_secs(2), second.drain())
+            .await
+            .unwrap()
+            .unwrap();
+        let failed_worker = spawn_owned(&runtime, second.clone(), async {
+            drop(spawn(async { panic!("detached native worker fault") }));
+        });
+        failed_worker.await.unwrap();
+        assert!(second.drain().await.is_err());
+        assert!(Arc::ptr_eq(&registry().0, &process_registry().0));
     }
 }

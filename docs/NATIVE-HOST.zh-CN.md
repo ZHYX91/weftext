@@ -1,0 +1,18 @@
+---
+source_language: zh-CN
+translation_status: source
+---
+
+[English](NATIVE-HOST.md)
+
+# 本地原生业务传输
+
+`weftext_app::local_service::native::NativeLocalHost` 从明确的产品状态目录取得实际本地 Core，使用与本地服务相同的 AppState、业务路由和严格请求解析。它独占原 Core，进程内发起业务，无需 TCP 侦听器。Windows HTTP 入口继续使用现有静态资源、地址、令牌与停止流程。其他平台仍需由各自后端先证明能打开本地 Core。
+
+调用方是可信平台宿主。它用 `issue_surface` 取得 Rust 能力，并将其绑定到实际窗口、WebView、主文档与页面代次。只有平台核过实际来源和页面身份后，才提交这份能力与原始字节。暴露给页面的 owner／surface UUID 只用于关联，无法代替 Rust 能力。请求中的 `schemaVersion` 为 1，`requestId` 为规范小写 v4 UUID，`ownerId`、`ownerGeneration`、`surfaceId`、`surfaceEpoch` 必须与原绑定一致。其余字段为 `kind` 和 `bodyBase64`，后者是原业务正文的规范标准 base64。读取启动状态时正文为空。未知或重复外层字段、身份不符、非规范字节编码均拒绝。
+
+当前接通固定 `capabilities`、`libraryInspect`、`libraryCreate`、`noteCreate`、`open`、`save` 和 `operationStatus`。业务方法与地址从同一 Rust 操作登记表取得。输入无 URL、HTTP 方法、headers 或平台令牌。宿主先核已签发的页面能力与外层绑定，再解码正文。现有 `RequestJson` 在同一业务入口核对原 JSON，包括重复键。原生新建和保存请求必须在首个写入前带原业务 `operationId`。响应回显原身份，含原业务状态 `status`、`contentType` 与 `bodyBase64`。业务成功或拒绝都保留自己的状态和字节。
+
+完整编码输入与回复的上限分别为 96 MiB、256 MiB。owner 限制在途请求数、合计输入字节和未释放的编码回包。业务处理仍按各入口自己的预算运行。原请求和回复释放后，才可复用传输 `requestId`。丢失已接纳请求的回包时，继续按正文内原操作 ID 核验。回包超限记 `resultUnknown`，不能作为发起另一操作的依据。
+
+页面退役只停止该页面新请求及回包交付。已接纳的业务在打开 Host 时使用的原 Tokio runtime 中继续。应用须持有该 runtime 直到排空。关闭接纳后可排空本 owner 已接纳的请求及登记的后续工作。此时原 Core 仍归该 owner，排空不会授予保稿关闭资格。联接 [Apple](APPLE.zh-CN.md) 和 [Android](ANDROID.zh-CN.md) 的实际平台页面仍须接齐持久文件后端、worker、输入冻结与 Core 保稿核验。

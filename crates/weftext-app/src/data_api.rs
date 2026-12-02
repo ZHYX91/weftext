@@ -5738,6 +5738,7 @@ mod tests {
         assert!(output["document"].is_null());
         let retry = crate::create_note(
             State(state.clone()),
+            None,
             crate::RequestJson(crate::CreateNote {
                 extracted_markup: None,
                 root: root.clone(),

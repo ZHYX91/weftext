@@ -747,12 +747,14 @@ async fn library_creation_defaults() -> ApiResult {
 }
 async fn create_library(
     State(state): State<AppState>,
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
     RequestJson(req): RequestJson<CreateLibraryRequest>,
 ) -> ApiResult {
+    let operation_id = local_service::native::NativeBusinessRequest::creation_operation_id(
+        native.is_some(),
+        req.operation_id,
+    )?;
     let receipt = core_call(&state, move |c| {
-        let operation_id = req
-            .operation_id
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         c.create_library_with_options_and_id(req.path, req.options, &operation_id)
     })
     .await?;
@@ -796,12 +798,14 @@ async fn cancel_library_creation(
 }
 async fn create_note(
     State(state): State<AppState>,
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
     RequestJson(req): RequestJson<CreateNote>,
 ) -> ApiResult {
+    let id = local_service::native::NativeBusinessRequest::creation_operation_id(
+        native.is_some(),
+        req.operation_id,
+    )?;
     let (preview, receipt) = core_call(&state, move |c| {
-        let id = req
-            .operation_id
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let receipt = if let Some(markup) = req.extracted_markup {
             let title = weftext_engine::encode_literal(&req.name)
                 .map_err(|e| CoreError::from_engine("invalidName", e))?;

@@ -1,0 +1,19 @@
+---
+source_language: zh-CN
+translation_of: NATIVE-HOST.zh-CN.md
+translation_status: synced
+---
+
+[简体中文](NATIVE-HOST.zh-CN.md)
+
+# Local native business transport
+
+`weftext_app::local_service::native::NativeLocalHost` opens the actual local Core from an explicit product state directory. It shares the local service's AppState, business routes and strict request parser. It holds the original Core exclusively and dispatches calls in-process without a TCP listener. Windows HTTP keeps its existing asset delivery, address and token checks, and shutdown procedure. Other platforms still require a qualified backend before they can open a local Core.
+
+The trusted platform host obtains a Rust capability with `issue_surface` and binds it to the actual window, WebView, main document and document generation. It submits the capability and original bytes only after checking the platform origin and document identity. The owner and surface UUIDs exposed to the page correlate requests and replies. Rust checks the issued capability independently. The request contains `schemaVersion` 1, a canonical lowercase v4 `requestId`, and the exact original `ownerId`, `ownerGeneration`, `surfaceId` and `surfaceEpoch`. Its remaining fields are `kind` and `bodyBase64`, which carries the original business body in canonical standard base64. Startup status takes an empty body. An unknown or duplicate envelope field, mismatched binding or noncanonical encoding is rejected.
+
+The permitted calls are `capabilities`, `libraryInspect`, `libraryCreate`, `noteCreate`, `open`, `save` and `operationStatus`. The existing Rust call registry supplies methods and routes. The input carries no URL, HTTP method, headers or platform token. The host checks the opaque capability and envelope binding before decoding the body. The existing `RequestJson` validates original JSON at the same business entry, including duplicate keys. Native creation and save requests must carry their original business `operationId` before their first mutation. Replies echo the original binding and carry the original business `status`, `contentType` and `bodyBase64`. Successful and rejected business results both retain their original status and bytes.
+
+The complete encoded input and reply limits are 96 MiB and 256 MiB. The owner bounds concurrent requests, aggregate input bytes and wire replies retained for delivery. Each business route still has its own processing budgets. A transport `requestId` cannot be reused until its request and reply have been released. After loss of an accepted reply, inspect the original operation ID from the business body. Exceeding the reply budget yields `resultUnknown` and gives no authority to submit a new operation.
+
+Retiring a surface stops its new requests and reply delivery. Accepted work continues on the Tokio runtime used to open the host. The composition root keeps that runtime alive through drain. Shutdown drains this owner's accepted requests and their registered nested work. It still owns the original Core after draining and only the actual author-input close can establish draft retention. Actual [Apple](APPLE.md) and [Android](ANDROID.md) surfaces still need their persistent backends, workers, input freeze and Core draft verification.
