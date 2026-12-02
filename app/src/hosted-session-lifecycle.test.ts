@@ -537,11 +537,60 @@ test("a Core-consumed cut stays retained after cleanup retry fails instead of ma
   assert.equal(c.hostedWriterRetirements.size, 2); assert.equal(c.hostedWriterRetirements.get(previous.sessionId).waitFor.transmission.inputRevision, 1);
 });
 
+function unavailableHistoryRecord(resource: string) {
+  const request = { resource, operationId: "unavailable-restore" };
+  return { request, status: { ...request, status: "committed", resultStatus: "unavailable" } };
+}
+
+test("unavailable-history review reads the current configured note before any editor opens", async () => {
+  const f = await fixture(), c = f.context, old = c.doc, record = unavailableHistoryRecord(old.resource);
+  const original = { source: "old protected input", baseSource: "old basis", reference: "weftext-node://workspace/original" };
+  c.draftCache.write(old.resource, original);
+  const before = new Map(f.storage), retainedRecord = structuredClone(record);
+  c.doc = undefined;
+  c.draft = undefined;
+  c.source.open = () => assert.fail("read-only review does not adopt an editor");
+  c.retain = () => assert.fail("read-only review does not rewrite the original draft");
+  const fresh = { resource: old.resource, sessionId: "temporary-session", rights: { read: true }, title: "New note",
+    source: "currently authorized saved source", recoveredDraft: "different note's draft not delivered" };
+  const reference = "weftext-node://workspace/current", requests: [string, unknown][] = [];
+  c.requestJson = async (path: string, body: unknown) => {
+    requests.push([path, body]);
+    if (path === "history/status") return record.status;
+    if (path === "open") return fresh;
+    if (path === "navigation/ref") return { resource: fresh.resource, reference };
+    assert.equal(path, "me");
+    return c.identity;
+  };
+  const reviewed = await c.finishUnavailableHistory(record);
+  assert.deepEqual(JSON.parse(JSON.stringify(reviewed)), { status: record.status, title: fresh.title, source: fresh.source, reference });
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [
+    ["history/status", record.request], ["open", { resource: old.resource }], ["navigation/ref", { sessionId: fresh.sessionId }], ["me", null],
+  ]);
+  assert.deepEqual(record, retainedRecord);
+  assert.deepEqual(f.storage, before);
+  assert.equal(c.doc, undefined);
+  assert.equal(c.draft, undefined);
+  assert.equal(c.personalReferences?.size ?? 0, 0);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].url, "/api/hosted/close");
+  assert.deepEqual(JSON.parse(String(f.calls[0].options.body)), { sessionId: fresh.sessionId });
+});
+
+test("unavailable-history review refuses a mismatched receipt before opening any note", async () => {
+  const f = await fixture(), c = f.context, record = unavailableHistoryRecord(c.doc.resource);
+  c.requestJson = async (path: string) => {
+    assert.equal(path, "history/status");
+    return { ...record.status, operationId: "unexpected-receipt" };
+  };
+  await assert.rejects(c.finishUnavailableHistory(record), /原结果交付状态已变化/);
+  assert.equal(f.calls.length, 0);
+});
+
 test("unavailable-history cleanup retains Alice's late open handle when Bob connects and close delivery fails", async () => {
   const f = await fixture(), c = f.context, selected = c.doc;
-  const record = { request: { resource: selected.resource, operationId: "unavailable-restore" }, status: { status: "committed", resultStatus: "unavailable" } };
+  const record = unavailableHistoryRecord(selected.resource);
   const started = deferred<void>(), opened = deferred<any>();
-  c.source.flush = async () => {}; c.history.installStatus = () => {};
   c.requestJson = async (path: string) => {
     if (path === "open") { started.resolve(); return opened.promise; }
     assert.equal(path, "history/status"); return record.status;
@@ -564,18 +613,22 @@ test("unavailable-history cleanup retains Alice's late open handle when Bob conn
   assert.equal(c.doc.sessionId, "bob-current"); assert.equal(c.token, "bob-credential");
 });
 
-test("unavailable-history reference failures and final retention rejection leave the original producer intact", async () => {
-  for (const failure of ["network", "resource", "actor", "retention"] as const) {
+test("unavailable-history reference failures and later authorization changes leave the original producer intact", async () => {
+  for (const failure of ["network", "resource", "actor", "generation"] as const) {
     const f = await fixture(), c = f.context, selected = c.doc, originalDraft = c.draft;
-    const fresh = { ...selected, sessionId: crypto.randomUUID(), source: "saved history source" };
-    const record = { request: { resource: selected.resource, operationId: "unavailable-restore" }, status: { status: "committed", resultStatus: "unavailable" } };
+    const fresh = { ...selected, sessionId: crypto.randomUUID(), source: "saved history source", title: "Current note" };
+    const record = unavailableHistoryRecord(selected.resource);
     const started = deferred<void>(), reply = deferred<any>(), producers: any[] = [];
-    Object.assign(c.source, { flush: async () => {}, open: (...args: any[]) => producers.push(args) });
-    c.history.installStatus = () => {};
-    if (failure === "retention") c.retain = () => Promise.reject(new Error("unavailable history retention failed"));
+    c.source.open = (...args: any[]) => producers.push(args);
+    let observedGeneration: number | undefined;
+    c.authorizationsChanged = (_message: unknown, current: {generation: number}) => { observedGeneration = current.generation; };
     c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; policy?: string }) => {
       if (path === "open") return fresh;
       if (path === "history/status") return record.status;
+      if (path === "me") {
+        assert.equal(failure, "generation");
+        return { ...c.identity, generation: 1 };
+      }
       assert.equal(path, "navigation/ref"); assert.equal(data.sessionId, fresh.sessionId);
       assert.equal(options?.policy, "scoped"); assert.ok(options?.signal instanceof AbortSignal);
       started.resolve(); return reply.promise;
@@ -593,6 +646,7 @@ test("unavailable-history reference failures and final retention rejection leave
     assert.equal(c.doc, expectedDoc); assert.equal(c.draft, originalDraft); assert.equal(c.source.value, "unsaved draft"); assert.deepEqual(producers, []);
     assert.equal(c.personalReferences?.size ?? 0, 0); assert.equal(f.calls.length, 1); assert.equal(JSON.parse(f.calls[0].options.body as string).sessionId, fresh.sessionId);
     assert.equal((f.calls[0].options.headers as Record<string, string>).Authorization, "Bearer alice-credential");
+    assert.equal(observedGeneration, failure === "generation" ? 1 : undefined);
   }
 });
 

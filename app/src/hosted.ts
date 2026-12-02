@@ -23,7 +23,7 @@ import { HostedReview } from "./hosted-review";
 import { HostedOffice } from "./hosted-office";
 import { HostedEditor } from "./hosted-editor";
 import { HostedQuery } from "./hosted-query";
-import { HostedHistory } from "./hosted-history";
+import { HostedHistory, type HostedHistoryUnavailableReview } from "./hosted-history";
 import { PersonalInputRecovery, PERSONAL_COPY_ONLY_SLOT, isPersonalCopy, personalInputText, type BrowserProposalAck, type PersonalInputRecord, type PersonalOriginalRouteProof } from "./personal-input-recovery";
 import { renderPersonalInputs } from "./personal-input-panel";
 import { replayPersonalInput } from "./source-input-origin";
@@ -48,7 +48,7 @@ import type { PanelHost } from "./data-panel";
 import { decodeProcessingDocument } from "./processing-settings-panel";
 import type { StructureReceipt, StructureRequest } from "./hosted-structure-state";
 import { nodeFragmentOrigin, nodeReferenceParts, nodeSourceHash, nodeTargetDraft, sameHostedNodeAudience, type HostedNodeAudience, type HostedNodeBasis, type HostedNodeFragmentResult, type HostedNodeResolution } from "./hosted-navigation-state";
-import { currentHostedHistoryResult, unavailableCommittedHistory, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
+import { currentHostedHistoryResult, hostedHistoryStatus, unavailableCommittedHistory, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
 import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import type { HostedQueryRow } from "./hosted-query-state";
 import { LazyRecognitionPanel } from "./lazy-recognition-panel";
@@ -743,7 +743,14 @@ el("workspace").querySelector("article > .actions")!.append(recognitionButton);
 const ownerBackup = new HostedOwnerBackup(el("owner-backup"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged });
 const history = new HostedHistory(el("history-list"), requestJson, {
     context: () => doc && draft ? { resource: doc.resource, sessionId: doc.sessionId, path: `resource:${doc.resource}`, root: "", baseId: doc.baseId, baseSource: doc.source, source: source.value, serial: source.serial, inputId: source.authorInputId, inputRevision: draftOrder(doc).acknowledged(hostedInput(doc)), dirty: source.value !== doc.source, readOnly: !doc.rights.write || source.viewMode === "read", savePending: !!draft.pending, unresolvedSave: compareRequired } : null,
-    basis: hostedHistoryBasis, pendingChanged: () => { controls(); queries.authorChanged(); knowledgeAuthorChanged(); scheduleCurrentDraft(); }, restored: acknowledgeHistory, finishUnavailable: finishUnavailableHistory,
+    basis: hostedHistoryBasis, pendingChanged: scope => {
+        controls();
+        if (scope === "readOnly")
+            return;
+        queries.authorChanged();
+        knowledgeAuthorChanged();
+        scheduleCurrentDraft();
+    }, restored: acknowledgeHistory, finishUnavailable: finishUnavailableHistory,
 });
 const library = new HostedLibrary(el("library"), requestJson, async (role) => {
     const epoch = requestEpoch;
@@ -1102,58 +1109,41 @@ async function acknowledgeHistory(record: HostedHistoryRecord): Promise<"applied
         }
     }
 }
-async function finishUnavailableHistory(record: HostedHistoryRecord): Promise<void> {
-    const selected = doc, epoch = requestEpoch, captured = sessionAudience();
-    if (!selected || !draft || selected.resource !== record.request.resource || !unavailableCommittedHistory(record))
-        throw new UiError(uiMessage("hostedShell.openOriginalConfigurationQueryFact"));
-    await source.flush();
-    if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-        throw new UiError(uiMessage("hostedShell.objectChangedOriginalFactRetained"));
-    const fresh = await requestJson<Doc>("open", { resource: selected.resource }, { policy: "scoped" });
-    let adopted = false;
+async function finishUnavailableHistory(record: HostedHistoryRecord): Promise<HostedHistoryUnavailableReview> {
+    const audience = personalAudience(), captured = sessionAudience();
+    if (!unavailableCommittedHistory(record))
+        throw new UiError(uiMessage("hostedHistory.finishDeliveryUnavailable"));
+    if (!audience)
+        throw new UiError(uiMessage("hostedShell.reauthenticateOriginalAccount"));
+    const current = () => {
+        if (!sessionAudienceCurrent(captured) || personalAudience() !== audience)
+            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
+    };
+    const { resource, operationId } = record.request;
+    const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource, operationId }, { policy: "scoped" });
+    current();
+    const status = hostedHistoryStatus(record, confirmed);
+    if (status.guardReason || !unavailableCommittedHistory({ ...record, status }))
+        throw new UiError(uiMessage("hostedShell.originalDeliveryStatusChanged"));
+    const fresh = await requestJson<Doc>("open", { resource }, { policy: "scoped" });
+    if (!fresh || typeof fresh.sessionId !== "string" || !fresh.sessionId)
+        throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
+    let reference: string;
     try {
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        const reference = await readDocumentReference(fresh);
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId }, { policy: "currentDocument" });
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        history.installStatus(record, confirmed);
-        if (!unavailableCommittedHistory(record))
-            throw new UiError(uiMessage("hostedShell.originalDeliveryStatusChanged"));
-        await retain();
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        source.personalInputReference(fresh.resource, reference);
-        const retainedSource = source.value;
-        doc = fresh;
-        draft = { ...draft, source: retainedSource };
-        source.open(fresh.sessionId, fresh.resource, retainedSource);
-        source.disabled = !fresh.rights.write;
-        comparisonRereadRequired.delete(fresh);
-        compareRequired = true;
-        el("comparison").hidden = false;
-        setUiText(el("current"), fresh.source);
-        setUiText(el("title"), fresh.title);
-        adopted = true;
-        retain();
-        history.documentChanged();
-        knowledgeAuthorChanged();
-        controls();
-        publishDocumentReference(fresh, reference);
-        queueHostedWriterRetirement(selected,fresh);
-        if (fresh.rights.write) await persistHostedDraft(fresh,retainedSource);
+        current();
+        if (fresh.resource !== resource || fresh.rights?.read !== true || typeof fresh.source !== "string" || typeof fresh.title !== "string")
+            throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
+        reference = await readDocumentReference(fresh);
+        current();
     }
     finally {
-        if (!adopted) {
-            try {
-                await closeOwnedSession(fresh.sessionId,captured);
-            }
-            catch { /* Preserve original evidence when cleanup is unavailable. */ }
-        }
+        try { await closeOwnedSession(fresh.sessionId, captured); }
+        catch { /* Retry only the temporary session's owned cleanup. */ }
     }
+    current();
+    await verifyPersonalIdentity(audience, captured.authorization);
+    current();
+    return { status, reference, source: fresh.source, title: fresh.title };
 }
 async function openQueryResource(resource: string) {
     const epoch = requestEpoch;

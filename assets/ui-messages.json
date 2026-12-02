@@ -12166,8 +12166,13 @@
       "params": {}
     },
     "hostedHistory.unavailableDeliveryFinished": {
-      "zh-CN": "原保存事实及原稿已保留；本页回执应用已结束，当前稿须明确比较，未把旧恢复结果冒作当前稿。",
-      "en-US": "The original save fact and source are retained. Receipt application on this page has ended; compare the current draft explicitly. The old restore result was not presented as the current draft.",
+      "zh-CN": "原保存记录和草稿仍归原笔记。本页回执应用已结束，下方可只读核对当前配置笔记的已保存源码。",
+      "en-US": "The original note keeps its save record and draft. Receipt application is complete for this tab. Review the currently configured note's saved source below.",
+      "params": {}
+    },
+    "hostedHistory.currentConfigurationSourceHeading": {
+      "zh-CN": "当前配置笔记的已保存源码（只读）",
+      "en-US": "Saved source of the currently configured note (read-only)",
       "params": {}
     },
     "hostedHistory.committedResultUnavailable": {
@@ -14693,16 +14698,6 @@
     "hostedShell.restoreResultNoCurrentDeliveryRight": {
       "zh-CN": "原恢复事实仍保留，当前资格不允许交付原结果；未采用旧缓存。",
       "en-US": "The original restore facts are retained, but current eligibility does not allow delivery of the original result. The old cache was not used.",
-      "params": {}
-    },
-    "hostedShell.openOriginalConfigurationQueryFact": {
-      "zh-CN": "请先打开原配置对象并查询原已提交事实，未结束未知操作。",
-      "en-US": "Open the original configuration object and query the original committed facts first. The unknown operation was not closed.",
-      "params": {}
-    },
-    "hostedShell.objectChangedOriginalFactRetained": {
-      "zh-CN": "当前对象已变化，原事实保留。",
-      "en-US": "The current object changed. The original facts are retained.",
       "params": {}
     },
     "hostedShell.rereadObjectOrUserChanged": {

@@ -8,6 +8,11 @@ import { TestDocument } from "./dom.test-support";
 import { StrictJsonError } from "./strict-json";
 import { message, uiTextValue, type UiText } from "./ui-locale";
 
+const stylesheet = new URL("./history-panel.css", import.meta.url).href;
+const hook = registerHooks({ load: (url, context, next) => url === stylesheet
+    ? { format: "module", source: "", shortCircuit: true } : next(url, context) });
+const { HostedHistory } = await import("./hosted-history").finally(() => hook.deregister());
+
 const originalTicket = "52ae1614-324c-4438-9bfe-7e568ef61c16";
 
 function deferred<T>() {
@@ -134,10 +139,6 @@ test("missing open targets, scoped resources and retired coordinates leave the c
 });
 
 test("History recovers the original operation for A while B stays open, and rechecks actor revocation", { timeout: 5000 }, async t => {
-    const stylesheet = new URL("./history-panel.css", import.meta.url).href;
-    const hook = registerHooks({ load: (url, context, next) => url === stylesheet
-        ? { format: "module", source: "", shortCircuit: true } : next(url, context) });
-    const { HostedHistory } = await import("./hosted-history").finally(() => hook.deregister());
     const dom = new TestDocument(), mount = dom.createElement("section");
     dom.body.append(mount);
     const original = { resource: "note-A", operationId: "original-restore", sessionId: "session-A", baseId: "base-A", versionId: "version-A", draftAction: "retain", source: "retained A", serial: 2, sourceHash: "hash-A" } as const;
@@ -195,6 +196,71 @@ test("History recovers the original operation for A while B stays open, and rech
     assert.equal(cleared.length, 1);
     assert.deepEqual(confirmed, [{ ...identity, generation: 2 }]);
     assert.equal(state.sessionId, undefined);
+});
+
+test("History finishes an unavailable receipt before opening an editor and keeps its review out of recovery storage", { timeout: 5000 }, async t => {
+    const dom = new TestDocument(), mount = dom.createElement("section");
+    dom.body.append(mount);
+    const request = { resource: "remapped-slot", operationId: "original-restore", sessionId: "original-session", baseId: "original-base",
+        versionId: "original-version", draftAction: "retain", source: "protected original draft", serial: 2, sourceHash: "hash" } as const;
+    const record: HostedHistoryRecord = { request,
+        basis: { ...request, inputId: "original-input", path: "resource:remapped-slot", root: "", dirty: true, baseSource: "original basis",
+            selectedVersionId: request.versionId, selectedSource: "protected original version" } };
+    const status = { resource: request.resource, operationId: request.operationId, status: "committed", resultStatus: "unavailable" } as const;
+    const key = hostedCachePrefix("history", "fixture", "alice", 1) + "restores";
+    const storage = new Map([[key, JSON.stringify([record])]]);
+    let refuseStorage = false;
+    const sessionStorage = {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+            if (refuseStorage) throw new Error("storage quota");
+            storage.set(key, value);
+        },
+    };
+    for (const [name, value] of [["document", dom], ["sessionStorage", sessionStorage]] as const) {
+        const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+        Object.defineProperty(globalThis, name, { value, configurable: true });
+        t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); });
+    }
+    const { client } = fixture(async path => {
+        assert.equal(path, "/api/hosted/history/status");
+        return Response.json(status);
+    });
+    let pendingChanged: (scope?: "readOnly") => void = () => {};
+    const current = { status, reference: "weftext-node://workspace/current", title: "Current note", source: "currently authorized saved source" };
+    const history = new HostedHistory(mount as unknown as HTMLElement, client.requestJson, {
+        context: () => null, basis: async () => assert.fail("read-only review requires no editor"),
+        restored: async () => assert.fail("the old restore cannot be applied"),
+        finishUnavailable: async original => {
+            assert.deepEqual(original.request, request);
+            return current;
+        },
+        pendingChanged: scope => pendingChanged(scope),
+    });
+    await history.connect("fixture", "alice", 1);
+    const beforeFinish = storage.get(key);
+    const clickFinish = async () => {
+        const finished = deferred<"readOnly" | undefined>();
+        pendingChanged = finished.resolve;
+        const button = mount.find("button", uiTextValue(message("hostedHistory.finishUnavailableDelivery")));
+        assert.equal(button.disabled, false);
+        button.onclick!();
+        assert.equal(await finished.promise, "readOnly");
+    };
+    refuseStorage = true;
+    await clickFinish();
+    assert.equal(storage.get(key), beforeFinish);
+    assert.equal(history.hasPending(request.resource), true);
+    assert.equal(mount.all().some(node => node.dataset.reference === current.reference), false);
+    refuseStorage = false;
+    await clickFinish();
+    const displayed = mount.all().find(node => node.dataset.reference === current.reference);
+    assert.equal(displayed?.find("pre").textContent, current.source);
+    assert.equal(history.hasPending(request.resource), false);
+    assert.deepEqual(JSON.parse(storage.get(key)!), [{ ...record, status, acknowledged: true }]);
+    assert.equal(storage.get(key)!.includes(current.source), false);
+    history.clear(false);
+    assert.equal(mount.all().some(node => node.dataset.reference === current.reference), false);
 });
 
 test("a caller's abort reaches its held identity probe without changing views", { timeout: 5000 }, async () => {

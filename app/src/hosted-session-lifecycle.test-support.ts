@@ -13,7 +13,7 @@ import type { PersonalInputBackend, PersonalInputBundle } from "./personal-input
 import { OrderedDraft } from "./ordered-draft";
 import { applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft } from "./hosted-state";
 import { freezeOriginalAttempt } from "./original-operation";
-import { currentHostedHistoryResult, unavailableCommittedHistory } from "./hosted-history-state";
+import { currentHostedHistoryResult, hostedHistoryStatus, unavailableCommittedHistory } from "./hosted-history-state";
 import { restoreBufferDisposition } from "./history-state";
 
 // Execute the production lifecycle functions and their actual logout/pagehide
@@ -37,7 +37,7 @@ export async function hostedSessionFixture() {
   };
   const context: any = {
     hostedWriterRetirements: new Map(), orderedDrafts:new WeakMap(), OrderedDraft, hostedDocumentDraft, hostedOpenedDraft, qualifyHostedDraft,
-    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, currentHostedHistoryResult, unavailableCommittedHistory, restoreBufferDisposition, crypto,
+    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, currentHostedHistoryResult, hostedHistoryStatus, unavailableCommittedHistory, restoreBufferDisposition, crypto,
     HostedError, ApiError, UiError, uiMessage, locale, uiTextValue, setUiText, setUiAttr, parseUiMessage, decodeRawDiagnostics, decodeErrorCauses, descriptionUiText, errorUiText, displayMessage, uiDisplayParameter, localeDisposals: 0, interfaceLocale: { dispose() { context.localeDisposals++; } }, mountInterfaceLocale() {},
     el, window: { addEventListener(name: string, listener: (event: any) => void) { const prior = listeners.get(name); listeners.set(name, event => { prior?.(event); listener(event); }); } },
     document: { querySelectorAll() { return []; } },

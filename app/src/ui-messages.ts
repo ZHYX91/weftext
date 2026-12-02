@@ -2430,6 +2430,7 @@ export interface MessageParamsMap {
   "hostedHistory.finishUnavailableDelivery": {  };
   "hostedHistory.finishDeliveryUnavailable": {  };
   "hostedHistory.unavailableDeliveryFinished": {  };
+  "hostedHistory.currentConfigurationSourceHeading": {  };
   "hostedHistory.committedResultUnavailable": {  };
   "hostedHistory.originalResultDisclosure": {  };
   "hostedHistory.originalSavedSourceHeading": {  };
@@ -2918,8 +2919,6 @@ export interface MessageParamsMap {
   "hostedShell.objectChangedRestoreReceiptRetained": {  };
   "hostedShell.restoreObjectOrUserChanged": {  };
   "hostedShell.restoreResultNoCurrentDeliveryRight": {  };
-  "hostedShell.openOriginalConfigurationQueryFact": {  };
-  "hostedShell.objectChangedOriginalFactRetained": {  };
   "hostedShell.rereadObjectOrUserChanged": {  };
   "hostedShell.originalDeliveryStatusChanged": {  };
   "hostedShell.selectDocument": {  };
@@ -14365,6 +14364,7 @@ export const messageParamsByNamespace: Readonly<Record<string, Readonly<Record<s
     "finishUnavailableDelivery": null,
     "finishDeliveryUnavailable": null,
     "unavailableDeliveryFinished": null,
+    "currentConfigurationSourceHeading": null,
     "committedResultUnavailable": null,
     "originalResultDisclosure": null,
     "originalSavedSourceHeading": null,
@@ -14990,8 +14990,6 @@ export const messageParamsByNamespace: Readonly<Record<string, Readonly<Record<s
     "objectChangedRestoreReceiptRetained": null,
     "restoreObjectOrUserChanged": null,
     "restoreResultNoCurrentDeliveryRight": null,
-    "openOriginalConfigurationQueryFact": null,
-    "objectChangedOriginalFactRetained": null,
     "rereadObjectOrUserChanged": null,
     "originalDeliveryStatusChanged": null,
     "selectDocument": null,

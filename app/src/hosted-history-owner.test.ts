@@ -11,7 +11,7 @@ import { UiError, message as uiMessage, locale, uiTextValue, setUiText, displayM
 
 const sourcePath = new URL("./hosted.ts", import.meta.url);
 const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(sourcePath, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["acknowledgeHistory", "finishUnavailableHistory", "readDocumentReference", "clearDisplay", "retirePersonalCopy", "sessionAudience", "closeOwnedSession", "releaseViewSessions", "confirmHostedRetirementCuts", "retryHostedRetirements", "capturedDraftAck", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "retireHostedWriters"]);
+const names = new Set(["acknowledgeHistory", "finishUnavailableHistory", "readDocumentReference", "clearDisplay", "retirePersonalCopy", "personalAudience", "sessionAudience", "sessionAudienceCurrent", "closeOwnedSession", "releaseViewSessions", "confirmHostedRetirementCuts", "retryHostedRetirements", "capturedDraftAck", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "retireHostedWriters"]);
 const functions = sourceFile.statements.filter(node => ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text));
 assert.equal(functions.length, names.size, "exercise production shell cleanup consumers");
 const compiled = ts.transpileModule(functions.map(node => node.getText(sourceFile)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
@@ -37,7 +37,7 @@ function fixture() {
     unavailableCommittedHistory, HostedError, UiError, uiMessage, uiTextValue, setUiText, displayMessage, uiDisplayParameter, locale,
     document: { querySelectorAll() { return []; } }, el, AbortSignal, clearTimeout,
     hostedCapture: undefined, captureVersion: 0, capturePanel: document.createElement("section"), interfaceLocale: { dispose() {} }, mountInterfaceLocale() {},
-    verifiedPersonalAudience: "alice-personal", personalControls: { clear() {} }, persistPersonalInputs: async () => undefined,
+    verifiedPersonalAudience: JSON.stringify(["space", "alice"]), personalControls: { clear() {} }, persistPersonalInputs: async () => undefined,
     personalCopyVersion: 0, personalCopyEditor: undefined, personalCopyMount: document.createElement("section"), personalInputList: document.createElement("div"),
     everydayNavigation: { clear() {} }, everydayBar: document.createElement("div"), actionVersion: 0, busy: false, draftTimer: undefined, expiredSessionId: undefined,
     openDocumentTitles: new Map(), openDocumentButtons: new Map(), documentTabs: document.createElement("nav"), closeHostedInspector() {},
@@ -54,6 +54,7 @@ function fixture() {
       if (call.path === "history/status") {
         assert.equal(call.body.resource, initial.resource); return unavailable();
       }
+      if (call.path === "me") return json({ ...context.identity, version: "fixture" });
       if (call.path === "navigation/ref") {
         assert.equal(call.credential, "Bearer alice-credential");
         assert.ok([initial.sessionId, fresh.sessionId].includes(call.body.sessionId));
@@ -84,14 +85,13 @@ function fixture() {
   return { context, initial, fresh, bob, calls, cleared, opened, openStarted, acceptLateClose() { acceptLateClose = true; } };
 }
 
-function historyRecord(entry: "acknowledgeHistory" | "finishUnavailableHistory") {
-  return { request: { resource: "AlicePrivate", operationId: "alice-restore" }, status: { resource: "AlicePrivate", operationId: "alice-restore", status: "committed", resultStatus: entry === "acknowledgeHistory" ? "available" : "unavailable", ...(entry === "acknowledgeHistory" ? { result: { source: "historical Alice" } } : {}) } };
+function historyRecord() {
+  return { request: { resource: "AlicePrivate", operationId: "alice-restore" }, status: { resource: "AlicePrivate", operationId: "alice-restore", status: "committed", resultStatus: "available", result: { source: "historical Alice" } } };
 }
 
-for (const entry of ["acknowledgeHistory", "finishUnavailableHistory"] as const) {
-  test(`${entry} cannot query Alice history using Bob or retire Bob after Alice's late open`, async () => {
-    const f = fixture(), c = f.context, record = historyRecord(entry), originalRecord = structuredClone(record);
-    const pending = c[entry](record), rejected = assert.rejects(pending);
+test("applying a receipt cannot query Alice history using Bob or retire Bob after Alice's late open", async () => {
+    const f = fixture(), c = f.context, record = historyRecord(), originalRecord = structuredClone(record);
+    const pending = c.acknowledgeHistory(record), rejected = assert.rejects(pending);
     await f.openStarted.promise;
     c.clearDisplay(uiMessage("common.close"), true); await c.retryHostedRetirements();
     c.identity = { actor: "bob", deployment: "space", generation: 1 }; c.token = "bob-credential";
@@ -110,16 +110,31 @@ for (const entry of ["acknowledgeHistory", "finishUnavailableHistory"] as const)
     const freshCloses = f.calls.filter(call => call.path === "close" && call.body.sessionId === f.fresh.sessionId);
     assert.ok(freshCloses.length >= 2); assert.ok(freshCloses.every(call => call.credential === "Bearer alice-credential"));
     assert.equal(c.hostedWriterRetirements.size, 0); assert.equal(c.doc, bob); assert.equal(c.draft, bobDraft);
-  });
+});
 
-  test(`${entry} still clears a genuinely current owner's view on history authorization 404`, async () => {
+test("applying a receipt still clears a genuinely current owner's view on history authorization 404", async () => {
     const f = fixture(), c = f.context;
-    const pending = c[entry](historyRecord(entry)), rejected = assert.rejects(pending);
+    const pending = c.acknowledgeHistory(historyRecord()), rejected = assert.rejects(pending);
     await f.openStarted.promise; f.opened.resolve(json(f.fresh)); await rejected; await c.retryHostedRetirements();
     assert.equal(f.calls.filter(call => call.path === "history/status" && call.credential === "Bearer alice-credential").length, 1);
     assert.equal(c.doc, undefined); assert.equal(c.draft, undefined); assert.equal(c.source.value, ""); assert.equal(f.cleared.length, 17);
     assert.ok(f.calls.some(call => call.path === "close" && call.body.sessionId === f.initial.sessionId && call.credential === "Bearer alice-credential"));
     const handle = c.hostedWriterRetirements.get(f.fresh.sessionId);
     assert.ok(handle); assert.equal(handle.audience.credential, "alice-credential"); assert.equal(c.identity.actor, "alice");
-  });
-}
+});
+
+test("unavailable receipt review denial checks the original resource and preserves another open note", async () => {
+  const f = fixture(), c = f.context, record = { ...historyRecord(), status: {
+    resource: f.initial.resource, operationId: "alice-restore", status: "committed", resultStatus: "unavailable",
+  } };
+  const other = { ...f.initial, resource: "Other", sessionId: "alice-other" };
+  c.doc = other;
+  const draft = c.draft;
+  await assert.rejects(c.finishUnavailableHistory(record), error => error instanceof HostedError && error.http === 404);
+  assert.deepEqual(f.calls.map(call => [call.path, call.body]), [
+    ["history/status", record.request], ["me", undefined],
+  ]);
+  assert.equal(c.doc, other);
+  assert.equal(c.draft, draft);
+  assert.deepEqual(f.cleared, []);
+});
