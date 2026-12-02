@@ -31,7 +31,6 @@ ENGINE_TASKS = [":engine:assembleDebug", ":engine:lintDebug", ":engine:compileDe
 TEST_CLASS = "org.weftext.android.host.FrozenWorkerBoundaryTest"
 TEST_COUNT = 7
 ENGINE_TEST_CLASS = "org.weftext.android.engine.IsolatedEngineWorkerTest"
-ENGINE_TEST_COUNT = 3
 
 
 def run_owned_windows_tree(command: list[str], environment: dict[str, str], output, record: dict, report: Path) -> int:
@@ -509,7 +508,7 @@ def run_hosted_device(arguments: argparse.Namespace) -> int:
     return hosted.run(state=state, revision=revision, sdk=sdk, java=java, avdmanager=avdmanager, fixture=fixture,
                       current_sources=check()["sources"], entry_sha=digest(Path(__file__)), shared=module,
                       test_class=storage.TEST_CLASS if storage else ENGINE_TEST_CLASS if engine else TEST_CLASS,
-                      test_count=1 if storage else ENGINE_TEST_COUNT if engine else TEST_COUNT,
+                      test_count=1 if storage else len(hosted.ENGINE_TESTS) if engine else TEST_COUNT,
                       engine=device_module("engine_build") if engine or storage else None,
                       storage=storage, storage_sources=storage.source_sha256(ROOT, digest) if storage else None)
 

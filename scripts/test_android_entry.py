@@ -364,6 +364,21 @@ class AndroidEntryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exact installed app"):
                 hosted_runner.core_storage_facts(outcome(fabricated), storage_build, 10210)
 
+    def test_engine_device_entry_uses_the_hosted_runtime_test_inventory(self):
+        arguments = SimpleNamespace(profile="engine", state_root=str(self.root / "state"),
+                                    fixture=str(self.root / "fixture"), sdk=str(self.root / "sdk"),
+                                    avdmanager=str(self.root / "avdmanager"), java_home=str(self.root / "java"))
+        run = Mock(return_value=0)
+        hosted = SimpleNamespace(run=run, ENGINE_TESTS=hosted_runner.ENGINE_TESTS)
+        modules = {"device_runner": SimpleNamespace(_path=Path), "hosted_device_runner": hosted,
+                   "engine_build": engine_build}
+        with (patch.object(android, "device_module", side_effect=lambda name="device_runner": modules[name]),
+              patch.object(android, "github_compile_state", return_value=(Path(arguments.state_root), "a" * 40)),
+              patch.object(android, "absolute_directory", side_effect=Path),
+              patch.object(android, "check", return_value={"sources": {}})):
+            self.assertEqual(android.run_hosted_device(arguments), 0)
+        self.assertEqual(run.call_args.kwargs["test_count"], len(hosted.ENGINE_TESTS))
+
 
 if __name__ == "__main__":
     unittest.main()
