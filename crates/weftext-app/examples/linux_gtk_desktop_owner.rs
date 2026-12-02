@@ -194,10 +194,11 @@ mod desktop {
         let Ok(call) = owner.host.dispatch(&owner.surface, wire) else {
             return 0;
         };
-        let context = context as usize;
+        let context_address = context.expose_provenance();
         owner.runtime.spawn(async move {
-            let context = context as *mut c_void;
-            match call.reply().await {
+            let result = call.reply().await;
+            let context = ptr::with_exposed_provenance_mut(context_address);
+            match result {
                 Ok(reply) => unsafe { complete(context, 1, reply.as_bytes().into()) },
                 Err(error) => unsafe { complete(context, 0, error.code().as_bytes().into()) },
             }
