@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Request, State},
+    extract::{DefaultBodyLimit, FromRequest, Request, State},
     http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -925,9 +925,23 @@ async fn draft(
 }
 async fn resume_draft(
     State(state): State<AppState>,
-    Json(req): Json<weftext_core::ResumeDraftRequest>,
-) -> ApiResult {
-    core_call(&state, move |core| core.resume_recovered_draft(req)).await?;
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
+    request: Request,
+) -> Result<Json<Value>, Response> {
+    let req: weftext_core::ResumeDraftRequest = if native.is_some() {
+        RequestJson::from_request(request, &state)
+            .await
+            .map(|RequestJson(value)| value)
+            .map_err(IntoResponse::into_response)?
+    } else {
+        Json::from_request(request, &state)
+            .await
+            .map(|Json(value)| value)
+            .map_err(IntoResponse::into_response)?
+    };
+    core_call(&state, move |core| core.resume_recovered_draft(req))
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(Json(json!({"ok":true})))
 }
 async fn recovery(State(state): State<AppState>) -> ApiResult {

@@ -3499,8 +3499,18 @@ struct SettleRequest {
 }
 async fn settle(
     State(state): State<AppState>,
+    native: Option<axum::Extension<crate::local_service::native::NativeBusinessRequest>>,
     RequestJson(request): RequestJson<SettleRequest>,
 ) -> ApiResult {
+    if native
+        .is_some_and(|axum::Extension(native)| !native.permits_settlement(&request.request_kind))
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "nativeLocalOperationUnavailable",
+            UiMessage::error_native_local_operation_unavailable(),
+        ));
+    }
     if request.wire_digest.len() != 64
         || !request.wire_digest.bytes().all(|b| b.is_ascii_hexdigit())
     {

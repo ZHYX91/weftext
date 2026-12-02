@@ -30,17 +30,35 @@ const MAX_SURFACES: usize = 8;
 const MAX_REQUESTS: usize = 8;
 const REPLY_OVERHEAD: usize = 2048;
 const MAX_RAW_REPLY: usize = (MAX_REPLY_BYTES - REPLY_OVERHEAD) / 4 * 3;
-const NATIVE_CALLS: &[CallKind] = &[
-    CallKind::Capabilities,
-    CallKind::LibraryInspect,
-    CallKind::LibraryCreate,
-    CallKind::NoteCreate,
-    CallKind::Open,
-    CallKind::SessionRelease,
-    CallKind::Render,
-    CallKind::Save,
-    CallKind::OperationStatus,
+const NATIVE_CALLS: &[(CallKind, NativeScope)] = &[
+    (CallKind::Capabilities, NativeScope::Any),
+    (CallKind::LibraryInspect, NativeScope::Any),
+    (CallKind::LibraryCreate, NativeScope::Any),
+    (CallKind::NoteCreate, NativeScope::Any),
+    (CallKind::Open, NativeScope::Any),
+    (CallKind::SessionRelease, NativeScope::Any),
+    (CallKind::Render, NativeScope::Controlled),
+    (CallKind::Save, NativeScope::Any),
+    (CallKind::OperationStatus, NativeScope::Any),
+    (CallKind::DraftPersist, NativeScope::Controlled),
+    (CallKind::DraftResume, NativeScope::Controlled),
+    (CallKind::EditorSnapshot, NativeScope::Controlled),
+    (CallKind::EmbeddedQueryDiscover, NativeScope::Controlled),
+    (CallKind::QueryDefinitionPending, NativeScope::Controlled),
+    (CallKind::OperationSettle, NativeScope::Controlled),
 ];
+
+#[derive(Clone, Copy)]
+enum NativeScope {
+    Any,
+    Controlled,
+}
+
+impl NativeScope {
+    fn admits(self, controlled: bool) -> bool {
+        matches!(self, Self::Any) || controlled
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DispatchError {
@@ -309,7 +327,7 @@ impl NativeLocalHost {
             binding: surface.binding(),
             calls: NATIVE_CALLS
                 .iter()
-                .filter_map(|&kind| operation(kind, controlled).ok())
+                .filter_map(|&(kind, _)| operation(kind, controlled).ok())
                 .collect(),
         })
     }
@@ -434,6 +452,13 @@ pub(crate) struct NativeBusinessRequest {
 }
 
 impl NativeBusinessRequest {
+    pub(crate) fn permits_settlement(self, request_kind: &str) -> bool {
+        self.controlled
+            && NATIVE_CALLS.iter().any(|&(kind, _)| {
+                kind.fence_kind() == Some(request_kind) && operation(kind, self.controlled).is_ok()
+            })
+    }
+
     pub(crate) fn creation_operation_id(
         native: bool,
         provided: Option<String>,
@@ -584,11 +609,14 @@ fn decode_body(method: &Method, encoded: &str) -> Result<Vec<u8>, DispatchError>
 }
 
 fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchError> {
-    if !NATIVE_CALLS.contains(&kind) || (kind == CallKind::Render && !controlled) {
+    if !NATIVE_CALLS
+        .iter()
+        .any(|&(candidate, scope)| candidate == kind && scope.admits(controlled))
+    {
         return Err(DispatchError::OperationUnavailable);
     }
     let (method, path) = kind
-        .local_route()
+        .native_local_route()
         .ok_or(DispatchError::OperationUnavailable)?;
     Ok(SurfaceCall { kind, method, path })
 }

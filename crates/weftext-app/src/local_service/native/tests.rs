@@ -113,6 +113,58 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
     );
 }
 
+#[test]
+fn controlled_editor_calls_have_exact_routes_and_leave_other_products_out() {
+    use CallKind::*;
+
+    let routes = [
+        (DraftPersist, "/api/draft"),
+        (DraftResume, "/api/draft/resume"),
+        (EditorSnapshot, "/api/editor-map"),
+        (EmbeddedQueryDiscover, "/api/query/embedded/discover"),
+        (QueryDefinitionPending, "/api/query/definition/pending"),
+        (OperationSettle, "/api/operations/settle"),
+    ];
+    for (kind, path) in routes {
+        assert_eq!(
+            operation(kind, true),
+            Ok(SurfaceCall {
+                kind,
+                method: LocalMethod::Post,
+                path,
+            })
+        );
+        assert_eq!(
+            operation(kind, false),
+            Err(DispatchError::OperationUnavailable)
+        );
+    }
+    for kind in [
+        DraftPersist,
+        DraftResume,
+        EmbeddedQueryDiscover,
+        QueryDefinitionPending,
+    ] {
+        assert_eq!(kind.local_route(), None);
+        assert_eq!(kind.remote_route(), None);
+    }
+    for kind in [SaveAs, QueryRun, StructureSettle, ImportSettle] {
+        assert_eq!(
+            operation(kind, true),
+            Err(DispatchError::OperationUnavailable)
+        );
+    }
+
+    let native = NativeBusinessRequest { controlled: true };
+    for kind in ["save", "newNode", "createLibrary"] {
+        assert!(native.permits_settlement(kind));
+        assert!(!NativeBusinessRequest { controlled: false }.permits_settlement(kind));
+    }
+    for kind in ["saveAs", "capture", "period", "operation", ""] {
+        assert!(!native.permits_settlement(kind));
+    }
+}
+
 #[tokio::test]
 async fn original_status_media_and_binary_body_are_preserved_with_a_delivery_budget() {
     const BINARY: &[u8] = b"\0\xff\r\n";
@@ -225,6 +277,90 @@ async fn json_reply(original: NativeCall) -> (u16, Value) {
         envelope["status"].as_u64().unwrap() as u16,
         serde_json::from_slice(&body).unwrap(),
     )
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn native_editor_settlement_only_fences_admitted_original_attempts() {
+    use sha2::{Digest, Sha256};
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("library");
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("note.typ");
+    std::fs::write(&path, "original source").unwrap();
+    let host = NativeLocalHost::open(directory.path().join("state"), None)
+        .await
+        .unwrap();
+    let surface = host.issue_surface().unwrap();
+    let open = json!({"path": path, "root": root}).to_string();
+    let (status, document) =
+        json_reply(call(&host, &surface, CallKind::Open, open.as_bytes())).await;
+    assert_eq!(status, 200, "{document}");
+    let operation_id = new_id();
+    let save = json!({
+        "sessionId": document["sessionId"], "baseId": document["baseId"],
+        "source": "delayed author input", "operationId": operation_id,
+    })
+    .to_string();
+    let wire_digest = format!("{:x}", Sha256::digest(save.as_bytes()));
+    let body = |kind: &str| {
+        json!({
+            "operationId": operation_id, "requestKind": kind, "wireDigest": wire_digest,
+        })
+        .to_string()
+    };
+    let denied_wire = envelope(surface.binding(), CallKind::OperationSettle, "not base64");
+    assert_eq!(
+        host.dispatch(&surface, denied_wire.to_string().as_bytes())
+            .err(),
+        Some(DispatchError::OperationUnavailable)
+    );
+
+    // Exercise the canonical business boundary with a trusted extension. The
+    // ordinary Windows fixture does not qualify as a controlled composition.
+    let request = |kind| {
+        Request::post("/api/operations/settle")
+            .header(header::CONTENT_TYPE, "application/json")
+            .extension(NativeBusinessRequest { controlled: true })
+            .body(Body::from(body(kind)))
+            .unwrap()
+    };
+    let response = host
+        .router
+        .clone()
+        .call(request("operation"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let rejected: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(rejected["error"]["code"], "nativeLocalOperationUnavailable");
+
+    let status_request = json!({"operationId": operation_id}).to_string();
+    let status = || {
+        call(
+            &host,
+            &surface,
+            CallKind::OperationStatus,
+            status_request.as_bytes(),
+        )
+    };
+    assert_eq!(json_reply(status()).await.1["status"], "unknown");
+
+    let response = host.router.clone().call(request("save")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let settled: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(settled["operationId"], operation_id);
+    assert_eq!(settled["status"], "resolved");
+    assert_eq!(json_reply(status()).await.1["status"], "resolved");
+    let (status, delayed) =
+        json_reply(call(&host, &surface, CallKind::Save, save.as_bytes())).await;
+    assert_eq!(status, 409, "{delayed}");
+    assert_eq!(delayed["error"]["code"], "operationCancelled");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "original source");
+    host.stop_admission_and_drain().await.unwrap();
 }
 
 #[cfg(windows)]

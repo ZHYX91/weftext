@@ -2852,17 +2852,29 @@ struct DefinitionPendingRequest {
 
 async fn pending_definition(
     State(state): State<AppState>,
+    native: Option<axum::Extension<crate::local_service::native::NativeBusinessRequest>>,
     RequestJson(req): RequestJson<DefinitionPendingRequest>,
 ) -> ApiResult {
     writing_api::observe_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
     let loc = location(&state, &req.session_id)?;
+    let req = Arc::new(req);
+    let input = req.clone();
+    let native = native.is_some();
     let result = core_call(&state, move |core| {
         // Query controls may be unavailable while the author still saves the
         // original native source. This lookup must not add a new Save gate.
-        let Ok(definitions) = weftext_data::saved_queries(&req.source) else {
+        let Ok(definitions) = weftext_data::saved_queries(&input.source) else {
             return Ok(json!({"operationId":null,"queryState":"unparsed"}));
         };
-        let owner = core.inventory(&loc.root)?.entries.into_iter().find(|entry| entry.path == loc.path.to_string_lossy() && entry.identity_status == "admitted").and_then(|entry| entry.node_id);
+        let owner = if native {
+            match core.qualified_node_for_session_at(&loc.root, &loc.path, &input.session_id) {
+                Ok(node) => Some(node.owner.node_id),
+                Err(error) if error.code == "identityPending" => None,
+                Err(error) => return Err(error),
+            }
+        } else {
+            core.inventory(&loc.root)?.entries.into_iter().find(|entry| entry.path == loc.path.to_string_lossy() && entry.identity_status == "admitted").and_then(|entry| entry.node_id)
+        };
         let Some(owner) = owner else { return Ok(json!({"operationId":null,"queryState":"unadmitted"})); };
         let mut pending = Vec::new();
         let mut unadmitted = false;
@@ -2878,6 +2890,9 @@ async fn pending_definition(
         Ok(json!({"operationId":pending.first(),"queryState":if unadmitted {"unadmitted"} else if pending.is_empty() {"admitted"} else {"reserved"}}))
     })
     .await?;
+    if native {
+        writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
+    }
     Ok(Json(result))
 }
 
