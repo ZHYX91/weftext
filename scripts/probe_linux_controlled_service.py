@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from _linux_controlled_serve import linux_context, launch_linux_controlled_serve
+from _linux_controlled_serve import RetainedLinuxService, linux_context, launch_linux_controlled_serve
 from package_inputs import parse_json
 
 LIMIT = 16 * 1024 * 1024
@@ -109,15 +109,29 @@ def verify_native_endnote(proposal, marker="PROBENATIVEENDNOTE"):
         raise ValueError("The actual writable endnote definition does not bind the new marker")
 
 
-def run(value):
+def persist_streams(owner):
+    for name, captured in owner.captured_streams().items():
+        with (owner.directory / f"original.{name}.bin").open("xb") as output:
+            output.write(captured)
+
+
+def run(value, *, ready_observer=None, native_stream_evidence=False):
     linux_context()  # Fail unavailable before any service Popen/effect on another OS.
     token = os.environ.get(value["tokenEnvironment"])
     if not token:
         raise ValueError("The prepared fixture's private actor credential is absent")
     args = ["--data-dir", value["dataDir"], "--server-config", value["serverConfig"],
             "--service-enrollment", value["serviceEnrollment"], "--worker-broker-policy", value["workerBrokerPolicy"]]
-    owner = launch_linux_controlled_serve(value["executable"], args,
-        expected_image_sha256=value["imageSha256"], evidence_parent=value["evidenceParent"])
+    try:
+        owner = launch_linux_controlled_serve(value["executable"], args,
+            expected_image_sha256=value["imageSha256"], evidence_parent=value["evidenceParent"])
+    except RetainedLinuxService as failure:
+        if native_stream_evidence:
+            try:
+                persist_streams(failure.owner)
+            except OSError as capture_error:
+                failure.add_note(f"Native process stream evidence could not be retained: {capture_error!r}")
+        raise
     result = {"kind": "linux-controlled-business-probe/v1", "passed": False,
               "scope": "Actual Core open, Render and frozen-module Notes proposals; no Save", "checks": [],
               "productAcceptance": False, "gtkDesktopValidated": False, "installationValidated": False,
@@ -126,6 +140,8 @@ def run(value):
               "nativeWorkerCloseoutValidated": False,
               "workerRequestsPassed": {"render": False, "notesModuleProposal": False}}
     try:
+        if ready_observer is not None:
+            ready_observer(owner.ready["base"])
         opened, raw = call(owner.ready["base"], token, "open", {"resource": value["resource"]})
         with (owner.directory / "business-open.json").open("xb") as output:
             output.write(raw)
@@ -190,9 +206,16 @@ def run(value):
             result.update(passed=False, serviceShutdownVerified=False, shutdownFailure=repr(error))
             raise
         finally:
-            with (owner.directory / "business-probe-result.json").open("x", encoding="utf8") as output:
-                json.dump(result, output, ensure_ascii=False, indent=2)
-                output.write("\n")
+            try:
+                if native_stream_evidence:
+                    persist_streams(owner)
+            except OSError as error:
+                result.update(passed=False, streamEvidenceFailure=repr(error))
+                raise
+            finally:
+                with (owner.directory / "business-probe-result.json").open("x", encoding="utf8") as output:
+                    json.dump(result, output, ensure_ascii=False, indent=2)
+                    output.write("\n")
     return owner.directory
 
 

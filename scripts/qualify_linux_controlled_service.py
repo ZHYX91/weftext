@@ -1,0 +1,591 @@
+"""One trusted GitHub Ubuntu VM's real controlled service deployment and receipts."""
+import argparse
+import base64
+import errno
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import select
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
+
+from _linux_controlled_serve import linux_context
+from package_inputs import parse_json
+from probe_linux_controlled_service import NoRedirect, fixture, run as run_probe
+
+
+PYTHON = "/usr/bin/python3"
+CGROUP = Path("/sys/fs/cgroup")
+CHECKOUT = Path(__file__).resolve().parents[1]
+CONTROLLERS = "cpu memory pids"
+DEPLOYMENT = "linux-qualification"
+TOKEN_ENV = "WEFTEXT_LINUX_FIXTURE_ACTOR_TOKEN"
+SCRIPTS = ("qualify_linux_controlled_service.py", "linux_service_enrollment.py",
+           "probe_linux_controlled_service.py", "_linux_controlled_serve.py", "_cli_serve.py",
+           "package_inputs.py")
+IMAGES = {"weftext-cli": "target/debug/weftext-cli", "broker": "target/debug/weftext-worker-broker",
+          "seed": "target/debug/examples/seed_linux_controlled_service"}
+SYSTEMD_FIELDS = ("Id", "Description", "ControlGroup", "LoadState", "ActiveState", "SubState",
+                  "MainPID", "ExecMainCode", "ExecMainStatus", "Result")
+EVIDENCE_LIMIT = 16 * 1024 * 1024
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def json_file(path, limit=1048576):
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    require(len(data) <= limit, f"Overlong receipt {path.name}")
+    return parse_json(data)
+
+
+def new(path, value, *, gid=None):
+    with path.open("xb") as stream:
+        stream.write(json.dumps(value, indent=2).encode("utf-8") + b"\n")
+        if gid is not None:
+            os.fchown(stream.fileno(), 0, gid)
+            os.fchmod(stream.fileno(), 0o440)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def command(*argv, timeout=30, **kwargs):
+    return subprocess.run(argv, timeout=timeout, check=True, **kwargs)
+
+
+def output(*argv, timeout=30):
+    return command(*argv, timeout=timeout, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def user_command(user, *argv):
+    return ["/usr/bin/setpriv", "--reuid", str(user["uid"]), "--regid", str(user["gid"]),
+            "--clear-groups", "--inh-caps=-all", "--ambient-caps=-all", "--bounding-set=-all",
+            "--no-new-privs", "--", *argv]
+
+
+def private_env(**extra):
+    return {"PATH": "/usr/sbin:/usr/bin", "HOME": "/nonexistent", "LANG": "C.UTF-8", **extra}
+
+
+def paths(run_id):
+    require(re.fullmatch(r"[0-9]{1,15}-[0-9]{1,4}", run_id), "Expected an exact numeric GitHub run/attempt")
+    unit = f"weftext-ci-{run_id}.service"
+    coordinates = f"/system.slice/{unit}"
+    return Path(f"/var/lib/weftext-ci-{run_id}"), unit, coordinates, CGROUP / coordinates.lstrip("/")
+
+
+def trusted_guest(runner):
+    require(runner == "github-hosted" and sys.platform == "linux" and os.geteuid() == 0
+            and os.uname().machine == "x86_64" and "microsoft" not in os.uname().release.lower()
+            and Path("/run/systemd/system").is_dir(), "Administrator work requires the GitHub Linux VM")
+
+
+def install_inputs(stage, report):
+    for name in SCRIPTS:
+        source = CHECKOUT / "scripts" / name
+        installed = stage / name
+        with source.open("rb") as reader, installed.open("xb") as writer:
+            shutil.copyfileobj(reader, writer)
+        installed.chmod(0o644)
+    images = {}
+    for name, relative in IMAGES.items():
+        source = CHECKOUT / relative
+        installed = stage / name
+        with source.open("rb") as reader, installed.open("xb") as writer:
+            shutil.copyfileobj(reader, writer)
+        installed.chmod(0o755)
+        images[name] = digest(installed)
+    report["imageSha256"] = images
+
+
+def create_principals(stage, report):
+    import pwd
+    users = {}
+    tail = hashlib.sha256(stage.name.encode()).hexdigest()[:12]
+    for role in ("service", "worker", "client"):
+        name = f"wf-{role}-{tail}"
+        command("/usr/sbin/useradd", "--system", "--user-group", "--no-create-home",
+                "--shell", "/usr/sbin/nologin", name)
+        account = pwd.getpwnam(name)
+        users[role] = {"name": name, "uid": account.pw_uid, "gid": account.pw_gid}
+        report["createdPrincipals"] = users
+    require(len({user["uid"] for user in users.values()}) == 3, "Dedicated identities collided")
+    return users
+
+
+def prepare(stage, workers, report):
+    from linux_service_enrollment import inspect_identity, open_directory
+    parent = open_directory(stage.parent, administrator=True)
+    try:
+        root_identity = inspect_identity(parent)
+        require(root_identity == inspect_identity(parent), "Parent opaque handle changed")
+    finally:
+        os.close(parent)
+    fs = output("/usr/bin/findmnt", "-n", "-o", "FSTYPE", "--target", str(stage))
+    require(fs in ("ext4", "xfs"), "The actual staged mount is not native ext4/XFS")
+    report["nativeFilesystem"] = {"type": fs, "parentIdentity": root_identity}
+
+    install_inputs(stage, report)
+    users = create_principals(stage, report)
+    root, enrollment, key = stage / "root", stage / "enrollment.json", stage / "device.key"
+    command(PYTHON, "-B", str(stage / "linux_service_enrollment.py"), "--root", str(root),
+            "--service-uid", str(users["service"]["uid"]), "--worker-uid", str(users["worker"]["uid"]),
+            "--client-uid", str(users["client"]["uid"]), "--key", str(key), "--output", str(enrollment))
+    report["enrollmentSha256"] = digest(enrollment)
+    service = users["service"]
+    with (stage / "seed.stderr.log").open("xb") as error:
+        seeded = command(*user_command(service, str(stage / "seed"), str(enrollment),
+                                       str(root / "profile"), str(root / "library")),
+                         stdout=subprocess.PIPE, stderr=error, timeout=45, env=private_env()).stdout
+    seed = parse_json(seeded)
+    require(set(seed) == {"owner", "sourceSha256", "moduleSha256"}, "Unexpected Core seed receipt")
+    node = root / "library/Probe"
+    source_path = node / "Probe.typ"
+    descriptor = os.open(source_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        source_identity = inspect_identity(descriptor)
+        require(source_identity == inspect_identity(descriptor), "The created source opaque handle changed")
+    finally:
+        os.close(descriptor)
+    require(digest(source_path) == seed["sourceSha256"]
+            and digest(node / "weftext-endnotes.typ") == seed["moduleSha256"]
+            and source_identity["filesystem"] == root_identity["filesystem"],
+            "Synthetic Core source or module readback differs")
+    report["coreSeed"] = {**seed, "sourceIdentity": source_identity}
+
+    for leaf, mode in (("socket", 0o755), ("broker-state", 0o700), ("service-evidence", 0o700)):
+        directory = stage / leaf
+        directory.mkdir()
+        directory.chmod(mode)
+    os.chown(stage / "service-evidence", service["uid"], service["gid"])
+    tokens = {role: secrets.token_urlsafe(32) for role in ("author", "client")}
+    hashes = {role: hashlib.sha256(token.encode()).hexdigest() for role, token in tokens.items()}
+    new(stage / "actor-tokens.json", tokens)
+    new(stage / "server.json", {
+        "deployment": DEPLOYMENT, "bind": "127.0.0.1:0", "origin": None, "root": str(root / "library"),
+        "adminTokenSha256": hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+        "files": {"Probe": {"path": "Probe/Probe.typ", "title": "Probe", "editable": True,
+                            "inputs": ["Notes/*"]}},
+        "resourceCollections": {"Notes": {"owner": "Probe", "expectedOwner": seed["owner"],
+                                          "title": "Bundled Notes"}},
+        "users": {"author": {"tokenSha256": hashes["author"], "enabled": True,
+                             "grants": {"Probe": {"read": True, "write": True}},
+                             "resourceCollections": {"Notes": {"read": True}}},
+                  "client": {"tokenSha256": hashes["client"], "enabled": True, "grants": {}}},
+    }, gid=service["gid"])
+    new(stage / "policy.json", {"version": 1, "enrollment": str(enrollment),
+                                "enrollmentSha256": report["enrollmentSha256"],
+                                "enrollmentId": json_file(enrollment)["enrollmentId"],
+                                "socket": str(stage / "socket/broker.sock"),
+                                "stateRoot": str(stage / "broker-state"), "cgroupRoot": str(workers),
+                                "image": str(stage / "weftext-cli"),
+                                "imageSha256": report["imageSha256"]["weftext-cli"]}, gid=service["gid"])
+    new(stage / "fixture.json", {
+        "schemaVersion": 1, "kind": "linux-controlled-service-fixture/v1",
+        "executable": str(stage / "weftext-cli"), "imageSha256": report["imageSha256"]["weftext-cli"],
+        "dataDir": str(root / "profile"), "serverConfig": str(stage / "server.json"),
+        "serviceEnrollment": str(enrollment), "workerBrokerPolicy": str(stage / "policy.json"),
+        "evidenceParent": str(stage / "service-evidence"), "resource": "Probe",
+        "sourceSha256": seed["sourceSha256"], "expectedText": "Linux service acceptance marker.",
+        "tokenEnvironment": TOKEN_ENV,
+    }, gid=service["gid"])
+    new(stage / "principals.json", users)
+
+
+def base_url(value):
+    parsed = urlsplit(value)
+    require(parsed.scheme == "http" and parsed.hostname == "127.0.0.1"
+            and parsed.port and parsed.netloc == f"127.0.0.1:{parsed.port}"
+            and not (parsed.path or parsed.query or parsed.fragment), "Unexpected non-local witness URL")
+    return value
+
+
+def denied(callback):
+    try:
+        callback()
+    except PermissionError as failure:
+        return failure.errno == errno.EACCES
+    return False
+
+
+def witness(stage, route, expected_uid, expected_gid):
+    identity = linux_context()
+    require((identity["uid"], identity["gid"]) == (expected_uid, expected_gid), "Wrong ordinary client")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+        key_denied = denied(lambda: (stage / "device.key").read_bytes())
+        root_denied = denied(lambda: (stage / "root/library/Probe/Probe.typ").read_bytes())
+        broker_denied = denied(lambda: peer.connect(str(stage / "socket/broker.sock")))
+    require(key_denied and root_denied and broker_denied, "The client obtained private OS access")
+    token = sys.stdin.readline(1024).strip()
+    require(re.fullmatch(r"[A-Za-z0-9_-]{43}", token), "Missing bounded synthetic client credential")
+    request = Request(base_url(route) + "/api/hosted/me", headers={"Authorization": "Bearer " + token})
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=12) as response:
+        require(response.status == 200, "Ordinary authenticated client request failed")
+        body = parse_json(response.read(32768))
+    require(body.get("actor") == "client" and body.get("deployment") == DEPLOYMENT
+            and body.get("mode") == "hosted", "Ordinary client did not authenticate as its own actor")
+    print(json.dumps({"ordinaryClient": identity, "authenticatedActor": body["actor"],
+                      "inputAndKeyDenied": True, "brokerSocketDenied": True}), flush=True)
+
+
+def run_service(stage):
+    def announce(base):
+        print(json.dumps({"clientWitness": base_url(base)}), flush=True)
+        require(sys.stdin.readline(32) == "client verified\n", "The ordinary client witness is absent")
+
+    directory = run_probe(fixture(stage / "fixture.json"), ready_observer=announce, native_stream_evidence=True)
+    print(json.dumps({"probeDirectory": directory.name}), flush=True)
+
+
+def wait_until(predicate, seconds, failure):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(0.1)
+    raise RuntimeError(failure)
+
+
+def enable_workers(coordinates, group):
+    actual = Path("/proc/self/cgroup").read_text().strip()
+    require(actual == "0::" + coordinates + "/supervisor", "Original systemd delegation differs")
+    require(not (group / "cgroup.procs").read_text().strip(), "Parent is not an empty domain cgroup")
+    wanted = set(CONTROLLERS.split())
+    for parent in (group, group / "workers"):
+        if parent != group:
+            parent.mkdir(mode=0o755)
+        require(wanted <= set((parent / "cgroup.controllers").read_text().split()),
+                "Requested kernel controllers are absent")
+        (parent / "cgroup.subtree_control").write_text("+cpu +memory +pids", encoding="ascii")
+        require(wanted <= set((parent / "cgroup.subtree_control").read_text().split()),
+                "Worker controllers were not enabled")
+    return group / "workers"
+
+
+def populated(group):
+    return dict(line.split() for line in (group / "cgroup.events").read_text().splitlines())["populated"]
+
+
+def service_with_witness(stage):
+    users, tokens = json_file(stage / "principals.json"), json_file(stage / "actor-tokens.json")
+    launcher = str(stage / "qualify_linux_controlled_service.py")
+    service_args = user_command(users["service"], PYTHON, "-B", launcher, "service", stage.name)
+    with (stage / "service-driver.stderr.log").open("xb") as stderr:
+        process = subprocess.Popen(service_args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=stderr, env=private_env(**{TOKEN_ENV: tokens["author"]}))
+        try:
+            require(select.select([process.stdout], [], [], 60)[0], "The service Ready wait expired")
+            raw = process.stdout.readline(1025)
+            require(len(raw) <= 1024, "Oversized client witness request")
+            ready = parse_json(raw)
+            require(set(ready) == {"clientWitness"}, "Invalid client witness control frame")
+            client = users["client"]
+            with (stage / "ordinary-client.stderr.log").open("xb") as client_error:
+                result = command(*user_command(client, PYTHON, "-B", launcher, "witness", stage.name,
+                                                base_url(ready["clientWitness"]), str(client["uid"]),
+                                                str(client["gid"])), input=(tokens["client"] + "\n").encode(),
+                                 stdout=subprocess.PIPE, stderr=client_error, timeout=15, env=private_env())
+            client_receipt = parse_json(result.stdout)
+            new(stage / "ordinary-client.json", client_receipt)
+            process.stdin.write(b"client verified\n")
+            process.stdin.close()
+            rc = process.wait(timeout=200)
+            result = parse_json(process.stdout.read(2049))
+            require(rc == 0 and set(result) == {"probeDirectory"}
+                    and re.fullmatch(r"linux-service-control-[0-9a-f-]{36}", result["probeDirectory"]),
+                    "The actual controlled service probe failed")
+            evidence = stage / "service-evidence" / result["probeDirectory"]
+            require(not evidence.is_symlink(), "Unexpected linked probe receipt directory")
+            business = json_file(evidence / "business-probe-result.json")
+            lifecycle = json_file(evidence / "lifecycle.json")
+            require(business.get("passed") is True and business.get("serviceShutdownVerified") is True
+                    and business["workerRequestsPassed"] == {"render": True, "notesModuleProposal": True}
+                    and lifecycle.get("shutdownVerified") is True, "Incomplete application or service close proof")
+            return result["probeDirectory"]
+        finally:
+            if not process.stdin.closed:
+                process.stdin.close()
+            try:
+                process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                pass  # The original unit still owns the process and its service children.
+            process.stdout.close()
+
+
+def supervisor(stage, coordinates, group):
+    result = {"brokerCloseout": "not-started", "workerTree": "not-started", "passed": False}
+    broker = None
+    pidfd = None
+    try:
+        workers = enable_workers(coordinates, group)
+        with (stage / "broker.stderr.log").open("xb") as stderr:
+            broker = subprocess.Popen([str(stage / "broker"), str(stage / "policy.json")],
+                                      stdin=subprocess.DEVNULL, stderr=stderr, env=private_env())
+        result.update(brokerPid=broker.pid, brokerCloseout="unknown", workerTree="unknown")
+        pidfd = os.pidfd_open(broker.pid)
+
+        def listener():
+            require(broker.poll() is None, "The original broker exited before admission")
+            path = stage / "socket/broker.sock"
+            return path.exists() and stat.S_ISSOCK(path.lstat().st_mode)
+
+        wait_until(listener, 30, "The broker did not bind the exact socket")
+        result["probeDirectory"] = service_with_witness(stage)
+        result["passed"] = True
+    except BaseException as error:
+        result["failure"] = repr(error)
+    finally:
+        if broker is not None:
+            try:
+                require(pidfd is not None, "Original broker has no held pidfd")
+                rc = broker.poll()
+                if rc is None:
+                    signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+                    rc = broker.wait(timeout=25)
+                require(select.select([pidfd], [], [], 0)[0], "Original broker pidfd did not confirm exit")
+                result.update(brokerCloseout="pidfd-exited-and-reaped", brokerExitCode=rc)
+                require(populated(workers) == "0" and not any(item.is_dir() for item in workers.iterdir()),
+                        "Worker cgroup still has processes or original job coordinates")
+                require(not (stage / "socket/broker.sock").exists(), "Original broker socket was retained")
+                result["workerTree"] = "empty"
+                require(rc == 0, "Original broker exited unsuccessfully")
+            except BaseException as error:
+                result["cleanupFailure"] = repr(error)
+                result["passed"] = False
+            finally:
+                if pidfd is not None:
+                    os.close(pidfd)
+        new(stage / "supervisor.json", result)
+    return 0 if result["passed"] else 1
+
+
+def unit_status(unit):
+    argv = ["/usr/bin/systemctl", "show", "--no-pager", *[f"--property={field}" for field in SYSTEMD_FIELDS], unit]
+    result = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+    data = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    require(data["Id"] == unit and data["LoadState"] in ("loaded", "not-found"),
+            "The expected transient systemd unit cannot be observed")
+    return data
+
+
+def owned_unit(status, unit, coordinates, *, released_group=False):
+    return status["Id"] == unit and status["Description"] == unit and (
+        status["ControlGroup"] == coordinates or released_group and status["ControlGroup"] == "")
+
+
+def administer(args):
+    trusted_guest(args.runner)
+    require(re.fullmatch(r"[0-9a-f]{40}", args.commit) and re.fullmatch(r"[0-9a-f]{40}", args.tree),
+            "Missing exact trusted Git source identity")
+    stage, unit, coordinates, group = paths(args.run_id)
+    os.umask(0o077)
+    stage.mkdir(mode=0o700)
+    stage.chmod(0o755)
+    report = {"kind": "weftext-github-linux-controlled-service/v1", "commit": args.commit, "tree": args.tree,
+              "runAttempt": args.run_id, "imageVersion": args.image, "kernel": os.uname().release,
+              "bootId": Path("/proc/sys/kernel/random/boot_id").read_text().strip(), "unit": unit,
+              "environmentCloseout": "not-started", "passed": False, "fixtureScope": str(stage)}
+    requested = False
+    pidfd = None
+    try:
+        require(output("/usr/bin/findmnt", "-n", "-o", "FSTYPE", "--target", str(CGROUP)) == "cgroup2",
+                "The VM does not expose unified native cgroups")
+        prepare(stage, group / "workers", report)
+        require(unit_status(unit)["LoadState"] == "not-found" and not group.exists(),
+                "A previous unit or cgroup already exists")
+        requested = True
+        report["environmentCloseout"] = "unknown"
+        supervisor_argv = [PYTHON, "-B", str(stage / "qualify_linux_controlled_service.py"),
+                           "supervisor", stage.name]
+        command("/usr/bin/systemd-run", f"--unit={unit}", f"--description={unit}", "--slice=system.slice",
+                "--property=Type=exec", "--property=RemainAfterExit=yes", f"--property=Delegate={CONTROLLERS}",
+                "--property=DelegateSubgroup=supervisor", "--property=KillMode=control-group",
+                "--property=RuntimeMaxSec=330", "--property=TimeoutStopSec=25", "--property=UMask=0077",
+                f"--property=StandardOutput=append:{stage / 'supervisor.stdout.log'}",
+                f"--property=StandardError=append:{stage / 'supervisor.stderr.log'}", *supervisor_argv)
+
+        def bind():
+            status = unit_status(unit)
+            require(owned_unit(status, unit, coordinates), "Transient unit identity differs")
+            return int(status["MainPID"]) or None
+
+        pid = wait_until(bind, 8, "Original transient supervisor PID was not observed")
+        pidfd = os.pidfd_open(pid)
+        proc = Path(f"/proc/{pid}")
+        observed = proc.joinpath("cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+        require(proc.joinpath("cgroup").read_text().strip() == "0::" + coordinates + "/supervisor"
+                and observed == [os.fsencode(arg) for arg in supervisor_argv],
+                "Supervisor PID, executable arguments or original cgroup differ")
+        stat_fields = proc.joinpath("stat").read_text().rsplit(")", 1)[1].split()
+        report["supervisor"] = {"pid": pid, "startTicks": int(stat_fields[19]), "argv": supervisor_argv}
+        require(select.select([pidfd], [], [], 340)[0], "Transient supervisor did not terminate")
+        report["supervisorPidfdExited"] = True
+
+        def terminal():
+            status = unit_status(unit)
+            return status if status["MainPID"] == "0" and status["SubState"] in ("exited", "dead", "failed") else None
+
+        status = wait_until(terminal, 8, "systemd has not confirmed the original supervisor exit")
+        report["unitTerminal"] = status
+        require(owned_unit(status, unit, coordinates, released_group=not group.exists())
+                and status["Result"] == "success"
+                and status["ExecMainCode"] == "1" and status["ExecMainStatus"] == "0"
+                and json_file(stage / "supervisor.json")["passed"] is True,
+                "Original supervisor failed")
+        remaining = populated(group) if group.exists() else "absent"
+        require(remaining in ("0", "absent"), "The original delegated service still has processes")
+        report["delegatedAfterSupervisor"] = remaining
+        report["passed"] = True
+    except BaseException as error:
+        report["failure"] = repr(error)
+    finally:
+        try:
+            if requested:
+                status = unit_status(unit)
+                if status["LoadState"] == "not-found":
+                    require(not group.exists(), "A cgroup remains without its original systemd unit")
+                    report["environmentCloseout"] = "observed-absent"
+                else:
+                    require(owned_unit(status, unit, coordinates, released_group=not group.exists()),
+                            "Refuse cleanup of a different unit")
+                    command("/usr/bin/systemctl", "stop", unit, timeout=35)
+                    closed = unit_status(unit)
+                    require(closed["ActiveState"] in ("inactive", "failed")
+                            and (not group.exists() or populated(group) == "0"),
+                            "Original systemd closeout is unconfirmed")
+                    report["environmentCloseout"] = "stopped-and-empty"
+            report["fixtureDataRetainedInVm"] = True
+        except BaseException as error:
+            report.update(environmentCloseout="unknown", passed=False, cleanupFailure=repr(error))
+        finally:
+            if pidfd is not None:
+                os.close(pidfd)
+            new(stage / "attempt.json", report)
+    print(json.dumps({"passed": report["passed"], "environmentCloseout": report["environmentCloseout"]}))
+    return 0 if report["passed"] else 1
+
+
+def evidence(stage):
+    top = ("attempt.json", "supervisor.json", "ordinary-client.json", "seed.stderr.log",
+           "broker.stderr.log", "supervisor.stdout.log", "supervisor.stderr.log",
+           "service-driver.stderr.log", "ordinary-client.stderr.log")
+    files = [stage / name for name in top]
+    parent = stage / "service-evidence"
+    if parent.is_dir() and not parent.is_symlink():
+        for directory in parent.iterdir():
+            if (directory.is_dir() and not directory.is_symlink()
+                    and re.fullmatch(r"linux-service-control-[0-9a-f-]{36}", directory.name)):
+                names = ("lifecycle.json", "business-open.json", "business-render.json",
+                         "business-notes-map.json", "business-native-notes-proposal.json",
+                         "business-probe-result.json", "business-error.bin")
+                files.extend(directory / name for name in names)
+                files.extend(path for path in directory.iterdir()
+                             if re.fullmatch(r"[a-zA-Z0-9-]+\.(?:stdout|stderr)\.bin", path.name))
+    blocked, filtering_available = [], True
+    try:
+        tokens = stage / "actor-tokens.json"
+        key = stage / "device.key"
+        originals = [value.encode() for value in json_file(tokens).values()] if tokens.is_file() else []
+        if key.is_file():
+            originals.append(key.read_bytes())
+        for original in originals:
+            require(original, "Missing redaction bytes")
+            blocked.extend((original, original.hex().encode(), base64.b64encode(original),
+                            base64.urlsafe_b64encode(original)))
+    except (OSError, ValueError, RuntimeError, AttributeError):
+        filtering_available = False
+    manifest = []
+    with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
+        if not (stage / "attempt.json").is_file():
+            raw = b'{"environmentCloseout":"unconfirmed","attemptReceipt":"absent"}\n'
+            info = tarfile.TarInfo("absence.json")
+            info.size = len(raw)
+            archive.addfile(info, io.BytesIO(raw))
+        for path in files:
+            if not path.is_file() or path.is_symlink():
+                continue
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            with os.fdopen(descriptor, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Unexpected linked evidence")
+                raw = stream.read(EVIDENCE_LIMIT + 1)
+                name = str(path.relative_to(stage))
+                row = {"path": name, "observedOriginalBytes": info.st_size}
+                manifest.append(row)
+                if len(raw) > EVIDENCE_LIMIT or len(raw) != info.st_size:
+                    row.update(status="incomplete-retained-in-vm", observedPrefixSha256=hashlib.sha256(raw).hexdigest())
+                    continue
+                original_hash = hashlib.sha256(raw).hexdigest()
+                row["originalSha256"] = original_hash
+                if not filtering_available:
+                    row["status"] = "redaction-unavailable-retained-in-vm"
+                    continue
+                for secret in blocked:
+                    raw = raw.replace(secret, b"[withheld]")
+                exported_hash = hashlib.sha256(raw).hexdigest()
+                row.update(exportSha256=exported_hash,
+                           status="unchanged" if exported_hash == original_hash else "redacted-original-retained-in-vm")
+                entry = tarfile.TarInfo(name)
+                entry.size = len(raw)
+                archive.addfile(entry, io.BytesIO(raw))
+        contents = json.dumps({"files": manifest}, indent=2).encode("utf-8") + b"\n"
+        entry = tarfile.TarInfo("export-evidence.json")
+        entry.size = len(contents)
+        archive.addfile(entry, io.BytesIO(contents))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("administer", "supervisor", "service", "witness", "evidence"))
+    parser.add_argument("run_id")
+    parser.add_argument("inputs", nargs="*")
+    parser.add_argument("--runner", default="")
+    parser.add_argument("--commit", default="")
+    parser.add_argument("--tree", default="")
+    parser.add_argument("--image", default="")
+    args = parser.parse_args()
+    if args.mode in ("administer", "evidence"):
+        trusted_guest(args.runner)
+        require(not args.inputs, "Unexpected external arguments")
+        if args.mode == "administer":
+            return administer(args)
+        evidence(paths(args.run_id)[0])
+        return 0
+    require(args.run_id.startswith("weftext-ci-"), "Expected the installed private stage")
+    stage, _, coordinates, group = paths(args.run_id.removeprefix("weftext-ci-"))
+    require(Path(__file__).absolute().parent == stage, "The internal role is not in the original private stage")
+    if args.mode == "supervisor":
+        require(os.geteuid() == 0 and not args.inputs, "Expected the owned root supervisor")
+        return supervisor(stage, coordinates, group)
+    if args.mode == "service":
+        require(not args.inputs, "Unexpected service arguments")
+        run_service(stage)
+    else:
+        route, uid, gid = args.inputs
+        witness(stage, route, int(uid), int(gid))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

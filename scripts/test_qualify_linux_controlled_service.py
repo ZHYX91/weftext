@@ -1,0 +1,77 @@
+"""Pure scope and receipt checks for the GitHub Linux deployment harness."""
+import io
+import hashlib
+import json
+import os
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import qualify_linux_controlled_service as qualification
+
+
+class ControlledQualification(unittest.TestCase):
+    def test_exact_run_and_own_unit_coordinates(self):
+        stage, unit, coordinate, group = qualification.paths("123-4")
+        self.assertEqual(stage.name, "weftext-ci-123-4")
+        self.assertEqual(group.name, unit)
+        original = {"Id": unit, "Description": unit, "ControlGroup": coordinate}
+        self.assertTrue(qualification.owned_unit(original, unit, coordinate))
+        pruned = {**original, "ControlGroup": ""}
+        self.assertFalse(qualification.owned_unit(pruned, unit, coordinate))
+        self.assertTrue(qualification.owned_unit(pruned, unit, coordinate, released_group=True))
+        for foreign in ({"Description": "outside"}, {"Id": "other.service"}, {"ControlGroup": "/other"}):
+            with self.subTest(foreign=foreign):
+                self.assertFalse(qualification.owned_unit({**original, **foreign}, unit, coordinate, released_group=True))
+        for bad in ("../123-4", "1-2.service", "1", "01-../2"):
+            with self.subTest(run_id=bad), self.assertRaisesRegex(RuntimeError, "exact numeric"):
+                qualification.paths(bad)
+
+    def test_root_entry_gate_refuses_wsl_and_owned_runner(self):
+        with (
+            patch.object(qualification.sys, "platform", "linux"),
+            patch.object(os, "geteuid", return_value=0, create=True),
+            patch.object(os, "uname", return_value=type("Machine", (), {
+                "machine": "x86_64", "release": "microsoft-wsl2",
+            })(), create=True),
+        ):
+            for runner in ("github-hosted", "self-hosted"):
+                with self.subTest(runner=runner), self.assertRaisesRegex(RuntimeError, "GitHub Linux VM"):
+                    qualification.trusted_guest(runner)
+
+    def test_witness_requires_fixed_loopback_and_rejects_url_credentials(self):
+        self.assertEqual(qualification.base_url("http://127.0.0.1:4312"), "http://127.0.0.1:4312")
+        for address in ("http://127.0.0.1", "http://localhost:4312", "http://127.0.0.1:4312/another",
+                        "http://person@127.0.0.1:4312", "http://127.0.0.1:4312?a=x"):
+            with self.subTest(address=address), self.assertRaisesRegex(RuntimeError, "non-local"):
+                qualification.base_url(address)
+
+    def test_evidence_preserves_absence_and_does_not_export_secrets(self):
+        with tempfile.TemporaryDirectory(prefix="weftext-ci-evidence-test-") as directory:
+            stage = Path(directory)
+            (stage / "actor-tokens.json").write_text(json.dumps({"client": "specific-auth-token"}), encoding="utf-8")
+            (stage / "device.key").write_bytes(b"private-device-key")
+            (stage / "broker.stderr.log").write_bytes(b"failure specific-auth-token private-device-key")
+            capture = io.BytesIO()
+            with (
+                patch.object(qualification.sys, "stdout", type("Output", (), {"buffer": capture})()),
+                patch.object(os, "O_NOFOLLOW", getattr(os, "O_NOFOLLOW", 0), create=True),
+                patch.object(os, "O_CLOEXEC", getattr(os, "O_CLOEXEC", 0), create=True),
+            ):
+                qualification.evidence(stage)
+            capture.seek(0)
+            with tarfile.open(fileobj=capture) as archive:
+                self.assertEqual(archive.getnames(), ["absence.json", "broker.stderr.log", "export-evidence.json"])
+                self.assertEqual(json.load(archive.extractfile("absence.json"))["attemptReceipt"], "absent")
+                exported = archive.extractfile("broker.stderr.log").read()
+                self.assertEqual(exported, b"failure [withheld] [withheld]")
+                manifest = json.load(archive.extractfile("export-evidence.json"))["files"][0]
+                self.assertEqual(manifest["status"], "redacted-original-retained-in-vm")
+                self.assertEqual(manifest["originalSha256"], hashlib.sha256((stage / "broker.stderr.log").read_bytes()).hexdigest())
+                self.assertEqual(manifest["exportSha256"], hashlib.sha256(exported).hexdigest())
+
+
+if __name__ == "__main__":
+    unittest.main()
