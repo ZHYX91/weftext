@@ -58,6 +58,8 @@ GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产�
 
 [Android 工作流](../.github/workflows/android.yml) 有单独的 Engine 编译任务。通过手动运行的 `build_engine` 选项启用，或把包含工作流关注路径变更的准确候选推送到 `test/android-engine-*`。任务先构建同检出的前端并运行可移植 FFI 测试，再调用 `ci-engine-build`。该入口增加 `--rust-bin`，要求安装 Rust 1.99.1 及 `x86_64-linux-android`、`aarch64-linux-android` 目标。状态根为本次独占的 `RUNNER_TEMP/weftext-android-engine-<run>-<attempt>`。入口绑定 NDK Clang、Cargo 锁定源与原前端资源，编译两份 Android API 30 ELF 动态库。它用 NDK 工具核两份库的架构及 `JNI_OnLoad`、`weftext_frozen_worker_v1`，再从 AAR 和 APK 读回原库摘要与测试用的样式、笔记模块字节。新 Cargo 缓存首次需要明确允许依赖下载。默认 OS 门禁保持原入口。
 
+Engine 夹具从 Cargo 产物消息取得实际动态库路径，记录长度、摘要和符号。只有该夹具构建剥离未导出符号，单个 ELF 上限为 384 MiB，压缩的双 ABI instrumentation APK 上限为 800 MiB。目前两份 ELF 各自内嵌完整离线原生字体。这些是夹具预算，正式移动包仍须核验自己的离线资源布局和体积。
+
 通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。`IsolatedEngineWorkerTest` 以三个用例执行五个原 worker，记录动态冻结渲染、缺失文件、Query、原模块 Notes 与类型化失败对应的 Binder PID／UID、回复摘要和终态。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
 
 选择 `run_storage_capability` 或把包含工作流关注路径变更的准确候选推到 `test/android-storage-capability-*`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。

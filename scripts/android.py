@@ -442,7 +442,9 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         record["artifactRoles"] = {} if len(apks) != 1 else {
             fixture_role: {"path": apks[0].relative_to(run).as_posix(), "sha256": digest(apks[0])}}
         if code == 0:
-            record["instrumentationManifest"] = module.instrumentation_manifest(apks[0])
+            record["instrumentationManifest"] = (
+                module.instrumentation_manifest(apks[0], max_apk_bytes=engine_builder.MAX_INSTRUMENTATION_APK)
+                if engine_builder else module.instrumentation_manifest(apks[0]))
             if storage:
                 if record["instrumentationManifest"]["package"] != storage.PACKAGE:
                     raise ValueError("Core capability fixture differs from its fixed instrumentation identity")

@@ -23,6 +23,8 @@ android {
     )
     // Packaging must retain the exact qualified Rust binaries in both containers.
     packaging.jniLibs.keepDebugSymbols += "**/libweftext_frozen_worker_ffi.so"
+    // Compress the dual-ABI test APK on disk without rewriting either ELF.
+    packaging.jniLibs.useLegacyPackaging = true
     lint {
         abortOnError = true
         warningsAsErrors = true

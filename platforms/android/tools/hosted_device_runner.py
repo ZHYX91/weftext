@@ -38,7 +38,9 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
     apk = fixture / "fixture.apk"
     if any(path.is_symlink() or not path.is_file() for path in (receipt, apk)):
         raise ValueError("The compile artifact must contain the two original regular files")
-    if receipt.stat().st_size > 1024 * 1024 or apk.stat().st_size > 256 * 1024 * 1024:
+    engine_fixture = engine is not None and storage is None
+    apk_limit = engine.MAX_INSTRUMENTATION_APK if engine_fixture else 256 * 1024 * 1024
+    if receipt.stat().st_size > 1024 * 1024 or apk.stat().st_size > apk_limit:
         raise ValueError("Hosted fixture input exceeds its expected size budget")
     data = receipt.read_bytes()
     build = json.loads(data)
@@ -56,7 +58,8 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
     role = build.get("artifactRoles", {}).get(role_name, {})
     if role.get("sha256") != actual_sha or build.get("artifacts", {}).get(role.get("path")) != actual_sha:
         raise ValueError("Exact hosted instrumentation APK digest mismatch")
-    manifest = shared.instrumentation_manifest(apk)
+    manifest = (shared.instrumentation_manifest(apk, max_apk_bytes=apk_limit)
+                if engine_fixture else shared.instrumentation_manifest(apk))
     if manifest != build.get("instrumentationManifest"):
         raise ValueError("Hosted instrumentation manifest differs from compile evidence")
     observed = {"apkSha256": actual_sha, "compileReceiptSha256": hashlib.sha256(data).hexdigest(),

@@ -10,6 +10,44 @@ import hosted_device_runner
 
 
 class ArtifactReadback(unittest.TestCase):
+    def test_cargo_qualifies_the_original_emitted_worker_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "crates/weftext-frozen-worker-ffi/Cargo.toml"
+            release = root / "target/x86_64-linux-android/release"
+            worker = release / "deps" / engine_build.LIBRARY
+            log = root / "cargo.log"
+            artifact = {"reason": "compiler-artifact", "manifest_path": str(manifest),
+                        "target": {"name": "weftext_frozen_worker_ffi"},
+                        "filenames": [str(worker)], "fresh": False}
+            def write():
+                log.write_text("\n".join(map(json.dumps, (
+                    {"reason": "compiler-artifact", "manifest_path": str(root / "other/Cargo.toml"),
+                     "filenames": [str(root / engine_build.LIBRARY)]},
+                    artifact, {"reason": "build-finished", "success": True}))), encoding="utf-8")
+            write()
+            self.assertEqual(engine_build.cargo_library(log, manifest, release), worker)
+            artifact["fresh"] = True
+            write()
+            with self.assertRaisesRegex(ValueError, "stale"):
+                engine_build.cargo_library(log, manifest, release)
+            artifact["fresh"] = False
+            artifact["filenames"] = [str(root / engine_build.LIBRARY)]
+            write()
+            with self.assertRaisesRegex(ValueError, "out-of-tree"):
+                engine_build.cargo_library(log, manifest, release)
+
+    def test_a_missing_elf_and_a_real_oversize_elf_are_distinguished(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / engine_build.LIBRARY
+            args = (binary, 62, root / "readelf", {}, root / "elf.log")
+            with self.assertRaisesRegex(ValueError, "absent"):
+                engine_build.qualify_elf(*args)
+            binary.write_bytes(b"small")
+            with self.assertRaisesRegex(ValueError, "size 5 is outside"):
+                engine_build.qualify_elf(*args)
+
     def test_engine_runtime_requires_every_original_worker_identity_and_death(self):
         observations = [
             {"case": case, "kind": kind, "ownerPid": 42, "ownerUid": 12000,

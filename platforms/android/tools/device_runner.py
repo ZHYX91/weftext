@@ -278,9 +278,9 @@ def _strings(data: bytes, offset: int, size: int, header: int) -> list[str]:
     return result
 
 
-def instrumentation_manifest(apk: Path) -> dict[str, str | int]:
+def instrumentation_manifest(apk: Path, *, max_apk_bytes: int = 256 * 1024 * 1024) -> dict[str, str | int]:
     """Pure bounded preview only; aapt2 independently verifies it in the driver."""
-    if apk.stat().st_size > 256 * 1024 * 1024:
+    if apk.stat().st_size > max_apk_bytes:
         raise ValueError("Instrumentation APK budget exceeded")
     with zipfile.ZipFile(apk) as archive:
         manifests = [item for item in archive.infolist() if item.filename == "AndroidManifest.xml"]

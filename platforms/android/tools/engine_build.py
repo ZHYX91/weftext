@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,10 @@ ABIS = {
     "arm64-v8a": ("aarch64-linux-android", 183),
 }
 MAX_LIBRARY = 192 * 1024 * 1024
+# Each Engine test ELF still carries the complete native offline font set.
+# Only the opt-in Engine qualification uses these allowances.
+MAX_ENGINE_LIBRARY = 384 * 1024 * 1024
+MAX_INSTRUMENTATION_APK = 2 * MAX_ENGINE_LIBRARY + 32 * 1024 * 1024
 EXPORTS = {"JNI_OnLoad", "weftext_frozen_worker_v1"}
 RUST_VERSION = "1.99.1"
 FIXTURES = {
@@ -42,9 +47,38 @@ def exports(text: str) -> set[str]:
     return names
 
 
+def cargo_library(log: Path, manifest: Path, release: Path) -> Path:
+    reported = set()
+    finished = []
+    with log.open(encoding="utf-8") as stream:
+        for line in stream:
+            if not line.startswith("{"):
+                continue
+            message = json.loads(line)
+            reason = message.get("reason")
+            if reason == "build-finished":
+                finished.append(message.get("success"))
+            if (reason != "compiler-artifact" or message.get("manifest_path") != str(manifest)
+                    or message.get("target", {}).get("name") != "weftext_frozen_worker_ffi"):
+                continue
+            for filename in message.get("filenames", []):
+                path = Path(filename)
+                if path.name == LIBRARY:
+                    if (message.get("fresh") is not False
+                            or path.parent not in {release, release / "deps"}):
+                        raise ValueError("Cargo reported a stale or out-of-tree isolated Engine artifact")
+                    reported.add(path)
+    if finished != [True] or len(reported) != 1:
+        raise ValueError("Cargo did not report one original isolated Engine shared library")
+    return reported.pop()
+
+
 def qualify_elf(path: Path, machine: int, reader: Path, environment: dict[str, str], log: Path) -> dict:
-    if path.is_symlink() or not path.is_file() or not 64 <= path.stat().st_size <= MAX_LIBRARY:
-        raise ValueError("The exact bounded native worker artifact is absent")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Cargo's isolated Engine artifact is absent or is not a regular file")
+    length = path.stat().st_size
+    if not 64 <= length <= MAX_ENGINE_LIBRARY:
+        raise ValueError(f"Engine ELF size {length} is outside the fixture qualification budget {MAX_ENGINE_LIBRARY}")
     with path.open("rb") as stream:
         header = stream.read(64)
     if header[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", header, 16) != (3, machine):
@@ -60,7 +94,7 @@ def qualify_elf(path: Path, machine: int, reader: Path, environment: dict[str, s
     symbols = exports(observed.stdout.decode("utf-8", errors="strict"))
     if symbols != EXPORTS:
         raise ValueError("Native worker exported ABI and JNI ownership differ from the contract")
-    return {"bytes": path.stat().st_size, "sha256": digest(path), "machine": machine,
+    return {"bytes": length, "sha256": digest(path), "machine": machine,
             "exports": sorted(symbols), "symbolLogSha256": digest(log)}
 
 
@@ -113,7 +147,8 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
         command = [
             str(cargo), "rustc", "--locked", "--release", "--manifest-path", str(root / "Cargo.toml"),
             "--package", "weftext-frozen-worker-ffi", "--lib", "--crate-type", "cdylib",
-            "--target-dir", str(native_root), "--target", target,
+            "--target-dir", str(native_root), "--target", target, "--message-format=json-render-diagnostics",
+            "--config", 'profile.release.strip="symbols"',
         ]
         if not allow_downloads:
             command.append("--offline")
@@ -125,7 +160,11 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
         facts.update(exitCode=code, logSha256=digest(log_path))
         if code != 0:
             raise ValueError(f"Native worker Cargo build failed for {abi}")
-        library = native_root / target / "release" / LIBRARY
+        manifest = root / "crates/weftext-frozen-worker-ffi/Cargo.toml"
+        library = cargo_library(log_path, manifest, native_root / target / "release")
+        regular = library.is_file() and not library.is_symlink()
+        facts["cargoArtifact"] = {"path": str(library), "regular": regular,
+                                  "bytes": library.stat().st_size if regular else None}
         facts.update(qualify_elf(library, machine, reader, native_env, run / f"elf-{abi}.log"))
         destination = jni / abi / LIBRARY
         destination.parent.mkdir(exist_ok=False)
@@ -145,7 +184,7 @@ def verify_packaged(path: Path, prefix: str, expected: dict[str, dict]) -> dict[
             if match is None or match[1] not in expected or match[1] in actual:
                 raise ValueError("Unexpected or duplicate native Engine entry")
             abi = match[1]
-            if entry.file_size != expected[abi]["bytes"] or entry.file_size > MAX_LIBRARY:
+            if entry.file_size != expected[abi]["bytes"] or entry.file_size > MAX_ENGINE_LIBRARY:
                 raise ValueError("Packaged native Engine length differs")
             with archive.open(entry) as stream:
                 actual[abi] = hashlib.file_digest(stream, "sha256").hexdigest()
