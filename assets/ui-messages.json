@@ -5556,6 +5556,26 @@
       "en-US": "The network request did not complete; the original operation outcome still needs to be checked.",
       "params": {}
     },
+    "error.nativeLocalUnavailable": {
+      "zh-CN": "本页面没有原生文档连接。请从应用重新打开。",
+      "en-US": "This page has no native document connection. Reopen it from the app.",
+      "params": {}
+    },
+    "error.nativeLocalOperationUnavailable": {
+      "zh-CN": "此原生窗口不支持该操作。",
+      "en-US": "This native window does not support the operation.",
+      "params": {}
+    },
+    "error.nativeLocalResultUnknown": {
+      "zh-CN": "无法确认原生响应。重试前请核对原操作。",
+      "en-US": "The native reply could not be confirmed. Check the original operation before retrying.",
+      "params": {}
+    },
+    "error.nativeLocalBusy": {
+      "zh-CN": "原生连接没有足够的在途请求容量，请等待其它请求结束或减小此次输入。",
+      "en-US": "The native connection has insufficient capacity for this request. Wait for other requests to finish or reduce this input.",
+      "params": {}
+    },
     "diagnostic.os": {
       "zh-CN": "操作系统",
       "en-US": "Operating system",
@@ -21766,6 +21786,11 @@
     "error.compileServiceUnavailable": {
       "zh-CN": "编译服务不可用",
       "en-US": "The compilation service is unavailable",
+      "params": {}
+    },
+    "error.previewBusy": {
+      "zh-CN": "预览服务仍在处理请求，请稍后重试",
+      "en-US": "The preview service is still processing requests. Try again shortly.",
       "params": {}
     },
     "error.compileSessionUnavailable": {

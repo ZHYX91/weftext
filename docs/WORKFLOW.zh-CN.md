@@ -39,6 +39,8 @@ Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser
 
 前端普通 JSON 与二进制交付分别使用本地 `api`／`apiBlob` 和托管 `requestJson`／`requestBytes`。Query 业务取消单独使用 `queryApi`／`runHostedQuery`，保留同一票据的准备、单次执行及取消确认；面板与内嵌 Query 的 host 分别暴露普通 `request` 与执行 `runQuery`；普通本地请求遇到第三参数直接拒绝，不静默忽略或转为 Query。托管请求的传输期限与失败作用域使用具名选项，预览重试计数由传输内部维护。终止 HTTP 传输不证明业务已取消或作者效果没有发生。
 
+在原生资产保留来源上，本地业务调用须取得当前主文档的宿主桥及 Rust `NativeLocalHost::surface_contract` 投影的合同。原生宿主持有不透明能力，页面发送所选调用类别、准确编码正文，以及原绑定与请求标识。缺少原生接线或操作不可用时，页面显示明确错误。原生 Query 取消须等宿主接通完整票据生命周期后才能使用。页面退役或未收到回执后，仍沿原编号核对 Core 原操作。Windows 回环入口和托管 HTTP 各沿现有传输合同运行。
+
 源码插入范围与批注选区分别传递。引用、普通笔记链接与 LaTeX 使用按钮操作时的实时 UTF-16 编辑范围，折叠光标也是有效插入点；提交给原生引用 API 前才转换成 UTF-8 字节位置。没有编辑光标时保留获权阅读选区或文末插入策略，移动光标与取消预览不产生 Draft 编辑或保存。业务准备仍经既有 Core 确认；浏览器夹具中的 ACK 请求计数不证明物理 Draft 写入。
 
 `scripts/ci_product_scope.py` 保守选择 PR 检查范围。只有 `app/src` 下的 `*.test.ts` 或 CSS、已登记的默认浏览器夹具或文档 Markdown 改动时，运行 Frontend／browser 和 Design 门，Windows 产品门记为跳过。生产前端模块及 HTML 入口共同进入原生宿主嵌入包，因此与共享类型、Rust／Core、构建配置、依赖、打包、CI 和未知路径一样，运行完整 Windows 产品门。选择器不可用、取差异失败或结果缺失时也运行完整门。文件改名同时核对删除和新增路径。`main` 推送与手动任务始终生成并检查完整 Windows 候选，并发设置继续取消过时的同分支运行。

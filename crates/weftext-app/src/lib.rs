@@ -485,35 +485,45 @@ fn remember(state: &AppState, document: &Value) -> Result<(), ErrorDescription> 
     Ok(())
 }
 fn location(state: &AppState, id: &str) -> Result<Location, LocationError> {
-    state
+    with_session_location(state, id, Location::clone)
+}
+
+fn with_session_location<T>(
+    state: &AppState,
+    id: &str,
+    use_location: impl FnOnce(&Location) -> T,
+) -> Result<T, LocationError> {
+    let locations = state
         .locations
         .lock()
-        .map_err(|_| LocationError::Unavailable)?
-        .get(id)
-        .cloned()
-        .ok_or(LocationError::Expired)
+        .map_err(|_| LocationError::Unavailable)?;
+    let location = locations.get(id).ok_or(LocationError::Expired)?;
+    Ok(use_location(location))
 }
 /// Disposable projections have exactly the same Session coordinate. This does
 /// not delete its persisted author Draft or original-operation recovery facts.
 fn forget_session_projection(state: &AppState, session_id: &str) -> Result<(), ApiError> {
+    let mut locations = state.locations.lock().map_err(|_| {
+        ApiError::internal(UiMessage::error_api_lib_session_locations_are_unavailable())
+    })?;
+    locations.remove(session_id);
     state
-        .locations
+        .editor_versions
         .lock()
         .map_err(|_| {
             ApiError::internal(
-                weftext_messages::UiMessage::error_api_lib_session_locations_are_unavailable(),
+                UiMessage::error_api_lib_session_editor_projections_are_unavailable(),
             )
         })?
         .remove(session_id);
     state
         .renders
         .lock()
-        .map_err(|_| ApiError::internal(weftext_messages::UiMessage::error_api_lib_session_render_projections_are_unavailable()))?
-        .remove(session_id);
-    state
-        .editor_versions
-        .lock()
-        .map_err(|_| ApiError::internal(weftext_messages::UiMessage::error_api_lib_session_editor_projections_are_unavailable()))?
+        .map_err(|_| {
+            ApiError::internal(
+                UiMessage::error_api_lib_session_render_projections_are_unavailable(),
+            )
+        })?
         .remove(session_id);
     Ok(())
 }
@@ -1029,67 +1039,65 @@ async fn compile_output(
     }
     let loc = location(&state, &req.session_id)?;
     writing_api::observe_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
-    let environment = writing_api::style_environment(&state, &req.session_id).await?;
-    let citation_inputs = if weftext_engine::inspect_citation_declaration(&compiled_source)
-        .map_err(|e| ApiError::from_engine(StatusCode::BAD_REQUEST, "invalid_request", e))?
-        .is_some()
-    {
-        let root = loc.root.clone();
-        let path = loc.path.clone();
-        let source = compiled_source.clone();
-        let (captured, _evidence) = readonly_evidence::capture_readonly(&state, move |capture| {
-            let mut captured = capture.admitted_compile_snapshot(&root)?;
-            let citations = citation_api::freeze_citations(&mut captured, &source, &path)?;
-            Ok((captured, citations))
-        })
-        .await?;
-        Some(captured)
-    } else {
-        None
-    };
-    let preview = if citation_inputs.is_none() {
-        let session = req.session_id.clone();
-        let source = compiled_source.clone();
-        Some(
-            core_call(&state, move |core| {
-                core.preview_compile_snapshot(&session, &source)
-            })
-            .await?,
+    // Flow and Paged may intentionally arrive together. Queue the small
+    // request before creating a frozen World, with a bounded wait for capacity.
+    let permit = tokio::time::timeout(
+        Duration::from_secs(20),
+        state.render_gate.clone().acquire_owned(),
+    )
+    .await
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "busy",
+            UiMessage::error_preview_busy(),
         )
-    } else {
-        None
-    };
-    let permit = state
-        .render_gate
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))?;
+    })?
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "compiler_unavailable",
+            UiMessage::error_compile_service_unavailable(),
+        )
+    })?;
+    writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
+    let environment = writing_api::style_environment(&state, &req.session_id).await?;
+    let has_citations = weftext_engine::inspect_citation_declaration(&compiled_source)
+        .map_err(|e| ApiError::from_engine(StatusCode::BAD_REQUEST, "invalid_request", e))?
+        .is_some();
+    let session = req.session_id.clone();
+    let source = compiled_source.clone();
+    let root = loc.root.clone();
+    let path = loc.path.clone();
+    // Core capture can outlive a disconnected request. Its result drops the
+    // frozen input before releasing admission if the waiter disappears.
+    let ((files, style, citations), permit) = core_call(&state, move |core| {
+        if has_citations {
+            let mut captured = core.admitted_compile_snapshot(&root, "live")?;
+            let citations = citation_api::freeze_citations(&mut captured, &source, &path);
+            core.release_admitted_cut(&captured.snapshot.cut_id);
+            let citations = citations?;
+            Ok(((captured.files, captured.style, citations), permit))
+        } else {
+            let preview = core.preview_compile_snapshot(&session, &source)?;
+            Ok(((preview.files, preview.style, None), permit))
+        }
+    })
+    .await?;
     let input = WorkerRequest {
         source: compiled_source.clone(),
         path: loc.path,
         root: loc.root,
         paged,
-        style: citation_inputs
-            .as_ref()
-            .and_then(|c| c.0.style.clone())
-            .or_else(|| preview.as_ref().and_then(|preview| preview.style.clone())),
+        style,
         frozen_files: {
             use base64::Engine as _;
-            let files = if let Some(captured) = &citation_inputs {
-                &captured.0.files
-            } else {
-                &preview
-                    .as_ref()
-                    .expect("the non-citation preview was captured")
-                    .files
-            };
             files
-                .iter()
-                .map(|(p, b)| {
+                .into_iter()
+                .map(|(path, bytes)| {
                     (
-                        p.clone(),
-                        base64::engine::general_purpose::STANDARD.encode(b),
+                        path,
+                        base64::engine::general_purpose::STANDARD.encode(bytes),
                     )
                 })
                 .collect()
@@ -1104,32 +1112,47 @@ async fn compile_output(
     output["environmentKey"] = json!(environment.key);
     output["environment"] = json!(environment.key);
     output["sessionId"] = json!(req.session_id);
-    if let Some((_, citations)) = citation_inputs {
+    if has_citations {
         output["citations"] = value(citations)?;
     }
     // A proposed source never becomes the current editor version or its cached
     // projection. Confirmation separately rechecks and patches the original Draft.
     if paged || preview_only {
-        return Ok(Json(output));
-    }
-    let mut cache = state
-        .renders
-        .lock()
-        .map_err(|_| ApiError::internal(UiMessage::error_compile_session_unavailable()))?;
-    let replace = cache.get(&req.session_id).is_none_or(|old| {
-        req.serial > old.serial || req.serial == old.serial && req.source == old.source
-    });
-    if replace {
-        cache.insert(
-            req.session_id,
+        writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
+    } else {
+        record_session_render(
+            &state,
+            &req.session_id,
             RenderCache {
                 source: req.source,
                 serial: req.serial,
                 output: output.clone(),
             },
-        );
+        )?;
     }
     Ok(Json(output))
+}
+
+fn record_session_render(
+    state: &AppState,
+    session_id: &str,
+    projection: RenderCache,
+) -> Result<(), ApiError> {
+    // Keep the location and exact source version live through publication.
+    // Session release uses the same lock order and cannot leave a late cache.
+    with_session_location(state, session_id, |_| {
+        let versions = state
+            .editor_versions
+            .lock()
+            .map_err(|_| ApiError::internal(UiMessage::error_compile_session_unavailable()))?;
+        writing_api::exact_version(&versions, session_id, &projection.source, projection.serial)?;
+        state
+            .renders
+            .lock()
+            .map_err(|_| ApiError::internal(UiMessage::error_compile_session_unavailable()))?
+            .insert(session_id.to_owned(), projection);
+        Ok(())
+    })?
 }
 
 async fn render_frozen_worker(
@@ -1470,6 +1493,60 @@ async fn capture_worker_stream(
 mod worker_capture_tests {
     use super::*;
     use worker_failure::{Kind, StreamCapture, WorkerFailure};
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn local_preview_queues_before_core_capture_and_reports_closed_admission() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("documents");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("note.typ");
+        std::fs::write(&path, "Saved source").unwrap();
+        let mut core = Core::new(temp.path().join("private")).unwrap();
+        let opened = core.open(&path, Some(root.clone())).unwrap();
+        let state = AppState {
+            draft_lane: Default::default(),
+            core: Arc::new(Mutex::new(core)),
+            token: Arc::from("test-token"),
+            port: 0,
+            locations: Default::default(),
+            renders: Default::default(),
+            editor_versions: Default::default(),
+            exports: Default::default(),
+            native_status: Default::default(),
+            render_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            sync_remote: Default::default(),
+            initial: None,
+        };
+        remember(&state, &value(&opened).unwrap()).unwrap();
+        let _core = state.core.lock().unwrap();
+        let _active = state.render_gate.clone().try_acquire_owned().unwrap();
+        let mut request = std::pin::pin!(compile_output(
+            state.clone(),
+            RenderRequest {
+                session_id: opened.session_id,
+                source: "Draft source".into(),
+                serial: 1,
+            },
+            false,
+            None,
+            None,
+        ));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(std::future::Future::poll(request.as_mut(), &mut context).is_pending());
+        state.render_gate.close();
+        let std::task::Poll::Ready(Err(error)) =
+            std::future::Future::poll(request.as_mut(), &mut context)
+        else {
+            panic!("closed admission must resolve even while Core is occupied");
+        };
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code, "compiler_unavailable");
+        assert_eq!(
+            error.explanation,
+            UiMessage::error_compile_service_unavailable()
+        );
+    }
 
     #[cfg(target_os = "linux")]
     #[tokio::test]

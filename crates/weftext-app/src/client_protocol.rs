@@ -21,6 +21,7 @@ pub enum CallKind {
     Capabilities,
     Documents,
     Open,
+    SessionRelease,
     Render,
     EditorSnapshot,
     LibraryInspect,
@@ -86,6 +87,7 @@ impl CallKind {
             Capabilities => (Get, "/api/bootstrap"),
             Documents => return None,
             Open => (Post, "/api/open"),
+            SessionRelease => (Post, "/api/session/release"),
             Render => (Post, "/api/render"),
             EditorSnapshot => (Post, "/api/editor-map"),
             LibraryInspect => (Post, "/api/library/open"),
@@ -341,6 +343,7 @@ mod tests {
             Some((LocalMethod::Post, "/api/save"))
         );
         assert!(CallKind::LibraryCreate.remote_route().is_none());
+        assert!(CallKind::SessionRelease.remote_route().is_none());
     }
 
     #[test]

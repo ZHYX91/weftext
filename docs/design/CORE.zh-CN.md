@@ -368,6 +368,8 @@ producer公布轻量FieldAccessProfile：内部绑定当前exact sourceRevision�
 
 `CompileSnapshot` 保存 exact SourceSnapshot、Environment、完整实际 World dependencies、最终官方 semantic projection/origin map、输出或诊断。合法源/body 编译或投影失败仍保原源、Draft 和可用静态 fields；旧预览不能冒当前。worker 无 ambient 文件/网络/凭据/写权，有可终止的时间/内存/输出预算；无完整追踪不给强资格。编译不会创建身份、保存或隐式调用业务动作。
 
+本地 Flow、Paged 和提案预览在冻结 World 前取得编译名额。排队有时限，等待时仅持有请求输入。调用方断开后，仍在执行的阻塞捕获继续持有名额。启动 worker 后，由原 worker 持有者保留名额直至处理终态。交付仍须通过当前 Draft 和样式核验。
+
 产品错误和计算出的状态说明使用 canonical `UiMessage`（语义 key 与有类型的命名参数），不按机器 code、英文或中文运行时文本推导翻译。`ErrorDescription` 的 `explanation`、`diagnostics`、`causes` 均必填；原始诊断保留原文，并明确标注 `os/json/typst/network/externalTool/dependency` 来源。作者正文、第三方诊断与真实历史原文不进入产品模板。Core 错误另保机器 code、获权 `currentSource` 和类型化 details；普通状态投影不重新公开受保护源码。真正因果链最多 32 项，超出时完整原结构进入既有类型化问题集合，不截断或 panic。并列校验／编译问题不折成因果链或拼接字符串；其预算由原输入及生产边界控制。聚合 details 区分 Data 的真实分类、产品问题与未满足的准确语义证据；解码证据描述不授予写入资格。
 
 JSON 正文路由共用一个请求解析边界：授权 middleware 先于正文，先核 JSON 内容类型，再按原路由字节上限读取原请求。框架字段／语法错误保原 HTTP 状态及原诊断，并使用同一类型化错误 envelope。处理器收到请求前，唯一 Data 严格解析器检查原字节中的全部对象键，包含泛型 Value 和嵌套 JSON；不从已丢失重复键的对象声称验证成功。响应 JSON 不改作请求解析器。原提交回执与后续交付独立，交付错误携带完整获权类型化事实，不覆盖已知提交状态。

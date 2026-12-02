@@ -20,16 +20,24 @@ class ControlledQualification(unittest.TestCase):
         save = {"operationId": operation, "status": "committed", "replyAbandoned": True,
                 "savedSourceSha256": saved_sha, "retainedResultVersions": 1,
                 "revisionId": "33333333-3333-4333-a333-333333333333"}
-        value = {"kind": "weftext-controlled-native-host-qa/v2", "sourceSha256": source_sha,
+        release = {"matchedOriginalSession": True, "staleRenderStatus": 400, "staleRenderCode": "invalid_request",
+                   "staleOpenStatus": 409, "staleOpenCode": "sessionMissing", "freshRenderedHtmlSha256": "a" * 64}
+        value = {"kind": "weftext-controlled-native-host-qa/v3", "sourceSha256": source_sha,
                  "rendered": True, "sameProfileReopened": True, "competingWriterRejected": True,
                  "outsideRootRejected": True, "renderedHtmlSha256": "c" * 64, "assetManifestSha256": "d" * 64,
-                 "nativeSave": save}
+                 "nativeSave": save, "sessionRelease": release}
         self.assertEqual(qualification.verify_native_host(value, source_sha, operation, saved_sha), value)
         for invalid in ({"sourceSha256": "a" * 64}, {"competingWriterRejected": False},
                         {"sameProfileReopened": False}, {"rendered": 1}, {"assetManifestSha256": 4},
-                        {"kind": "weftext-controlled-native-host-qa/v1"}, {"nativeSave": None}):
+                        {"kind": "weftext-controlled-native-host-qa/v2"}, {"nativeSave": None}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "Incomplete"):
                 qualification.verify_native_host({**value, **invalid}, source_sha, operation, saved_sha)
+        for invalid in ({"matchedOriginalSession": False}, {"staleRenderStatus": 200},
+                        {"staleRenderCode": "compiler_unavailable"}, {"staleOpenStatus": 400},
+                        {"staleOpenCode": "outsideRoot"}, {"freshRenderedHtmlSha256": "missing"}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "original session release"):
+                qualification.verify_native_host({**value, "sessionRelease": {**release, **invalid}},
+                                                 source_sha, operation, saved_sha)
         for invalid in ({"operationId": "another"}, {"savedSourceSha256": source_sha},
                         {"replyAbandoned": False}, {"status": "saved"}, {"retainedResultVersions": 2},
                         {"retainedResultVersions": True}, {"revisionId": "missing"}):

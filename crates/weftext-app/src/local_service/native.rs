@@ -30,6 +30,17 @@ const MAX_SURFACES: usize = 8;
 const MAX_REQUESTS: usize = 8;
 const REPLY_OVERHEAD: usize = 2048;
 const MAX_RAW_REPLY: usize = (MAX_REPLY_BYTES - REPLY_OVERHEAD) / 4 * 3;
+const NATIVE_CALLS: &[CallKind] = &[
+    CallKind::Capabilities,
+    CallKind::LibraryInspect,
+    CallKind::LibraryCreate,
+    CallKind::NoteCreate,
+    CallKind::Open,
+    CallKind::SessionRelease,
+    CallKind::Render,
+    CallKind::Save,
+    CallKind::OperationStatus,
+];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DispatchError {
@@ -75,6 +86,22 @@ pub struct SurfaceBinding {
     owner_generation: String,
     surface_id: String,
     surface_epoch: String,
+}
+
+/// Serializable handshake for an admitted surface at the time of the call.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceContract<'a> {
+    schema_version: u32,
+    binding: &'a SurfaceBinding,
+    calls: Vec<SurfaceCall>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct SurfaceCall {
+    kind: CallKind,
+    method: LocalMethod,
+    path: &'static str,
 }
 
 pub struct NativeSurface {
@@ -267,6 +294,26 @@ impl NativeLocalHost {
         })
     }
 
+    pub fn surface_contract<'a>(
+        &self,
+        surface: &'a NativeSurface,
+    ) -> Result<SurfaceContract<'a>, DispatchError> {
+        let admission = self
+            .admission
+            .lock()
+            .map_err(|_| DispatchError::OwnerUnavailable)?;
+        admission.admit_surface(&surface.binding)?;
+        let controlled = self.controlled_workers.is_some();
+        Ok(SurfaceContract {
+            schema_version: WIRE_VERSION,
+            binding: surface.binding(),
+            calls: NATIVE_CALLS
+                .iter()
+                .filter_map(|&kind| operation(kind, controlled).ok())
+                .collect(),
+        })
+    }
+
     /// On a native runtime callback, first validate the opaque surface. Fixed
     /// call kind and exact binding are checked before decoding the business body.
     pub fn dispatch(
@@ -279,19 +326,19 @@ impl NativeLocalHost {
             .map_err(|_| DispatchError::OwnerUnavailable)?
             .admit_surface(&surface.binding)?;
         let envelope = decode_envelope(original, &surface.binding)?;
-        if envelope.kind == CallKind::Render && self.controlled_workers.is_none() {
-            return Err(DispatchError::OperationUnavailable);
-        }
-        let route = operation(envelope.kind)?;
+        let controlled = self.controlled_workers.is_some();
+        let route = operation(envelope.kind, controlled)?;
         let lease = self.reserve(surface, envelope.request_id, original.len())?;
-        let body = decode_body(&route.0, envelope.body_base64)?;
+        let method = match route.method {
+            LocalMethod::Get => Method::GET,
+            LocalMethod::Post => Method::POST,
+        };
+        let body = decode_body(&method, envelope.body_base64)?;
         let mut request = Request::builder()
-            .method(route.0)
-            .uri(route.1)
+            .method(method)
+            .uri(route.path)
             .header(header::CONTENT_TYPE, "application/json")
-            .extension(NativeBusinessRequest {
-                controlled: self.controlled_workers.is_some(),
-            })
+            .extension(NativeBusinessRequest { controlled })
             .body(Body::from(body))
             .map_err(|_| DispatchError::OperationUnavailable)?;
         if let Some(workers) = &self.controlled_workers {
@@ -536,29 +583,14 @@ fn decode_body(method: &Method, encoded: &str) -> Result<Vec<u8>, DispatchError>
         .map_err(|_| DispatchError::EnvelopeInvalid)
 }
 
-fn operation(kind: CallKind) -> Result<(Method, &'static str), DispatchError> {
-    use CallKind::*;
-    if !matches!(
-        kind,
-        Capabilities
-            | LibraryInspect
-            | LibraryCreate
-            | NoteCreate
-            | Open
-            | Render
-            | Save
-            | OperationStatus
-    ) {
+fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchError> {
+    if !NATIVE_CALLS.contains(&kind) || (kind == CallKind::Render && !controlled) {
         return Err(DispatchError::OperationUnavailable);
     }
     let (method, path) = kind
         .local_route()
         .ok_or(DispatchError::OperationUnavailable)?;
-    let method = match method {
-        LocalMethod::Get => Method::GET,
-        LocalMethod::Post => Method::POST,
-    };
-    Ok((method, path))
+    Ok(SurfaceCall { kind, method, path })
 }
 
 #[derive(Serialize)]

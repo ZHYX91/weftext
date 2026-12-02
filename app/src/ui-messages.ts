@@ -1172,6 +1172,10 @@ export interface MessageParamsMap {
   "reminder.failedBeforeCall": {  };
   "error.invalidResponse": {  };
   "error.networkRequest": {  };
+  "error.nativeLocalUnavailable": {  };
+  "error.nativeLocalOperationUnavailable": {  };
+  "error.nativeLocalResultUnknown": {  };
+  "error.nativeLocalBusy": {  };
   "diagnostic.os": {  };
   "diagnostic.json": {  };
   "diagnostic.typst": {  };
@@ -4268,6 +4272,7 @@ export interface MessageParamsMap {
   "error.creationOperationIdRequired": {  };
   "error.previewSourceByteLimit": {  };
   "error.compileServiceUnavailable": {  };
+  "error.previewBusy": {  };
   "error.compileSessionUnavailable": {  };
   "error.frozenCompileInputLimit": {  };
   "error.notesFrozenInputLimit": {  };
@@ -11175,6 +11180,10 @@ export const messageParamsByNamespace: Readonly<Record<string, Readonly<Record<s
     "resourceRead": null,
     "invalidResponse": null,
     "networkRequest": null,
+    "nativeLocalUnavailable": null,
+    "nativeLocalOperationUnavailable": null,
+    "nativeLocalResultUnknown": null,
+    "nativeLocalBusy": null,
     "reopenSource": null,
     "openedSourceBasisUnqualified": null,
     "sourceObjectChangedAfterOpen": null,
@@ -11240,6 +11249,7 @@ export const messageParamsByNamespace: Readonly<Record<string, Readonly<Record<s
     "creationOperationIdRequired": null,
     "previewSourceByteLimit": null,
     "compileServiceUnavailable": null,
+    "previewBusy": null,
     "compileSessionUnavailable": null,
     "frozenCompileInputLimit": null,
     "notesFrozenInputLimit": null,

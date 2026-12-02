@@ -649,13 +649,14 @@ pub(crate) fn observe_snapshot(
     serial: u64,
     source_hash: Option<&str>,
 ) -> Result<(), SnapshotError> {
-    location(state, session_id)?;
-    validate_source(source, source_hash)?;
-    let mut versions = state
-        .editor_versions
-        .lock()
-        .map_err(|_| SnapshotError::EditorUnavailable)?;
-    observe_version(&mut versions, session_id, source, serial)
+    super::with_session_location(state, session_id, |_| {
+        validate_source(source, source_hash)?;
+        let mut versions = state
+            .editor_versions
+            .lock()
+            .map_err(|_| SnapshotError::EditorUnavailable)?;
+        observe_version(&mut versions, session_id, source, serial)
+    })?
 }
 
 /// Check again after worker latency. An earlier request cannot publish a patch
@@ -667,13 +668,14 @@ pub(crate) fn check_snapshot(
     serial: u64,
     source_hash: Option<&str>,
 ) -> Result<(), SnapshotError> {
-    location(state, session_id)?;
-    validate_source(source, source_hash)?;
-    let versions = state
-        .editor_versions
-        .lock()
-        .map_err(|_| SnapshotError::EditorUnavailable)?;
-    exact_version(&versions, session_id, source, serial)
+    super::with_session_location(state, session_id, |_| {
+        validate_source(source, source_hash)?;
+        let versions = state
+            .editor_versions
+            .lock()
+            .map_err(|_| SnapshotError::EditorUnavailable)?;
+        exact_version(&versions, session_id, source, serial)
+    })?
 }
 
 #[derive(Deserialize)]

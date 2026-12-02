@@ -413,13 +413,22 @@ def supervisor(stage, coordinates, group):
 
 def verify_native_host(receipt, source_sha, operation_id, saved_sha):
     require(isinstance(receipt, dict)
-            and receipt.get("kind") == "weftext-controlled-native-host-qa/v2"
+            and receipt.get("kind") == "weftext-controlled-native-host-qa/v3"
             and receipt.get("sourceSha256") == source_sha
             and all(receipt.get(field) is True for field in ("rendered", "sameProfileReopened",
                                                              "competingWriterRejected", "outsideRootRejected"))
             and all(isinstance(receipt.get(field), str) and re.fullmatch(r"[0-9a-f]{64}", receipt[field])
                     for field in ("renderedHtmlSha256", "assetManifestSha256")),
             "Incomplete in-process native Core/render receipt")
+    released = receipt.get("sessionRelease")
+    require(isinstance(released, dict) and released.get("matchedOriginalSession") is True
+            and type(released.get("staleRenderStatus")) is int and released["staleRenderStatus"] == 400
+            and released.get("staleRenderCode") == "invalid_request"
+            and type(released.get("staleOpenStatus")) is int and released["staleOpenStatus"] == 409
+            and released.get("staleOpenCode") == "sessionMissing"
+            and isinstance(released.get("freshRenderedHtmlSha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", released["freshRenderedHtmlSha256"]),
+            "Incomplete original session release and fresh broker render receipt")
     saved = receipt.get("nativeSave")
     require(isinstance(saved, dict) and saved.get("operationId") == operation_id
             and saved.get("status") == "committed" and saved.get("replyAbandoned") is True

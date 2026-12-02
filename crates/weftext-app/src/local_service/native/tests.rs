@@ -79,13 +79,36 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
         decode_body(&Method::GET, "YQ=="),
         Err(DispatchError::EnvelopeInvalid)
     );
-    assert_eq!(operation(CallKind::Save), Ok((Method::POST, "/api/save")));
     assert_eq!(
-        operation(CallKind::Render),
-        Ok((Method::POST, "/api/render"))
+        operation(CallKind::Save, false),
+        Ok(SurfaceCall {
+            kind: CallKind::Save,
+            method: LocalMethod::Post,
+            path: "/api/save",
+        })
     );
     assert_eq!(
-        operation(CallKind::RemoteSyncStart),
+        operation(CallKind::SessionRelease, false),
+        Ok(SurfaceCall {
+            kind: CallKind::SessionRelease,
+            method: LocalMethod::Post,
+            path: "/api/session/release",
+        })
+    );
+    assert_eq!(
+        operation(CallKind::Render, true),
+        Ok(SurfaceCall {
+            kind: CallKind::Render,
+            method: LocalMethod::Post,
+            path: "/api/render",
+        })
+    );
+    assert_eq!(
+        operation(CallKind::Render, false),
+        Err(DispatchError::OperationUnavailable)
+    );
+    assert_eq!(
+        operation(CallKind::RemoteSyncStart, true),
         Err(DispatchError::OperationUnavailable)
     );
 }
@@ -206,6 +229,109 @@ async fn json_reply(original: NativeCall) -> (u16, Value) {
 
 #[cfg(windows)]
 #[tokio::test]
+async fn native_release_retires_exact_sessions_and_keeps_the_original_author_draft() {
+    use crate::{CoreTestFixture, RenderCache, record_session_render, writing_api};
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("library");
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("note.typ");
+    let saved = "original source";
+    let draft = "original source\nretained author input";
+    std::fs::write(&path, saved).unwrap();
+    let host = NativeLocalHost::open(directory.path().join("state"), None)
+        .await
+        .unwrap();
+    let surface = host.issue_surface().unwrap();
+    let mut previous = None;
+
+    for round in 0..3 {
+        let open = json!({"path": path, "root": root}).to_string();
+        let (status, document) =
+            json_reply(call(&host, &surface, CallKind::Open, open.as_bytes())).await;
+        assert_eq!(status, 200, "{document}");
+        let id = document["sessionId"].as_str().unwrap();
+        let base = document["baseId"].as_str().unwrap();
+        assert_ne!(previous.as_deref(), Some(id));
+        assert_eq!(document["source"], saved);
+
+        if round == 0 {
+            let invalid = json!({"sessionId": id, "closePermit": true}).to_string();
+            let (status, _) = json_reply(call(
+                &host,
+                &surface,
+                CallKind::SessionRelease,
+                invalid.as_bytes(),
+            ))
+            .await;
+            assert_eq!(status, 422);
+            let foreign = json!({"sessionId": new_id()}).to_string();
+            let (status, result) = json_reply(call(
+                &host,
+                &surface,
+                CallKind::SessionRelease,
+                foreign.as_bytes(),
+            ))
+            .await;
+            assert_eq!(status, 409, "{result}");
+            assert_eq!(result["error"]["code"], "sessionMissing");
+            host.state
+                .core
+                .lock()
+                .unwrap()
+                .persist_draft_fixture(id, base, draft)
+                .unwrap();
+        } else {
+            assert_eq!(document["recoveredDraft"], draft);
+        }
+
+        // Non-controlled native ports do not expose a compiler. Cache the
+        // exact draft through the same publication path as a real worker.
+        let projection = RenderCache {
+            source: draft.into(),
+            serial: 1,
+            output: json!({"ok":true}),
+        };
+        writing_api::observe_snapshot(&host.state, id, draft, 1, None).unwrap();
+        record_session_render(&host.state, id, projection.clone()).unwrap();
+        assert!(host.state.renders.lock().unwrap().contains_key(id));
+
+        let request = json!({"sessionId": id}).to_string();
+        let (status, result) = json_reply(call(
+            &host,
+            &surface,
+            CallKind::SessionRelease,
+            request.as_bytes(),
+        ))
+        .await;
+        assert_eq!(status, 200, "{result}");
+        assert_eq!(result, json!({"released": true, "sessionId": id}));
+        let (status, repeated) = json_reply(call(
+            &host,
+            &surface,
+            CallKind::SessionRelease,
+            request.as_bytes(),
+        ))
+        .await;
+        assert_eq!(status, 409, "{repeated}");
+        assert_eq!(repeated["error"]["code"], "sessionMissing");
+
+        assert!(host.state.locations.lock().unwrap().is_empty());
+        assert!(host.state.renders.lock().unwrap().is_empty());
+        assert!(host.state.editor_versions.lock().unwrap().is_empty());
+        assert!(writing_api::observe_snapshot(&host.state, id, draft, 2, None).is_err());
+        assert!(record_session_render(&host.state, id, projection).is_err());
+        assert!(host.state.editor_versions.lock().unwrap().is_empty());
+        assert!(host.state.renders.lock().unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+        previous = Some(id.to_owned());
+    }
+
+    host.stop_admission_and_drain().await.unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
 async fn native_host_owns_one_real_core_and_preserves_the_dropped_save_result() {
     use super::super::{LocalService, LocalServiceOptions};
     let directory = tempfile::tempdir().unwrap();
@@ -225,6 +351,28 @@ async fn native_host_owns_one_real_core_and_preserves_the_dropped_save_result() 
         "{competitor}"
     );
     let surface = host.issue_surface().unwrap();
+    assert_eq!(
+        serde_json::to_value(host.surface_contract(&surface).unwrap()).unwrap(),
+        json!({
+            "schemaVersion": 1,
+            "binding": {
+                "ownerId": surface.binding.owner_id,
+                "ownerGeneration": surface.binding.owner_generation,
+                "surfaceId": surface.binding.surface_id,
+                "surfaceEpoch": surface.binding.surface_epoch,
+            },
+            "calls": [
+                {"kind":"capabilities", "method":"get", "path":"/api/bootstrap"},
+                {"kind":"libraryInspect", "method":"post", "path":"/api/library/open"},
+                {"kind":"libraryCreate", "method":"post", "path":"/api/library/create"},
+                {"kind":"noteCreate", "method":"post", "path":"/api/note/create"},
+                {"kind":"open", "method":"post", "path":"/api/open"},
+                {"kind":"sessionRelease", "method":"post", "path":"/api/session/release"},
+                {"kind":"save", "method":"post", "path":"/api/save"},
+                {"kind":"operationStatus", "method":"post", "path":"/api/operations/status"},
+            ]
+        })
+    );
     assert_eq!(
         host.dispatch(
             &surface,
@@ -336,6 +484,10 @@ async fn native_host_owns_one_real_core_and_preserves_the_dropped_save_result() 
     );
     host.retire_delivery(&surface).unwrap();
     assert_eq!(
+        host.surface_contract(&surface).err(),
+        Some(DispatchError::SurfaceUnavailable)
+    );
+    assert_eq!(
         host.dispatch(&surface, b"invalid outer data").err(),
         Some(DispatchError::SurfaceUnavailable)
     );
@@ -344,10 +496,18 @@ async fn native_host_owns_one_real_core_and_preserves_the_dropped_save_result() 
     assert_eq!(std::fs::read(&path).unwrap(), source.as_bytes());
     assert!(weftext_core::Core::new(&data).is_err());
     assert_eq!(host.issue_surface().err(), Some(DispatchError::HostClosing));
+    assert_eq!(
+        host.surface_contract(&other).err(),
+        Some(DispatchError::HostClosing)
+    );
     drop(host);
 
     let host = NativeLocalHost::open(data, None).await.unwrap();
     let current = host.issue_surface().unwrap();
+    assert_eq!(
+        host.surface_contract(&other).err(),
+        Some(DispatchError::SurfaceUnavailable)
+    );
     assert_eq!(
         host.dispatch(&surface, b"invalid outer data").err(),
         Some(DispatchError::SurfaceUnavailable)

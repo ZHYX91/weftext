@@ -51,6 +51,33 @@ mod linux {
         Ok((status.try_into()?, serde_json::from_slice(&bytes)?))
     }
 
+    async fn render(
+        host: &NativeLocalHost,
+        surface: &NativeSurface,
+        session: &str,
+        source: &str,
+    ) -> Result<String, Box<dyn Error>> {
+        let (status, rendered) = call(
+            host,
+            surface,
+            CallKind::Render,
+            Some(json!({"sessionId": session, "source": source, "serial": 1})),
+        )
+        .await?;
+        let html = rendered["html"]
+            .as_str()
+            .ok_or_else(|| format!("controlled render lacks HTML: {status} {rendered}"))?;
+        if status != 200
+            || rendered["sessionId"] != session
+            || !html.contains("Linux service acceptance marker.")
+        {
+            return Err(
+                "the real broker render did not match the synthetic marker and session".into(),
+            );
+        }
+        Ok(format!("{:x}", Sha256::digest(html.as_bytes())))
+    }
+
     pub(crate) async fn run() -> Result<(), Box<dyn Error>> {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
         let [
@@ -145,19 +172,68 @@ mod linux {
         if status != 200 || format!("{:x}", Sha256::digest(source.as_bytes())) != source_digest {
             return Err(format!("exact native Core open differs: {status}").into());
         }
-        let (status, rendered) = call(
+        let old_session = opened["sessionId"].as_str().ok_or("missing Core session")?;
+        let rendered_digest = render(&host, &surface, old_session, source).await?;
+
+        let (status, released) = call(
+            &host,
+            &surface,
+            CallKind::SessionRelease,
+            Some(json!({"sessionId": old_session})),
+        )
+        .await?;
+        if status != 200 || released != json!({"released":true,"sessionId":old_session}) {
+            return Err("native release did not acknowledge the exact rendered session".into());
+        }
+        let (old_render_status, old_render) = call(
             &host,
             &surface,
             CallKind::Render,
-            Some(json!({"sessionId": opened["sessionId"], "source": source, "serial": 1})),
+            Some(json!({"sessionId": old_session, "source": source, "serial": 1})),
         )
         .await?;
-        let html = rendered["html"]
-            .as_str()
-            .ok_or_else(|| format!("controlled render lacks HTML: {status} {rendered}"))?;
-        if status != 200 || !html.contains("Linux service acceptance marker.") {
-            return Err("the real broker render did not return the synthetic marker".into());
+        let (old_open_status, old_open) = call(
+            &host,
+            &surface,
+            CallKind::Open,
+            Some(json!({"sessionId": old_session})),
+        )
+        .await?;
+        if old_render_status != 400
+            || old_render["error"]["code"] != "invalid_request"
+            || old_render.get("html").is_some()
+            || old_render.get("source").is_some()
+            || old_open_status != 409
+            || old_open["error"]["code"] != "sessionMissing"
+            || old_open.get("source").is_some()
+        {
+            return Err(
+                "the released native session could still deliver a document or render".into(),
+            );
         }
+        let (status, fresh) = call(
+            &host,
+            &surface,
+            CallKind::Open,
+            Some(json!({"path": path, "root": library})),
+        )
+        .await?;
+        let fresh_session = fresh["sessionId"]
+            .as_str()
+            .ok_or("missing fresh Core session")?;
+        if status != 200
+            || fresh_session == old_session
+            || fresh["nodeId"] != opened["nodeId"]
+            || fresh["workspaceId"] != opened["workspaceId"]
+            || fresh["source"] != source
+            || std::fs::read(&path)? != source.as_bytes()
+        {
+            return Err(
+                "native release did not preserve the original admitted source for a fresh open"
+                    .into(),
+            );
+        }
+        let fresh_rendered_digest = render(&host, &surface, fresh_session, source).await?;
 
         if suffix.is_empty() || source.contains(&suffix) {
             return Err("the native save fixture requires a distinct afterimage".into());
@@ -179,7 +255,7 @@ mod linux {
             &surface,
             CallKind::Save,
             Some(json!({
-                "sessionId": opened["sessionId"], "baseId": opened["baseId"],
+                "sessionId": fresh_session, "baseId": fresh["baseId"],
                 "source": saved_source, "operationId": operation_id,
             })),
         )?;
@@ -277,14 +353,22 @@ mod linux {
         println!(
             "{}",
             json!({
-                "kind": "weftext-controlled-native-host-qa/v2",
+                "kind": "weftext-controlled-native-host-qa/v3",
                 "rendered": true,
                 "sameProfileReopened": true,
                 "competingWriterRejected": true,
                 "outsideRootRejected": true,
                 "sourceSha256": source_digest,
-                "renderedHtmlSha256": format!("{:x}", Sha256::digest(html.as_bytes())),
+                "renderedHtmlSha256": rendered_digest,
                 "assetManifestSha256": pack.manifest_sha256(),
+                "sessionRelease": {
+                    "matchedOriginalSession": true,
+                    "staleRenderStatus": old_render_status,
+                    "staleRenderCode": old_render["error"]["code"],
+                    "staleOpenStatus": old_open_status,
+                    "staleOpenCode": old_open["error"]["code"],
+                    "freshRenderedHtmlSha256": fresh_rendered_digest,
+                },
                 "nativeSave": {
                     "operationId": operation_id,
                     "revisionId": revision,
