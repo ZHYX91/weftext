@@ -193,6 +193,15 @@ class AndroidEntryTests(unittest.TestCase):
             with self.subTest(listed=listed), self.assertRaisesRegex(ValueError, "unexpected transport"):
                 hosted_runner.require_device_list(heading + listed)
 
+    def test_hosted_adb_uses_the_supported_named_loopback_listener_and_private_client(self):
+        state = self.root / "weftext-android-device-17-2"
+        state.mkdir()
+        sdk = self.root / "sdk"
+        owner = hosted_runner.EmulatorRun(state, sdk, self.root / "jdk", runner._ENVIRONMENT_UNSET)
+        self.assertEqual(owner.adb_server_command(), [str(sdk / "platform-tools/adb"), "--one-device",
+                         "weftext-no-usb-weftext-17-2", "-L", "tcp:localhost:5047", "nodaemon", "server"])
+        self.assertEqual(owner.env["ADB_SERVER_SOCKET"], "tcp:127.0.0.1:5047")
+
     def test_hosted_fixture_is_same_attempt_source_and_apk(self):
         fixture = self.root / "fixture"
         fixture.mkdir()

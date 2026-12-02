@@ -151,6 +151,11 @@ class EmulatorRun:
             self.processes[label] = subprocess.Popen(command, env=self.env, stdin=subprocess.DEVNULL,
                                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
+    def adb_server_command(self) -> list[str]:
+        # The ADB listener parser recognizes the literal localhost for IPv4 loopback.
+        return [str(self.adb), "--one-device", "weftext-no-usb-" + self.name,
+                "-L", f"tcp:localhost:{ADB_PORT}", "nodaemon", "server"]
+
     def wait_ports(self, label: str, ports: tuple[int, ...], seconds: int) -> dict:
         child = self.processes[label]
         cutoff = time.monotonic() + seconds
@@ -236,8 +241,7 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
                                     "--device", "pixel_6", "--path", state / "avd"], seconds=120, stdin=b"no\n")
         if any(listening_pids(port) for port in (ADB_PORT, CONSOLE_PORT, DEVICE_PORT)):
             raise ValueError("A hosted private port was already in use")
-        owner.spawn("adb", [str(owner.adb), "--one-device", "weftext-no-usb-" + owner.name,
-                            "-L", f"tcp:127.0.0.1:{ADB_PORT}", "nodaemon", "server"])
+        owner.spawn("adb", owner.adb_server_command())
         record["adbPortOwners"] = owner.wait_ports("adb", (ADB_PORT,), 20)
         if listening_pids(ADB_PORT) != {owner.processes["adb"].pid}:
             raise ValueError("The private ADB daemon PID is not the original launcher PID")
