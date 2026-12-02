@@ -50,8 +50,9 @@ jobs:
           cargo build --locked -p weftext-app --bin weftext-cli
           cargo build --locked -p weftext-worker-broker --bin weftext-worker-broker
           cargo build --locked -p weftext-core --example seed_linux_controlled_service
+          cargo build --locked -p weftext-app --example qualify_native_local_host
           /usr/bin/python3 -B scripts/check_ci_checkout.py
-      - name: Run Core seed, authenticated Render and Notes, and native closeout
+      - name: Run Core seed, controlled Hosted and in-process render, and native closeout
         run: |
           sudo -n /usr/bin/python3 -B scripts/qualify_linux_controlled_service.py \
             administer "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --runner "$RUNNER_ENVIRONMENT" \

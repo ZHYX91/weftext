@@ -36,7 +36,8 @@ SCRIPTS = ("qualify_linux_controlled_service.py", "linux_service_enrollment.py",
            "probe_linux_controlled_service.py", "_linux_controlled_serve.py", "_cli_serve.py",
            "package_inputs.py")
 IMAGES = {"weftext-cli": "target/debug/weftext-cli", "broker": "target/debug/weftext-worker-broker",
-          "seed": "target/debug/examples/seed_linux_controlled_service"}
+          "seed": "target/debug/examples/seed_linux_controlled_service",
+          "native-host": "target/debug/examples/qualify_native_local_host"}
 SYSTEMD_FIELDS = ("Id", "Description", "ControlGroup", "LoadState", "ActiveState", "SubState",
                   "MainPID", "ExecMainCode", "ExecMainStatus", "Result")
 EVIDENCE_LIMIT = 16 * 1024 * 1024
@@ -172,6 +173,12 @@ def prepare(stage, workers, report):
             and source_identity["filesystem"] == root_identity["filesystem"],
             "Synthetic Core source or module readback differs")
     report["coreSeed"] = {**seed, "sourceIdentity": source_identity}
+
+    # This named synthetic ordinary source is readable by the real service UID.
+    # Its rejection below must come from Core's enrolled-root admission.
+    with (stage / "ordinary.typ").open("xb") as ordinary:
+        ordinary.write(b"Owned acceptance sentinel outside the enrolled root.\n")
+    (stage / "ordinary.typ").chmod(0o644)
 
     for leaf, mode in (("socket", 0o755), ("broker-state", 0o700), ("service-evidence", 0o700)):
         directory = stage / leaf
@@ -352,6 +359,17 @@ def supervisor(stage, coordinates, group):
 
         wait_until(listener, 30, "The broker did not bind the exact socket")
         result["probeDirectory"] = service_with_witness(stage)
+        result["nativeHost"] = False
+        value = fixture(stage / "fixture.json")
+        user = json_file(stage / "principals.json")["service"]
+        with ((stage / "native-host.stdout.log").open("xb") as out,
+              (stage / "native-host.stderr.log").open("xb") as err):
+            command(*user_command(user, str(stage / "native-host"), value["serviceEnrollment"],
+                                  value["dataDir"], value["workerBrokerPolicy"], str(stage / "root/library"),
+                                  str(stage / "ordinary.typ"), value["sourceSha256"]),
+                    stdout=out, stderr=err, timeout=60, env=private_env())
+        result["nativeHost"] = verify_native_host(
+            json_file(stage / "native-host.stdout.log"), value["sourceSha256"])
         result["passed"] = True
     except BaseException as error:
         result["failure"] = repr(error)
@@ -378,6 +396,17 @@ def supervisor(stage, coordinates, group):
                     os.close(pidfd)
         new(stage / "supervisor.json", result)
     return 0 if result["passed"] else 1
+
+
+def verify_native_host(receipt, source_sha):
+    require(receipt.get("kind") == "weftext-controlled-native-host-qa/v1"
+            and receipt.get("sourceSha256") == source_sha
+            and all(receipt.get(field) is True for field in ("rendered", "sameProfileReopened",
+                                                             "competingWriterRejected", "outsideRootRejected"))
+            and all(re.fullmatch(r"[0-9a-f]{64}", receipt.get(field, ""))
+                    for field in ("renderedHtmlSha256", "assetManifestSha256")),
+            "Incomplete in-process native Core/render receipt")
+    return receipt
 
 
 def unit_status(unit):
@@ -421,7 +450,7 @@ def administer(args):
         command("/usr/bin/systemd-run", f"--unit={unit}", f"--description={unit}", "--slice=system.slice",
                 "--property=Type=exec", "--property=RemainAfterExit=yes", f"--property=Delegate={CONTROLLERS}",
                 "--property=DelegateSubgroup=supervisor", "--property=KillMode=control-group",
-                "--property=RuntimeMaxSec=330", "--property=TimeoutStopSec=25", "--property=UMask=0077",
+                "--property=RuntimeMaxSec=390", "--property=TimeoutStopSec=25", "--property=UMask=0077",
                 f"--property=StandardOutput=append:{stage / 'supervisor.stdout.log'}",
                 f"--property=StandardError=append:{stage / 'supervisor.stderr.log'}", *supervisor_argv)
 
@@ -439,7 +468,7 @@ def administer(args):
                 "Supervisor PID, executable arguments or original cgroup differ")
         stat_fields = proc.joinpath("stat").read_text().rsplit(")", 1)[1].split()
         report["supervisor"] = {"pid": pid, "startTicks": int(stat_fields[19]), "argv": supervisor_argv}
-        require(select.select([pidfd], [], [], 340)[0], "Transient supervisor did not terminate")
+        require(select.select([pidfd], [], [], 405)[0], "Transient supervisor did not terminate")
         report["supervisorPidfdExited"] = True
 
         def terminal():
@@ -489,7 +518,8 @@ def administer(args):
 def evidence(stage):
     top = ("attempt.json", "supervisor.json", "ordinary-client.json", "seed.stderr.log",
            "broker.stderr.log", "supervisor.stdout.log", "supervisor.stderr.log",
-           "service-driver.stderr.log", "ordinary-client.stderr.log")
+           "service-driver.stderr.log", "ordinary-client.stderr.log",
+           "native-host.stdout.log", "native-host.stderr.log")
     files = [stage / name for name in top]
     parent = stage / "service-evidence"
     if parent.is_dir() and not parent.is_symlink():

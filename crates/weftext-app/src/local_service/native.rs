@@ -3,6 +3,7 @@ use super::{InitialDocument, app_state, business_routes, close_jobs};
 use crate::{
     AppState,
     client_protocol::{CallKind, LocalMethod, MAX_REPLY_BYTES, MAX_WIRE_BYTES, WIRE_VERSION},
+    compiler_worker::Transport,
     work,
 };
 use axum::{
@@ -137,6 +138,7 @@ pub struct NativeLocalHost {
     runtime: Handle,
     state: AppState,
     router: Router,
+    controlled_workers: Option<Transport>,
     admission: Arc<Mutex<Admission>>,
     native_work: work::Registry,
     jobs: work::Registry,
@@ -164,12 +166,55 @@ impl NativeLocalHost {
         data: PathBuf,
         initial_document: Option<InitialDocument>,
     ) -> io::Result<Self> {
+        Self::open_with(initial_document, move || {
+            let (core, data) = crate::host_environment::open_core(data)?;
+            Ok((core, data, None))
+        })
+        .await
+    }
+
+    /// An installed Linux host can attach only to its explicit administrator
+    /// enrollment, qualified profile and broker policy under the real service UID.
+    #[cfg(target_os = "linux")]
+    pub async fn open_controlled(
+        data: PathBuf,
+        enrollment: PathBuf,
+        worker_policy: PathBuf,
+        initial_document: Option<InitialDocument>,
+    ) -> io::Result<Self> {
+        if [&data, &enrollment, &worker_policy]
+            .into_iter()
+            .any(|path| !path.is_absolute())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "The Linux profile, enrollment and broker policy must be explicit absolute paths",
+            ));
+        }
+        Self::open_with(initial_document, move || {
+            let backend =
+                weftext_core::BackendContext::controlled_service_for_profile(&enrollment, &data)
+                    .map_err(io::Error::other)?;
+            let workers = Transport::controlled(&backend, &worker_policy)?;
+            let core =
+                weftext_core::Core::with_backend(&data, backend).map_err(io::Error::other)?;
+            Ok((core, data, Some(workers)))
+        })
+        .await
+    }
+
+    async fn open_with(
+        initial_document: Option<InitialDocument>,
+        open: impl FnOnce() -> io::Result<(weftext_core::Core, PathBuf, Option<Transport>)>
+        + Send
+        + 'static,
+    ) -> io::Result<Self> {
         let runtime = Handle::try_current().map_err(io::Error::other)?;
         let jobs = work::Registry::default();
-        let state = work::spawn_owned(&runtime, jobs.clone(), async {
+        let (state, controlled_workers) = work::spawn_owned(&runtime, jobs.clone(), async {
             work::spawn_blocking(move || {
-                let (core, path) = crate::host_environment::open_core(data)?;
-                app_state(core, path, initial_document, 0)
+                let (core, path, workers) = open()?;
+                Ok::<_, io::Error>((app_state(core, path, initial_document, 0)?, workers))
             })
             .await
             .map_err(io::Error::other)?
@@ -183,6 +228,7 @@ impl NativeLocalHost {
             runtime,
             state,
             router,
+            controlled_workers,
             admission: Arc::new(Mutex::new(Admission {
                 open: true,
                 surfaces: BTreeMap::new(),
@@ -233,16 +279,24 @@ impl NativeLocalHost {
             .map_err(|_| DispatchError::OwnerUnavailable)?
             .admit_surface(&surface.binding)?;
         let envelope = decode_envelope(original, &surface.binding)?;
+        if envelope.kind == CallKind::Render && self.controlled_workers.is_none() {
+            return Err(DispatchError::OperationUnavailable);
+        }
         let route = operation(envelope.kind)?;
         let lease = self.reserve(surface, envelope.request_id, original.len())?;
         let body = decode_body(&route.0, envelope.body_base64)?;
-        let request = Request::builder()
+        let mut request = Request::builder()
             .method(route.0)
             .uri(route.1)
             .header(header::CONTENT_TYPE, "application/json")
-            .extension(NativeBusinessRequest)
+            .extension(NativeBusinessRequest {
+                controlled: self.controlled_workers.is_some(),
+            })
             .body(Body::from(body))
             .map_err(|_| DispatchError::OperationUnavailable)?;
+        if let Some(workers) = &self.controlled_workers {
+            request.extensions_mut().insert(workers.clone());
+        }
 
         // Register under the same lock that closes admission. A request still
         // decoding when shutdown wins cannot reach the business handlers.
@@ -328,7 +382,9 @@ impl NativeLocalHost {
 
 /// Added only after authenticating a trusted, issued native surface.
 #[derive(Clone, Copy)]
-pub(crate) struct NativeBusinessRequest;
+pub(crate) struct NativeBusinessRequest {
+    pub(crate) controlled: bool,
+}
 
 impl NativeBusinessRequest {
     pub(crate) fn creation_operation_id(
@@ -484,7 +540,14 @@ fn operation(kind: CallKind) -> Result<(Method, &'static str), DispatchError> {
     use CallKind::*;
     if !matches!(
         kind,
-        Capabilities | LibraryInspect | LibraryCreate | NoteCreate | Open | Save | OperationStatus
+        Capabilities
+            | LibraryInspect
+            | LibraryCreate
+            | NoteCreate
+            | Open
+            | Render
+            | Save
+            | OperationStatus
     ) {
         return Err(DispatchError::OperationUnavailable);
     }

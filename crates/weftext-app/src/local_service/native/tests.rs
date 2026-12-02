@@ -81,6 +81,10 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
     );
     assert_eq!(operation(CallKind::Save), Ok((Method::POST, "/api/save")));
     assert_eq!(
+        operation(CallKind::Render),
+        Ok((Method::POST, "/api/render"))
+    );
+    assert_eq!(
         operation(CallKind::RemoteSyncStart),
         Err(DispatchError::OperationUnavailable)
     );
@@ -160,6 +164,22 @@ async fn in_process_start_keeps_the_existing_local_backend_authority() {
     assert!(!data.exists());
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn controlled_host_requires_explicit_administrator_coordinates_before_opening_core() {
+    let directory = tempfile::tempdir().unwrap();
+    let profile = directory.path().join("fresh");
+    let rejected = NativeLocalHost::open_controlled(
+        profile.clone(),
+        PathBuf::from("relative-enrollment.json"),
+        directory.path().join("policy.json"),
+        None,
+    )
+    .await;
+    assert_eq!(rejected.err().unwrap().kind(), io::ErrorKind::InvalidInput);
+    assert!(!profile.exists());
+}
+
 #[cfg(windows)]
 fn call(
     host: &NativeLocalHost,
@@ -205,6 +225,16 @@ async fn native_host_owns_one_real_core_and_preserves_the_dropped_save_result() 
         "{competitor}"
     );
     let surface = host.issue_surface().unwrap();
+    assert_eq!(
+        host.dispatch(
+            &surface,
+            envelope(surface.binding(), CallKind::Render, "")
+                .to_string()
+                .as_bytes()
+        )
+        .err(),
+        Some(DispatchError::OperationUnavailable)
+    );
     let other = host.issue_surface().unwrap();
     let replay = envelope(surface.binding(), CallKind::Save, "malformed").to_string();
     assert_eq!(

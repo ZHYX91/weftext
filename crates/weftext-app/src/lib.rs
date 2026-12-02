@@ -658,7 +658,10 @@ struct LinkRequest {
     target: String,
 }
 
-async fn bootstrap(State(state): State<AppState>) -> ApiResult {
+async fn bootstrap(
+    State(state): State<AppState>,
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
+) -> ApiResult {
     // The launch document is a locator, never a reusable source/Draft snapshot.
     // A browser reload must observe Core's current original identity and Draft.
     let launch = state.initial.clone();
@@ -714,7 +717,8 @@ async fn bootstrap(State(state): State<AppState>) -> ApiResult {
     Ok(Json(
         json!({"version":env!("CARGO_PKG_VERSION"),"platform":std::env::consts::OS,
         "initialDocument":initial,"initialDocumentError":initial_error,"recoveries":recovery,
-        "capabilities":{"ordinaryFiles":true,"folderNodes":true,"sourceEditing":true,
+        "capabilities":{"ordinaryFiles":!native.is_some_and(|axum::Extension(request)| request.controlled),
+        "folderNodes":true,"sourceEditing":true,
         "boundedRichEditing":true,"nativeTypst":true,"serverSync":false,"officeExport":true,
         "localNoteTimeline":true,"embeddedQueryViews":true}}),
     ))
@@ -976,15 +980,23 @@ struct NotesWorkerRequest {
 }
 async fn render(
     State(state): State<AppState>,
+    workers: Option<axum::Extension<compiler_worker::Transport>>,
     RequestJson(req): RequestJson<RenderRequest>,
 ) -> ApiResult {
-    compile_output(state, req, false, None).await
+    compile_output(
+        state,
+        req,
+        false,
+        None,
+        workers.map(|axum::Extension(workers)| workers),
+    )
+    .await
 }
 async fn paged(
     State(state): State<AppState>,
     RequestJson(req): RequestJson<RenderRequest>,
 ) -> ApiResult {
-    compile_output(state, req, true, None).await
+    compile_output(state, req, true, None, None).await
 }
 async fn proposal_preview(
     State(state): State<AppState>,
@@ -999,6 +1011,7 @@ async fn proposal_preview(
         },
         false,
         Some(req.proposal_source),
+        None,
     )
     .await
 }
@@ -1007,6 +1020,7 @@ async fn compile_output(
     req: RenderRequest,
     paged: bool,
     proposal_source: Option<String>,
+    workers: Option<compiler_worker::Transport>,
 ) -> ApiResult {
     let preview_only = proposal_source.is_some();
     let compiled_source = proposal_source.unwrap_or_else(|| req.source.clone());
@@ -1081,7 +1095,8 @@ async fn compile_output(
                 .collect()
         },
     };
-    let mut output = render_worker(permit, input).await?;
+    let workers = workers.unwrap_or_default();
+    let mut output = render_worker_with(permit, input, &workers).await?;
     writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
     writing_api::check_style_environment(&state, &req.session_id, &environment).await?;
     output["serial"] = json!(req.serial);

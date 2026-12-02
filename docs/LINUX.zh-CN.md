@@ -37,6 +37,8 @@ let core = weftext_core::Core::with_backend(private_data_directory, backend)?;
 
 ## 源码检查与部署验收
 
+受控作业在原 Hosted 进程确认退出后，还可用同一登记、profile 和 broker 验证 [Linux 进程内本地业务](NATIVE-HOST.zh-CN.md#linux-受控本地业务)。这项验收经本地 App 路由访问真实 Core，要求批准的 worker 返回原编辑稿的渲染结果，同时证明第二个 writer 和根外普通文件被拒绝。
+
 [Product checks](../.github/workflows/product.yml) 中的 Linux 作业在 Ubuntu 24.04 上构建内嵌前端、检查 App 的两个二进制入口，并运行 enrollment、broker、Linux Core 后端及 App 编译 worker 的普通测试。它覆盖实际 Linux 上的 socket、匿名管道、worker 回执和普通路径拒绝；需要管理员登记或专用账号的测试保留在部署验收中。仅改文档、样式或已登记浏览器测试夹具的 PR 可跳过 Rust 作业，主分支和手动运行保留。
 
 受控服务部署使用与真实服务、worker 分离的普通客户端账号，在后台部署实际接纳的 ext4／XFS 根和具备所需控制器的 cgroup v2 子树。先用专属服务身份验证 Core 持久操作与同步，再在同一候选上验证真实 Render、Notes、撤权和服务关闭。由管理该环境的原生所有者核对每项 worker 回收、cgroup 归零以及所属环境关闭。Linux 桌面的安装、日常文件存取和系统输入另须使用实际桌面候选逐项验收。

@@ -45,6 +45,8 @@ For controlled service QA, `python scripts/probe_linux_controlled_service.py --f
 
 ## Source checks and deployment acceptance
 
+After the original Hosted process confirms its exit, the controlled job can exercise [Linux in-process local business](NATIVE-HOST.md#linux-controlled-local-business) with the same enrollment, profile and broker. This qualification uses the local App route and actual Core. It requires the approved worker to render the original author text, and verifies rejection of a second writer and an ordinary file outside the root.
+
 The Linux job in [Product checks](../.github/workflows/product.yml) builds the embedded frontend, checks both App binary targets, and runs the regular enrollment, broker, Linux Core backend and App compiler-worker tests on Ubuntu 24.04. These cover Linux sockets, anonymous pipes, worker receipts and rejection of ordinary paths. Tests requiring administrator enrollment or dedicated accounts run during deployment acceptance. Pull requests that only change documentation, styles or registered browser test fixtures can skip the Rust job. Main and manual runs retain it.
 
 A controlled service deployment uses an ordinary client account distinct from the actual service and worker accounts, an admitted ext4 or XFS root and a cgroup v2 subtree with the required controllers. Verify durable Core operations and sync as the dedicated service identity, then verify real Render, Notes, authorization revocation and service shutdown on the same candidate. The native environment owner verifies each worker's reaping, the empty cgroup and shutdown of the owned environment. Linux desktop installation, ordinary filesystem use and system input each require acceptance on an actual desktop candidate.

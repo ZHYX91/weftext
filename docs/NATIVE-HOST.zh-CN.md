@@ -17,6 +17,12 @@ translation_status: source
 
 页面退役只停止该页面新请求及回包交付。已接纳的业务在打开 Host 时使用的原 Tokio runtime 中继续。应用须持有该 runtime 直到排空。关闭接纳后可排空本 owner 已接纳的请求及登记的后续工作。此时原 Core 仍归该 owner，排空不会授予保稿关闭资格。联接 [Apple](APPLE.zh-CN.md) 和 [Android](ANDROID.zh-CN.md) 的实际平台页面仍须接齐持久文件后端、worker、输入冻结与 Core 保稿核验。
 
+## Linux 受控本地业务
+
+可信组装入口可显式调用 `NativeLocalHost::open_controlled`，提供准确管理员 enrollment、私有 profile 和 worker policy。调用与受控服务共用真实 service UID、根目录 writer 租约和已封存的 broker 映像。它在原有固定操作中启用 `render`，复用本地 `/api/render`、Core 冻结输入和原终态回执。启动状态将普通文件入口标为不可用。其他本地原生宿主保持既有操作范围。
+
+GitHub 受控部署作业先核原 Hosted 服务关闭，再在同一 profile 和 broker 上运行进程内本地业务。验收打开原登记稿、渲染准确合成文本、拒绝并发 writer 及根外普通文件，并在排空和释放后重新打开原稿。组装入口读取同一封存静态资产。这一切片验证本地 App/Core、资产和 broker 的接线。GTK4/WebKitGTK 仍须证明实际窗口中来自原已提交文档、主 frame 和当前代次的消息，以及 WebKit 进程隔离和保稿关闭。WebKitGTK 通用消息回复信号只公开值与回复对象，窗口当前 URL 不能提供发送 frame 的独立证明。[WebKitGTK 消息入口源码](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/API/glib/WebKitUserContentManager.cpp)
+
 ## 冻结编译
 
 `weftext_app::frozen_worker::run` 是各平台隔离 Engine worker 的 App 入口。外部 owner 选定 Render 或 Notes 角色，再提交原冻结字节。Render 执行流式与分页渲染和批量 Query 产品，Notes 执行核对原依赖的笔记编辑。worker 使用冻结文件和随产品内嵌的字体。输入上限为 96 MiB，写入上限为 24 MiB。

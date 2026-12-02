@@ -13,6 +13,17 @@ import qualify_linux_controlled_service as qualification
 
 
 class ControlledQualification(unittest.TestCase):
+    def test_native_receipt_requires_the_exact_source_render_and_reopened_owner(self):
+        source_sha = "b" * 64
+        value = {"kind": "weftext-controlled-native-host-qa/v1", "sourceSha256": source_sha,
+                 "rendered": True, "sameProfileReopened": True, "competingWriterRejected": True,
+                 "outsideRootRejected": True, "renderedHtmlSha256": "c" * 64, "assetManifestSha256": "d" * 64}
+        self.assertEqual(qualification.verify_native_host(value, source_sha), value)
+        for invalid in ({"sourceSha256": "a" * 64}, {"competingWriterRejected": False},
+                        {"sameProfileReopened": False}, {"rendered": 1}, {"assetManifestSha256": "other"}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                qualification.verify_native_host({**value, **invalid}, source_sha)
+
     def test_exact_run_and_own_unit_coordinates(self):
         stage, unit, coordinate, group = qualification.paths("123-4")
         self.assertEqual(stage.name, "weftext-ci-123-4")
