@@ -72,31 +72,43 @@ class ArtifactReadback(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "size 5 is outside"):
                 engine_build.qualify_elf(*args)
 
-    def test_engine_runtime_requires_every_original_worker_identity_and_death(self):
+    def test_engine_runtime_requires_original_worker_identity_death_and_cold_timing(self):
+        tests = ["frozenRenderAndQueryUseOnlyOriginalBytes", "frozenPagedRendersChineseWithTheDistributedFont",
+                 "notesUsesTheExactPackagedCompilerModule", "typedRenderFailureReturnsThroughTheSameIsolatedPipe"]
+        cases = [("render-admitted", "RENDER"), ("render-unavailable", "RENDER"), ("query-admitted", "RENDER"),
+                 ("paged-cjk", "RENDER"), ("notes-module", "NOTES"), ("render-typed-failure", "RENDER")]
         observations = [
             {"case": case, "kind": kind, "ownerPid": 42, "ownerUid": 12000,
-             "workerPid": 43 + index, "workerUid": 99000 + index, "bytes": 17,
-             "sha256": "a" * 64, "terminated": True}
-            for index, (case, kind) in enumerate(hosted_device_runner.ENGINE_CASES.items())
+             "workerPid": 43 + index, "workerUid": 99000 + index,
+             "workerStartedElapsedRealtime": 40_000 + index, "bytes": 17,
+             "sha256": "a" * 64, "terminated": True, "workerBudgetMillis": 30_000,
+             "coldResultMillis": 720, "coldReapedMillis": 750, "coldResultHeadroomMillis": 29_280}
+            for index, (case, kind) in enumerate(cases)
         ]
 
-        def report():
-            return {"testNames": list(hosted_device_runner.ENGINE_TESTS),
+        def report(facts=observations, names=tests):
+            return {"testNames": names,
                     "statusEvents": [{"code": 2, "values": {"weftextEngineWorker": json.dumps(fact)}}
-                                     for fact in observations]}
+                                     for fact in facts]}
 
-        self.assertEqual(hosted_device_runner.engine_worker_facts(report()), observations)
-        observations[0]["terminated"] = False
-        with self.assertRaises(ValueError):
-            hosted_device_runner.engine_worker_facts(report())
-        observations[0]["terminated"] = True
-        observations[0]["workerUid"] = observations[0]["ownerUid"]
-        with self.assertRaises(ValueError):
-            hosted_device_runner.engine_worker_facts(report())
-        observations[0]["workerUid"] = 99000
-        observations.pop()
-        with self.assertRaises(ValueError):
-            hosted_device_runner.engine_worker_facts(report())
+        parse = hosted_device_runner.engine_worker_facts
+        self.assertEqual(parse(report()), observations)
+        with self.assertRaisesRegex(ValueError, "exact Engine tests"):
+            parse(report(names=tests + tests[:1]))
+        with self.assertRaisesRegex(ValueError, "exact Engine worker operations"):
+            parse(report([fact for fact in observations if fact["case"] != "paged-cjk"]))
+        for invalid in ({"terminated": False}, {"workerUid": observations[0]["ownerUid"]}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "identity, digest or termination"):
+                parse(report([{**observations[0], **invalid}, *observations[1:]]))
+        repeated = {**observations[0], "workerPid": observations[1]["workerPid"],
+                    "workerStartedElapsedRealtime": observations[1]["workerStartedElapsedRealtime"]}
+        with self.assertRaisesRegex(ValueError, "distinct one-shot processes"):
+            parse(report([repeated, *observations[1:]]))
+        with self.assertRaisesRegex(ValueError, "coherent cold-call timing"):
+            parse(report([{**observations[0], "coldResultHeadroomMillis": 5}, *observations[1:]]))
+        delayed_cold_bind = {**observations[0], "coldResultMillis": 30_005,
+                             "coldReapedMillis": 30_020, "coldResultHeadroomMillis": -5}
+        self.assertEqual(parse(report([delayed_cold_bind, *observations[1:]]))[0], delayed_cold_bind)
 
     def test_decoded_symbols_reject_a_second_jni_or_worker_export(self):
         declarations = """\
