@@ -100,9 +100,9 @@ class IsolatedEngineWorkerTest {
             $second
         """.trimIndent()
         val input = JSONObject().put("root", ownerPath.absolutePath).put("path", path("paged.typ"))
-            .put("source", source).put("paged", true)
+            .put("source", source).put("frozen_files", JSONObject()).put("paged", true)
         val rendered = execute("paged-cjk", FrozenWorkKind.RENDER, input)
-        assertTrue(rendered.toString(), rendered.getBoolean("ok"))
+        assertTrue(rendered.toString(), rendered.optBoolean("ok"))
         assertEquals("paged", rendered.getString("target"))
         assertEquals(2, rendered.getInt("pageCount"))
         val pdf = Base64.decode(rendered.getString("pdfBase64"), Base64.DEFAULT)
