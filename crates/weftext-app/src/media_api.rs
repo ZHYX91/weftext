@@ -712,7 +712,9 @@ fn pdf_metadata(bytes: &[u8]) -> Result<ResourceMetadata, ErrorDescription> {
         ErrorDescription::new(UiMessage::error_api_media_pdf_unreadable())
             .diagnostic(DiagnosticOrigin::Dependency, error.to_string())
     })?;
-    if document.is_encrypted() {
+    // lopdf can open an encrypted document whose user password is empty.
+    // Keep Weftext's PDF profile closed to those documents as well.
+    if document.is_encrypted() || document.was_encrypted() {
         return Err(ErrorDescription::new(
             UiMessage::error_api_media_pdf_encrypted(),
         ));
@@ -1796,8 +1798,7 @@ mod tests {
             ResourceMetadata::Unsupported { .. }
         ));
     }
-    #[test]
-    fn pdf_page_facts_are_real_and_unrotated() {
+    fn pdf_page_fixture() -> lopdf::Document {
         use lopdf::{Object, dictionary};
         let mut document = lopdf::Document::with_version("1.5");
         document.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
@@ -1811,6 +1812,11 @@ mod tests {
         );
         let catalog = document.add_object(dictionary! {"Type"=>"Catalog","Pages"=>pages});
         document.trailer.set("Root", catalog);
+        document
+    }
+    #[test]
+    fn pdf_page_facts_are_real_and_unrotated() {
+        let mut document = pdf_page_fixture();
         let mut bytes = Vec::new();
         document.save_to(&mut bytes).unwrap();
         let ResourceMetadata::Pdf { pages } = pdf_metadata(&bytes).unwrap() else {
@@ -1820,6 +1826,36 @@ mod tests {
         assert_eq!(pages[0].width, 300.0);
         assert_eq!(pages[0].height, 400.0);
         assert_eq!(pages[0].rotation, 90);
+    }
+    #[test]
+    fn pdf_metadata_rejects_encrypted_documents_with_or_without_a_user_password() {
+        use lopdf::{EncryptionState, EncryptionVersion, Object, Permissions};
+        for user_password in ["", "sample-user-password"] {
+            let mut document = pdf_page_fixture();
+            document.trailer.set(
+                "ID",
+                vec![
+                    Object::string_literal("weftext-pdf-fixture"),
+                    Object::string_literal("weftext-pdf-fixture"),
+                ],
+            );
+            let state = EncryptionState::try_from(EncryptionVersion::V2 {
+                document: &document,
+                owner_password: "sample-owner-password",
+                user_password,
+                key_length: 128,
+                permissions: Permissions::all(),
+            })
+            .unwrap();
+            document.encrypt(&state).unwrap();
+            let mut bytes = Vec::new();
+            document.save_to(&mut bytes).unwrap();
+            let error = pdf_metadata(&bytes).unwrap_err();
+            assert_eq!(
+                error.explanation.key(),
+                UiMessage::error_api_media_pdf_encrypted().key(),
+            );
+        }
     }
     #[test]
     fn compressed_pdf_structure_is_refused_before_unbounded_decoder() {

@@ -676,8 +676,7 @@ fn parse_xml(bytes: &[u8]) -> Result<Element> {
                             ).diagnostic(DiagnosticOrigin::Dependency, error.to_string()))
                         })?
                         .to_string();
-                    let value = a
-                        .decode_and_unescape_value(reader.decoder())
+                    let value = crate::unescape_xml_attribute(&a.value)
                         .map_err(|e| {
                             refuse(
                                 weftext_messages::ErrorDescription::new(
@@ -737,7 +736,8 @@ fn parse_xml(bytes: &[u8]) -> Result<Element> {
                 }
             }
             Event::Text(t) => {
-                let text = t.xml_content().map_err(|e| {
+                // The previous quick-xml reader used these line-ending rules.
+                let text = t.xml11_content().map_err(|e| {
                     refuse(
                         weftext_messages::ErrorDescription::new(
                             weftext_messages::UiMessage::error_export_xml(),

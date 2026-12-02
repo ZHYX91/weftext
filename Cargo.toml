@@ -6,6 +6,8 @@ resolver = "2"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [patch.crates-io]
+# Upstream #44 updates CSL parsing to quick-xml 0.41 after the 0.7.0 release.
+citationberg = { git = "https://github.com/typst/citationberg", rev = "06a591e2f237d25e1dfdedac3f3d1494c496c52d" }
 typst-html = { path = "crates/weftext-engine/vendor/typst-html" }
 
 [profile.dev]
