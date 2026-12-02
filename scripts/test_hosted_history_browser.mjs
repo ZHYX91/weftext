@@ -44,6 +44,38 @@ async function original(id) { return api('/api/hosted/history/status', { resourc
 async function closeDocument(doc, actor = 'alice') { await api('/api/hosted/close', { sessionId: doc.sessionId }, actor); }
 async function current() { const doc = await api('/api/hosted/open', { resource: 'shared' }); await closeDocument(doc); return doc; }
 async function coreDraft(source) { for (let i = 0; i < 50; i++) { const doc = await current(); if (doc.recoveredDraft === source) return doc; await pause(100); } throw new Error('latest buffer never reached the actor Draft'); }
+async function comparisonBasis(originalSessionId, observed) {
+  const reread = page.locator('#comparison-reread'), rebase = page.locator('#rebase');
+  if (observed.sessionId === originalSessionId) {
+    assert.equal(await reread.isHidden(), true);
+    assert.equal(await rebase.isEnabled(), true);
+    return observed;
+  }
+  await reread.waitFor();
+  assert.equal(await rebase.isDisabled(), true);
+  const openedResponse = page.waitForResponse(reply => reply.url().endsWith('/api/hosted/open')
+    && reply.request().postDataJSON()?.resource === 'shared' && !reply.request().postDataJSON()?.sessionId);
+  await reread.click();
+  const reply = await openedResponse;
+  assert.equal(reply.status(), 200);
+  const opened = await reply.json();
+  assert.notEqual(opened.sessionId, originalSessionId);
+  assert.notEqual(opened.sessionId, observed.sessionId);
+  assert.equal(opened.source, observed.source);
+  await reread.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !document.querySelector('#rebase').disabled);
+  assert.equal(await page.locator('#current').textContent(), opened.source);
+  return opened;
+}
+async function confirmComparison(sessionId, source) {
+  const response = page.waitForResponse(reply => reply.url().endsWith('/api/hosted/draft/resolve'));
+  await page.locator('#rebase').click();
+  const reply = await response;
+  assert.equal(reply.status(), 200);
+  assert.equal((await reply.json()).status, 'draftRebased');
+  assert.deepEqual(reply.request().postDataJSON(), { sessionId, source });
+  await page.locator('#comparison').waitFor({ state: 'hidden' });
+}
 async function policy(edit) { const current = await api('/api/hosted/admin/policy', undefined, 'admin'); edit(current.users); return api('/api/hosted/admin/policy', { expectedGeneration: current.generation, users: current.users }, 'admin'); }
 function heldRoute(pattern, match = () => true) {
   let release, report; const observed = new Promise(resolve => report = resolve), resumed = new Promise(resolve => release = resolve);
@@ -86,15 +118,91 @@ try {
   result.cases.push('clean restore is one new save and one shared-buffer Undo; Undo creates a personal Draft and explicit Save preserves all A/B/C later history');
 
   const dirty = await append('恢复前个人 D'); await prepare(version.A); const held = heldRoute('**/api/hosted/history/restore'); await page.route(held.pattern, held.handler); await click('确认历史恢复并新保存'); const committed = await held.observed; assert.ok(!committed.error); assert.equal(committed.request.source, dirty); const lateE = await append('恢复在途新输入 E'); assert.equal(await page.locator('#save').isDisabled(), true);
-  const draftHeld = heldRoute('**/api/hosted/draft', body => body.source === lateE); await page.route(draftHeld.pattern, draftHeld.handler); held.release(); const persistedE = await draftHeld.observed; assert.ok(!persistedE.error); const lateF = await append('新会话草稿请求期间 F'); await pause(1050); draftHeld.release(); await page.unroute(held.pattern); await page.unroute(draftHeld.pattern); await page.waitForFunction(id => Object.keys(sessionStorage).filter(key => key.startsWith('weftext-hosted-history:')).some(key => JSON.parse(sessionStorage[key]).some(record => record.request.operationId === id && record.acknowledged)), committed.body.operationId); await coreDraft(lateF); assert.equal((await draft()).source, lateF); assert.equal((await current()).source, sources.A); const dirtyRecord = (await records()).find(record => record.request.operationId === committed.body.operationId); assert.equal(dirtyRecord.request.source, dirty); assert.ok(dirtyRecord.status.result.protectedDrafts.some(item => item.source === dirty)); assert.equal(dirtyRecord.basis.baseSource, sources.C); await saved();
+  const draftHeld = heldRoute('**/api/hosted/draft', body => body.source === lateE);
+  await page.route(draftHeld.pattern, draftHeld.handler);
+  const dirtyObservedResponse = page.waitForResponse(reply => reply.url().endsWith('/api/hosted/open')
+    && reply.request().postDataJSON()?.sessionId === committed.request.sessionId);
+  held.release();
+  const persistedE = await draftHeld.observed;
+  assert.ok(!persistedE.error);
+  assert.equal(persistedE.request.sessionId, committed.request.sessionId);
+  const lateF = await append('新会话草稿请求期间 F');
+  await pause(1050);
+  draftHeld.release();
+  await page.unroute(held.pattern);
+  await page.unroute(draftHeld.pattern);
+  await page.waitForFunction(id => Object.keys(sessionStorage).filter(key => key.startsWith('weftext-hosted-history:')).some(key => JSON.parse(sessionStorage[key]).some(record => record.request.operationId === id && record.acknowledged)), committed.body.operationId);
+
+  await page.locator('#comparison').waitFor();
+  assert.equal(await page.locator('#current').textContent(), sources.A);
+  assert.equal(await page.locator('#save').isDisabled(), true);
+  const retainedF = await draft();
+  assert.equal(retainedF.source, lateF);
+  assert.equal(retainedF.baseSource, sources.C);
+  const beforeComparison = await coreDraft(lateE);
+  assert.equal(beforeComparison.source, sources.A);
+  assert.equal(beforeComparison.recoveredDraft, lateE);
+  const dirtyRecord = (await records()).find(record => record.request.operationId === committed.body.operationId);
+  assert.equal(dirtyRecord.request.source, dirty);
+  assert.ok(dirtyRecord.status.result.protectedDrafts.some(item => item.source === dirty));
+  assert.equal(dirtyRecord.basis.baseSource, sources.C);
+
+  const dirtyObservedReply = await dirtyObservedResponse;
+  assert.equal(dirtyObservedReply.status(), 200);
+  const dirtyBasis = await comparisonBasis(committed.request.sessionId, await dirtyObservedReply.json());
+  assert.equal((await draft()).source, lateF);
+  await confirmComparison(dirtyBasis.sessionId, lateF);
+  const confirmedF = await coreDraft(lateF);
+  assert.equal(confirmedF.source, sources.A);
+  assert.equal((await draft()).baseSource, sources.A);
+  await saved();
+  assert.equal((await current()).source, lateF);
   await click('清除本标签页已核对的恢复记录'); assert.deepEqual(await records(), []);
-  result.cases.push('confirmed dirty restore protects original C/D and retains in-flight E/F; explicit fresh-session Draft E plus post-ack timer persists F without another key; completed browser records can be cleared without deleting Core facts');
+  result.cases.push('dirty restore protects original C/D and persists E; later F stays in the shared buffer on base C with Save blocked until exact explicit comparison; confirmation records F as the actor Draft on A before a separate Save commits F');
 
   const lost = await lostRestore(version.B); assert.equal(lost.body.status, 'committed'); const oldId = lost.request.operationId; await restart(); await page.reload(); await ready(); await workspaceCommand(page, 'file', '时间线'); await page.getByLabel('原历史恢复操作', { exact: true }).selectOption(oldId); await click('查询原历史恢复'); assert.equal((await original(oldId)).status, 'committed'); assert.equal(await page.locator('#source .cm-content').count(), 0); await author(); await inspector('history-list', 'review', '保存历史'); await click('核对并应用原恢复回执'); await page.waitForFunction(id => Object.keys(sessionStorage).filter(key => key.startsWith('weftext-hosted-history:')).some(key => JSON.parse(sessionStorage[key]).some(record => record.request.operationId === id && record.acknowledged)), oldId); await waitSource(sources.B); assert.equal((await original(oldId)).status, 'committed'); const lostRecord = (await records()).find(record => record.request.operationId === oldId); assert.deepEqual(lostRecord.request, lost.request); assert.equal(await page.getByRole('button', { name: '按原编号重试历史恢复', exact: true }).isDisabled(), true); await page.screenshot({ path: path.join(out, 'success-ui.png'), fullPage: true });
   result.cases.push('lost committed restore survives page and server restart under its exact original ID/request; independent status works before source open and explicit current receipt adoption never resaves the version');
 
-  const supersededDraft = await append('保留的 superseded 个人草稿'); await prepare(version.A); const old = heldRoute('**/api/hosted/history/restore'); await page.route(old.pattern, old.handler); await click('确认历史恢复并新保存'); const oldResult = await old.observed; const externalDoc = await api('/api/hosted/open', { resource: 'shared' }), externalSource = sources.C + '\r\n后来已保存 F'; await api('/api/hosted/save', { sessionId: externalDoc.sessionId, baseId: externalDoc.baseId, source: externalSource, operationId: randomUUID() }); await closeDocument(externalDoc); const freshOpen = page.waitForResponse(response => response.url().endsWith('/api/hosted/open')); old.release(); const reopened = await (await freshOpen).json(); assert.equal(reopened.source, externalSource); await page.locator('#comparison').waitFor(); await page.unroute(old.pattern); assert.equal(await page.locator('#current').textContent(), externalSource); assert.equal((await draft()).source, supersededDraft); assert.equal((await draft()).baseSource, sources.B); assert.equal((await original(oldResult.request.operationId)).resultBasis, 'superseded'); assert.equal(await page.locator('#save').isDisabled(), true); await click('已核对，以当前稿作为保存依据'); const nextSave = page.waitForRequest(request => request.url().endsWith('/api/hosted/save')); await saved(); assert.equal((await nextSave).postDataJSON().baseId, reopened.baseId); assert.equal((await current()).source, supersededDraft);
-  result.cases.push('a later saved F makes the original restore superseded: preserve original B/D basis and show F for comparison; explicit merge and subsequent Save use the fresh F Base');
+  const supersededDraft = await append('保留的 superseded 个人草稿');
+  await prepare(version.A);
+  const old = heldRoute('**/api/hosted/history/restore');
+  await page.route(old.pattern, old.handler);
+  await click('确认历史恢复并新保存');
+  const oldResult = await old.observed;
+  assert.ok(!oldResult.error);
+  const externalDoc = await api('/api/hosted/open', { resource: 'shared' });
+  const externalSource = sources.C + '\r\n后来已保存 F';
+  await api('/api/hosted/save', { sessionId: externalDoc.sessionId, baseId: externalDoc.baseId, source: externalSource, operationId: randomUUID() });
+  await closeDocument(externalDoc);
+  const freshOpen = page.waitForResponse(reply => reply.url().endsWith('/api/hosted/open')
+    && reply.request().postDataJSON()?.sessionId === oldResult.request.sessionId);
+  old.release();
+  const freshReply = await freshOpen;
+  assert.equal(freshReply.status(), 200);
+  const reopened = await freshReply.json();
+  assert.notEqual(reopened.sessionId, oldResult.request.sessionId);
+  assert.equal(reopened.source, externalSource);
+  await page.locator('#comparison').waitFor();
+  await page.unroute(old.pattern);
+  await page.waitForFunction(id => Object.keys(sessionStorage).filter(key => key.startsWith('weftext-hosted-history:')).some(key => JSON.parse(sessionStorage[key]).some(record => record.request.operationId === id && record.acknowledged)), oldResult.request.operationId);
+  assert.equal(await page.locator('#current').textContent(), externalSource);
+  assert.equal((await draft()).source, supersededDraft);
+  assert.equal((await draft()).baseSource, sources.B);
+  assert.equal((await original(oldResult.request.operationId)).resultBasis, 'superseded');
+  assert.equal(await page.locator('#save').isDisabled(), true);
+  const currentBasis = await comparisonBasis(oldResult.request.sessionId, reopened);
+  assert.equal((await draft()).source, supersededDraft);
+  assert.equal((await draft()).baseSource, sources.B);
+  assert.equal(await page.locator('#save').isDisabled(), true);
+  await confirmComparison(currentBasis.sessionId, supersededDraft);
+  assert.equal((await coreDraft(supersededDraft)).source, externalSource);
+  const nextSave = page.waitForRequest(request => request.url().endsWith('/api/hosted/save'));
+  await saved();
+  const nextSaveRequest = (await nextSave).postDataJSON();
+  assert.equal(nextSaveRequest.sessionId, currentBasis.sessionId);
+  assert.equal(nextSaveRequest.baseId, currentBasis.baseId);
+  assert.equal((await current()).source, supersededDraft);
+  result.cases.push('a later saved F makes the original restore superseded: keep B and the author Draft until an explicit reread installs the current writer; comparison and Save use its exact session and Base');
 
   let restoreRequests = 0; const counted = request => { if (request.url().endsWith('/api/hosted/history/restore')) restoreRequests++; }; page.on('request', counted); await prepare(version.A); const untouched = (await draft()).source; await page.evaluate(() => { window.historySet = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.startsWith('weftext-hosted-history:')) throw new DOMException('injected retention failure', 'QuotaExceededError'); return window.historySet.call(this, key, value); }; }); await click('确认历史恢复并新保存'); await page.locator('.history-status').filter({ hasText: '尚未发送恢复' }).waitFor(); assert.equal(restoreRequests, 0); assert.equal((await draft()).source, untouched); assert.equal((await current()).source, untouched); await page.evaluate(() => { Storage.prototype.setItem = window.historySet; delete window.historySet; }); await click('取消历史恢复'); page.off('request', counted);
   result.cases.push('cache quota failure refuses history restore before any effect or unknown operation; author buffer and saved source remain intact');
