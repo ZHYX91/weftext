@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { disposeUiTree, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { AuthorInputScopes, type AuthorInputFactory } from "./author-input";
@@ -11,7 +12,6 @@ import { movedSibling } from "./node-contents-state";
 import { decodeLibraryDraft, freezeLibraryPrepare, libraryCanCommit, libraryInput, libraryReceipt, libraryRoles, libraryTerminal, type LibraryDraft, type LibraryProfile, type LibraryReceipt, type LibraryRole } from "./hosted-library-state";
 import { descriptionUiText } from "./ui-diagnostics";
 import { decodeLibraryCatalog, decodeLibraryProfile, invalidStyleWire, type LibraryCatalog } from "./style-wire";
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 interface HostedOrder {
     parentRef: string;
     settingsSourceHash: string;
@@ -56,7 +56,7 @@ export class HostedLibrary {
     private orderParent = "";
     private order?: HostedOrder;
     private orderHost = ui("section");
-    constructor(private host: HTMLElement, private request: Request, private changed: (role: LibraryRole) => void | Promise<void>, authorInputs?: AuthorInputFactory) { this.inputScopes = new AuthorInputScopes(authorInputs); this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private changed: (role: LibraryRole) => void | Promise<void>, authorInputs?: AuthorInputFactory) { this.inputScopes = new AuthorInputScopes(authorInputs); this.clear(false); }
     get hasPending() { return !!this.draft?.pending || this.pendingRoles.size > 0; }
     clear(remove = true) {
         this.inputScopes.clear();
@@ -106,7 +106,7 @@ export class HostedLibrary {
     }
     async connect(deployment: string, actor: string, generation: number) {
         this.clear(false);
-        const epoch = this.epoch, incoming = await this.request<unknown>("library");
+        const epoch = this.epoch, incoming = await this.request<unknown>("library", undefined, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         const catalog = decodeLibraryCatalog(incoming);
@@ -215,7 +215,7 @@ export class HostedLibrary {
         const role = this.role, epoch = this.epoch, revision = this.draft?.revision;
         if (!role || this.unreadable !== undefined)
             return;
-        const incoming = await this.request<unknown>("library/read", { role });
+        const incoming = await this.request<unknown>("library/read", { role }, { policy: "scoped" });
         if (epoch !== this.epoch || role !== this.role)
             return;
         const profile = decodeLibraryProfile(incoming);
@@ -282,7 +282,7 @@ export class HostedLibrary {
         if (!pending)
             return;
         this.retain();
-        const result = await this.request<LibraryReceipt>("library/prepare", structuredClone(pending.request));
+        const result = await this.request<LibraryReceipt>("library/prepare", structuredClone(pending.request), { policy: "scoped" });
         if (epoch === this.epoch && this.draft === draft)
             await this.install(result);
     }
@@ -291,7 +291,7 @@ export class HostedLibrary {
         if (!pending)
             return;
         this.retain();
-        const result = await this.request<LibraryReceipt>(settle ? "library/settle" : "library/operation", { role: pending.request.role, operationId: pending.request.operationId });
+        const result = await this.request<LibraryReceipt>(settle ? "library/settle" : "library/operation", { role: pending.request.role, operationId: pending.request.operationId }, { policy: "scoped" });
         if (epoch === this.epoch && this.draft === draft)
             await this.install(result);
     }
@@ -302,7 +302,7 @@ export class HostedLibrary {
         if (pending.commit && (pending.commit.role !== pending.request.role || pending.commit.operationId !== pending.request.operationId || pending.commit.planId !== pending.receipt!.planId)) invalidStyleWire();
         pending.commit ??= { role: pending.request.role, operationId: pending.request.operationId, planId: pending.receipt!.planId! };
         this.retain();
-        const result = await this.request<LibraryReceipt>("library/commit", structuredClone(pending.commit));
+        const result = await this.request<LibraryReceipt>("library/commit", structuredClone(pending.commit), { policy: "scoped" });
         if (epoch === this.epoch && this.draft === draft)
             await this.install(result);
     }
@@ -496,7 +496,7 @@ export class HostedLibrary {
         picker.onchange = () => { this.orderParent = picker.value; this.order = undefined; this.renderOrder(); };
         const read = action(uiMessage("hostedLibrary.readCompleteAuthorChildren"), () => this.run(async () => {
             const parent = this.orderParent, epoch = this.epoch, basis = profile.basis;
-            const result = await this.request<HostedOrder>("library/order/read", { parentRef: parent });
+            const result = await this.request<HostedOrder>("library/order/read", { parentRef: parent }, { policy: "scoped" });
             if (epoch !== this.epoch || this.profile?.basis !== basis || this.draft !== draft || this.orderParent !== parent)
                 return;
             if (result.parentRef !== parent || !Array.isArray(result.members) || !Array.isArray(result.orderedRefs) || typeof result.complete !== "boolean" || result.settingsSourceHash !== await nodeSourceHash(profile.source))

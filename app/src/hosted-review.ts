@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { replaceUiChildren } from "./ui-locale";
 import { decodeErrorDescription, descriptionUiText, type ErrorDescription } from "./ui-diagnostics";
 import { decodeReviewPreview, decodeReviewReceipt, type ReviewPreview as Preview, type ReviewReceipt as Receipt } from "./hosted-review-wire";
@@ -55,7 +56,6 @@ type Draft = {
     };
     pending?: Pending;
 };
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 type SourceContext = KnowledgeContext & {
     resource: string;
     pending: boolean;
@@ -112,7 +112,7 @@ export class HostedReview {
     private editor = ui("section");
     private proofread = ui("section");
     private message = ui("p", "hint");
-    constructor(private host: HTMLElement, private request: Request, private context: () => SourceContext | null, private flush: () => Promise<void>, private select: (from: number, to: number) => void, private changed: (resource: string, sourceChanged: boolean) => void, private media?: MediaHost, private processingDefaults?: () => Promise<ProcessingDefaultsSuggestion>, authorInputs?: AuthorInputFactory) { this.inputScopes = new AuthorInputScopes(authorInputs); this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private context: () => SourceContext | null, private flush: () => Promise<void>, private select: (from: number, to: number) => void, private changed: (resource: string, sourceChanged: boolean) => void, private media?: MediaHost, private processingDefaults?: () => Promise<ProcessingDefaultsSuggestion>, authorInputs?: AuthorInputFactory) { this.inputScopes = new AuthorInputScopes(authorInputs); this.clear(false); }
     mediaChanged(context: HostedMediaSelection | null) {
         if (!this.draft)
             return;
@@ -155,7 +155,7 @@ export class HostedReview {
         const epoch = this.epoch;
         const result = await this.request<{
             resources: Catalog[];
-        }>("review");
+        }>("review", undefined, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         this.prefix = hostedCachePrefix("review", deployment, actor, generation);
@@ -219,7 +219,7 @@ export class HostedReview {
         const epoch = this.epoch;
         const currentMedia = this.media?.context();
         const requestedAsset = asset ?? (currentMedia?.descriptor.owner === resource ? currentMedia.descriptor.asset : undefined);
-        const profile = await this.request<Profile>("review/read", { resource, ...(requestedAsset ? { asset: requestedAsset } : {}) });
+        const profile = await this.request<Profile>("review/read", { resource, ...(requestedAsset ? { asset: requestedAsset } : {}) }, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         if (Object.hasOwn(profile, "warning")) profile.warning = decodeErrorDescription(profile.warning) ?? (() => { throw new UiError(uiMessage("error.invalidResponse")); })();
@@ -274,7 +274,7 @@ export class HostedReview {
         const pending: Pending = { operationId: crypto.randomUUID(), intent: structuredClone(intent), sourceHash: needsSource(intent.kind) && !mediaTarget ? profile.sourceHash : undefined };
         draft.pending = pending;
         this.retain();
-        const result = await this.request<Receipt>("review/prepare", { resource: profile.resource, basis: profile.basis, operationId: pending.operationId, intent });
+        const result = await this.request<Receipt>("review/prepare", { resource: profile.resource, basis: profile.basis, operationId: pending.operationId, intent }, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         this.receipt(result);
@@ -312,13 +312,13 @@ export class HostedReview {
             return;
         const epoch = this.epoch;
         const request = { resource: this.resource, operationId: pending.operationId };
-        const raw = await this.request<unknown>("review/operation", request);
+        const raw = await this.request<unknown>("review/operation", request, { policy: "scoped" });
         if (epoch !== this.epoch || this.draft?.pending !== pending) return;
         let result = decodeReviewReceipt(raw, request.resource!, pending.operationId);
         if (epoch !== this.epoch)
             return;
         if (["notRegistered", "notCommitted"].includes(result.status))
-            result = decodeReviewReceipt(await this.request<unknown>("review/settle", request), request.resource!, pending.operationId);
+            result = decodeReviewReceipt(await this.request<unknown>("review/settle", request, { policy: "scoped" }), request.resource!, pending.operationId);
         if (epoch === this.epoch)
             this.receipt(result);
     }
@@ -333,7 +333,7 @@ export class HostedReview {
                 await this.requireSource();
                 if (!this.profile)
                     throw new UiError(uiMessage("hostedReview.rereadRequired"));
-                return this.request<ProofreadResult>("review/proofread", { resource: this.resource, basis: this.profile.basis, options });
+                return this.request<ProofreadResult>("review/proofread", { resource: this.resource, basis: this.profile.basis, options }, { policy: "scoped" });
             },
             perform: async (_label, intent) => { await this.run(() => this.prepare(intent)); return false; },
             selectSource: this.select, notify: message => { setUiText(this.message, message); }, }, { storageKey: null, title: uiMessage("hostedReview.proofreadingTitle") });
@@ -429,7 +429,7 @@ export class HostedReview {
                     await this.requireSource(pending.sourceHash);
                 if (epoch !== this.epoch)
                     return;
-                const result = await this.request<Receipt>("review/commit", { resource: this.resource, operationId: pending.operationId, planId: pending.planId });
+                const result = await this.request<Receipt>("review/commit", { resource: this.resource, operationId: pending.operationId, planId: pending.planId }, { policy: "scoped" });
                 if (epoch === this.epoch)
                     this.receipt(result);
             }));
@@ -438,7 +438,7 @@ export class HostedReview {
             recover.disabled = this.busy;
             const cancel = action(uiMessage("hostedReview.settleOriginal"), () => this.run(async () => {
                 const epoch = this.epoch;
-                const result = await this.request<Receipt>("review/settle", { resource: this.resource, operationId: pending.operationId });
+                const result = await this.request<Receipt>("review/settle", { resource: this.resource, operationId: pending.operationId }, { policy: "scoped" });
                 if (epoch === this.epoch)
                     this.receipt(result);
             }));

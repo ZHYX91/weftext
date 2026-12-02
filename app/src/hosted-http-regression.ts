@@ -5,33 +5,14 @@ import "./ui-locale-default";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import vm from "node:vm";
-import ts from "typescript";
-import { TestDocument } from "./dom.test-support";
-import { ApiError } from "./api-error";
-import { UiError, message as uiMessage, locale, uiTextValue, setUiText, errorUiText, displayMessage, uiDisplayParameter } from "./ui-locale";
-import { HostedDraftCache } from "./hosted-draft-cache";
-import { PersonalInputRecovery } from "./personal-input-recovery";
-import { OrderedDraft } from "./ordered-draft";
-import { applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft } from "./hosted-state";
-import { freezeOriginalAttempt } from "./original-operation";
-import { unavailableCommittedHistory } from "./hosted-history-state";
+import { UiError, message as uiMessage, uiTextValue } from "./ui-locale";
+import { bindHostedDraftReference, hostedDocumentDraft } from "./hosted-state";
+import { hostedSessionFixture } from "./hosted-session-lifecycle.test-support";
 
 const config = JSON.parse(readFileSync(0, "utf8"));
-const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(new URL("./hosted.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["sessionAudience", "closeOwnedSession", "confirmHostedRetirementCuts", "releaseViewSessions", "retryHostedRetirements", "capturedDraftAck", "queueHostedWriterRetirement", "retireHostedWriters", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "persistHostedDraft", "hostedHistoryBasis", "save", "retain", "personalAudience", "observePersonalWrite", "persistPersonalInputs", "open", "checkedSaveStatus", "unresolvedPersonalSave", "readDocumentReference", "publishDocumentReference", "installDocument", "qualifyPersonalOriginalRoute", "finishPersonalOperation"]);
-const statements = sourceFile.statements.filter(node => ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text) || ts.isClassDeclaration(node) && node.name?.text === "HostedError");
-assert.equal(statements.length, names.size + 1, "all selected production functions must exist");
-const compiled = ts.transpileModule(statements.map(node => node.getText(sourceFile)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 
 async function fixture() {
-  const fixtureFile = ts.createSourceFile("hosted-session-lifecycle.test.ts", readFileSync(new URL("./hosted-session-lifecycle.test.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const declaration = fixtureFile.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "fixture");
-  assert.ok(declaration, "reuse the lifecycle DOM fixture without executing its tests");
-  const scope = vm.createContext({ compiled, TestDocument, ApiError, UiError, uiMessage, locale, uiTextValue, setUiText, errorUiText, displayMessage, uiDisplayParameter, HostedDraftCache, PersonalInputRecovery, OrderedDraft, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft, applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, unavailableCommittedHistory, vm, crypto, AbortSignal, clearTimeout, structuredClone, assert });
-  vm.runInContext(ts.transpileModule(declaration.getText(fixtureFile), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText, scope);
-  const f = await vm.runInContext("fixture()", scope), c = f.context;
-  Object.assign(c, { crypto, freezeHostedSave, freezeOriginalAttempt, applySaveResult, hostedOpenedDraft });
+  const { context: c } = await hostedSessionFixture();
   const identity = await api("me");
   Object.assign(c, { token: config.token, identity, verifiedPersonalAudience: JSON.stringify([identity.deployment, identity.actor]) });
   await c.personalInputs.open(c.verifiedPersonalAudience);

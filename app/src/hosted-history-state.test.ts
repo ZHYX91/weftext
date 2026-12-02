@@ -1,5 +1,6 @@
 import ts from "typescript";
 import vm from "node:vm";
+import { HostedError, type HostedRequestOptions } from "./hosted-request-lifecycle";
 import { readFileSync } from "node:fs";
 import { OrderedDraft } from "./ordered-draft";
 import { UiError } from "./ui-locale";
@@ -103,7 +104,7 @@ test("clean restore is one real shared Undo; dirty and late input remain author 
 
 // Execute the real hosted consumer and ACK queue; replace HTTP and UI ports.
 const hostedSource=ts.createSourceFile("hosted.ts",readFileSync(new URL("./hosted.ts",import.meta.url),"utf8"),ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
-const consumerNames=["acknowledgeHistory","readDocumentReference","publishDocumentReference","queueHostedWriterRetirement","retireHostedWriters","hostedInput","draftOrder","bindHostedTransmission","issueHostedInput","persistHostedDraft"];
+const consumerNames=["acknowledgeHistory","readDocumentReference","publishDocumentReference","queueHostedWriterRetirement","retireHostedWriters","hostedInput","draftOrder","bindHostedTransmission","issueHostedInput","persistHostedDraft","sessionAudienceCurrent"];
 const hostedFunctions=hostedSource.statements.filter(node=>ts.isFunctionDeclaration(node)&&consumerNames.includes(node.name?.text??""));
 assert.equal(hostedFunctions.length,consumerNames.length);
 const hostedConsumer=ts.transpileModule(hostedFunctions.map(node=>node.getText(hostedSource)).join("\n"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
@@ -121,12 +122,12 @@ function historyConsumerFixture(later=false) {
  const context:any={doc:original,draft:{source:source.value,baseSource:original.source,basis:{sessionId:original.sessionId,baseId:original.baseId}},source,requestEpoch:1,authorizationEpoch:0,compareRequired:false,
   token:"original",identity:{actor:"alice",deployment:"space",generation:0},AbortSignal,
   OrderedDraft,orderedDrafts:new WeakMap(),hostedWriterRetirements:new Map(),currentHostedHistoryResult,restoreBufferDisposition,
-  uiMessage:message,UiError,HostedError:class extends Error{},sessionAudience:()=>({credential:context.token,authorization:context.authorizationEpoch,actor:context.identity.actor,deployment:context.identity.deployment,generation:context.identity.generation}),
+  uiMessage:message,UiError,HostedError,sessionAudience:()=>({credential:context.token,authorization:context.authorizationEpoch,actor:context.identity.actor,deployment:context.identity.deployment,generation:context.identity.generation}),
   closeOwnedSession:async(id:string,audience:any)=>{closed.push(id);closeAudiences.push(audience);},
   el:(id:string)=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},setUiText(){},retain(){},controls(){},
   history:{installStatus:(original:HostedHistoryRecord,incoming:HostedHistoryStatus)=>hostedHistoryStatus(original,incoming),documentChanged(){ }},
   queries:{authorChanged(){},refreshCatalog:async()=>{}},knowledgeAuthorChanged(){},
-  requestJson:async(path:string,body:any,options?:{signal?:AbortSignal;failureScope?:string})=>{calls.push([path,body]);if(path==="open")return fresh;if(path==="navigation/ref"){assert.equal(body.sessionId,original.sessionId);assert.equal(options?.failureScope,"stagedTarget");assert.ok(options?.signal instanceof AbortSignal);referenceStarted();return referenceReply??{resource:original.resource,reference:"weftext-node://workspace/original"};}if(path==="history/status")return committed;if(path==="draft"){if(rejectAck)throw new Error("ACK delivery failed");return {status:"inputAcknowledged",evidence:"authorDraft",inputRevision:body.inputRevision};}throw new Error(`unexpected ${path}`);},
+  requestJson:async(path:string,body:any,options:HostedRequestOptions)=>{calls.push([path,body]);if(path==="open")return fresh;if(path==="navigation/ref"){assert.equal(body.sessionId,original.sessionId);assert.equal(options.policy,"scoped");assert.ok(options?.signal instanceof AbortSignal);referenceStarted();return referenceReply??{resource:original.resource,reference:"weftext-node://workspace/original"};}if(path==="history/status")return committed;if(path==="draft"){if(rejectAck)throw new Error("ACK delivery failed");return {status:"inputAcknowledged",evidence:"authorDraft",inputRevision:body.inputRevision};}throw new Error(`unexpected ${path}`);},
  };
  vm.createContext(context);vm.runInContext(hostedConsumer,context);
  return {context,original,fresh,calls,closed,closeAudiences,elements,references,producers,historyApplications,started,delayReference:(reply:Promise<any>)=>{referenceReply=reply;},reject:(value:boolean)=>{rejectAck=value;}};

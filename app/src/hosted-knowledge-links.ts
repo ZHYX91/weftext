@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import "./knowledge-view.css";
@@ -11,7 +12,6 @@ import type { HostedLinksNode } from "./hosted-knowledge-links-state";
 import { RelationshipGraphView } from "./relationship-graph-view";
 import { HeadingStructureView } from "./heading-structure-view";
 import type { StructureHeading } from "./heading-structure-state";
-type Request = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
 export interface HostedKnowledgeLinksHost {
     context(): HostedLinksContext | null;
     identity(): HostedLinksIdentity | null;
@@ -75,7 +75,7 @@ export class HostedKnowledgeLinks {
     private readonly message = ui("p", "hint");
     private readonly refresh = action(uiMessage("hostedLinks.readLinksMentions"), () => this.run(() => this.read()));
     private readonly stop = action(uiMessage("hostedLinks.stopWaitingForScan"), () => { this.epoch++; this.controller?.abort(); this.controller = undefined; this.busy = false; this.profile = undefined; this.content.replaceChildren(); this.refresh.disabled = false; this.stop.disabled = true; setUiText(this.message, uiMessage("hostedLinks.scanWaitStopped")); });
-    constructor(private readonly host: HTMLElement, private readonly request: Request, private readonly owner: HostedKnowledgeLinksHost) {
+    constructor(private readonly host: HTMLElement, private readonly request: HostedJsonRequest, private readonly owner: HostedKnowledgeLinksHost) {
         this.clear();
         host.addEventListener("compositionstart", () => { this.composing = true; });
         host.addEventListener("compositionend", () => {
@@ -171,7 +171,7 @@ export class HostedKnowledgeLinks {
             actor: string;
             deployment: string;
             generation: number;
-        }>("me");
+        }>("me", undefined, { policy: "identity" });
         if (!sameHostedLinksIdentity(context, this.owner.identity()))
             return false;
         if (current.actor !== context.actor || current.deployment !== context.deployment || current.generation !== context.generation) {
@@ -191,7 +191,7 @@ export class HostedKnowledgeLinks {
             return;
         const controller = new AbortController();
         this.controller = controller;
-        const result = await this.request<HostedLinksProfile>("knowledge-links/read", { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial }, controller.signal);
+        const result = await this.request<HostedLinksProfile>("knowledge-links/read", { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial }, { policy: "scoped", signal: controller.signal });
         if (!sameHostedLinksIdentity(context, this.owner.identity()) || !await this.audience(context, epoch))
             return;
         requireHostedLinksBasis(result.basis, context, hash);
@@ -224,7 +224,7 @@ export class HostedKnowledgeLinks {
         const { context, profile, hash, epoch } = original;
         if (!context.writable || context.pending || context.compare || !profile.writable)
             throw new UiError(uiMessage("hostedLinks.conversionRequiresWritableCheckedDraft"));
-        const result = await this.request<HostedLinksProposal>("knowledge-links/convert", { basis: { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial }, snapshot: profile.basis.snapshot, intent });
+        const result = await this.request<HostedLinksProposal>("knowledge-links/convert", { basis: { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial }, snapshot: profile.basis.snapshot, intent }, { policy: "scoped" });
         if (!sameHostedLinksIdentity(context, this.owner.identity()) || !await this.audience(context, epoch))
             return;
         const patch = hostedLinksPatch(result, context, hash, profile.basis.snapshot);
@@ -245,7 +245,7 @@ export class HostedKnowledgeLinks {
             address: string;
             fullLink: string;
             literal: boolean;
-        }>("knowledge-links/copy", { basis: { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial }, snapshot: profile.basis.snapshot, occurrence: { from: edge.occurrence.from, to: edge.occurrence.to, target: edge.occurrence.target }, form });
+        }>("knowledge-links/copy", { basis: { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial }, snapshot: profile.basis.snapshot, occurrence: { from: edge.occurrence.from, to: edge.occurrence.to, target: edge.occurrence.target }, form }, { policy: "scoped" });
         if (!sameHostedLinksIdentity(context, this.owner.identity()) || !await this.audience(context, epoch))
             return;
         requireHostedLinksBasis(result.basis, context, hash, profile.basis.snapshot);

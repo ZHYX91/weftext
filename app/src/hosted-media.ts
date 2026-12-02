@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { message, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, disposeUiTree, type UiText } from "./ui-locale";
 import { action, ui } from "./data-panel";
 import { mountMediaViewer, type MediaViewer } from "./media-viewer";
@@ -6,7 +7,6 @@ import type { ResourceOpenTarget } from "./media-selection";
 import { HostedResourceImports } from "./hosted-media-import";
 import { resourceCollection } from "./hosted-media-import-state";
 import { decodeMediaDescriptor, mediaChunk, mediaFingerprint, mediaResolved, mediaTicket, mediaViewerDescriptor, type HostedMediaCatalog, type HostedMediaChunk, type HostedMediaDescriptor, type HostedMediaResolved, type HostedMediaSelection, type HostedMediaTicket, type MediaPurpose } from "./hosted-media-state";
-export type HostedMediaRequest = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
 /** Exact asset bytes are independent of a note session and never persisted. */
 export class HostedMedia {
     private epoch = 0;
@@ -26,7 +26,7 @@ export class HostedMedia {
     private importHost = ui("section");
     private imports: HostedResourceImports;
     private downloading = false;
-    constructor(private host: HTMLElement, private request: HostedMediaRequest, private selectionChanged: (context: HostedMediaSelection | null) => void, private review: (context: HostedMediaSelection) => void | Promise<void>) { this.imports = new HostedResourceImports(this.importHost, request, () => this.refresh()); this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private selectionChanged: (context: HostedMediaSelection | null) => void, private review: (context: HostedMediaSelection) => void | Promise<void>) { this.imports = new HostedResourceImports(this.importHost, request, () => this.refresh()); this.clear(false); }
     get hasPending() { return this.imports.hasPending; }
     context(): HostedMediaSelection | null {
         if (!this.selected) return null;
@@ -67,7 +67,7 @@ export class HostedMedia {
     private stamp() { return { epoch: this.epoch, version: this.version }; }
     private current(stamp: ReturnType<HostedMedia["stamp"]>) { return stamp.epoch === this.epoch && stamp.version === this.version; }
     async refresh() {
-        const epoch = this.epoch, catalogVersion = ++this.catalogVersion, result = await this.request<HostedMediaCatalog>("media");
+        const epoch = this.epoch, catalogVersion = ++this.catalogVersion, result = await this.request<HostedMediaCatalog>("media", undefined, { policy: "media" });
         if (epoch !== this.epoch || catalogVersion !== this.catalogVersion)
             return;
         if (!result || result.scope !== "configuredAuthorizedResources" || !["complete", "partial"].includes(result.coverage) || !Array.isArray(result.resources) || !Array.isArray(result.collections) || Object.keys(result).some(key => !["resources", "collections", "coverage", "scope"].includes(key)))
@@ -94,7 +94,7 @@ export class HostedMedia {
         const stamp = this.stamp();
         setUiText(this.message, message("hostedMedia.resolvingStableReference"));
         try {
-            const resolved = mediaResolved(await this.request<HostedMediaResolved>("media/resolve", { reference, ...(revision ? { revision } : {}) }), reference, revision);
+            const resolved = mediaResolved(await this.request<HostedMediaResolved>("media/resolve", { reference, ...(revision ? { revision } : {}) }, { policy: "media" }), reference, revision);
             if (!this.current(stamp))
                 return;
             this.mount(resolved, resolved.viewerTarget, initial);
@@ -157,12 +157,12 @@ export class HostedMedia {
         const controller = new AbortController();
         this.controllers.add(controller);
         try {
-            const ticket = mediaTicket(descriptor, purpose, await this.request<HostedMediaTicket>(purpose === "view" ? "media/read" : "media/download/prepare", { asset: descriptor.asset, revision: descriptor.revision }, controller.signal));
+            const ticket = mediaTicket(descriptor, purpose, await this.request<HostedMediaTicket>(purpose === "view" ? "media/read" : "media/download/prepare", { asset: descriptor.asset, revision: descriptor.revision }, { policy: "media", signal: controller.signal }));
             const chunks: Uint8Array<ArrayBuffer>[] = [];
             for (let offset = 0, done = false; !done;) {
                 if (!this.current(stamp))
                     throw new UiError(message("hostedMedia.viewContextChanged"));
-                const response = await this.request<HostedMediaChunk>(purpose === "view" ? "media/chunk" : "media/download/chunk", { ticket: ticket.ticket, offset }, controller.signal);
+                const response = await this.request<HostedMediaChunk>(purpose === "view" ? "media/chunk" : "media/download/chunk", { ticket: ticket.ticket, offset }, { policy: "media", signal: controller.signal });
                 const chunk = mediaChunk(ticket, offset, response);
                 chunks.push(new Uint8Array(chunk));
                 offset += chunk.length;

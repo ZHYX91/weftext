@@ -1,10 +1,10 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { action, ui } from "./data-panel";
 import { hostedCachePrefix } from "./hosted-state";
 import { sameHostedLinksIdentity, type HostedLinksIdentity } from "./hosted-knowledge-links-state";
 import { backupChunk, backupEnded, backupReceipt, canCommitBackup, canDownloadBackup, decodeBackupJob, type BackupCatalog, type BackupChunk, type BackupJob, type BackupReceipt } from "./hosted-owner-backup-state";
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 export interface HostedOwnerBackupHost {
     identity(): HostedLinksIdentity | null;
     authorizationChanged(message: UiText, current: {
@@ -26,7 +26,7 @@ export class HostedOwnerBackup {
     private message = ui("p", "hint");
     private panel = ui("section");
     private url?: string;
-    constructor(private host: HTMLElement, private request: Request, private owner: HostedOwnerBackupHost) { this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private owner: HostedOwnerBackupHost) { this.clear(false); }
     clear(removeCache = true): void {
         this.epoch++;
         this.key = "";
@@ -75,7 +75,7 @@ export class HostedOwnerBackup {
             actor: string;
             deployment: string;
             generation: number;
-        }>("me");
+        }>("me", undefined, { policy: "identity" });
         if (!sameHostedLinksIdentity(identity, this.owner.identity()))
             return false;
         if (current.actor !== identity.actor || current.deployment !== identity.deployment || current.generation !== identity.generation) {
@@ -130,7 +130,7 @@ export class HostedOwnerBackup {
     }
     private async refresh(): Promise<void> {
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<BackupCatalog>("owner-backup");
+        const value = await this.request<BackupCatalog>("owner-backup", undefined, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         if (!value || typeof value.enabled !== "boolean" || value.scope !== "completeSelectedLibraryRecoveryMaterials" || value.automaticRestore !== false || value.rights && [value.rights.read, value.rights.export, value.rights.download].some(v => typeof v !== "boolean"))
@@ -156,7 +156,7 @@ export class HostedOwnerBackup {
         this.job = job;
         this.verified = false;
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<BackupReceipt>("owner-backup/prepare", job.request);
+        const value = await this.request<BackupReceipt>("owner-backup/prepare", job.request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.accept(value);
     }
@@ -165,7 +165,7 @@ export class HostedOwnerBackup {
         if (!job)
             return;
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<BackupReceipt>("owner-backup/status", job.request);
+        const value = await this.request<BackupReceipt>("owner-backup/status", job.request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.accept(value);
     }
@@ -175,7 +175,7 @@ export class HostedOwnerBackup {
             return;
         this.persist();
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<BackupReceipt>("owner-backup/prepare", job.request);
+        const value = await this.request<BackupReceipt>("owner-backup/prepare", job.request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.accept(value);
     }
@@ -187,7 +187,7 @@ export class HostedOwnerBackup {
         job.phase = "commit";
         this.persist();
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<BackupReceipt>("owner-backup/commit", job.commit);
+        const value = await this.request<BackupReceipt>("owner-backup/commit", job.commit, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.accept(value);
     }
@@ -198,7 +198,7 @@ export class HostedOwnerBackup {
         job.phase = "settle";
         this.persist();
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<BackupReceipt>("owner-backup/settle", job.request);
+        const value = await this.request<BackupReceipt>("owner-backup/settle", job.request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.accept(value);
     }
@@ -213,7 +213,7 @@ export class HostedOwnerBackup {
             requestId: string;
             delivery: string;
             originalOperationRetained: boolean;
-        }>("owner-backup/close", job.request);
+        }>("owner-backup/close", job.request, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         if (value.requestId !== job.request.requestId || value.delivery !== "closed" || value.originalOperationRetained !== true)
@@ -230,7 +230,7 @@ export class HostedOwnerBackup {
         this.releaseUrl();
         let offset = 0;
         do {
-            const value = await this.request<BackupChunk>("owner-backup/download", { requestId: job.request.requestId, digest: artifact.digest, offset });
+            const value = await this.request<BackupChunk>("owner-backup/download", { requestId: job.request.requestId, digest: artifact.digest, offset }, { policy: "scoped" });
             if (!await this.authority(identity) || epoch !== this.epoch || this.job !== job)
                 return;
             const bytes = backupChunk(job.request, artifact, offset, value);

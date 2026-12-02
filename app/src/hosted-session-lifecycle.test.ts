@@ -1,92 +1,93 @@
+import { hostedSessionFixture as fixture } from "./hosted-session-lifecycle.test-support";
 import { ApiError } from "./api-error";
-import { TestDocument } from "./dom.test-support";
-import { UiError, message as uiMessage, locale, uiTextValue, setUiText, errorUiText, displayMessage, uiDisplayParameter } from "./ui-locale";
+import { message as uiMessage } from "./ui-locale";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
-import ts from "typescript";
-import { HostedDraftCache } from "./hosted-draft-cache";
+import { HostedError } from "./hosted-request-lifecycle";
 import { PersonalInputRecovery } from "./personal-input-recovery";
-import { PersonalInputStoreConflict, type PersonalInputBackend, type PersonalInputBundle } from "./personal-input-storage";
-import { OrderedDraft } from "./ordered-draft";
-import { applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft } from "./hosted-state";
-import { freezeOriginalAttempt } from "./original-operation";
-import { unavailableCommittedHistory } from "./hosted-history-state";
+import { PersonalInputStoreConflict } from "./personal-input-storage";
+import { applySaveResult, hostedOpenedDraft, hostedDocumentDraft } from "./hosted-state";
 
-// Execute the production lifecycle functions and their actual logout/pagehide
-// registrations. DOM/editor panels and HTTP are the only substituted boundaries.
-const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(new URL("./hosted.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["sessionAudience", "closeOwnedSession", "confirmHostedRetirementCuts", "confirmDraftBasis", "releaseViewSessions", "retryHostedRetirements", "capturedDraftAck", "queueHostedWriterRetirement", "retireHostedWriters", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "persistHostedDraft", "hostedHistoryBasis", "finishUnavailableHistory", "save", "refreshOpenSession", "clearDisplay", "retirePersonalCopy", "controls", "retain", "personalAudience", "unresolvedPersonalSave", "observePersonalWrite", "persistPersonalInputs", "open", "checkedSaveStatus", "readDocumentReference", "publishDocumentReference", "installDocument", "verifyPersonalIdentity", "recoverPersonalOperation", "qualifyPersonalOriginalRoute", "finishPersonalOperation"]);
-const statements = sourceFile.statements.filter(node =>
-  ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text)
-  || ts.isClassDeclaration(node) && node.name?.text === "HostedError"
-  || ts.isExpressionStatement(node) && (node.getText(sourceFile).startsWith('el("logout").onclick') || node.getText(sourceFile).startsWith('window.addEventListener("pagehide"')));
-const compiled = ts.transpileModule(statements.map(node => node.getText(sourceFile)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
   const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 }
 
-async function fixture() {
-  const testDocument = new TestDocument();
-  const nodes = new Map<string, any>(), listeners = new Map<string, (event: any) => void>();
-  const calls: { url: string; options: RequestInit }[] = [];
-  const storage = new Map<string, string>();
-  const cleared: string[] = [];
-  const el = (id: string) => {
-    if (!nodes.has(id)) nodes.set(id, testDocument.createElement("div"));
-    return nodes.get(id);
-  };
-  const context: any = {
-    hostedWriterRetirements: new Map(), orderedDrafts:new WeakMap(), OrderedDraft, hostedDocumentDraft, hostedOpenedDraft, qualifyHostedDraft,
-    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, unavailableCommittedHistory, crypto,
-    ApiError, UiError, uiMessage, locale, uiTextValue, setUiText, errorUiText, displayMessage, uiDisplayParameter, localeDisposals: 0, interfaceLocale: { dispose() { context.localeDisposals++; } }, mountInterfaceLocale() {},
-    el, window: { addEventListener(name: string, listener: (event: any) => void) { const prior = listeners.get(name); listeners.set(name, event => { prior?.(event); listener(event); }); } },
-    document: { querySelectorAll() { return []; } },
-    everydayNavigation: { clear() {} }, everydayBar: { replaceChildren() {} },
-    personalControls: { clear() {} },
-    personalCopyVersion: 0, personalCopyEditor: undefined, personalCopyMount: testDocument.createElement("section"), personalInputList: testDocument.createElement("div"),
-    // Chrome remains a presentation port in this lifecycle harness. Its title
-    // stores and tab DOM are real so actual logout must clear them as well.
-    openDocumentTitles: new Map(), openDocumentButtons: new Map(), documentTabs: testDocument.createElement("nav"), closeHostedInspector() {},
-    renderEverydayBar() {}, renderHostedDocumentTabs() {}, syncHostedPanels() {}, noteInputAudience() { return null; }, noteInputRecovery: { count() { return 0; } },
-    authoringEditable() { return false; }, actionVersion: 0,
-    requestEpoch: 0, authorizationEpoch: 0, cachePrefix: "weftext-hosted-draft:space:alice:0:",
-    hostedCapture: undefined, captureVersion: 0, capturePanel: testDocument.createElement("section"),
-    doc: { sessionId: "alice-original", resource: "Shared", rights: { read: true, write: true } },
-    draft: { source: "unsaved draft", baseSource: "saved source" },
-    identity: { actor: "alice", deployment: "space", generation: 0 }, token: "alice-credential",
-    verifiedPersonalAudience: JSON.stringify(["space", "alice"]),
-    stableReference: undefined, retiredStructureSessions: new Set<string>(), retiredStructureSources: new Set<string>(),
-    structureDocuments: [], compareRequired: false, busy: false, expiredSessionId: undefined, draftTimer: undefined,
-    clearNodeNavigation() {}, clearTimeout, AbortSignal,
-    status(message: unknown) { context.lastStatus = uiTextValue(message); },
-    sessionStorage: { getItem(key: string) { return storage.get(key) ?? null; }, setItem(key: string, value: string) { storage.set(key, value); }, removeItem(key: string) { storage.delete(key); } },
-    fetch: async (url: string, options: RequestInit) => { calls.push({ url, options }); return {ok:true,status:200,json:async()=>url.endsWith("/draft")?{status:"inputAcknowledged",evidence:"authorDraft",inputRevision:JSON.parse(options.body as string).inputRevision}:{closed:true},arrayBuffer: async () => new ArrayBuffer(0) }; },
-    requestJson: async () => ({ active: true }),
-  };
-  for (const name of ["latexAuthoring", "diagramAuthoring", "recognitionPanel", "source", "knowledgeLinks", "citations", "navigationRegistry", "contentImport", "ownerBackup", "fields", "review", "queries", "office", "history", "library", "media", "structures"]) {
-    context[name] = { value: "unsaved draft", viewMode: "source", pausedSession: false, clear() { cleared.push(name); }, revoke() { cleared.push(name); }, hasPending() { return false; } };
+test("ordered Draft transmissions retain their owner across navigation and stop on an account or authorization change", async () => {
+  for (const change of ["same document", "same actor new document", "new actor", "revoked generation"] as const) {
+    const { context: c } = await fixture(), original = c.doc;
+    original.baseId = "alice-base";
+    c.draft.basis = { sessionId: original.sessionId, baseId: original.baseId };
+    Object.assign(c.source, { value: "first Alice input", serial: 1, authorInputId: crypto.randomUUID() });
+    const started = deferred<void>(), firstResponse = deferred<void>();
+    const calls: { credential: string; sessionId: string; source: string; revision: number }[] = [];
+    c.requestJson = async (path: string, wire: { sessionId: string; source: string; inputRevision: number }) => {
+      assert.equal(path, "draft");
+      calls.push({ credential: c.token, sessionId: wire.sessionId, source: wire.source, revision: wire.inputRevision });
+      if (calls.length === 1) { started.resolve(); await firstResponse.promise; }
+      return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision };
+    };
+    const first = c.persistHostedDraft(original);
+    await started.promise;
+    Object.assign(c.source, { value: "queued Alice input", serial: 2, authorInputId: crypto.randomUUID() });
+    const queued = c.persistHostedDraft(original);
+    const ownerChanged = change === "new actor" || change === "revoked generation";
+    const checked = ownerChanged ? assert.rejects(queued) : queued;
+    if (change === "same actor new document" || change === "new actor") {
+      c.doc = { ...original, resource: "Other", sessionId: "other-session" };
+      c.source.value = "new document input";
+      c.requestEpoch++;
+    }
+    if (ownerChanged) {
+      c.identity = { ...c.identity, generation: 1, actor: change === "new actor" ? "bob" : "alice" };
+      c.authorizationEpoch++;
+      if (change === "new actor") c.token = "bob-credential";
+    }
+    firstResponse.resolve();
+    assert.equal(await first, 1);
+    assert.equal(await checked, ownerChanged ? undefined : 2);
+    const firstWire = { credential: "alice-credential", sessionId: original.sessionId, source: "first Alice input", revision: 1 };
+    const secondWire = { ...firstWire, source: "queued Alice input", revision: 2 };
+    assert.deepEqual(calls, ownerChanged ? [firstWire] : [firstWire, secondWire], change);
   }
-  context.draftCache = new HostedDraftCache(context.sessionStorage, () => context.cachePrefix);
-  const proposals = new Map<string, PersonalInputBundle>();
-  const proposalBackend: PersonalInputBackend = {
-    async read(audience) { return structuredClone(proposals.get(audience)); },
-    async compareAndWrite(audience, expectedCommit, metadata, texts) {
-      assert.equal(proposals.get(audience)?.commitId ?? 0, expectedCommit);
-      proposals.set(audience, { commitId: expectedCommit + 1, metadata, texts: new Map(texts) });
-      return expectedCommit + 1;
-    },
-  };
-  context.personalInputs = new PersonalInputRecovery(proposalBackend);
-  await context.personalInputs.open(context.verifiedPersonalAudience);
-  context.source.personalInputRecords = () => [];
-  context.source.personalInputReference = (resource: string, reference: string) => { context.personalReferences ??= new Map(); context.personalReferences.set(resource, reference); };
-  vm.createContext(context); vm.runInContext(compiled, context);
-  return { context, nodes, listeners, calls, storage, cleared, proposals, proposalBackend };
-}
+});
+
+test("a Preview waiting for the editor flush only dispatches for its original document and actor", async () => {
+  for (const change of ["same document", "same actor new document", "new actor", "revoked generation"] as const) {
+    const { context: c } = await fixture(), selected = c.doc;
+    const started = deferred<void>(), flushed = deferred<void>();
+    c.source.flush = () => { started.resolve(); return flushed.promise; };
+    const calls: { credential: string; sessionId: string; source: string }[] = [];
+    const oldFrame = c.el("render");
+    c.document.createElement = (tag: string) => oldFrame.ownerDocument.createElement(tag);
+    let srcdoc: string | undefined;
+    oldFrame.replaceWith = (frame: { srcdoc: string }) => { srcdoc = frame.srcdoc; };
+    c.requestJson = async (path: string, data: { sessionId: string; source: string }) => {
+      assert.equal(path, "preview");
+      calls.push({ credential: c.token, sessionId: data.sessionId, source: data.source });
+      return { ok: true, html: "<p>Authorized preview</p>", explanation: null, diagnostics: [], causes: [] };
+    };
+    const pending = c.previewCurrentDocument();
+    await started.promise;
+    if (change === "same actor new document" || change === "new actor") {
+      c.doc = { ...selected, resource: "Other", sessionId: "other-session" };
+      c.requestEpoch++;
+    }
+    if (change === "new actor" || change === "revoked generation") {
+      c.identity = { ...c.identity, generation: 1, actor: change === "new actor" ? "bob" : "alice" };
+      c.authorizationEpoch++;
+      if (change === "new actor") c.token = "bob-credential";
+    }
+    c.source.value = "Latest input after flush";
+    flushed.resolve();
+    await pending;
+    assert.deepEqual(calls, change === "same document"
+      ? [{ credential: "alice-credential", sessionId: selected.sessionId, source: "Latest input after flush" }] : [], change);
+    if (change === "same document") assert.match(srcdoc!, /Authorized preview/);
+    else assert.equal(srcdoc, undefined, change);
+  }
+});
 
 test("logout releases the original document before clearing its credential and all panels", async () => {
   const f = await fixture();
@@ -155,7 +156,7 @@ test("an expired lease preserves draft and Undo, blocks saving, and does not reo
   let requests = 0;
   f.context.requestJson = async (path: string, data: { sessionId: string }) => {
     requests++; assert.equal(path, "session/keepalive"); assert.equal(data.sessionId, "alice-original");
-    throw vm.runInContext('new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410)', f.context);
+    throw new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410);
   };
   await f.context.refreshOpenSession();
   assert.equal(f.context.doc, original); assert.equal(f.context.draft, draft);
@@ -172,7 +173,7 @@ test("a late lease-expiry response cannot pause a newer document or actor", asyn
   const pending = f.context.refreshOpenSession();
   f.context.doc = { sessionId: "newer-session", resource: "Other", rights: { read: true, write: true } };
   f.context.token = "bob-credential"; f.context.identity = { actor: "bob", deployment: "space", generation: 0 };
-  reject(vm.runInContext('new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410)', f.context));
+  reject(new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410));
   await pending;
   assert.equal(f.context.compareRequired, false); assert.equal(f.context.expiredSessionId, undefined);
   assert.equal(f.context.lastStatus, undefined); assert.equal(f.storage.size, 0);
@@ -230,12 +231,12 @@ async function navigationReferenceFixture() {
   c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
   c.cached = (resource: string) => c.draftCache.read(resource);
   c.queries.authorChanged = () => {}; c.history.documentChanged = () => {}; c.knowledgeAuthorChanged = () => {};
-  c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; failureScope?: string }) => {
+  c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; policy?: string }) => {
     requests.push({ path, data, options });
     if (path === "me") return c.identity;
     if (path === "open") return opened;
     assert.equal(path, "navigation/ref"); assert.equal(data.sessionId, opened.sessionId);
-    assert.equal(options?.failureScope, "stagedTarget"); assert.ok(options?.signal instanceof AbortSignal);
+    assert.equal(options?.policy, "scoped"); assert.ok(options?.signal instanceof AbortSignal);
     started.resolve(); return reply.promise;
   };
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
@@ -456,11 +457,11 @@ test("unavailable-history reference failures and final retention rejection leave
     Object.assign(c.source, { flush: async () => {}, open: (...args: any[]) => producers.push(args) });
     c.history.installStatus = () => {};
     if (failure === "retention") c.retain = () => Promise.reject(new Error("unavailable history retention failed"));
-    c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; failureScope?: string }) => {
+    c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; policy?: string }) => {
       if (path === "open") return fresh;
       if (path === "history/status") return record.status;
       assert.equal(path, "navigation/ref"); assert.equal(data.sessionId, fresh.sessionId);
-      assert.equal(options?.failureScope, "stagedTarget"); assert.ok(options?.signal instanceof AbortSignal);
+      assert.equal(options?.policy, "scoped"); assert.ok(options?.signal instanceof AbortSignal);
       started.resolve(); return reply.promise;
     };
     const pending = c.finishUnavailableHistory(record), rejected = assert.rejects(pending); await started.promise;

@@ -1,3 +1,4 @@
+import type { HostedJsonRequest, HostedRequestOptions } from "./hosted-request-lifecycle";
 import type { DataSchema, NativeValue } from "./data-panel";
 import { CaptureController, type CaptureMutableRecord, type CapturePersistencePort } from "./capture-controller";
 import { CaptureInputPersistence } from "./capture-input-persistence";
@@ -12,7 +13,6 @@ export interface HostedCaptureView {
   active: { slot: string; textInputs:Record<CaptureTextSlot,CaptureText>; bodyMode:"text"|"markup"; typeIds: string[]; fields: CaptureInput["fields"]; templateId: string | null; formBasis: CaptureInput["formBasis"]; rawInputs: CaptureInput["rawInputs"]; detachedRawInputs: CaptureInput["detachedRawInputs"] } | null;
 }
 export interface HostedCaptureRecord extends CaptureMutableRecord { recovery: CaptureAuthorRecovery; active: HostedCaptureView["active"] }
-export type HostedCaptureRequest = <T>(path: string, body?: unknown) => Promise<T>;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const copyOnly = (raw: CaptureAuthorRawInput): CaptureRawInput => ({ fieldId: raw.fieldId, valuePath: structuredClone(raw.valuePath), controlRole: raw.controlRole, text: structuredClone(raw.text), binding: "copyOnly", author: { text: structuredClone(raw.text), provenance: structuredClone(raw.provenance) } });
 function decode(view: HostedCaptureView, draftId: string): HostedCaptureRecord {
@@ -28,11 +28,11 @@ function decode(view: HostedCaptureView, draftId: string): HostedCaptureRecord {
 }
 export class HostedCapturePersistence implements CapturePersistencePort<HostedCaptureRecord> {
   private input: CaptureInputPersistence<HostedCaptureRecord>;
-  constructor(private readonly request: HostedCaptureRequest, storage: PersonalInputRecovery, audience: string, producerId: string, transportFailure?: (error: unknown) => void) {
+  constructor(private readonly request: HostedJsonRequest, storage: PersonalInputRecovery, audience: string, producerId: string, transportFailure?: (error: unknown) => void) {
     this.input = new CaptureInputPersistence(storage, audience, producerId, {
-      write: async command => decode(await request("capture/draft/author-input", command), command.draftId),
-      lookup: async command => { const lookup = await request<{ status: string; draft: HostedCaptureView }>("capture/draft/author-mutation", command); return { status: lookup.status, draft: decode(lookup.draft, command.draftId) }; },
-      lookupInput:async command=>{const lookup=await request<{status:string;draft:HostedCaptureView}>("capture/draft/input-mutation",command);return{status:lookup.status,draft:decode(lookup.draft,command.draftId)};},
+      write: async command => decode(await request("capture/draft/author-input", command, { policy: "scoped" }), command.draftId),
+      lookup: async command => { const lookup = await request<{ status: string; draft: HostedCaptureView }>("capture/draft/author-mutation", command, { policy: "scoped" }); return { status: lookup.status, draft: decode(lookup.draft, command.draftId) }; },
+      lookupInput:async command=>{const lookup=await request<{status:string;draft:HostedCaptureView}>("capture/draft/input-mutation",command, { policy: "scoped" });return{status:lookup.status,draft:decode(lookup.draft,command.draftId)};},
       recovery: record => record.recovery,
       fullInput:record=>record.active && record.inputCut==="full"?record.currentInput:undefined,
     }, command => this.command("input", command), transportFailure);
@@ -46,11 +46,11 @@ export class HostedCapturePersistence implements CapturePersistencePort<HostedCa
   private async command(route: string, payload: CaptureMutationPayload[keyof CaptureMutationPayload]): Promise<HostedCaptureRecord> {
     const cut = structuredClone(payload), { draftId, mutationId, ...command } = cut;
     try {
-      const record = decode(await this.request<HostedCaptureView>(`capture/draft/${route}`, cut), draftId);
+      const record = decode(await this.request<HostedCaptureView>(`capture/draft/${route}`, cut, { policy: "scoped" }), draftId);
       if (record.lastMutation.mutationId !== mutationId) throw new Error("捕获 mutation 回执编号不符。");
       return record;
     } catch (original) {
-      const lookup = await this.request<{ status: string; draft: HostedCaptureView }>("capture/draft/mutation", { draftId, mutationId, command: { kind: route, ...command } });
+      const lookup = await this.request<{ status: string; draft: HostedCaptureView }>("capture/draft/mutation", { draftId, mutationId, command: { kind: route, ...command } }, { policy: "scoped" });
       const record = decode(lookup.draft, draftId);
       if (lookup.status === "applied" && record.lastMutation.mutationId === mutationId) return record;
       throw original;
@@ -59,13 +59,13 @@ export class HostedCapturePersistence implements CapturePersistencePort<HostedCa
   async flush(draft: HostedCaptureRecord, serial: number, currentSerial: () => number): Promise<CaptureFlushReceipt> {
     const cut = structuredClone(draft);
     if (serial !== currentSerial() || cut.inputCut!=="full" || !cut.active) throw new Error("捕获输入在 flush 前已变化。");
-    const receipt = await this.request<CaptureFlushReceipt>("capture/draft/flush", { draftId: cut.draftId, recordRevision: cut.revision, inputRevision: cut.inputRevision, lastMutationId: cut.lastMutation.mutationId });
+    const receipt = await this.request<CaptureFlushReceipt>("capture/draft/flush", { draftId: cut.draftId, recordRevision: cut.revision, inputRevision: cut.inputRevision, lastMutationId: cut.lastMutation.mutationId }, { policy: "scoped" });
     if (serial !== currentSerial() || receipt.inputCut!=="full" || receipt.draftId !== cut.draftId || receipt.recordRevision !== cut.revision || receipt.inputRevision !== cut.inputRevision || receipt.lastMutationId !== cut.lastMutation.mutationId || receipt.pendingOperationId !== (cut.pending?.operationId ?? null) || !/^[a-f0-9]{64}$/.test(receipt.recordDigest)) throw new Error("捕获 flush 不是当前原 cut 的真实 Core 回执。");
     return receipt;
   }
   recover(draftId: string) { return this.input.recover(draftId); }
   queryOriginal(proposal: CaptureTransportRecord) { return this.input.queryOriginal(proposal); }
-  async read(draftId: string) { return decode(await this.request<HostedCaptureView>("capture/draft/read", { draftId }), draftId); }
+  async read(draftId: string) { return decode(await this.request<HostedCaptureView>("capture/draft/read", { draftId }, { policy: "scoped" }), draftId); }
 }
 export interface HostedCaptureOptions {
   deployment: string; actor: string; draftId?: string; slot?: string;
@@ -76,7 +76,7 @@ export interface HostedCaptureOptions {
 export class HostedCaptureSession {
   readonly controller: CaptureController<HostedCaptureRecord>;
   private retained: CaptureTransportRecord[];
-  private constructor(private request: HostedCaptureRequest, record: HostedCaptureRecord, private persistence: HostedCapturePersistence, producerId: string, retained: CaptureTransportRecord[], private options: HostedCaptureOptions) {
+  private constructor(private request: HostedJsonRequest, record: HostedCaptureRecord, private persistence: HostedCapturePersistence, producerId: string, retained: CaptureTransportRecord[], private options: HostedCaptureOptions) {
     this.controller = new CaptureController(persistence, record, () => options.changed?.(this.snapshot()), producerId, draft=>draft.active!==null); this.retained = retained;
   }
   get unconfirmed(): CaptureTransportRecord[] { return structuredClone(this.retained); }
@@ -87,19 +87,19 @@ export class HostedCaptureSession {
     this.retained = this.retained.filter(entry => entry.id !== proposal.id || entry.sequence !== proposal.sequence);
   }
   snapshot() { return this.controller.state; }
-  static async open(rawRequest: HostedCaptureRequest, options: HostedCaptureOptions): Promise<HostedCaptureSession> {
+  static async open(rawRequest: HostedJsonRequest, options: HostedCaptureOptions): Promise<HostedCaptureSession> {
     let retired = false;
     const current = () => { if (!options.current()) retired = true; return !retired; };
-    const request: HostedCaptureRequest = async <T>(path: string, body?: unknown): Promise<T> => { if (!current()) throw new Error("原获权捕获 producer 已退休。"); const value = await rawRequest<T>(path, body); if (!current()) throw new Error("账号或授权在捕获交付期间变化，未采用旧受保护值。"); return value; };
+    const request: HostedJsonRequest = async <T>(path: string, body: unknown, options: HostedRequestOptions): Promise<T> => { if (!current()) throw new Error("原获权捕获 producer 已退休。"); const value = await rawRequest<T>(path, body, options); if (!current()) throw new Error("账号或授权在捕获交付期间变化，未采用旧受保护值。"); return value; };
     const audience = JSON.stringify([options.deployment, options.actor]); await options.recovery.open(audience);
     let record: HostedCaptureRecord;
-    if (options.draftId) record = decode(await request("capture/draft/read", { draftId: options.draftId }), options.draftId);
+    if (options.draftId) record = decode(await request("capture/draft/read", { draftId: options.draftId }, { policy: "scoped" }), options.draftId);
     else {
       if (!options.slot) throw new Error("先选择明确获权的现有创建槽位。");
       const draftId = crypto.randomUUID(), mutationId = crypto.randomUUID(), input = emptyCaptureInput(); input.bodyMode = "text";
-      try { record = decode(await request("capture/draft/create", { draftId, mutationId, slot: options.slot, input }), draftId); }
+      try { record = decode(await request("capture/draft/create", { draftId, mutationId, slot: options.slot, input }, { policy: "scoped" }), draftId); }
       catch (original) {
-        const lookup = await request<{ status: string; draft: HostedCaptureView }>("capture/draft/mutation", { draftId, mutationId, command: { kind: "create", slot: options.slot, input } });
+        const lookup = await request<{ status: string; draft: HostedCaptureView }>("capture/draft/mutation", { draftId, mutationId, command: { kind: "create", slot: options.slot, input } }, { policy: "scoped" });
         if (lookup.status !== "applied") throw original;
         record = decode(lookup.draft, draftId);
       }
@@ -114,8 +114,8 @@ export class HostedCaptureSession {
   }
   async confirmOriginal(): Promise<StructureReceipt | null> {
     const pending = this.controller.state.draft.pending; if (!pending) return null;
-    let fact = this.exact(await this.request("capture/draft/operation", { draftId: this.controller.state.draft.draftId }), pending.operationId);
-    if (fact.status === "unknown") fact = this.exact(await this.request("capture/draft/settle", { draftId: this.controller.state.draft.draftId }), pending.operationId);
+    let fact = this.exact(await this.request("capture/draft/operation", { draftId: this.controller.state.draft.draftId }, { policy: "scoped" }), pending.operationId);
+    if (fact.status === "unknown") fact = this.exact(await this.request("capture/draft/settle", { draftId: this.controller.state.draft.draftId }, { policy: "scoped" }), pending.operationId);
     return fact;
   }
   /** Exact author request is captured before every await; Core owns its wire. */
@@ -140,7 +140,7 @@ export class HostedCaptureSession {
     } else payload.capture = { title: captureUtf8Ready(input.title) || undefined, body: captureUtf8Ready(input.body), bodyMode: input.bodyMode, types: input.typeIds, fields, ...(input.formBasis ? { formBasis: input.formBasis } : {}) };
     const pending = this.controller.freezeSubmission(payload as unknown as Record<string, unknown>, "hostedStructure");
     return pending.then(async original => {
-      try { return this.exact(await this.request("capture/draft/submit", { draftId: id }), original.operationId); }
+      try { return this.exact(await this.request("capture/draft/submit", { draftId: id }, { policy: "scoped" }), original.operationId); }
       catch (error) { const fact = await this.confirmOriginal(); if (fact?.status === "committed") return fact; if (fact && ["resolved", "cancelled"].includes(fact.status)) await this.controller.advance(original.operationId, false); throw error; }
     });
   }
@@ -152,7 +152,7 @@ export class HostedCaptureSession {
   async commitOriginal(fact: StructureReceipt, acceptLosses: boolean): Promise<StructureReceipt> {
     const pending = this.controller.state.draft.pending;
     if (!pending || fact.operationId !== pending.operationId || fact.status !== "prepared" || !fact.planId || !fact.commitAllowed) throw new Error("原捕获计划没有当前提交资格。");
-    try { return this.exact(await this.request("capture/draft/commit", { draftId: this.controller.state.draft.draftId, planId: fact.planId, acceptLosses }), pending.operationId); }
+    try { return this.exact(await this.request("capture/draft/commit", { draftId: this.controller.state.draft.draftId, planId: fact.planId, acceptLosses }, { policy: "scoped" }), pending.operationId); }
     catch (error) { const current = await this.confirmOriginal(); if (current?.status === "committed") return current; throw error; }
   }
   async save(mode: "next" | "close" | "open", catalog: StructureCatalog, deliver: (resource: string) => Promise<void>, close: () => Promise<void>): Promise<StructureReceipt> {

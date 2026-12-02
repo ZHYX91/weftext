@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextValue, errorUiText, UiError, disposeUiTree, replaceUiChildren, type UiText } from "./ui-locale";
 import { descriptionUiText } from "./ui-diagnostics";
@@ -6,7 +7,6 @@ import { action, ui } from "./data-panel";
 import { hostedCachePrefix } from "./hosted-state";
 import { sameHostedLinksIdentity, type HostedLinksIdentity } from "./hosted-knowledge-links-state";
 import { canCommitContent, contentBytes, contentEnded, contentFormats, contentInspection, contentReceipt, decodeContentDraft, freezeContentImport, type ContentDraft, type ContentFormat, type ContentInspection, type ContentMembers, type ContentReceipt, type ContentTarget } from "./hosted-content-import-state";
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 export interface HostedContentImportHost {
     identity(): HostedLinksIdentity | null;
     authorizationChanged(message: UiText, current: {
@@ -47,7 +47,7 @@ export class HostedContentImport {
     private memberView = ui("section");
     private inspectButton = action(uiMessage("hostedContentImport.inspectOriginal"), () => { void this.run(() => this.inspect()); });
     private prepareButton = action(uiMessage("hostedContentImport.prepareFixedSlotImport"), () => { void this.run(() => this.prepare()); });
-    constructor(private host: HTMLElement, private request: Request, private owner: HostedContentImportHost) { this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private owner: HostedContentImportHost) { this.clear(false); }
     clear(removeCache = true): void {
         this.epoch++;
         this.key = "";
@@ -119,7 +119,7 @@ export class HostedContentImport {
             actor: string;
             deployment: string;
             generation: number;
-        }>("me");
+        }>("me", undefined, { policy: "identity" });
         if (!sameHostedLinksIdentity(identity, this.owner.identity()))
             return false;
         if (current.actor !== identity.actor || current.deployment !== identity.deployment || current.generation !== identity.generation) {
@@ -210,7 +210,7 @@ export class HostedContentImport {
         const value = await this.request<{
             scope: string;
             targets: ContentTarget[];
-        }>("import");
+        }>("import", undefined, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         this.members = undefined;
@@ -231,7 +231,7 @@ export class HostedContentImport {
         const body = { slot: this.draft.slot, format: this.draft.format, bytesBase64 }, digest = await sha(contentBytes(bytesBase64));
         if (epoch !== this.epoch || revision !== this.draft.revision || !sameHostedLinksIdentity(identity!, this.owner.identity()))
             return;
-        const value = await this.request<ContentInspection>("import/inspect", body);
+        const value = await this.request<ContentInspection>("import/inspect", body, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch || revision !== this.draft.revision)
             return;
         const inspected = contentInspection(value, digest);
@@ -257,7 +257,7 @@ export class HostedContentImport {
         this.persist(next);
         this.draft = next;
         this.verified = false;
-        const value = await this.request<ContentReceipt>("import/prepare", request);
+        const value = await this.request<ContentReceipt>("import/prepare", request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.accept(value);
     }
@@ -266,7 +266,7 @@ export class HostedContentImport {
         if (!job)
             return;
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<ContentReceipt>("import/operation", { slot: job.request.slot, operationId: job.request.operationId });
+        const value = await this.request<ContentReceipt>("import/operation", { slot: job.request.slot, operationId: job.request.operationId }, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch) {
             this.accept(value);
             if (value.status === "committed")
@@ -279,7 +279,7 @@ export class HostedContentImport {
             return;
         this.persist();
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<ContentReceipt>("import/prepare", job.request);
+        const value = await this.request<ContentReceipt>("import/prepare", job.request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch) {
             this.accept(value);
             if (value.status === "committed")
@@ -294,7 +294,7 @@ export class HostedContentImport {
         job.phase = "commit";
         this.persist();
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<ContentReceipt>("import/commit", job.commit);
+        const value = await this.request<ContentReceipt>("import/commit", job.commit, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch) {
             this.accept(value);
             if (value.status === "committed")
@@ -308,7 +308,7 @@ export class HostedContentImport {
         job.phase = "settle";
         this.persist();
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<ContentReceipt>("import/settle", { slot: job.request.slot, operationId: job.request.operationId });
+        const value = await this.request<ContentReceipt>("import/settle", { slot: job.request.slot, operationId: job.request.operationId }, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.accept(value);
     }
@@ -317,7 +317,7 @@ export class HostedContentImport {
         if (!job)
             return;
         const epoch = this.epoch, identity = this.owner.identity();
-        const value = await this.request<ContentMembers>("import/members", { slot: job.request.slot });
+        const value = await this.request<ContentMembers>("import/members", { slot: job.request.slot }, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         this.members = decodeContentMembers(value, job.request.slot);

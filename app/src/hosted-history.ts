@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { compareSourceChanges } from "./review-changes-view";
 import { disposeUiTree, joinUiText, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
@@ -8,7 +9,6 @@ import { hostedCachePrefix } from "./hosted-state";
 import { hostedHistoryPending, hostedHistoryStatus, resumeHostedHistoryRecord, unavailableCommittedHistory, type HostedHistoryContext, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
 import { queryBasisWire, type EmbeddedQueryBasis } from "./embedded-query";
 import { apiErrorUiText, decodeApiError } from "./api-error";
-type Request = <T>(path: string, body: unknown) => Promise<T>;
 export interface HostedHistoryHost {
     context(): HostedHistoryContext | null;
     basis(settle: boolean): Promise<EmbeddedQueryBasis>;
@@ -42,7 +42,7 @@ export class HostedHistory {
     private notice: UiText = "";
     private content = ui("section");
     private operations = ui("section");
-    constructor(private host: HTMLElement, private request: Request, private source: HostedHistoryHost) { this.message.setAttribute("role", "status"); this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private source: HostedHistoryHost) { this.message.setAttribute("role", "status"); this.clear(false); }
     hasPending(resource?: string) { return this.records.some(record => (!resource || record.request.resource === resource) && hostedHistoryPending(record)); }
     clear(removeCache = true) {
         this.epoch++;
@@ -126,14 +126,14 @@ export class HostedHistory {
             const current = this.source.context();
             if (!current)
                 throw new UiError(uiMessage("hostedHistory.readPermissionRequired"));
-            const epoch = this.epoch, list = await this.request<HistoryList>("history/list", { sessionId: current.sessionId });
+            const epoch = this.epoch, list = await this.request<HistoryList>("history/list", { sessionId: current.sessionId }, { policy: "currentDocument" });
             if (epoch !== this.epoch || this.source.context()?.sessionId !== current.sessionId)
                 return;
             if (!list.nodeId || !list.workspaceId || list.path !== `resource:${current.resource}`)
                 throw new UiError(uiMessage("hostedHistory.identityUnavailable"));
             const note = { resource: current.resource, sessionId: current.sessionId, nodeId: list.nodeId, workspaceId: list.workspaceId };
             this.note = note;
-            this.controller = new HistoryController({ current: () => this.context(note), id: () => { throw new UiError(uiMessage("hostedHistory.localIdAllocationRefused")); }, list: body => this.request("history/list", body), read: body => this.request("history/read", body), compare: body => this.request("history/compare", body), restore: async () => { throw new UiError(uiMessage("hostedHistory.localRestoreRefused")); }, status: async () => { throw new UiError(uiMessage("hostedHistory.localStatusRefused")); }, settle: async () => { throw new UiError(uiMessage("hostedHistory.localSettleRefused")); } }, Object.freeze(this.context(note)!));
+            this.controller = new HistoryController({ current: () => this.context(note), id: () => { throw new UiError(uiMessage("hostedHistory.localIdAllocationRefused")); }, list: body => this.request("history/list", body, { policy: "currentDocument" }), read: body => this.request("history/read", body, { policy: "currentDocument" }), compare: body => this.request("history/compare", body, { policy: "currentDocument" }), restore: async () => { throw new UiError(uiMessage("hostedHistory.localRestoreRefused")); }, status: async () => { throw new UiError(uiMessage("hostedHistory.localStatusRefused")); }, settle: async () => { throw new UiError(uiMessage("hostedHistory.localSettleRefused")); } }, Object.freeze(this.context(note)!));
             this.controller.list = structuredClone(list);
             this.shown = true;
             this.draftComparison = current.dirty;
@@ -245,7 +245,7 @@ export class HostedHistory {
                 current: DraftHistoryComparison["current"] & {
                     sourceHash: string;
                 };
-            }>("history/compare-draft", { ...queryBasisWire(basis), sourceHash, versionId: selected.versionId });
+            }>("history/compare-draft", { ...queryBasisWire(basis), sourceHash, versionId: selected.versionId }, { policy: "currentDocument" });
             if (epoch !== this.epoch || controller !== this.controller || controller.selected?.versionId !== selected.versionId)
                 return;
             if (result.comparison !== "draftSnapshot" || result.selected.versionId !== selected.versionId || result.selected.source !== selected.source || result.current.source !== basis.source || result.current.serial !== basis.serial || result.current.sourceHash !== sourceHash || result.current.path !== `resource:${this.note!.resource}`)
@@ -329,7 +329,7 @@ export class HostedHistory {
         const originalStatus = record.status;
         this.operations.append(ui("p", "history-help", originalStatus ? () => `${uiTextValue(labels[originalStatus.status])}${uiTextValue(originalStatus.resultBasis && originalStatus.resultBasis !== "current" ? uiMessage("hostedHistory.supersededSaveSuffix") : "")}` : uiMessage("hostedHistory.resultUnchecked")));
         const check = action(uiMessage("hostedHistory.inspectOriginal"), () => this.perform(() => this.lookup(record))), retry = action(uiMessage("hostedHistory.retryOriginal"), () => this.perform(() => this.send(record))), settle = action(uiMessage("hostedHistory.settleOriginal"), () => this.perform(async () => {
-            const epoch = this.epoch, incoming = await this.request<HostedHistoryStatus>("history/settle", { resource: record.request.resource, operationId: record.request.operationId });
+            const epoch = this.epoch, incoming = await this.request<HostedHistoryStatus>("history/settle", { resource: record.request.resource, operationId: record.request.operationId }, { policy: "scoped" });
             if (epoch !== this.epoch)
                 return;
             this.installStatus(record, incoming);
@@ -378,14 +378,14 @@ export class HostedHistory {
         return record.status;
     }
     private async lookup(record: HostedHistoryRecord) {
-        const epoch = this.epoch, incoming = await this.request<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId });
+        const epoch = this.epoch, incoming = await this.request<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId }, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         this.installStatus(record, incoming);
     }
     private async send(record: HostedHistoryRecord) {
         this.persist(undefined, true);
-        const epoch = this.epoch, incoming = await this.request<HostedHistoryStatus>("history/restore", record.request);
+        const epoch = this.epoch, incoming = await this.request<HostedHistoryStatus>("history/restore", record.request, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         const status = this.installStatus(record, incoming), warning = status.result?.recoveryIssue;

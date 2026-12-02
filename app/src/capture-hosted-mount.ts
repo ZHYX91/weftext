@@ -1,16 +1,17 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import type { AuthorInputFactory } from "./author-input";
 import { CaptureCloseGuard } from "./capture-close";
 import { captureString, type CaptureInput } from "./capture-draft-state";
 import { CaptureFields, type CaptureSchemaView } from "./capture-fields";
 import { CaptureForm, type CaptureAdvancedControls } from "./capture-form";
-import { HostedCaptureSession, type HostedCaptureOptions, type HostedCaptureRecord, type HostedCaptureRequest } from "./capture-hosted";
+import { HostedCaptureSession, type HostedCaptureOptions, type HostedCaptureRecord } from "./capture-hosted";
 import { action, ui } from "./native-value-form";
 import { PersonalControlInput } from "./personal-control-input";
 import { decodeStructureCatalog, type StructureCatalog, type StructureReceipt, type StructureSlot } from "./hosted-structure-state";
 import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError } from "./ui-locale";
 
 export interface HostedCaptureMountPorts {
-  request: HostedCaptureRequest;
+  request: HostedJsonRequest;
   options: HostedCaptureOptions;
   catalog: StructureCatalog;
   /** The containing page owns exactly one registry/real factory. */

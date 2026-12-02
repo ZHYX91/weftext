@@ -3,19 +3,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
-import { ApiError, decodeApiError } from "./api-error";
-import { readStrictJsonResponse } from "./strict-json";
+import { createHostedRequestLifecycle, HostedError } from "./hosted-request-lifecycle";
 import { TestDocument } from "./dom.test-support";
 import { OrderedDraft } from "./ordered-draft";
-import { sameHostedQueryAudience, sameHostedQueryIdentity } from "./hosted-state";
 import { unavailableCommittedHistory } from "./hosted-history-state";
 import { UiError, message as uiMessage, locale, uiTextValue, setUiText, displayMessage, uiDisplayParameter } from "./ui-locale";
 
 const sourcePath = new URL("./hosted.ts", import.meta.url);
 const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(sourcePath, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["acknowledgeHistory", "finishUnavailableHistory", "readDocumentReference", "requestJson", "sendHostedRequest", "clearDisplay", "retirePersonalCopy", "sessionAudience", "closeOwnedSession", "releaseViewSessions", "confirmHostedRetirementCuts", "retryHostedRetirements", "capturedDraftAck", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "retireHostedWriters"]);
-const functions = sourceFile.statements.filter(node => ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text) || ts.isClassDeclaration(node) && node.name?.text === "HostedError");
-assert.equal(functions.length, names.size + 1, "exercise every production request/error/cleanup consumer");
+const names = new Set(["acknowledgeHistory", "finishUnavailableHistory", "readDocumentReference", "clearDisplay", "retirePersonalCopy", "sessionAudience", "closeOwnedSession", "releaseViewSessions", "confirmHostedRetirementCuts", "retryHostedRetirements", "capturedDraftAck", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "retireHostedWriters"]);
+const functions = sourceFile.statements.filter(node => ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text));
+assert.equal(functions.length, names.size, "exercise production shell cleanup consumers");
 const compiled = ts.transpileModule(functions.map(node => node.getText(sourceFile)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -36,7 +34,7 @@ function fixture() {
   const context: any = {
     doc: initial, draft: { source: "Alice draft", baseSource: initial.source }, identity: { actor: "alice", deployment: "space", generation: 0 }, token: "alice-credential",
     requestEpoch: 0, authorizationEpoch: 0, recoveryContinuations: new WeakMap(), hostedWriterRetirements: new Map(), orderedDrafts: new WeakMap(), OrderedDraft,
-    sameHostedQueryAudience, sameHostedQueryIdentity, unavailableCommittedHistory, readStrictJsonResponse, ApiError, decodeApiError, UiError, uiMessage, uiTextValue, setUiText, displayMessage, uiDisplayParameter, locale,
+    unavailableCommittedHistory, HostedError, UiError, uiMessage, uiTextValue, setUiText, displayMessage, uiDisplayParameter, locale,
     document: { querySelectorAll() { return []; } }, el, AbortSignal, clearTimeout,
     hostedCapture: undefined, captureVersion: 0, capturePanel: document.createElement("section"), interfaceLocale: { dispose() {} }, mountInterfaceLocale() {},
     verifiedPersonalAudience: "alice-personal", personalControls: { clear() {} }, persistPersonalInputs: async () => undefined,
@@ -72,6 +70,17 @@ function fixture() {
     context[name] = { version: 0, clear() { cleared.push(name); if (name === "source") context.source.value = ""; }, revoke() { cleared.push(name); } };
   Object.assign(context.source, { value: "Alice draft", serial: 1, authorInputId: "alice-input", flush: async () => {} });
   vm.createContext(context); vm.runInContext(compiled, context);
+  const requests = createHostedRequestLifecycle({
+    audience: () => ({ requestEpoch: context.requestEpoch, epoch: context.authorizationEpoch, credential: context.token,
+      actor: context.identity?.actor, deployment: context.identity?.deployment, generation: context.identity?.generation,
+      sessionId: context.doc?.sessionId, queryVersion: context.queries.version }),
+    fetch: context.fetch,
+    isRetired: () => false,
+    clearDisplay: context.clearDisplay,
+    confirmIdentity: async () => { assert.fail("history did not dispatch an identity probe"); },
+    refuseQuery: () => { assert.fail("history did not execute a query"); },
+  });
+  context.requestJson = requests.requestJson;
   return { context, initial, fresh, bob, calls, cleared, opened, openStarted, acceptLateClose() { acceptLateClose = true; } };
 }
 
@@ -86,7 +95,7 @@ for (const entry of ["acknowledgeHistory", "finishUnavailableHistory"] as const)
     await f.openStarted.promise;
     c.clearDisplay(uiMessage("common.close"), true); await c.retryHostedRetirements();
     c.identity = { actor: "bob", deployment: "space", generation: 1 }; c.token = "bob-credential";
-    const bob = await c.requestJson("open", { resource: f.bob.resource });
+    const bob = await c.requestJson("open", { resource: f.bob.resource }, { policy: "scoped" });
     c.doc = bob; c.draft = { source: "unsaved Bob", baseSource: bob.source }; c.source.value = "unsaved Bob";
     const bobDraft = c.draft, clearCount = f.cleared.length;
     f.opened.resolve(json(f.fresh)); await rejected; await c.retryHostedRetirements();
