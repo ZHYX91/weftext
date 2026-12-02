@@ -238,33 +238,49 @@ final class NativeWebSurfaceTests: XCTestCase {
     @MainActor
     func testOriginalNavigationFailureRequiresExplicitRetirementBeforeRetry() async throws {
         let host = RecordingHost()
+        let original: WKNavigation
+        do {
+            let fixture = try makeFixture(host)
+            let surface = fixture.surface
+            defer { fixture.close() }
+            try await until("visible native test host", deadline: fixture.readinessDeadline) { _ in fixture.isReady }
+            try surface.loadTrustedDocument()
+            original = try XCTUnwrap(surface.trustedNavigation)
+
+            // Inject failures through the real delegate with WebKit's actual navigation identity.
+            let error = NSError(domain: "WeftextTests.Navigation", code: 17)
+            surface.webView(surface.webView, didFailProvisionalNavigation: original, withError: error)
+            let expected: NativeWebSurface.LoadState = .failed(.beforeCommit(domain: error.domain, code: error.code))
+            XCTAssertEqual(surface.loadState, expected)
+            XCTAssertThrowsError(try surface.loadTrustedDocument())
+            surface.webView(surface.webView, didFinish: original)
+            XCTAssertEqual(surface.loadState, expected)
+
+            surface.retire()
+            XCTAssertEqual(surface.loadState, .retired)
+            XCTAssertThrowsError(try surface.loadTrustedDocument())
+        }
+
         let fixture = try makeFixture(host)
         let surface = fixture.surface
         defer { host.finishPending(); fixture.close() }
-        try await until("visible native test host", deadline: fixture.readinessDeadline) { _ in fixture.isReady }
-        try surface.loadTrustedDocument()
-        let original = try XCTUnwrap(surface.trustedNavigation)
-
-        // Inject failures through the real delegate with WebKit's actual navigation identity.
-        let failure = NSError(domain: "WeftextTests.Navigation", code: 17)
-        surface.webView(surface.webView, didFailProvisionalNavigation: original, withError: failure)
-        let expected: NativeWebSurface.LoadState = .failed(.beforeCommit(domain: failure.domain, code: failure.code))
-        XCTAssertEqual(surface.loadState, expected)
-        XCTAssertThrowsError(try surface.loadTrustedDocument())
-        surface.webView(surface.webView, didFinish: original)
-        XCTAssertEqual(surface.loadState, expected)
-
-        surface.retire()
-        XCTAssertEqual(surface.loadState, .idle)
+        try await until("visible fresh native test host", deadline: fixture.readinessDeadline) { _ in fixture.isReady }
         try surface.loadTrustedDocument()
         let replacement = try XCTUnwrap(surface.trustedNavigation)
         XCTAssertFalse(replacement === original)
-        surface.webView(surface.webView, didFail: original, withError: failure)
+        surface.webView(surface.webView, didFail: original, withError: NSError(domain: "WeftextTests.Navigation", code: 17))
         XCTAssertTrue(surface.trustedNavigation === replacement)
-        try await requireTrustedPage(fixture)
+        do {
+            try await requireTrustedPage(fixture)
+        } catch {
+            print(HostedFixture.snapshot(surface, phase: "fresh-trusted-entry-failed: \(error)"))
+            throw error
+        }
 
         surface.webViewWebContentProcessDidTerminate(surface.webView)
         XCTAssertEqual(surface.loadState, .failed(.contentProcessTerminated))
+        surface.retire()
+        XCTAssertEqual(surface.loadState, .retired)
         XCTAssertThrowsError(try surface.loadTrustedDocument())
         XCTAssertTrue(host.calls.isEmpty)
     }

@@ -18,7 +18,7 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
     }
 
     public enum LoadState: Equatable {
-        case idle, requested, provisional, committed, finished
+        case idle, requested, provisional, committed, finished, retired
         case failed(LoadFailure)
     }
 
@@ -91,7 +91,14 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
     /// Detaches UI delivery. This cannot release the Core owner or prove any pending write stopped.
     public func retire() {
         precondition(Thread.isMainThread)
-        loadState = .idle
+        switch loadState {
+        case .idle, .finished, .failed(.notStarted):
+            loadState = .idle
+        default:
+            // WebKit's action-policy callback does not identify its WKNavigation.
+            // An interrupted load's late action cannot share a fresh admission on this view.
+            loadState = .retired
+        }
         stopDelivery()
     }
 
