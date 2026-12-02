@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,6 +26,8 @@ NDK_REVISION = "28.2.13676358"
 HOSTED_JAVA_VERSION = "21.0.10+7"
 TASKS = [":host:assembleDebug", ":host:lintDebug", ":host:testDebugUnitTest", ":host:compileDebugAndroidTestKotlin",
          ":host:assembleDebugAndroidTest"]
+TEST_CLASS = "org.weftext.android.host.FrozenWorkerBoundaryTest"
+TEST_COUNT = 7
 
 
 def run_owned_windows_tree(command: list[str], environment: dict[str, str], output, record: dict, report: Path) -> int:
@@ -232,7 +235,7 @@ def absolute_directory(value: str) -> Path:
     return path.resolve()
 
 
-def github_compile_state(value: str) -> tuple[Path, str]:
+def github_compile_state(value: str, *, prefix: str = "weftext-android") -> tuple[Path, str]:
     from check_ci_checkout import main as check_checkout
 
     environment = os.environ
@@ -248,7 +251,7 @@ def github_compile_state(value: str) -> tuple[Path, str]:
     temp = absolute_directory(environment.get("RUNNER_TEMP", ""))
     attempt = environment.get("GITHUB_RUN_ID", "") + "-" + environment.get("GITHUB_RUN_ATTEMPT", "")
     state = Path(value)
-    if not re.fullmatch(r"[0-9]+-[0-9]+", attempt) or state != temp / f"weftext-android-{attempt}":
+    if not re.fullmatch(r"[0-9]+-[0-9]+", attempt) or state != temp / f"{prefix}-{attempt}":
         raise ValueError("ci-build requires the exact per-attempt RUNNER_TEMP state directory")
     if state.exists() or state.is_symlink():
         raise ValueError("ci-build state directory must be fresh")
@@ -363,7 +366,8 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
               "sdk": str(sdk), "gradleHome": str(gradle), "runDirectory": str(run), "tasks": TASKS,
               "dependencyDownloads": arguments.allow_dependency_downloads, "state": "starting"}
     if hosted:
-        record.update(scope="hostLibraryCompileOnly", sourceCommit=revision)
+        record.update(scope="hostLibraryCompileOnly", sourceCommit=revision, workflowRunId=os.environ["GITHUB_RUN_ID"],
+                      workflowRunAttempt=os.environ["GITHUB_RUN_ATTEMPT"])
     record["entrySha256"] = digest(Path(__file__).resolve())
     report = run / "result.json"
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -415,14 +419,22 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
         report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
         raise
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    if hosted and code == 0 and arguments.retain_device_fixture:
+        fixture = state / "device-fixture"
+        fixture.mkdir(exist_ok=False)
+        shutil.copyfile(report, fixture / "result.json")
+        selected = fixture / "fixture.apk"
+        shutil.copyfile(apks[0], selected)
+        if digest(selected) != record["artifactRoles"]["osInstrumentation"]["sha256"]:
+            raise ValueError("Staged instrumentation artifact differs from the compile receipt")
     print(json.dumps({"schemaVersion": 1, "kind": kind, "exitCode": code,
                       "report": str(report), "runtimeValidated": False}, ensure_ascii=False))
     return code
 
 
-def device_module():
-    source = ANDROID / "tools" / "device_runner.py"
-    spec = importlib.util.spec_from_file_location("weftext_android_device_runner", source)
+def device_module(name: str = "device_runner"):
+    source = ANDROID / "tools" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"weftext_android_{name}", source)
     if spec is None or spec.loader is None:
         raise ValueError("Android device runner source is absent")
     module = importlib.util.module_from_spec(spec)
@@ -434,6 +446,19 @@ def device_module():
     finally:
         sys.dont_write_bytecode = original_bytecode
     return module
+
+
+def run_hosted_device(arguments: argparse.Namespace) -> int:
+    state, revision = github_compile_state(arguments.state_root, prefix="weftext-android-device")
+    module = device_module()
+    fixture = module._path(arguments.fixture)
+    sdk = absolute_directory(arguments.sdk)
+    avdmanager = module._path(arguments.avdmanager)
+    java = absolute_directory(arguments.java_home)
+    hosted = device_module("hosted_device_runner")
+    return hosted.run(state=state, revision=revision, sdk=sdk, java=java, avdmanager=avdmanager, fixture=fixture,
+                      current_sources=check()["sources"], entry_sha=digest(Path(__file__)), shared=module,
+                      test_class=TEST_CLASS, test_count=TEST_COUNT)
 
 
 def prepare_device(arguments: argparse.Namespace) -> int:
@@ -450,7 +475,7 @@ def prepare_device(arguments: argparse.Namespace) -> int:
     plan = module.prepare_plan(workspace=workspace, repository=ROOT,
         sdk=absolute_directory(arguments.sdk), java_home=absolute_directory(arguments.java_home),
         state_root=Path(arguments.state_root), build_result=build_result,
-        test_class="org.weftext.android.host.FrozenWorkerBoundaryTest", expected_test_count=7)
+        test_class=TEST_CLASS, expected_test_count=TEST_COUNT)
     print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
 
@@ -497,6 +522,10 @@ def main() -> int:
         for name in ("gradle-home", "sdk", "java-home", "ndk", "state-root"):
             target.add_argument("--" + name, required=True)
         target.add_argument("--allow-dependency-downloads", action="store_true")
+    hosted.add_argument("--retain-device-fixture", action="store_true")
+    hosted_device = commands.add_parser("ci-device", help="Run the exact CI instrumentation fixture inside a private hosted VM namespace")
+    for name in ("sdk", "java-home", "avdmanager", "fixture", "state-root"):
+        hosted_device.add_argument("--" + name, required=True)
     planner = commands.add_parser("device-plan", help="Prepare exact isolated OS-probe commands without starting a device")
     for name in ("sdk", "java-home", "state-root", "build-result"):
         planner.add_argument("--" + name, required=True)
@@ -511,6 +540,7 @@ def main() -> int:
             return 0
         if arguments.command == "build": return build(arguments)
         if arguments.command == "ci-build": return build(arguments, hosted=True)
+        if arguments.command == "ci-device": return run_hosted_device(arguments)
         if arguments.command == "device-plan": return prepare_device(arguments)
         if arguments.command == "device-run": return run_device(arguments)
         return device_module().run_driver(Path(arguments.plan), arguments.plan_sha256)

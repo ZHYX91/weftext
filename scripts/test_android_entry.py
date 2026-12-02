@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import struct
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -13,6 +14,7 @@ import android
 
 
 runner = android.device_module()
+hosted_runner = android.device_module("hosted_device_runner")
 
 
 class AndroidEntryTests(unittest.TestCase):
@@ -181,6 +183,43 @@ class AndroidEntryTests(unittest.TestCase):
         self.assertEqual(runner._instrumentation(output(storage), test_class, 1)["privateStorage"], storage)
         with self.assertRaisesRegex(ValueError, "reviewed x86_64 mechanisms"):
             runner._instrumentation(output(dict(storage, qualifiedCoreIdentity=True)), test_class, 1)
+
+    def test_hosted_emu_refuses_foreign_transport_before_any_device_command(self):
+        heading = "List of devices attached\n"
+        self.assertFalse(hosted_runner.require_device_list(heading))
+        self.assertFalse(hosted_runner.require_device_list(heading + "emulator-5580 offline\n"))
+        self.assertTrue(hosted_runner.require_device_list(heading + "emulator-5580 device product:sdk\n"))
+        for listed in ("usb-device device\n", "emulator-5580 device\nlocalhost:5555 device\n"):
+            with self.subTest(listed=listed), self.assertRaisesRegex(ValueError, "unexpected transport"):
+                hosted_runner.require_device_list(heading + listed)
+
+    def test_hosted_fixture_is_same_attempt_source_and_apk(self):
+        fixture = self.root / "fixture"
+        fixture.mkdir()
+        apk = fixture / "fixture.apk"
+        apk.write_bytes(b"synthetic instrumentation APK")
+        apk_sha = android.digest(apk)
+        manifest = {"package": "org.weftext.android.host.test"}
+        libraries = {"x86_64": "test-elf-digest"}
+        sources = {"platforms/android/example": "source-digest"}
+        build = {"kind": "androidHostedCompile", "scope": "hostLibraryCompileOnly", "state": "passed", "exitCode": 0,
+                 "sourceCommit": "a" * 40, "workflowRunId": "17", "workflowRunAttempt": "2", "sourcesUnchanged": True,
+                 "sources": sources, "entrySha256": "entry", "runtimeValidated": False,
+                 "artifactRoles": {"osInstrumentation": {"path": "build/fixture.apk", "sha256": apk_sha}},
+                 "artifacts": {"build/fixture.apk": apk_sha}, "instrumentationManifest": manifest,
+                 "storageProbeLibraries": libraries}
+        receipt = fixture / "result.json"
+        receipt.write_text(json.dumps(build), encoding="utf-8")
+        shared = SimpleNamespace(_sha=android.digest, instrumentation_manifest=lambda _: manifest,
+                                 instrumentation_probe_libraries=lambda _: libraries)
+        path, identity, proof = hosted_runner.fixture_identity(fixture, "a" * 40, "17", "2", sources, "entry", shared)
+        self.assertEqual((path, identity, proof["apkSha256"]), (apk, manifest, apk_sha))
+        self.assertEqual(proof["compileReceiptSha256"], android.digest(receipt))
+        with self.assertRaisesRegex(ValueError, "workflow attempt and exact source"):
+            hosted_runner.fixture_identity(fixture, "a" * 40, "17", "3", sources, "entry", shared)
+        apk.write_bytes(b"different APK")
+        with self.assertRaisesRegex(ValueError, "APK digest mismatch"):
+            hosted_runner.fixture_identity(fixture, "a" * 40, "17", "2", sources, "entry", shared)
 
 
 if __name__ == "__main__":

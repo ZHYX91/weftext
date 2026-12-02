@@ -1,0 +1,301 @@
+"""Instrumentation-only runtime for the isolated GitHub-hosted Ubuntu job."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import stat
+import subprocess
+import time
+
+
+IMAGE = "system-images;android-35;google_apis;x86_64"
+IMAGE_DIR = "system-images/android-35/google_apis/x86_64"
+SDK_REVISIONS = {"platform-tools": "37.0.3", "emulator": "37.3.10", "build-tools/35.0.0": "35.0.0",
+                 "cmdline-tools/12.0": "12.0", IMAGE_DIR: "9"}
+ADB_PORT, CONSOLE_PORT, DEVICE_PORT = 5047, 5580, 5581
+SERIAL = f"emulator-{CONSOLE_PORT}"
+
+
+def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
+                     sources: dict, entry_sha: str, shared):
+    receipt = fixture / "result.json"
+    apk = fixture / "fixture.apk"
+    if any(path.is_symlink() or not path.is_file() for path in (receipt, apk)):
+        raise ValueError("The compile artifact must contain the two original regular files")
+    if receipt.stat().st_size > 1024 * 1024 or apk.stat().st_size > 256 * 1024 * 1024:
+        raise ValueError("Hosted fixture input exceeds its expected size budget")
+    data = receipt.read_bytes()
+    build = json.loads(data)
+    required = {"kind": "androidHostedCompile", "scope": "hostLibraryCompileOnly", "state": "passed", "exitCode": 0,
+                "sourceCommit": revision, "workflowRunId": run_id, "workflowRunAttempt": attempt,
+                "sourcesUnchanged": True, "sources": sources, "entrySha256": entry_sha, "runtimeValidated": False}
+    if any(key not in build or build[key] != value for key, value in required.items()):
+        raise ValueError("Compile receipt does not bind this workflow attempt and exact source")
+    actual_sha = shared._sha(apk)
+    role = build.get("artifactRoles", {}).get("osInstrumentation", {})
+    if role.get("sha256") != actual_sha or build.get("artifacts", {}).get(role.get("path")) != actual_sha:
+        raise ValueError("Exact hosted instrumentation APK digest mismatch")
+    manifest = shared.instrumentation_manifest(apk)
+    if manifest != build.get("instrumentationManifest") or shared.instrumentation_probe_libraries(apk) != build.get("storageProbeLibraries"):
+        raise ValueError("Hosted instrumentation manifest or ABI roles differ from compile evidence")
+    return apk, manifest, {"apkSha256": actual_sha, "compileReceiptSha256": hashlib.sha256(data).hexdigest()}
+
+
+def qualify_namespace() -> dict:
+    import pwd
+
+    actual_net = os.readlink("/proc/self/ns/net")
+    actual_mount = os.readlink("/proc/self/ns/mnt")
+    outside_net = os.environ.get("WEFTEXT_ANDROID_OUTER_NET", "")
+    outside_mount = os.environ.get("WEFTEXT_ANDROID_OUTER_MOUNT", "")
+    if (os.getpid() != 1 or os.geteuid() == 0 or not re.fullmatch(r"net:\[\d+\]", outside_net) or
+            not re.fullmatch(r"mnt:\[\d+\]", outside_mount) or actual_net == outside_net or actual_mount == outside_mount):
+        raise ValueError("Hosted runtime requires unprivileged PID 1 in fresh private mount/network namespaces")
+    links = {name for _, name in socket.if_nameindex()}
+    if links != {"lo"}:
+        raise ValueError("Hosted emulator namespace must contain only loopback")
+    login = pwd.getpwuid(os.geteuid()).pw_dir
+    mounts = [line.split() for line in Path("/proc/self/mountinfo").read_text().splitlines()]
+    if os.environ.get("HOME") != login or not any(line[4] == login and line[line.index("-") + 1] == "tmpfs" for line in mounts):
+        raise ValueError("The hosted runner account's login directory must be masked by a private tmpfs")
+    return {"network": actual_net, "mount": actual_mount, "pid": 1, "uid": os.geteuid(), "onlyLoopback": True,
+            "privateLogin": True}
+
+
+def check_kvm() -> int:
+    import fcntl
+
+    fd = os.open("/dev/kvm", os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        if not stat.S_ISCHR(os.fstat(fd).st_mode):
+            raise ValueError("/dev/kvm is not an actual KVM character device")
+        version = fcntl.ioctl(fd, 0xAE00)  # KVM_GET_API_VERSION
+        if version != 12:
+            raise ValueError(f"Unexpected KVM API version: {version}")
+        return version
+    finally:
+        os.close(fd)
+
+
+def listening_pids(port: int) -> set[int]:
+    dump = subprocess.check_output(["/usr/bin/ss", "-H", "-ltnp"], encoding="utf-8", timeout=5)
+    pids = set()
+    for line in dump.splitlines():
+        address, separator, number = line.split(maxsplit=5)[3].rpartition(":")
+        if not separator or number != str(port):
+            continue
+        owners = {int(pid) for pid in re.findall(r"pid=(\d+)", line)}
+        if address not in ("127.0.0.1", "[::1]") or not owners:
+            raise ValueError(f"Private port {port} is not a confirmed loopback process listener")
+        pids.update(owners)
+    return pids
+
+
+def available_pids() -> set[int]:
+    return {int(entry.name) for entry in Path("/proc").iterdir() if entry.name.isdecimal() and int(entry.name) != os.getpid()}
+
+
+def require_device_list(output: str) -> bool:
+    lines = output.strip().splitlines()
+    if not lines or lines[0] != "List of devices attached":
+        raise ValueError("The private ADB server device list is malformed")
+    rows = [line.split() for line in lines[1:] if line.strip()]
+    if not rows:
+        return False
+    if len(rows) != 1 or len(rows[0]) < 2 or rows[0][0] != SERIAL:
+        raise ValueError("The private ADB server reported an unexpected transport")
+    return rows[0][1] == "device"
+
+
+class EmulatorRun:
+    def __init__(self, state: Path, sdk: Path, java: Path, inherited_unset: tuple[str, ...]):
+        self.state = state
+        self.sdk = sdk
+        self.adb = sdk / "platform-tools/adb"
+        self.engine = sdk / "emulator/emulator"
+        self.adb_host = [str(self.adb), "-P", str(ADB_PORT)]
+        self.name = "weftext-" + state.name.removeprefix("weftext-android-device-")
+        self.processes: dict[str, subprocess.Popen] = {}
+        self.emulator_owners: dict[str, list[int]] = {}
+        self.env = {key: value for key, value in os.environ.items() if key not in inherited_unset}
+        android_home = state / "android-home"
+        android_home.mkdir()
+        self.key = android_home / "adbkey"
+        temporary = state / "tmp"
+        temporary.mkdir()
+        self.env.update(ANDROID_USER_HOME=str(android_home), ANDROID_EMULATOR_HOME=str(android_home),
+                        ANDROID_AVD_HOME=str(android_home / "avd"), ANDROID_ADB_SERVER_PORT=str(ADB_PORT),
+                        ADB_SERVER_SOCKET=f"tcp:127.0.0.1:{ADB_PORT}", ADB_VENDOR_KEYS=str(self.key),
+                        ADB_MDNS_AUTO_CONNECT="0", ADB_LOCAL_TRANSPORT_MAX_PORT="0", ANDROID_ADB_LOG_PATH=str(state / "adb-sdk.log"),
+                        ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk), JAVA_HOME=str(java),
+                        PATH=f"{java / 'bin'}:/usr/bin:/bin", TMPDIR=str(temporary), ANDROID_TMP=str(temporary),
+                        ANDROID_EMU_ENABLE_CRASH_REPORTING="0")
+
+    def command(self, label: str, command: list[str | Path], *, seconds: int = 30,
+                stdin: bytes | None = None, required: bool = True) -> subprocess.CompletedProcess:
+        result = subprocess.run(command, env=self.env, input=stdin, capture_output=True, timeout=seconds)
+        if len(result.stdout) + len(result.stderr) > 8 * 1024 * 1024:
+            raise ValueError(f"Hosted Android command exceeded the output budget: {label}")
+        (self.state / f"{label}.log").write_bytes(result.stdout + result.stderr)
+        if required and result.returncode != 0:
+            raise ValueError(f"Hosted Android command {label} exited {result.returncode}")
+        return result
+
+    def spawn(self, label: str, command: list[str]) -> None:
+        with (self.state / f"{label}.log").open("xb") as log:
+            self.processes[label] = subprocess.Popen(command, env=self.env, stdin=subprocess.DEVNULL,
+                                                      stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+
+    def wait_ports(self, label: str, ports: tuple[int, ...], seconds: int) -> dict:
+        child = self.processes[label]
+        cutoff = time.monotonic() + seconds
+        while time.monotonic() < cutoff and child.poll() is None:
+            owners = {port: listening_pids(port) for port in ports}
+            for pids in owners.values():
+                for pid in pids:
+                    executable = Path(os.readlink(f"/proc/{pid}/exe"))
+                    owned_binary = (executable == self.adb.resolve() if label == "adb" else
+                                    executable.is_relative_to(self.engine.parent.resolve()))
+                    if os.getpgid(pid) != child.pid or not owned_binary:
+                        raise ValueError("A private Android port has an unexpected process owner")
+            if all(owners.values()):
+                return {str(port): sorted(pids) for port, pids in owners.items()}
+            time.sleep(0.25)
+        raise ValueError(f"No owned {label} listener within its deadline (exit {child.poll()})")
+
+    def adb_call(self, label: str, *arguments: str, seconds: int = 30, device: bool = True) -> str:
+        server = self.processes["adb"]
+        if server.poll() is not None or listening_pids(ADB_PORT) != {server.pid}:
+            raise ValueError("The original private ADB server is unavailable")
+        if device and (self.processes["emulator"].poll() is not None or
+                       any(listening_pids(int(port)) != set(pids) for port, pids in self.emulator_owners.items())):
+            raise ValueError("The original hosted AVD port owners changed")
+        target = ["-s", SERIAL] if device else []
+        result = self.command(label, [*self.adb_host, *target, *arguments], seconds=seconds)
+        return result.stdout.decode("utf-8", errors="strict").strip()
+
+    def stop(self) -> dict:
+        forced = []
+        for label in ("emulator", "adb"):
+            child = self.processes.get(label)
+            if child is None or child.poll() is not None:
+                continue
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+                child.wait(timeout=12)
+            except ProcessLookupError:
+                pass
+            except subprocess.TimeoutExpired:
+                forced.append(label)
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait(timeout=5)
+        return {"exits": {name: child.poll() for name, child in self.processes.items()}, "forcedKill": forced,
+                "remainingPids": sorted(available_pids()),
+                "remainingListeners": {str(port): sorted(listening_pids(port)) for port in (ADB_PORT, CONSOLE_PORT, DEVICE_PORT)}}
+
+
+def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, fixture: Path,
+        current_sources: dict, entry_sha: str, shared, test_class: str, test_count: int) -> int:
+    state.mkdir(exist_ok=False)
+    record = {"schemaVersion": 1, "kind": "androidHostedEmulator", "scope": "hostLibraryOsMechanismsOnly",
+              "sourceCommit": revision, "state": "failed", "runtimeValidated": False, "productCoreValidated": False}
+    owner = None
+    code = 1
+    try:
+        record["namespace"] = qualify_namespace()
+        record["kvmApiVersion"] = check_kvm()
+        apk, manifest, receipt = fixture_identity(fixture, revision, os.environ["GITHUB_RUN_ID"],
+                                                 os.environ["GITHUB_RUN_ATTEMPT"], current_sources, entry_sha, shared)
+        record.update(receipt)
+        metadata = {path: shared._properties(sdk / path / "source.properties") for path in SDK_REVISIONS}
+        if {path: properties.get("Pkg.Revision") for path, properties in metadata.items()} != SDK_REVISIONS:
+            raise ValueError("Installed hosted emulator SDK does not match the pinned versions")
+        if (metadata[IMAGE_DIR].get("AndroidVersion.ApiLevel") != "35" or
+                metadata[IMAGE_DIR].get("SystemImage.Abi") != "x86_64" or metadata[IMAGE_DIR].get("SystemImage.TagId") != "google_apis"):
+            raise ValueError("Installed Android image does not match the pinned hosted image")
+        if avdmanager != (sdk / "cmdline-tools/12.0/bin/avdmanager").resolve(strict=True):
+            raise ValueError("The launcher is outside the pinned hosted Android SDK")
+        record["sdkMetadata"] = metadata
+        owner = EmulatorRun(state, sdk, java, shared._ENVIRONMENT_UNSET)
+        accel = owner.command("accel", [owner.engine, "-accel-check"]).stdout.decode("utf-8", errors="strict")
+        if not re.search(r"(?m)^0\s*$", accel) or "KVM" not in accel:
+            raise ValueError("The pinned emulator did not verify usable KVM")
+        aapt = sdk / "build-tools/35.0.0/aapt2"
+        dump = owner.command("manifest", [aapt, "dump", "xmltree", apk, "--file", "AndroidManifest.xml"])
+        shared._verify_dump(dump.stdout.decode("utf-8", errors="strict"), manifest)
+        owner.command("keygen", [owner.adb, "keygen", owner.key])
+        for key in (owner.key, owner.key.with_suffix(".pub")):
+            if key.is_symlink() or not key.is_file() or key.stat().st_size == 0:
+                raise ValueError("The private hosted test key pair was not created")
+        owner.command("create-avd", [avdmanager, "create", "avd", "--name", owner.name, "--package", IMAGE,
+                                    "--device", "pixel_6", "--path", state / "avd"], seconds=120, stdin=b"no\n")
+        if any(listening_pids(port) for port in (ADB_PORT, CONSOLE_PORT, DEVICE_PORT)):
+            raise ValueError("A hosted private port was already in use")
+        owner.spawn("adb", [str(owner.adb), "--one-device", "weftext-no-usb-" + owner.name,
+                            "-L", f"tcp:127.0.0.1:{ADB_PORT}", "nodaemon", "server"])
+        record["adbPortOwners"] = owner.wait_ports("adb", (ADB_PORT,), 20)
+        if listening_pids(ADB_PORT) != {owner.processes["adb"].pid}:
+            raise ValueError("The private ADB daemon PID is not the original launcher PID")
+        owner.spawn("emulator", [str(owner.engine), "-avd", owner.name, "-no-window", "-no-audio", "-no-boot-anim",
+                                 "-no-snapshot", "-no-metrics", "-accel", "on", "-gpu", "swiftshader", "-memory", "2048",
+                                 "-cores", "2", "-port", str(CONSOLE_PORT), "-feature", "-BluetoothEmulation", "-feature",
+                                 "-Uwb", "-feature", "-WiFiPacketStream"])
+        owner.emulator_owners = owner.wait_ports("emulator", (CONSOLE_PORT, DEVICE_PORT), 90)
+        record["emulatorPortOwners"] = owner.emulator_owners
+        with socket.create_connection(("127.0.0.1", CONSOLE_PORT), timeout=5) as console, console.makefile("rb") as greeting:
+            if greeting.readline(256).strip() != b"Android Console: Authentication required":
+                raise ValueError("The original emulator console did not require authentication")
+        record["consoleAuthenticationRequired"] = True
+        cutoff = time.monotonic() + 300
+        while time.monotonic() < cutoff and owner.processes["emulator"].poll() is None:
+            if require_device_list(owner.adb_call("devices", "devices", "-l", device=False)) and owner.adb_call(
+                    "boot", "shell", "getprop", "sys.boot_completed") == "1":
+                break
+            time.sleep(2)
+        else:
+            raise ValueError("The original hosted AVD did not boot within its deadline")
+        identity = {name: owner.adb_call("guest-" + label, "shell", "getprop", name) for label, name in
+                    {"name": "ro.boot.qemu.avd_name", "api": "ro.build.version.sdk", "abi": "ro.product.cpu.abi"}.items()}
+        if identity != {"ro.boot.qemu.avd_name": owner.name, "ro.build.version.sdk": "35", "ro.product.cpu.abi": "x86_64"}:
+            raise ValueError("Booted Android device does not match the exact owned AVD, API and ABI")
+        record.update(device=identity, serial=SERIAL)
+        if shared._sha(apk) != receipt["apkSha256"]:
+            raise ValueError("Instrumentation APK changed before the installation cut")
+        if owner.adb_call("before-install", "shell", "pm", "list", "packages", "--user", "0", manifest["package"]):
+            raise ValueError("The fresh guest already contains the instrumentation package")
+        # No replace/upgrade flags. Only the originally qualified fresh guest is writable.
+        if not re.search(r"(?m)^Success\s*$", owner.adb_call("install", "install", "--no-streaming", "-t", str(apk), seconds=90)):
+            raise ValueError("Exact hosted instrumentation APK install was not observed")
+        try:
+            report = owner.adb_call("instrument", "shell", "am", "instrument", "-w", "-r", "-e", "class", test_class,
+                                    manifest["package"] + "/" + manifest["runner"], seconds=300)
+            record["tests"] = shared._instrumentation(report, test_class, test_count)
+        finally:
+            uninstalled = (owner.adb_call("uninstall", "uninstall", manifest["package"], seconds=30) == "Success" and
+                           not owner.adb_call("after-uninstall", "shell", "pm", "list", "packages", "--user", "0", manifest["package"]))
+            record["fixtureUninstalled"] = uninstalled
+            if not uninstalled:
+                raise ValueError("Hosted fixture uninstall was not confirmed")
+        code = 0
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        record.update(failureType=type(exc).__name__, error=str(exc))
+    finally:
+        if owner is not None:
+            try:
+                cleanup = owner.stop()
+                record["cleanup"] = cleanup
+                if cleanup["remainingPids"] or any(cleanup["remainingListeners"].values()):
+                    raise ValueError("Hosted Android process or listener cleanup did not drain")
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                code = 125
+                record["cleanupError"] = str(exc)
+        record.update(state="passed" if code == 0 else "failed", runtimeValidated=code == 0, exitCode=code)
+        (state / "result.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps({"kind": record["kind"], "state": record["state"], "error": record.get("error"),
+                          "cleanupError": record.get("cleanupError"), "report": str(state / "result.json")}))
+    return code
