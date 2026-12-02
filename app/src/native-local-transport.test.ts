@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "./api-error";
+import { isLinuxControlledViewer } from "./native-local-transport";
 
 const owner = {
     ownerId: "10000000-0000-4000-8000-000000000001",
@@ -59,6 +60,18 @@ function announce(view: EventTarget, localContract: unknown): void {
         detail: { objectName, generation, ...(localContract === undefined ? {} : { localContract }) },
     }));
 }
+
+test("only the exact top-level bundled port opts into the Linux read-only view", () => {
+    const view = { location: new URL(apple) } as unknown as Window & { weftextNative?: unknown };
+    Object.assign(view, { top: view });
+    assert.equal(isLinuxControlledViewer(view), false);
+    view.weftextNative = { call() {}, viewerRole: "linuxControlledReadOnly" };
+    assert.equal(isLinuxControlledViewer(view), true);
+    Object.assign(view, { top: {} });
+    assert.equal(isLinuxControlledViewer(view), false);
+    Object.assign(view, { top: view, location: new URL("http://127.0.0.1:3000/index.html") });
+    assert.equal(isLinuxControlledViewer(view), false);
+});
 
 test("the Apple bridge uses the fixed Core envelope and preserves UTF-8 JSON and Blob replies", async () => {
     const seen: Request[] = [];

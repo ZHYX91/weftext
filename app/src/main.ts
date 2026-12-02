@@ -18,6 +18,7 @@ import { adoptResolvedDocument, loadNavigationDocument, selectLocalDocument, Loc
 import { fileTreeEntries } from "./file-tree";
 import { originalSaveAsSelection } from "./save-as-origin";
 import { NativeSurface, type CloseRequest } from "./native-host";
+import { isLinuxControlledViewer } from "./native-local-transport";
 import { nativeApiIdle, freezeNativeApi, thawNativeApi } from "./api";
 import { assertNativeProposalOwnersCloseReady, freezeNativeProposalOwnersForClose, thawNativeProposalOwnersAfterClose } from "./native-proposal-owners";
 import { joinUiText } from "./ui-locale";
@@ -248,6 +249,7 @@ const modal = createLibraryModal({
     element: el,
     closeButton: close => button("", close, "icon-button", "close"),
 });
+const linuxControlledViewer = isLinuxControlledViewer();
 const nativeSurface = new NativeSurface("library");
 let nativeStartupFinished = false;
 window.addEventListener("error", () => { if (!nativeStartupFinished) nativeSurface.reportFailed(); });
@@ -1854,6 +1856,7 @@ function renderDocument(): void {
     viewSwitch.setAttribute("role", "group");
     setUiAttr(viewSwitch, "aria-label", uiMessage("shell.documentView"));
     for (const mode of modes) {
+        if (linuxControlledViewer && mode.id !== "read" && mode.id !== "source") continue;
         const choice = button(mode.title, () => changeMode(mode.id), doc.mode === mode.id ? "view-choice active" : "view-choice");
         setUiAttr(choice, "title", () => `${uiTextValue(mode.short)} · ${uiTextValue(mode.hint)}`);
         choice.setAttribute("aria-pressed", String(doc.mode === mode.id));
@@ -1882,7 +1885,7 @@ function renderDocument(): void {
     }
     setDocumentGroup("view", "document-mode", uiMessage("shell.documentView"), [controls]);
     const caption = el("div", "view-caption");
-    if (doc.mode === "read" || readOnlySource(doc))
+    if (!linuxControlledViewer && (doc.mode === "read" || readOnlySource(doc)))
         caption.append(el("span", "readonly-label", readOnlySource(doc) ? uiMessage("shell.recycledReadOnly") : uiMessage("shell.readOnlyCurrentDraft")));
     if (doc.layout === "continuous" && !readOnlySource(doc) && ["read", "source", "styled"].includes(doc.mode)) {
         const next = doc.mode === "read" ? "source" : "read";
@@ -3005,7 +3008,7 @@ async function navigatePath(attempt: NavigationAttempt, path: string, root?: str
         return resolveNavigation(attempt, opened);
     return addDocument(opened);
 }
-function readOnlySource(doc: LiveDocument): boolean { return doc.session.opened.readOnly === true || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
+function readOnlySource(doc: LiveDocument): boolean { return linuxControlledViewer || doc.session.opened.readOnly === true || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
 function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     if (bodyCloseParticipant.frozen)
         throw new UiError(uiMessage("shell.closeLateOpenFrozen"));
@@ -3047,7 +3050,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
             });
     });
     const preference = localStorage.getItem("weftext-view");
-    const mode = modes.some(m => m.id === preference) ? preference as ViewMode : "styled";
+    const mode = linuxControlledViewer ? "read" : modes.some(m => m.id === preference) ? preference as ViewMode : "styled";
     const writing = new WritingController({
         actionAvailable: () => !bodyCloseParticipant.frozen && current === doc,
         refreshMap: basis => api<unknown>("/api/editor-map", basis).then(value => decodeEditorMapResponse(value, basis.serial)),

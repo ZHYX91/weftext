@@ -17,7 +17,7 @@ type Call = { kind: string; method: "get" | "post" };
 type Contract = { binding: Binding; calls: Map<string, Call> };
 type Payload = { status: number; contentType: string | null; bytes: Uint8Array<ArrayBuffer> };
 type Pending = { bytes: number; timer: ReturnType<typeof setTimeout>; resolve: (reply: unknown) => void; reject: (error: ApiError) => void };
-type ApplePort = { call(wireBase64: string): Promise<string>; localContract: unknown };
+type BundlePort = { call(wireBase64: string): Promise<string>; localContract: unknown; viewerRole?: string };
 type AndroidPort = { postMessage(wire: string): void; onmessage: ((event: MessageEvent<unknown>) => void) | null };
 const bindingFields = ["ownerId", "ownerGeneration", "surfaceId", "surfaceEpoch"] as const;
 const unavailable = () => new ApiError("nativeLocalUnavailable", message("error.nativeLocalUnavailable"));
@@ -29,6 +29,12 @@ const invalidReply = () => new ApiError("invalidResponse", message("error.invali
 export function nativeLocalPlatform(location: Pick<Location, "protocol" | "hostname">): Platform | undefined {
     if (location.protocol === "weftext-bundle:") return "apple";
     if (location.hostname === androidHost) return "android";
+}
+
+export function isLinuxControlledViewer(view: Window = window): boolean {
+    const port = (view as Window & { weftextNative?: BundlePort }).weftextNative;
+    return view.top === view && view.location.href === "weftext-bundle://app/index.html"
+        && port?.viewerRole === "linuxControlledReadOnly" && typeof port.call === "function";
 }
 
 const fields = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
@@ -129,7 +135,7 @@ class NativeLocalTransport {
             throw unavailable();
 
         if (platform === "apple") {
-            const port = (this.view as Window & { weftextNative?: ApplePort }).weftextNative;
+            const port = (this.view as Window & { weftextNative?: BundlePort }).weftextNative;
             if (!port || typeof port.call !== "function") throw unavailable();
             const local = contract(port.localContract), call = port.call.bind(port);
             this.submit = (wire, id) => {

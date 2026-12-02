@@ -404,6 +404,8 @@ def qualify_gtk_viewer(stage, group, user, value, source):
 
         def place_process():
             (casegroup / "cgroup.procs").write_text(str(os.getpid()), encoding="ascii")
+            require(Path("/proc/self/cgroup").read_text().strip() == "0::/" + str(casegroup.relative_to(CGROUP)),
+                    "The viewer driver is outside its original cgroup")
 
         arguments = user_command(
             user, "/usr/bin/dbus-run-session", "--", "/usr/bin/xvfb-run", "-a",
@@ -467,39 +469,38 @@ def supervisor(stage, coordinates, group):
         result["nativeHost"] = False
         value = fixture(stage / "fixture.json")
         user = json_file(stage / "principals.json")["service"]
-        operation_id = str(uuid.uuid4())
         source_path = stage / "root/library/Probe/Probe.typ"
         if (stage / "gtk-viewer").is_dir():
             result["gtkViewer"] = qualify_gtk_viewer(stage, group, user, value, source_path)
-            result["passed"] = True
-            return 0
-        with source_path.open("rb") as original:
-            original_bytes = original.read(2 * 1024 * 1024 + 1)
-        require(len(original_bytes) <= 2 * 1024 * 1024
-                and hashlib.sha256(original_bytes).hexdigest() == value["sourceSha256"],
-                "The Hosted probe changed the original synthetic source")
-        saved_bytes = original_bytes + NATIVE_SAVE_SUFFIX
-        saved_sha = hashlib.sha256(saved_bytes).hexdigest()
-        settlement_id = str(uuid.uuid4())
-        editor_fixture = {"settlementOperationId": settlement_id, "draftSuffix": NATIVE_DRAFT_SUFFIX,
-                          "queryCarrier": NATIVE_DRAFT_QUERY,
-                          "continuationSuffix": NATIVE_DRAFT_CONTINUATION}
-        expected = hashlib.sha256(native_editor_draft_bytes(saved_bytes))
-        draft_sha = expected.hexdigest()
-        expected.update(NATIVE_DRAFT_CONTINUATION.encode("utf-8"))
-        editor_expected = {"settlementOperationId": settlement_id, "draftSourceSha256": draft_sha,
-                           "continuedSourceSha256": expected.hexdigest()}
-        with ((stage / "native-host.stdout.log").open("xb") as out,
-              (stage / "native-host.stderr.log").open("xb") as err):
-            command(*user_command(user, str(stage / "native-host"), value["serviceEnrollment"],
-                                  value["dataDir"], value["workerBrokerPolicy"], str(stage / "root/library"),
-                                  str(stage / "ordinary.typ"), value["sourceSha256"], operation_id,
-                                  base64.b64encode(NATIVE_SAVE_SUFFIX).decode("ascii"), json.dumps(editor_fixture)),
-                    stdout=out, stderr=err, timeout=60, env=private_env())
-        native = verify_native_host(json_file(stage / "native-host.stdout.log"), value["sourceSha256"],
-                                    operation_id, saved_sha, editor_expected)
-        require(digest(source_path) == saved_sha, "The supervisor's native Save byte readback differs")
-        result["nativeHost"] = native
+        else:
+            operation_id = str(uuid.uuid4())
+            with source_path.open("rb") as original:
+                original_bytes = original.read(2 * 1024 * 1024 + 1)
+            require(len(original_bytes) <= 2 * 1024 * 1024
+                    and hashlib.sha256(original_bytes).hexdigest() == value["sourceSha256"],
+                    "The Hosted probe changed the original synthetic source")
+            saved_bytes = original_bytes + NATIVE_SAVE_SUFFIX
+            saved_sha = hashlib.sha256(saved_bytes).hexdigest()
+            settlement_id = str(uuid.uuid4())
+            editor_fixture = {"settlementOperationId": settlement_id, "draftSuffix": NATIVE_DRAFT_SUFFIX,
+                              "queryCarrier": NATIVE_DRAFT_QUERY,
+                              "continuationSuffix": NATIVE_DRAFT_CONTINUATION}
+            expected = hashlib.sha256(native_editor_draft_bytes(saved_bytes))
+            draft_sha = expected.hexdigest()
+            expected.update(NATIVE_DRAFT_CONTINUATION.encode("utf-8"))
+            editor_expected = {"settlementOperationId": settlement_id, "draftSourceSha256": draft_sha,
+                               "continuedSourceSha256": expected.hexdigest()}
+            with ((stage / "native-host.stdout.log").open("xb") as out,
+                  (stage / "native-host.stderr.log").open("xb") as err):
+                command(*user_command(user, str(stage / "native-host"), value["serviceEnrollment"],
+                                      value["dataDir"], value["workerBrokerPolicy"], str(stage / "root/library"),
+                                      str(stage / "ordinary.typ"), value["sourceSha256"], operation_id,
+                                      base64.b64encode(NATIVE_SAVE_SUFFIX).decode("ascii"), json.dumps(editor_fixture)),
+                        stdout=out, stderr=err, timeout=60, env=private_env())
+            native = verify_native_host(json_file(stage / "native-host.stdout.log"), value["sourceSha256"],
+                                        operation_id, saved_sha, editor_expected)
+            require(digest(source_path) == saved_sha, "The supervisor's native Save byte readback differs")
+            result["nativeHost"] = native
         result["passed"] = True
     except BaseException as error:
         result["failure"] = repr(error)

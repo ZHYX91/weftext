@@ -17,8 +17,16 @@ name = "weftext-native-assets"
 path = "src/native_assets_main.rs"
 required-features = ["native-asset-tool"]
 
+[[example]]
+name = "linux-gtk-desktop-owner"
+path = "examples/linux_gtk_desktop_owner.rs"
+crate-type = ["staticlib"]
+required-features = ["linux-gtk-desktop"]
+test = true
+
 [features]
 native-asset-tool = []
+linux-gtk-desktop = []
 
 [dependencies]
 weftext-core = { path = "../weftext-core" }
