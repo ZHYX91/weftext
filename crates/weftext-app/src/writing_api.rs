@@ -498,6 +498,11 @@ pub(crate) async fn fonts() -> ApiResult {
 /// This route delivers only the fixed admitted distribution fonts. Ordinary
 /// library resources use their separate Core delivery boundary.
 pub(crate) fn font_asset(name: &str) -> Option<Response> {
+    let (content_type, bytes) = font_asset_parts(name)?;
+    Some(([(header::CONTENT_TYPE, content_type)], Body::from(bytes)).into_response())
+}
+
+pub(crate) fn font_asset_parts(name: &str) -> Option<(&'static str, &'static [u8])> {
     if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
         return None;
     }
@@ -511,7 +516,7 @@ pub(crate) fn font_asset(name: &str) -> Option<Response> {
     } else {
         "text/plain; charset=utf-8"
     };
-    Some(([(header::CONTENT_TYPE, content_type)], Body::from(bytes)).into_response())
+    Some((content_type, bytes))
 }
 
 /// Closed validation failures shared by the HTTP and Core-call boundaries.

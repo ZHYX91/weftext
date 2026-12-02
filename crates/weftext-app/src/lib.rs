@@ -111,6 +111,7 @@ pub mod local_service;
 mod media_api;
 #[cfg(windows)]
 mod native;
+pub mod native_assets;
 mod navigation_api;
 mod owned_process;
 mod processing_api;

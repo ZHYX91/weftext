@@ -45,6 +45,8 @@ pub fn bundled_font_asset(name: &str) -> Option<&'static [u8]> {
         "LICENSE-NotoSansCJK.txt" => font!("LICENSE-NotoSansCJK.txt"),
         "LICENSE-NotoSerifCJK.txt" => font!("LICENSE-NotoSerifCJK.txt"),
         "NOTICE-TypstAssets.txt" => font!("NOTICE-TypstAssets.txt"),
+        "NOTICE-WeftextWebFonts.txt" => font!("NOTICE-WeftextWebFonts.txt"),
+        "LICENSE-LPPL-1.3c.txt" => font!("LICENSE-LPPL-1.3c.txt"),
         _ => return None,
     })
 }

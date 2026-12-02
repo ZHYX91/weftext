@@ -12,6 +12,14 @@ path = "src/main.rs"
 name = "weftext-cli"
 path = "src/cli_main.rs"
 
+[[bin]]
+name = "weftext-native-assets"
+path = "src/native_assets_main.rs"
+required-features = ["native-asset-tool"]
+
+[features]
+native-asset-tool = []
+
 [dependencies]
 weftext-core = { path = "../weftext-core" }
 weftext-engine = { path = "../weftext-engine" }

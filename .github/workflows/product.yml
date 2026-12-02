@@ -98,6 +98,8 @@ jobs:
           cargo test --locked -p weftext-app --lib compiler_worker -- --test-threads=1
           cargo test --locked -p weftext-app --lib local_service::native::tests -- --test-threads=1
           cargo test --locked -p weftext-app --lib work::tests::scoped_owner_tracks_nested_work_and_contains_faults -- --exact
+          cargo test --locked -p weftext-app --lib native_assets::tests
+          cargo check --locked -p weftext-app --features native-asset-tool --bin weftext-native-assets
       - run: python scripts/check_ci_checkout.py
 
   windows-product:
