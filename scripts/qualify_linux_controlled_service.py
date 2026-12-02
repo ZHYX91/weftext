@@ -823,6 +823,8 @@ def evidence(stage):
                 files.extend(driver / f"{case}.{stream}" for case in ("window-manager", "clean", "edit", "reopen")
                              for stream in ("stdout", "stderr"))
                 files.extend(driver / f"{case}.accessibility.json" for case in ("clean", "edit", "reopen"))
+                files.extend(driver / f"{case}.{check}.json" for case in ("clean", "edit", "reopen")
+                             for check in ("clipboard-mismatch", "typed-clipboard-mismatch"))
     blocked, filtering_available = [], True
     try:
         tokens = stage / "actor-tokens.json"

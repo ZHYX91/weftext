@@ -2,7 +2,7 @@
 """Exercise the production GTK author window under an owned X11/D-Bus session.
 
 Run as the enrolled service UID, inside dbus-run-session and xvfb-run. Requires
-Ubuntu packages python3-pyatspi, at-spi2-core, xdotool, openbox and x11-utils. Arguments:
+Ubuntu packages python3-pyatspi, at-spi2-core, xdotool, xclip, openbox and x11-utils. Arguments:
   EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT
 All paths must be absolute; EVIDENCE_DIR must already exist and be empty. NOTE
 must be a small, UTF-8 synthetic managed note with LF line endings and without
@@ -13,6 +13,7 @@ forcibly terminated on a failed assertion.
 import hashlib
 import json
 import os
+import secrets
 from pathlib import Path
 import subprocess
 import sys
@@ -100,13 +101,55 @@ def tree_diagnostic(path):
         path.write_text(json.dumps({"diagnosticError": type(error).__name__}), encoding="utf-8")
 
 
-def contents(node):
-    text = node.queryText()
-    return text.getText(0, text.characterCount)
-
-
 def xdotool(*args):
     return subprocess.run(["xdotool", *args], check=True, capture_output=True, text=True, timeout=8).stdout.strip()
+
+
+def clipboard_copy(control):
+    # A fresh sentinel proves this copy was served by the current application,
+    # rather than a previous window or a prior comparison.
+    sentinel = ("WEFTEXT_CLIPBOARD_PREFLIGHT_" + secrets.token_hex(24)).encode("ascii")
+    subprocess.run(["xclip", "-selection", "clipboard", "-t", "UTF8_STRING", "-i"],
+                   input=sentinel, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   check=True, timeout=8)
+    def read():
+        result = subprocess.run(["xclip", "-selection", "clipboard", "-t", "UTF8_STRING", "-o"],
+                                capture_output=True, check=True, timeout=8)
+        return result.stdout
+    require(read() == sentinel, "clipboard preflight failed")
+    require(control.queryComponent().grabFocus(), "could not focus Source editor")
+    xdotool("key", "--clearmodifiers", "ctrl+a")
+    xdotool("key", "--clearmodifiers", "ctrl+c")
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        data = read()
+        if data != sentinel:
+            return data
+        time.sleep(0.1)
+    raise RuntimeError("application did not replace fresh clipboard sentinel")
+
+
+def expect_clipboard(control, expected, diagnostic):
+    expected_bytes = expected.encode("utf-8")
+    deadline = time.monotonic() + TIMEOUT
+    last = None
+    error = None
+    while time.monotonic() < deadline:
+        try:
+            last = clipboard_copy(control)
+            if last == expected_bytes:
+                return
+            error = None
+        except (RuntimeError, subprocess.SubprocessError) as failure:
+            error = type(failure).__name__
+        time.sleep(0.15)
+    summary = {"expectedBytes": len(expected_bytes),
+               "expectedSha256": hashlib.sha256(expected_bytes).hexdigest(),
+               "observedBytes": len(last) if last is not None else None,
+               "observedSha256": hashlib.sha256(last).hexdigest() if last is not None else None,
+               "error": error}
+    diagnostic.write_text(json.dumps(summary), encoding="utf-8")
+    raise RuntimeError("clipboard content did not match exact expected UTF-8 bytes")
 
 
 def window(pid):
@@ -166,12 +209,12 @@ def main():
                 finally:
                     tree_diagnostic(evidence / f"{case}.accessibility.json")
                 expected = source + (MARKER if case == "reopen" else "")
-                wait_for(lambda: contents(control) == expected, f"{case}: exact editor content differs")
+                expect_clipboard(control, expected, evidence / f"{case}.clipboard-mismatch.json")
                 if case == "edit":
                     require(control.queryComponent().grabFocus(), "could not focus Source editor")
                     xdotool("key", "--clearmodifiers", "ctrl+End")
                     xdotool("type", "--clearmodifiers", "--delay", "5", "--", MARKER)
-                    wait_for(lambda: contents(control) == source + MARKER, "typed content differs")
+                    expect_clipboard(control, source + MARKER, evidence / f"{case}.typed-clipboard-mismatch.json")
                 # With a real WM, Alt+F4 delivers the ordinary WM_DELETE_WINDOW
                 # path; xdotool windowclose would destroy the X window directly.
                 xdotool("windowactivate", "--sync", wid)
