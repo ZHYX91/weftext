@@ -504,7 +504,7 @@ impl Core {
         }
         Ok(false)
     }
-    fn query_lifecycle_boundary(
+    pub(crate) fn query_lifecycle_boundary(
         &self,
         root: &Path,
         coordinate: &Path,

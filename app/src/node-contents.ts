@@ -290,8 +290,14 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
                 else if (source?.nodeId && source.identityStatus === "admitted" && source.source !== undefined && inventory.workspaceId) {
                     const entityKey = `weftext-node://${inventory.workspaceId}/${source.nodeId}`, rowSource = source.source;
                     thumbnails.push(mountListThumbnail(thumbnail, { viewport: panel,
-                        resolve: async () => host.request<ListPreview>("/api/navigation/preview", { root: inventory.root, entityKey, sourceHash: await nodeSourceHash(rowSource) }),
-                        read: (descriptor, revision) => host.readBlob("/api/query/preview-resource", { root: inventory.root, entityKey, revision, resource: descriptor.resource, resourceRevision: descriptor.revision }) }));
+                        resolve: async () => {
+                            const sourceHash = await nodeSourceHash(rowSource);
+                            const response = await host.request<ListPreview>("/api/navigation/preview", { root: inventory.root, entityKey, sourceHash });
+                            return { sourceBasis: { kind: "navigation", sourceHash }, response };
+                        },
+                        read: ({ descriptor, sourceBasis, manifestVersion }) => host.readBlob("/api/query/preview-resource", {
+                            root: inventory.root, entityKey, sourceBasis, manifestVersion, resource: descriptor.resource, resourceRevision: descriptor.revision,
+                        }) }));
                 }
                 else {
                     thumbnail.dataset.previewState = source?.identityStatus === "admitted" ? "unavailable" : "unsupported";

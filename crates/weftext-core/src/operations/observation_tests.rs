@@ -326,6 +326,121 @@ fn managed_resource_snapshot_retains_only_returned_resource_and_manifest_tokens(
 }
 
 #[test]
+fn managed_thumbnail_cuts_release_evidence_and_reject_manifest_or_source_replacement() {
+    let (_temp, mut core, captured, _operation_id) = fixture();
+    let path = Path::new(&captured.path);
+    let directory = path.parent().unwrap();
+    let root = directory.parent().unwrap();
+    let owner = core.qualified_node_at(root, path).unwrap().owner;
+    let source_hash = hash(&captured.bytes);
+    let observed = || ManagedResourceSource::ObservedHash(&source_hash);
+    let baseline = core.snapshots.len();
+    let absent = core
+        .managed_resource_preview(root, path, &owner, observed())
+        .unwrap();
+    assert!(absent.resources.is_empty());
+    assert_eq!(core.snapshots.len(), baseline);
+    core.recheck_managed_resource_preview(root, &absent)
+        .unwrap();
+
+    let manifest = directory.join("weftext.resources.json");
+    fs::write(&manifest, b"{interrupted manifest write").unwrap();
+    assert!(
+        core.recheck_managed_resource_preview(root, &absent)
+            .is_err()
+    );
+    assert!(
+        core.managed_resource_preview(root, path, &owner, observed())
+            .is_err()
+    );
+    assert_eq!(core.snapshots.len(), baseline);
+    fs::remove_file(&manifest).unwrap();
+
+    let import = core
+        .prepare_import_resource(root, path, "asset.bin", vec![1, 2, 3], &fresh())
+        .unwrap();
+    core.execute_operation(&import.operation_id, &import.plan_id)
+        .unwrap();
+    let baseline = core.snapshots.len();
+    let preview = core
+        .managed_resource_preview(root, path, &owner, observed())
+        .unwrap();
+    assert_eq!(preview.resources.len(), 1);
+    assert!(preview.resources[0].revision.is_some());
+    core.recheck_managed_resource_preview(root, &preview)
+        .unwrap();
+
+    let original = fs::read(&manifest).unwrap();
+    fs::rename(&manifest, directory.join("original-manifest.json")).unwrap();
+    fs::write(&manifest, original).unwrap();
+    assert!(
+        core.recheck_managed_resource_preview(root, &preview)
+            .is_err()
+    );
+    let replacement = core
+        .managed_resource_preview(root, path, &owner, observed())
+        .unwrap();
+    assert_ne!(replacement.manifest_version, preview.manifest_version);
+    let asset = directory.join("asset.bin");
+    fs::rename(&asset, directory.join("original-asset.bin")).unwrap();
+    fs::write(&asset, [1, 2, 3]).unwrap();
+    assert!(
+        core.recheck_managed_resource_preview(root, &replacement)
+            .is_err()
+    );
+    let unadmitted = core
+        .managed_resource_preview(root, path, &owner, observed())
+        .unwrap();
+    assert!(unadmitted.resources[0].revision.is_none());
+
+    fs::rename(path, directory.join("original-source.typ")).unwrap();
+    fs::write(path, captured.bytes).unwrap();
+    assert!(
+        core.managed_resource_preview(root, path, &owner, observed())
+            .is_err()
+    );
+    assert!(
+        core.recheck_managed_resource_preview(root, &unadmitted)
+            .is_err()
+    );
+    assert_eq!(core.snapshots.len(), baseline);
+}
+
+#[test]
+fn managed_thumbnail_preserves_the_original_query_read_lifetime() {
+    let (_temp, mut core, captured, _operation_id) = fixture();
+    let path = Path::new(&captured.path);
+    let root = path.parent().unwrap().parent().unwrap();
+    let owner = core.qualified_node_at(root, path).unwrap().owner;
+    let snapshot = core.read_snapshot(root, &[display(path)]).unwrap();
+    let basis = &snapshot.files[0].base_id;
+    let preview = core
+        .managed_resource_preview(
+            root,
+            path,
+            &owner,
+            ManagedResourceSource::ObservedBase(basis),
+        )
+        .unwrap();
+    core.recheck_managed_resource_preview(root, &preview)
+        .unwrap();
+    core.release_snapshot_bases(std::slice::from_ref(basis));
+    assert!(
+        core.recheck_managed_resource_preview(root, &preview)
+            .is_err()
+    );
+    assert!(
+        core.managed_resource_preview(
+            root,
+            path,
+            &owner,
+            ManagedResourceSource::ObservedBase(basis),
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn managed_resource_batch_keeps_ordered_member_errors_and_reloads_original_facts() {
     let (_temp, mut core, captured, operation_id) = fixture();
     let first = Path::new(&captured.path);

@@ -4,6 +4,7 @@ use weftext_messages::UiMessage;
 
 const MAX_ENTRIES: usize = 5000;
 const MAX_INVENTORY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_UNBOUND_SEARCH_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,8 +39,8 @@ pub struct InventoryResource {
     pub revision: String,
 }
 
-#[derive(Default)]
-struct Rules {
+#[derive(Default, PartialEq)]
+pub(crate) struct Rules {
     ignored: HashSet<PathBuf>,
     unmanaged: HashSet<PathBuf>,
     warnings: Vec<CoreDescription>,
@@ -47,6 +48,121 @@ struct Rules {
 enum InventoryAccess<'a> {
     Shared(&'a Core),
     Query(&'a mut Core),
+}
+
+/// The search discovery pass retains only the physical evidence needed to
+/// qualify a selected page. Native declarations and raw duplicates still
+/// come from the same discovery rules as the ordinary inventory.
+pub(crate) struct SearchDiscovery {
+    pub(crate) inventory: Inventory,
+    pub(crate) sources: BTreeMap<PathBuf, SearchSourceObservation>,
+    pub(crate) rules: Rules,
+}
+
+pub(crate) struct SearchSourceObservation {
+    pub(crate) stamp: FileStamp,
+    pub(crate) parent: FileIdentity,
+}
+
+struct SearchDiscoveryScan {
+    sources: BTreeMap<PathBuf, SearchSourceObservation>,
+    bytes_left: usize,
+}
+
+impl SearchDiscoveryScan {
+    /// Birth-bound objects count as their original NodeId even if their
+    /// current declaration now conflicts. Only a visible canonical file
+    /// without a Birth can add a duplicate by declaring someone else's ID.
+    fn observe_source(
+        &mut self,
+        core: &Core,
+        pending: &InventoryPending<'_>,
+        path: &Path,
+        item: &mut InventoryEntry,
+        nodes_by_identity: &BTreeMap<FileIdentity, String>,
+        supported_rules: bool,
+    ) -> Result<bool> {
+        let guard = ParentGuard::acquire(&core.backend, path)?;
+        let mut file = guard.open_read_guard_file()?;
+        let before = stamp(&file)?;
+        pending.check_identity(core, &before.identity)?;
+        let canonical = is_canonical(path);
+        let unmanaged = item.identity_status == "unmanaged";
+        if let Some(node_id) = nodes_by_identity.get(&before.identity) {
+            item.kind = "node".into();
+            item.node_id = Some(node_id.clone());
+            item.identity_status = if !canonical {
+                "bindingConflict"
+            } else if unmanaged {
+                "boundaryConflict"
+            } else if !supported_rules {
+                "unsupportedRules"
+            } else {
+                // The selected page owns the exact declaration check.
+                "searchCandidate"
+            }
+            .into();
+            if item.identity_status == "searchCandidate" {
+                if before.size > MAX_SOURCE_BYTES as u64 {
+                    return Err(CoreError::new(
+                        "tooLarge",
+                        UiMessage::error_source_byte_limit(),
+                    ));
+                }
+                self.sources.insert(
+                    path.to_path_buf(),
+                    SearchSourceObservation {
+                        stamp: before,
+                        parent: guard.directory_identity()?,
+                    },
+                );
+            }
+        } else if canonical && !unmanaged && supported_rules {
+            if before.size > MAX_SOURCE_BYTES as u64 {
+                return Err(CoreError::new(
+                    "tooLarge",
+                    UiMessage::error_source_byte_limit(),
+                ));
+            }
+            if before.size > self.bytes_left as u64 {
+                return Ok(false);
+            }
+            let mut bytes = Vec::new();
+            let read = Read::by_ref(&mut file)
+                .take(before.size + 1)
+                .read_to_end(&mut bytes);
+            self.bytes_left = self.bytes_left.saturating_sub(bytes.len());
+            read?;
+            if bytes.len() as u64 != before.size || stamp(&file)? != before {
+                return Err(CoreError::new(
+                    "scopeChanged",
+                    UiMessage::error_core_operations_source_admission_changed_during_capture(
+                        weftext_messages::params::ErrorCoreOperationsSourceAdmissionChangedDuringCapture {
+                            path: display(path),
+                        },
+                    ),
+                ));
+            }
+            let source = std::str::from_utf8(&bytes)
+                .map_err(|_| CoreError::new("encoding", UiMessage::error_source_not_utf8()))?;
+            let info = weftext_engine::inspect_metadata(source);
+            item.kind = "node".into();
+            item.node_id = info.id;
+            item.identity_status =
+                raw_declaration_status(item.node_id.is_some(), info.identity_status);
+        }
+        Ok(true)
+    }
+}
+
+fn raw_declaration_status(known: bool, status: String) -> String {
+    if known {
+        "unadmitted".into()
+    } else if status == "absent" {
+        "missing".into()
+    } else {
+        status
+    }
 }
 
 enum InventoryPending<'a> {
@@ -195,20 +311,28 @@ impl Core {
         })
     }
     pub fn inventory(&self, root: impl AsRef<Path>) -> Result<Inventory> {
-        InventoryAccess::Shared(self).inventory(root.as_ref())
+        Ok(InventoryAccess::Shared(self)
+            .inventory(root.as_ref(), false)?
+            .inventory)
     }
 
     pub fn query_inventory(&mut self, root: impl AsRef<Path>) -> Result<Inventory> {
         if self.query_drafts.is_some() {
-            InventoryAccess::Query(self).inventory(root.as_ref())
+            Ok(InventoryAccess::Query(self)
+                .inventory(root.as_ref(), false)?
+                .inventory)
         } else {
             self.inventory(root)
         }
     }
+
+    pub(crate) fn search_discovery(&self, root: &Path) -> Result<SearchDiscovery> {
+        InventoryAccess::Shared(self).inventory(root, true)
+    }
 }
 
 impl InventoryAccess<'_> {
-    fn inventory(&mut self, root: &Path) -> Result<Inventory> {
+    fn inventory(&mut self, root: &Path, searching: bool) -> Result<SearchDiscovery> {
         let root = absolute_path(root)?;
         // Qualify and retain the root ancestor closure while browsing; descendants
         // are separately opened with relative guarded handles before reading bytes.
@@ -245,6 +369,10 @@ impl InventoryAccess<'_> {
             complete: rules.warnings.is_empty(),
         };
         let mut queue = vec![(root.clone(), false)];
+        let mut search = searching.then(|| SearchDiscoveryScan {
+            sources: BTreeMap::new(),
+            bytes_left: MAX_UNBOUND_SEARCH_BYTES,
+        });
         let mut total = 0;
         self.checkpoint()?;
         let pending = match self {
@@ -286,7 +414,9 @@ impl InventoryAccess<'_> {
                         .warnings
                         .push(UiMessage::inventory_entries_capped().into());
                     pending.recheck(self)?;
-                    return Ok(result);
+                    // A truncated inventory still has to suppress duplicates
+                    // among the entries already observed.
+                    return Ok(finish_inventory(result, search, rules));
                 }
                 let relative = path.strip_prefix(&root).unwrap().to_path_buf();
                 if internal(&relative) || excluded(&relative, &rules.ignored) {
@@ -330,7 +460,32 @@ impl InventoryAccess<'_> {
                     .extension()
                     .is_some_and(|e| e.eq_ignore_ascii_case("typ"))
                 {
-                    if total >= MAX_INVENTORY_BYTES {
+                    if let Some(search) = &mut search {
+                        let observed = pending.check_path(self, &path).and_then(|()| {
+                            search.observe_source(
+                                self,
+                                &pending,
+                                &path,
+                                &mut item,
+                                &nodes_by_identity,
+                                rules.warnings.is_empty(),
+                            )
+                        });
+                        match observed {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                result.complete = false;
+                                result
+                                    .warnings
+                                    .push(UiMessage::inventory_source_budget_reached().into());
+                            }
+                            Err(error) if error.code == "queryCancelled" => return Err(error),
+                            Err(error) => {
+                                result.complete = false;
+                                result.warnings.push(inventory_issue(&path, error));
+                            }
+                        }
+                    } else if total >= MAX_INVENTORY_BYTES {
                         result.complete = false;
                         result
                             .warnings
@@ -343,9 +498,9 @@ impl InventoryAccess<'_> {
                             let guard = ParentGuard::acquire(&self.backend, &path)?;
                             let mut file = guard.open_read_guard_file()?;
                             let bytes = read_source(&mut file)?;
-                            let id = stamp(&file)?.identity;
-                            pending.check_identity(self, &id)?;
-                            Ok((decode(&bytes)?, id))
+                            let identity = stamp(&file)?.identity;
+                            pending.check_identity(self, &identity)?;
+                            Ok((decode(&bytes)?, identity))
                         })();
                         match observed {
                             Ok((source, identity)) => {
@@ -379,16 +534,11 @@ impl InventoryAccess<'_> {
                                     && rules.warnings.is_empty()
                                 {
                                     item.kind = "node".into();
-                                    item.node_id = info.id.clone();
-                                    item.identity_status = match info.id.as_ref() {
-                                        // An ID in source cannot replace an
-                                        // absent admitted physical binding.
-                                        Some(_) => "unadmitted".into(),
-                                        None if info.identity_status == "absent" => {
-                                            "missing".into()
-                                        }
-                                        None => info.identity_status,
-                                    };
+                                    item.node_id = info.id;
+                                    item.identity_status = raw_declaration_status(
+                                        item.node_id.is_some(),
+                                        info.identity_status,
+                                    );
                                 }
                                 // Display fallback only, never an authored-title claim.
                                 item.excerpt = Some(source.chars().take(180).collect());
@@ -404,22 +554,34 @@ impl InventoryAccess<'_> {
                 result.entries.push(item);
             }
         }
-        let mut counts = HashMap::<String, usize>::new();
-        for item in &result.entries {
-            if let Some(id) = &item.node_id {
-                *counts.entry(id.clone()).or_default() += 1;
-            }
-        }
-        for item in &mut result.entries {
-            if item.node_id.as_ref().is_some_and(|id| counts[id] > 1) {
-                item.identity_status = "duplicate".into();
-            }
-        }
-        result
-            .entries
-            .sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
         pending.recheck(self)?;
-        Ok(result)
+        Ok(finish_inventory(result, search, rules))
+    }
+}
+
+fn finish_inventory(
+    mut inventory: Inventory,
+    search: Option<SearchDiscoveryScan>,
+    rules: Rules,
+) -> SearchDiscovery {
+    let mut counts = HashMap::<String, usize>::new();
+    for item in &inventory.entries {
+        if let Some(id) = &item.node_id {
+            *counts.entry(id.clone()).or_default() += 1;
+        }
+    }
+    for item in &mut inventory.entries {
+        if item.node_id.as_ref().is_some_and(|id| counts[id] > 1) {
+            item.identity_status = "duplicate".into();
+        }
+    }
+    inventory
+        .entries
+        .sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+    SearchDiscovery {
+        inventory,
+        sources: search.map(|scan| scan.sources).unwrap_or_default(),
+        rules,
     }
 }
 
@@ -479,7 +641,7 @@ fn read_rules(backend: &crate::BackendContext, root: &Path) -> Result<Rules> {
     let bytes = read_source(&mut file)?;
     Ok(parse_rules(&bytes))
 }
-fn parse_rules(bytes: &[u8]) -> Rules {
+pub(crate) fn parse_rules(bytes: &[u8]) -> Rules {
     let mut rules = Rules::default();
     // This MVP intentionally defines an exact-path subset, no .gitignore inheritance.
     let value: serde_json::Value = match serde_json::from_slice(bytes) {

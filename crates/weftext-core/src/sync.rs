@@ -125,12 +125,16 @@ impl Manifest {
     /// Hash the entire typed, canonical payload. Unknown fields are rejected on
     /// decode; vector order is part of the payload, map/set order is canonical.
     pub fn id(&self) -> Result<String> {
+        Ok(hash(&self.canonical_bytes()?))
+    }
+
+    fn canonical_bytes(&self) -> Result<Vec<u8>> {
         self.validate()?;
         let bytes = serde_json::to_vec(self)?;
         if bytes.len() > MAX_MANIFEST_BYTES {
             return Err(invalid(UiMessage::error_core_sync_manifest_exceeds4_mi_b()));
         }
-        Ok(hash(&bytes))
+        Ok(bytes)
     }
 
     fn validate(&self) -> Result<()> {
@@ -344,7 +348,17 @@ impl ReplicaGraph {
     }
 
     pub fn offer_manifest(&mut self, id: &str, manifest: Manifest) -> Result<Admission> {
-        if manifest.workspace_id != self.workspace_id || manifest.id()? != id {
+        let canonical = manifest.canonical_bytes()?;
+        self.offer_canonical_manifest(id, manifest, &canonical)
+    }
+
+    fn offer_canonical_manifest(
+        &mut self,
+        id: &str,
+        manifest: Manifest,
+        canonical: &[u8],
+    ) -> Result<Admission> {
+        if manifest.workspace_id != self.workspace_id || hash(canonical) != id {
             return Err(invalid(
                 UiMessage::error_core_sync_wrong_workspace_or_manifest_digest(),
             ));
@@ -360,7 +374,7 @@ impl ReplicaGraph {
                 UiMessage::error_core_sync_replica_history_budget_exceeded(),
             ));
         }
-        let size = serde_json::to_vec(&manifest)?.len();
+        let size = canonical.len();
         if self.total_bytes + size > MAX_STORE_BYTES {
             return Err(invalid(
                 UiMessage::error_core_sync_replica_metadata_content_budget_exceeded(),

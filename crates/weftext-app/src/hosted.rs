@@ -168,6 +168,26 @@ struct HostedState {
     host: Arc<str>,
     render_gate: Arc<tokio::sync::Semaphore>,
 }
+
+impl HostedState {
+    fn try_render_admission(
+        &self,
+        busy: impl FnOnce() -> ApiError,
+    ) -> Result<OwnedSemaphorePermit, ApiError> {
+        self.render_gate
+            .clone()
+            .try_acquire_owned()
+            .map_err(|error| match error {
+                tokio::sync::TryAcquireError::NoPermits => busy(),
+                tokio::sync::TryAcquireError::Closed => ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "compiler_unavailable",
+                    UiMessage::error_compile_service_unavailable(),
+                ),
+            })
+    }
+}
+
 struct HostedInner {
     core: Core,
     config: Config,
@@ -1055,7 +1075,7 @@ async fn preview(
     })
     .await?;
     // Queue capacity is bounded; await does not hold the authorization/writer lock.
-    let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
+    let permit = state.try_render_admission(|| {
         ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "busy",

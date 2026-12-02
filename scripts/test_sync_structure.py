@@ -374,9 +374,8 @@ class SyncStructure(SyncCompound):
         self.assertEqual(tree_state(self.ra), installed)
         after = self.assert_native_after_enable(case)
         self.assertEqual(after['directoryKey'], imported['directoryKey'])
-        self.assertTrue(after['resource']['readBasis'])
-        self.assertEqual({key: value for key, value in after['resource'].items() if key != 'readBasis'},
-                         {key: value for key, value in imported['resource'].items() if key != 'readBasis'})
+        self.assertNotIn('readBasis', after['resource'])
+        self.assertEqual(after['resource'], imported['resource'])
         self.clone_native_after_enable(case, after)
 
     def test_sync_structure_native_after_enable_late_target_occupied_preserves_every_effect(self):

@@ -18,7 +18,6 @@ export interface MediaResource {
     nodeId?: string;
     name: string;
     revision: string | null;
-    readBasis?: string;
     bytes: number | null;
     contentType: string;
     metadata: ResourceMetadata;
@@ -64,6 +63,18 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
     dispose(): void;
 } {
     let disposed = false, objectUrl: string | null = null, loading: PDFDocumentLoadingTask | null = null, rendering: RenderTask | null = null;
+    const release = () => {
+        rendering?.cancel();
+        rendering = null;
+        if (loading) {
+            void loading.destroy().catch(() => {});
+            loading = null;
+        }
+        if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+        }
+    };
     container.classList.add("media-thumbnail");
     setUiAttr(container, "aria-label", displayMessage("media.exactThumbnailAria", { p0: uiDisplayParameter(descriptor.name) }));
     setUiText(container, uiMessage("media.generatingPreview"));
@@ -118,7 +129,6 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
                 if (disposed)
                     return;
                 container.replaceChildren(canvas);
-                await document.cleanup();
             }
             else
                 throw new UiError(uiMessage("media.thumbnailUnsupported"));
@@ -132,14 +142,13 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
                 report?.("failed");
             }
         }
+        finally {
+            release();
+        }
     })();
     return { dispose: () => {
             disposed = true;
-            rendering?.cancel();
-            if (loading)
-                void loading.destroy();
-            if (objectUrl)
-                URL.revokeObjectURL(objectUrl);
+        release();
             container.replaceChildren();
         } };
 }

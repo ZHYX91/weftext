@@ -1016,8 +1016,8 @@ async fn compile_output(
         let root = loc.root.clone();
         let path = loc.path.clone();
         let source = compiled_source.clone();
-        let captured = core_call(&state, move |core| {
-            let mut captured = core.admitted_compile_snapshot(&root, "live")?;
+        let (captured, _evidence) = readonly_evidence::capture_readonly(&state, move |capture| {
+            let mut captured = capture.admitted_compile_snapshot(&root)?;
             let citations = citation_api::freeze_citations(&mut captured, &source, &path)?;
             Ok((captured, citations))
         })
@@ -1242,16 +1242,16 @@ async fn notes_edit_from_worker_with(
         .map_err(|_| ApiError::internal(UiMessage::error_notes_dependency_receipt_invalid()))
 }
 
-fn spawn_admitted_compiler_worker(
+fn spawn_admitted_compiler_worker<F>(
     permit: OwnedSemaphorePermit,
-    worker: impl std::future::Future<Output = Result<Value, ApiError>> + Send + 'static,
-) -> JoinHandle<Result<Value, ApiError>> {
+    worker: impl FnOnce(OwnedSemaphorePermit) -> F,
+) -> JoinHandle<Result<Value, ApiError>>
+where
+    F: std::future::Future<Output = Result<Value, ApiError>> + Send + 'static,
+{
     // The process owner keeps admission until it has handled the worker's
     // terminal outcome, even if its HTTP caller or deadline stops waiting.
-    crate::work::spawn(async move {
-        let _permit = permit;
-        worker.await
-    })
+    crate::work::spawn(worker(permit))
 }
 
 async fn bounded_compiler_worker(
@@ -1260,22 +1260,26 @@ async fn bounded_compiler_worker(
     notes_edit: bool,
     transport: compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
-    spawn_admitted_compiler_worker(permit, owned_compiler_worker(input, notes_edit, transport))
-        .await
-        .map_err(|_| {
-            let mut failure =
-                worker_failure::WorkerFailure::new(worker_failure::Kind::SupervisionLost);
-            failure.cleanup_confirmed = false;
-            ApiError::worker_failure(failure)
-        })?
+    spawn_admitted_compiler_worker(permit, move |permit| {
+        owned_compiler_worker(permit, input, notes_edit, transport)
+    })
+    .await
+    .map_err(|_| {
+        let mut failure = worker_failure::WorkerFailure::new(worker_failure::Kind::SupervisionLost);
+        failure.cleanup_confirmed = false;
+        ApiError::worker_failure(failure)
+    })?
 }
 
 async fn owned_compiler_worker(
+    permit: OwnedSemaphorePermit,
     input: Value,
     notes_edit: bool,
     transport: compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
     use worker_failure::{Kind, WorkerFailure};
+    #[cfg(not(windows))]
+    let _permit = permit;
     crate::query_runs::check()?;
     let bytes = serde_json::to_vec(&input)
         .map_err(|_| ApiError::worker_failure(WorkerFailure::new(Kind::InputEncoding)))?;
@@ -1289,6 +1293,8 @@ async fn owned_compiler_worker(
         .spawn(notes_edit)
         .await
         .map_err(ApiError::worker_failure)?;
+    #[cfg(windows)]
+    child.hold_admission(permit);
     let mut facts = WorkerFailure::new(Kind::Setup);
     facts.cleanup_confirmed = false;
     // Stream buffers live outside cancellation/try_join futures. A budget,
@@ -1538,7 +1544,8 @@ mod worker_capture_tests {
         let (entered, running) = tokio::sync::oneshot::channel();
         let (finish, released) = tokio::sync::oneshot::channel();
         let waiter = tokio::spawn(async move {
-            spawn_admitted_compiler_worker(permit, async move {
+            spawn_admitted_compiler_worker(permit, |permit| async move {
+                let _permit = permit;
                 entered.send(()).unwrap();
                 released.await.unwrap();
                 Ok(Value::Null)
@@ -1563,10 +1570,13 @@ mod worker_capture_tests {
             .await
             .unwrap()
             .unwrap();
-        let output = spawn_admitted_compiler_worker(next, async { Ok(json!({"completed": true})) })
-            .await
-            .unwrap()
-            .unwrap();
+        let output = spawn_admitted_compiler_worker(next, |permit| async move {
+            let _permit = permit;
+            Ok(json!({"completed": true}))
+        })
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(output["completed"], true);
         assert_eq!(gate.available_permits(), 1);
     }

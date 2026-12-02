@@ -197,7 +197,7 @@ async fn edit(
             freeze(inner, &actor, &session.resource, &captured.source)
         })
         .await?;
-        let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
+        let permit = state.try_render_admission(|| {
             ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "busy",
@@ -434,7 +434,7 @@ pub(super) async fn compile_frozen(
     state: &HostedState,
     input: WorkerRequest,
 ) -> Result<Value, ApiError> {
-    let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
+    let permit = state.try_render_admission(|| {
         ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "busy",

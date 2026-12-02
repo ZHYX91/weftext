@@ -2760,6 +2760,7 @@ async fn prepare_annotation(
     let mut source_patch = None;
     let mut changes = Vec::new();
     let mut media_target = None;
+    let mut media_evidence = None;
     if matches!(kind, "annotationCreate" | "annotationReattach")
         && matches!(
             request.intent["target"]["kind"].as_str(),
@@ -2776,13 +2777,14 @@ async fn prepare_annotation(
         )
     {
         let input = &request.intent["target"];
-        let resource = crate::media_api::qualified_resource(
+        let (resource, evidence) = crate::media_api::qualified_resource(
             state,
             &request.context.session_id,
             text(input, "resource")?,
             text(input, "revision")?,
         )
         .await?;
+        media_evidence = Some(evidence);
         media_target = Some(target_from_resource(input, &resource)?);
         for file in [&resource.file, &resource.manifest] {
             let bytes = file.bytes.clone().ok_or_else(|| {
@@ -3080,7 +3082,7 @@ async fn prepare_annotation(
     exact(state, &request.context)?;
     let evidence = bundle.evidence.clone();
     let plan = core_call(state, move |core| {
-        let _evidence = evidence;
+        let _evidence = (evidence, media_evidence);
         core.prepare_feature_operation(operation, &canonical)
     })
     .await?;
@@ -5629,7 +5631,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let set = crate::media_api::resource_set(&state, &context.session_id)
+        let (set, _evidence) = crate::media_api::resource_set(&state, &context.session_id)
             .await
             .unwrap();
         let resource = &set.resources[0];

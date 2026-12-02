@@ -108,9 +108,11 @@ use backend::{FileIdentity, FileStamp, ParentGuard, stamp};
 pub use inventory::validate_library_rules;
 pub use inventory::{Inventory, InventoryEntry, InventoryResource};
 pub use journal::RecoveryInfo;
+pub use operations::search::{LibrarySearchNote, LibrarySearchPage};
 pub use operations::{
     AdmittedCompileSnapshot, AdmittedSnapshot, ConfigDocument, ConfigRole, FileChange,
-    LibraryStyleDocument, LibraryStyleWitness, ManagedResource, ManagedResourceSnapshotBatch,
+    LibraryStyleDocument, LibraryStyleWitness, ManagedResource, ManagedResourcePreview,
+    ManagedResourcePreviewItem, ManagedResourceSnapshotBatch, ManagedResourceSource,
     OperationChange, OperationIntent, OperationPreview, OperationReceipt, OperationRequest,
     QualifiedNode, SavedOperationSource, SnapshotFile, SnapshotSet, SnapshotWitness, TrashEntry,
 };

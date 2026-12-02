@@ -70,6 +70,8 @@ impl std::fmt::Display for EntryMetadata {
     }
 }
 
+pub(crate) type SizedDirectoryEntries = (Vec<(std::ffi::OsString, EntryMetadata, u64)>, bool);
+
 /// Owns the actual file and its original entry binding. Linux additionally
 /// retains parent descriptors; Windows addresses the intrinsic NT file entry
 /// handle and its existing guard closure, including the witness handoff.
@@ -802,13 +804,14 @@ mod platform {
         directory: &File,
         max: usize,
     ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
-        directory_entries_matching(directory, max, None)
+        directory_entries_matching(directory, max, None, |name, attrs, _| (name, attrs))
     }
-    fn directory_entries_matching(
+    fn directory_entries_matching<T>(
         directory: &File,
         max: usize,
         selected: Option<&std::ffi::OsStr>,
-    ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
+        entry: impl Fn(std::ffi::OsString, EntryMetadata, u64) -> T,
+    ) -> Result<(Vec<T>, bool)> {
         // Enumerate the actual protected directory handle. A concurrent reparse
         // attribute edit cannot redirect this enumeration through a path string.
         let mut wide: Vec<u16> =
@@ -892,7 +895,10 @@ mod platform {
                     if names.len() == max {
                         return Ok((names, false));
                     }
-                    names.push((name, EntryMetadata::windows(attrs)));
+                    // FILE_DIRECTORY_INFORMATION.EndOfFile is the logical size.
+                    let size =
+                        u64::from_le_bytes(bytes[offset + 40..offset + 48].try_into().unwrap());
+                    names.push(entry(name, EntryMetadata::windows(attrs), size));
                 }
                 if next == 0 {
                     break;
@@ -922,8 +928,12 @@ mod platform {
             // This guard owns a fresh parent handle, so this is its first
             // enumeration. NtQueryDirectoryFile retains that name filter for
             // the handle's lifetime. Unrelated siblings consume no budget.
-            let (entries, complete) =
-                directory_entries_matching(self.dirs.last().unwrap(), 1, Some(name))?;
+            let (entries, complete) = directory_entries_matching(
+                self.dirs.last().unwrap(),
+                1,
+                Some(name),
+                |name, attrs, _| (name, attrs),
+            )?;
             qualified_entry_exists(entries, complete, name)
         }
         pub fn directory_identity(&self) -> Result<FileIdentity> {
@@ -937,6 +947,11 @@ mod platform {
             max: usize,
         ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
             directory_entries(self.dirs.last().unwrap(), max)
+        }
+        pub fn sized_directory_entries(&self, max: usize) -> Result<SizedDirectoryEntries> {
+            directory_entries_matching(self.dirs.last().unwrap(), max, None, |name, attrs, size| {
+                (name, attrs, size)
+            })
         }
         pub fn acquire(backend: &BackendContext, path: &Path) -> Result<Self> {
             let path = crate::absolute_path(path)?;
@@ -2210,6 +2225,12 @@ mod platform {
             &self,
             _: usize,
         ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
+            Err(CoreError::new(
+                "unsupportedPlatform",
+                UiMessage::error_core_backend_windows_backend_required(),
+            ))
+        }
+        pub fn sized_directory_entries(&self, _: usize) -> Result<SizedDirectoryEntries> {
             Err(CoreError::new(
                 "unsupportedPlatform",
                 UiMessage::error_core_backend_windows_backend_required(),

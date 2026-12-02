@@ -979,11 +979,11 @@ async fn inspect(
     })
     .await?;
     let bytes = decode(&req.bytes_base64)?;
-    let _permit = state
-        .render_gate
-        .try_acquire()
-        .map_err(|_| ApiError::bad(UiMessage::error_api_hosted_office_office_conversion_busy()))?;
+    let permit = state.try_render_admission(|| {
+        ApiError::bad(UiMessage::error_api_hosted_office_office_conversion_busy())
+    })?;
     let result = crate::work::spawn_blocking(move || {
+        let _permit = permit;
         super::super::export_conversions::template_slots(
             if legacy_format(&req.format) {
                 "docx"

@@ -587,7 +587,7 @@ async fn transfer(
                         let paired = identity.clone();
                         let meta = record.clone();
                         core_call(state, move |core| {
-                            core.receive_sync_record(&paired, meta.manifest, &meta.id, bytes)
+                            core.receive_sync_record(&paired, meta.manifest, &meta.id, &bytes)
                         })
                         .await?;
                     }

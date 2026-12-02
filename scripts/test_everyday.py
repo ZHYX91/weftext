@@ -116,20 +116,23 @@ class Everyday(unittest.TestCase):
         owner = f"weftext-node://{self.doc['workspaceId']}/{self.doc['nodeId']}"
         request = {'root':str(self.root),'entityKey':owner,'sourceHash':hashlib.sha256(source.encode()).hexdigest()}
         absent = self.call('/api/navigation/preview',request)
-        self.assertEqual(absent['state'],'absent');self.assertEqual(absent['sourceBasisKind'],'observed')
-        self.call('/api/navigation/preview',{**request,'sourceHash':'0'*64},409)
+        self.assertEqual(absent['state'], 'absent')
+        self.assertEqual(absent['sourceBasis'], {'kind':'navigation','sourceHash':request['sourceHash']})
+        self.assertEqual(self.call('/api/navigation/preview',{**request,'sourceHash':'0'*64})['state'], 'unavailable')
         for name, payload in [('unsupported.bin',b'NO_PIXEL_DATA'),('picture.png',tiny_png())]:
             plan=self.call('/api/resources/prepare-import',{'sessionId':self.doc['sessionId'],'name':name,'bytes':base64.b64encode(payload).decode(),'operationId':uid()})
             self.call('/api/operations/commit',{'operationId':plan['operationId'],'planId':plan['planId']})
             preview=self.call('/api/navigation/preview',request)
             self.assertEqual(preview['state'],'unsupported' if name.endswith('.bin') else 'ready')
         descriptor=preview['descriptor'];self.assertEqual(descriptor['metadata']['kind'],'image')
-        pixels={'root':str(self.root),'entityKey':owner,'revision':'observed-source:'+preview['sourceBaseId'],'resource':descriptor['resource'],'resourceRevision':descriptor['revision']}
+        self.assertNotIn('readBasis', descriptor)
+        pixels={'root':str(self.root),'entityKey':owner,'sourceBasis':preview['sourceBasis'],'manifestVersion':preview['manifestVersion'],'resource':descriptor['resource'],'resourceRevision':descriptor['revision']}
         self.assertEqual(self.call('/api/query/preview-resource',pixels),tiny_png())
+        self.call('/api/query/preview-resource',{**pixels,'manifestVersion':'0'*64},409)
         self.assertEqual(Path(self.doc['path']).read_bytes(),original)
         self.call('/api/save',{'sessionId':self.doc['sessionId'],'baseId':self.doc['baseId'],'source':source+'\nChanged source','operationId':uid()})
         self.call('/api/query/preview-resource',pixels,409)
-        self.call('/api/navigation/preview',request,409)
+        self.assertEqual(self.call('/api/navigation/preview',request)['state'], 'unavailable')
 
     def test_pdf_node_thumbnail_retains_exact_page_descriptor(self):
         paged=self.call('/api/paged',{'sessionId':self.doc['sessionId'],'source':'Owned first page\n#pagebreak()\nOwned second page','serial':1})
@@ -141,7 +144,7 @@ class Everyday(unittest.TestCase):
         preview=self.call('/api/navigation/preview',{'root':str(self.root),'entityKey':owner,'sourceHash':hashlib.sha256(self.doc['source'].encode()).hexdigest()})
         self.assertEqual(preview['state'],'ready');descriptor=preview['descriptor']
         self.assertEqual(descriptor['metadata']['kind'],'pdf');self.assertEqual(len(descriptor['metadata']['pages']),2)
-        pixels=self.call('/api/query/preview-resource',{'root':str(self.root),'entityKey':owner,'revision':'observed-source:'+preview['sourceBaseId'],'resource':descriptor['resource'],'resourceRevision':descriptor['revision']})
+        pixels=self.call('/api/query/preview-resource',{'root':str(self.root),'entityKey':owner,'sourceBasis':preview['sourceBasis'],'manifestVersion':preview['manifestVersion'],'resource':descriptor['resource'],'resourceRevision':descriptor['revision']})
         self.assertEqual(pixels,payload)
 
 if __name__ == '__main__':

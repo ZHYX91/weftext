@@ -103,10 +103,14 @@ pub(super) async fn run(
         frozen_files: frozen_files.as_ref(),
         query_sources,
     })?;
-    let output = spawn_admitted_compiler_worker(
-        permit,
-        owned_compiler_worker(payload, false, compiler_worker::Transport::default()),
-    )
+    let output = spawn_admitted_compiler_worker(permit, move |permit| {
+        owned_compiler_worker(
+            permit,
+            payload,
+            false,
+            compiler_worker::Transport::default(),
+        )
+    })
     .await
     .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))??;
     let output: BatchOutput = serde_json::from_value(output)

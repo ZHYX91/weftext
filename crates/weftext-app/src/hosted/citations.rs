@@ -853,7 +853,7 @@ async fn read_editor(
     })
     .await?;
     let compiled = if let Some((input, dependencies, environment)) = frozen {
-        let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
+        let permit = state.try_render_admission(|| {
             ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "busy",
@@ -973,7 +973,7 @@ async fn edit_native(
             editor::freeze(inner, &actor, &session.resource, &request.source)
         })
         .await?;
-        let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
+        let permit = state.try_render_admission(|| {
             ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "busy",

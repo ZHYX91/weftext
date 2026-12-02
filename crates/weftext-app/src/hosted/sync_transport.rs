@@ -325,7 +325,7 @@ async fn append(
                     &identity,
                     upload.record.manifest,
                     &upload.record.id,
-                    upload.bytes.clone(),
+                    &upload.bytes,
                 ) {
                     inner.sync.uploads.remove(&req.ticket);
                     return Err(sync_error(error));

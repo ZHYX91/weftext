@@ -21,7 +21,7 @@ try{
     const root='D:/Owned/Library',folder=root+'/Parent',ref=id=>'weftext-node://'+ids[0]+'/'+id,parentRef=ref(ids[1]),a=ref(ids[2]),b=ref(ids[3]);
     const entries=[{path:folder+'/A',parentPath:folder,relativePath:'Parent/A',name:'A',kind:'directory',identityStatus:'unmanaged'},{path:folder+'/B',parentPath:folder,relativePath:'Parent/B',name:'B',kind:'directory',identityStatus:'unmanaged'},...['A','B'].map((name,index)=>({path:folder+'/'+name+'/'+name+'.typ',parentPath:folder+'/'+name,relativePath:'Parent/'+name+'/'+name+'.typ',name:name+'.typ',kind:'node',identityStatus:'admitted',nodeId:ids[index+2],source:'Owned '+name+' body',excerpt:'摘要 '+name}))];
     const inventory={root,workspaceId:ids[0],status:'localMvp',entries,warnings:[],complete:true};
-    const fixture=window.fixture={requests:[],reads:[],order:[b,a],operations:new Map(),losePrepare:true,loseCommit:true,changed:0,opened:[],notices:[],parentRef,a,b,root,folder,release:[],generation:0,controller:undefined};
+    const fixture=window.fixture={requests:[],reads:[],order:[b,a],operations:new Map(),losePrepare:true,loseCommit:true,changed:0,opened:[],notices:[],parentRef,a,b,root,folder,release:[],failPixels:false,controller:undefined};
     const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2;canvas.getContext('2d').fillRect(0,0,2,2);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));fixture.blob=blob;
     const request=async(route,body)=>{
       fixture.requests.push({route,body:structuredClone(body)});
@@ -38,12 +38,12 @@ try{
       }
       if(route==='/api/navigation/order/cancel'){const plan=fixture.operations.get(body.operationId);plan.status='resolved';return plan;}
       if(route==='/api/navigation/preview'){
-        const generation=fixture.generation;await new Promise(resolve=>fixture.release.push(resolve));
-        return{state:'ready',sourceBasisKind:'observed',sourceBaseId:'row:'+generation,sourceRevision:null,previewBasis:'currentResourceAtRowSource',descriptor:{resourceId:'asset',resource:'weftext-resource://'+ids[0]+'/'+ids[2],nodeId:ids[2],name:'pixel.png',revision:'asset-revision',readBasis:'owned-read',bytes:blob.size,contentType:'image/png',metadata:{kind:'image',width:2,height:2},annotationReady:true,currentness:'accepted'}};
+        await new Promise(resolve=>fixture.release.push(resolve));
+        return{state:'ready',sourceBasis:{kind:'navigation',sourceHash:body.sourceHash},manifestVersion:'a'.repeat(64),descriptor:{resourceId:'asset',resource:'weftext-resource://'+ids[0]+'/'+ids[2],nodeId:ids[2],name:'pixel.png',revision:'asset-revision',bytes:blob.size,contentType:'image/png',metadata:{kind:'image',width:2,height:2},annotationReady:true,currentness:'accepted'}};
       }
       throw Error('Unexpected component route '+route);
     };
-    window.mount=()=>{fixture.controller?.dispose();fixture.generation++;fixture.controller=mountNodeContents(document.querySelector('section'),inventory,folder,'',new Set(),{request,readBlob:async(route,body)=>{fixture.reads.push({route,body});return blob;},open:entry=>fixture.opened.push(entry.path),browse:()=>{},menu:()=>{},preview:()=>{},changed:async()=>{fixture.changed++;},notify:message=>fixture.notices.push(message)});};window.mount();
+    window.mount=()=>{fixture.controller?.dispose();fixture.controller=mountNodeContents(document.querySelector('section'),inventory,folder,'',new Set(),{request,readBlob:async(route,body)=>{fixture.reads.push({route,body});return fixture.failPixels?new Blob([new Uint8Array(blob.size)],{type:'image/png'}):blob;},open:entry=>fixture.opened.push(entry.path),browse:()=>{},menu:()=>{},preview:()=>{},changed:async()=>{fixture.changed++;},notify:message=>fixture.notices.push(message)});};window.mount();
   });
   const rows=page.locator('.node-content-row'),sort=page.getByLabel('节点内容个人排序',{exact:true}),dialog=page.getByRole('dialog',{name:'作者同级顺序变更',exact:true});
   await page.waitForFunction(()=>window.fixture.releaseOrder);
@@ -62,9 +62,22 @@ try{
   await page.getByRole('button',{name:'结束已确认顺序操作',exact:true}).click();await page.evaluate(()=>window.mount());await page.getByRole('button',{name:'B 作者顺序上移',exact:true}).waitFor();await page.getByRole('button',{name:'B 作者顺序上移',exact:true}).click();await dialog.getByRole('button',{name:'准备此顺序变更',exact:true}).click();await dialog.waitFor({state:'hidden'});await page.getByRole('button',{name:'取消原作者顺序计划',exact:true}).click();await page.waitForFunction(()=>[...window.fixture.operations.values()].some(item=>item.status==='resolved'));pass('Prepared cancellation durably ends the original plan without committing a replacement.');
   await page.getByLabel('节点内容缩略图',{exact:true}).check();await page.waitForFunction(()=>window.fixture.release.length>0);
   const editor=page.getByRole('textbox',{name:'独立正文草稿',exact:true});await editor.focus();await page.evaluate(()=>{for(const release of window.fixture.release.splice(0))release();});await rows.locator('img').first().waitFor();assert.equal(await editor.evaluate(element=>document.activeElement===element),true);assert.equal(await editor.inputValue(),'保留草稿');
-  assert.equal(await page.evaluate(()=>window.fixture.reads.every(item=>item.body.resourceRevision==='asset-revision'&&item.body.revision.startsWith('observed-source:row:'))),true);pass('Late real image decoding preserves editor focus and uses the exact source/resource basis.');
+  assert.equal(await page.evaluate(()=>window.fixture.reads.every(({body})=>body.resourceRevision==='asset-revision'&&body.manifestVersion==='a'.repeat(64)&&body.sourceBasis.kind==='navigation'&&window.fixture.requests.some(item=>item.route==='/api/navigation/preview'&&item.body.entityKey===body.entityKey&&item.body.sourceHash===body.sourceBasis.sourceHash))),true);pass('Late real image decoding preserves editor focus and uses the exact source, manifest and resource basis.');
   await page.getByLabel('节点内容缩略图',{exact:true}).uncheck();assert.equal(await rows.locator('img').count(),0);
   const reads=await page.evaluate(()=>window.fixture.reads.length);await page.getByLabel('节点内容缩略图',{exact:true}).check();await page.waitForFunction(()=>window.fixture.release.length>0);await page.getByLabel('节点内容缩略图',{exact:true}).uncheck();await page.evaluate(()=>{for(const release of window.fixture.release.splice(0))release();});await page.waitForTimeout(300);assert.equal(await rows.locator('img').count(),0);assert.equal(await page.evaluate(()=>window.fixture.reads.length),reads);pass('Turning previews off disposes pixels and suppresses late resource reads.');
+  await page.evaluate(()=>{
+    const fixture=window.fixture;fixture.failPixels=true;fixture.activeThumbnailUrls=new Set();fixture.thumbnailUrlCount=0;
+    const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL=blob=>{const url=create(blob);fixture.thumbnailUrlCount++;fixture.activeThumbnailUrls.add(url);return url;};
+    URL.revokeObjectURL=url=>{fixture.activeThumbnailUrls.delete(url);revoke(url);};
+  });
+  await page.getByLabel('节点内容缩略图',{exact:true}).check();await page.waitForFunction(()=>window.fixture.release.length>0);
+  await page.evaluate(()=>{for(const release of window.fixture.release.splice(0))release();});
+  await rows.locator('[data-preview-state="failed"]').first().waitFor();
+  assert.equal(await rows.locator('img').count(),0);
+  await page.waitForFunction(()=>window.fixture.thumbnailUrlCount>0&&window.fixture.activeThumbnailUrls.size===0);
+  await page.getByLabel('节点内容缩略图',{exact:true}).uncheck();
+  pass('A failed image decode clears pixels and releases the temporary Blob URL immediately.');
   await page.evaluate(async()=>{
     const {HostedLibrary}=await import('/src/hosted-library.ts');const {message}=await import('/src/ui-locale.ts');window.fixture.controller.dispose();
     const host=document.createElement('section');host.id='hosted-order';document.body.append(host);const source='{"version":1}',hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(source)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');

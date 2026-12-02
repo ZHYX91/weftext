@@ -296,7 +296,7 @@ pub(crate) fn knowledge_schema_from_snapshot(
     knowledge_schema_from_bytes(snapshot.bytes.as_deref(), snapshot.revision.as_deref())
 }
 
-fn knowledge_schema_from_bytes(
+pub(crate) fn knowledge_schema_from_bytes(
     bytes: Option<&[u8]>,
     revision: Option<&str>,
 ) -> Result<(Schema, String), CoreError> {

@@ -9,7 +9,7 @@ import { locale, message, uiTextValue } from "./ui-locale";
 const original = "original diagnostic 作者 \ud800";
 const description = () => ({ explanation: message("common.unavailable"), diagnostics: [{ origin: "externalTool" as const, text: original }], causes: [] });
 const raw = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-const resource = () => ({ resourceId: "image", resource: "weftext-resource://workspace/image", nodeId: "node", name: "作者原名.png", revision: "revision", readBasis: "read-basis", bytes: 3, contentType: "image/png", metadata: { kind: "image" as const, width: 12, height: 9 }, annotationReady: true, currentness: "accepted" });
+const resource = () => ({ resourceId: "image", resource: "weftext-resource://workspace/image", nodeId: "node", name: "作者原名.png", revision: "revision", bytes: 3, contentType: "image/png", metadata: { kind: "image" as const, width: 12, height: 9 }, annotationReady: true, currentness: "accepted" });
 const hosted = () => ({ asset: "image", resourceId: "image", owner: "owner", resource: "weftext-resource://workspace/image", name: "作者原名", title: "作者标题", revision: "revision", bytes: 3, contentType: "image/png", metadata: { kind: "unsupported" as const, ...description() }, annotationReady: false, wholeAnnotationReady: true, currentness: "accepted" as const, lifecycle: "live" as const, download: false, status: "ready" as const });
 const snapshot = () => ({ graph: { native: { key: "common.unavailable", params: {} } }, headingStructure: {}, links: {}, diagnostics: { coverage: "partial", issues: [], nodes: [] }, renderedLinks: [], propertyReferences: { coverage: "partial", items: [], diagnostics: [description()] }, citations: null, mentions: {}, annotations: [], annotationStatus: "invalid", annotationDiagnostics: [{ code: "annotationInvalid", ...description() }], templates: [], trash: [], warnings: [{ ...description(), details: { kind: "aggregate", groups: [{ kind: "product", diagnostics: [description()] }] } }], errors: [{ path: null, error: { code: "readFailed", ...description() } }] });
 
@@ -29,26 +29,30 @@ test("local resource list retains unknown byte/revision facts and all typed warn
     const list = decodeResourceList(raw(value));
     assert.equal(list.resources[0].bytes, null);
     assert.equal(list.resources[0].revision, null);
-    assert.equal(list.resources[0].readBasis, "read-basis");
     assert.equal(list.resources[0].name, "作者原名.png");
     assert.equal(list.warnings.length, 2);
     assert.ok(uiTextValue(descriptionUiText(list.warnings[0])).includes(original));
     assert.throws(() => decodeResourceList({ resources: [] }));
     assert.throws(() => decodeResourceList({ resources: [], warnings: ["legacy"] }));
     assert.throws(() => decodeLocalMediaResource({ ...resource(), bytes: -1 }));
+    assert.throws(() => decodeLocalMediaResource({ ...resource(), readBasis: "unexpected-write-basis" }));
 });
 
-test("server thumbnails have exact nullable basis facts and never client loading/failure states", () => {
-    const basis = { sourceRevision: null, sourceBaseId: "observed-basis", sourceBasisKind: "observed" };
-    const ready = decodeThumbnailResponse({ ...basis, state: "ready", descriptor: resource(), previewBasis: "currentResourceAtRowSource" });
+test("thumbnail descriptors require the requested source basis and an exact manifest version", () => {
+    const sourceBasis = { kind: "navigation" as const, sourceHash: "a".repeat(64) };
+    const descriptor = { sourceBasis, state: "ready", descriptor: resource(), manifestVersion: "c".repeat(64) };
+    const ready = decodeThumbnailResponse(descriptor, sourceBasis);
     assert.equal(ready.state, "ready");
-    assert.equal(ready.sourceRevision, null);
-    const unavailable = decodeThumbnailResponse({ sourceRevision: "commit", sourceBaseId: null, sourceBasisKind: "committed", state: "unavailable", ...raw(description()) });
+    assert.deepEqual(ready.sourceBasis, sourceBasis);
+    const queryBasis = { kind: "query" as const, revision: "observed-source:original-query-read" };
+    const unavailable = decodeThumbnailResponse({ sourceBasis: queryBasis, state: "unavailable", ...raw(description()) }, queryBasis);
     assert.equal(unavailable.state, "unavailable");
-    assert.throws(() => decodeThumbnailResponse({ ...basis, state: "ready", descriptor: resource() }));
-    assert.throws(() => decodeThumbnailResponse({ ...basis, sourceRevision: "other", state: "absent", ...description() }));
-    for (const state of ["building", "failed"]) assert.throws(() => decodeThumbnailResponse({ ...basis, state, ...description() }));
-    assert.throws(() => decodeThumbnailResponse({ ...basis, state: "absent", message: "legacy" }));
+    assert.throws(() => decodeThumbnailResponse({ ...descriptor, manifestVersion: null }, sourceBasis));
+    assert.throws(() => decodeThumbnailResponse(descriptor, { ...sourceBasis, sourceHash: "b".repeat(64) }));
+    assert.throws(() => decodeThumbnailResponse(descriptor, queryBasis));
+    assert.throws(() => decodeThumbnailResponse({ ...descriptor, sourceBasis: { ...sourceBasis, baseId: "unexpected-base" } }, sourceBasis));
+    for (const state of ["building", "failed"]) assert.throws(() => decodeThumbnailResponse({ sourceBasis, state, ...description() }, sourceBasis));
+    assert.throws(() => decodeThumbnailResponse({ sourceBasis, state: "absent", message: "legacy" }, sourceBasis));
 });
 
 test("hosted descriptor and ticket reconstruction preserve metadata brands without language-dependent identity", () => {

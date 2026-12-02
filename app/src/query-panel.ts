@@ -1142,7 +1142,6 @@ export class QueryPanel {
     private definitionRevision: string | null = null;
     private definitionName = "";
     private thumbnailDisposers: (() => void)[] = [];
-    private previewCache = new Map<string, Promise<RowPreview>>();
     private searchTimer?: ReturnType<typeof setTimeout>;
     private periodNavigators = new Map<string, PeriodNavigator>();
     private navigationControls = new Map<string, NavigationControls>();
@@ -1486,7 +1485,6 @@ export class QueryPanel {
                 }
                 if (intent.inputs.search === this.search) this.draftFlags.delete("search");
                 if (intent.inputs.expression === this.expression) this.draftFlags.delete("expression");
-                this.previewCache.clear();
                 this.renderNavigation();
             }
             catch (error) {
@@ -2599,17 +2597,15 @@ export class QueryPanel {
             container.append(ui("p", "query-preview-state", message("queryView.thumbnailBasisUnavailable")));
             return;
         }
-        const root = this.root, key = `${root}:${row.entityKey}:${row.revision}`;
+        const root = this.root, entityKey = row.entityKey, revision = row.revision;
         const thumbnail = mountListThumbnail(container, { viewport: this.resultsHost,
-            resolve: () => {
-                let pending = this.previewCache.get(key);
-                if (!pending) {
-                    pending = this.host.request<RowPreview>("/api/query/preview", { root, entityKey: row.entityKey, revision: row.revision });
-                    this.previewCache.set(key, pending);
-                }
-                return pending;
+            resolve: async () => {
+                const response = await this.host.request<RowPreview>("/api/query/preview", { root, entityKey, revision });
+                return { sourceBasis: { kind: "query", revision }, response };
             },
-            read: (descriptor, revision) => this.host.requestBlob!("/api/query/preview-resource", { root, entityKey: row.entityKey, revision, resource: descriptor.resource, resourceRevision: descriptor.revision }),
+            read: ({ descriptor, sourceBasis, manifestVersion }) => this.host.requestBlob!("/api/query/preview-resource", {
+                root, entityKey, sourceBasis, manifestVersion, resource: descriptor.resource, resourceRevision: descriptor.revision,
+            }),
         });
         this.thumbnailDisposers.push(() => thumbnail.dispose());
     }
