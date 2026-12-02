@@ -58,6 +58,26 @@ async fn actual_native_verify_and_retire_reprove_exact_input_while_other_produce
             initial: None,
         };
         assert!(verify(&state, vec![proof.clone()]).await);
+        assert_eq!(
+            receipt.evidence == DocumentDraftEvidence::SavedView,
+            saved_view
+        );
+        let mut wrong_evidence = raw.clone();
+        wrong_evidence["evidence"] = serde_json::json!(if saved_view {
+            DocumentDraftEvidence::AuthorDraft
+        } else {
+            DocumentDraftEvidence::SavedView
+        });
+        let wrong_evidence: Proof = serde_json::from_value(wrong_evidence).unwrap();
+        assert!(!verify(&state, vec![wrong_evidence.clone()]).await);
+        assert!(!retire(&state, vec![wrong_evidence], vec![a.session_id.clone()]).await);
+        if saved_view {
+            let mut wrong_digest = raw.clone();
+            wrong_digest["recordDigest"] = serde_json::json!("0".repeat(64));
+            let wrong_digest: Proof = serde_json::from_value(wrong_digest).unwrap();
+            assert!(!verify(&state, vec![wrong_digest.clone()]).await);
+            assert!(!retire(&state, vec![wrong_digest], vec![a.session_id.clone()]).await);
+        }
         for revision in [1, 2] {
             state
                 .core

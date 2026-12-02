@@ -1229,15 +1229,23 @@ async fn verify(state: &crate::AppState, proofs: Vec<Proof>) -> bool {
                 Proof::Document {
                     session_id,
                     base_id,
-                    source_digest, input_id, evidence, record_digest,
+                    source_digest,
+                    input_id,
+                    evidence,
+                    record_digest,
                     ..
                 } => {
-                    let receipt = core.flush_document_draft(weftext_core::DocumentDraftFlush {
-                        session_id,
-                        base_id,
-                        source_digest, input_id: Some(input_id),
-                    })?;
-                    if receipt.evidence != evidence || (evidence == weftext_core::DocumentDraftEvidence::SavedView && receipt.record_digest != record_digest) { return Err(weftext_core::CoreError::new("draftFlushMismatch", weftext_messages::UiMessage::error_core_draft_recovery_the_persisted_draft_does_not_contain_the_prepared_input())); }
+                    crate::desktop_api::verify_document_close(
+                        core,
+                        weftext_core::DocumentDraftFlush {
+                            session_id,
+                            base_id,
+                            source_digest,
+                            input_id: Some(input_id),
+                        },
+                        evidence,
+                        &record_digest,
+                    )?;
                 }
                 Proof::Capture {
                     draft_id,
@@ -1309,16 +1317,24 @@ async fn retire(state: &crate::AppState, proofs: Vec<Proof>, sessions: Vec<Strin
             if let Proof::Document {
                 session_id,
                 base_id,
-                source_digest, input_id, evidence, record_digest,
+                source_digest,
+                input_id,
+                evidence,
+                record_digest,
                 ..
             } = proof
             {
-                let receipt = core.flush_document_draft(weftext_core::DocumentDraftFlush {
-                    session_id: session_id.clone(),
-                    base_id,
-                    source_digest, input_id: Some(input_id),
-                })?;
-                if receipt.evidence != evidence || (evidence == weftext_core::DocumentDraftEvidence::SavedView && receipt.record_digest != record_digest) { return Err(weftext_core::CoreError::new("draftFlushMismatch", weftext_messages::UiMessage::error_core_draft_recovery_the_persisted_draft_does_not_contain_the_prepared_input())); }
+                crate::desktop_api::verify_document_close(
+                    core,
+                    weftext_core::DocumentDraftFlush {
+                        session_id,
+                        base_id,
+                        source_digest,
+                        input_id: Some(input_id),
+                    },
+                    evidence,
+                    &record_digest,
+                )?;
             }
         }
         // This set was built only by real successful native producer calls on

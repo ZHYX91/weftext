@@ -100,6 +100,36 @@ async fn document_flush(
     )?))
 }
 
+#[cfg(windows)]
+pub(crate) fn verify_document_close(
+    core: &mut weftext_core::Core,
+    request: weftext_core::DocumentDraftFlush,
+    evidence: weftext_core::DocumentDraftEvidence,
+    record_digest: &str,
+) -> weftext_core::Result<()> {
+    use weftext_core::{CoreError, DocumentDraftEvidence};
+    use weftext_messages::UiMessage;
+
+    let mismatch = || {
+        CoreError::new(
+            "draftFlushMismatch",
+            UiMessage::error_core_draft_recovery_the_persisted_draft_does_not_contain_the_prepared_input(),
+        )
+    };
+    if request.input_id.is_none() {
+        return Err(mismatch());
+    }
+    let receipt = core.flush_document_draft(request)?;
+    // Other producers can update the shared record while the exact author's
+    // acknowledged proposal remains present. A SavedView binds its digest.
+    if receipt.evidence != evidence
+        || (evidence == DocumentDraftEvidence::SavedView && receipt.record_digest != record_digest)
+    {
+        return Err(mismatch());
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ReleaseSession {
