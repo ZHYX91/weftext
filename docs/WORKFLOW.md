@@ -30,6 +30,19 @@ Run `cargo test --locked -p weftext-data --test query_expansion query_expansion_
 
 On 2026-12-03, Chromium 158 compared the Local and Hosted production frontends against `79e7143` using `13038ef`. Each entry used cold browser caches and the same synthetic business responses. Each still issued six initial JS requests and read 439,442 fewer decoded JS bytes. The controlled server transferred about 87 kB less gzip data per entry. The comparison checked every catalog entry and exercised language switching and the recognition panel in both frontends. This measures frontend asset loading. Native cold-start timing has separate acceptance.
 
+On 2026-12-03, one hosted Windows Server 2022 job built and ran the frozen `7257876` and `d12960e` production CLIs in that order. The driver checked source and binary identities. The measured read bytes are from the CLI process's `GetProcessIoCounters`, cover HTTP and other process I/O, and exclude child-process I/O. The two runs checked unique search rows and forward progress, the edited preview include, and sync staging, restart, exact heads and preservation of an unrelated author file.
+
+| Synthetic task | Baseline → candidate elapsed | Baseline → candidate CLI read bytes |
+| --- | ---: | ---: |
+| Search 96 notes with 24 KiB bodies, both complete | 1,048 → 530 ms | 21,588,476 → 2,634,045 |
+| Search 96 notes with 224 KiB bodies, 73 → 96 hits | 3,581 → 3,938 ms | 111,254,353 → 22,295,355 |
+| Warm preview, 24 KiB fixture, median of 6 | 490 → 407 ms | 12,028,384 → 9,622,158 |
+| Warm preview, 224 KiB fixture, median of 6 | 1,439 → 1,377 ms | 99,837,983 → 77,742,493 |
+| Sync blob final upload chunk, median of 4 | 42.9 → 18.4 ms | 8,197,111 → 262 |
+| Sync manifest final upload chunk, median of 4 | 39.9 → 20.5 ms | 7,900,239 → 28,998 |
+
+The larger search completed only on the candidate, so its elapsed values describe different amounts of work. The fixed run order and single job limit the comparison. Native cold startup, physical storage I/O and peak memory have separate acceptance. [Windows performance run](https://github.com/ZHYX91/weftext/actions/runs/46980772661)
+
 For prose changes run `python scripts/check.py`. For schema, type/time algorithms or model changes add `--models`. Implementation slices add their own formatting, static analysis and meaningful tests. Choose platform, filesystem-failure, authorization, editing and Office scenarios based on actual impact. Record failures honestly rather than weakening assertions or expectations.
 
 `python scripts/mvp.py check` runs all checks. Repeated `--group` selects `source`, `scripts`, `frontend`, `browser`, `cli`, `rust` or `http`. Groups neither infer impact nor pass unrun checks. `source` needs no Cargo or Node; `scripts` runs script contracts; `frontend` installs locked dependencies, tests and builds; `browser` runs explicitly registered development-UI regressions in installed Chrome/Chromium without building Rust executables. The last three groups consume the same frozen product batch. The default full gate includes `browser`, retains CLI before the longer Rust checks, and runs every registered HTTP script. The recognition panel's standard browser cases use controlled business responses to verify the current wire contract, revocation, and original-result display. The corresponding product cases qualify the actual recognition runtime and artifacts. Real capacity tests live under `reminder_device_state::integration_tests::capacity` and remain fully covered by the complete Rust group, preserving 64/65 members, 1024/1025 inputs, valid ledger capacity and the real five-second permit.

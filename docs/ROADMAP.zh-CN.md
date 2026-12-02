@@ -29,6 +29,10 @@ translation_status: source
 | v0.7 阶段 6–7 · Apple | `e7902e9` 通过 macOS 宿主和 iOS SDK 门禁。`bd03b76` 在 iPhone 16 模拟器通过 18 项宿主 XCTest，确认原设备关机。`d38f10f` 在真实 APFS 核对跨进程原对象和文件／目录同步返回，`294e80f` 在 macOS arm64 完成六项原生测试，包括通过原父目录描述符读取确切文件，以及拒绝同字节换位对象。`6f6c462` 用合成私有 profile 验证了原锁争用、无覆盖发布和同步步骤。`74466d1` 又通过 25 项 macOS 宿主测试和通用 iOS SDK 构建。[Apple SDK](https://github.com/ZHYX91/weftext/actions/runs/46962109110) · [iOS Simulator](https://github.com/ZHYX91/weftext/actions/runs/46962348460) · [APFS 同步](https://github.com/ZHYX91/weftext/actions/runs/46959039313) · [APFS 原路径读取](https://github.com/ZHYX91/weftext/actions/runs/46968778532/attempts/2) · [私有 Profile](https://github.com/ZHYX91/weftext/actions/runs/46977099904) · [新宿主](https://github.com/ZHYX91/weftext/actions/runs/46977890075) | 完整 macOS／iOS 产品、写入与恢复资格、Core／Host／Engine 接线、输入和安装及设备验收待做。[Apple](APPLE.zh-CN.md) |
 | v0.7 阶段 8 | 已定义整版候选收口条件。 | 汇总各平台固定源码／产物结果，关闭上述仍影响交付的旧缺口和受影响全链回归；整版 v0.7 尚未完成，正式发布另行处理。 |
 
+Linux 后续 `4d473cc` 核实已确认的作者 Draft 可恢复，丢失原 Save 回包后可用原操作幂等重试一次。`2e5a461` 受控 WebKitGTK 查看器实际渲染原笔记、拒绝库根外读取与外部导航，并以不同的宿主所有者和图形进程关窗重开。两次打开均保全原字节，worker cgroup 最终清空。[Draft 和 Save](https://github.com/ZHYX91/weftext/actions/runs/46980227113) · [GTK 查看器](https://github.com/ZHYX91/weftext/actions/runs/46984856211)
+
+Android `cfa8ddd` 在 API 35 x86_64 的一次性应用内运行 Core 读取能力，核对跨应用进程的原私有文件及锁身份，并拒绝同名替换。Apple `3195fc0` 在实际启动的 iPhone 16 模拟器通过 25 项测试，核对原设备关机。Apple `7881147` 另生成 macOS arm64 和 iPhoneOS arm64 的 App 桥接 Rust 原始目标文件。结论适用于所列组件和环境。[Android Core 读取](https://github.com/ZHYX91/weftext/actions/runs/46979417537) · [iOS 模拟器](https://github.com/ZHYX91/weftext/actions/runs/46980227383) · [Apple Rust 桥接](https://github.com/ZHYX91/weftext/actions/runs/46984128617)
+
 按 [WORKFLOW](WORKFLOW.zh-CN.md) 复用身份、实现、依赖和环境均适用的证据，只补受影响链路与原未验项，不重跑所有历史版本。失败、工具错误和未运行分别记录；本次对账不删除原件、不重写旧通过，也不改变后置范围。
 
 ## 里程碑范围与历史候选
