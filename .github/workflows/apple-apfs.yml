@@ -34,6 +34,14 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           output="$RUNNER_TEMP/weftext-apple-apfs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python scripts/apple.py probe-apfs --state-root "$output" --developer-dir "$DEVELOPER_DIR" 2>&1 | tee "$output-command.log"
+      - name: Qualify the Rust macOS read descriptor
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/weftext-apple-apfs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          {
+            rustup show active-toolchain &&
+              TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$output-cargo" cargo test --locked -p weftext-enrollment
+          } 2>&1 | tee "$output-rust-tests.log"
       - run: python scripts/check_ci_checkout.py
       - name: Archive the original fixture tree
         if: always()
@@ -50,6 +58,7 @@ jobs:
           name: apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-command.log
+            ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-rust-tests.log
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}-fixtures.tar
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/result.json
             ${{ runner.temp }}/weftext-apple-apfs-${{ github.run_id }}-${{ github.run_attempt }}/*.log
