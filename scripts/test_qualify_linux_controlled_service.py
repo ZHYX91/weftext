@@ -13,16 +13,29 @@ import qualify_linux_controlled_service as qualification
 
 
 class ControlledQualification(unittest.TestCase):
-    def test_native_receipt_requires_the_exact_source_render_and_reopened_owner(self):
+    def test_native_receipt_requires_exact_render_and_one_original_save_after_lost_delivery(self):
         source_sha = "b" * 64
-        value = {"kind": "weftext-controlled-native-host-qa/v1", "sourceSha256": source_sha,
+        saved_sha = "e" * 64
+        operation = "12222222-2222-4222-8222-222222222222"
+        save = {"operationId": operation, "status": "committed", "replyAbandoned": True,
+                "savedSourceSha256": saved_sha, "retainedResultVersions": 1,
+                "revisionId": "33333333-3333-4333-a333-333333333333"}
+        value = {"kind": "weftext-controlled-native-host-qa/v2", "sourceSha256": source_sha,
                  "rendered": True, "sameProfileReopened": True, "competingWriterRejected": True,
-                 "outsideRootRejected": True, "renderedHtmlSha256": "c" * 64, "assetManifestSha256": "d" * 64}
-        self.assertEqual(qualification.verify_native_host(value, source_sha), value)
+                 "outsideRootRejected": True, "renderedHtmlSha256": "c" * 64, "assetManifestSha256": "d" * 64,
+                 "nativeSave": save}
+        self.assertEqual(qualification.verify_native_host(value, source_sha, operation, saved_sha), value)
         for invalid in ({"sourceSha256": "a" * 64}, {"competingWriterRejected": False},
-                        {"sameProfileReopened": False}, {"rendered": 1}, {"assetManifestSha256": "other"}):
+                        {"sameProfileReopened": False}, {"rendered": 1}, {"assetManifestSha256": 4},
+                        {"kind": "weftext-controlled-native-host-qa/v1"}, {"nativeSave": None}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "Incomplete"):
-                qualification.verify_native_host({**value, **invalid}, source_sha)
+                qualification.verify_native_host({**value, **invalid}, source_sha, operation, saved_sha)
+        for invalid in ({"operationId": "another"}, {"savedSourceSha256": source_sha},
+                        {"replyAbandoned": False}, {"status": "saved"}, {"retainedResultVersions": 2},
+                        {"retainedResultVersions": True}, {"revisionId": "missing"}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "original native Save"):
+                qualification.verify_native_host({**value, "nativeSave": {**save, **invalid}},
+                                                 source_sha, operation, saved_sha)
 
     def test_exact_run_and_own_unit_coordinates(self):
         stage, unit, coordinate, group = qualification.paths("123-4")

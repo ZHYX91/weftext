@@ -8,16 +8,17 @@ mod linux {
     use std::{error::Error, path::PathBuf};
     use weftext_app::{
         client_protocol::{CallKind, WIRE_VERSION},
-        local_service::native::{NativeLocalHost, NativeSurface},
+        local_service::native::{NativeCall, NativeLocalHost, NativeSurface},
         native_assets::NativeAssetPack,
     };
+    use weftext_core::{BackendContext, Core};
 
-    async fn call(
+    fn submit(
         host: &NativeLocalHost,
         surface: &NativeSurface,
         kind: CallKind,
         body: Option<Value>,
-    ) -> Result<(u16, Value), Box<dyn Error>> {
+    ) -> Result<(String, NativeCall), Box<dyn Error>> {
         let mut wire = serde_json::to_value(surface.binding())?;
         let body = body.as_ref().map(serde_json::to_vec).transpose()?;
         wire["schemaVersion"] = json!(WIRE_VERSION);
@@ -25,10 +26,18 @@ mod linux {
         wire["requestId"] = json!(request_id);
         wire["kind"] = json!(kind);
         wire["bodyBase64"] = json!(STANDARD.encode(body.as_deref().unwrap_or_default()));
-        let reply = host
-            .dispatch(surface, &serde_json::to_vec(&wire)?)?
-            .reply()
-            .await?;
+        let accepted = host.dispatch(surface, &serde_json::to_vec(&wire)?)?;
+        Ok((request_id, accepted))
+    }
+
+    async fn call(
+        host: &NativeLocalHost,
+        surface: &NativeSurface,
+        kind: CallKind,
+        body: Option<Value>,
+    ) -> Result<(u16, Value), Box<dyn Error>> {
+        let (request_id, accepted) = submit(host, surface, kind, body)?;
+        let reply = accepted.reply().await?;
         let frame: Value = serde_json::from_slice(reply.as_bytes())?;
         if frame["requestId"] != request_id || frame["schemaVersion"] != WIRE_VERSION {
             return Err("the actual native reply does not bind its original request".into());
@@ -51,6 +60,8 @@ mod linux {
             library,
             ordinary,
             source_digest,
+            operation_id,
+            save_suffix,
         ] = args.as_slice()
         else {
             return Err("expected the exact synthetic deployment and digest".into());
@@ -63,6 +74,8 @@ mod linux {
             PathBuf::from(ordinary),
         );
         let source_digest = source_digest.to_str().ok_or("invalid source digest")?;
+        let operation_id = operation_id.to_str().ok_or("invalid save operation ID")?;
+        let suffix = String::from_utf8(STANDARD.decode(save_suffix.as_encoded_bytes())?)?;
         let path = library.join("Probe/Probe.typ");
         let pack = NativeAssetPack::product()?;
         let entry = pack
@@ -145,11 +158,58 @@ mod linux {
         if status != 200 || !html.contains("Linux service acceptance marker.") {
             return Err("the real broker render did not return the synthetic marker".into());
         }
+
+        if suffix.is_empty() || source.contains(&suffix) {
+            return Err("the native save fixture requires a distinct afterimage".into());
+        }
+        let saved_source = format!("{source}{suffix}");
+        let saved_digest = format!("{:x}", Sha256::digest(saved_source.as_bytes()));
+        let (status, absent) = call(
+            &host,
+            &surface,
+            CallKind::OperationStatus,
+            Some(json!({"operationId": operation_id})),
+        )
+        .await?;
+        if status != 200 || absent["operationId"] != operation_id || absent["status"] != "unknown" {
+            return Err("the original native Save was not a fresh operation".into());
+        }
+        let (_, accepted) = submit(
+            &host,
+            &surface,
+            CallKind::Save,
+            Some(json!({
+                "sessionId": opened["sessionId"], "baseId": opened["baseId"],
+                "source": saved_source, "operationId": operation_id,
+            })),
+        )?;
         host.retire_delivery(&surface)?;
+        drop(accepted);
         host.stop_admission_and_drain().await?;
         drop(host);
-        let reopened = NativeLocalHost::open_controlled(profile, enrollment, policy, None).await?;
+        let reopened =
+            NativeLocalHost::open_controlled(profile.clone(), enrollment.clone(), policy, None)
+                .await?;
         let second = reopened.issue_surface()?;
+        let (status, receipt) = call(
+            &reopened,
+            &second,
+            CallKind::OperationStatus,
+            Some(json!({"operationId": operation_id})),
+        )
+        .await?;
+        let revision = receipt["revisionId"]
+            .as_str()
+            .ok_or("the original native Save receipt lacks its revision")?;
+        if status != 200
+            || receipt["operationId"] != operation_id
+            || receipt["status"] != "committed"
+            || receipt["path"].as_str().map(PathBuf::from).as_ref() != Some(&path)
+            || receipt["committedSource"] != saved_source
+            || receipt["documentSourceMatchesCommit"] != true
+        {
+            return Err("the original native Save receipt did not match its exact request".into());
+        }
         let (status, original) = call(
             &reopened,
             &second,
@@ -157,15 +217,67 @@ mod linux {
             Some(json!({"path": path, "root": library})),
         )
         .await?;
-        if status != 200 || original["source"] != source {
-            return Err("the same profile did not reopen with the original author bytes".into());
+        if status != 200
+            || original["source"] != saved_source
+            || original["nodeId"] != opened["nodeId"]
+            || original["workspaceId"] != opened["workspaceId"]
+            || std::fs::read(&path)? != saved_source.as_bytes()
+            || std::fs::read(&ordinary)? != ordinary_bytes
+        {
+            return Err(
+                "the same profile did not reopen the original note with exact saved bytes".into(),
+            );
         }
         reopened.retire_delivery(&second)?;
         reopened.stop_admission_and_drain().await?;
+        drop(reopened);
+
+        // The retained journal verifies exactly one new save for the existing
+        // note. A second operation with the same afterimage would also count.
+        let backend = BackendContext::controlled_service_for_profile(&enrollment, &profile)?;
+        let mut core = Core::with_backend(&profile, backend)?;
+        let document = core.open(&path, Some(library))?;
+        let timeline = core.list_history(&document.session_id)?;
+        let targets = timeline
+            .versions
+            .iter()
+            .filter(|version| {
+                version.operation_id == operation_id
+                    || version.sha256.as_deref() == Some(saved_digest.as_str())
+            })
+            .collect::<Vec<_>>();
+        let [saved] = targets.as_slice() else {
+            return Err("the original Save has missing or duplicate retained results".into());
+        };
+        if saved.kind != "save"
+            || saved.status != "available"
+            || saved.operation_id != operation_id
+            || saved.revision_id.as_deref() != Some(revision)
+            || saved.sha256.as_deref() != Some(saved_digest.as_str())
+            || timeline.current_saved_version_id.as_deref() != Some(saved.version_id.as_str())
+            || timeline
+                .versions
+                .iter()
+                .filter(|version| version.kind == "save")
+                .count()
+                != 2
+            || !timeline.versions.iter().any(|version| {
+                version.kind == "save" && version.sha256.as_deref() == Some(source_digest)
+            })
+        {
+            return Err(
+                "the fixture history does not contain its original and single native save".into(),
+            );
+        }
+        let retained = core.read_history(&document.session_id, &saved.version_id)?;
+        if !retained.read_only || retained.source != saved_source {
+            return Err("the retained native Save source does not match its original bytes".into());
+        }
+        drop(core);
         println!(
             "{}",
             json!({
-                "kind": "weftext-controlled-native-host-qa/v1",
+                "kind": "weftext-controlled-native-host-qa/v2",
                 "rendered": true,
                 "sameProfileReopened": true,
                 "competingWriterRejected": true,
@@ -173,6 +285,14 @@ mod linux {
                 "sourceSha256": source_digest,
                 "renderedHtmlSha256": format!("{:x}", Sha256::digest(html.as_bytes())),
                 "assetManifestSha256": pack.manifest_sha256(),
+                "nativeSave": {
+                    "operationId": operation_id,
+                    "revisionId": revision,
+                    "status": receipt["status"],
+                    "replyAbandoned": true,
+                    "savedSourceSha256": saved_digest,
+                    "retainedResultVersions": targets.len(),
+                },
             })
         );
         Ok(())

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import uuid
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -41,6 +42,7 @@ IMAGES = {"weftext-cli": "target/debug/weftext-cli", "broker": "target/debug/wef
 SYSTEMD_FIELDS = ("Id", "Description", "ControlGroup", "LoadState", "ActiveState", "SubState",
                   "MainPID", "ExecMainCode", "ExecMainStatus", "Result")
 EVIDENCE_LIMIT = 16 * 1024 * 1024
+NATIVE_SAVE_SUFFIX = "\r\n\r\nNative original-save recovery · 原稿 😀\r\n".encode("utf-8")
 
 
 def require(condition, message):
@@ -362,14 +364,25 @@ def supervisor(stage, coordinates, group):
         result["nativeHost"] = False
         value = fixture(stage / "fixture.json")
         user = json_file(stage / "principals.json")["service"]
+        operation_id = str(uuid.uuid4())
+        source_path = stage / "root/library/Probe/Probe.typ"
+        with source_path.open("rb") as original:
+            expected = hashlib.file_digest(original, "sha256")
+        require(expected.hexdigest() == value["sourceSha256"],
+                "The Hosted probe changed the original synthetic source")
+        expected.update(NATIVE_SAVE_SUFFIX)
+        saved_sha = expected.hexdigest()
         with ((stage / "native-host.stdout.log").open("xb") as out,
               (stage / "native-host.stderr.log").open("xb") as err):
             command(*user_command(user, str(stage / "native-host"), value["serviceEnrollment"],
                                   value["dataDir"], value["workerBrokerPolicy"], str(stage / "root/library"),
-                                  str(stage / "ordinary.typ"), value["sourceSha256"]),
+                                  str(stage / "ordinary.typ"), value["sourceSha256"], operation_id,
+                                  base64.b64encode(NATIVE_SAVE_SUFFIX).decode("ascii")),
                     stdout=out, stderr=err, timeout=60, env=private_env())
-        result["nativeHost"] = verify_native_host(
-            json_file(stage / "native-host.stdout.log"), value["sourceSha256"])
+        native = verify_native_host(json_file(stage / "native-host.stdout.log"), value["sourceSha256"],
+                                    operation_id, saved_sha)
+        require(digest(source_path) == saved_sha, "The supervisor's native Save byte readback differs")
+        result["nativeHost"] = native
         result["passed"] = True
     except BaseException as error:
         result["failure"] = repr(error)
@@ -398,14 +411,24 @@ def supervisor(stage, coordinates, group):
     return 0 if result["passed"] else 1
 
 
-def verify_native_host(receipt, source_sha):
-    require(receipt.get("kind") == "weftext-controlled-native-host-qa/v1"
+def verify_native_host(receipt, source_sha, operation_id, saved_sha):
+    require(isinstance(receipt, dict)
+            and receipt.get("kind") == "weftext-controlled-native-host-qa/v2"
             and receipt.get("sourceSha256") == source_sha
             and all(receipt.get(field) is True for field in ("rendered", "sameProfileReopened",
                                                              "competingWriterRejected", "outsideRootRejected"))
-            and all(re.fullmatch(r"[0-9a-f]{64}", receipt.get(field, ""))
+            and all(isinstance(receipt.get(field), str) and re.fullmatch(r"[0-9a-f]{64}", receipt[field])
                     for field in ("renderedHtmlSha256", "assetManifestSha256")),
             "Incomplete in-process native Core/render receipt")
+    saved = receipt.get("nativeSave")
+    require(isinstance(saved, dict) and saved.get("operationId") == operation_id
+            and saved.get("status") == "committed" and saved.get("replyAbandoned") is True
+            and saved.get("savedSourceSha256") == saved_sha and saved_sha != source_sha
+            and type(saved.get("retainedResultVersions")) is int and saved["retainedResultVersions"] == 1
+            and isinstance(saved.get("revisionId"), str)
+            and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                             saved["revisionId"]),
+            "Incomplete original native Save and recovery receipt")
     return receipt
 
 

@@ -21,7 +21,9 @@ translation_status: source
 
 可信组装入口可显式调用 `NativeLocalHost::open_controlled`，提供准确管理员 enrollment、私有 profile 和 worker policy。调用与受控服务共用真实 service UID、根目录 writer 租约和已封存的 broker 映像。它在原有固定操作中启用 `render`，复用本地 `/api/render`、Core 冻结输入和原终态回执。启动状态将普通文件入口标为不可用。其他本地原生宿主保持既有操作范围。
 
-GitHub 受控部署作业先核原 Hosted 服务关闭，再在同一 profile 和 broker 上运行进程内本地业务。验收打开原登记稿、渲染准确合成文本、拒绝并发 writer 及根外普通文件，并在排空和释放后重新打开原稿。组装入口读取同一封存静态资产。这一切片验证本地 App/Core、资产和 broker 的接线。GTK4/WebKitGTK 仍须证明实际窗口中来自原已提交文档、主 frame 和当前代次的消息，以及 WebKit 进程隔离和保稿关闭。WebKitGTK 通用消息回复信号只公开值与回复对象，窗口当前 URL 不能提供发送 frame 的独立证明。[WebKitGTK 消息入口源码](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/API/glib/WebKitUserContentManager.cpp)
+GitHub 受控部署作业先核只读 Hosted 操作和原 Hosted 服务关闭，再在同一 profile 和 broker 上运行进程内本地试点。试点打开原登记稿、渲染准确合成文本，并拒绝并发 writer 及根外普通文件。它以显式操作 ID 提交一次原生 Save，接纳后立即退役页面并放弃回包。排空并释放 Core 后，重开原登记 profile，按原 ID 读取已提交回执，核验笔记和保留历史的准确保存字节。接纳合成稿时的保存和这次原生保存各保留一份。试点只发起一次 Save。监管进程独立核对预期正文摘要，并验证 broker 和 cgroup 收尾。组装入口还会读取同一封存静态资产。
+
+GTK4/WebKitGTK 仍须证明实际窗口中来自原已提交文档、主 frame 和当前代次的消息，以及 WebKit 进程隔离和保稿关闭。WebKitGTK 通用消息回复信号只公开值与回复对象，窗口当前 URL 不能提供发送 frame 的独立证明。[WebKitGTK 消息入口源码](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/API/glib/WebKitUserContentManager.cpp)
 
 ## 冻结编译
 
