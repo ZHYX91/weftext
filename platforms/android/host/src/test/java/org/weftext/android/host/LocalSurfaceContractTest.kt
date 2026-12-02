@@ -91,7 +91,7 @@ class LocalSurfaceContractTest {
             listOf(save, save.copy(path = "/api/another")),
             listOf(save.copy(method = "POST")),
             listOf(save.copy(kind = "send-message")),
-            listOf(save.copy(kind = "s" + "v".repeat(64)),
+            listOf(save.copy(kind = "s" + "v".repeat(64))),
             listOf(save.copy(path = "https://elsewhere.invalid")),
             listOf(save.copy(path = "/api/../save")),
             listOf(save.copy(path = "/api//save")),
