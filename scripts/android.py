@@ -26,6 +26,8 @@ NDK_REVISION = "28.2.13676358"
 HOSTED_JAVA_VERSION = "21.0.10+7"
 TASKS = [":host:assembleDebug", ":host:lintDebug", ":host:testDebugUnitTest", ":host:compileDebugAndroidTestKotlin",
          ":host:assembleDebugAndroidTest"]
+ENGINE_TASKS = [":engine:assembleDebug", ":engine:lintDebug", ":engine:compileDebugAndroidTestKotlin",
+                ":engine:assembleDebugAndroidTest"]
 TEST_CLASS = "org.weftext.android.host.FrozenWorkerBoundaryTest"
 TEST_COUNT = 7
 
@@ -274,12 +276,13 @@ def windows_build_state(module, workspace: Path, value: str) -> Path:
     return state
 
 
-def run_github_compile(command: list[str], environment: dict[str, str], output, record: dict) -> int:
+def run_github_compile(command: list[str], environment: dict[str, str], output, record: dict, *,
+                       timeout: int = 1500, pid_field: str = "gradlePid") -> int:
     with subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL, stdout=output,
                           stderr=subprocess.STDOUT, start_new_session=True) as process:
-        record["gradlePid"] = process.pid
+        record[pid_field] = process.pid
         try:
-            return process.wait(timeout=1500)
+            return process.wait(timeout=timeout)
         except BaseException:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -288,16 +291,17 @@ def run_github_compile(command: list[str], environment: dict[str, str], output, 
             raise
 
 
-def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
+def build(arguments: argparse.Namespace, *, hosted: bool = False, engine: bool = False) -> int:
     if not hosted and os.name != "nt":
         raise ValueError("This build requires the Windows owned-tree supervisor")
     checked = check()
     module = device_module()
     if hosted:
-        state, revision = github_compile_state(arguments.state_root)
+        state, revision = github_compile_state(
+            arguments.state_root, prefix="weftext-android-engine" if engine else "weftext-android")
         workspace = None
         host_tag, suffix, gradle_leaf = "linux-x86_64", "", "gradle"
-        kind = "androidHostedCompile"
+        kind = "androidHostedEngineCompile" if engine else "androidHostedCompile"
     else:
         workspace = module.workspace_for(ROOT)
         host_tag, suffix, gradle_leaf = "windows-x86_64", ".exe", "gradle.bat"
@@ -338,9 +342,15 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
                "-PweftextProbeNdk=" + str(ndk),
                "-Pkotlin.project.persistent.dir=" + str(run / "kotlin-state"),
                "-Pkotlin.project.persistent.dir.gradle.disableWrite=true"]
+    engine_builder = None
+    tasks = ENGINE_TASKS if engine else TASKS
+    if engine:
+        engine_builder = device_module("engine_build")
+        command.extend(("-PweftextEngineJniRoot=" + str(run / "engine-jni"),
+                        "-PweftextEngineFixtureRoot=" + str(run / "engine-fixtures")))
     if not arguments.allow_dependency_downloads:
         command.append("--offline")
-    command.extend(TASKS)
+    command.extend(tasks)
     environment = os.environ.copy()
     environment.update(JAVA_HOME=str(java), ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
                        GRADLE_USER_HOME=str(state / "gradle-user-home"),
@@ -363,16 +373,21 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
               "javaRelease": java_release.get("JAVA_RUNTIME_VERSION"), "sdkPlatformInfo": platform_info,
               "workspace": str(workspace) if workspace else None, "repository": str(ROOT),
               "ndk": {"path": str(ndk), "revision": NDK_REVISION, "clangSha256": digest(clang)},
-              "sdk": str(sdk), "gradleHome": str(gradle), "runDirectory": str(run), "tasks": TASKS,
+              "sdk": str(sdk), "gradleHome": str(gradle), "runDirectory": str(run), "tasks": tasks,
               "dependencyDownloads": arguments.allow_dependency_downloads, "state": "starting"}
     if hosted:
-        record.update(scope="hostLibraryCompileOnly", sourceCommit=revision, workflowRunId=os.environ["GITHUB_RUN_ID"],
+        record.update(scope="isolatedEngineCompileOnly" if engine else "hostLibraryCompileOnly",
+                      sourceCommit=revision, workflowRunId=os.environ["GITHUB_RUN_ID"],
                       workflowRunAttempt=os.environ["GITHUB_RUN_ATTEMPT"])
     record["entrySha256"] = digest(Path(__file__).resolve())
     report = run / "result.json"
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     with (run / "gradle.log").open("xb") as output:
         try:
+            if engine_builder:
+                engine_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                            environment, record, arguments.allow_dependency_downloads,
+                                            run_github_compile)
             code = (run_github_compile(command, environment, output, record) if hosted else
                     run_owned_windows_tree(command, environment, output, record, report))
         except BaseException as error:
@@ -382,6 +397,8 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
     record.update(state="passed" if code == 0 else "failed", exitCode=code, compiled=code == 0)
     try:
         record["sourcesUnchanged"] = checked["sources"] == check()["sources"] and record["entrySha256"] == digest(Path(__file__).resolve())
+        if engine_builder:
+            record["sourcesUnchanged"] = record["sourcesUnchanged"] and engine_builder.unchanged(ROOT, record)
         if not record["sourcesUnchanged"]:
             code = 2
             record.update(state="failed", exitCode=code, compiled=False, failure="sourceChangedDuringBuild")
@@ -389,7 +406,7 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
             code = 2
             record.update(state="failed", exitCode=code, compiled=False, failure="ndkClangChangedDuringBuild")
         # Only final task outputs: recursively scanning AGP dex transforms can hit Windows path limits.
-        outputs = run / "build" / "host" / "outputs"
+        outputs = run / "build" / ("engine" if engine else "host") / "outputs"
         built = list((outputs / "aar").glob("*.aar"))
         apks = []
         for metadata in outputs.rglob("output-metadata.json"):
@@ -407,11 +424,19 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
         if code == 0 and (len(apks) != 1 or len(built) != 2):
             code = 2
             record.update(state="failed", exitCode=code, compiled=False, failure="ambiguousAarOrInstrumentationArtifact")
+        fixture_role = "engineInstrumentation" if engine else "osInstrumentation"
         record["artifactRoles"] = {} if len(apks) != 1 else {
-            "osInstrumentation": {"path": apks[0].relative_to(run).as_posix(), "sha256": digest(apks[0])}}
+            fixture_role: {"path": apks[0].relative_to(run).as_posix(), "sha256": digest(apks[0])}}
         if code == 0:
             record["instrumentationManifest"] = module.instrumentation_manifest(apks[0])
-            record["storageProbeLibraries"] = module.instrumentation_probe_libraries(apks[0], built[0])
+            if engine_builder:
+                record["engineAarLibraries"] = engine_builder.verify_packaged(built[0], "jni", record["engineNative"])
+                record["engineApkLibraries"] = engine_builder.verify_packaged(apks[0], "lib", record["engineNative"])
+                engine_builder.verify_fixture_assets(apks[0], record["engineFixtures"])
+                record["artifactRoles"]["engineAar"] = {
+                    "path": built[0].relative_to(run).as_posix(), "sha256": digest(built[0])}
+            else:
+                record["storageProbeLibraries"] = module.instrumentation_probe_libraries(apks[0], built[0])
         record["logSha256"] = digest(run / "gradle.log")
     except BaseException as error:
         record.update(state="failed", exitCode=2, compiled=False, failure="postBuildCollection",
@@ -419,7 +444,7 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False) -> int:
         report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
         raise
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    if hosted and code == 0 and arguments.retain_device_fixture:
+    if hosted and not engine and code == 0 and arguments.retain_device_fixture:
         fixture = state / "device-fixture"
         fixture.mkdir(exist_ok=False)
         shutil.copyfile(report, fixture / "result.json")
@@ -518,11 +543,14 @@ def main() -> int:
     commands.add_parser("check", help="Check host source inventory without compiling or changing OS state")
     compiler = commands.add_parser("build", help="Build the Android host and instrumentation in an owned Windows Job")
     hosted = commands.add_parser("ci-build", help="Compile both Android artifacts on GitHub-hosted x64 Linux")
-    for target in (compiler, hosted):
+    engine = commands.add_parser("ci-engine-build",
+                                 help="Compile and qualify the isolated Android Engine fixture on GitHub-hosted x64 Linux")
+    for target in (compiler, hosted, engine):
         for name in ("gradle-home", "sdk", "java-home", "ndk", "state-root"):
             target.add_argument("--" + name, required=True)
         target.add_argument("--allow-dependency-downloads", action="store_true")
     hosted.add_argument("--retain-device-fixture", action="store_true")
+    engine.add_argument("--rust-bin", required=True)
     hosted_device = commands.add_parser("ci-device", help="Run the exact CI instrumentation fixture inside a private hosted VM namespace")
     for name in ("sdk", "java-home", "avdmanager", "fixture", "state-root"):
         hosted_device.add_argument("--" + name, required=True)
@@ -540,6 +568,7 @@ def main() -> int:
             return 0
         if arguments.command == "build": return build(arguments)
         if arguments.command == "ci-build": return build(arguments, hosted=True)
+        if arguments.command == "ci-engine-build": return build(arguments, hosted=True, engine=True)
         if arguments.command == "ci-device": return run_hosted_device(arguments)
         if arguments.command == "device-plan": return prepare_device(arguments)
         if arguments.command == "device-run": return run_device(arguments)

@@ -16,6 +16,8 @@ import android.os.SharedMemory
 import android.system.OsConstants
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -44,7 +46,8 @@ private object WorkerWire {
  * Manifest must declare isolatedProcess=true/exported=false. No default executor exists.
  */
 abstract class FrozenWorkerService : Service() {
-    protected abstract fun executeFrozen(kind: FrozenWorkKind, exactWire: ByteArray): ByteArray
+    /** The sealed direct view stays valid for this synchronous call only. */
+    protected abstract fun executeFrozen(kind: FrozenWorkKind, exactWire: ByteBuffer): ByteArray
     private val used = AtomicBoolean()
     @Volatile private var activeId: String? = null
     private val execute = Executors.newSingleThreadExecutor()
@@ -94,10 +97,13 @@ abstract class FrozenWorkerService : Service() {
                             SharedMemory.unmap(writable); error("workerInputNotSealed")
                         }
                         val mapped = memory.mapReadOnly()
-                        val source = try { ByteArray(mapped.remaining()).also { mapped.get(it) } }
-                        finally { SharedMemory.unmap(mapped) }
-                        check(hash(source) == expected) { "workerInputChanged" }
-                        val result = executeFrozen(kind, source)
+                        val result = try {
+                            val source = mapped.slice().asReadOnlyBuffer()
+                            val digest = MessageDigest.getInstance("SHA-256")
+                            digest.update(source.duplicate())
+                            check(hex(digest.digest()) == expected) { "workerInputChanged" }
+                            executeFrozen(kind, source)
+                        } finally { SharedMemory.unmap(mapped) }
                         require(result.size in 1..WorkerWire.MAX_OUTPUT) { "workerReplyBudget" }
                         frame(output, id, 0, result)
                     } catch (_: Exception) {

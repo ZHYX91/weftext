@@ -2,7 +2,7 @@ name: Android host compile checks
 
 on:
   push:
-    branches: [main, 'test/android-host-*', 'test/android-emulator-*']
+    branches: [main, 'test/android-host-*', 'test/android-emulator-*', 'test/android-engine-*']
     paths: &android_paths
       - 'platforms/android/**'
       - 'scripts/android.py'
@@ -10,12 +10,19 @@ on:
       - 'scripts/check_ci_checkout.py'
       - 'docs/ANDROID*'
       - '.github/workflows/android.yml'
+      - 'crates/weftext-frozen-worker-ffi/**'
+      - 'crates/weftext-app/src/frozen_worker.rs'
+      - 'crates/weftext-app/src/frozen_worker/**'
   pull_request:
     paths: *android_paths
   workflow_dispatch:
     inputs:
       run_emulator:
         description: Run the seven Android host probes on a fresh Ubuntu emulator
+        type: boolean
+        default: false
+      build_engine:
+        description: Build the isolated Android Engine AAR and instrumentation fixture
         type: boolean
         default: false
 
@@ -34,13 +41,16 @@ jobs:
     env:
       ANDROID_EMULATOR_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-emulator-')) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &android_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - &android_python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - &android_java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21.0.10+7'
@@ -49,7 +59,8 @@ jobs:
         run: |
           python -B scripts/test_android_entry.py
           python -B scripts/android.py check
-      - name: Provision exact Android SDK packages and verified Gradle
+      - &android_tools
+        name: Provision exact Android SDK packages and verified Gradle
         run: |
           tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir "$tools"
@@ -90,6 +101,58 @@ jobs:
           path: |
             ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
             ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/gradle.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android-engine-compile:
+    name: Isolated Android Engine FFI and two-ABI fixture
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_engine) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-engine-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - *android_checkout
+      - *android_python
+      - *android_java
+      - *android_tools
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build the same-checkout embedded frontend
+        run: |
+          npm --prefix app ci --ignore-scripts
+          npm --prefix app run build
+      - name: Provision the selected Rust compiler and Android targets
+        run: |
+          export RUSTUP_HOME="$RUNNER_TEMP/weftext-android-rustup-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$RUSTUP_HOME"
+          rustup toolchain install 1.99.1 --profile minimal +            --target x86_64-linux-android --target aarch64-linux-android
+          cargo="$(rustup which --toolchain 1.99.1 cargo)"
+          printf 'WEFTEXT_ANDROID_RUST_BIN=%s\n' "$(dirname "$cargo")" >> "$GITHUB_ENV"
+      - name: Check the portable FFI contract
+        run: |
+          set -o pipefail
+          python -B platforms/android/tools/test_engine_build.py
+          host="$RUNNER_TEMP/weftext-android-ffi-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$host"
+          CARGO_HOME="$host/cargo-home" CARGO_TARGET_DIR="$host/target" CARGO_BUILD_JOBS=2 +            RUSTC="$WEFTEXT_ANDROID_RUST_BIN/rustc" "$WEFTEXT_ANDROID_RUST_BIN/cargo" +            test --locked --release -p weftext-frozen-worker-ffi --lib 2>&1 | tee "$host/ffi.log"
+      - name: Compile and qualify the isolated Engine AAR and instrumentation APK
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -B scripts/android.py ci-engine-build +            --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" +            --ndk "$tools/sdk/ndk/28.2.13676358" --rust-bin "$WEFTEXT_ANDROID_RUST_BIN" +            --state-root "$RUNNER_TEMP/weftext-android-engine-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" +            --allow-dependency-downloads
+      - run: python -B scripts/check_ci_checkout.py
+      - name: Preserve actual Engine artifacts and original build facts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-android-ffi-${{ github.run_id }}-${{ github.run_attempt }}/ffi.log
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/*.log
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/build/engine/outputs/**/*.aar
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/build/engine/outputs/**/*.apk
           if-no-files-found: ignore
           retention-days: 7
 

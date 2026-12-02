@@ -1,0 +1,11 @@
+[package]
+name = "weftext-frozen-worker-ffi"
+version = "0.7.0-rc.11"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+weftext-app = { path = "../weftext-app" }
+
+[build-dependencies]
+cc = "1"

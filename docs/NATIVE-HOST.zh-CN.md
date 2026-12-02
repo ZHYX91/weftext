@@ -30,3 +30,5 @@ GTK4/WebKitGTK 仍须证明实际窗口中来自原已提交文档、主 frame �
 `weftext_app::frozen_worker::run` 是各平台隔离 Engine worker 的 App 入口。外部 owner 选定 Render 或 Notes 角色，再提交原冻结字节。Render 执行流式与分页渲染和批量 Query 产品，Notes 执行核对原依赖的笔记编辑。worker 使用冻结文件和随产品内嵌的字体。输入上限为 96 MiB，写入上限为 24 MiB。
 
 调用方负责实际隔离和原 worker 终态核验。入口返回错误时，已写出的部分字节不可当作回复。原 Render 类型化失败只在输出前写入，Notes 沿用原失败合同。Windows 和受控 Linux 服务继续沿各自原进程监管流程运行同一实现。
+
+[版本化 C ABI 头文件](../crates/weftext-frozen-worker-ffi/include/weftext_frozen_worker_v1.h) 供原生隔离进程适配器调用此执行入口。调用方在同步调用期间持有可读且不可变的冻结输入。输出片段仅在对应回调内借用，worker 不保留回调或其上下文。ABI 返回非零时舍弃已收集字节。正常交付仍须调用方核对原任务和进程终态。[Android](ANDROID.zh-CN.md) 通过一个登记的 JNI 方法把 ABI 接入隔离 Service。Apple XPC 和 iOS worker 仍须各自完成实质隔离和构建核验。

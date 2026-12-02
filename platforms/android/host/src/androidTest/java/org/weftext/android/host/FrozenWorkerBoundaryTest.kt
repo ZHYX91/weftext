@@ -15,6 +15,7 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
@@ -22,8 +23,9 @@ import org.json.JSONObject
 
 /** Transport/OS probe only. This is not an Engine/Core implementation or product acceptance. */
 class ProbeFrozenWorkerService : FrozenWorkerService() {
-    override fun executeFrozen(kind: FrozenWorkKind, exactWire: ByteArray): ByteArray {
-        val input = strictText(exactWire)
+    override fun executeFrozen(kind: FrozenWorkKind, exactWire: ByteBuffer): ByteArray {
+        val original = ByteArray(exactWire.remaining()).also { exactWire.get(it) }
+        val input = strictText(original)
         if (input == "block") { Thread.sleep(30_000); error("probeWatchdogFailed") }
         if (input == "dieAfterIdentity") {
             // executeFrozen runs only after the real owner Binder callback has acknowledged PID/UID.
@@ -51,7 +53,7 @@ class ProbeFrozenWorkerService : FrozenWorkerService() {
             return strictUtf8(JSONObject().put("privateErrno", privateErrno)
                 .put("socketErrno", socketErrno).toString())
         }
-        return exactWire // Explicitly tests byte transport, not frozen Engine JSON execution.
+        return original // Explicitly tests byte transport, not frozen Engine JSON execution.
     }
 }
 

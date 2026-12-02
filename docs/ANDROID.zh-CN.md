@@ -7,7 +7,7 @@ translation_status: source
 
 # Android 原生宿主
 
-`platforms/android/host` 是 Kotlin/系统 WebView 的原生宿主库。它实现平台能力边界，当前还不是能离线工作的 Weftext APK：正式 Android Core 私有存储资格、同一个 App Host 的 JNI 接口、共同 Engine 的 frozen worker JNI 以及现有 TypeScript 前端的原生传输适配尚未接齐。库没有注册占位 Launcher、空业务 handler 或第二套 Core。AAR 编译和库测试不能关闭 v0.7 Mobile、IM10、LC10 验收。
+`platforms/android/host` 是 Kotlin/系统 WebView 的原生宿主库。它实现平台能力边界。单独的 `:engine` 模块连接共同 Engine 的隔离 JNI 执行。可安装的离线 Weftext 仍须接齐 Android Core 私有存储资格、同一 App Host 的 JNI 及现有 TypeScript 前端的原生传输。AAR 编译和库测试不能关闭 v0.7 Mobile、IM10、LC10 验收。
 
 ## WebView 与生命周期
 
@@ -27,7 +27,7 @@ WebView 只加载 APK assets 的 `https://appassets.androidplatform.net/`。文�
 
 ## 隔离 worker
 
-具体 worker Service 必须继承 `FrozenWorkerService` 并实现真实共同 Engine codec，manifest 声明 `isolatedProcess=true`、`exported=false`。主库不注册假 Engine service。每任务 `bindIsolatedService` 新实例，最多两个在途 OS 实例；只接受 frozen 输入，无 Core、库 token 或 SAF grant。96 MiB SharedMemory 在发送前撤所有可写映射并降为只读，worker 再拒绝可写映射；回复经有界 reliable pipe 传送，核任务号、长度、SHA-256 和 EOF。共同 Engine 的原始 JSON 仍要求 `frozen_files` map。
+`:engine` 的 `IsolatedEngineWorkerService` 继承 `FrozenWorkerService`，清单声明 `isolatedProcess=true`、`exported=false`。每任务以 `bindIsolatedService` 创建新实例，最多两个在途 OS 实例。该 worker 只接收冻结输入。JNI 调用前再次核隔离 UID，并且只使用定长的只读 direct buffer。96 MiB SharedMemory 在发送前撤所有可写映射并降为只读，worker 再拒绝可写映射，按原字节摘要核对后持有映射至同步调用返回。共同 Engine 的回复上限为 24 MiB，经原 reliable pipe 核任务号、长度、SHA-256 和 EOF。文档渲染、Notes 和批量 Query 沿用 [共用冻结执行](NATIVE-HOST.zh-CN.md) 的原始格式。
 
 worker→owner Binder 回调绑定原任务号，owner 读取内核 calling PID/UID；回包必须匹配该观察。启动单调时间是 worker 报告，不能冒充独立内核创建时间。取消只对原任务/原 Binder，预启动取消也保留绑定直到精确死亡观察。worker 自身 watchdog 最多 60 秒后终止自己的隔离进程；不能按进程名杀 Core/宿主。`result` 完成和 `terminated` 的精确 Binder death 是两件事，超时不伪造死亡，也不放行未知旧实例的替代进程。原 IO 已提交后，框架的断连/空绑定通知不能抢先否定正在校验的完整 pipe；结果由原 frame、EOF、长度和摘要、显式取消及独立 deadline 决定。调用 cancel 仅请求取消，返回不表示进程已终止。
 
@@ -55,6 +55,10 @@ Windows 构建和设备入口接受工作区 `repos/weftext` 主检出或 Git �
 实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`。最后两项编制 OS instrumentation fixture APK。构建核验实际 APK 的 `minSdkVersion=30`、`targetSdkVersion=35`、instrumentation 身份及 x86_64／arm64-v8a NDK 库，且核对宿主 AAR 未包含该探针。设备入口在安装前用固定 SDK 的 `aapt2` 独立复核清单。
 
 GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产物检查。它核对 `GITHUB_SHA` 的干净检出，使用每次尝试的新 `RUNNER_TEMP` 目录、通过 SHA-256 核验的 Gradle 8.13、Temurin 21.0.10+7、Android Platform 35 revision 2、build-tools 35.0.0 和 NDK r28c。独立验证 Android 候选时，将包含 Android 工作流路径变更的准确提交推到 `test/android-host-*` 分支，回执绑定该次 push 的 `GITHUB_SHA`。回执和日志记录 AAR、JVM、lint 与双 ABI instrumentation 编译。设备验收仍走独立 Windows 原生设备入口。
+
+[Android 工作流](../.github/workflows/android.yml) 有单独的 Engine 编译任务。通过手动运行的 `build_engine` 选项启用，或把包含工作流关注路径变更的准确候选推送到 `test/android-engine-*`。任务先构建同检出的前端并运行可移植 FFI 测试，再调用 `ci-engine-build`。该入口增加 `--rust-bin`，要求安装 Rust 1.99.1 及 `x86_64-linux-android`、`aarch64-linux-android` 目标。状态根为本次独占的 `RUNNER_TEMP/weftext-android-engine-<run>-<attempt>`。入口绑定 NDK Clang、Cargo 锁定源与原前端资源，编译两份 Android API 30 ELF 动态库。它用 NDK 工具核两份库的架构及 `JNI_OnLoad`、`weftext_frozen_worker_v1`，再从 AAR 和 APK 读回原库摘要与测试用的样式、笔记模块字节。新 Cargo 缓存首次需要明确允许依赖下载。默认 OS 门禁保持原入口。
+
+Engine APK 中的 `org.weftext.android.engine.IsolatedEngineWorkerTest` 预期在受管设备上验证实际隔离 UID、原 Binder 终态、动态冻结渲染和 Query、原模块 Notes 与类型化失败。当前入口产物和这些设备用例仍待执行核验。
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 
