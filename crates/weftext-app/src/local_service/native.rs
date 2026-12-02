@@ -1,5 +1,7 @@
 //! In-process business dispatch for a native composition root.
 mod author;
+#[cfg(any(target_os = "linux", all(test, windows)))]
+mod recovery;
 use super::{InitialDocument, app_state, business_routes, close_jobs};
 use crate::{
     AppState,
@@ -15,6 +17,11 @@ use axum::{
     http::{Method, Request, header},
 };
 use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
+#[cfg(target_os = "linux")]
+pub use recovery::{
+    ManagedSaveRecoveryObservation, ManagedSaveRecoveryReadback, ManagedSaveRecoveryTarget,
+    NativeManagedSaveRecovery,
+};
 use serde::{Deserialize, Serialize, Serializer};
 use std::{
     collections::{BTreeMap, BTreeSet},
