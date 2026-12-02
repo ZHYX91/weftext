@@ -26,11 +26,14 @@ ENGINE_CASES = {
     "render-admitted": "RENDER",
     "render-unavailable": "RENDER",
     "query-admitted": "RENDER",
+    "paged-cjk": "RENDER",
     "notes-module": "NOTES",
     "render-typed-failure": "RENDER",
 }
 ENGINE_TESTS = {"frozenRenderAndQueryUseOnlyOriginalBytes", "notesUsesTheExactPackagedCompilerModule",
-                "typedRenderFailureReturnsThroughTheSameIsolatedPipe"}
+                "typedRenderFailureReturnsThroughTheSameIsolatedPipe",
+                "frozenPagedRendersChineseWithTheDistributedFont"}
+ENGINE_WORKER_BUDGET_MILLIS = 30_000
 
 
 def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
@@ -128,8 +131,8 @@ def core_storage_facts(report: dict, storage, expected_uid: int) -> dict:
 
 
 def engine_worker_facts(report: dict) -> list[dict]:
-    if set(report["testNames"]) != ENGINE_TESTS:
-        raise ValueError("Instrumentation did not exercise all three reviewed Engine cases")
+    if len(report["testNames"]) != len(ENGINE_TESTS) or set(report["testNames"]) != ENGINE_TESTS:
+        raise ValueError("Instrumentation did not exercise the exact Engine tests")
     observations = [json.loads(status["values"]["weftextEngineWorker"]) for status in report["statusEvents"]
                     if status["code"] == 2 and "weftextEngineWorker" in status["values"]]
     if (len(observations) != len(ENGINE_CASES) or any(not isinstance(fact, dict) for fact in observations)
@@ -138,13 +141,23 @@ def engine_worker_facts(report: dict) -> list[dict]:
     for fact in observations:
         if (fact.get("kind") != ENGINE_CASES[fact["case"]] or fact.get("terminated") is not True
                 or any(type(fact.get(key)) is not int or fact[key] <= 0
-                       for key in ("ownerPid", "ownerUid", "workerPid", "workerUid", "bytes"))
+                       for key in ("ownerPid", "ownerUid", "workerPid", "workerUid",
+                                   "workerStartedElapsedRealtime", "bytes"))
                 or fact["ownerPid"] == fact["workerPid"] or fact["ownerUid"] == fact["workerUid"]
                 or fact["bytes"] > 24 * 1024 * 1024
                 or not re.fullmatch(r"[0-9a-f]{64}", str(fact.get("sha256", "")))):
             raise ValueError("An Engine worker lacks its original identity, digest or termination")
+        if (any(type(fact.get(key)) is not int
+                for key in ("workerBudgetMillis", "coldResultMillis", "coldReapedMillis",
+                            "coldResultHeadroomMillis"))
+                or fact["workerBudgetMillis"] != ENGINE_WORKER_BUDGET_MILLIS
+                or not 0 <= fact["coldResultMillis"] <= fact["coldReapedMillis"]
+                or fact["coldResultHeadroomMillis"] != fact["workerBudgetMillis"] - fact["coldResultMillis"]):
+            raise ValueError("An Engine worker lacks a coherent cold-call timing observation")
     if len({(fact["ownerPid"], fact["ownerUid"]) for fact in observations}) != 1:
         raise ValueError("Engine worker observations were not produced by one instrumentation owner")
+    if len({(fact["workerPid"], fact["workerStartedElapsedRealtime"]) for fact in observations}) != len(ENGINE_CASES):
+        raise ValueError("Engine observations did not use distinct one-shot processes")
     return observations
 
 

@@ -1,9 +1,14 @@
 package org.weftext.android.engine
 
+import android.annotation.TargetApi
 import android.content.ComponentName
+import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.SystemClock
 import android.util.Base64
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,6 +20,8 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+private const val WORKER_BUDGET_MILLIS = 30_000L
+
 class IsolatedEngineWorkerTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
@@ -23,22 +30,32 @@ class IsolatedEngineWorkerTest {
     private fun execute(case: String, kind: FrozenWorkKind, input: ByteArray): JSONObject {
         val client = FrozenWorkerClient(context,
             ComponentName(context.packageName, IsolatedEngineWorkerService::class.java.name))
-        val job = client.start(kind, input, 30_000)
+        val startedAt = SystemClock.elapsedRealtime()
+        val job = client.start(kind, input, WORKER_BUDGET_MILLIS)
+        val receivedAt: Long
         val result = try {
-            job.result.get(40, TimeUnit.SECONDS).also {
-                assertEquals(job.identity.get(2, TimeUnit.SECONDS), it.identity)
-                assertNotEquals(Process.myUid(), it.identity.uid)
-                assertNotEquals(Process.myPid(), it.identity.pid)
-                assertTrue(it.bytes.size in 1..24 * 1024 * 1024)
-            }
+            val received = job.result.get(40, TimeUnit.SECONDS)
+            receivedAt = SystemClock.elapsedRealtime()
+            assertEquals(job.identity.get(2, TimeUnit.SECONDS), received.identity)
+            assertNotEquals(Process.myUid(), received.identity.uid)
+            assertNotEquals(Process.myPid(), received.identity.pid)
+            assertTrue(received.bytes.size in 1..24 * 1024 * 1024)
+            received
         } finally {
             if (!job.result.isDone) job.cancel()
             job.terminated.get(10, TimeUnit.SECONDS)
         }
+        val reapedAt = SystemClock.elapsedRealtime()
+        val coldResultMillis = receivedAt - startedAt
+        // The watchdog starts at admission. This observation also includes the cold bind.
         val facts = JSONObject().put("case", case).put("kind", kind.name)
             .put("ownerPid", Process.myPid()).put("ownerUid", Process.myUid())
             .put("workerPid", result.identity.pid).put("workerUid", result.identity.uid)
+            .put("workerStartedElapsedRealtime", result.identity.startedElapsedRealtime)
             .put("terminated", true).put("bytes", result.bytes.size).put("sha256", hash(result.bytes))
+            .put("workerBudgetMillis", WORKER_BUDGET_MILLIS)
+            .put("coldResultMillis", coldResultMillis).put("coldReapedMillis", reapedAt - startedAt)
+            .put("coldResultHeadroomMillis", WORKER_BUDGET_MILLIS - coldResultMillis)
         instrumentation.sendStatus(2, Bundle().apply { putString("weftextEngineWorker", facts.toString()) })
         return JSONObject(result.bytes.toString(Charsets.UTF_8))
     }
@@ -68,6 +85,46 @@ class IsolatedEngineWorkerTest {
         val row = execute("query-admitted", FrozenWorkKind.RENDER, query).getJSONArray("queryProducts").getJSONObject(0)
             .getJSONObject("Ok").getJSONObject("products")
         assertTrue(row.getString("body").contains("FrozenAndroidWitness"))
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 35)
+    @TargetApi(35)
+    fun frozenPagedRendersChineseWithTheDistributedFont() {
+        val first = "正文汉字简繁體"
+        val second = "第二页漢字"
+        val source = """
+            #set text(font: "Noto Serif CJK SC", fallback: false, lang: "zh", region: "CN")
+            $first
+            #pagebreak()
+            $second
+        """.trimIndent()
+        val input = JSONObject().put("root", ownerPath.absolutePath).put("path", path("paged.typ"))
+            .put("source", source).put("paged", true)
+        val rendered = execute("paged-cjk", FrozenWorkKind.RENDER, input)
+        assertTrue(rendered.toString(), rendered.getBoolean("ok"))
+        assertEquals("paged", rendered.getString("target"))
+        assertEquals(2, rendered.getInt("pageCount"))
+        val pdf = Base64.decode(rendered.getString("pdfBase64"), Base64.DEFAULT)
+        val pdfObjects = pdf.toString(Charsets.ISO_8859_1)
+        assertTrue(pdfObjects.startsWith("%PDF-"))
+        assertTrue(Regex("""/BaseFont\s*/[A-Z]{6}\+NotoSerifCJKsc-Regular\b""").containsMatchIn(pdfObjects))
+
+        val file = File.createTempFile("weftext-paged-", ".pdf", context.cacheDir)
+        try {
+            file.writeBytes(pdf)
+            PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { document ->
+                assertEquals(2, document.pageCount)
+                listOf(first, second).forEachIndexed { index, marker ->
+                    document.openPage(index).use { page ->
+                        val text = page.textContents.joinToString("") { it.text }.filterNot(Char::isWhitespace)
+                        assertTrue("Page ${index + 1} text: $text", text.contains(marker))
+                    }
+                }
+            }
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun notesUsesTheExactPackagedCompilerModule() {

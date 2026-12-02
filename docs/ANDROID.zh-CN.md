@@ -62,7 +62,7 @@ Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份
 
 隔离 Service 向 JNI 传本应用的原 AssetManager。共用 Engine 只按发行清单的固定名字请求编译字体，业务请求无权选择路径。JNI 取得原 APK 成员的只读描述符，由 Rust 持有相应只读映射供 Typst 使用。缺失、已压缩、长度或 SHA-256 不符、字体不可用都会使本次执行失败。流式与分页 Render、Query、Notes 共用同一个字体提供者。Android 不读取系统字体，也不会回退到内嵌副本。
 
-通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。`IsolatedEngineWorkerTest` 以三个用例执行五个原 worker，记录动态冻结渲染、缺失文件、Query、原模块 Notes 与类型化失败对应的 Binder PID／UID、回复摘要和终态。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
+通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。四项测试分别通过六个原 worker 覆盖动态冻结渲染、缺失文件、Query、中文分页渲染、原模块 Notes 和类型化失败。分页用例核对 PDF 内嵌中文字体子集，并用 Android PDF 渲染器从两页分别读回预期中文。每次调用记录原 Binder 的 PID 和 UID、回复摘要、已确认的进程退出，以及从冷调用开始到回复和退出的耗时。回执还记录现有 30 秒看门狗预算减去冷调用回复耗时的带符号差值。看门狗从受理时启动，冷调用耗时还包含绑定。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
 
 选择 `run_storage_capability` 或把包含工作流关注路径变更的准确候选推到 `test/android-storage-capability-*`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。
 

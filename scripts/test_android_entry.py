@@ -358,6 +358,38 @@ class AndroidEntryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exact installed app"):
                 hosted_runner.core_storage_facts(outcome(fabricated), storage_build, 10210)
 
+    def test_engine_facts_require_paged_case_fresh_workers_and_consistent_timing(self):
+        budget = hosted_runner.ENGINE_WORKER_BUDGET_MILLIS
+        facts = [
+            {"case": case, "kind": kind, "ownerPid": 123, "ownerUid": 10210, "workerPid": 340 + index,
+             "workerUid": 99000, "workerStartedElapsedRealtime": 40_000 + index, "terminated": True,
+             "bytes": 4200, "sha256": "b" * 64, "workerBudgetMillis": budget, "coldResultMillis": 720,
+             "coldReapedMillis": 750, "coldResultHeadroomMillis": budget - 720}
+            for index, (case, kind) in enumerate(hosted_runner.ENGINE_CASES.items())
+        ]
+        names = sorted(hosted_runner.ENGINE_TESTS)
+
+        def outcome(cases, test_names=names):
+            return {"testNames": test_names, "statusEvents": [
+                {"code": 2, "values": {"weftextEngineWorker": json.dumps(fact)}} for fact in cases
+            ]}
+
+        self.assertEqual(hosted_runner.engine_worker_facts(outcome(facts)), facts)
+        with self.assertRaisesRegex(ValueError, "exact Engine tests"):
+            hosted_runner.engine_worker_facts(outcome(facts, names + names[:1]))
+        with self.assertRaisesRegex(ValueError, "exact Engine worker operations"):
+            hosted_runner.engine_worker_facts(outcome([fact for fact in facts if fact["case"] != "paged-cjk"]))
+        repeated = {**facts[1], "workerPid": facts[0]["workerPid"],
+                    "workerStartedElapsedRealtime": facts[0]["workerStartedElapsedRealtime"]}
+        with self.assertRaisesRegex(ValueError, "distinct one-shot processes"):
+            hosted_runner.engine_worker_facts(outcome([facts[0], repeated, *facts[2:]]))
+        with self.assertRaisesRegex(ValueError, "coherent cold-call timing"):
+            hosted_runner.engine_worker_facts(outcome([{**facts[0], "coldResultHeadroomMillis": 5}, *facts[1:]]))
+        delayed_cold_bind = {**facts[0], "coldResultMillis": budget + 5,
+                             "coldReapedMillis": budget + 20, "coldResultHeadroomMillis": -5}
+        self.assertEqual(hosted_runner.engine_worker_facts(outcome([delayed_cold_bind, *facts[1:]]))[0],
+                         delayed_cold_bind)
+
 
 if __name__ == "__main__":
     unittest.main()
