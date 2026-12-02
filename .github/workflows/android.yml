@@ -127,7 +127,7 @@ jobs:
         run: |
           export RUSTUP_HOME="$RUNNER_TEMP/weftext-android-rustup-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir "$RUSTUP_HOME"
-          rustup toolchain install 1.99.1 --profile minimal +            --target x86_64-linux-android --target aarch64-linux-android
+          rustup toolchain install 1.99.1 --profile minimal --target x86_64-linux-android --target aarch64-linux-android
           cargo="$(rustup which --toolchain 1.99.1 cargo)"
           printf 'WEFTEXT_ANDROID_RUST_BIN=%s\n' "$(dirname "$cargo")" >> "$GITHUB_ENV"
       - name: Check the portable FFI contract
