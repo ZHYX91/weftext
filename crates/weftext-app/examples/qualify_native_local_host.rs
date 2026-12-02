@@ -6,7 +6,11 @@ mod linux {
     use serde::Deserialize;
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
-    use std::{error::Error, path::PathBuf};
+    use std::{
+        error::Error,
+        path::{Path, PathBuf},
+        time::Duration,
+    };
     use weftext_app::{
         client_protocol::{CallKind, WIRE_VERSION},
         local_service::native::{DispatchError, NativeCall, NativeLocalHost, NativeSurface},
@@ -18,6 +22,7 @@ mod linux {
     const NOTES_IMPORT: &str = "#import \"weftext-endnotes.typ\": endnote, endnote-ref, endnotes\n";
     const QUERY_LABEL: &str = "weftext-query-native-pilot";
     const QUERY_KEY: &str = "f8597b15-6b7f-4a6a-9b52-c2732730fe41";
+    const SAVE_INPUT_REVISION: u64 = 1;
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -70,20 +75,19 @@ mod linux {
         Ok(json!({"wireVersion":WIRE_VERSION,"bindingMatched":true,"callCount":calls.len()}))
     }
 
-    fn submit(
+    fn submit_bytes(
         host: &NativeLocalHost,
         surface: &NativeSurface,
         kind: CallKind,
-        body: Option<Value>,
+        body: &[u8],
     ) -> Result<(String, NativeCall), Box<dyn Error>> {
         let contract = serde_json::to_value(host.surface_contract(surface)?)?;
         let mut wire = contract["binding"].clone();
-        let body = body.as_ref().map(serde_json::to_vec).transpose()?;
         wire["schemaVersion"] = contract["schemaVersion"].clone();
         let request_id = uuid::Uuid::new_v4().to_string();
         wire["requestId"] = json!(request_id);
         wire["kind"] = json!(kind);
-        wire["bodyBase64"] = json!(STANDARD.encode(body.as_deref().unwrap_or_default()));
+        wire["bodyBase64"] = json!(STANDARD.encode(body));
         let accepted = host.dispatch(surface, &serde_json::to_vec(&wire)?)?;
         Ok((request_id, accepted))
     }
@@ -94,7 +98,17 @@ mod linux {
         kind: CallKind,
         body: Option<Value>,
     ) -> Result<(u16, Value), Box<dyn Error>> {
-        let (request_id, accepted) = submit(host, surface, kind, body)?;
+        let bytes = body.as_ref().map(serde_json::to_vec).transpose()?;
+        call_bytes(host, surface, kind, bytes.as_deref().unwrap_or_default()).await
+    }
+
+    async fn call_bytes(
+        host: &NativeLocalHost,
+        surface: &NativeSurface,
+        kind: CallKind,
+        body: &[u8],
+    ) -> Result<(u16, Value), Box<dyn Error>> {
+        let (request_id, accepted) = submit_bytes(host, surface, kind, body)?;
         let reply = accepted.reply().await?;
         let frame: Value = serde_json::from_slice(reply.as_bytes())?;
         let binding = serde_json::to_value(surface.binding())?;
@@ -394,8 +408,137 @@ mod linux {
         Ok(())
     }
 
+    fn same_save_receipt(original: &Value, recovered: &Value) -> bool {
+        [
+            "operationId",
+            "revisionId",
+            "baseId",
+            "path",
+            "committedSource",
+        ]
+        .iter()
+        .all(|&field| original[field].is_string() && original[field] == recovered[field])
+    }
+
+    async fn await_original_commit(
+        host: &NativeLocalHost,
+        surface: &NativeSurface,
+        operation_id: &str,
+        session: &str,
+    ) -> Result<Value, Box<dyn Error>> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let (status, fact) = call(
+                    host,
+                    surface,
+                    CallKind::OperationStatus,
+                    Some(json!({"operationId":operation_id,"sessionId":session})),
+                )
+                .await?;
+                match (
+                    status,
+                    fact["operationId"].as_str(),
+                    fact["status"].as_str(),
+                ) {
+                    (200, Some(id), Some("committed")) if id == operation_id => return Ok(fact),
+                    (200, Some(id), Some("unknown" | "recoveryPending")) if id == operation_id => {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                    _ => {
+                        return Err(
+                            format!("unexpected live native Save status: {status} {fact}").into(),
+                        );
+                    }
+                }
+            }
+        })
+        .await
+        .map_err(|_| "original ordered Save was not committed before replay")?
+    }
+
+    async fn verify_save_after_process_exit(
+        enrollment: PathBuf,
+        profile: PathBuf,
+        policy: PathBuf,
+        path: &Path,
+        operation_id: &str,
+        revision: &str,
+        saved_digest: &str,
+    ) -> Result<(), Box<dyn Error>> {
+        let host = NativeLocalHost::open_controlled(profile, enrollment, policy, None).await?;
+        let surface = host.issue_surface()?;
+        let (status, receipt) = call(
+            &host,
+            &surface,
+            CallKind::OperationStatus,
+            Some(json!({"operationId":operation_id})),
+        )
+        .await?;
+        let source = receipt["committedSource"]
+            .as_str()
+            .ok_or("missing recovered Save source")?;
+        let author_bytes = std::fs::read(path)?;
+        let actual_digest = format!("{:x}", Sha256::digest(&author_bytes));
+        if status != 200
+            || receipt["operationId"] != operation_id
+            || receipt["revisionId"] != revision
+            || receipt["status"] != "committed"
+            || receipt["path"].as_str().map(Path::new) != Some(path)
+            || receipt["documentSourceMatchesCommit"] != true
+            || source.as_bytes() != author_bytes.as_slice()
+            || actual_digest != saved_digest
+        {
+            return Err(
+                "new process did not recover the exact original ordered Save and author bytes"
+                    .into(),
+            );
+        }
+        host.retire_delivery(&surface)?;
+        host.stop_admission_and_drain().await?;
+        drop(host);
+        println!(
+            "{}",
+            json!({
+                "kind":"weftext-controlled-native-save-process-recovery/v1",
+                "processId":std::process::id(),
+                "operationId":receipt["operationId"],
+                "revisionId":receipt["revisionId"],
+                "status":receipt["status"],
+                "savedSourceSha256":actual_digest,
+            })
+        );
+        Ok(())
+    }
+
     pub(crate) async fn run() -> Result<(), Box<dyn Error>> {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if let [
+            mode,
+            enrollment,
+            profile,
+            policy,
+            library,
+            operation_id,
+            revision,
+            saved_digest,
+        ] = args.as_slice()
+            && mode == "--verify-original-save"
+        {
+            return verify_save_after_process_exit(
+                PathBuf::from(enrollment),
+                PathBuf::from(profile),
+                PathBuf::from(policy),
+                &PathBuf::from(library).join("Probe/Probe.typ"),
+                operation_id
+                    .to_str()
+                    .ok_or("invalid original operation ID")?,
+                revision.to_str().ok_or("invalid original revision ID")?,
+                saved_digest
+                    .to_str()
+                    .ok_or("invalid original source digest")?,
+            )
+            .await;
+        }
         let [
             enrollment,
             profile,
@@ -580,20 +723,41 @@ mod linux {
         if status != 200 || absent["operationId"] != operation_id || absent["status"] != "unknown" {
             return Err("the original native Save was not a fresh operation".into());
         }
-        let (_, accepted) = submit(
-            &host,
-            &surface,
-            CallKind::Save,
-            Some(json!({
-                "sessionId": fresh_session, "baseId": fresh["baseId"],
-                "source": saved_source, "operationId": operation_id,
-            })),
-        )?;
+        persist_draft(&host, &surface, &fresh, &saved_source, SAVE_INPUT_REVISION).await?;
+        let save_bytes = serde_json::to_vec(&json!({
+            "sessionId": fresh_session, "baseId": fresh["baseId"],
+            "source": saved_source, "operationId": operation_id, "inputRevision": SAVE_INPUT_REVISION,
+        }))?;
+        let (_, accepted) = submit_bytes(&host, &surface, CallKind::Save, &save_bytes)?;
         host.retire_delivery(&surface)?;
         drop(accepted);
         if host.surface_contract(&surface).err() != Some(DispatchError::SurfaceUnavailable) {
             return Err("retired native surface could still obtain its contract".into());
         }
+        let live_surface = host.issue_surface()?;
+        let original_commit =
+            await_original_commit(&host, &live_surface, operation_id, fresh_session).await?;
+        if original_commit["path"].as_str().map(Path::new) != Some(path.as_path())
+            || original_commit["committedSource"] != saved_source
+            || original_commit["documentSourceMatchesCommit"] != true
+            || original_commit["document"]["sessionId"] != fresh_session
+            || std::fs::read(&path)? != saved_source.as_bytes()
+        {
+            return Err("live Core did not confirm the original ordered Save before replay".into());
+        }
+        // A fresh transport request on a fresh surface reuses the original business JSON bytes.
+        let (status, replay) =
+            call_bytes(&host, &live_surface, CallKind::Save, &save_bytes).await?;
+        if status != 200
+            || replay["status"] != "saved"
+            || replay.get("recoveryIssue").is_some()
+            || !same_save_receipt(&original_commit, &replay)
+            || replay["documentSourceMatchesCommit"] != true
+            || replay["document"]["sessionId"] != fresh_session
+        {
+            return Err(format!("original ordered Save replay differed: {status} {replay}").into());
+        }
+        host.retire_delivery(&live_surface)?;
         host.stop_admission_and_drain().await?;
         drop(host);
         let reopened = NativeLocalHost::open_controlled(
@@ -615,10 +779,8 @@ mod linux {
             .as_str()
             .ok_or("the original native Save receipt lacks its revision")?;
         if status != 200
-            || receipt["operationId"] != operation_id
             || receipt["status"] != "committed"
-            || receipt["path"].as_str().map(PathBuf::from).as_ref() != Some(&path)
-            || receipt["committedSource"] != saved_source
+            || !same_save_receipt(&original_commit, &receipt)
             || receipt["documentSourceMatchesCommit"] != true
         {
             return Err("the original native Save receipt did not match its exact request".into());
@@ -810,7 +972,8 @@ mod linux {
         println!(
             "{}",
             json!({
-                "kind": "weftext-controlled-native-host-qa/v4",
+                "kind": "weftext-controlled-native-host-qa/v5",
+                "processId": std::process::id(),
                 "rendered": true,
                 "sameProfileReopened": true,
                 "competingWriterRejected": true,
@@ -832,6 +995,11 @@ mod linux {
                     "revisionId": revision,
                     "status": receipt["status"],
                     "replyAbandoned": true,
+                    "draftEvidence": "authorDraft",
+                    "inputRevision": SAVE_INPUT_REVISION,
+                    "originalRequestBodySha256": format!("{:x}", Sha256::digest(&save_bytes)),
+                    "sameCoreBeforeReplayStatus": original_commit["status"],
+                    "sameCoreReplayStatus": replay["status"],
                     "savedSourceSha256": saved_digest,
                     "retainedResultVersions": targets.len(),
                 },

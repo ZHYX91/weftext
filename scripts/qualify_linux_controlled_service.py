@@ -503,6 +503,14 @@ def supervisor(stage, coordinates, group):
                         stdout=out, stderr=err, timeout=60, env=private_env())
             native = verify_native_host(json_file(stage / "native-host.stdout.log"), value["sourceSha256"],
                                         operation_id, saved_sha, editor_expected)
+            with ((stage / "native-save-process.stdout.log").open("xb") as out,
+                  (stage / "native-save-process.stderr.log").open("xb") as err):
+                command(*user_command(user, str(stage / "native-host"), "--verify-original-save",
+                                      value["serviceEnrollment"], value["dataDir"], value["workerBrokerPolicy"],
+                                      str(stage / "root/library"), operation_id, native["nativeSave"]["revisionId"],
+                                      saved_sha), stdout=out, stderr=err, timeout=30, env=private_env())
+            native["saveAfterProcessExit"] = verify_native_save_process(
+                json_file(stage / "native-save-process.stdout.log"), native)
             require(digest(source_path) == saved_sha, "The supervisor's native Save byte readback differs")
             result["nativeHost"] = native
         result["passed"] = True
@@ -535,7 +543,8 @@ def supervisor(stage, coordinates, group):
 
 def verify_native_host(receipt, source_sha, operation_id, saved_sha, editor_expected):
     require(isinstance(receipt, dict)
-            and receipt.get("kind") == "weftext-controlled-native-host-qa/v4"
+            and receipt.get("kind") == "weftext-controlled-native-host-qa/v5"
+            and type(receipt.get("processId")) is int and receipt["processId"] > 1
             and receipt.get("sourceSha256") == source_sha
             and all(receipt.get(field) is True for field in ("rendered", "sameProfileReopened",
                                                              "competingWriterRejected", "outsideRootRejected"))
@@ -554,6 +563,11 @@ def verify_native_host(receipt, source_sha, operation_id, saved_sha, editor_expe
     saved = receipt.get("nativeSave")
     require(isinstance(saved, dict) and saved.get("operationId") == operation_id
             and saved.get("status") == "committed" and saved.get("replyAbandoned") is True
+            and saved.get("draftEvidence") == "authorDraft"
+            and type(saved.get("inputRevision")) is int and saved["inputRevision"] == 1
+            and isinstance(saved.get("originalRequestBodySha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", saved["originalRequestBodySha256"])
+            and saved.get("sameCoreBeforeReplayStatus") == "committed" and saved.get("sameCoreReplayStatus") == "saved"
             and saved.get("savedSourceSha256") == saved_sha and saved_sha != source_sha
             and type(saved.get("retainedResultVersions")) is int and saved["retainedResultVersions"] == 1
             and isinstance(saved.get("revisionId"), str)
@@ -587,6 +601,18 @@ def verify_native_host(receipt, source_sha, operation_id, saved_sha, editor_expe
             and settlement.get("unofferedKindCode") == "nativeLocalOperationUnavailable"
             and settlement.get("saveNotDispatched") is True and settlement.get("statusAfterReopen") == "resolved",
             "Incomplete never-dispatched native settlement receipt")
+    return receipt
+
+
+def verify_native_save_process(receipt, original):
+    saved = original["nativeSave"]
+    require(isinstance(receipt, dict)
+            and receipt.get("kind") == "weftext-controlled-native-save-process-recovery/v1"
+            and type(receipt.get("processId")) is int and receipt["processId"] > 1
+            and receipt["processId"] != original["processId"]
+            and all(receipt.get(field) == saved[field]
+                    for field in ("operationId", "revisionId", "status", "savedSourceSha256")),
+            "Incomplete original native Save recovery in a separate process")
     return receipt
 
 
@@ -702,7 +728,8 @@ def evidence(stage):
     top = ("attempt.json", "supervisor.json", "ordinary-client.json", "seed.stderr.log",
            "broker.stderr.log", "supervisor.stdout.log", "supervisor.stderr.log",
            "service-driver.stderr.log", "ordinary-client.stderr.log",
-           "native-host.stdout.log", "native-host.stderr.log")
+           "native-host.stdout.log", "native-host.stderr.log", "native-save-process.stdout.log",
+           "native-save-process.stderr.log")
     files = [stage / name for name in top]
     parent = stage / "service-evidence"
     if parent.is_dir() and not parent.is_symlink():

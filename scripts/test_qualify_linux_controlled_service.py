@@ -29,11 +29,13 @@ class ControlledQualification(unittest.TestCase):
             with self.subTest(original=original), self.assertRaisesRegex(RuntimeError, "one original unused Notes import"):
                 qualification.native_editor_draft_bytes(original)
 
-    def test_native_receipt_requires_exact_render_and_one_original_save_after_lost_delivery(self):
+    def test_native_receipt_requires_exact_render_and_one_ordered_save_after_lost_delivery(self):
         source_sha = "b" * 64
         saved_sha = "e" * 64
         operation = "12222222-2222-4222-8222-222222222222"
         save = {"operationId": operation, "status": "committed", "replyAbandoned": True,
+                "draftEvidence": "authorDraft", "inputRevision": 1, "originalRequestBodySha256": "f" * 64,
+                "sameCoreBeforeReplayStatus": "committed", "sameCoreReplayStatus": "saved",
                 "savedSourceSha256": saved_sha, "retainedResultVersions": 1,
                 "revisionId": "33333333-3333-4333-a333-333333333333"}
         release = {"matchedOriginalSession": True, "staleRenderStatus": 400, "staleRenderCode": "invalid_request",
@@ -50,7 +52,7 @@ class ControlledQualification(unittest.TestCase):
         settlement = {"operationId": expected["settlementOperationId"], "requestKind": "save", "originalWireSha256": "4" * 64,
                       "unofferedKindCode": "nativeLocalOperationUnavailable", "saveNotDispatched": True,
                       "statusAfterReopen": "resolved"}
-        value = {"kind": "weftext-controlled-native-host-qa/v4", "sourceSha256": source_sha,
+        value = {"kind": "weftext-controlled-native-host-qa/v5", "processId": 42, "sourceSha256": source_sha,
                  "rendered": True, "sameProfileReopened": True, "competingWriterRejected": True,
                  "outsideRootRejected": True, "renderedHtmlSha256": "c" * 64, "assetManifestSha256": "d" * 64,
                  "nativeSave": save, "sessionRelease": release, "surfaceContract": contract,
@@ -62,7 +64,7 @@ class ControlledQualification(unittest.TestCase):
         self.assertEqual(verify(value), value)
         for invalid in ({"sourceSha256": "a" * 64}, {"competingWriterRejected": False},
                         {"sameProfileReopened": False}, {"rendered": 1}, {"assetManifestSha256": 4},
-                        {"kind": "weftext-controlled-native-host-qa/v3"}, {"nativeSave": None}):
+                        {"kind": "weftext-controlled-native-host-qa/v4"}, {"processId": True}, {"nativeSave": None}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "Incomplete"):
                 verify({**value, **invalid})
         for invalid in ({"matchedOriginalSession": False}, {"staleRenderStatus": 200},
@@ -72,7 +74,9 @@ class ControlledQualification(unittest.TestCase):
                 verify({**value, "sessionRelease": {**release, **invalid}})
         for invalid in ({"operationId": "another"}, {"savedSourceSha256": source_sha},
                         {"replyAbandoned": False}, {"status": "saved"}, {"retainedResultVersions": 2},
-                        {"retainedResultVersions": True}, {"revisionId": "missing"}):
+                        {"retainedResultVersions": True}, {"revisionId": "missing"}, {"draftEvidence": "savedView"},
+                        {"inputRevision": 2}, {"inputRevision": True}, {"originalRequestBodySha256": "missing"},
+                        {"sameCoreBeforeReplayStatus": "unknown"}, {"sameCoreReplayStatus": "committed"}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "original native Save"):
                 verify({**value, "nativeSave": {**save, **invalid}})
         for name, original, failure, invalid_values in (
@@ -88,6 +92,15 @@ class ControlledQualification(unittest.TestCase):
             for invalid in invalid_values:
                 with self.subTest(section=name, invalid=invalid), self.assertRaisesRegex(RuntimeError, failure):
                     verify({**value, name: {**original, **invalid}})
+
+        recovery = {"kind": "weftext-controlled-native-save-process-recovery/v1", "processId": 43,
+                    **{field: save[field] for field in ("operationId", "revisionId", "status", "savedSourceSha256")}}
+        self.assertEqual(qualification.verify_native_save_process(recovery, value), recovery)
+        for invalid in ({"kind": value["kind"]}, {"processId": value["processId"]}, {"processId": "43"},
+                        {"operationId": expected["settlementOperationId"]}, {"revisionId": "other"},
+                        {"status": "saved"}, {"savedSourceSha256": source_sha}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "in a separate process"):
+                qualification.verify_native_save_process({**recovery, **invalid}, value)
 
     def test_exact_run_and_own_unit_coordinates(self):
         stage, unit, coordinate, group = qualification.paths("123-4")
