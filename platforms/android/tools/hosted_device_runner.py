@@ -118,7 +118,8 @@ def core_storage_facts(report: dict, storage, expected_uid: int) -> dict:
     if len(observations) != 1 or not isinstance(observations[0], dict):
         raise ValueError("Instrumentation did not report one Core capability observation")
     fact = observations[0]
-    expected = {"result": 0, "package": storage.PACKAGE, "uid": expected_uid, "api": 35, "abi": "x86_64"}
+    expected = {"result": 0, "package": storage.PACKAGE, "uid": expected_uid, "api": 35, "abi": "x86_64",
+                "publicationOutcome": "verified", "publicationResult": 0}
     if (set(fact) != {*expected, "pid", "hardLinkOutcome", "hardLinkErrno"} or any(
             type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
             or type(fact["pid"]) is not int or fact["pid"] <= 1):
@@ -405,7 +406,7 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
         current_sources: dict, entry_sha: str, shared, test_class: str, test_count: int, engine=None,
         storage=None, storage_sources=None) -> int:
     state.mkdir(exist_ok=False)
-    scope = "androidCoreReadCapabilityOnly" if storage else "hostLibraryOsMechanismsOnly" if engine is None else "isolatedEngineWorkerOnly"
+    scope = "androidCoreReadAndFixturePublicationOnly" if storage else "hostLibraryOsMechanismsOnly" if engine is None else "isolatedEngineWorkerOnly"
     record = {"schemaVersion": 1, "kind": "androidHostedEmulator",
               "scope": scope,
               "sourceCommit": revision, "state": "failed", "runtimeValidated": False, "productCoreValidated": False}

@@ -337,7 +337,8 @@ class AndroidEntryTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "No unique application UID"):
                 hosted_runner.installed_storage_uid(text, package)
         fact = {"package": package, "api": 35, "abi": "x86_64", "pid": 302, "uid": 10210, "result": 0,
-                "hardLinkOutcome": "coreRejected", "hardLinkErrno": 0}
+                "hardLinkOutcome": "coreRejected", "hardLinkErrno": 0,
+                "publicationOutcome": "verified", "publicationResult": 0}
 
         def outcome(value, name=storage_build.TEST_NAME):
             return {"testNames": [name],
@@ -354,7 +355,12 @@ class AndroidEntryTests(unittest.TestCase):
                 hosted_runner.core_storage_facts(outcome(invalid), storage_build, 10210)
         with self.assertRaisesRegex(ValueError, "reviewed Core capability case"):
             hosted_runner.core_storage_facts(outcome(fact, "other"), storage_build, 10210)
-        for fabricated in ({**fact, "uid": 10211}, {**fact, "abi": "arm64-v8a"}, {**fact, "result": False}):
+        for fabricated in ({**fact, "uid": 10211}, {**fact, "abi": "arm64-v8a"}, {**fact, "result": False},
+                           {**fact, "publicationResult": False},
+                           {**fact, "publicationOutcome": "renameFailedOriginalsPreserved",
+                            "publicationResult": 37 * 4096 + 95},
+                           {**fact, "publicationOutcome": "publishedParentSyncUnconfirmed",
+                            "publicationResult": 40 * 4096 + 5}):
             with self.assertRaisesRegex(ValueError, "exact installed app"):
                 hosted_runner.core_storage_facts(outcome(fabricated), storage_build, 10210)
 

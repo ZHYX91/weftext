@@ -11,13 +11,14 @@ import subprocess
 import zipfile
 
 LIBRARY = "libandroid_storage_capability.so"
-EXPORTS = {"Java_org_weftext_android_storage_NativeCoreStorageCapability_exercise"}
+EXPORTS = {"Java_org_weftext_android_storage_NativeCoreStorageCapability_exercise",
+           "Java_org_weftext_android_storage_NativeCoreStorageCapability_exercisePublication"}
 PACKAGE = "org.weftext.android.storage.test"
 KIND = "androidHostedStorageCapabilityCompile"
-SCOPE = "androidCoreReadCapabilityCompileOnly"
+SCOPE = "androidCoreReadAndFixturePublicationCompileOnly"
 ROLE = "storageCapabilityInstrumentation"
 TEST_CLASS = "org.weftext.android.storage.AndroidCoreStorageCapabilityTest"
-TEST_NAME = "qualifiesTheFrameworkRootAndReadsOnlyOriginalObjects"
+TEST_NAME = "qualifiesTheFrameworkRootAndFixturePublication"
 BUILD_PREFIX = "weftext-android-storage"
 DEVICE_PREFIX = "weftext-android-storage-device"
 TASKS = [":storage:assembleDebug", ":storage:lintDebug", ":storage:compileDebugAndroidTestKotlin",
