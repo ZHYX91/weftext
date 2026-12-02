@@ -38,6 +38,16 @@ class SimulatorOwnershipTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ENTRY.owned_device(self.inventory(runtime="foreign-runtime"), self.UDID, self.NAME)
 
+    def test_scoped_inventory_cannot_substitute_or_include_other_devices(self):
+        self.assertEqual(ENTRY.scoped_simulator_device(self.inventory(), self.UDID, self.NAME)["state"], "Shutdown")
+        substitute = self.device(udid="F9A74953-0178-493A-A59C-BB6C58A23D28")
+        with self.assertRaises(ValueError):
+            ENTRY.scoped_simulator_device(self.inventory(substitute), self.UDID, self.NAME)
+        inventory = self.inventory()
+        inventory["devices"][ENTRY.SIMULATOR_RUNTIME].append(substitute)
+        with self.assertRaises(ValueError):
+            ENTRY.scoped_simulator_device(inventory, self.UDID, self.NAME)
+
     def test_duplicate_udid_cannot_be_hidden_in_another_runtime(self):
         inventory = self.inventory()
         inventory["devices"]["foreign-runtime"] = [self.device(name="other")]
@@ -81,6 +91,49 @@ class SimulatorQualificationTests(unittest.TestCase):
                     ENTRY.simulator_runtime({"runtimes": [row, row]}, architecture)
         with self.assertRaises(ValueError):
             ENTRY.host_architecture("aarch64")
+
+    def test_owned_shutdown_does_not_need_a_global_read_after_postboot_timeout(self):
+        udid = SimulatorOwnershipTests.UDID
+        primary = RuntimeError("TEST exact postboot query timed out")
+        commands = {}
+        record = {"hostArchitecture": "x86_64"}
+        runtime = {"identifier": ENTRY.SIMULATOR_RUNTIME, "version": "18.5", "buildversion": "22F77",
+                   "isAvailable": True, "supportedArchitectures": ["x86_64"],
+                   "supportedDeviceTypes": [{"identifier": ENTRY.SIMULATOR_DEVICE_TYPE}]}
+
+        def run_command(argv, run, label, env, timeout, receipt, cwd):
+            commands[label] = argv
+            device = {"udid": udid, "name": receipt["simulator"]["name"], "isAvailable": True,
+                      "deviceTypeIdentifier": ENTRY.SIMULATOR_DEVICE_TYPE, "state": "Shutdown"}
+            if label == "simulator-after-boot":
+                raise primary
+            replies = {
+                "simulator-runtimes": {"runtimes": [runtime]},
+                "simulator-device-types": {"devicetypes": [{"identifier": ENTRY.SIMULATOR_DEVICE_TYPE}]},
+                "simulator-before-create": {"devices": {ENTRY.SIMULATOR_RUNTIME: []}},
+                "simulator-after-create": {"devices": {ENTRY.SIMULATOR_RUNTIME: [device]}},
+                "simulator-after-cleanup": {"devices": {ENTRY.SIMULATOR_RUNTIME: [device]}},
+            }
+            return udid if label == "simulator-create" else json.dumps(replies.get(label, {}))
+
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            with patch.object(ENTRY, "qualify_simulator_tools", return_value={"simctl": "TEST-simctl"}), \
+                    patch.object(ENTRY, "simulator_test_environment", return_value=({}, {})), \
+                    patch.object(ENTRY, "run_command", side_effect=run_command), \
+                    self.assertRaises(RuntimeError) as raised:
+                ENTRY.run_simulator_tests(run, run, "TEST-scheme", {}, record)
+            self.assertIs(raised.exception, primary)
+            self.assertNotIn("simulator-before-cleanup", commands)
+            self.assertNotIn("ios-simulator-tests", commands)
+            self.assertEqual(commands["simulator-shutdown"], ["TEST-simctl", "shutdown", udid])
+            self.assertEqual(commands["simulator-before-create"], ["TEST-simctl", "list", "--json", "devices"])
+            for label in ("simulator-after-create", "simulator-after-boot", "simulator-after-cleanup"):
+                self.assertEqual(commands[label], ["TEST-simctl", "list", "--json", "devices", udid])
+            self.assertTrue(record["simulator"]["bootStatusCompleted"])
+            self.assertFalse(record["simulator"]["cleanupUnknown"])
+            self.assertEqual(record["simulator"]["finalState"], "Shutdown")
+            self.assertFalse(record["simulator"]["testsPassed"])
 
     def test_xcresult_qualifies_only_the_exact_device_build_architecture_and_count(self):
         udid = SimulatorOwnershipTests.UDID

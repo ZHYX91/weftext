@@ -198,6 +198,12 @@ def owned_device(inventory: dict, udid: str, name: str) -> dict:
     return item
 
 
+def scoped_simulator_device(inventory: dict, udid: str, name: str) -> dict:
+    if len(inventory_devices(inventory)) != 1:
+        raise ValueError("Exact Simulator query must return only its original device")
+    return owned_device(inventory, udid, name)
+
+
 def reconcile_created_device(inventory: dict, before: dict, name: str) -> str:
     matches = [(runtime, item) for runtime, item in inventory_devices(inventory) if item.get("name") == name]
     if len(matches) != 1 or matches[0][0] != SIMULATOR_RUNTIME:
@@ -325,7 +331,8 @@ def archive_test_result(run: Path, record: dict) -> None:
 def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, str], record: dict) -> None:
     """One new, exactly qualified UDID; only its observed Shutdown settles cleanup."""
     original = {"name": "Weftext-" + str(uuid.uuid4()), "runtime": SIMULATOR_RUNTIME,
-        "deviceType": SIMULATOR_DEVICE_TYPE, "createAttempted": False, "udid": None,
+        "deviceType": SIMULATOR_DEVICE_TYPE, "createAttempted": False, "ownershipVerified": False,
+        "udid": None, "bootAttempted": False, "bootStatusCompleted": False,
         "cleanupUnknown": False, "testsPassed": False}
     record["simulator"] = original
     save(run, record)
@@ -347,9 +354,15 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
     if sum(isinstance(item, dict) and item.get("identifier") == SIMULATOR_DEVICE_TYPE
            for item in types.get("devicetypes", [])) != 1:
         raise ValueError("Expected one installed iPhone16 device type")
-    def devices(label, timeout=30):
-        return strict_inventory(run_command(base + ["list", "devices", "--json"], run,
-                                label, env, timeout, record, package))
+    def devices(label, timeout=30, udid=None):
+        command = base + ["list", "--json", "devices"]
+        if udid is not None:
+            command.append(udid)
+        return strict_inventory(run_command(command, run, label, env, timeout, record, package))
+
+    def read_owned(label, udid, timeout=30):
+        return scoped_simulator_device(devices(label, timeout, udid), udid, original["name"])
+
     before = devices("simulator-before-create")
     if any(item.get("name") == original["name"] for _, item in inventory_devices(before)):
         raise ValueError("Unique owned simulator name already exists; no replacement")
@@ -362,15 +375,19 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
                             run, "simulator-create", env, 60, record, package)
         udid = simulator_udid(reply.strip())
         original["udid"] = udid
-        created = devices("simulator-after-create")
+        created = devices("simulator-after-create", udid=udid)
+        device = scoped_simulator_device(created, udid, original["name"])
         if reconcile_created_device(created, before, original["name"]) != udid:
             raise ValueError("Create receipt and original simulator tuple disagree")
-        if owned_device(created, udid, original["name"]).get("state") != "Shutdown":
+        original["ownershipVerified"] = True
+        if device.get("state") != "Shutdown":
             raise ValueError("New owned simulator was not observed Shutdown before boot")
+        original["bootAttempted"] = True
         save(run, record)
         run_command(base + ["boot", udid], run, "simulator-boot", env, 60, record, package)
         run_command(base + ["bootstatus", udid, "-b"], run, "simulator-boot-status", env, 540, record, package)
-        if owned_device(devices("simulator-after-boot", 90), udid, original["name"]).get("state") != "Booted":
+        original["bootStatusCompleted"] = True
+        if read_owned("simulator-after-boot", udid, 90).get("state") != "Booted":
             raise ValueError("Original simulator did not produce a Booted observation")
         xcodebuild = str(Path(env["DEVELOPER_DIR"]) / "usr" / "bin" / "xcodebuild")
         output = run_command([xcodebuild, "-jobs", "2", "-scheme", scheme, "-sdk", "iphonesimulator",
@@ -395,20 +412,33 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
     finally:
         if original["createAttempted"]:
             try:
-                current = devices("simulator-before-cleanup")
                 udid = original["udid"]
-                if udid is None:
-                    udid = reconcile_created_device(current, before, original["name"])
-                    original.update(udid=udid, createOutcomeReconciled=True)
-                device = owned_device(current, udid, original["name"])
+                if original["ownershipVerified"] and original["bootAttempted"]:
+                    # The exact original device was verified before boot. Attempt
+                    # its shutdown even if a later observation stalls.
+                    needs_shutdown = True
+                else:
+                    current = devices("simulator-before-cleanup", udid=udid)
+                    observed = reconcile_created_device(current, before, original["name"])
+                    if udid is None:
+                        udid = observed
+                        original.update(udid=udid, createOutcomeReconciled=True)
+                        device = owned_device(current, udid, original["name"])
+                    else:
+                        if observed != udid:
+                            raise ValueError("Original simulator changed before cleanup")
+                        device = scoped_simulator_device(current, udid, original["name"])
+                    original["ownershipVerified"] = True
+                    needs_shutdown = device.get("state") != "Shutdown"
+                save(run, record)
                 shutdown_failure = None
-                if device.get("state") != "Shutdown":
+                if needs_shutdown:
                     try:
                         run_command(base + ["shutdown", udid], run, "simulator-shutdown", env, 60, record, package)
                     except BaseException as error:
                         shutdown_failure = error
                         original["shutdownCommandFailure"] = f"{type(error).__name__}: {error}"
-                final = owned_device(devices("simulator-after-cleanup"), udid, original["name"])
+                final = read_owned("simulator-after-cleanup", udid)
                 if final.get("state") != "Shutdown":
                     raise ValueError("Original simulator cleanup has no observed Shutdown receipt")
                 original.update(cleanupUnknown=False, finalState="Shutdown")
