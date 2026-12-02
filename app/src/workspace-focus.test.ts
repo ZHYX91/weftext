@@ -125,7 +125,7 @@ function viewFixture(t: TestContext) {
     const doc = { navigationKey: "doc-a", mode: "source", layout: "continuous", session: { opened: { root: "root" } }, scroll: {}, notesMount: undefined,
         editor: { composing: false, clearReveal() {}, view: { scrollDOM: { scrollTop: 0 } } }, queries: { detach() {}, modeChanged() {} }, deferredProjection: { clear() {} },
         writing: { state: { composing: false }, flush: async () => {}, settleForSessionChange: async () => {}, deferUntilCompositionEnds: async (run: () => Promise<void>) => run() } };
-    const context: any = { document, current: doc, documents: [doc], localNavigation: { active: Symbol() }, bodyCloseFrozen: false, recognitionSession: "root", recognitionPanel: { retireDisplay() {} },
+    const context: any = { document, current: doc, documents: [doc], localNavigation: { active: Symbol() }, bodyCloseParticipant: { frozen: false }, recognitionSession: "root", recognitionPanel: { retireDisplay() {} },
         renderedDocument: null, renderedMode: null, flowScroll: null, flowHasProjection: false, readingOutlineTracker: null, pagedPreview: null, workspaceTools: { attachSurface() {}, setReadingHeading() {} }, projectionMappings: [], renderHost: null,
         documentRibbonGroups: [], content, ribbon: { element: ribbon, setGroup: (_tab: string, _id: string, _label: unknown, nodes: Element[]) => ribbon.append(...nodes), clearGroup: () => ribbon.replaceChildren() },
         documentComparisonMessage: () => null, renderWelcome() {}, renderTopbar() {}, renderTabs() {}, renderStatus() {}, renderEverydayBar() {},
@@ -153,7 +153,7 @@ for (const changed of ["document", "generation", "frozen", "composition", "rende
     const f = viewFixture(t); f.control("layout").focus();
     if (changed === "document") f.context.current = { ...f.doc, navigationKey: "doc-b" };
     else if (changed === "generation") f.context.renderEverydayBar = () => { f.context.localNavigation.active = Symbol(); };
-    else if (changed === "frozen") f.context.bodyCloseFrozen = true;
+    else if (changed === "frozen") f.context.bodyCloseParticipant.frozen = true;
     else if (changed === "composition") f.doc.writing.state.composing = true;
     else f.context.renderEverydayBar = () => f.outside.focus();
     f.context.renderContent(); assert.notEqual(f.document.activeElement, f.control("layout"));

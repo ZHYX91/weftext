@@ -20,7 +20,7 @@ try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture({targetDraft} = {}) {
+    async function fixture({targetDraft, mismatchRelease = false} = {}) {
         const page = await browser.newPage({locale:'zh-CN',viewport:{width:1100,height:760}});
         page.setDefaultTimeout(10000);
         await page.addInitScript(() => {
@@ -77,7 +77,7 @@ try {
                 '/api/bootstrap':{inventory,initialDocument:initial,recoveries:[]},
                 '/api/library/open':inventory,
                 '/api/link/resolve':resolutions[body.target],
-                '/api/session/release':{sessionId:body.sessionId,released:true},
+                '/api/session/release':{sessionId:mismatchRelease ? 'unrelated-release' : body.sessionId,released:true},
                 '/api/render':{ok:true,html:'',tree:projection(current.nodeId,source),diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source,
                     sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]}},
                 '/api/editor-map':{sourceHash,serial:body.serial,syntaxValid:true,literalRegions:[],structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
@@ -181,6 +181,23 @@ try {
         await f.click(second); await f.visible('B'); await f.idle();
         assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
         assert.equal(await f.page.locator('.document-tab').count(),2,'reuse the already open target writer');
+        await f.finish();
+    }
+
+    // A bad release receipt reports its exact session while the already
+    // adopted writer still receives its fragment.
+    {
+        const f = await fixture({mismatchRelease:true});
+        await f.click('Path B'); await f.visible('B'); await f.idle();
+        await f.backToA(); await f.page.evaluate(()=>{window.linkScrolls=[];});
+        await f.click('Native B'); await f.visible('B'); await f.idle();
+        const releases = f.requests.filter(request=>request.path === '/api/session/release');
+        assert.equal(releases.length,1);
+        const alert = f.page.getByRole('alert').filter({hasText:releases[0].body.sessionId});
+        await alert.waitFor();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
+        await alert.getByRole('button',{name:'关闭',exact:true}).click();
+        await alert.waitFor({state:'detached'});
         await f.finish();
     }
 

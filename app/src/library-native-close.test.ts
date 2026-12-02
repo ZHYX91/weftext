@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LibraryCloseActivity } from "./library-native-close";
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
-import ts from "typescript";
+import { TestDocument } from "./dom.test-support";
+import { createLibraryModal } from "./local-library-modal";
 
 test("Library close tracks the entire caller after its transport has resolved", async () => {
   const activity = new LibraryCloseActivity();
@@ -45,18 +44,21 @@ test("Library callback ownership includes delayed delivery and releases on rejec
 });
 
 test("the actual Library modal retains its activity until the user closes it", async () => {
-  const source = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const modal = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "modal")!;
   const activity = new LibraryCloseActivity();
-  const element = () => ({ append() {}, addEventListener() {}, showModal() {}, close() {}, remove() {} });
-  const context: any = { libraryCloseActivity: activity, document: { activeElement: null, body: element() }, el: element, button: element, setUiAttr() {}, displayMessage: () => "close", uiDisplayParameter: (value: unknown) => value, setTimeout() {} };
-  vm.createContext(context);
-  vm.runInContext(ts.transpileModule(modal.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText, context);
+  const document = new TestDocument();
+  const modal = createLibraryModal({
+    closeActivity: activity,
+    document: { activeElement: null, body: document.body as unknown as HTMLElement },
+    element: <K extends keyof HTMLElementTagNameMap>(tag: K) =>
+      Object.assign(document.createElement(tag), { querySelector: () => null }) as unknown as HTMLElementTagNameMap[K],
+    closeButton: close => Object.assign(document.createElement("button"), { onclick: close }) as unknown as HTMLButtonElement,
+  });
   let dismiss!: (value: string | null) => void;
-  const result = context.modal("title", "description", (_form: unknown, close: typeof dismiss) => { dismiss = close; });
-  await Promise.resolve();
+  const result = modal<string>("title", "description", (_form, close) => { dismiss = close; });
+  assert.equal(document.body.find("dialog").open, true);
   assert.throws(() => activity.checkpoint());
   dismiss("accepted");
   assert.equal(await result, "accepted");
+  assert.equal(document.body.children.length, 0);
   assert.equal(activity.freeze(activity.checkpoint()), true);
 });

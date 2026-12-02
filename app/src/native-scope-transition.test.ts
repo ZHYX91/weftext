@@ -5,8 +5,9 @@ import vm from "node:vm";
 import ts from "typescript";
 import { QueryPanel } from "./query-panel";
 import { ProposalCloseGuard } from "./proposal-close-guard";
-import { LocalNavigation } from "./local-navigation";
+import { LocalNavigation, selectLocalDocument } from "./local-navigation";
 import { LibraryCloseActivity } from "./library-native-close";
+import { LocalOpenedSessions } from "./local-opened-sessions";
 import { message, UiError, errorUiText, uiTextValue, displayMessage, uiDisplayParameter, joinUiText } from "./ui-locale";
 import { ApiError } from "./api-error";
 import { DocumentSession, rebindCommittedSave, canRebindSaveAs, uniqueRetainedDrafts } from "./session";
@@ -17,7 +18,7 @@ import { originalCommitted, submitOriginal, TerminatedAttempt } from "./original
 // Exercise the actual main consumers and WorkspaceTools methods. Substitute
 // transport, rendered DOM and editor construction, not transition decisions.
 const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ["chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "runLocalNavigation", "renderSidebar", "addDocument", "ownsOpenedSession", "retireUnownedSessions", "retireHandedOffWriters", "setComparisonTarget", "saveDocument", "pendingSave", "historyContext", "showDraftComparison"];
+const names = ["chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "runLocalNavigation", "renderSidebar", "addDocument", "saveDocument", "pendingSave", "historyContext", "showDraftComparison"];
 const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ""));
 assert.equal(functions.length, names.length);
 const workspaceSource = ts.createSourceFile("workspace-tools.ts", readFileSync(new URL("./workspace-tools.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -64,14 +65,14 @@ function fixture() {
     inventory: original, query: "original filter", selectedFolder: "C:/original/folder",
     collapsed: new Set(["original-collapsed"]), contentSelections: new Set(["original-selection"]),
     navigationContexts: new Map(), documents: [current], current,
-    activeSourceOrigin: "original-origin", bodyCloseFrozen: false, sidebarComposing: false,
+    activeSourceOrigin: "original-origin", bodyCloseParticipant: { frozen: false }, sidebarComposing: false,
     libraryResume: { remember() {} },
     pathDialog: async () => next.root, flushLiteral: async () => {}, prepareSwitch: async () => {},
+    selectLocalDocument, resolveNavigation: async () => { throw new Error("Unexpected resolved-document adoption"); },
     api: async () => next,
     normalize: (path: string) => path.replaceAll("\\", "/").toLowerCase(),
     readOnlySource: () => false, fileSaveFailure, flowScroll: null, flowHasProjection: false,
     persistDraft: async () => { effects.push("persist-draft"); },
-    releaseOpenedSession: async (id: string) => { released.push(id); },
     renderContent: () => { effects.push("content"); }, scheduleRender: () => { effects.push("schedule"); },
     toast: () => { effects.push("toast"); }, pendingCreation: null, pendingExtraction: undefined,
     showError: (error: unknown) => { throw error; },
@@ -85,10 +86,17 @@ function fixture() {
     DocumentSession: class { constructor() { effects.push("construct-session"); throw new Error("Unexpected editor allocation"); } },
     structuredClone,
   };
+  const openedSessions = new LocalOpenedSessions({
+    documents: () => context.documents,
+    closeActivity: context.libraryCloseActivity,
+    request: async (_path, { sessionId }) => { released.push(sessionId); return { released: true, sessionId }; },
+    reportReleaseFailure: reason => { throw new Error(uiTextValue(reason)); },
+  });
+  context.openedSessions = openedSessions;
   vm.createContext(context); vm.runInContext(compiled, context);
   context.localNavigation = new LocalNavigation({
     current: () => context.current, live: doc => context.documents.includes(doc),
-    owns: id => context.ownsOpenedSession(id), release: id => context.releaseOpenedSession(id),
+    owns: id => openedSessions.owns(id), release: id => openedSessions.release(id),
   });
   const workspace: any = new context.WorkspaceScopePort();
   Object.assign(workspace, {
@@ -280,7 +288,7 @@ test("activateDocument retains the exact original Session when navigation public
   f.query.draftFlags.add("advanced"); persistence.resolve();
   await assert.rejects(switching, (error: unknown) => error instanceof UiError);
   f.assertOriginal(before); assert.equal(doc.session.opened, fresh);
-  assert.equal(f.context.ownsOpenedSession(fresh.sessionId), true);
+  assert.equal(f.context.openedSessions.owns(fresh.sessionId), true);
   assert.equal(f.context.navigationContexts.get(doc), saved); assert.equal(JSON.stringify(saved), serialized);
   assert.deepEqual(f.released, []);
   assert.deepEqual(f.effects, ["acknowledge-save", "clear-tokens", "invalidate-document"]);
@@ -330,7 +338,7 @@ test("saveDocument retains its exact committed receipt and adopted Session when 
   assert.ok(request); assert.ok(validated); assert.equal(doc.lastSave, request);
   assert.equal(request.receipt, validated); assert.deepEqual(validated, receipt);
   assert.equal(request.operationId, receipt.operationId); assert.equal(request.deliverySessionId, opened.sessionId);
-  assert.equal(doc.session.opened, opened); assert.equal(f.context.ownsOpenedSession(opened.sessionId), true);
+  assert.equal(doc.session.opened, opened); assert.equal(f.context.openedSessions.owns(opened.sessionId), true);
   assert.equal(doc.session.savePending, false); assert.deepEqual(f.released, []);
   assert.deepEqual(routes, ["/api/save", "/api/library/open"]);
   assert.equal(f.effects.includes("sidebar"), false);
@@ -380,7 +388,7 @@ test("activateDocument publishes an admitted file context without another writer
   assert.deepEqual([...f.context.contentSelections], nodeSelection);
   assert.notEqual(f.context.navigationContexts.get(doc), saved); assert.equal(JSON.stringify(saved), serialized);
   assert.equal(f.context.navigationContexts.get(doc).inventory, latest);
-  assert.equal(doc.session.opened, fresh); assert.equal(f.context.ownsOpenedSession(fresh.sessionId), true);
+  assert.equal(doc.session.opened, fresh); assert.equal(f.context.openedSessions.owns(fresh.sessionId), true);
   assert.deepEqual(f.released, []); assert.equal(f.effects.includes("focus"), true);
 });
 
@@ -399,8 +407,8 @@ test("replacing a comparison retires only unowned result Sessions and keeps the 
   await f.context.activateDocument(doc);
   assert.deepEqual(f.released, [first.sessionId, "comparison-1"]);
   assert.equal(doc.session.opened, prior);
-  assert.equal(f.context.ownsOpenedSession(prior.sessionId), true);
-  assert.equal(f.context.ownsOpenedSession(next.sessionId), true);
+  assert.equal(f.context.openedSessions.owns(prior.sessionId), true);
+  assert.equal(f.context.openedSessions.owns(next.sessionId), true);
 });
 
 test("SaveAs retires the original writer only after newer target input is acknowledged", async () => {
