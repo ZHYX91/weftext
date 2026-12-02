@@ -65,7 +65,7 @@ function fixture() {
     inventory: original, query: "original filter", selectedFolder: "C:/original/folder",
     collapsed: new Set(["original-collapsed"]), contentSelections: new Set(["original-selection"]),
     navigationContexts: new Map(), documents: [current], current,
-    activeSourceOrigin: "original-origin", bodyCloseParticipant: { frozen: false }, sidebarComposing: false,
+    activeSourceOrigin: "original-origin", bodyCloseParticipant: { frozen: false }, sidebarComposing: false, linuxControlledAuthor: false,
     libraryResume: { remember() {} },
     pathDialog: async () => next.root, flushLiteral: async () => {}, prepareSwitch: async () => {},
     selectLocalDocument, resolveNavigation: async () => { throw new Error("Unexpected resolved-document adoption"); },

@@ -120,8 +120,7 @@ function bodyCloseFixture(pauseAt?: "digest" | "document-flush") {
     documents: () => [doc],
     sourceDigest: async () => { await pause("digest"); return "ab".repeat(32); },
     persistDraft: async () => { session.lastDraftSource = session.source; session.lastDraftSerial = session.serial; },
-    request: async (path, body) => {
-      assert.equal(path, "/api/desktop/document-flush");
+    prepareDocumentClose: async (_request, body) => {
       await pause("document-flush");
       return { ...body, evidence:"authorDraft", recordDigest: "cd".repeat(32) };
     },

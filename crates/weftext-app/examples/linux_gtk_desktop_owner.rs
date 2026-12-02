@@ -29,12 +29,18 @@ fn viewer_wire(wire: &[u8]) -> bool {
 }
 
 #[cfg(target_os = "linux")]
+#[path = "linux_gtk_desktop_owner/author.rs"]
+mod author;
+
+#[cfg(target_os = "linux")]
 mod desktop {
+    use super::author;
     use std::{
         ffi::{CStr, OsStr, c_char, c_int, c_void},
         os::unix::ffi::OsStrExt,
         path::PathBuf,
         ptr, slice,
+        sync::Arc,
     };
     use tokio::runtime::Runtime;
     use weftext_app::{
@@ -64,11 +70,12 @@ mod desktop {
     type Complete = unsafe extern "C" fn(*mut c_void, c_int, Bytes);
 
     pub struct Owner {
-        host: NativeLocalHost,
-        surface: NativeSurface,
+        pub(super) host: Arc<NativeLocalHost>,
+        pub(super) surface: Arc<NativeSurface>,
+        pub(super) author: Option<Arc<author::AuthorControl>>,
         handshake: Vec<u8>,
         assets: &'static NativeAssetPack,
-        runtime: Runtime,
+        pub(super) runtime: Runtime,
     }
 
     fn open(
@@ -76,6 +83,7 @@ mod desktop {
         enrollment: PathBuf,
         policy: PathBuf,
         entry: InitialDocument,
+        author_mode: bool,
     ) -> Result<Owner, Box<dyn std::error::Error>> {
         if !entry.path.is_absolute() || !entry.root.as_ref().is_some_and(|path| path.is_absolute())
         {
@@ -91,22 +99,32 @@ mod desktop {
             policy,
             Some(entry),
         ))?;
-        let surface = host.issue_surface()?;
+        let surface = if author_mode {
+            host.issue_author_surface()?
+        } else {
+            host.issue_surface()?
+        };
         let mut handshake = serde_json::to_value(host.surface_contract(&surface)?)?;
-        handshake["calls"]
-            .as_array_mut()
-            .ok_or("the native surface contract did not contain its call list")?
-            .retain(|call| {
-                serde_json::from_value(call["kind"].clone()).is_ok_and(super::viewer_call)
-            });
+        let author = if author_mode {
+            Some(Arc::new(author::AuthorControl::new(&handshake)?))
+        } else {
+            handshake["calls"]
+                .as_array_mut()
+                .ok_or("the native surface contract did not contain its call list")?
+                .retain(|call| {
+                    serde_json::from_value(call["kind"].clone()).is_ok_and(super::viewer_call)
+                });
+            None
+        };
         let handshake = serde_json::to_vec(&serde_json::json!({
             "localContract": handshake,
-            "viewerRole": "linuxControlledReadOnly",
+            "viewerRole": if author_mode { "linuxControlledAuthor" } else { "linuxControlledReadOnly" },
         }))?;
         Ok(Owner {
             runtime,
-            host,
-            surface,
+            host: Arc::new(host),
+            surface: Arc::new(surface),
+            author,
             handshake,
             assets,
         })
@@ -121,10 +139,12 @@ mod desktop {
         policy: *const c_char,
         note: *const c_char,
         root: *const c_char,
+        author_mode: c_int,
     ) -> *mut Owner {
-        if [profile, enrollment, policy, note, root]
-            .iter()
-            .any(|arg| arg.is_null())
+        if !matches!(author_mode, 0 | 1)
+            || [profile, enrollment, policy, note, root]
+                .iter()
+                .any(|arg| arg.is_null())
         {
             return ptr::null_mut();
         }
@@ -134,7 +154,13 @@ mod desktop {
             path: path(note),
             root: Some(path(root)),
         };
-        match open(path(profile), path(enrollment), path(policy), entry) {
+        match open(
+            path(profile),
+            path(enrollment),
+            path(policy),
+            entry,
+            author_mode == 1,
+        ) {
             Ok(owner) => Box::into_raw(Box::new(owner)),
             Err(error) => {
                 eprintln!("Could not open the controlled GTK viewer: {error}");
@@ -188,7 +214,7 @@ mod desktop {
         }
         let owner = unsafe { &*owner };
         let wire = unsafe { slice::from_raw_parts(wire, length) };
-        if !super::viewer_wire(wire) {
+        if owner.author.is_none() && !super::viewer_wire(wire) {
             return 2;
         }
         let Ok(call) = owner.host.dispatch(&owner.surface, wire) else {
@@ -209,10 +235,14 @@ mod desktop {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wf_gtk_owner_close(owner: *mut Owner) -> c_int {
         let owner = unsafe { Box::from_raw(owner) };
-        let retired = owner
-            .host
-            .retire_delivery(&owner.surface)
-            .map_err(std::io::Error::other);
+        let retired = if owner.author.is_none() {
+            owner
+                .host
+                .retire_delivery(&owner.surface)
+                .map_err(std::io::Error::other)
+        } else {
+            Ok(())
+        };
         let drained = owner
             .runtime
             .block_on(owner.host.stop_admission_and_drain());

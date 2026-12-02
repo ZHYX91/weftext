@@ -88,8 +88,8 @@ test("a hosted scroll restoration frame cannot move a different editor, resource
  }
 });
 
-test("actual local and hosted compile producers install embedded discovery with client identity and strict wire DTOs",async()=>{
- for(const kind of ["local","hosted"]){
+test("compile uses strict document DTOs and discovers embedded queries only where supported",async()=>{
+ for(const kind of ["local","hosted","linuxAuthor"]){
   const source='#metadata((kind: "weftext.query")) <weftext-query-one>',inputId=crypto.randomUUID();
   const basis={sessionId:"writer",source,serial:0,inputId};
   const occurrence={id:"one",key:"one",label:"weftext-query-one",kind:"definition",callFrom:1,
@@ -102,18 +102,20 @@ test("actual local and hosted compile producers install embedded discovery with 
    if(path.endsWith("map"))return {sourceHash:"hash"};
    return {...queryBasisWire(basis),ok:true,failure:null,sourceInfo:{notes:null,syntaxTokens:[]},diagnostics:[]};
   };
-  const queries=new EmbeddedQueryController({queryResultScope:kind,basis:()=>basis,request,runQuery:async()=>{throw new Error("A compile/discovery check cannot execute a Query");}} as any);
+  const queries=new EmbeddedQueryController({queryResultScope:kind==="hosted"?"hosted":"local",basis:()=>basis,request,runQuery:async()=>{throw new Error("A compile/discovery check cannot execute a Query");}} as any);
   const editor={source,generation:0,syntaxBasis:()=>({}),tokens(){}};
   const session={source,serial:0,inputId,opened:{sessionId:basis.sessionId},acceptProjection:()=>false};
   const doc={editor,session,queries,renderGeneration:0,rendering:0};
-  const context=vm.createContext({queryBasisWire,clearTimeout,sourceConsumersAvailable:()=>true,current:null,
+  const context=vm.createContext({queryBasisWire,clearTimeout,sourceConsumersAvailable:()=>true,current:null,linuxControlledAuthor:kind==="linuxAuthor",
    libraryCloseActivity:{begin:()=>()=>{}},api:request,decodeEditorMapResponse:(value:unknown)=>value,
    setUiText(){},uiMessage:(v:unknown)=>v,descriptionUiText:(v:unknown)=>v});
-  vm.runInContext(kind==="local"?local:hosted,context);
-  if(kind==="local")await vm.runInContext("compile",context)(doc);
+  vm.runInContext(kind==="hosted"?hosted:local,context);
+  if(kind!=="hosted")await vm.runInContext("compile",context)(doc);
   else await vm.runInContext("Producer.prototype.compile",context).call({editor,writing:{installMap(){}},resource:"note",sessionId:basis.sessionId,authorInputId:inputId,
    generation:0,queries,requests:{request},fonts:{ensureDefaults:async()=>{}},paint(){},error(error:Error){throw error;}});
-  assert.equal(queries.occurrences.length,1);assert.ok(paths.some(path=>path.endsWith("discover")));
+  assert.equal(queries.occurrences.length,kind==="linuxAuthor"?0:1);
+  assert.equal(paths.some(path=>path.endsWith("discover")),kind!=="linuxAuthor");
+  assert.ok(paths.some(path=>path.endsWith("render")));
  }
 });
 

@@ -1,7 +1,7 @@
 import type { AuthoringAssetsAdapter } from "./authoring-assets-adapter";
 import type { EmbeddedQueryController } from "./embedded-query";
 import type { SourceEditor } from "./editor";
-import type { CloseParticipant, CloseRequest, DocumentCloseProof } from "./native-host";
+import type { CloseParticipant, CloseRequest, DocumentCloseInput, DocumentCloseProof, DocumentCloseReceipt } from "./native-host";
 import type { DocumentSession } from "./session";
 import type { OpenedDocument } from "./types";
 import { message, UiError } from "./ui-locale";
@@ -29,9 +29,6 @@ type BodySnapshot<Document> = Binding & {
     inputId: string;
     editorGeneration: number;
 };
-type FlushRequest = Pick<DocumentCloseProof, "sessionId" | "baseId" | "sourceDigest" | "inputId">;
-type FlushReceipt = Pick<DocumentCloseProof, "sessionId" | "baseId" | "sourceDigest" | "evidence" | "recordDigest">;
-
 /** Prepares the active body writers. Other producers supply their own close evidence. */
 export class LocalBodyClose<Document extends BodyDocument> implements CloseParticipant {
     private readonly owners = new WeakMap<Document, Binding>();
@@ -43,7 +40,7 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
         documents(): readonly Document[];
         persistDraft(doc: Document): Promise<void>;
         sourceDigest(source: string): Promise<string>;
-        request(path: "/api/desktop/document-flush", body: FlushRequest): Promise<FlushReceipt>;
+        prepareDocumentClose(request: CloseRequest, input: DocumentCloseInput): Promise<DocumentCloseReceipt>;
         editorReadOnly(doc: Document): boolean;
         resumeRender(doc: Document): void;
     }) {}
@@ -89,7 +86,7 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
             if (doc.session.lastDraftSource !== snapshot.source || doc.session.lastDraftSerial !== snapshot.serial || doc.session.acknowledgedInputRevision === null)
                 throw new UiError(message("shell.closeNewInputAfterDraft"));
             const sourceDigest = await this.host.sourceDigest(snapshot.source);
-            const result = await this.host.request("/api/desktop/document-flush", {
+            const result = await this.host.prepareDocumentClose(request, {
                 sessionId: snapshot.sessionId, baseId: snapshot.baseId, sourceDigest, inputId: snapshot.inputId,
             });
             if (!this.current(snapshot) || !result || result.sessionId !== snapshot.sessionId || result.baseId !== snapshot.baseId

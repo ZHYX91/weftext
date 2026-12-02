@@ -11,6 +11,8 @@
 #include "qualify.h"
 #endif
 
+#define WF_CLOSE_TIMEOUT_SECONDS 30u
+
 typedef struct {
     GMainLoop *loop;
     WebKitWebView *view;
@@ -19,12 +21,16 @@ typedef struct {
     const gchar *nonce;
     GVariant *bound_frame;
     guint pending;
+    guint business_pending;
+    guint close_deadline;
     GMutex reply_lock;
     gsize reply_bytes;
+    gboolean author;
     gboolean started;
     gboolean committed;
-    gboolean replied;
+    gboolean business_replied;
     gboolean closing;
+    gboolean retired;
     gboolean failed;
 #ifdef WF_GTK_VIEWER_QUALIFICATION
     const gchar *outside;
@@ -43,7 +49,10 @@ typedef struct {
     GVariant *frame;
     WebKitUserMessage *message;
     GBytes *reply;
+    GBytes *event;
+    gboolean business;
     gboolean excluded;
+    gboolean retired;
 } Pending;
 
 static gchar *string(WfGtkBytes bytes)
@@ -71,13 +80,11 @@ static void fail_view(Viewer *viewer, const gchar *reason)
     stop_when_drained(viewer);
 }
 
-static gboolean close_view(GtkWindow *window, gpointer opaque)
+static void close_window(Viewer *viewer)
 {
-    Viewer *viewer = opaque;
     viewer->closing = TRUE;
-    gtk_widget_set_sensitive(GTK_WIDGET(window), FALSE);
-    stop_when_drained(viewer);
-    return TRUE;
+    g_clear_handle_id(&viewer->close_deadline, g_source_remove);
+    gtk_widget_set_sensitive(GTK_WIDGET(viewer->window), FALSE);
 }
 
 static gboolean exact_frame(Viewer *viewer, GVariant *packet)
@@ -99,28 +106,43 @@ static void deliver(gpointer opaque)
 {
     Pending *pending = opaque;
     Viewer *viewer = pending->viewer;
-    if (!viewer->closing && viewer->committed && viewer->bound_frame &&
-        g_variant_equal(pending->frame, viewer->bound_frame)) {
+    gboolean current = !viewer->failed && (!viewer->closing || viewer->retired) && viewer->committed &&
+        viewer->bound_frame && g_variant_equal(pending->frame, viewer->bound_frame);
+    if (pending->message && current) {
         if (pending->reply) {
             GVariant *bytes = g_variant_new_from_bytes(G_VARIANT_TYPE("ay"), pending->reply, TRUE);
             webkit_user_message_send_reply(pending->message, webkit_user_message_new("wf-gtk-reply", bytes));
-            viewer->replied = TRUE;
+            if (pending->business)
+                viewer->business_replied = TRUE;
         } else if (pending->excluded) {
             webkit_user_message_send_reply(pending->message, webkit_user_message_new("wf-gtk-read-only", NULL));
         } else {
             rejected(pending->message);
         }
-    } else {
+    } else if (pending->message) {
         rejected(pending->message);
     }
-    if (pending->reply) {
+    if (pending->event && current) {
+        GVariant *bytes = g_variant_new_from_bytes(G_VARIANT_TYPE("ay"), pending->event, TRUE);
+        GVariant *packet = g_variant_new("(@" WF_FRAME "@ay)", g_variant_ref(pending->frame), bytes);
+        WebKitUserMessage *event = webkit_user_message_new("wf-gtk-author-event", packet);
+        webkit_web_view_send_message_to_page(viewer->view, event, NULL, NULL, NULL);
+    }
+    if (pending->retired) {
+        viewer->retired = TRUE;
+        close_window(viewer);
+    }
+    if (pending->business) {
+        --viewer->business_pending;
         g_mutex_lock(&viewer->reply_lock);
-        viewer->reply_bytes -= g_bytes_get_size(pending->reply);
+        if (pending->reply)
+            viewer->reply_bytes -= g_bytes_get_size(pending->reply);
         g_mutex_unlock(&viewer->reply_lock);
-        g_bytes_unref(pending->reply);
     }
     g_variant_unref(pending->frame);
-    g_object_unref(pending->message);
+    g_clear_object(&pending->message);
+    g_clear_pointer(&pending->reply, g_bytes_unref);
+    g_clear_pointer(&pending->event, g_bytes_unref);
     g_free(pending);
     --viewer->pending;
     stop_when_drained(viewer);
@@ -141,6 +163,70 @@ static void reply_on_runtime(void *opaque, int ok, WfGtkBytes reply)
     g_idle_add_once(deliver, pending);
 }
 
+static void author_on_runtime(void *opaque, int ok, WfGtkBytes reply, WfGtkBytes event, int retired)
+{
+    Pending *pending = opaque;
+    if (ok && pending->message && reply.len && reply.len <= WF_AUTHOR_BYTES)
+        pending->reply = g_bytes_new(reply.data, reply.len);
+    if (event.len && event.len <= WF_AUTHOR_BYTES)
+        pending->event = g_bytes_new(event.data, event.len);
+    pending->retired = retired != 0;
+    /* Immediate control completions already run inside GTK signal handling.
+     * Return their slots before the next edit can reach the UI process. */
+    if (g_main_context_is_owner(g_main_context_default()))
+        deliver(pending);
+    else
+        g_idle_add_once(deliver, pending);
+}
+
+static Pending *new_pending(Viewer *viewer, GVariant *frame, WebKitUserMessage *message, gboolean business)
+{
+    Pending *pending = g_new0(Pending, 1);
+    pending->viewer = viewer;
+    pending->frame = g_variant_ref(frame);
+    pending->message = message ? g_object_ref(message) : NULL;
+    pending->business = business;
+    if (business)
+        ++viewer->business_pending;
+    ++viewer->pending;
+    return pending;
+}
+
+static gboolean close_timed_out(gpointer opaque)
+{
+    Viewer *viewer = opaque;
+    viewer->close_deadline = 0;
+    if (!viewer->closing) {
+        Pending *pending = new_pending(viewer, viewer->bound_frame, NULL, FALSE);
+        if (!wf_gtk_owner_cancel_close(viewer->owner, author_on_runtime, pending))
+            deliver(pending);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean close_view(GtkWindow *window, gpointer opaque)
+{
+    (void)window;
+    Viewer *viewer = opaque;
+    if (viewer->closing)
+        return TRUE;
+    if (!viewer->author) {
+        close_window(viewer);
+        stop_when_drained(viewer);
+        return TRUE;
+    }
+    if (!viewer->committed || !viewer->bound_frame || !viewer->business_replied)
+        return TRUE;
+    Pending *pending = new_pending(viewer, viewer->bound_frame, NULL, FALSE);
+    if (wf_gtk_owner_start_close(viewer->owner, author_on_runtime, pending)) {
+        g_clear_handle_id(&viewer->close_deadline, g_source_remove);
+        viewer->close_deadline = g_timeout_add_seconds(WF_CLOSE_TIMEOUT_SECONDS, close_timed_out, viewer);
+    } else {
+        deliver(pending);
+    }
+    return TRUE;
+}
+
 static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer opaque)
 {
     Viewer *viewer = opaque;
@@ -156,8 +242,10 @@ static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer 
         webkit_user_message_send_reply(event, webkit_user_message_new("wf-gtk-bound", NULL));
         return TRUE;
     }
-    if (strcmp(name, "wf-gtk-call") || !viewer->committed || !viewer->bound_frame ||
-        viewer->pending >= WF_REQUESTS || !g_variant_is_of_type(parameters, G_VARIANT_TYPE(WF_CALL))) {
+    gboolean author = viewer->author && !strcmp(name, "wf-gtk-author");
+    guint pending_for_kind = author ? viewer->pending - viewer->business_pending : viewer->business_pending;
+    if ((!author && strcmp(name, "wf-gtk-call")) || !viewer->committed || !viewer->bound_frame ||
+        pending_for_kind >= WF_REQUESTS || !g_variant_is_of_type(parameters, G_VARIANT_TYPE(WF_CALL))) {
         rejected(event);
         return TRUE;
     }
@@ -165,14 +253,15 @@ static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer 
     g_autoptr(GVariant) wire = g_variant_get_child_value(parameters, 1);
     gsize length = 0;
     const void *bytes = g_variant_get_fixed_array(wire, &length, 1);
-    if (!g_variant_equal(viewer->bound_frame, frame) || !bytes || !length || length > WF_INPUT_BYTES) {
+    if (!g_variant_equal(viewer->bound_frame, frame) || !bytes || !length ||
+        length > (author ? WF_AUTHOR_BYTES : WF_INPUT_BYTES)) {
         rejected(event);
         return TRUE;
     }
-    Pending *pending = g_new0(Pending, 1);
-    *pending = (Pending){ .viewer = viewer, .frame = g_variant_ref(frame), .message = g_object_ref(event) };
-    ++viewer->pending;
-    int submitted = wf_gtk_owner_submit(viewer->owner, bytes, length, reply_on_runtime, pending);
+    Pending *pending = new_pending(viewer, frame, event, !author);
+    int submitted = author
+        ? wf_gtk_owner_author_message(viewer->owner, bytes, length, author_on_runtime, pending)
+        : wf_gtk_owner_submit(viewer->owner, bytes, length, reply_on_runtime, pending);
     if (submitted != 1) {
         pending->excluded = submitted == 2;
         deliver(pending);
@@ -308,7 +397,7 @@ static void web_terminated(WebKitWebView *view, WebKitWebProcessTerminationReaso
 static gboolean check_binding(gpointer opaque)
 {
     Viewer *viewer = opaque;
-    if (!viewer->closing && (!viewer->committed || !viewer->bound_frame || !viewer->replied))
+    if (!viewer->closing && (!viewer->committed || !viewer->bound_frame || !viewer->business_replied))
         fail_view(viewer, "the sandboxed main document did not receive an App reply");
 #ifdef WF_GTK_VIEWER_QUALIFICATION
     if (!viewer->closing && !viewer->foreign_rejected)
@@ -319,14 +408,16 @@ static gboolean check_binding(gpointer opaque)
 
 int main(int argc, char **argv)
 {
+    gboolean author = FALSE;
 #ifdef WF_GTK_VIEWER_QUALIFICATION
     if (argc != 9 || !g_path_is_absolute(argv[6]) || strlen(argv[7]) != 64 ||
         strspn(argv[7], "0123456789abcdef") != 64 || !*argv[8] ||
         geteuid() == 0 || g_getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS"))
         return 2;
 #else
-    if (argc != 6 || geteuid() == 0 || g_getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS")) {
-        g_printerr("Usage: weftext-gtk-viewer PROFILE ENROLLMENT BROKER_POLICY NOTE LIBRARY_ROOT\n");
+    author = argc == 7 && !strcmp(argv[6], "--draft-author");
+    if ((argc != 6 && !author) || geteuid() == 0 || g_getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS")) {
+        g_printerr("Usage: weftext-gtk-viewer PROFILE ENROLLMENT BROKER_POLICY NOTE LIBRARY_ROOT [--draft-author]\n");
         return 2;
     }
 #endif
@@ -346,13 +437,13 @@ int main(int argc, char **argv)
     g_autofree gchar *host_mount = g_file_read_link("/proc/self/ns/mnt", NULL);
     if (!host_mount || !g_file_test(extensions, G_FILE_TEST_IS_DIR) || !gtk_init_check())
         return 2;
-    WfGtkOwner *owner = wf_gtk_owner_open(argv[1], argv[2], argv[3], argv[4], argv[5]);
+    WfGtkOwner *owner = wf_gtk_owner_open(argv[1], argv[2], argv[3], argv[4], argv[5], author);
     if (!owner)
         return 3;
     g_autofree gchar *handshake = string(wf_gtk_owner_handshake(owner));
     g_autofree gchar *nonce = g_uuid_string_random();
     g_autoptr(GMainLoop) loop = g_main_loop_new(NULL, FALSE);
-    Viewer viewer = { .loop = loop, .owner = owner, .nonce = nonce };
+    Viewer viewer = { .loop = loop, .owner = owner, .nonce = nonce, .author = author };
 #ifdef WF_GTK_VIEWER_QUALIFICATION
     g_autoptr(GCancellable) cancel = g_cancellable_new();
     g_autofree gchar *outside_root = g_path_get_dirname(argv[6]);
@@ -393,6 +484,7 @@ int main(int argc, char **argv)
     webkit_web_view_load_uri(viewer.view, WF_ENTRY);
     if (!viewer.closing)
         g_main_loop_run(loop);
+    g_clear_handle_id(&viewer.close_deadline, g_source_remove);
     g_source_destroy(binding_deadline);
     g_source_unref(binding_deadline);
     g_signal_handlers_disconnect_by_data(viewer.view, &viewer);
