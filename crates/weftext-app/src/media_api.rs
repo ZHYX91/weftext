@@ -1479,6 +1479,7 @@ mod tests {
     #[tokio::test]
     async fn inventory_resource_preview_uses_exact_ordinary_bytes_without_editor_session() {
         use std::sync::{Arc, Mutex};
+        use weftext_core::Core;
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("ordinary");
         std::fs::create_dir(&root).unwrap();
