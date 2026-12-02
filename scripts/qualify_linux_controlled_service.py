@@ -401,9 +401,11 @@ def qualify_gtk_viewer(stage, group, user, value, source):
         casegroup.mkdir(mode=0o755)
         evidence = stage / "service-evidence" / f"gtk-viewer-{case}"
         evidence.mkdir(mode=0o700)
+        home = evidence / "home"
+        home.mkdir(mode=0o700)
         runtime = evidence / "runtime"
         runtime.mkdir(mode=0o700)
-        for directory in (evidence, runtime):
+        for directory in (evidence, home, runtime):
             os.chown(directory, user["uid"], user["gid"])
 
         def place_process():
@@ -423,7 +425,8 @@ def qualify_gtk_viewer(stage, group, user, value, source):
               (evidence / f"{case}.owner.stderr.log").open("xb") as err):
             try:
                 status = subprocess.run(arguments, timeout=48, stdout=out, stderr=err, preexec_fn=place_process,
-                                        env=private_env(GDK_BACKEND="x11", XDG_RUNTIME_DIR=str(runtime))).returncode
+                                        env=private_env(HOME=str(home), GDK_BACKEND="x11",
+                                                        XDG_RUNTIME_DIR=str(runtime))).returncode
             finally:
                 new(evidence / "launch.json", {"exitCode": status, "uid": user["uid"],
                                                "sourceSha256": hashes[str(source)]})

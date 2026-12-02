@@ -1,5 +1,7 @@
+#define _XOPEN_SOURCE 700
 #include <gtk/gtk.h>
 #include <webkit/webkit.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
 
@@ -328,6 +330,14 @@ int main(int argc, char **argv)
         return 2;
     }
 #endif
+    /* WebKitGTK 2.52 can dereference an unresolved home when it checks an
+     * added sandbox path. Validate its actual GLib input before opening Core. */
+    const gchar *home = g_get_home_dir();
+    g_autofree gchar *resolved_home = home && g_path_is_absolute(home) ? realpath(home, NULL) : NULL;
+    if (!resolved_home || !g_file_test(resolved_home, G_FILE_TEST_IS_DIR)) {
+        g_printerr("The GTK viewer requires an existing absolute home directory.\n");
+        return 2;
+    }
     g_autofree gchar *executable = g_file_read_link("/proc/self/exe", NULL);
     if (!executable)
         return 2;
