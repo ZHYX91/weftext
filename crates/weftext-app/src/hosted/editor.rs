@@ -197,7 +197,7 @@ async fn edit(
             freeze(inner, &actor, &session.resource, &captured.source)
         })
         .await?;
-        let _permit = state.render_gate.try_acquire().map_err(|_| {
+        let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
             ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "busy",
@@ -208,7 +208,7 @@ async fn edit(
         // delivery time before publishing success OR a worker failure.
         let output = worker_failure::observe_hosted_result(
             worker_failure::HostedContext::NativeNotes,
-            super::super::notes_edit_from_worker_with(input, command, &state.workers).await,
+            super::super::notes_edit_from_worker_with(permit, input, command, &state.workers).await,
         );
         return locked(&state, move |inner| {
             Ok(Json(
@@ -434,7 +434,7 @@ pub(super) async fn compile_frozen(
     state: &HostedState,
     input: WorkerRequest,
 ) -> Result<Value, ApiError> {
-    let _permit = state.render_gate.try_acquire().map_err(|_| {
+    let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
         ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "busy",
@@ -443,7 +443,7 @@ pub(super) async fn compile_frozen(
     })?;
     worker_failure::observe_hosted_result(
         worker_failure::HostedContext::Editor,
-        render_worker_with(input, &state.workers).await,
+        render_worker_with(permit, input, &state.workers).await,
     )
     .map_err(preview_worker_failure)
 }

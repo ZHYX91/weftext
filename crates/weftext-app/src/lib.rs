@@ -16,7 +16,11 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::OwnedSemaphorePermit,
+    task::JoinHandle,
+};
 use weftext_core::{Core, CoreError, SaveAsRequest, SaveRequest};
 use weftext_messages::{DiagnosticOrigin, ErrorDescription, RawDiagnostic, UiMessage};
 #[cfg(test)]
@@ -1034,9 +1038,10 @@ async fn compile_output(
     } else {
         None
     };
-    let _permit = state
+    let permit = state
         .render_gate
-        .acquire()
+        .clone()
+        .acquire_owned()
         .await
         .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))?;
     let input = WorkerRequest {
@@ -1069,7 +1074,7 @@ async fn compile_output(
                 .collect()
         },
     };
-    let mut output = render_worker(input).await?;
+    let mut output = render_worker(permit, input).await?;
     writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
     writing_api::check_style_environment(&state, &req.session_id, &environment).await?;
     output["serial"] = json!(req.serial);
@@ -1121,40 +1126,48 @@ async fn render_frozen_target_worker(
     if total > 64 * 1024 * 1024 || request.source.len() > 2 * 1024 * 1024 {
         return Err(ApiError::bad(UiMessage::error_frozen_compile_input_limit()));
     }
-    let _permit = state
+    let permit = state
         .render_gate
-        .acquire()
+        .clone()
+        .acquire_owned()
         .await
         .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))?;
-    render_worker(WorkerRequest {
-        source: request.source,
-        path: request.path,
-        root: request.root,
-        paged,
-        style: request.style,
-        frozen_files: request
-            .files
-            .into_iter()
-            .map(|(path, bytes)| {
-                (
-                    path,
-                    base64::engine::general_purpose::STANDARD.encode(bytes),
-                )
-            })
-            .collect(),
-    })
+    render_worker(
+        permit,
+        WorkerRequest {
+            source: request.source,
+            path: request.path,
+            root: request.root,
+            paged,
+            style: request.style,
+            frozen_files: request
+                .files
+                .into_iter()
+                .map(|(path, bytes)| {
+                    (
+                        path,
+                        base64::engine::general_purpose::STANDARD.encode(bytes),
+                    )
+                })
+                .collect(),
+        },
+    )
     .await
 }
 
-async fn render_worker(input: WorkerRequest) -> Result<Value, ApiError> {
-    render_worker_with(input, &compiler_worker::Transport::default()).await
+async fn render_worker(
+    permit: OwnedSemaphorePermit,
+    input: WorkerRequest,
+) -> Result<Value, ApiError> {
+    render_worker_with(permit, input, &compiler_worker::Transport::default()).await
 }
 
 async fn render_worker_with(
+    permit: OwnedSemaphorePermit,
     input: WorkerRequest,
     transport: &compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
-    bounded_compiler_worker(value(input)?, false, transport.clone()).await
+    bounded_compiler_worker(permit, value(input)?, false, transport.clone()).await
 }
 
 #[derive(Deserialize)]
@@ -1164,6 +1177,7 @@ struct NotesWorkerOutput {
 }
 
 async fn notes_edit_worker(
+    permit: OwnedSemaphorePermit,
     input: weftext_engine::FrozenRenderRequest,
     request: weftext_engine::EditRequest,
 ) -> Result<NotesWorkerOutput, ApiError> {
@@ -1174,6 +1188,7 @@ async fn notes_edit_worker(
         return Err(ApiError::bad(UiMessage::error_notes_frozen_input_limit()));
     }
     notes_edit_from_worker(
+        permit,
         WorkerRequest {
             source: input.source,
             path: input.path,
@@ -1197,18 +1212,27 @@ async fn notes_edit_worker(
 }
 
 async fn notes_edit_from_worker(
+    permit: OwnedSemaphorePermit,
     input: WorkerRequest,
     request: weftext_engine::EditRequest,
 ) -> Result<NotesWorkerOutput, ApiError> {
-    notes_edit_from_worker_with(input, request, &compiler_worker::Transport::default()).await
+    notes_edit_from_worker_with(
+        permit,
+        input,
+        request,
+        &compiler_worker::Transport::default(),
+    )
+    .await
 }
 
 async fn notes_edit_from_worker_with(
+    permit: OwnedSemaphorePermit,
     input: WorkerRequest,
     request: weftext_engine::EditRequest,
     transport: &compiler_worker::Transport,
 ) -> Result<NotesWorkerOutput, ApiError> {
     let output = bounded_compiler_worker(
+        permit,
         value(NotesWorkerRequest { input, request })?,
         true,
         transport.clone(),
@@ -1218,14 +1242,25 @@ async fn notes_edit_from_worker_with(
         .map_err(|_| ApiError::internal(UiMessage::error_notes_dependency_receipt_invalid()))
 }
 
+fn spawn_admitted_compiler_worker(
+    permit: OwnedSemaphorePermit,
+    worker: impl std::future::Future<Output = Result<Value, ApiError>> + Send + 'static,
+) -> JoinHandle<Result<Value, ApiError>> {
+    // The process owner keeps admission until it has handled the worker's
+    // terminal outcome, even if its HTTP caller or deadline stops waiting.
+    crate::work::spawn(async move {
+        let _permit = permit;
+        worker.await
+    })
+}
+
 async fn bounded_compiler_worker(
+    permit: OwnedSemaphorePermit,
     input: Value,
     notes_edit: bool,
     transport: compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
-    // Own the whole process future independently of an HTTP caller. Dropping
-    // that caller cannot discard a live child or its final kill/wait receipt.
-    crate::work::spawn(owned_compiler_worker(input, notes_edit, transport))
+    spawn_admitted_compiler_worker(permit, owned_compiler_worker(input, notes_edit, transport))
         .await
         .map_err(|_| {
             let mut failure =
@@ -1465,7 +1500,12 @@ mod worker_capture_tests {
             timeout,
         )
         .unwrap();
+        let permit = Arc::new(tokio::sync::Semaphore::new(1))
+            .acquire_owned()
+            .await
+            .unwrap();
         let error = bounded_compiler_worker(
+            permit,
             serde_json::json!({"padding":"x".repeat(32*1024*1024)}),
             notes,
             transport,
@@ -1491,6 +1531,46 @@ mod worker_capture_tests {
         assert_eq!(error.code, public);
         assert!(facts.exit.is_some());
     }
+    #[tokio::test]
+    async fn abandoned_compiler_waiter_leaves_admission_with_the_worker() {
+        let gate = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = gate.clone().try_acquire_owned().unwrap();
+        let (entered, running) = tokio::sync::oneshot::channel();
+        let (finish, released) = tokio::sync::oneshot::channel();
+        let waiter = tokio::spawn(async move {
+            spawn_admitted_compiler_worker(permit, async move {
+                entered.send(()).unwrap();
+                released.await.unwrap();
+                Ok(Value::Null)
+            })
+            .await
+        });
+
+        let deadline = Duration::from_secs(5);
+        tokio::time::timeout(deadline, running)
+            .await
+            .unwrap()
+            .unwrap();
+        waiter.abort();
+        assert!(matches!(waiter.await, Err(error) if error.is_cancelled()));
+        assert!(matches!(
+            gate.clone().try_acquire_owned(),
+            Err(tokio::sync::TryAcquireError::NoPermits)
+        ));
+
+        finish.send(()).unwrap();
+        let next = tokio::time::timeout(deadline, gate.clone().acquire_owned())
+            .await
+            .unwrap()
+            .unwrap();
+        let output = spawn_admitted_compiler_worker(next, async { Ok(json!({"completed": true})) })
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(output["completed"], true);
+        assert_eq!(gate.available_permits(), 1);
+    }
+
     #[tokio::test]
     async fn original_stream_bytes_survive_invalid_utf8_and_real_eof() {
         let raw = vec![0xff, b'a', 0, b'\n'];

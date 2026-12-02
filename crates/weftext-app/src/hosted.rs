@@ -1055,7 +1055,7 @@ async fn preview(
     })
     .await?;
     // Queue capacity is bounded; await does not hold the authorization/writer lock.
-    let _permit = state.render_gate.try_acquire().map_err(|_| {
+    let permit = state.render_gate.clone().try_acquire_owned().map_err(|_| {
         ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "busy",
@@ -1064,7 +1064,7 @@ async fn preview(
     })?;
     let output = worker_failure::observe_hosted_result(
         worker_failure::HostedContext::Preview,
-        render_worker_with(input, &state.workers).await,
+        render_worker_with(permit, input, &state.workers).await,
     );
     locked(&state, move |inner| {
         let (actor, session, _) = inner.session(&auth, &req.session_id)?;

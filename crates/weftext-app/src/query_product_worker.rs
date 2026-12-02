@@ -103,12 +103,10 @@ pub(super) async fn run(
         frozen_files: frozen_files.as_ref(),
         query_sources,
     })?;
-    // Keep the render permit until the owned process has finished, including
-    // when the HTTP caller gives up waiting for this batch.
-    let output = crate::work::spawn(async move {
-        let _permit = permit;
-        owned_compiler_worker(payload, false, compiler_worker::Transport::default()).await
-    })
+    let output = spawn_admitted_compiler_worker(
+        permit,
+        owned_compiler_worker(payload, false, compiler_worker::Transport::default()),
+    )
     .await
     .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))??;
     let output: BatchOutput = serde_json::from_value(output)

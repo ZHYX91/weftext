@@ -439,9 +439,11 @@ async fn validate_processing_origin(
     let read_root = root.clone();
     let original_base = origin.base_id.clone();
     let original_path = root.join(".weftext-settings.json");
-    let mut document = core_call(state, move |core| {
-        core.validate_snapshot(&read_root, original_path, &original_base)?;
-        core.read_config(read_root, weftext_core::ConfigRole::WorkspaceSettings)
+    let (mut document, _evidence) = capture_readonly(state, move |capture| {
+        capture
+            .core
+            .validate_snapshot(&read_root, original_path, &original_base)?;
+        capture.read_config(&read_root, weftext_core::ConfigRole::WorkspaceSettings)
     })
     .await?;
     if origin
@@ -5009,12 +5011,19 @@ mod tests {
             ..Default::default()
         };
         options.allowlist.push("本次个人词条".into());
-        assert!(
-            validate_processing_origin(&state, &context, &options)
-                .await
-                .unwrap()
-                .is_some()
-        );
+        let revalidated = validate_processing_origin(&state, &context, &options)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(revalidated.base_id, installed.base_id);
+        assert_eq!(revalidated.bytes, installed.bytes);
+        assert_eq!(revalidated.revision, installed.revision);
+        let read_root = root.clone();
+        core_call(&state, move |core| {
+            core.validate_snapshot(read_root, revalidated.path, &revalidated.base_id)
+        })
+        .await
+        .unwrap();
         assert_eq!(options.allowlist, ["本次个人词条"]);
         core_call(&state, move |core| {
             let before = core.read_config(&root, weftext_core::ConfigRole::WorkspaceSettings)?;

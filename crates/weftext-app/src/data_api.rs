@@ -11,7 +11,9 @@ use std::{
     fmt,
     path::Path,
 };
-use weftext_core::{ConfigRole, OperationIntent, OperationRequest as CoreOperationRequest};
+use weftext_core::{
+    ConfigDocument, ConfigRole, OperationIntent, OperationRequest as CoreOperationRequest,
+};
 use weftext_data::{NativeValue, Schema, ValuePath};
 use weftext_messages::UiMessage;
 
@@ -215,32 +217,43 @@ struct SchemaSource {
     base_id: Option<String>,
 }
 
+/// Local schema values own their captured bytes and revision. Callers that
+/// need a witness acquire it separately in their original cut or write Plan.
+fn read_schema_value<T>(
+    core: &mut Core,
+    root: &Path,
+    consume: impl FnOnce(ConfigDocument) -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    let document = core.read_config(root, ConfigRole::Schema)?;
+    core.release_snapshot_bases(std::slice::from_ref(&document.base_id));
+    consume(document)
+}
+
 /// Core's guarded config role is the sole configuration read path. An ordinary
 /// source can use the bundled schema read-only; it cannot install library config.
 fn schema_source(core: &mut Core, root: &Path) -> Result<SchemaSource, CoreError> {
-    match core.read_config(root, ConfigRole::Schema) {
-        Ok(document) => {
-            let source = document
-                .bytes
-                .as_ref()
-                .map(|bytes| String::from_utf8(bytes.clone()))
-                .transpose()
-                .map_err(|_| {
-                    CoreError::new(
-                        "invalidSchema",
-                        UiMessage::error_api_data_schema_configuration_encoding(),
-                    )
-                })?
-                .unwrap_or_else(|| BUNDLED_SCHEMA_SOURCE.to_owned());
-            Ok(SchemaSource {
-                source,
-                before: document.bytes,
-                role_ref: Some(document.role_ref),
-                revision: document.revision,
-                can_install: true,
-                base_id: Some(document.base_id),
-            })
-        }
+    match read_schema_value(core, root, |document| {
+        let source = document
+            .bytes
+            .as_ref()
+            .map(|bytes| String::from_utf8(bytes.clone()))
+            .transpose()
+            .map_err(|_| {
+                CoreError::new(
+                    "invalidSchema",
+                    UiMessage::error_api_data_schema_configuration_encoding(),
+                )
+            })?
+            .unwrap_or_else(|| BUNDLED_SCHEMA_SOURCE.to_owned());
+        Ok(SchemaSource {
+            source,
+            before: document.bytes,
+            role_ref: Some(document.role_ref),
+            revision: document.revision,
+            can_install: true,
+            base_id: None,
+        })
+    }) {
         Err(error) if error.code == "unadmittedLibrary" => {
             // Validate the selected root through Core. Do not probe config files
             // independently or manufacture a managed library identity.
@@ -254,7 +267,7 @@ fn schema_source(core: &mut Core, root: &Path) -> Result<SchemaSource, CoreError
                 base_id: None,
             })
         }
-        Err(error) => Err(error),
+        result => result,
     }
 }
 
@@ -1878,27 +1891,34 @@ fn freeze_query_definitions(
     frozen: &mut FrozenQuery,
     parameters: BTreeMap<String, NativeValue>,
 ) -> Result<(), CoreError> {
-    freeze_query_definitions_with_draft(core, frozen, parameters, None)
+    freeze_query_definitions_with_occurrence(core, frozen, parameters, None)
 }
 
-fn freeze_query_definitions_with_draft(
+/// The note containing this occurrence. Definition authoring validates in its
+/// own occurrence; a later call binds the caller's occurrence independently.
+struct QueryOccurrence<'a> {
+    owner: &'a str,
+    draft_source: Option<&'a str>,
+}
+
+fn freeze_query_definitions_with_occurrence(
     core: &mut Core,
     frozen: &mut FrozenQuery,
     parameters: BTreeMap<String, NativeValue>,
-    draft: Option<(&str, &str)>,
+    occurrence: Option<QueryOccurrence<'_>>,
 ) -> Result<(), CoreError> {
-    let result = freeze_query_definitions_with_draft_inner(core, frozen, parameters, draft);
+    let result = freeze_query_definitions_inner(core, frozen, parameters, occurrence.as_ref());
     if result.is_err() {
         release_query_cuts(core, &frozen_query_cut_ids(frozen));
     }
     result
 }
 
-fn freeze_query_definitions_with_draft_inner(
+fn freeze_query_definitions_inner(
     core: &mut Core,
     frozen: &mut FrozenQuery,
     parameters: BTreeMap<String, NativeValue>,
-    draft: Option<(&str, &str)>,
+    occurrence: Option<&QueryOccurrence<'_>>,
 ) -> Result<(), CoreError> {
     let mut context = weftext_data::FrozenAdvancedInput {
         parameters,
@@ -1959,7 +1979,9 @@ fn freeze_query_definitions_with_draft_inner(
                 weftext_data::DefinitionSelection::Current { key }
                 | weftext_data::DefinitionSelection::Pinned { key, .. } => key,
             };
-            let local_draft = draft.filter(|(owner, _)| *owner == note.entity_key);
+            let local_draft = occurrence
+                .filter(|host| host.owner == note.entity_key)
+                .and_then(|host| host.draft_source);
             if (local_draft.is_none()
                 || matches!(
                     dependency.selection,
@@ -1986,17 +2008,15 @@ fn freeze_query_definitions_with_draft_inner(
                             history: vec![weftext_data::DefinitionRevision {
                                 revision: local_draft.map_or_else(
                                     || note.revision.clone(),
-                                    |(_, source)| {
+                                    |source| {
                                         format!(
                                             "draft-source:{}",
                                             weftext_engine::source_hash(source)
                                         )
                                     },
                                 ),
-                                source: local_draft.map_or_else(
-                                    || note.source.clone(),
-                                    |(_, source)| source.to_owned(),
-                                ),
+                                source: local_draft
+                                    .map_or_else(|| note.source.clone(), str::to_owned),
                                 current: true,
                             }],
                         });
@@ -2089,13 +2109,13 @@ fn freeze_query_definitions_with_draft_inner(
                 weftext_data::query_read_requirements(&frozen.plan, &frozen.schema, &context)
                     .map_err(|error| CoreError::from_data("invalidQuery", error))?;
             if demands.host_note {
-                let (owner, _) = draft.ok_or_else(|| {
+                let host = occurrence.ok_or_else(|| {
                     CoreError::new(
                         "queryHostRequired",
                         UiMessage::error_data_query_host_note_required(),
                     )
                 })?;
-                context.host_note = Some(owner.to_owned());
+                context.host_note = Some(host.owner.to_owned());
             }
             if demands.tag_structure {
                 if !frozen
@@ -2910,6 +2930,7 @@ async fn draft_definition(
                 UiMessage::error_api_data_draft_owner_changed(),
             ));
         }
+        let owner = definition_host(&inventory, entry.node_id.as_deref())?;
         for definition in weftext_data::saved_queries(&req.source)
             .map_err(|e| CoreError::from_data("invalidQueryDefinition", e))?
         {
@@ -2943,7 +2964,15 @@ async fn draft_definition(
             core.reserve_definition_key(&loc.root, &loc.path, &current.base_id, &req.operation_id)?;
         let context = query_snapshot(core, &loc.root.to_string_lossy(), req.plan.clone())?;
         let context = with_temporary_frozen_query(core, context, |core, context| {
-            freeze_query_definitions(core, context, BTreeMap::new())?;
+            freeze_query_definitions_with_occurrence(
+                core,
+                context,
+                BTreeMap::new(),
+                Some(QueryOccurrence {
+                    owner: &owner,
+                    draft_source: None,
+                }),
+            )?;
             Ok(context.input.advanced.take().unwrap_or_default())
         })?;
         let patch = weftext_data::insert_saved_query_at(
@@ -3034,6 +3063,7 @@ async fn save_definition(
                 UiMessage::error_api_data_draft_owner_identity_required(),
             ));
         }
+        let owner = definition_host(&inventory, Some(&node_id))?;
         let (config, resolved) = resolved_schema(core, &loc.root)?;
         let schema_revision = config.revision.clone().ok_or_else(|| {
             CoreError::new(
@@ -3073,7 +3103,15 @@ async fn save_definition(
             query_snapshot(core, &loc.root.to_string_lossy(), req.plan.clone())?;
         let definition_context =
             with_temporary_frozen_query(core, definition_context, |core, context| {
-                freeze_query_definitions(core, context, BTreeMap::new())?;
+                freeze_query_definitions_with_occurrence(
+                    core,
+                    context,
+                    BTreeMap::new(),
+                    Some(QueryOccurrence {
+                        owner: &owner,
+                        draft_source: None,
+                    }),
+                )?;
                 Ok(context.input.advanced.take().unwrap_or_default())
             })?;
         let patch = weftext_data::upsert_saved_query_with_context(
@@ -3133,6 +3171,19 @@ async fn save_definition(
     })
     .await?;
     definition_write_response(&state, write, serial, &before_source)
+}
+
+fn definition_host(
+    inventory: &weftext_core::Inventory,
+    node: Option<&str>,
+) -> Result<String, CoreError> {
+    let (Some(workspace), Some(node)) = (inventory.workspace_id.as_deref(), node) else {
+        return Err(CoreError::new(
+            "identityConflict",
+            UiMessage::error_api_data_current_definition_owner_required(),
+        ));
+    };
+    Ok(format!("weftext-node://{workspace}/{node}"))
 }
 
 type DefinitionWrite = (
@@ -3318,8 +3369,8 @@ fn freeze_embedded_query(
         )
     })?;
     let owner_ref = format!("weftext-node://{workspace}/{node}");
-    let current_config = core.read_config(root, ConfigRole::Schema)?;
-    if current_config.role_ref != binding.schema {
+    let current_role = read_schema_value(core, Path::new(root), |config| Ok(config.role_ref))?;
+    if current_role != binding.schema {
         return Err(CoreError::new(
             "schemaUnavailable",
             UiMessage::error_api_data_query_schema_authority_mismatch(),
@@ -3359,7 +3410,15 @@ fn freeze_embedded_query(
         base_id: None,
     };
     let mut frozen = query_render_snapshot(core, root, plan, Some((config, baseline)))?;
-    freeze_query_definitions_with_draft(core, &mut frozen, parameters, Some((&owner_ref, source)))?;
+    freeze_query_definitions_with_occurrence(
+        core,
+        &mut frozen,
+        parameters,
+        Some(QueryOccurrence {
+            owner: &owner_ref,
+            draft_source: Some(source),
+        }),
+    )?;
     frozen.versions.push(json!({"role":"draftDefinition","owner":owner_ref,"sourceHash":weftext_engine::source_hash(source)}));
     Ok(frozen)
 }
@@ -3461,8 +3520,9 @@ async fn run_definition(
                 weftext_data::DefinitionSelection::Current { .. } => "current",
                 weftext_data::DefinitionSelection::Pinned { .. } => "pinned",
             };
-            let current_config = core.read_config(&req.root, ConfigRole::Schema)?;
-            if current_config.role_ref != definition.binding.schema {
+            let current_role =
+                read_schema_value(core, Path::new(&req.root), |config| Ok(config.role_ref))?;
+            if current_role != definition.binding.schema {
                 return Err(CoreError::new(
                     "schemaUnavailable",
                     UiMessage::error_api_data_saved_query_schema_authority_mismatch(),
@@ -4536,6 +4596,39 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
+    async fn local_schema_value_reads_release_their_own_base_after_capture() {
+        let (_directory, state, root) = fixture();
+        install_bundled_schema(&state, &root).await;
+        ok(core_call(&state, move |core| {
+            let root = Path::new(&root);
+            let retained = core.read_config(root, ConfigRole::Schema)?;
+            let value = read_schema_value(core, root, Ok)?;
+            assert_eq!(value.bytes, retained.bytes);
+            assert_eq!(value.revision, retained.revision);
+            assert!(value.revision.is_some());
+            assert_eq!(value.role_ref, retained.role_ref);
+            assert!(core.snapshot_witness(&value.base_id).is_err());
+
+            let mut failed_base = String::new();
+            let failed = read_schema_value::<()>(core, root, |value| {
+                failed_base = value.base_id;
+                Err(CoreError::new(
+                    "invalidSchema",
+                    UiMessage::error_api_data_schema_configuration_encoding(),
+                ))
+            });
+            assert_eq!(failed.err().unwrap().code, "invalidSchema");
+            assert!(!failed_base.is_empty());
+            assert!(core.snapshot_witness(&failed_base).is_err());
+            assert!(core.snapshot_witness(&retained.base_id).is_ok());
+            core.release_snapshot_bases(&[retained.base_id]);
+            Ok(())
+        })
+        .await);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
     async fn schema_prepare_install_checks_exact_base_and_external_changes() {
         let (_directory, state, root) = fixture();
         let Json(initial) = ok(schema(
@@ -4779,6 +4872,103 @@ mod tests {
             plan: status_plan(status),
             operation_id: uuid::Uuid::new_v4().to_string(),
         }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn local_definition_authoring_accepts_host_note_and_calls_use_the_occurrence() {
+        let (_directory, state, root) = fixture();
+        install_bundled_schema(&state, &root).await;
+        let mut docs = Vec::new();
+        for name in ["Definition", "Occurrence"] {
+            let Json(captured) = ok(capture(
+                State(state.clone()),
+                crate::RequestJson(task_capture(&root, name, &uuid::Uuid::new_v4().to_string())),
+            )
+            .await);
+            assert_eq!(captured["status"], "committed");
+            docs.push(captured["document"].clone());
+        }
+        let [definition, occurrence] = docs.as_slice() else {
+            unreachable!()
+        };
+        let node_ref = |doc: &Value| {
+            format!(
+                "weftext-node://{}/{}",
+                doc["workspaceId"].as_str().unwrap(),
+                doc["nodeId"].as_str().unwrap(),
+            )
+        };
+        let plan: weftext_data::QueryPlan = serde_json::from_value(json!({
+            "where": "self == host.note", "select": [{"name": "node", "expr": "self"}]
+        }))
+        .unwrap();
+        let mut save = definition_request(
+            definition,
+            definition["source"].as_str().unwrap().into(),
+            None,
+            "open",
+        );
+        save.plan = plan.clone();
+        let Json(saved) = ok(save_definition(State(state.clone()), crate::RequestJson(save)).await);
+        let committed_source = saved["committedSource"].as_str().unwrap();
+        let saved_occurrence = weftext_data::embedded_queries(committed_source)
+            .pop()
+            .unwrap();
+        let selection = weftext_data::DefinitionSelection::Current {
+            key: saved_occurrence.key.clone().unwrap(),
+        };
+
+        let source = occurrence["source"].as_str().unwrap();
+        let mut draft = definition_request(occurrence, source.to_owned(), None, "open");
+        draft.plan = plan;
+        let Json(preview) = ok(draft_definition(
+            State(state.clone()),
+            crate::RequestJson(DraftDefinitionRequest {
+                at: source.len(),
+                request: draft,
+            }),
+        )
+        .await);
+        assert_eq!(preview["draftOnly"], true);
+        let path = PathBuf::from(occurrence["path"].as_str().unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+        let call = weftext_data::QueryPlan {
+            advanced: Some(weftext_data::QueryAdvanced {
+                call: Some(weftext_data::QueryCall {
+                    owner: node_ref(definition),
+                    selection: selection.clone(),
+                    arguments: BTreeMap::new(),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let result = ok(run_embedded_query(
+            &state,
+            root.clone(),
+            path,
+            source.to_owned(),
+            call,
+            saved_occurrence.binding.unwrap(),
+            BTreeMap::new(),
+        )
+        .await);
+        assert_eq!(result["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(result["rows"][0]["entityKey"], node_ref(occurrence));
+
+        let standalone = run_definition(
+            State(state),
+            crate::RequestJson(DefinitionRunRequest {
+                root,
+                owner: node_ref(definition),
+                selection,
+                parameters: BTreeMap::new(),
+            }),
+        )
+        .await;
+        assert_eq!(standalone.err().unwrap().code, "queryHostRequired");
     }
 
     #[cfg(windows)]

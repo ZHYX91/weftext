@@ -831,11 +831,13 @@ async fn edit(
         .await?;
         let cleanup_cut = cut_id.clone();
         let result = async {
-            let _permit =
-                state.render_gate.acquire().await.map_err(|_| {
-                    ApiError::internal(UiMessage::error_compile_service_unavailable())
-                })?;
-            let receipt = super::notes_edit_worker(frozen, engine_req).await?;
+            let permit = state
+                .render_gate
+                .clone()
+                .acquire_owned()
+                .await
+                .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))?;
+            let receipt = super::notes_edit_worker(permit, frozen, engine_req).await?;
             let guard_root = original_loc.root.clone();
             // Only the worker's actual current/proposed World reads participate.
             // Core qualifies them against the original cut, including absences.
