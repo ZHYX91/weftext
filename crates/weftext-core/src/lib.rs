@@ -62,6 +62,7 @@ mod inventory;
 mod journal;
 mod library_creation;
 mod local_operation;
+mod managed_save_recovery;
 mod original_delivery;
 pub use library_creation::{
     InitialLibraryStyle, InitialRootNote, LibraryCreateOptions, root_query_presets,
@@ -110,6 +111,9 @@ use backend::{FileIdentity, FileStamp, ParentGuard, stamp};
 pub use inventory::validate_library_rules;
 pub use inventory::{Inventory, InventoryEntry, InventoryResource};
 pub use journal::RecoveryInfo;
+pub use managed_save_recovery::{
+    ManagedSaveCandidate, ManagedSaveCandidates, ManagedSaveDisposition,
+};
 pub use operations::search::{LibrarySearchNote, LibrarySearchPage};
 pub use operations::{
     AdmittedCompileSnapshot, AdmittedSnapshot, ConfigDocument, ConfigRole, FileChange,

@@ -643,6 +643,8 @@ HTTP and native Draft writes require a strictly increasing `inputRevision` for t
 
 After the active original Session receives a qualified ordinary-save result, the client advances the Draft's known basis to that result's exact `baseId`, preserving input and its identity from the response interval. Consecutive saves then use the basis actually observed. Original-operation recovery through another Session or alias cannot borrow a returned new Base to qualify an unknown basis; it retains the original basis for explicit comparison or recovery.
 
+When a trusted local host already knows the expected managed note, Core can discover its original Save operation IDs before opening an editor Session. It checks the current physical object, committed Birth and placement, original scope and exact Plan. The result lists at most 32 operation IDs and their committed, resolved or recovery-pending dispositions. An exact-ID lookup can reach an older qualifying Plan. A missing ID remains unconfirmed, and a candidate ID alone does not decide recovery or authorize an edit.
+
 An unversioned ordinary save is reserved for synchronous producers without an ordered Draft, such as a separate CLI Session; it cannot borrow an interactive Session's ACK. History restoration uses its explicit original request and complete Draft protection rather than pretending to be ordinary author input. Original-ID retry, independent producers, Undo and same-value ABA retain their boundaries. Old fileSave originals remain intact and missing proof is not silently upgraded. Product and fault-injection evidence must identify the actual candidate.
 
 ### v0.7 original journal layout and sustainable reads (development slice)

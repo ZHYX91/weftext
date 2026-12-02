@@ -1016,17 +1016,20 @@ impl Core {
         published
     }
     pub(crate) fn commit_sequence(&self, id: &str) -> Result<u64> {
-        self.committed_record(id)?
-            .map(|record| record.commit_sequence)
-            .ok_or_else(|| {
-                CoreError::new(
-                    "identityPending",
-                    weftext_messages::UiMessage::error_core_backend_accepted_decision_missing(),
-                )
-            })
+        self.commit_sequence_if_present(id)?.ok_or_else(|| {
+            CoreError::new(
+                "identityPending",
+                weftext_messages::UiMessage::error_core_backend_accepted_decision_missing(),
+            )
+        })
+    }
+    pub(crate) fn commit_sequence_if_present(&self, id: &str) -> Result<Option<u64>> {
+        Ok(self
+            .committed_record(id)?
+            .map(|record| record.commit_sequence))
     }
     pub(crate) fn committed(&self, id: &str) -> Result<bool> {
-        Ok(self.committed_record(id)?.is_some())
+        Ok(self.commit_sequence_if_present(id)?.is_some())
     }
     pub(crate) fn committed_plans(&self) -> Result<Vec<&Plan>> {
         self.backend.check_path(&self.data_dir)?;
