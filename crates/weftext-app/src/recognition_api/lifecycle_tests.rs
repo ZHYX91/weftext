@@ -272,24 +272,25 @@ async fn original_recognition_result_reopens_as_a_writable_local_author() {
     assert_ne!(reopened["sessionId"], id);
     assert_eq!(reopened["source"], source);
     assert_eq!(reopened["nodeId"], node["nodeId"]);
-    let core = state.core.lock().unwrap();
-    assert_eq!(
-        core.list_history(reopened["sessionId"].as_str().unwrap())
-            .unwrap()
-            .versions
-            .len(),
-        before + 1
-    );
-    assert_eq!(
-        core.inventory(&root)
-            .unwrap()
-            .entries
-            .into_iter()
-            .filter(|entry| entry.node_id.as_deref() == node["nodeId"].as_str())
-            .count(),
-        1
-    );
-    drop(core);
+    {
+        let core = state.core.lock().unwrap();
+        assert_eq!(
+            core.list_history(reopened["sessionId"].as_str().unwrap())
+                .unwrap()
+                .versions
+                .len(),
+            before + 1
+        );
+        assert_eq!(
+            core.inventory(&root)
+                .unwrap()
+                .entries
+                .into_iter()
+                .filter(|entry| entry.node_id.as_deref() == node["nodeId"].as_str())
+                .count(),
+            1
+        );
+    }
 
     let permissions = std::fs::metadata(&path).unwrap().permissions();
     let mut read_only = permissions.clone();

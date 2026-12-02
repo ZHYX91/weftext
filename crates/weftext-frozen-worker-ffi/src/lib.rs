@@ -31,17 +31,7 @@ pub unsafe extern "C" fn weftext_frozen_worker_v1(
     write: Option<Output>,
 ) -> u32 {
     // SAFETY: forwarded with the same pointer and callback contract.
-    unsafe {
-        dispatch(
-            abi,
-            role,
-            input,
-            length,
-            context,
-            write,
-            |role, original, writer| frozen_worker::run(role, original, writer),
-        )
-    }
+    unsafe { dispatch(abi, role, input, length, context, write, frozen_worker::run) }
 }
 
 unsafe fn dispatch(
