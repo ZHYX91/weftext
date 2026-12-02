@@ -1,4 +1,5 @@
 import type { AuthorInputFactory, AuthorInputSession, AuthorInputSnapshot } from "./author-input";
+import { appendRecoveryText, recoveryFieldLabel } from "./capture-recovery-view";
 import { CaptureController, type CaptureMutableRecord } from "./capture-controller";
 import type { CaptureAdvancedControls } from "./capture-form";
 import { captureString, captureText, restoreCaptureField, type CaptureInput, type CaptureRawInput } from "./capture-draft-state";
@@ -84,8 +85,9 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
         continue;
       }
       if(!this.currentBasis(input)){
-        const copy=ui("textarea","data-input");copy.readOnly=true;copy.value=JSON.stringify(stored.valueState);
-        row.append(ui("p","data-warning",message("capture.rawRetained")),copy,action(message("nativeEditor.removeMember"),()=>{this.collectOwnedRaw();this.controller.retireRaw(field.id,[],"schema");const next=this.controller.state.input;next.fields=next.fields.filter(value=>value.fieldId!==field.id);this.controller.edit(next);this.render(true);}));continue;
+        row.append(ui("p","data-warning",message("capture.rawRetained")));
+        appendRecoveryText(row,field.id,JSON.stringify(stored.valueState));
+        row.append(action(message("nativeEditor.removeMember"),()=>{this.collectOwnedRaw();this.controller.retireRaw(field.id,[],"schema");const next=this.controller.state.input;next.fields=next.fields.filter(value=>value.fieldId!==field.id);this.controller.edit(next);this.render(true);}));continue;
       }
       let initial:NativeValue;
       try{initial=restoreCaptureField(stored,input,{fieldId:field.id,schemaRef:this.view.schemaRef,semanticDigest:this.view.semanticDigest});}
@@ -104,8 +106,9 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
     }
     const renderedIds=new Set(selected.map(item=>item.field.id));
     for(const stored of input.fields.filter(field=>!renderedIds.has(field.fieldId)||this.view.allowedFields&&!this.view.allowedFields.includes(field.fieldId))){
-      const row=ui("section","capture-field"),copy=ui("textarea","data-input");copy.readOnly=true;copy.value=JSON.stringify(stored.valueState);
-      row.append(ui("p","",stored.fieldId),ui("p","data-warning",message("capture.rawRetained")),copy,action(message("nativeEditor.removeMember"),()=>{this.controller.retireRaw(stored.fieldId,[],"schema");const next=this.controller.state.input;next.fields=next.fields.filter(field=>field.fieldId!==stored.fieldId);this.controller.edit(next);this.render(true);}));this.fields.append(row);
+      const row=ui("section","capture-field");
+      row.append(ui("p","data-warning",message("capture.rawRetained")));appendRecoveryText(row,stored.fieldId,JSON.stringify(stored.valueState));
+      row.append(action(message("nativeEditor.removeMember"),()=>{this.controller.retireRaw(stored.fieldId,[],"schema");const next=this.controller.state.input;next.fields=next.fields.filter(field=>field.fieldId!==stored.fieldId);this.controller.edit(next);this.render(true);}));this.fields.append(row);
     }
     this.renderRecovery();
   }
@@ -136,7 +139,7 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
     const input=this.controller.state.input,retained=[...input.detachedRawInputs.map(entry=>entry.input),...input.rawInputs.filter(raw=>raw.binding==="copyOnly" || !this.views.has(raw.fieldId) || this.unrestored.has(this.rawKey(raw)))];
     if(retained.length)this.recovery.append(ui("p","data-help",message("capture.rawRetained")));
     for(const raw of retained) {
-      const text=ui("textarea","data-input");text.readOnly=true;text.value=captureString(raw.text);this.recovery.append(ui("p","",raw.fieldId),text);
+      appendRecoveryText(this.recovery,recoveryFieldLabel(raw),captureString(raw.text));
     }
   }
   collectOwnedRaw():void {

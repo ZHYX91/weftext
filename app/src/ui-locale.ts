@@ -1,4 +1,4 @@
-import { messageParamTypes, type MessageKey, type MessageParamsMap } from "./ui-messages";
+import { messageParamsByNamespace, type MessageKey, type MessageParameterTypes, type MessageParamsMap } from "./ui-messages";
 import { parseStrictJson } from "./strict-json";
 export type UiLocale = "zh-CN" | "en-US";
 export type { MessageKey } from "./ui-messages";
@@ -75,6 +75,18 @@ type LocalMessageArgs<K extends MessageKey> = {
         params: LocalMessageParams<P>
     ];
 }[K];
+const noMessageParameters: MessageParameterTypes = Object.freeze({});
+function parameterTypesFor(key: string): MessageParameterTypes | undefined {
+    const separator = key.lastIndexOf(".");
+    if (separator < 1)
+        return;
+    const namespace = key.slice(0, separator), leaf = key.slice(separator + 1);
+    if (!Object.hasOwn(messageParamsByNamespace, namespace))
+        return;
+    const names = messageParamsByNamespace[namespace];
+    if (Object.hasOwn(names, leaf))
+        return names[leaf] ?? noMessageParameters;
+}
 export function message<K extends MessageKey>(key: K, ...args: MessageArgs<K>): UiMessage<K> {
     const spec = parseUiMessage({ key, params: args[0] ?? {} });
     if (!spec)
@@ -83,12 +95,12 @@ export function message<K extends MessageKey>(key: K, ...args: MessageArgs<K>): 
 }
 /** A local display may quote exact author UTF-16. It is never a wire-message payload. */
 export function displayMessage<K extends MessageKey>(key: K, ...args: LocalMessageArgs<K>): LocalDisplayMessage {
-    const params = args[0] ?? {}, expected: Readonly<Record<string, string>> = messageParamTypes[key];
+    const params = args[0] ?? {}, expected = parameterTypesFor(key);
     if (!expected || Object.keys(params).length !== Object.keys(expected).length)
         throw new Error(`Invalid display message parameters: ${key}`);
     for (const [name, type] of Object.entries(expected)) {
         const value = (params as Readonly<Record<string, unknown>>)[name];
-        if (type === "text" ? !isUiText(value) : type === "integer" ? typeof value !== "number" || !Number.isSafeInteger(value) : typeof value !== "number" || !Number.isFinite(value))
+        if (type === "text" ? !isUiText(value) : typeof value !== "number" || !Number.isSafeInteger(value))
             throw new Error(`Invalid display message parameter: ${key}.${name}`);
     }
     const spec = { key, params: Object.freeze({ ...params }) };
@@ -134,16 +146,18 @@ export function parseUiMessage(value: unknown): UiMessage | undefined {
     })[LOCAL_DISPLAY])
         return;
     const wire = value as Record<string, unknown>;
-    if (Object.keys(wire).sort().join(",") !== "key,params" || typeof wire.key !== "string" || !Object.hasOwn(messageParamTypes, wire.key) || !wire.params || typeof wire.params !== "object" || Array.isArray(wire.params))
+    if (Object.keys(wire).sort().join(",") !== "key,params" || typeof wire.key !== "string" || !wire.params || typeof wire.params !== "object" || Array.isArray(wire.params))
         return;
     const key = wire.key as MessageKey, params = wire.params as Record<string, unknown>;
-    const expected: Readonly<Record<string, string>> = messageParamTypes[key];
+    const expected = parameterTypesFor(key);
+    if (!expected)
+        return;
     const actualKeys = Object.keys(params).sort(), expectedKeys = Object.keys(expected).sort();
     if (actualKeys.length !== expectedKeys.length || actualKeys.some((name, index) => name !== expectedKeys[index]))
         return;
     for (const [name, type] of Object.entries(expected)) {
         const item = params[name];
-        if (type === "text" ? typeof item !== "string" || !isUnicodeScalarText(item) : type === "integer" ? typeof item !== "number" || !Number.isSafeInteger(item) : typeof item !== "number" || !Number.isFinite(item))
+        if (type === "text" ? typeof item !== "string" || !isUnicodeScalarText(item) : typeof item !== "number" || !Number.isSafeInteger(item))
             return;
     }
     const parsed = { key, params: Object.freeze({ ...params }) };

@@ -2,13 +2,14 @@ import { CaptureForm, type CaptureAdvancedControls } from "./capture-form";
 import { CaptureFields, type CaptureSchemaView } from "./capture-fields";
 import { CaptureCloseGuard } from "./capture-close";
 import { LocalCaptureSession, type LocalCaptureOptions, type CaptureResultIdentity } from "./capture-local";
-import { captureAuthorInput, captureString, captureText, captureTextSlots, observeCaptureText, type CaptureInput, type CaptureTransport } from "./capture-draft-state";
+import { captureAuthorInput, captureString, captureText, observeCaptureText, type CaptureInput, type CaptureTransport } from "./capture-draft-state";
 import { PersonalControlInput } from "./personal-control-input";
+import { appendRecoveryInput, appendRecoveryProposal } from "./capture-recovery-view";
 import { captureTransportInput } from "./capture-author-outbox";
 import { PersonalInputRecovery, type CaptureTransportInput } from "./personal-input-recovery";
 import type { AuthorInputFactory } from "./author-input";
 import { action, ui, type DataSchema } from "./native-value-form";
-import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError, type UiText } from "./ui-locale";
+import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError } from "./ui-locale";
 
 export interface CaptureMountPorts {
   request:CaptureTransport;
@@ -105,8 +106,13 @@ export async function mountLocalCapture(host:HTMLElement,ports:CaptureMountPorts
   function renderOwnRecovery():void {
     replaceUiChildren(retained);
     const input=session.controller.state.input;
-    if(session.controller.state.draft.inputCut==="authorOnly")for(const [slot,proofs]of Object.entries(input.authorTexts))for(const proof of proofs){const copy=ui("textarea","data-input");copy.readOnly=true;copy.value=captureString(proof.text);retained.append(ui("p","",slot),copy);}
-    for(const proposal of session.unconfirmed){const section=ui("section");section.append(ui("p","",message("capture.rawRetained")));if(proposal.pending)section.append(ui("code","",proposal.pending.command.mutationId));for(const proofs of Object.values(proposal.input.texts))for(const proof of proofs){const copy=ui("textarea","data-input");copy.readOnly=true;copy.value=proof.text;section.append(copy);}section.append(action(message("common.cancel"),async()=>{try{await activity(async()=>{await session.discardUnconfirmed(proposal);renderOwnRecovery();});}catch(error){form?.showError(error);}}));retained.append(section);}
+    if(session.controller.state.draft.inputCut==="authorOnly") appendRecoveryInput(retained, captureTransportInput(captureAuthorInput(input)));
+    for(const proposal of session.unconfirmed){
+      const section=ui("section"); section.append(ui("p","",message("capture.rawRetained")));
+      appendRecoveryProposal(section,proposal);
+      section.append(ui("p","data-help",message("capture.discardRecoveryHelp")),action(message("capture.discardRecovery"),async()=>{try{await activity(async()=>{await session.discardUnconfirmed(proposal);renderOwnRecovery();});}catch(error){form?.showError(error);}}));
+      retained.append(section);
+    }
   }
   renderOwnRecovery();form.element.append(retained);
   const unloading=(event:BeforeUnloadEvent)=>{const current=session.controller.state;if(current.persisting||current.blocked||inputs.inspect().producers.some(producer=>producer.nativePending||producer.pendingDeliveries||producer.unapplied))event.preventDefault();};
@@ -120,24 +126,11 @@ export async function mountLocalCapture(host:HTMLElement,ports:CaptureMountPorts
 
 function renderCaptureCheckpoint(host: HTMLElement, saved: CaptureTransportInput, unconfirmed: LocalCaptureSession["unconfirmed"]): void {
   const preview = ui("section", "capture-recovery");
-  const slots = { name: message("capture.name"), title: message("capture.authorTitle"), body: message("capture.body"),
-    rootInput: message("capture.target"), parentInput: message("capture.parent"), parametersText: message("queryAdvanced.parametersLabel") };
   preview.append(ui("h2", "", message("home.captureCheckpoint")));
-  const seen = new Set<string>();
-  const append = (label: UiText, text: string, identity: string) => {
-    if (seen.has(identity)) return;
-    seen.add(identity);
-    const field = ui("label", "", label), copy = ui("textarea", "data-input");
-    copy.readOnly = true; copy.value = text; field.append(copy); preview.append(field);
-  };
-  for (const input of [saved, ...unconfirmed.flatMap(row => row.pending ? [row.pending.input, row.input] : [row.input])]) {
-    for (const slot of captureTextSlots) for (const proof of input.texts[slot]) {
-      append(slots[slot], proof.text, JSON.stringify([slot, proof.provenance, proof.text]));
-    }
-    for (const field of [...input.rawInputs, ...input.detachedRawInputs.map(entry => entry.input)]) {
-      append(field.fieldId, field.text, JSON.stringify([field.fieldId, field.valuePath, field.controlRole, field.provenance, field.text]));
-    }
-    if (input.bodyMode) append(message("capture.bodyMode"), input.bodyMode, JSON.stringify(["bodyMode", input.bodyMode]));
+  appendRecoveryInput(preview, saved);
+  for (const proposal of unconfirmed) {
+    const section = ui("section");
+    appendRecoveryProposal(section, proposal); preview.append(section);
   }
   replaceUiChildren(host, preview);
 }

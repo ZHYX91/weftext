@@ -13,7 +13,7 @@ const expectedKeys = (value, keys, description) => {
 };
 expectedKeys(catalog, ["version", "defaultLocale", "locales", "messages"], "UI catalog header");
 if (catalog.version !== 1 || catalog.defaultLocale !== "zh-CN" || JSON.stringify(catalog.locales) !== '["zh-CN","en-US"]') throw new Error("Unsupported UI catalog version/locales");
-const zh = {}, en = {}, parameterTypes = {}, params = [];
+const zh = {}, en = {}, parameterTypes = Object.create(null), params = [];
 for (const [key, entry] of Object.entries(catalog.messages)) {
   if (!/^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+$/.test(key)) throw new Error(`Invalid UI key ${key}`);
   expectedKeys(entry, ["zh-CN", "en-US", "params"], `UI message ${key}`);
@@ -26,11 +26,13 @@ for (const [key, entry] of Object.entries(catalog.messages)) {
     if (JSON.stringify(actual) !== JSON.stringify(names)) throw new Error(`UI parameter mismatch ${key}/${language}`);
   }
   zh[key] = entry["zh-CN"]; en[key] = entry["en-US"];
-  parameterTypes[key] = entry.params;
+  const separator = key.lastIndexOf(".");
+  const namespace = key.slice(0, separator), leaf = key.slice(separator + 1);
+  (parameterTypes[namespace] ??= Object.create(null))[leaf] = names.length ? entry.params : null;
   params.push(`  ${JSON.stringify(key)}: { ${Object.entries(entry.params).map(([name, type]) => `${name}: ${type === "text" ? "string" : "number"}`).join("; ")} };`);
 }
 const header = "// Generated from assets/ui-messages.json. Run node scripts/generate_ui_messages.mjs.\n";
-const generated = `${header}export type MessageKey = keyof MessageParamsMap;\nexport interface MessageParamsMap {\n${params.join("\n")}\n}\nexport const messageParamTypes = ${JSON.stringify(parameterTypes, null, 2)} as const;\n`;
+const generated = `${header}export type MessageKey = keyof MessageParamsMap;\nexport interface MessageParamsMap {\n${params.join("\n")}\n}\nexport type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;\nexport const messageParamsByNamespace: Readonly<Record<string, Readonly<Record<string, MessageParameterTypes | null>>>> = ${JSON.stringify(parameterTypes, null, 2)};\n`;
 const chinese = `${header}import type { MessageKey } from "./ui-messages";\n\nexport const zhCN: Readonly<Record<MessageKey, string>> = ${JSON.stringify(zh, null, 2)};\n`;
 const english = `${header}import type { MessageKey } from "./ui-messages";\n\nexport const enUS: Readonly<Record<MessageKey, string>> = ${JSON.stringify(en, null, 2)};\n`;
 for (const [file, content] of [[target, generated], [chineseTarget, chinese], [englishTarget, english]]) {

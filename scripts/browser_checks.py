@@ -78,6 +78,7 @@ CHECKS = (
     BrowserCheck('test_query_controls_browser.mjs', GATE, report_directory='query-controls'),
     BrowserCheck('test_ui_locale_components_browser.mjs', GATE, report_directory='locale-components'),
     BrowserCheck('test_capture_startup_locale_browser.mjs', GATE),
+    BrowserCheck('test_capture_recovery_browser.mjs', GATE, report_directory='capture-recovery'),
 
     BrowserCheck('test_capture_fields_browser.mjs', FRONTEND_REPORT_ENV),
     BrowserCheck('test_capture_mount_browser.mjs', FRONTEND_REPORT_ENV),

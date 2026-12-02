@@ -1,14 +1,16 @@
 import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import type { AuthorInputFactory } from "./author-input";
 import { CaptureCloseGuard } from "./capture-close";
-import { captureString, type CaptureInput } from "./capture-draft-state";
+import { captureAuthorInput, captureString, type CaptureInput } from "./capture-draft-state";
+import { captureTransportInput } from "./capture-author-outbox";
+import { appendRecoveryInput, appendRecoveryProposal } from "./capture-recovery-view";
 import { CaptureFields, type CaptureSchemaView } from "./capture-fields";
 import { CaptureForm, type CaptureAdvancedControls } from "./capture-form";
 import { HostedCaptureSession, type HostedCaptureOptions, type HostedCaptureRecord } from "./capture-hosted";
 import { action, ui } from "./native-value-form";
 import { PersonalControlInput } from "./personal-control-input";
 import { decodeStructureCatalog, type StructureCatalog, type StructureReceipt, type StructureSlot } from "./hosted-structure-state";
-import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError } from "./ui-locale";
+import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiText, UiError } from "./ui-locale";
 
 export interface HostedCaptureMountPorts {
   request: HostedJsonRequest;
@@ -63,10 +65,6 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
   const full = () => current() && !protectedRetired && session.controller.state.draft.inputCut === "full" && !!session.controller.state.draft.active;
   const assertResolved = () => { assertCurrent(); if (session.unconfirmed.length) throw new UiError(message("capture.rawRetained")); };
   const canSaveNext = () => full() && slot()?.create === true && slot()?.status === "ready" && slot()?.namePolicy.kind === "uniqueChildren";
-  const copy = (container: HTMLElement, text: string) => {
-    const control = ui("textarea", "data-input"); control.readOnly = true; control.value = text;
-    setUiAttr(control, "aria-label", message("capture.rawRetained")); container.append(control);
-  };
   const showFact = (fact: StructureReceipt | null) => {
     replaceUiChildren(original);
     if (!fact) return;
@@ -84,8 +82,7 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
     const state = session.controller.state;
     if (!full()) {
       recovery.append(ui("h2", "", message("capture.restoreDraft")), ui("p", "data-help", message("capture.rawRetained")));
-      for (const proofs of Object.values(state.input.authorTexts)) for (const proof of proofs) copy(recovery, captureString(proof.text));
-      for (const raw of [...state.input.rawInputs, ...state.input.detachedRawInputs.map(entry => entry.input)]) if (raw.author) copy(recovery, captureString(raw.author.text));
+      appendRecoveryInput(recovery, captureTransportInput(captureAuthorInput(state.input)));
       if (state.draft.pending) {
         recovery.append(ui("code", "", state.draft.pending.operationId));
         recovery.append(action(message("capture.confirmOriginal"), run(async () => { showFact(await session.confirmOriginal()); })));
@@ -100,10 +97,8 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
     }
     for (const proposal of session.unconfirmed) {
       const section = ui("section"); section.append(ui("p", "data-help", message("capture.rawRetained")));
-      if (proposal.pending) section.append(ui("code", "", proposal.pending.command.mutationId));
-      for (const proofs of Object.values(proposal.input.texts)) for (const proof of proofs) copy(section, proof.text);
-      for (const raw of [...proposal.input.rawInputs, ...proposal.input.detachedRawInputs.map(entry => entry.input)]) copy(section, raw.text);
-      section.append(action(message("common.cancel"), run(async () => { await session.discardUnconfirmed(proposal); renderRecovery(); })));
+      appendRecoveryProposal(section, proposal);
+      section.append(ui("p", "data-help", message("capture.discardRecoveryHelp")), action(message("capture.discardRecovery"), run(async () => { await session.discardUnconfirmed(proposal); renderRecovery(); })));
       recovery.append(section);
     }
   }

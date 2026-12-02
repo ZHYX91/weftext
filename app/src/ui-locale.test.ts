@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { zhCN } from "./ui-messages.zh-CN";
 import { enUS } from "./ui-messages.en-US";
 import { LocaleScope, locale, message, displayMessage, normalizeUiLocale, parseUiMessage, renderUiMessage, t, type UiLocale } from "./ui-locale";
@@ -9,6 +10,19 @@ test("interface templates preserve every semantic parameter in both delivered la
     const parameters = (value: string) => [...value.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(match => match[1]).sort();
     assert.deepEqual(parameters(enUS[key]), parameters(zhCN[key]), key);
   }
+});
+
+test("the compact parameter table recognizes the exact wire keys and parameter contracts", () => {
+  const { messages } = JSON.parse(readFileSync(new URL("../../assets/ui-messages.json", import.meta.url), "utf8")) as {
+    messages: Record<string, { params: Record<string, "text" | "integer"> }>;
+  };
+  for (const [key, entry] of Object.entries(messages)) {
+    const params = Object.fromEntries(Object.entries(entry.params).map(([name, kind]) => [name, kind === "text" ? "作者😀" : 10]));
+    assert.equal(parseUiMessage({ key, params })?.key, key);
+    assert.equal(parseUiMessage({ key, params: { ...params, unknownFixtureParameter: 1 } }), undefined, key);
+  }
+  for (const key of ["capture", "capture.", "capture.toString", "constructor.toString", ".common.save"])
+    assert.equal(parseUiMessage({ key, params: {} }), undefined, key);
 });
 
 test("unknown locale and missing translation fall back without changing parameters", () => {

@@ -39794,6 +39794,35 @@
       "en-US": "Types, properties and templates",
       "params": {}
     },
+    "capture.recoveryCurrent": {
+      "zh-CN": "当前恢复输入",
+      "en-US": "Current recovery input",
+      "params": {}
+    },
+    "capture.recoveryPending": {
+      "zh-CN": "提交时的恢复输入",
+      "en-US": "Recovery input at submission",
+      "params": {}
+    },
+    "capture.discardRecovery": {
+      "zh-CN": "放弃这份恢复输入",
+      "en-US": "Discard this recovery input",
+      "params": {}
+    },
+    "capture.discardRecoveryHelp": {
+      "zh-CN": "这会移除此恢复副本。若有未决原操作，仍需单独确认。",
+      "en-US": "This removes this recovery copy. Any pending original operation still needs to be checked separately.",
+      "params": {}
+    },
+    "capture.recoveryFieldAddress": {
+      "zh-CN": "字段 {p0}，路径 {p1}，控件 {p2}",
+      "en-US": "Field {p0}, path {p1}, control {p2}",
+      "params": {
+        "p0": "text",
+        "p1": "text",
+        "p2": "text"
+      }
+    },
     "capture.restoreDraft": {
       "zh-CN": "保留当前稿并打开所选原稿",
       "en-US": "Keep this draft and open the selected original",
