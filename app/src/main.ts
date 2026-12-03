@@ -142,13 +142,12 @@ const modes: {
     id: ViewMode;
     title: UiText;
     hint: UiText;
-    short: string;
 }[] = [
-    { id: "source", title: uiMessage("shell.viewSource"), short: "V01", hint: uiMessage("shell.viewSourceDescription") },
-    { id: "styled", title: uiMessage("shell.viewStyledSource"), short: "V02", hint: uiMessage("shell.viewStyledSourceDescription") },
-    { id: "focus", title: uiMessage("shell.viewSyntaxOnDemand"), short: "V03", hint: uiMessage("shell.viewSyntaxOnDemandDescription") },
-    { id: "write", title: uiMessage("shell.viewVisualEditing"), short: "V04", hint: uiMessage("shell.viewVisualEditingDescription") },
-    { id: "read", title: uiMessage("shell.viewReading"), short: "V05", hint: uiMessage("shell.viewReadingDescription") },
+    { id: "source", title: uiMessage("shell.viewSource"), hint: uiMessage("shell.viewSourceDescription") },
+    { id: "styled", title: uiMessage("shell.viewStyledSource"), hint: uiMessage("shell.viewStyledSourceDescription") },
+    { id: "focus", title: uiMessage("shell.viewSyntaxOnDemand"), hint: uiMessage("shell.viewSyntaxOnDemandDescription") },
+    { id: "write", title: uiMessage("shell.viewVisualEditing"), hint: uiMessage("shell.viewVisualEditingDescription") },
+    { id: "read", title: uiMessage("shell.viewReading"), hint: uiMessage("shell.viewReadingDescription") },
 ];
 type DraftEvidence = "authorDraft" | "savedView";
 type EditingViewMode = Exclude<ViewMode, "read">;
@@ -1931,7 +1930,7 @@ function renderDocument(visualGroups?: VisualWritingGroups): void {
     for (const mode of modes) {
         if ((linuxControlledViewer || linuxControlledAuthor) && mode.id !== "read" && mode.id !== "source") continue;
         const choice = button(mode.title, () => changeMode(mode.id), doc.mode === mode.id ? "view-choice active" : "view-choice");
-        setUiAttr(choice, "title", () => `${uiTextValue(mode.short)} · ${uiTextValue(mode.hint)}`);
+        setUiAttr(choice, "title", mode.hint);
         choice.setAttribute("aria-pressed", String(doc.mode === mode.id));
         choice.dataset.documentControl = `mode:${mode.id}`;
         viewSwitch.append(choice);
@@ -1961,8 +1960,11 @@ function renderDocument(visualGroups?: VisualWritingGroups): void {
     if (linuxControlledAuthor) content.append(controls);
     else setDocumentGroup("view", "document-mode", uiMessage("shell.documentView"), [controls]);
     const caption = el("div", "view-caption");
-    if (!linuxControlledViewer && (doc.mode === "read" || readOnlySource(doc)))
-        caption.append(el("span", "readonly-label", readOnlySource(doc) ? uiMessage("shell.recycledReadOnly") : uiMessage("shell.readOnlyCurrentDraft")));
+    if (!linuxControlledViewer && (doc.mode === "read" || trashedSource(doc) || readOnlySource(doc))) {
+        const label = trashedSource(doc) ? uiMessage("shell.recycledReadOnly")
+            : readOnlySource(doc) ? uiMessage("shell.fileReadOnly") : uiMessage("shell.readOnlyCurrentDraft");
+        caption.append(el("span", "readonly-label", label));
+    }
     if (doc.layout === "continuous" && !readOnlySource(doc)) {
         const next = doc.mode === "read" ? doc.lastEditingMode : "read";
         const label = next === "read" ? "shell.viewReading" : linuxControlledAuthor ? "embeddedQuery.editSource" : "shell.switchToEditing";
@@ -3174,6 +3176,7 @@ async function navigatePath(attempt: NavigationAttempt, path: string, root?: str
         return resolveNavigation(attempt, opened);
     return addDocument(opened);
 }
+function trashedSource(doc: LiveDocument): boolean { return doc.sourceTrashed || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
 function readOnlySource(doc: LiveDocument): boolean { return linuxControlledViewer || doc.session.opened.readOnly === true || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
 function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     if (bodyCloseParticipant.frozen)
@@ -3412,8 +3415,8 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
         if (historyPanel.hasPending(historyContext(doc))) { toast(uiMessage("shell.historyRestoreBeforeSave"), true); return; }
         if (doc.session.savePending)
             return;
-        if ((doc.sourceTrashed || readOnlySource(doc)) && !path) {
-            toast(uiMessage("shell.noteRecycledRestoreOrSaveAs"), true);
+        if ((trashedSource(doc) || readOnlySource(doc)) && !path) {
+            toast(trashedSource(doc) ? uiMessage("shell.noteRecycledRestoreOrSaveAs") : uiMessage("shell.fileReadOnlyCannotOverwrite"), true);
             return;
         }
         if (doc.writing.state.composing) {
@@ -3751,6 +3754,32 @@ async function showDraftComparison(doc = current): Promise<void> {
         toast(result.action === "discardRecovered" ? uiMessage("shell.diskVersionAppliedRecoveryKept") : uiMessage("shell.explicitMergeApplied"));
     } finally { openedSessions.retireUnowned(received?.sessionId); finishNativeActivity(); }
 }
+function recoveryStateText(state: string): UiText {
+    const labels: Record<string, UiText> = {
+        before: uiMessage("shell.recoveryCompleteBefore"),
+        knownBefore: uiMessage("shell.recoveryCompleteBefore"),
+        after: uiMessage("shell.recoveryCompletePlanned"),
+        knownAfter: uiMessage("shell.recoveryCompletePlanned"),
+        knownIntermediate: uiMessage("shell.recoveryConfirmedIntermediate"),
+        mixedKnown: uiMessage("shell.recoveryPartialAllFilesConfirmed"),
+        thirdState: uiMessage("shell.recoveryOtherChanges"),
+        unavailable: uiMessage("shell.recoveryUnreadable"),
+        prepared: uiMessage("shell.recoveryStatusPrepared"),
+        committed: uiMessage("shell.recoveryStatusCommitted"),
+        resolved: uiMessage("shell.recoveryStatusResolved"),
+        pending: uiMessage("shell.recoveryStatusReview"),
+    };
+    return Object.hasOwn(labels, state) ? labels[state] : uiMessage("shell.recoveryStatusReview");
+}
+function appendRecoveryDescription(container: HTMLElement, description: RecoveryInfo["description"]): void {
+    container.append(el("p", "field-help", description.explanation));
+    if (!description.diagnostics.length && !description.causes.length && !description.details)
+        return;
+    const details = el("details", "recovery-member");
+    details.append(el("summary", "", uiMessage("common.originalDiagnostic")),
+        el("p", "field-help", coreDescriptionUiText(description)));
+    container.append(details);
+}
 async function showRecovery(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
@@ -3766,7 +3795,9 @@ async function showRecovery(): Promise<void> {
                 form.append(el("p", "recovery-empty", uiMessage("shell.noPendingFileOperations")));
             for (const record of recoveries) {
                 const item = el("div", "recovery-item");
-                item.append(el("strong", "", record.path), el("p", "", coreDescriptionUiText(record.description)), el("span", "", displayMessage("shell.operationStatus", { p0: uiDisplayParameter(record.status) })));
+                item.append(el("strong", "", record.path));
+                appendRecoveryDescription(item, record.description);
+                item.append(el("span", "", recoveryStateText(record.status)));
                 const inspect = button(uiMessage("shell.compareAndResolve"), async () => libraryCloseActivity.run(async () => {
                     await inspectRecovery(record.operationId); setUiText(inspect, uiMessage("shell.viewAgain"));
                 }), "button-secondary compact");
@@ -3782,15 +3813,15 @@ async function inspectRecovery(id: string): Promise<void> {
     try {
         const record = await api<RecoveryInfo>("/api/recovery/inspect", { operationId: id });
         const decision = await modal<string>(uiMessage("shell.inspectFileRecovery"), uiMessage("shell.inspectFileRecoveryDescription"), (form, close) => {
-            form.append(el("p", "field-help", () => `${record.path}\n${uiTextValue(coreDescriptionUiText(record.description))}`));
-            const states: Record<string, UiText> = { knownBefore: uiMessage("shell.recoveryCompleteBefore"), knownAfter: uiMessage("shell.recoveryCompletePlanned"), knownIntermediate: uiMessage("shell.recoveryConfirmedIntermediate"), mixedKnown: uiMessage("shell.recoveryPartialAllFilesConfirmed"), thirdState: uiMessage("shell.recoveryOtherChanges"), unavailable: uiMessage("shell.recoveryUnreadable") };
+            form.append(el("p", "field-help", record.path));
+            appendRecoveryDescription(form, record.description);
             if (record.coherence)
-                form.append(el("p", "field-help", states[record.coherence] ?? record.coherence));
+                form.append(el("p", "field-help", recoveryStateText(record.coherence)));
             if (record.members?.length) {
                 for (const member of record.members) {
                     const details = el("details", "recovery-member");
                     details.open = true;
-                    details.append(el("summary", "", () => `${uiTextValue(member.path)}${uiTextValue(member.targetPath ? ` → ${member.targetPath}` : "")} · ${uiTextValue(states[member.state] ?? member.state)}`));
+                    details.append(el("summary", "", () => `${uiTextValue(member.path)}${uiTextValue(member.targetPath ? ` → ${member.targetPath}` : "")} · ${uiTextValue(recoveryStateText(member.state))}`));
                     const columns = el("div", "comparison recovery-comparison");
                     for (const [label, image] of [[uiMessage("shell.preOperationContent"), member.before], [uiMessage("shell.plannedContent"), member.after], [uiMessage("shell.currentContent"), member.current]] as const) {
                         const pane = el("div", "field-label");

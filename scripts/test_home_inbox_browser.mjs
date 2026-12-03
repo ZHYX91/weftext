@@ -136,7 +136,7 @@ try {
     const reviews = page.getByRole('dialog',{name:'待处理批注与建议'});
     failReviewOpen = true;
     await reviews.getByRole('button',{name:'Which edition?'}).click();
-    await reviews.getByRole('status').getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await reviews.getByRole('status').getByText('这处结果现在无法定位。请重新打开搜索或查询结果，再试一次。').waitFor();
     assert.equal(await reviews.getByRole('button',{name:'关闭',exact:true}).isEnabled(),true);
     assert.equal(await reviews.locator('.home-inbox-items').evaluate(el=>el.inert),false);
     failReviewOpen = false;
@@ -159,7 +159,7 @@ try {
     await captures.waitFor();
     assert.equal(await page.locator('.document-tab').count(),1);
     // The long note is closed. Search the library from Home and open the second occurrence.
-    const startSearch = page.getByRole('button',{name:'搜索全库原文与批注',exact:true});
+    const startSearch = page.getByRole('button',{name:'搜索资料库',exact:true});
     const search = page.locator('dialog.library-search'), result = search.locator('article.knowledge-card').nth(1);
     async function openSecondResult() {
         await startSearch.click();
@@ -209,7 +209,7 @@ try {
     thread.body = 'Which revised edition?';
     reply.body = 'Changed reply';
     await openAnnotationResult('revised');
-    await search.getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await search.getByText('这处结果现在无法定位。请重新打开搜索或查询结果，再试一次。').waitFor();
     await search.getByRole('button',{name:'关闭',exact:true}).click();
     await openAnnotationResult();
     await search.waitFor({state:'hidden'});
@@ -218,7 +218,7 @@ try {
     assert.equal(await page.evaluate(()=>window.getSelection().toString()),'Review');
     thread.body = 'New wording';
     await openAnnotationResult();
-    await search.getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await search.getByText('这处结果现在无法定位。请重新打开搜索或查询结果，再试一次。').waitFor();
     await search.getByRole('button',{name:'关闭',exact:true}).click();
     await page.getByRole('button',{name:'首页',exact:true}).click();
     await openSecondResult(); await assertHit();
@@ -269,13 +269,13 @@ try {
     await updatedDraft;
     await page.keyboard.press('Control+Shift+f');
     await search.locator('article.knowledge-card').first().getByRole('button',{name:'打开',exact:true}).click();
-    await search.getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await search.getByText('这处结果现在无法定位。请重新打开搜索或查询结果，再试一次。').waitFor();
     assert.equal(await result.getAttribute('aria-current'),'true');
     changeExcerpt = true;
     const recheckedExcerpt = page.waitForResponse(response=>new URL(response.url()).pathname==='/api/knowledge/search');
-    await result.getByRole('button',{name:'在原草稿引用片段',exact:true}).click();
+    await result.getByRole('button',{name:'在搜索前的草稿中插入这段引文',exact:true}).click();
     await recheckedExcerpt;
-    await search.getByText('笔记或草稿已改变。请重新确认原文位置。').waitFor();
+    await search.getByText('这处结果现在无法定位。请重新打开搜索或查询结果，再试一次。').waitFor();
     await search.getByRole('button',{name:'关闭',exact:true}).click();
     assert.ok(requests.some(r=>r.path==='/api/draft' && r.body.source===updatedSource));
     assert.ok(!requests.some(r=>r.path==='/api/draft' && typeof r.body.source==='string' && r.body.source.includes('#quote[')));

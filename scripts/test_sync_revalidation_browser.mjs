@@ -320,14 +320,14 @@ async function verify(s) {
 async function compareAndSave(s) {
   await done(s.panel, '结束已确认操作'); await s.panel.getByRole('button', { name: '关闭同步', exact: true }).click(); await privateDraft(s, true);
   await s.page.getByRole('button', { name: '比较磁盘内容', exact: true }).click();
-  const comparison = s.page.getByRole('dialog').filter({ has: s.page.getByRole('heading', { name: '比较草稿与磁盘内容', exact: true }) }); await comparison.waitFor();
-  assert.equal(await comparison.getByLabel('草稿原始版本', { exact: true }).inputValue(), s.baseSource); assert.equal(await comparison.getByLabel('当前磁盘内容', { exact: true }).inputValue(), s.expectedSource); assert.equal(await comparison.getByLabel('合并后的草稿（可编辑）', { exact: true }).inputValue(), s.draft);
+  const comparison = s.page.getByRole('dialog').filter({ has: s.page.getByRole('heading', { name: '比较草稿与当前文件', exact: true }) }); await comparison.waitFor();
+  assert.equal(await comparison.getByLabel('草稿开始前的版本', { exact: true }).inputValue(), s.baseSource); assert.equal(await comparison.getByLabel('文件当前内容', { exact: true }).inputValue(), s.expectedSource); assert.equal(await comparison.getByLabel('合并后的草稿，可以继续编辑', { exact: true }).inputValue(), s.draft);
   await comparison.screenshot({ path: path.join(s.folder, 'exact-comparison.png') }); await comparison.getByRole('button', { name: '关闭并保留草稿', exact: true }).click(); await privateDraft(s);
   await s.page.getByRole('button', { name: '比较磁盘内容', exact: true }).click();
   const merged = s.expectedSource + s.draft.slice(s.baseSource.length) + '\n明确合并后继续保存\n';
-  await comparison.getByLabel('合并后的草稿（可编辑）', { exact: true }).fill(merged);
+  await comparison.getByLabel('合并后的草稿，可以继续编辑', { exact: true }).fill(merged);
   const rendered = s.page.waitForResponse(response => response.url().endsWith('/api/render') && response.request().postDataJSON()?.source === merged && response.ok());
-  await comparison.getByRole('button', { name: '应用合并后的草稿', exact: true }).click(); assert.equal((await (await rendered).json()).ok, true);
+  await comparison.getByRole('button', { name: '把合并结果放入草稿', exact: true }).click(); assert.equal((await (await rendered).json()).ok, true);
   const saved = s.page.waitForResponse(response => response.url().endsWith('/api/save') && response.request().postDataJSON()?.source === merged && response.ok()); await s.page.getByRole('button', { name: '保存', exact: true }).click(); await saved;
   assert.equal(await sourceText(s.editor), merged); s.finalSource = merged; await s.page.screenshot({ path: path.join(s.folder, 'merged-current-preview.png'), fullPage: true });
 }

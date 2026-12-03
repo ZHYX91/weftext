@@ -66,7 +66,7 @@ async function api(route, body, expected = 200) {
   const value = await response.json(); assert.equal(response.status, expected, JSON.stringify(value)); return value;
 }
 const click = (root, name) => root.getByRole('button', { name, exact: true }).click();
-const dialog = () => page.getByRole('dialog', { name: '创建资料库与文档排版语言', exact: true });
+const dialog = () => page.getByRole('dialog', { name: '创建资料库', exact: true });
 const retained = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
 async function open() {
   await workspaceCommand(page, 'file', '创建资料库');
@@ -75,8 +75,8 @@ async function open() {
 async function preview(root, language, region) {
   const panel = await open();
   await panel.getByRole('textbox', { name: '新资料库完整路径', exact: true }).fill(root);
-  await panel.getByRole('combobox', { name: '初始文档排版语言', exact: true }).selectOption(language);
-  await panel.getByRole('combobox', { name: '初始文档排版地区', exact: true }).selectOption(region);
+  await panel.getByRole('combobox', { name: '默认排版语言', exact: true }).selectOption(language);
+  await panel.getByRole('combobox', { name: '默认排版地区', exact: true }).selectOption(region);
   await click(panel, '预览创建');
   assert.equal((await retained()).request, null);
   return panel;
@@ -84,7 +84,7 @@ async function preview(root, language, region) {
 async function waitUnknown() {
   await page.waitForFunction(key => !!JSON.parse(localStorage.getItem(key) || '{}').request, storageKey);
   await dialog().getByRole('status').filter({ hasText: '原操作' }).waitFor();
-  await dialog().getByRole('button', { name: '确认同一创建操作', exact: true }).waitFor({ state: 'visible' });
+  await dialog().getByRole('button', { name: '继续处理上一次创建', exact: true }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('.library-creation-dialog button:last-child')?.disabled);
 }
 async function verifyFiles(request) {
@@ -140,8 +140,8 @@ try {
   await (await workspaceTab(page, 'file')).getByRole('button', { name: '创建资料库', exact: true }).waitFor();
 
   let panel = await open();
-  const language = panel.getByRole('combobox', { name: '初始文档排版语言', exact: true });
-  const region = panel.getByRole('combobox', { name: '初始文档排版地区', exact: true });
+  const language = panel.getByRole('combobox', { name: '默认排版语言', exact: true });
+  const region = panel.getByRole('combobox', { name: '默认排版地区', exact: true });
   assert.equal(await language.inputValue(), '"zh"'); assert.equal(await region.inputValue(), '"CN"');
   assert.ok((await language.locator('option').allTextContents()).includes('English · en'));
   assert.ok((await region.locator('option').allTextContents()).includes('未指定地区 · none'));
@@ -167,8 +167,8 @@ try {
   await click(panel, '关闭'); await page.reload(); panel = await open();
   assert.equal(defaultsCalls, count, 'Recovery must retain original native bytes without replacing template');
   assert.deepEqual((await retained()).request, lost);
-  assert.equal(await panel.getByRole('combobox', { name: '初始文档排版地区' }).inputValue(), '"GB"');
-  mode = 'normal'; await click(panel, '确认同一创建操作'); await panel.waitFor({ state: 'hidden' });
+  assert.equal(await panel.getByRole('combobox', { name: '默认排版地区' }).inputValue(), '"GB"');
+  mode = 'normal'; await click(panel, '继续处理上一次创建'); await panel.waitFor({ state: 'hidden' });
   assert.deepEqual(creationRequests.at(-1), lost); await verifyFiles(lost);
   const commits = (await readdir(path.join(out, 'private-state/journal'))).filter(name => name === `${lost.operationId}.commit.json`);
   assert.equal(commits.length, 1);
@@ -182,11 +182,11 @@ try {
   const unknown = structuredClone((await retained()).request);
   await click(panel, '关闭'); await page.reload(); panel = await open();
   await assertActionsReachable(panel);
-  await click(panel, '查看原操作恢复信息');
+  await click(panel, '检查上一次创建的结果');
   await panel.getByRole('status').filter({ hasText: '原操作' }).waitFor();
   assert.deepEqual((await retained()).request, unknown);
   assert.equal(await panel.getByRole('textbox', { name: '新资料库完整路径' }).isDisabled(), true);
-  mode = 'normal'; await click(panel, '结束尚未开始的原创建');
+  mode = 'normal'; await click(panel, '取消尚未开始的创建');
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).request === null, storageKey);
   assert.equal(await panel.getByRole('textbox', { name: '新资料库完整路径' }).isEnabled(), true);
   const late = await api('/api/library/create', unknown, 409); assert.equal(late.error.code, 'operationCanceled');

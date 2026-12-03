@@ -137,12 +137,12 @@ try {
   assert.equal(normalize(opened.path), normalize(finalChild)); assert.equal(opened.source, savedSource); assert.equal(opened.recoveredDraft, draft);
   await until(() => page.locator('.tree-row[title]').evaluateAll(elements => elements.map(element => element.title.split('\n')[0].replaceAll('\\', '/').toLowerCase())), titles => titles.includes(normalize(finalChild)), 'moved child sidebar');
   await page.getByRole('button', { name: '比较磁盘内容', exact: true }).click();
-  const comparison = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '比较草稿与磁盘内容', exact: true }) }); await comparison.waitFor();
-  assert.equal(await comparison.getByLabel('草稿原始版本', { exact: true }).inputValue(), savedSource);
-  assert.equal(await comparison.getByLabel('当前磁盘内容', { exact: true }).inputValue(), savedSource);
-  assert.equal(await comparison.getByLabel('合并后的草稿（可编辑）', { exact: true }).inputValue(), draft);
+  const comparison = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '比较草稿与当前文件', exact: true }) }); await comparison.waitFor();
+  assert.equal(await comparison.getByLabel('草稿开始前的版本', { exact: true }).inputValue(), savedSource);
+  assert.equal(await comparison.getByLabel('文件当前内容', { exact: true }).inputValue(), savedSource);
+  assert.equal(await comparison.getByLabel('合并后的草稿，可以继续编辑', { exact: true }).inputValue(), draft);
   await comparison.screenshot({ path: path.join(out, 'directory-child-exact-comparison.png') });
-  await comparison.getByRole('button', { name: '应用合并后的草稿', exact: true }).click(); await comparison.waitFor({ state: 'detached' });
+  await comparison.getByRole('button', { name: '把合并结果放入草稿', exact: true }).click(); await comparison.waitFor({ state: 'detached' });
   const saved = responseFor('/api/save', value => value.ok() && value.request().postDataJSON()?.source === draft);
   await page.getByRole('button', { name: '保存', exact: true }).click(); await saved;
   assert.equal(await readFile(finalChild, 'utf8'), draft);

@@ -10583,6 +10583,12 @@ export interface MessageParamsMap {
   "linuxRecovery.thirdState": {  };
   "linuxRecovery.unavailable": {  };
   "librarySearch.draftLocationChanged": {  };
+  "shell.fileReadOnly": {  };
+  "shell.fileReadOnlyCannotOverwrite": {  };
+  "shell.recoveryStatusPrepared": {  };
+  "shell.recoveryStatusCommitted": {  };
+  "shell.recoveryStatusResolved": {  };
+  "shell.recoveryStatusReview": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -16022,7 +16028,13 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "closeSaveFrozen": 10307,
     "controlledDraftMode": 10572,
     "controlledDraftSaving": 10573,
-    "controlledDraftSaved": 10574
+    "controlledDraftSaved": 10574,
+    "fileReadOnly": 10582,
+    "fileReadOnlyCannotOverwrite": 10583,
+    "recoveryStatusPrepared": 10584,
+    "recoveryStatusCommitted": 10585,
+    "recoveryStatusResolved": 10586,
+    "recoveryStatusReview": 10587
   },
   "hostedShell": {
     "bodyCannotSave": 2865,

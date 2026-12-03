@@ -16,27 +16,27 @@
     "home.reviewPartial": {"zh-CN": "部分批注文件未能读取。", "en-US": "Some annotation files could not be read.", "params": {}},
     "home.more": {"zh-CN": "继续查看", "en-US": "Show more", "params": {}},
     "home.refresh": {"zh-CN": "刷新列表", "en-US": "Refresh list", "params": {}},
-    "librarySearch.title": {"zh-CN": "搜索全库原文与批注", "en-US": "Search library text and annotations", "params": {}},
-    "librarySearch.more": {"zh-CN":"继续搜索其余笔记","en-US":"Search remaining notes","params":{}},
+    "librarySearch.title": {"zh-CN": "搜索资料库", "en-US": "Search the library", "params": {}},
+    "librarySearch.more": {"zh-CN":"继续搜索其余笔记","en-US":"Continue searching the remaining notes","params":{}},
     "librarySearch.run": {"zh-CN": "搜索", "en-US": "Search", "params": {}},
-    "librarySearch.query": {"zh-CN": "查找标题、章节、正文、字段值或批注", "en-US": "Find a title, heading, body passage, field value, or annotation", "params": {}},
+    "librarySearch.query": {"zh-CN": "搜索标题、章节、正文、笔记属性或批注", "en-US": "Search titles, headings, note text, note properties, or comments", "params": {}},
     "librarySearch.searching": {"zh-CN": "正在搜索…", "en-US": "Searching…", "params": {}},
-    "librarySearch.partial": {"zh-CN": "仅显示部分命中。可使用更具体的搜索词。", "en-US": "Showing partial results. Try a more specific phrase.", "params": {}},
+    "librarySearch.partial": {"zh-CN": "这里只显示部分结果。试试更具体的搜索词。", "en-US": "Only some results are shown. Try a more specific search term.", "params": {}},
     "librarySearch.heading": {"zh-CN": "章节", "en-US": "Heading", "params": {}},
-    "librarySearch.body": {"zh-CN": "原文", "en-US": "Source", "params": {}},
-    "librarySearch.field": {"zh-CN": "字段值", "en-US": "Field value", "params": {}},
+    "librarySearch.body": {"zh-CN": "正文原文", "en-US": "Original note text", "params": {}},
+    "librarySearch.field": {"zh-CN": "笔记属性", "en-US": "Note property", "params": {}},
     "librarySearch.annotation": {"zh-CN": "批注", "en-US": "Annotation", "params": {}},
     "librarySearch.noteTitle": {"zh-CN": "笔记标题", "en-US": "Note title", "params": {}},
-    "librarySearch.link": {"zh-CN": "在原草稿插入笔记链接", "en-US": "Insert note link in original draft", "params": {}},
-    "librarySearch.quote": {"zh-CN": "在原草稿引用片段", "en-US": "Quote excerpt in original draft", "params": {}},
+    "librarySearch.link": {"zh-CN": "在搜索前的草稿中插入笔记链接", "en-US": "Insert a note link in the draft you searched from", "params": {}},
+    "librarySearch.quote": {"zh-CN": "在搜索前的草稿中插入这段引文", "en-US": "Insert this quote in the draft you searched from", "params": {}},
     "workspaceViews.currentDocumentGraph": { "zh-CN": "当前文档关系图", "en-US": "Current document graph", "params": {} },
     "workspaceViews.parentFolder": { "zh-CN": "上级文件夹", "en-US": "Parent folder", "params": {} },
     "heading.waitForCurrentProjection": { "zh-CN": "等待当前草稿预览完成，大纲会自动更新。", "en-US": "The outline updates automatically when the current draft preview is ready.", "params": {} },
     "heading.openDocumentForOutline": { "zh-CN": "打开文档以查看大纲。", "en-US": "Open a document to view its outline.", "params": {} },
-    "heading.outlineBasisChanged": { "zh-CN": "大纲已过期，等待当前预览完成后自动更新。", "en-US": "The outline is out of date and updates when the current preview is ready.", "params": {} },
-    "heading.generatedItemSourceUnavailable": { "zh-CN": "此大纲项没有可定位的本篇源码或当前显示位置。", "en-US": "This outline item has no locatable source or current display position.", "params": {} },
+    "heading.outlineBasisChanged": { "zh-CN": "笔记有了改动，等大纲更新后再操作。", "en-US": "The note changed. Wait for the outline to update before trying again.", "params": {} },
+    "heading.generatedItemSourceUnavailable": { "zh-CN": "在这篇笔记的源码和当前预览中，都找不到可以跳转的位置。", "en-US": "There’s no matching location to jump to in this note’s source or preview.", "params": {} },
     "heading.outlineMatchCount": { "zh-CN": "{p0} 个大纲项命中", "en-US": "{p0} outline matches", "params": { "p0": "integer" } },
-    "heading.outlineEntrySummary": { "zh-CN": "{p0}：{p1} 个直接子项／{p2} 个后代子项", "en-US": "{p0}: {p1} direct items / {p2} descendant items", "params": { "p0": "text", "p1": "integer", "p2": "integer" } },
+    "heading.outlineEntrySummary": { "zh-CN": "{p0}下一级有 {p1} 项，下级合计 {p2} 项", "en-US": "{p0} has {p1} items one level down and {p2} across all levels below", "params": { "p0": "text", "p1": "integer", "p2": "integer" } },
     "heading.searchOutline": { "zh-CN": "搜索标题与题注", "en-US": "Search headings and captions", "params": {} },
     "heading.outlineSearchPlaceholder": { "zh-CN": "搜索标题或题注", "en-US": "Search heading or caption", "params": {} },
     "heading.outlineSearchKeys": { "zh-CN": "用 ↑ ↓ 选择结果，按 Enter 跳转。", "en-US": "Use ↑ or ↓ to select a result, then Enter to jump.", "params": {} },
@@ -577,8 +577,8 @@
       "params": {}
     },
     "common.originalDiagnostic": {
-      "zh-CN": "原始诊断",
-      "en-US": "Original diagnostic",
+      "zh-CN": "技术详情",
+      "en-US": "Technical details",
       "params": {}
     },
     "common.operation": {
@@ -917,8 +917,8 @@
       }
     },
     "error.resourceRead": {
-      "zh-CN": "资源读取未完成。",
-      "en-US": "The resource could not be read.",
+      "zh-CN": "没能打开这项内容。请再打开一次。",
+      "en-US": "We couldn't open this. Try opening it again.",
       "params": {}
     },
     "cli.description": {
@@ -1245,13 +1245,13 @@
       "params": {}
     },
     "heading.selectedSubtree": {
-      "zh-CN": "所选子树",
-      "en-US": "Selected subtree",
+      "zh-CN": "只看所选章节和它的下级内容",
+      "en-US": "Show the selected section and what’s under it",
       "params": {}
     },
     "heading.displayDepth": {
-      "zh-CN": "标题显示层数",
-      "en-US": "Heading depth to display",
+      "zh-CN": "显示几级标题",
+      "en-US": "How many heading levels to show",
       "params": {}
     },
     "heading.allLevels": {
@@ -1332,13 +1332,13 @@
       }
     },
     "heading.unconfirmedCoverage": {
-      "zh-CN": "尚无完整同次原生编译，标题覆盖未确认。请刷新，不按原文猜造标题。",
-      "en-US": "A complete native compilation from the same run is not available, so heading coverage is unconfirmed. Refresh; headings are not guessed from source text.",
+      "zh-CN": "这次大纲可能缺少标题。请刷新，等最新的预览出来后再使用大纲。",
+      "en-US": "This outline may be missing headings. Refresh and wait for the latest preview before using it.",
       "params": {}
     },
     "heading.truncated": {
-      "zh-CN": "标题达到 5,000 项读取预算，结构已截断。",
-      "en-US": "The 5,000-heading read limit was reached. The structure is truncated.",
+      "zh-CN": "大纲只列出前 5,000 个标题，其余没有列出。",
+      "en-US": "The outline lists only the first 5,000 headings. The rest aren’t shown.",
       "params": {}
     },
     "heading.canvasLimit": {
@@ -1370,13 +1370,13 @@
       "params": {}
     },
     "heading.generatedNoAuthorAddress": {
-      "zh-CN": "生成标题没有唯一作者写地址；仅按获证显示位置导航。",
-      "en-US": "This generated heading has no unique authoring address. Navigation uses only its verified display position.",
+      "zh-CN": "这条标题由文档自动生成。能确认阅读位置时可以跳过去，但不能在源码里直接定位。",
+      "en-US": "This heading was generated by the document. You can jump to it when it’s visible in the preview, but it has no single place in the source.",
       "params": {}
     },
     "heading.navigateExactNativeRange": {
-      "zh-CN": "按同次原生标题的准确源码范围导航。",
-      "en-US": "Navigate using the exact source range of the heading from the same native compilation.",
+      "zh-CN": "跳到这条标题在源码中的位置。",
+      "en-US": "Go to this heading in the source.",
       "params": {}
     },
     "heading.documentRoot": {
@@ -3834,22 +3834,22 @@
     "selectionReview.pending": {"zh-CN": "待处理的建议", "en-US": "Pending suggestions", "params": {}},
     "selectionReview.location": {"zh-CN": "需核对位置", "en-US": "Check location", "params": {}},
     "selectionReview.empty": {"zh-CN": "此列表当前没有批注。", "en-US": "No annotations in this queue.", "params": {}},
-    "selectionReview.comment": {"zh-CN": "批注选区", "en-US": "Comment on selection", "params": {}},
+    "selectionReview.comment": {"zh-CN": "为所选文字加批注", "en-US": "Comment on selected text", "params": {}},
     "selectionReview.suggest": {"zh-CN": "建议修改", "en-US": "Suggest a change", "params": {}},
-    "selectionReview.existingDraft": {"zh-CN": "请先处理当前批注草稿或待确认的审阅操作。", "en-US": "Finish the current annotation draft or pending review operation first.", "params": {}},
+    "selectionReview.existingDraft": {"zh-CN": "请先完成正在写的批注，或核对上一次审阅操作的结果。", "en-US": "Finish the comment you’re writing or check the result of the previous review action first.", "params": {}},
     "projectTemplate.project": {"zh-CN": "项目页", "en-US": "Project page", "params": {}},
     "projectTemplate.meeting": {"zh-CN": "会议记录", "en-US": "Meeting notes", "params": {}},
     "projectTemplate.person": {"zh-CN": "人物笔记", "en-US": "Person profile", "params": {}},
     "sectionCapture.title": {"zh-CN": "追加资料到笔记", "en-US": "Append material to a note", "params": {}},
     "sectionCapture.chooseNote": {"zh-CN": "选择目标笔记", "en-US": "Choose a destination note", "params": {}},
-    "sectionCapture.noNote": {"zh-CN": "当前库没有可唯一定位的笔记。", "en-US": "This library has no uniquely identified notes.", "params": {}},
+    "sectionCapture.noNote": {"zh-CN": "这个资料库里暂时没有可以追加资料的笔记。", "en-US": "There are no notes in this library that can receive the material yet.", "params": {}},
     "sectionCapture.where": {"zh-CN": "追加位置", "en-US": "Append to", "params": {}},
     "sectionCapture.material": {"zh-CN": "资料正文", "en-US": "Material text", "params": {}},
     "sectionCapture.bodyEnd": {"zh-CN": "正文末尾", "en-US": "End of note body", "params": {}},
     "sectionCapture.apply": {"zh-CN": "追加到笔记草稿", "en-US": "Append to note draft", "params": {}},
     "sectionCapture.done": {"zh-CN": "已追加到目标笔记草稿。", "en-US": "Material added to the note draft.", "params": {}},
-    "sectionCapture.noSection": {"zh-CN": "当前源稿没有可确认的正文插入位置。", "en-US": "The current source has no qualified body insertion point.", "params": {}},
-    "sectionCapture.changed": {"zh-CN": "目标笔记已更改。请复制资料并重新选择位置。", "en-US": "The destination changed. Copy your material and choose the location again.", "params": {}},
+    "sectionCapture.noSection": {"zh-CN": "现在找不到能安全追加资料的位置。请重新打开目标笔记再试。", "en-US": "There’s no safe place to add this material right now. Reopen the destination note and try again.", "params": {}},
+    "sectionCapture.changed": {"zh-CN": "目标笔记刚才有改动，资料还没加入。请先复制输入的文字，再选一次要加入的位置。", "en-US": "The destination note changed, so the material wasn’t added. Copy the text you entered, then choose where to put it again.", "params": {}},
     "projectRow.resume": {"zh-CN": "继续最近访问的笔记", "en-US": "Continue a recently opened note", "params": {}},
     "projectRow.recentSaves": {"zh-CN": "本机最近保存的笔记", "en-US": "Recently saved on this device", "params": {}},
     "projectRow.layouts": {"zh-CN": "工作布局", "en-US": "Workspace layouts", "params": {}},
@@ -5547,33 +5547,33 @@
       "params": {}
     },
     "error.invalidResponse": {
-      "zh-CN": "服务响应不符合当前协议；请保留输入并核对原操作。",
-      "en-US": "The service response does not match the current protocol; retain the input and inspect the original operation.",
+      "zh-CN": "Weftext 无法读取这次操作的结果。请保留刚输入的内容。如果刚在保存或改动文件，请先查看结果再重试。",
+      "en-US": "Weftext couldn’t read the result. Keep what you entered. If you were saving or changing a file, check what happened before retrying.",
       "params": {}
     },
     "error.networkRequest": {
-      "zh-CN": "网络请求未完成；原操作的结果尚待核对。",
-      "en-US": "The network request did not complete; the original operation outcome still needs to be checked.",
+      "zh-CN": "连接中断或无法完成请求。如果刚在保存或改动文件，请在恢复连接后先查看结果，再决定是否重试。",
+      "en-US": "The connection dropped or the request couldn’t finish. If you were saving or changing a file, reconnect and check the result before retrying.",
       "params": {}
     },
     "error.nativeLocalUnavailable": {
-      "zh-CN": "本页面没有原生文档连接。请从应用重新打开。",
-      "en-US": "This page has no native document connection. Reopen it from the app.",
+      "zh-CN": "这个页面无法访问文档。请回到 Weftext，重新打开文档。",
+      "en-US": "This page can't access your document. Go back to Weftext and reopen it.",
       "params": {}
     },
     "error.nativeLocalOperationUnavailable": {
-      "zh-CN": "此原生窗口不支持该操作。",
-      "en-US": "This native window does not support the operation.",
+      "zh-CN": "这个窗口暂时不能进行这项操作。",
+      "en-US": "This window can't do that right now.",
       "params": {}
     },
     "error.nativeLocalResultUnknown": {
-      "zh-CN": "无法确认原生响应。重试前请核对原操作。",
-      "en-US": "The native reply could not be confirmed. Check the original operation before retrying.",
+      "zh-CN": "还不能确认刚才的操作是否成功。请先查看结果，再决定是否重试。",
+      "en-US": "We couldn't confirm whether that worked. Check the result before trying again.",
       "params": {}
     },
     "error.nativeLocalBusy": {
-      "zh-CN": "原生连接没有足够的在途请求容量，请等待其它请求结束或减小此次输入。",
-      "en-US": "The native connection has insufficient capacity for this request. Wait for other requests to finish or reduce this input.",
+      "zh-CN": "Weftext 正在忙。请稍等再试。如果这次输入的内容很多，可以分几次操作。",
+      "en-US": "Weftext is busy. Wait a moment and try again. If you're working with a lot of content, try a smaller amount at a time.",
       "params": {}
     },
     "diagnostic.os": {
@@ -11670,9 +11670,9 @@
     "reviewChange.manual": {"zh-CN": "手动编辑了合并稿。还原这些手动改动后可继续逐处选择。", "en-US": "The merge contains manual edits. Undo those edits to resume choosing individual changes.", "params": {}},
     "queryHit.invalidNeedle": {"zh-CN": "请输入 1 至 2048 个 UTF-8 字节的非空查找文本。", "en-US": "Enter nonempty search text of at most 2048 UTF-8 bytes.", "params": {}},
     "queryHit.open": {"zh-CN": "定位原文中的这段文字", "en-US": "Locate this text in the source", "params": {}},
-    "queryHit.empty": {"zh-CN": "原文中没有这一完整字串；标题、多个词或渲染内容仍可能命中。", "en-US": "No exact source phrase. The title, separate words, or rendered text may still match.", "params": {}},
+    "queryHit.empty": {"zh-CN": "原文中找不到完整的搜索词。试试缩短搜索词，或查看标题和阅读页面。", "en-US": "The exact search text wasn’t found in the source. Try a shorter search, or check the title and Reading view.", "params": {}},
     "queryHit.limited": {"zh-CN": "仅显示前 12 处。", "en-US": "Showing the first 12 occurrences.", "params": {}},
-    "queryHit.changed": {"zh-CN": "笔记或草稿已改变。请重新确认原文位置。", "en-US": "The note or draft changed. Check the source location again.", "params": {}},
+    "queryHit.changed": {"zh-CN": "这处结果现在无法定位。请重新打开搜索或查询结果，再试一次。", "en-US": "This result can’t be located now. Reopen the search or query results and try again.", "params": {}},
     "history.sourceOnlyHelp": {
       "zh-CN": "准确源码保持可读。当前仅提供源码查看；原配置或依赖缺失时不以当前设置替代旧版语义与排版。",
       "en-US": "Exact source remains readable. This view currently provides source only; missing original configuration or dependencies are not replaced with current settings to represent old semantics or layout.",
@@ -12695,8 +12695,8 @@
       "params": {}
     },
     "shell.viewSourceDescription": {
-      "zh-CN": "完整 Typst 源码与所有语法字符",
-      "en-US": "Full Typst source with all syntax characters",
+      "zh-CN": "直接编辑 Typst 原文，格式符号也会显示。",
+      "en-US": "Edit the Typst text with all formatting marks visible.",
       "params": {}
     },
     "shell.viewStyledSource": {
@@ -12705,8 +12705,8 @@
       "params": {}
     },
     "shell.viewStyledSourceDescription": {
-      "zh-CN": "标题与强调带样式，所有语法字符可见",
-      "en-US": "Styled headings and emphasis with all syntax characters visible",
+      "zh-CN": "标题和强调文字带样式，Typst 格式符号也会显示。",
+      "en-US": "See headings and emphasis styled while keeping all Typst formatting marks visible.",
       "params": {}
     },
     "shell.viewSyntaxOnDemand": {
@@ -12715,8 +12715,8 @@
       "params": {}
     },
     "shell.viewSyntaxOnDemandDescription": {
-      "zh-CN": "阅读时隐藏语法；选择段落可展开源码",
-      "en-US": "Hide syntax while reading; select a paragraph to expand its source",
+      "zh-CN": "平时只看排版。点一段可以编辑的文字，就能打开它的源码。",
+      "en-US": "See the formatted note. Select an editable passage to open its source.",
       "params": {}
     },
     "shell.viewVisualEditing": {
@@ -12725,8 +12725,8 @@
       "params": {}
     },
     "shell.viewVisualEditingDescription": {
-      "zh-CN": "隐藏语法，只编辑引擎确认的文字区域",
-      "en-US": "Hide syntax and edit only text regions confirmed by the engine",
+      "zh-CN": "直接在页面上改文字。无法直接编辑的内容会保留原样。",
+      "en-US": "Edit text directly on the page. Parts that can't be edited here stay as they are.",
       "params": {}
     },
     "shell.viewReading": {
@@ -12735,8 +12735,8 @@
       "params": {}
     },
     "shell.viewReadingDescription": {
-      "zh-CN": "只读查看当前草稿，可选择与复制文字",
-      "en-US": "Read the current draft; text can be selected and copied",
+      "zh-CN": "阅读当前草稿。可以选择和复制文字，阅读时键入不会改正文。",
+      "en-US": "Read the current draft. You can select and copy text. Typing here won't change it.",
       "params": {}
     },
     "shell.libraryNavigation": {
@@ -13069,8 +13069,8 @@
       "params": {}
     },
     "shell.olderVersionSavedReopen": {
-      "zh-CN": "旧版已保存，请重新打开原笔记确认；受保护草稿仍由 Core 保留。",
-      "en-US": "The older version is saved. Reopen the original note to confirm; Core still retains the protected draft.",
+      "zh-CN": "之前提交的版本已保存，草稿还在。请重新打开原笔记，确认文件里的内容。",
+      "en-US": "The version you submitted earlier was saved. Your draft is still available. Reopen the original note to check what’s in the file.",
       "params": {}
     },
     "shell.restoreReceiptNoteMismatch": {
@@ -13096,8 +13096,8 @@
       "params": {}
     },
     "shell.openLibraryDescription": {
-      "zh-CN": "输入本机文件夹的完整路径。已有资料库将直接打开，普通文件夹也可以浏览。",
-      "en-US": "Enter the full path of a local folder. An existing library opens directly; ordinary folders can also be browsed.",
+      "zh-CN": "输入电脑上文件夹的完整路径。可以打开已有资料库，也可以浏览普通文件夹。",
+      "en-US": "Enter the full path to a folder on your computer. You can open an existing library or browse an ordinary folder.",
       "params": {}
     },
     "shell.folderPath": {
@@ -13111,8 +13111,8 @@
       "params": {}
     },
     "shell.createLibraryDescription": {
-      "zh-CN": "输入尚不存在的新文件夹路径。资料库将创建该文件夹并保存笔记与恢复信息。",
-      "en-US": "Enter a new folder path that does not yet exist. The library will create the folder and store notes and recovery information there.",
+      "zh-CN": "输入新文件夹的完整路径。请选择一个还不存在的文件夹。Weftext 会创建它，用来保存笔记和恢复记录。",
+      "en-US": "Enter the full path for a folder that doesn’t exist yet. Weftext will create it and store your notes and recovery records there.",
       "params": {}
     },
     "shell.newFolderPath": {
@@ -13126,8 +13126,8 @@
       "params": {}
     },
     "shell.openTypstFileDescription": {
-      "zh-CN": "输入 .typ 文件的完整路径。库外文件可直接编辑，依赖从文件所在目录读取。",
-      "en-US": "Enter the full path of a .typ file. Files outside a library can be edited directly; dependencies are read from the file’s directory.",
+      "zh-CN": "输入 .typ 文件的完整路径。可以直接编辑资料库外的文件。引用其他文件时，从当前文件所在的文件夹开始查找。",
+      "en-US": "Enter the full path to a .typ file. You can edit files outside a library. Weftext looks up file references starting from this file’s folder.",
       "params": {}
     },
     "shell.filePath": {
@@ -13146,8 +13146,8 @@
       "params": {}
     },
     "shell.saveAsDescription": {
-      "zh-CN": "输入新的 .typ 文件完整路径。成功后编辑会话切换到新文件。",
-      "en-US": "Enter the full path of a new .typ file. After success, the editing session switches to the new file.",
+      "zh-CN": "输入新 .typ 文件的完整路径。另存成功并打开后，你会在新文件里继续编辑。",
+      "en-US": "Enter the full path for a new .typ file. Once it’s saved and opened, you’ll continue editing in the new file.",
       "params": {}
     },
     "shell.libraryPathPlaceholder": {
@@ -13178,8 +13178,8 @@
       "params": {}
     },
     "shell.ordinaryFolderCreateLibraryHint": {
-      "zh-CN": "普通文件夹可浏览文件。创建新的资料库后可新建资料库笔记。",
-      "en-US": "Browse files in an ordinary folder. Create a new library to create library notes.",
+      "zh-CN": "这里可以浏览文件。要新建资料库笔记，请先创建一个资料库。",
+      "en-US": "You can browse files here. To create a library note, create a library first.",
       "params": {}
     },
     "shell.searchFilesPlaceholder": {
@@ -13223,8 +13223,8 @@
       "params": {}
     },
     "shell.scanIncomplete": {
-      "zh-CN": "扫描不完整",
-      "en-US": "Scan incomplete",
+      "zh-CN": "文件列表可能不完整",
+      "en-US": "The file list may be incomplete",
       "params": {}
     },
     "shell.toggleChildFiles": {
@@ -13394,8 +13394,8 @@
       "params": {}
     },
     "shell.recoveredDraftDiskConflict": {
-      "zh-CN": "恢复草稿与磁盘冲突",
-      "en-US": "Recovered draft conflicts with disk",
+      "zh-CN": "恢复的草稿和当前文件版本不同",
+      "en-US": "The recovered draft differs from the current file",
       "params": {}
     },
     "shell.saving": {
@@ -13466,8 +13466,8 @@
       "params": {}
     },
     "shell.textSyncingToDraft": {
-      "zh-CN": "文字正在同步至草稿",
-      "en-US": "Syncing text to the draft",
+      "zh-CN": "正在把修改加入草稿…",
+      "en-US": "Adding your changes to the draft…",
       "params": {}
     },
     "shell.checkingSyncResult": {
@@ -13476,8 +13476,8 @@
       "params": {}
     },
     "shell.previewAnnotationsAwaitComparison": {
-      "zh-CN": "预览与批注等待明确比较",
-      "en-US": "Preview and annotations await explicit comparison",
+      "zh-CN": "请先比较草稿和文件内容，再查看最新预览和批注。",
+      "en-US": "Compare the draft with the file before viewing the latest preview or annotations.",
       "params": {}
     },
     "shell.previewUpdating": {
@@ -13496,8 +13496,8 @@
       "params": {}
     },
     "shell.recoveryDraftNotWritten": {
-      "zh-CN": "恢复草稿未写入：{p0}",
-      "en-US": "Recovery draft was not written: {p0}",
+      "zh-CN": "没能保存用于恢复的草稿。{p0}",
+      "en-US": "Couldn't save a recovery copy of the draft. {p0}",
       "params": {
         "p0": "text"
       }
@@ -13682,8 +13682,8 @@
       "params": {}
     },
     "shell.recoveredDraftDiskDiffers": {
-      "zh-CN": "恢复草稿与当前磁盘内容不同。请比较并明确合并后再保存。",
-      "en-US": "The recovery draft differs from the current disk content. Compare and explicitly merge before saving again.",
+      "zh-CN": "恢复的草稿和文件里的内容不一样。请先比较，选好要保留的内容，再保存。",
+      "en-US": "The recovered draft differs from the file. Compare them and decide what to keep before saving.",
       "params": {}
     },
     "shell.compareAndMerge": {
@@ -13792,15 +13792,15 @@
       "params": {}
     },
     "shell.lastSuccessfulPreviewError": {
-      "zh-CN": "显示上次成功预览，当前草稿预览失败；此预览只读。{p0}",
-      "en-US": "Showing the last successful preview because the current draft preview failed; this preview is read-only. {p0}",
+      "zh-CN": "这次没能生成预览，先显示上次的内容。这份预览只能看。{p0}",
+      "en-US": "The new preview couldn't be made, so you're seeing the last one. You can read it, but not edit it. {p0}",
       "params": {
         "p0": "text"
       }
     },
     "shell.lastPreviewUpdating": {
-      "zh-CN": "显示上次预览，正在更新。文字编辑暂不可用。",
-      "en-US": "Showing the previous preview while updating. Text editing is temporarily unavailable.",
+      "zh-CN": "新预览正在生成，先显示上次的内容。等更新后就能再编辑文字。",
+      "en-US": "You’re seeing the previous preview while the new one loads. Text editing will be available once the preview updates.",
       "params": {}
     },
     "shell.draftPreviewUnavailable": {
@@ -13814,8 +13814,8 @@
       "params": {}
     },
     "shell.compilingDraft": {
-      "zh-CN": "正在编译草稿…",
-      "en-US": "Compiling draft…",
+      "zh-CN": "正在生成草稿预览…",
+      "en-US": "Getting the draft preview ready…",
       "params": {}
     },
     "shell.syncCheckingCurrentDraftRetained": {
@@ -13829,8 +13829,8 @@
       "params": {}
     },
     "shell.previewUnavailableInputRetained": {
-      "zh-CN": "完整输入保留在当前窗口；恢复草稿和保存状态以单独提示为准。可使用源码入口继续编辑。",
-      "en-US": "The complete input is retained in this window. Separate notices indicate recovery draft and save status. Use the source view to continue editing.",
+      "zh-CN": "你输入的文字还在这个窗口。可以打开“源码”继续编辑。能否恢复草稿、文件是否已保存，请看各自的提示。",
+      "en-US": "Your text is still in this window. Open Source to keep editing. Check the separate notices for draft recovery and file saving.",
       "params": {}
     },
     "shell.editParagraphText": {
@@ -13923,8 +13923,8 @@
       "params": {}
     },
     "shell.visualEditingBoundaryHint": {
-      "zh-CN": "可编辑文字直接输入；生成内容、复杂布局与未确认区域保持只读。",
-      "en-US": "Type directly in editable text; generated content, complex layouts, and unconfirmed regions remain read-only.",
+      "zh-CN": "可以直接在页面上改文字。自动生成的内容或无法确认出处的复杂内容只能查看。",
+      "en-US": "Type directly where editing is available. Automatically generated content and complex sections without a clear source are read-only.",
       "params": {}
     },
     "shell.diagnosticSummary": {
@@ -13950,8 +13950,8 @@
       }
     },
     "shell.sourceSizeLimitExceeded": {
-      "zh-CN": "源码超过 2 MiB 上限；完整输入仅保留在当前窗口，这份超限输入未写入恢复草稿或文件。请撤销或缩短内容后重试。",
-      "en-US": "The source exceeds the 2 MiB limit. The complete input is retained only in this window; this oversized input was not written to a recovery draft or file. Undo or shorten the content and try again.",
+      "zh-CN": "内容太长（上限 2 MiB）。这次输入只留在当前窗口，文件和恢复草稿都还没写入。请先撤销一部分改动，或缩短内容后再试。",
+      "en-US": "This note exceeds the 2 MiB limit. Your full input is still in this window. It wasn’t written to the file or a recovery draft. Undo part of the change or shorten the note, then try again.",
       "params": {}
     },
     "shell.previewFailed": {
@@ -13962,13 +13962,13 @@
       }
     },
     "shell.previousCreationUnconfirmedRetry": {
-      "zh-CN": "上一次创建结果仍待确认，请先重试该创建操作。",
-      "en-US": "The previous creation result still needs confirmation. Retry that creation operation first.",
+      "zh-CN": "上一次创建还没有确认结果。请回到刚才的创建操作，重试一次。",
+      "en-US": "The result of your last attempt is still unknown. Return to that creation step and retry it.",
       "params": {}
     },
     "shell.creationUnconfirmedRetrySameOperation": {
-      "zh-CN": "创建结果待确认，再次点击创建会确认同一操作。",
-      "en-US": "The creation result needs confirmation. Clicking Create again will confirm the same operation.",
+      "zh-CN": "创建结果还没有确认。再次点“创建”会继续处理刚才的请求。",
+      "en-US": "The result is still unknown. Select Create again to continue the previous request.",
       "params": {}
     },
     "shell.previousCreationUnconfirmedRetryOriginal": {
@@ -13977,8 +13977,8 @@
       "params": {}
     },
     "shell.libraryCreated": {
-      "zh-CN": "资料库已创建，可以新建笔记了；文档排版默认可在库样式中查看。",
-      "en-US": "Library created. You can now create notes; view default document formatting in the library style.",
+      "zh-CN": "资料库已创建，可以新建笔记。默认排版可以在库样式中查看。",
+      "en-US": "The library is ready for new notes. You can find the default formatting in Library Style.",
       "params": {}
     },
     "shell.ordinaryFolderCannotCreateNote": {
@@ -14061,8 +14061,8 @@
       "params": {}
     },
     "shell.noteRecycledRestoreOrSaveAs": {
-      "zh-CN": "笔记已移入回收站，请先恢复或将草稿另存为。",
-      "en-US": "The note was moved to the recycle bin. Restore it first or save the draft as a new file.",
+      "zh-CN": "这个文件无法直接保存。如果笔记在回收站，请先恢复。也可以尝试把草稿另存为新文件。",
+      "en-US": "This file can’t be saved in place. If the note is in the Trash, restore it first. You can also try saving the draft as a new file.",
       "params": {}
     },
     "shell.creationTargetChanged": {
@@ -14071,23 +14071,23 @@
       "params": {}
     },
     "shell.saveQueryReservationInputChanged": {
-      "zh-CN": "保存前查询预约核对期间出现新输入，请重新保存；输入已保留。",
-      "en-US": "New input appeared while checking query reservations before saving. Your input is retained; save again.",
+      "zh-CN": "准备保存时又收到了新输入。输入已保留，请再点一次“保存”。",
+      "en-US": "More text came in while Weftext was preparing to save. Your input is still there. Select Save again.",
       "params": {}
     },
     "shell.saveUnconfirmedDraftRetained": {
-      "zh-CN": "保存尚未确认，草稿已保留。",
-      "en-US": "The save is not yet confirmed. The draft is retained.",
+      "zh-CN": "还不能确认文件是否已保存。草稿已保留。",
+      "en-US": "Weftext can’t confirm the save yet. Your draft has been kept.",
       "params": {}
     },
     "shell.commitSessionChangedAwaitOriginalResult": {
-      "zh-CN": "原内容已提交；等待期间文件会话已改变，原操作和输入保留，请核对原结果。",
-      "en-US": "The original content was committed, but the file session changed while waiting. The original operation and input are retained; check the original result.",
+      "zh-CN": "刚才的内容已写入文件，但等待时编辑中的文件状态变了。保存记录和输入已保留，请检查刚才保存的结果。",
+      "en-US": "The earlier text was written to the file, but the open document changed while you waited. The save record and your input are still available. Check the previous save result.",
       "params": {}
     },
     "shell.savedRecoveryUpdateUnavailable": {
-      "zh-CN": "文件已保存；恢复草稿更新暂不可用，当前输入保留。",
-      "en-US": "The file is saved, but the recovery draft update is temporarily unavailable. The current input is retained.",
+      "zh-CN": "文件已保存，但暂时无法更新恢复用的草稿副本。当前输入仍保留。",
+      "en-US": "The file was saved. Weftext couldn’t update its recovery copy yet. Your current input is still there.",
       "params": {}
     },
     "shell.saveAsCreatedTargetChanged": {
@@ -14096,13 +14096,13 @@
       "params": {}
     },
     "shell.savedBasisChangedCheckDisk": {
-      "zh-CN": "原内容已保存；当前文件或会话依据已变化，原操作、输入和撤销记录保留，请核对当前磁盘内容。",
-      "en-US": "The original content is saved, but the current file or session basis changed. The original operation, input, and Undo history are retained; check the current disk content.",
+      "zh-CN": "刚才的内容已写入文件，但当前文件或它的编辑状态已有变化。保存记录、输入和撤销记录已保留。请检查文件里现在的内容。",
+      "en-US": "The earlier text was saved, but the file or its editing state has changed. Your save record, input, and Undo history are still available. Check what’s in the file now.",
       "params": {}
     },
     "shell.savedLaterInputInDraft": {
-      "zh-CN": "提交内容已保存，后续输入仍在草稿中。",
-      "en-US": "The submitted content is saved. Later input remains in the draft.",
+      "zh-CN": "刚才的内容已保存。之后输入的内容还在草稿中，如需写入文件请再次保存。",
+      "en-US": "The earlier text was saved. Your later changes are still in the draft. Save again to write them to the file.",
       "params": {}
     },
     "shell.savedSentence": {
@@ -14111,81 +14111,81 @@
       "params": {}
     },
     "shell.savedQueriesNotRunnable": {
-      "zh-CN": "正文已按原文保存；部分查询定义尚不可运行，请核对其配置或预约。",
-      "en-US": "The body is saved exactly as written. Some query definitions cannot run yet; check their configuration or reservations.",
+      "zh-CN": "正文已保存。部分查询暂时无法运行，请打开相关查询并检查设置。",
+      "en-US": "The note text was saved. Some queries can’t run yet. Open the affected queries and check their settings.",
       "params": {}
     },
     "shell.committedDeliveryIncomplete": {
-      "zh-CN": "原内容已提交，结果交付尚未完成。原操作与输入保留；再次保存先核对原结果。",
-      "en-US": "The original content was committed, but result delivery is incomplete. The original operation and input are retained; saving again will first check the original result.",
+      "zh-CN": "提交的内容已保存，但这个窗口还没收到完整的结果。你输入的文字和上次保存记录都保留了。再点“保存”会先核对上次的结果。",
+      "en-US": "The file was saved, but this window hasn’t received the full result. Your input and the record of that save are still available. Select Save again to check that result first.",
       "params": {}
     },
     "shell.savedRecoveryInformationFailed": {
-      "zh-CN": "文件已保存；后续恢复信息更新失败：{p0}",
-      "en-US": "The file is saved; a later recovery information update failed: {p0}",
+      "zh-CN": "文件已保存，但没能更新草稿恢复记录。{p0}",
+      "en-US": "The file was saved, but the draft recovery record couldn’t be updated. {p0}",
       "params": {
         "p0": "text"
       }
     },
     "shell.saveUnknownConfirmSameOperation": {
-      "zh-CN": "保存结果未知。草稿已保留；再次保存将确认同一操作。",
-      "en-US": "The save result is unknown. The draft is retained; saving again will confirm the same operation.",
+      "zh-CN": "还不能确定上次保存是否成功，草稿还在。再点一次“保存”，会先核对上次保存的结果。",
+      "en-US": "We can’t confirm whether the last save finished. Your draft is still here. Select Save again to check that same save.",
       "params": {}
     },
     "shell.compareDraftAndDisk": {
-      "zh-CN": "比较草稿与磁盘内容",
-      "en-US": "Compare draft and disk content",
+      "zh-CN": "比较草稿与当前文件",
+      "en-US": "Compare the draft with the current file",
       "params": {}
     },
     "shell.compareDraftAndDiskDescription": {
-      "zh-CN": "检查原始版本与磁盘现状，在合并框中保留需要的内容。应用合并只更新草稿，之后仍需保存。",
-      "en-US": "Check the original version and current disk content, and keep the content you need in the merge field. Applying a merge updates only the draft; you still need to save afterward.",
+      "zh-CN": "比较草稿开始前的版本和当前文件，把想保留的内容放进合并框。应用后会更新草稿，再点“保存”才会写入文件。",
+      "en-US": "Compare the version the draft started from with the current file. Put what you want to keep in the merge box. Apply it to update the draft, then select Save to write it to the file.",
       "params": {}
     },
     "shell.draftOriginalVersion": {
-      "zh-CN": "草稿原始版本",
-      "en-US": "Draft’s original version",
+      "zh-CN": "草稿开始前的版本",
+      "en-US": "Version the draft started from",
       "params": {}
     },
     "shell.currentDiskContent": {
-      "zh-CN": "当前磁盘内容",
-      "en-US": "Current disk content",
+      "zh-CN": "文件当前内容",
+      "en-US": "Current file contents",
       "params": {}
     },
     "shell.anotherRetainedDraft": {
-      "zh-CN": "另一个保留草稿：{p0}",
-      "en-US": "Another retained draft: {p0}",
+      "zh-CN": "另一份草稿（{p0}）",
+      "en-US": "Another draft ({p0})",
       "params": {
         "p0": "text"
       }
     },
     "shell.retainedDraft": {
-      "zh-CN": "保留草稿：{p0}",
-      "en-US": "Retained draft: {p0}",
+      "zh-CN": "已保留的草稿（{p0}）",
+      "en-US": "Kept draft ({p0})",
       "params": {
         "p0": "text"
       }
     },
     "shell.draftOriginalVersionPath": {
-      "zh-CN": "草稿原始版本：{p0}",
-      "en-US": "Draft’s original version: {p0}",
+      "zh-CN": "草稿开始前的版本（{p0}）",
+      "en-US": "Version the draft started from ({p0})",
       "params": {
         "p0": "text"
       }
     },
     "shell.thisDraftOriginalVersion": {
-      "zh-CN": "该草稿的原始版本",
-      "en-US": "This draft’s original version",
+      "zh-CN": "这份草稿开始前的版本",
+      "en-US": "Version this draft started from",
       "params": {}
     },
     "shell.draftOriginalVersionUnconfirmed": {
-      "zh-CN": "该草稿的原始版本无法确认，请自行比较；不会自动覆盖当前内容。",
-      "en-US": "This draft’s original version cannot be confirmed. Compare it yourself; the current content will not be overwritten automatically.",
+      "zh-CN": "无法确认这份草稿开始前的版本。请先比较可查看的内容，当前内容会保留。",
+      "en-US": "Weftext can’t confirm which version this draft started from. Compare the versions you can see. Your current text will stay in place.",
       "params": {}
     },
     "shell.mergedDraftEditable": {
-      "zh-CN": "合并后的草稿（可编辑）",
-      "en-US": "Merged draft (editable)",
+      "zh-CN": "合并后的草稿，可以继续编辑",
+      "en-US": "Merged draft, ready to edit",
       "params": {}
     },
     "shell.closeKeepDraft": {
@@ -14194,33 +14194,33 @@
       "params": {}
     },
     "shell.useDiskVersion": {
-      "zh-CN": "采用磁盘版本",
-      "en-US": "Use disk version",
+      "zh-CN": "使用文件当前版本",
+      "en-US": "Use the current file version",
       "params": {}
     },
     "shell.applyMergedDraft": {
-      "zh-CN": "应用合并后的草稿",
-      "en-US": "Apply merged draft",
+      "zh-CN": "把合并结果放入草稿",
+      "en-US": "Use the merged draft",
       "params": {}
     },
     "shell.mergeConfirmationNewInput": {
-      "zh-CN": "确认合并期间又有新输入。新输入和撤销记录保持原样，已确认的合并稿也保留，请再次比较。",
-      "en-US": "New input appeared while confirming the merge. The new input and Undo history are unchanged, and the confirmed merged draft is also retained. Compare again.",
+      "zh-CN": "确认合并时又有新输入。新输入、撤销记录和已确认的合并稿都已保留，请再比较一次。",
+      "en-US": "More text came in while confirming the merge. Your newer input, Undo history, and confirmed merged draft are all still available. Compare them again.",
       "params": {}
     },
     "shell.diskVersionAppliedRecoveryKept": {
-      "zh-CN": "已采用磁盘版本。原恢复草稿保留在恢复历史中。",
-      "en-US": "The disk version was applied. The original recovery draft is retained in recovery history.",
+      "zh-CN": "已使用文件当前版本。之前的草稿仍可在恢复历史中找到。",
+      "en-US": "You’re now using the current file version. Your earlier draft is still in the recovery history.",
       "params": {}
     },
     "shell.explicitMergeApplied": {
-      "zh-CN": "已应用明确合并的草稿，保存后才会写入磁盘。",
-      "en-US": "The explicitly merged draft was applied. It will be written to disk only after saving.",
+      "zh-CN": "已更新草稿。请点“保存”把合并结果写入文件。",
+      "en-US": "The draft was updated. Select Save to write the merged text to the file.",
       "params": {}
     },
     "shell.recoveryRecordsDescription": {
-      "zh-CN": "未保存草稿会在下次打开同一文件时恢复。这里显示需要检查的文件操作。",
-      "en-US": "Unsaved drafts are restored the next time the same file is opened. File operations that need checking are shown here.",
+      "zh-CN": "下次打开同一个文件时，会恢复未保存的草稿。这里也会列出需要检查的文件操作。",
+      "en-US": "Unsaved drafts are restored when you reopen the same file. File actions that need your review also appear here.",
       "params": {}
     },
     "shell.noPendingFileOperations": {
@@ -14236,8 +14236,8 @@
       }
     },
     "shell.compareAndResolve": {
-      "zh-CN": "比较并处理",
-      "en-US": "Compare and resolve",
+      "zh-CN": "比较版本并选择处理方式",
+      "en-US": "Compare versions and choose what to do",
       "params": {}
     },
     "shell.viewAgain": {
@@ -14251,38 +14251,38 @@
       "params": {}
     },
     "shell.inspectFileRecoveryDescription": {
-      "zh-CN": "逐个核对参与文件。只有全部状态能够确认时，才提供保留、接纳或继续原操作；其他修改不会被覆盖。原始内容仍保留在恢复历史中。",
-      "en-US": "Check each participating file. Keep, accept, or continue the original operation only when every state can be confirmed; other changes will not be overwritten. The original content remains in recovery history.",
+      "zh-CN": "逐个比较文件操作前、操作后应该有的内容，以及文件现在的内容。只有每个文件的情况都能确认时，才会显示可选的处理方式。其他修改和恢复历史中的原内容都保留。",
+      "en-US": "Compare what each file contained before the action, what it was meant to contain afterward, and what it contains now. Options are shown when every file can be verified. Other changes and the original contents in recovery history are kept.",
       "params": {}
     },
     "shell.recoveryCompleteBefore": {
-      "zh-CN": "完整的操作前状态",
-      "en-US": "Complete state before the operation",
+      "zh-CN": "文件都还保持操作前的样子",
+      "en-US": "All files are still as they were before",
       "params": {}
     },
     "shell.recoveryCompletePlanned": {
-      "zh-CN": "完整的计划后状态",
-      "en-US": "Complete planned state after the operation",
+      "zh-CN": "文件均已改成预期版本",
+      "en-US": "All files now match the intended versions",
       "params": {}
     },
     "shell.recoveryConfirmedIntermediate": {
-      "zh-CN": "已确认的中间位置，内容保留",
-      "en-US": "Confirmed intermediate location; content retained",
+      "zh-CN": "确认文件还在处理中使用的位置，内容已保留",
+      "en-US": "The file is at a temporary location used by the action. Its contents are still there.",
       "params": {}
     },
     "shell.recoveryPartialAllFilesConfirmed": {
-      "zh-CN": "部分文件已完成，所有参与文件仍可确认",
-      "en-US": "Some files are complete; all participating files can still be confirmed",
+      "zh-CN": "部分文件已处理完成，每个文件的情况都可以确认",
+      "en-US": "Some files are complete, and each file’s state can be verified",
       "params": {}
     },
     "shell.recoveryOtherChanges": {
-      "zh-CN": "存在其他修改",
-      "en-US": "Other changes exist",
+      "zh-CN": "发现文件有额外修改",
+      "en-US": "The files have other changes",
       "params": {}
     },
     "shell.recoveryUnreadable": {
-      "zh-CN": "暂时无法读取",
-      "en-US": "Temporarily unreadable",
+      "zh-CN": "暂时无法读取文件",
+      "en-US": "The file can’t be read right now",
       "params": {}
     },
     "shell.preOperationContent": {
@@ -14291,8 +14291,8 @@
       "params": {}
     },
     "shell.plannedContent": {
-      "zh-CN": "计划内容",
-      "en-US": "Planned content",
+      "zh-CN": "操作完成后应有的内容",
+      "en-US": "What the file should contain after the action",
       "params": {}
     },
     "shell.currentContent": {
@@ -14313,13 +14313,13 @@
       }
     },
     "shell.downloadVersionToCompare": {
-      "zh-CN": "下载此版本供比较",
-      "en-US": "Download this version for comparison",
+      "zh-CN": "下载这个版本进行比较",
+      "en-US": "Download this version to compare",
       "params": {}
     },
     "shell.proposedContent": {
-      "zh-CN": "操作提议内容",
-      "en-US": "Proposed content",
+      "zh-CN": "原计划写入的内容",
+      "en-US": "What the action was meant to write",
       "params": {}
     },
     "shell.noReadableFileContent": {
@@ -14328,23 +14328,23 @@
       "params": {}
     },
     "shell.keepOriginalStateUnblock": {
-      "zh-CN": "保留完整原状态并解除阻塞",
-      "en-US": "Keep the complete original state and unblock",
+      "zh-CN": "保留文件现状并结束检查",
+      "en-US": "Keep the files as they are and finish the check",
       "params": {}
     },
     "shell.acceptAllPlannedContent": {
-      "zh-CN": "接纳已完成的全部计划内容",
-      "en-US": "Accept all completed planned content",
+      "zh-CN": "确认所有预期更改都已写入",
+      "en-US": "Confirm all intended changes were written",
       "params": {}
     },
     "shell.continueRemainingOriginalFiles": {
-      "zh-CN": "继续完成原操作的剩余文件",
-      "en-US": "Complete the original operation’s remaining files",
+      "zh-CN": "继续处理上一次尚未完成的文件",
+      "en-US": "Continue with the remaining files",
       "params": {}
     },
     "shell.recoveryResolutionConfirmed": {
-      "zh-CN": "恢复处理已确认。请重新打开文件；原操作和各版本仍保留在恢复历史中。",
-      "en-US": "Recovery handling is confirmed. Reopen the file; the original operation and all versions remain in recovery history.",
+      "zh-CN": "恢复处理已完成，请重新打开文件。操作记录和各个版本仍可在恢复历史中查看。",
+      "en-US": "The recovery check is complete. Reopen the file. The action and its versions are still available in recovery history.",
       "params": {}
     },
     "shell.insertLink": {
@@ -15105,13 +15105,13 @@
       "params": {}
     },
     "editor.draftChangedOldProposal": {
-      "zh-CN": "草稿已变化，未应用旧编辑提案。",
-      "en-US": "The draft changed. The old editing proposal was not applied.",
+      "zh-CN": "草稿已经变了，之前的修改没有应用。请检查当前内容后再试。",
+      "en-US": "The draft changed, so the earlier edit wasn’t applied. Check the current text and try again.",
       "params": {}
     },
     "editor.nativeSelectionInvalid": {
-      "zh-CN": "原生编辑选区无效，未应用修改。",
-      "en-US": "The native editing selection is invalid. No changes were applied.",
+      "zh-CN": "无法确认这次修改选中的文字，修改没有应用。请重新选中。",
+      "en-US": "We couldn’t confirm the selected text, so the edit wasn’t applied. Select the text again.",
       "params": {}
     },
     "editor.currentConstructSourceLabel": {
@@ -15926,8 +15926,8 @@
       "params": {}
     },
     "writing.basisChanged": {
-      "zh-CN": "打开控件后草稿已变化，请重新打开并检查当前内容。",
-      "en-US": "The draft has changed since these controls opened. Reopen them and check the current content.",
+      "zh-CN": "打开这个操作后，草稿又变了。请重新打开，先看看当前内容。",
+      "en-US": "The draft changed after you opened this action. Open it again and check the current text.",
       "params": {}
     },
     "writing.apply": {
@@ -16122,13 +16122,13 @@
       "params": {}
     },
     "writing.headingSourceChanged": {
-      "zh-CN": "标题来源在输入回写后已变化，请重新选择当前标题。",
-      "en-US": "The heading source changed after input was written back. Select the current heading again.",
+      "zh-CN": "处理输入后，刚才选中的标题已改变。请重新选择标题。",
+      "en-US": "The heading you selected changed after the text was updated. Select the heading again.",
       "params": {}
     },
     "writing.headingHelp": {
-      "zh-CN": "每个标题保留自己的真实级别。接正文只改变这个标题，编号、大纲与引用仍使用原生 heading。",
-      "en-US": "Each heading keeps its actual level. Run-in changes only this heading; numbering, outline and references still use the native heading.",
+      "zh-CN": "让标题和下一段连在一起，只会改这个标题的显示方式。标题级别、编号、大纲和引用照常使用。",
+      "en-US": "Placing the heading on the same line as the text below only changes how this heading looks. Its level, numbering, outline entry and references still work as before.",
       "params": {}
     },
     "writing.runInHeading": {
@@ -16427,8 +16427,8 @@
       "params": {}
     },
     "librarySearch.locationNotRendered": {
-      "zh-CN": "笔记已打开。当前阅读版面无法精确定位此命中。",
-      "en-US": "Note opened. The current reading layout cannot locate this match precisely.",
+      "zh-CN": "已打开笔记。阅读页面无法直接跳到这处结果，请在笔记中查找。",
+      "en-US": "The note is open. Reading view can’t jump directly to this result. Look for it in the note.",
       "params": {}
     },
     "writing.section": {
@@ -16500,8 +16500,8 @@
       "params": {}
     },
     "writing.editSource": {
-      "zh-CN": "编辑来源",
-      "en-US": "Edit source",
+      "zh-CN": "打开源码编辑",
+      "en-US": "Edit in Source view",
       "params": {}
     },
     "tableGrid.editLabel": {
@@ -18528,8 +18528,8 @@
       "params": {}
     },
     "knowledge.selectionSourceVersionChanged": {
-      "zh-CN": "选区对应的源版本已变化，请重新取完整字符范围。批注输入已保留。",
-      "en-US": "The source version for the selection changed. Capture a complete character range again; annotation input is retained.",
+      "zh-CN": "笔记内容已经更新。请重新选中要批注的文字，你刚才输入的批注还在。",
+      "en-US": "The note has changed. Select the text you want to comment on again. Your comment text is still here.",
       "params": {}
     },
     "knowledge.selectionElementRoleUnverified": {
@@ -29142,8 +29142,8 @@
       "params": {}
     },
     "error.engine.everyday.rootBlockNotCurrent": {
-      "zh-CN": "这不是当前唯一普通根块。",
-      "en-US": "This is not the current unique ordinary root block.",
+      "zh-CN": "当前选中的内容不能移动。请重新选择要移动的正文。",
+      "en-US": "The selected content can’t be moved. Select the part of the note you want to move again.",
       "params": {}
     },
     "error.engine.everyday.moveDirectionUnknown": {
@@ -29152,13 +29152,13 @@
       "params": {}
     },
     "error.engine.everyday.adjacentBlockUnavailable": {
-      "zh-CN": "当前方向没有相邻可移动块。",
-      "en-US": "There is no adjacent movable block in that direction.",
+      "zh-CN": "这个方向没有可交换的相邻内容。可以试试另一方向。",
+      "en-US": "There’s nothing next to this item that can swap places in that direction. Try the other direction.",
       "params": {}
     },
     "error.engine.everyday.blockMovementBarrier": {
-      "zh-CN": "只能移动以空段分隔的相邻普通根块；规则、注释及嵌套结构保源。",
-      "en-US": "Only adjacent ordinary root blocks separated by an empty paragraph can move. Rules, comments and nested structure retain their source.",
+      "zh-CN": "没能确认这部分能安全移动，原文未改。自动移动只处理能确认的相邻内容。需要时，请打开源码查看。",
+      "en-US": "We couldn’t confirm a safe move, so the source is unchanged. Automatic moves use adjacent content with clear boundaries. Open Source to check the text if needed.",
       "params": {}
     },
     "error.engine.lib.literalTextInvalid": {
@@ -34731,8 +34731,8 @@
       "params": {}
     },
     "error.api.data.trashReadOnly": {
-      "zh-CN": "回收站中的笔记只读；请先通过 Core 恢复笔记",
-      "en-US": "Notes in Trash are read-only. Restore them through Core first.",
+      "zh-CN": "回收站里的笔记只能查看。请先恢复笔记，再编辑。",
+      "en-US": "Notes in the Trash can only be viewed. Restore the note before editing it.",
       "params": {}
     },
     "error.api.data.relationOwnerWorkspaceMissing": {
@@ -45219,8 +45219,8 @@
       "params": {}
     },
     "everydayWriting.writableSessionRequired": {
-      "zh-CN": "当前为只读、待核对或输入组合状态，请先恢复可写会话。",
-      "en-US": "The session is read-only, awaiting verification, or composing input. Restore a writable session first.",
+      "zh-CN": "现在还不能编辑。请切换到可编辑的视图，等核对完成，或先完成正在输入的文字。",
+      "en-US": "You can’t edit yet. Switch to an editing view, wait for the current check to finish, or finish the text you’re entering.",
       "params": {}
     },
     "everydayWriting.paragraph": {
@@ -45440,48 +45440,48 @@
       "params": {}
     },
     "noteInputRecovery.title": {
-      "zh-CN": "未应用的注释新输入",
-      "en-US": "Unapplied new annotation input",
+      "zh-CN": "尚未写入笔记的批注文字",
+      "en-US": "Comment text not yet added to a note",
       "params": {}
     },
     "noteInputRecovery.description": {
-      "zh-CN": "这里只保留本账号新输入的文字。可继续整理并复制；不会自动写入当前或其它笔记。",
-      "en-US": "Only text newly entered by this account is retained here. Continue organizing and copying it; it is not automatically written to the current or another note.",
+      "zh-CN": "这里只显示你用这个账号新输入的文字。可以整理并复制。要写入有权编辑的笔记，请手动粘贴。",
+      "en-US": "Only text you newly entered with this account appears here. You can edit and copy it. To add it to a note you can edit, paste it there yourself.",
       "params": {}
     },
     "noteInputRecovery.retainedNewInput": {
-      "zh-CN": "保留的本次新输入",
-      "en-US": "New input retained for this operation",
+      "zh-CN": "已保留的批注文字",
+      "en-US": "Kept comment text",
       "params": {}
     },
     "noteInputRecovery.restoreForEditing": {
-      "zh-CN": "恢复这份输入继续编辑",
-      "en-US": "Restore this input to continue editing",
+      "zh-CN": "编辑这份文字",
+      "en-US": "Edit this text",
       "params": {}
     },
     "noteInputRecovery.restoredIndependentInput": {
-      "zh-CN": "已恢复为独立输入；整理后请明确复制到获权笔记。",
-      "en-US": "Restored as independent input. Organize it, then explicitly copy it to an authorized note.",
+      "zh-CN": "现在可以整理这份文字。整理后可复制到你有权编辑的笔记中。",
+      "en-US": "You can edit this text here, then copy it to a note you can edit.",
       "params": {}
     },
     "noteInputRecovery.copyRetainedInput": {
-      "zh-CN": "复制保留的新输入",
-      "en-US": "Copy retained new input",
+      "zh-CN": "复制这份文字",
+      "en-US": "Copy this text",
       "params": {}
     },
     "noteInputRecovery.selectedUseSystemCopy": {
-      "zh-CN": "文字已选中，请用系统复制。",
-      "en-US": "The text is selected. Use the system copy command.",
+      "zh-CN": "文字已选中，请用电脑的复制命令。",
+      "en-US": "The text is selected. Use your computer’s Copy command.",
       "params": {}
     },
     "noteInputRecovery.copiedInputRetained": {
-      "zh-CN": "已复制；恢复输入仍保留。",
-      "en-US": "Copied. Recovery input is still retained.",
+      "zh-CN": "已复制，恢复记录中的这份文字仍保留。",
+      "en-US": "Copied. This text is still available in recovery records.",
       "params": {}
     },
     "noteInputRecovery.retrievedRemoveRecord": {
-      "zh-CN": "已取回，移除此份",
-      "en-US": "Retrieved; remove this record",
+      "zh-CN": "已取回文字，移除这条恢复记录",
+      "en-US": "Remove this recovery record after retrieving the text",
       "params": {}
     },
     "numberingPanel.previewOrCompositionPending": {
@@ -45879,23 +45879,23 @@
       "params": {}
     },
     "writingState.nativeMapMissing": {
-      "zh-CN": "原生编辑结果缺少一致的当前编辑地图。",
-      "en-US": "The native editing result lacks a consistent current editing map.",
+      "zh-CN": "无法确认这次修改对应草稿的哪一处，修改没有应用。请等预览更新后再试。",
+      "en-US": "We couldn’t match this change to a place in the draft, so it wasn’t applied. Wait for the preview to update and try again.",
       "params": {}
     },
     "writingState.nativeByteUtf16Mismatch": {
-      "zh-CN": "原生编辑的字节与 UTF-16 范围不一致。",
-      "en-US": "The native edit’s byte and UTF-16 ranges differ.",
+      "zh-CN": "这次修改的文字位置有误，修改没有应用。请重新选中文字，再试一次。",
+      "en-US": "The edit pointed to the wrong text range, so it wasn’t applied. Select the text again and retry.",
       "params": {}
     },
     "writingState.proposalDraftMismatch": {
-      "zh-CN": "原生编辑提案与完整草稿不一致，未应用修改。",
-      "en-US": "The native editing proposal differs from the complete draft. No changes were applied.",
+      "zh-CN": "这次修改和当前草稿对不上，所以没有应用。请核对草稿后再试。",
+      "en-US": "The change didn’t match the current draft, so it wasn’t applied. Check your draft and try again.",
       "params": {}
     },
     "writingState.nativeSelectionInvalid": {
-      "zh-CN": "原生编辑未返回有效选区。",
-      "en-US": "The native edit did not return a valid selection.",
+      "zh-CN": "无法确认修改后该选中哪段文字，这次没有应用。请重新选择后再试。",
+      "en-US": "We couldn’t confirm what text to select after the change, so it wasn’t applied. Select the text again and retry.",
       "params": {}
     },
     "writingState.nativeTextRangeMismatch": {
@@ -45924,33 +45924,33 @@
       "params": {}
     },
     "writingState.inputPersistenceUnconfirmed": {
-      "zh-CN": "作者提案或输入法组合尚未可靠保留，当前窗口继续保留输入。",
-      "en-US": "The author proposal or input composition has not been reliably retained. This window continues to retain the input.",
+      "zh-CN": "暂时不能确认这次修改或输入法中的文字能否恢复。文字还在这个窗口，请先保留这个窗口。",
+      "en-US": "We can’t yet confirm that these changes or unfinished input can be recovered. Your text is still in this window, so leave it open for now.",
       "params": {}
     },
     "writingState.sourceChangedCopyBeforeMerge": {
-      "zh-CN": "源码已变化，可视输入仍保留，请先复制文字再合并。",
-      "en-US": "The source changed. Visual input is still retained; copy the text before merging.",
+      "zh-CN": "笔记原文变了，你输入的文字还在编辑框里。请先复制这些文字，再做合并。",
+      "en-US": "The note’s source changed. Your text is still in the edit box. Copy it before merging.",
       "params": {}
     },
     "writingState.noteChangedOldOperationNotOpened": {
-      "zh-CN": "当前笔记已切换，未打开原笔记的旧操作。",
-      "en-US": "The current note changed. The original note’s old operation was not opened.",
+      "zh-CN": "你已切换到另一篇笔记，刚才的编辑操作没有打开。",
+      "en-US": "You switched to another note, so the editor didn’t open the previous action.",
       "params": {}
     },
     "writingState.waitCurrentNativeMap": {
-      "zh-CN": "请等待当前原生编辑地图后重试。",
-      "en-US": "Wait for the current native editing map, then retry.",
+      "zh-CN": "正在更新可编辑的内容。等预览更新后，请再试一次。",
+      "en-US": "The editable parts of the note are updating. Wait for the preview, then try again.",
       "params": {}
     },
     "writingState.noteChangedDuringPreparation": {
-      "zh-CN": "准备期间笔记已切换，原稿保留。",
-      "en-US": "The note changed during preparation. The original draft is retained.",
+      "zh-CN": "准备修改时切换了笔记，原来的草稿还在。",
+      "en-US": "The open note changed while the action was getting ready. The original draft is still available.",
       "params": {}
     },
     "writingState.newInputDuringPreparation": {
-      "zh-CN": "准备操作期间出现新输入，请重新选择；原稿已保留。",
-      "en-US": "New input appeared during preparation. Select again; the original draft is retained.",
+      "zh-CN": "准备修改时又有了新输入，原草稿还在。请重新选择要改的内容。",
+      "en-US": "More text was entered while the action was getting ready. Your draft is still here. Select what you want to change again.",
       "params": {}
     },
     "writingState.tableSourceChanged": {
@@ -45964,23 +45964,23 @@
       "params": {}
     },
     "writingState.mapUpdatingUseSource": {
-      "zh-CN": "当前编辑地图正在更新，请等待最新预览或使用源码编辑。",
-      "en-US": "The current editing map is updating. Wait for the latest preview or edit the source.",
+      "zh-CN": "正在更新哪些文字可以直接编辑。请等预览更新，或打开“源码”继续。",
+      "en-US": "We’re updating which text can be edited directly. Wait for the preview to update, or open Source to keep editing.",
       "params": {}
     },
     "writingState.draftChangedOldProposalNotApplied": {
-      "zh-CN": "草稿在处理期间已变化，旧提案未应用；当前输入保留。",
-      "en-US": "The draft changed during processing. The old proposal was not applied; current input is retained.",
+      "zh-CN": "处理时草稿又变了。先前的修改没有应用，你这次输入的内容还在。",
+      "en-US": "The draft changed while the edit was running. The earlier change wasn’t applied. Your latest input is still here.",
       "params": {}
     },
     "writingState.sharedDraftRejectedNativeResult": {
-      "zh-CN": "共享草稿未接受原生编辑结果。",
-      "en-US": "The shared draft did not accept the native editing result.",
+      "zh-CN": "这次编辑与当前草稿没有对上。请先检查草稿现在的内容，再继续。",
+      "en-US": "The edit didn’t match the current draft. Check what’s in the draft before continuing.",
       "params": {}
     },
     "writingState.objectChangedOldActionNotRun": {
-      "zh-CN": "当前对象已切换，未执行旧结构动作。",
-      "en-US": "The current object changed. The old structure action was not performed.",
+      "zh-CN": "你要修改的内容已经切换，之前的操作没有执行。请重新选择。",
+      "en-US": "The part you were editing changed, so the earlier action didn’t run. Select what you want to edit again.",
       "params": {}
     },
     "writingState.otherStructureChangeBusy": {
@@ -45994,8 +45994,8 @@
       "params": {}
     },
     "writingState.recoveryProposalDraftMismatch": {
-      "zh-CN": "恢复提案与当前完整草稿不一致，未切换文件会话。",
-      "en-US": "The recovery proposal differs from the complete current draft. The file session was not switched.",
+      "zh-CN": "要恢复的文字和当前草稿对不上。编辑器仍停在当前笔记，请先核对草稿。",
+      "en-US": "The text to recover didn’t match the current draft. You’re still in the same note. Check the draft before continuing.",
       "params": {}
     },
     "writingState.sessionClosed": {
@@ -46014,33 +46014,33 @@
       "params": {}
     },
     "writingState.textInputTargetChanged": {
-      "zh-CN": "文字输入目标已变化。",
-      "en-US": "The text input target changed.",
+      "zh-CN": "刚才要改的位置变了。请重新选中要改的文字。",
+      "en-US": "The text you were about to edit has moved or changed. Select it again.",
       "params": {}
     },
     "writingState.compositionPendingTextRetained": {
-      "zh-CN": "当前输入法组合尚未完成，文字已保留。",
-      "en-US": "Input-method composition is incomplete. The text is retained.",
+      "zh-CN": "输入法中的文字还没选定，输入已保留。请先选好要输入的文字。",
+      "en-US": "Your input method is still composing text. Nothing you typed was lost. Finish choosing the text first.",
       "params": {}
     },
     "writingState.laterInputRetainedStructureChanged": {
-      "zh-CN": "后续输入已保留为完整恢复草稿；文字结构已变化，请复制文字并在源码中合并。",
-      "en-US": "Later input is retained as a complete recovery draft. The text structure changed; copy the text and merge in source.",
+      "zh-CN": "文字的结构变了，后来输入的内容仍完整保留在恢复草稿里。请复制这些文字，到“源码”视图合并。",
+      "en-US": "The text structure changed. Everything you typed afterward is still in the recovery draft. Copy that text and combine it in Source view.",
       "params": {}
     },
     "writingState.sourceChangedDuringWriteback": {
-      "zh-CN": "文字回写时源码已变化，输入保留在当前文字框中。",
-      "en-US": "The source changed during text writeback. Input is retained in the current text field.",
+      "zh-CN": "处理这次修改时，笔记原文又变了。你输入的文字还在这个输入框里。",
+      "en-US": "The note’s source changed while the edit was being applied. Your text is still in this box.",
       "params": {}
     },
     "writingState.intermediateInputWrittenLaterRetained": {
-      "zh-CN": "中间输入已写入草稿，后续文字已保留为完整恢复草稿；新结构需要重新定位。",
-      "en-US": "Intermediate input was written to the draft, and later text is retained as a complete recovery draft. The new structure needs relocation.",
+      "zh-CN": "前一部分文字已加入草稿。后来输入的内容完整保留在恢复草稿里，请先重新确定要放在哪里。",
+      "en-US": "The first part was added to the draft. Everything you typed afterward is still in the recovery draft. Choose where it belongs before continuing.",
       "params": {}
     },
     "writingState.textEntryExpired": {
-      "zh-CN": "这段文字入口已过期，请等待当前预览后继续。",
-      "en-US": "This text entry is stale. Wait for the current preview before continuing.",
+      "zh-CN": "这个文字编辑框已经失效。请等预览更新，再选中要改的文字。",
+      "en-US": "This text box is no longer current. Wait for the preview to update, then select the text again.",
       "params": {}
     },
     "writingState.listItemChanged": {
@@ -46054,8 +46054,8 @@
       "params": {}
     },
     "writingState.selectionSourceUnproven": {
-      "zh-CN": "此文字选区没有可证明的源位置，请使用源码选区设置格式。",
-      "en-US": "This text selection has no proven source position. Use a source selection to set formatting.",
+      "zh-CN": "无法确认这段文字在源码里的位置。请到“源码”视图选中文字，再设置格式。",
+      "en-US": "We couldn’t find the matching text in the source. In Source view, select the text and apply the formatting there.",
       "params": {}
     },
     "writingState.selectTextBeforeFormatting": {
@@ -46089,8 +46089,8 @@
       "params": {}
     },
     "libraryCreation.originalResultUnconfirmed": {
-      "zh-CN": "原创建结果仍待确认，路径、排版选择与操作编号已保留。",
-      "en-US": "The original creation result still awaits confirmation. The path, layout choices, and operation ID are retained.",
+      "zh-CN": "还不能确认资料库是否已创建。文件夹路径、排版设置和操作编号已保留。",
+      "en-US": "Weftext can’t yet confirm whether the library was created. Your folder path, formatting choices, and operation ID are still available.",
       "params": {}
     },
     "libraryCreation.readInitialStyleOrConfirmOriginal": {
@@ -46109,8 +46109,8 @@
       "params": {}
     },
     "libraryCreation.previewCreationFirst": {
-      "zh-CN": "请先预览创建内容，或确认原创建操作。",
-      "en-US": "Preview the creation contents or confirm the original creation operation first.",
+      "zh-CN": "请先预览将要创建的内容。如果刚才已经点过“创建”，请先确认上一次的结果。",
+      "en-US": "Preview what will be created. If you already selected Create, check the previous result first.",
       "params": {}
     },
     "libraryCreation.receiptOperationMismatch": {
@@ -46144,15 +46144,15 @@
       "params": {}
     },
     "libraryCreation.otherWindowRetainsOriginal": {
-      "zh-CN": "另一窗口仍保留原创建操作 {p0}，请先核对该操作。",
-      "en-US": "Another window still retains original creation operation {p0}. Check that operation first.",
+      "zh-CN": "另一个窗口还在处理创建操作 {p0}。请先到那个窗口查看结果。",
+      "en-US": "Another window still has creation request {p0}. Check its result in that window first.",
       "params": {
         "p0": "text"
       }
     },
     "libraryCreation.dialogLabel": {
-      "zh-CN": "创建资料库与文档排版语言",
-      "en-US": "Create library and document layout language",
+      "zh-CN": "创建资料库",
+      "en-US": "Create a library",
       "params": {}
     },
     "libraryCreation.newLibraryPath": {
@@ -46161,38 +46161,38 @@
       "params": {}
     },
     "libraryCreation.initialDocumentLanguage": {
-      "zh-CN": "初始文档排版语言",
-      "en-US": "Initial document layout language",
+      "zh-CN": "默认排版语言",
+      "en-US": "Default document language",
       "params": {}
     },
     "libraryCreation.initialDocumentRegion": {
-      "zh-CN": "初始文档排版地区",
-      "en-US": "Initial document layout region",
+      "zh-CN": "默认排版地区",
+      "en-US": "Default document region",
       "params": {}
     },
     "libraryCreation.initialRootContent": {
-      "zh-CN": "根节点初始内容",
-      "en-US": "Initial root node content",
+      "zh-CN": "首页笔记内容",
+      "en-US": "Home note contents",
       "params": {}
     },
     "libraryCreation.rootModeNone": {
-      "zh-CN": "保持原方式，不创建根笔记",
-      "en-US": "Keep the original behavior; do not create a root note",
+      "zh-CN": "不创建首页笔记",
+      "en-US": "Skip the home note",
       "params": {}
     },
     "libraryCreation.rootModeBlank": {
-      "zh-CN": "空白普通根笔记",
-      "en-US": "Blank ordinary root note",
+      "zh-CN": "创建空白首页笔记",
+      "en-US": "Create a blank home note",
       "params": {}
     },
     "libraryCreation.rootModeQueries": {
-      "zh-CN": "普通根笔记与所选查询",
-      "en-US": "Ordinary root note with selected queries",
+      "zh-CN": "创建首页并显示所选查询结果",
+      "en-US": "Create a home note with results from the selected queries",
       "params": {}
     },
     "libraryCreation.rootTitle": {
-      "zh-CN": "根笔记标题（可留空）",
-      "en-US": "Root note title (optional)",
+      "zh-CN": "首页笔记标题（可留空）",
+      "en-US": "Home note title (optional)",
       "params": {}
     },
     "libraryCreation.selectInitialQueries": {
@@ -46208,8 +46208,8 @@
       }
     },
     "libraryCreation.originalChoicesRetainedSuffix": {
-      "zh-CN": " 原操作 {p0} 与全部选择已保留。",
-      "en-US": " Original operation {p0} and all selections are retained.",
+      "zh-CN": " 上一次的操作编号 {p0} 和所有选择都已保留。",
+      "en-US": " The previous operation ID {p0} and all your choices are still available.",
       "params": {
         "p0": "text"
       }
@@ -46225,18 +46225,18 @@
       "params": {}
     },
     "libraryCreation.viewOriginalRecovery": {
-      "zh-CN": "查看原操作恢复信息",
-      "en-US": "View original operation recovery information",
+      "zh-CN": "检查上一次创建的结果",
+      "en-US": "Check the result of the last creation attempt",
       "params": {}
     },
     "libraryCreation.endUnstartedOriginal": {
-      "zh-CN": "结束尚未开始的原创建",
-      "en-US": "End the original creation that has not started",
+      "zh-CN": "取消尚未开始的创建",
+      "en-US": "Cancel the creation that hasn’t started",
       "params": {}
     },
     "libraryCreation.confirmSameCreation": {
-      "zh-CN": "确认同一创建操作",
-      "en-US": "Confirm the same creation operation",
+      "zh-CN": "继续处理上一次创建",
+      "en-US": "Continue the last creation request",
       "params": {}
     },
     "libraryCreation.newRootPreview": {
@@ -46294,23 +46294,23 @@
       }
     },
     "libraryCreation.keepStateEndOriginal": {
-      "zh-CN": "保留当前状态并结束原操作",
-      "en-US": "Keep the current state and end the original operation",
+      "zh-CN": "保留现有文件并结束本次创建",
+      "en-US": "Keep the files as they are and end this creation attempt",
       "params": {}
     },
     "libraryCreation.verifyOriginalWrittenContents": {
-      "zh-CN": "核验并确认原计划已写入的内容",
-      "en-US": "Verify and confirm the original plan’s written content",
+      "zh-CN": "检查并确认已经写入的内容",
+      "en-US": "Check and confirm what was written",
       "params": {}
     },
     "libraryCreation.continueOnlyMissingParts": {
-      "zh-CN": "仅续写原计划缺失部分",
-      "en-US": "Continue only the original plan’s missing parts",
+      "zh-CN": "只补建上一次缺少的部分",
+      "en-US": "Create only what’s missing from the last attempt",
       "params": {}
     },
     "libraryCreation.createLibraryDescription": {
-      "zh-CN": "输入尚不存在的新文件夹。初始文档语言与地区将写入同一份可编辑的库默认样式；单篇和局部仍可使用原生覆盖。",
-      "en-US": "Enter a new folder that does not yet exist. The initial document language and region are written into the same editable library default style; individual notes and local regions can still use native overrides.",
+      "zh-CN": "选择一个还不存在的文件夹。排版语言和地区会保存为资料库默认值，以后可以修改。单篇笔记或其中一部分也可以单独设置。",
+      "en-US": "Choose a folder that doesn’t exist yet. Weftext saves the document language and region as library defaults you can change later. Individual notes or sections can use their own settings.",
       "params": {}
     },
     "libraryCreation.documentLanguage": {
@@ -52283,13 +52283,13 @@
       "params": {}
     },
     "shell.originalNoteCreationPending": {
-      "zh-CN": "上一次笔记创建结果仍待确认，请先重试原创建操作。",
-      "en-US": "The previous note creation result is still unconfirmed. Retry the original creation operation first.",
+      "zh-CN": "上一次新建笔记还没有确认结果。请重试刚才的新建操作。",
+      "en-US": "The result of your last attempt to create a note is still unknown. Retry that same request.",
       "params": {}
     },
     "shell.libraryExactDeliveryPending": {
-      "zh-CN": "资料库已提交，原库或根笔记的准确交付尚未完成；原请求与回执保留。",
-      "en-US": "The library is committed, but exact delivery of the original library or root note is incomplete. The original request and receipt are retained.",
+      "zh-CN": "资料库已经创建，但暂时无法打开资料库或首页笔记。创建请求和确认记录已保留。",
+      "en-US": "The library was created, but Weftext couldn’t open it or its home note yet. The request and its confirmation are still available.",
       "params": {}
     },
     "shell.noteOriginalDeliveryPending": {
@@ -52308,53 +52308,53 @@
       "params": {}
     },
     "shell.historyRestoreBeforeSave": {
-      "zh-CN": "请先查询或交付这份笔记的原历史恢复，原编号与输入继续保留。",
-      "en-US": "Check or deliver this note's original history restore before saving. The original ID and input are retained.",
+      "zh-CN": "这份笔记还有一次历史版本恢复待确认。请先检查恢复结果，再保存。之前的操作编号和输入都已保留。",
+      "en-US": "A previous attempt to restore a version of this note is still pending. Check the restore result before saving. The operation ID and your input are still available.",
       "params": {}
     },
     "shell.saveAsOriginalPhysicalDeliveryPending": {
-      "zh-CN": "另存为已提交，但原物理文件的准确交付尚未完成；原操作、原文件会话、后续输入和撤销记录保留。",
-      "en-US": "Save As is committed, but exact delivery of the original physical file is incomplete. The original operation, original file session, later input and Undo history are retained.",
+      "zh-CN": "新文件已写入，Weftext 还不能在编辑区打开它。保存记录、原文件的编辑状态、后续输入和撤销记录已保留。",
+      "en-US": "The new file was written, but Weftext can’t open it in this editor yet. The save record, editing state for the original file, later input, and Undo history are still available.",
       "params": {}
     },
     "shell.saveAsDeliverySessionChanged": {
-      "zh-CN": "另存为交付期间原会话变化，原操作与输入保留，请继续核对。",
-      "en-US": "The original session changed during Save As delivery. The original operation and input are retained; continue checking the original operation.",
+      "zh-CN": "准备在编辑区打开新文件时，原文件的编辑状态变了。保存记录和输入已保留，请检查刚才另存的结果。",
+      "en-US": "The original document’s editing state changed while Weftext was opening the new file. The save record and your input are still available. Check the Save As result.",
       "params": {}
     },
     "shell.laterDeliverySessionChanged": {
-      "zh-CN": "后续交付期间会话变化，原操作与当前输入保留，请继续核对。",
-      "en-US": "The session changed during later delivery. The original operation and current input are retained; continue checking the original operation.",
+      "zh-CN": "保存后刷新编辑区时，文件的编辑状态变了。保存记录和当前输入已保留，请检查刚才保存的结果。",
+      "en-US": "The document’s editing state changed while Weftext was refreshing the editor after saving. The save record and your current input are still available. Check the previous save result.",
       "params": {}
     },
     "shell.originalCommitReadUnavailable": {
-      "zh-CN": "原提交的读取暂不可用；已确认事实和编号保留。",
-      "en-US": "The original commit cannot currently be read. Confirmed facts and the original ID are retained.",
+      "zh-CN": "暂时无法查看上一次写入的内容。已确认的结果和操作编号仍可查看。",
+      "en-US": "The text written earlier can’t be read right now. The confirmed result and operation ID are still available.",
       "params": {}
     },
     "shell.originalSaveAsFactTitle": {
-      "zh-CN": "另存为原提交事实",
-      "en-US": "Original Save As commit fact",
+      "zh-CN": "上一次另存为的结果",
+      "en-US": "Previous Save As result",
       "params": {}
     },
     "shell.originalSaveAsFactHelp": {
-      "zh-CN": "原文件提交事实及当前交付状态。",
-      "en-US": "The original file commit fact and current delivery state.",
+      "zh-CN": "查看新文件是否已写入，以及编辑区是否已切换到它。",
+      "en-US": "See whether the new file was written and whether the editor has switched to it.",
       "params": {}
     },
     "shell.confirmedSaveAsRequiredToEnd": {
-      "zh-CN": "只有已确认提交的原另存为操作可以结束界面交付等待。",
-      "en-US": "Only an original Save As operation confirmed committed can end its delivery wait in this view.",
+      "zh-CN": "只有确认新文件已写入后，才能停止等待编辑区切换。",
+      "en-US": "You can stop waiting for the editor to switch only after Weftext confirms the new file was written.",
       "params": {}
     },
     "shell.saveStateChangedOriginalRetained": {
-      "zh-CN": "保存状态已变化，原请求和输入保留。",
-      "en-US": "The save state changed. The original request and input are retained.",
+      "zh-CN": "保存状态变了。之前的保存请求和输入已保留。",
+      "en-US": "The save status changed. The earlier save request and your input are still available.",
       "params": {}
     },
     "shell.saveAsDeliveryEndedNotice": {
-      "zh-CN": "这次另存为的界面交付等待已结束；原提交和编号继续保留，当前稿与撤销记录保持原样。",
-      "en-US": "This Save As delivery wait in the view has ended. The original commit and ID remain retained; the current draft and Undo history are unchanged.",
+      "zh-CN": "已停止等待编辑区切换到新文件。另存结果、操作编号、当前草稿和撤销记录都已保留。",
+      "en-US": "Weftext has stopped waiting for the editor to switch to the new file. The Save As result, operation ID, current draft, and Undo history are still available.",
       "params": {}
     },
     "queryDefinition.periodCommittedReceiptRequired": {
@@ -52560,8 +52560,8 @@
       "params": {}
     },
     "editor.retiredSaveBasisRejected": {
-      "zh-CN": "原编辑器已退休，未安装迟到的保存基线。",
-      "en-US": "The original editor was retired; the late save basis was not installed.",
+      "zh-CN": "准备保存时，原来的编辑窗口已关闭。请重新打开原笔记，核对草稿后再保存。",
+      "en-US": "The original editor closed while the save was getting ready. Reopen the original note and check the draft before saving.",
       "params": {}
     },
     "editor.closeRecoveryFrozen": {
@@ -52650,8 +52650,8 @@
       "params": {}
     },
     "shell.closeSaveFrozen": {
-      "zh-CN": "正文关闭核对已冻结，未创建另一保存操作。",
-      "en-US": "Body close checking is frozen; another save operation was not created.",
+      "zh-CN": "窗口正在准备关闭。等检查结束后，如果窗口仍开着，请再点“保存”。",
+      "en-US": "Weftext is checking whether this window can close. If it stays open, select Save again after the check.",
       "params": {}
     },
     "error.core.backend.sourceDescendantPlacementChanged": {
@@ -54025,8 +54025,38 @@
       "params": {}
     },
     "librarySearch.draftLocationChanged": {
-      "zh-CN": "笔记已打开，草稿已保留。请重新核对搜索命中位置。",
-      "en-US": "Note opened and draft kept. Refresh the search to locate the match again.",
+      "zh-CN": "已打开笔记并保留草稿。请重新搜索，确认这段文字的位置。",
+      "en-US": "The note is open and your draft is still there. Search again to find where this text appears.",
+      "params": {}
+    },
+    "shell.fileReadOnly": {
+      "zh-CN": "这份文件只能查看",
+      "en-US": "This file is read-only",
+      "params": {}
+    },
+    "shell.fileReadOnlyCannotOverwrite": {
+      "zh-CN": "这份文件只能查看，不能覆盖。需要更改时，请打开可编辑的副本。",
+      "en-US": "You can't change this file. Open an editable copy if you need to make changes.",
+      "params": {}
+    },
+    "shell.recoveryStatusPrepared": {
+      "zh-CN": "这次操作还没有开始修改文件。",
+      "en-US": "This operation hasn't changed the file yet.",
+      "params": {}
+    },
+    "shell.recoveryStatusCommitted": {
+      "zh-CN": "这次操作已完成。",
+      "en-US": "This operation is complete.",
+      "params": {}
+    },
+    "shell.recoveryStatusResolved": {
+      "zh-CN": "这次操作已经处理。",
+      "en-US": "This operation has already been dealt with.",
+      "params": {}
+    },
+    "shell.recoveryStatusReview": {
+      "zh-CN": "请查看文件，确认这次操作的结果。",
+      "en-US": "Check the file to see what happened.",
       "params": {}
     }
   }
