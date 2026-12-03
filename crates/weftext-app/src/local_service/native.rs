@@ -249,10 +249,30 @@ impl NativeLocalHost {
         no_backup_coordinates: PathBuf,
         original: weftext_core::android_storage::AndroidEmptyJournalProfile,
     ) -> io::Result<Self> {
+        Self::open_settled(move || {
+            weftext_core::Core::open_android_settled(no_backup_coordinates, original)
+        })
+        .await
+    }
+
+    /// Start the same Capabilities-only App service over the original leased
+    /// app-private macOS profile. No initial document or worker is admitted.
+    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    pub async fn open_apple_settled(
+        original: weftext_core::DarwinApfsReadLease,
+    ) -> io::Result<Self> {
+        Self::open_settled(move || weftext_core::Core::open_apple_settled(original)).await
+    }
+
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
+    async fn open_settled(
+        open: impl FnOnce() -> weftext_core::Result<(weftext_core::Core, PathBuf)> + Send + 'static,
+    ) -> io::Result<Self> {
         let mut owner = Self::open_with(None, move || {
-            let (core, data) =
-                weftext_core::Core::open_android_settled(no_backup_coordinates, original)
-                    .map_err(io::Error::other)?;
+            let (core, data) = open().map_err(io::Error::other)?;
             Ok((core, data, None))
         })
         .await?;

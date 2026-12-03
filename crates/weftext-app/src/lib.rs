@@ -704,13 +704,18 @@ async fn bootstrap(
     State(state): State<AppState>,
     native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
     author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
-    #[cfg(all(target_os = "android", feature = "android-settled-read"))] settled: Option<
-        axum::Extension<local_service::native::NativeSettledReadRequest>,
-    >,
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
+    settled: Option<axum::Extension<local_service::native::NativeSettledReadRequest>>,
 ) -> ApiResult {
-    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
     if settled.is_some() {
-        core_call(&state, |core| core.verify_android_settled()).await?;
+        core_call(&state, |core| core.verify_settled_profile()).await?;
         return Ok(bootstrap_reply(None, None, Vec::new(), false, false));
     }
     // The launch document is a locator, never a reusable source/Draft snapshot.

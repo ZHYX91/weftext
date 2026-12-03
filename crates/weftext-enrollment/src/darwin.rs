@@ -6,7 +6,9 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 
 mod placement;
-pub use placement::{DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease};
+pub use placement::{
+    DarwinApfsProfileDirectory, DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease,
+};
 
 #[cfg(test)]
 mod private_profile_probe;

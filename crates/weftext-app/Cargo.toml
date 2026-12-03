@@ -28,6 +28,7 @@ test = true
 native-asset-tool = []
 linux-gtk-desktop = []
 android-settled-read = ["weftext-core/android-settled-read"]
+apple-settled-read = ["weftext-core/apple-settled-read"]
 
 [dependencies]
 weftext-core = { path = "../weftext-core" }

@@ -79,8 +79,8 @@ pub type Result<T> = std::result::Result<T, EnrollmentError>;
 mod darwin;
 #[cfg(target_os = "macos")]
 pub use darwin::{
-    DarwinApfsDescriptorKind, DarwinApfsReadDirectory, DarwinApfsReadIdentity, DarwinApfsReadLeaf,
-    DarwinApfsReadLease, qualify_apfs_read_descriptor,
+    DarwinApfsDescriptorKind, DarwinApfsProfileDirectory, DarwinApfsReadDirectory,
+    DarwinApfsReadIdentity, DarwinApfsReadLeaf, DarwinApfsReadLease, qualify_apfs_read_descriptor,
 };
 
 #[cfg(target_os = "linux")]

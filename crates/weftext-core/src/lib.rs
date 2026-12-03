@@ -5,6 +5,8 @@ pub use author_order::{
     NavigationOrderMember, NavigationOrderSnapshot, navigation_orders_changed,
     validate_workspace_settings,
 };
+#[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+pub use weftext_enrollment::DarwinApfsReadLease;
 mod capture_draft;
 mod compile_dependencies;
 mod query_product_index;
@@ -641,13 +643,26 @@ pub struct Core {
     query_text_index: weftext_data::QueryTextIndex,
     query_product_index: Option<query_product_index::QueryProductIndex>,
 }
+const PRIVATE_PROFILE_DIRECTORIES: [&str; 7] = [
+    "journal",
+    "drafts",
+    "draft-history",
+    device_state::DEVICE_STATE_ROOT,
+    capture_draft::CAPTURE_DIRECTORY,
+    capture_draft::CAPTURE_STAGING_DIRECTORY,
+    "capture-staging/local",
+];
+
 enum ProfileAdmission<'a> {
     CreateOrOpen,
     Existing {
         physical_identity: &'a str,
         device_id: &'a str,
     },
-    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
     SettledRead,
 }
 
@@ -745,9 +760,21 @@ impl Core {
         Ok((core, path))
     }
 
+    /// Open the original app-private APFS profile under its already-held lease.
+    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    pub fn open_apple_settled(original: DarwinApfsReadLease) -> Result<(Self, PathBuf)> {
+        let backend = BackendContext::apple_settled(original)?;
+        let path = backend.apple_profile_coordinates().to_path_buf();
+        let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
+        Ok((core, path))
+    }
+
     /// Recheck the descriptor-bound cut before accepting a settled bootstrap.
-    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
-    pub fn verify_android_settled(&self) -> Result<()> {
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
+    pub fn verify_settled_profile(&self) -> Result<()> {
         self.backend.check_path(&self.data_dir)
     }
 
@@ -762,7 +789,10 @@ impl Core {
                 physical_identity,
                 device_id,
             } => (Some((physical_identity, device_id)), false, false),
-            #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+            #[cfg(any(
+                all(target_os = "android", feature = "android-settled-read"),
+                all(target_os = "macos", feature = "apple-settled-read")
+            ))]
             ProfileAdmission::SettledRead => (None, false, true),
         };
         let data_dir = absolute_path(data_dir)?;
@@ -799,20 +829,12 @@ impl Core {
                     .join("local"),
             )?;
         }
-        let private_guards = [
-            "journal",
-            "drafts",
-            "draft-history",
-            device_state::DEVICE_STATE_ROOT,
-            capture_draft::CAPTURE_DIRECTORY,
-            capture_draft::CAPTURE_STAGING_DIRECTORY,
-            "capture-staging/local",
-        ]
-        .into_iter()
-        .map(|name| {
-            ParentGuard::acquire(&backend, &data_dir.join(name).join(".private-prospective"))
-        })
-        .collect::<Result<Vec<_>>>()?;
+        let private_guards = PRIVATE_PROFILE_DIRECTORIES
+            .into_iter()
+            .map(|name| {
+                ParentGuard::acquire(&backend, &data_dir.join(name).join(".private-prospective"))
+            })
+            .collect::<Result<Vec<_>>>()?;
         let mut core = Self {
             backend,
             actor_library: None,

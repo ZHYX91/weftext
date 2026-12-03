@@ -8,6 +8,7 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, MetadataExt};
+use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
@@ -43,6 +44,12 @@ pub struct DarwinApfsReadLease {
     original_lock: DarwinApfsReadLeaf,
     directory_entry_budget: usize,
     uid: libc::uid_t,
+}
+
+/// Retained directories from one exact private profile through a relative leaf.
+pub struct DarwinApfsProfileDirectory {
+    names: Vec<CString>,
+    directories: Vec<DarwinApfsReadDirectory>,
 }
 
 impl DarwinApfsReadDirectory {
@@ -135,6 +142,97 @@ impl DarwinApfsReadDirectory {
 }
 
 impl DarwinApfsReadLease {
+    /// Current coordinates of the retained object, for Core's internal lookup.
+    /// No caller can use these coordinates to grant or reacquire authority.
+    pub fn profile_coordinates(&self) -> io::Result<PathBuf> {
+        self.check()?;
+        let mut coordinates = [0u8; libc::PATH_MAX as usize];
+        // SAFETY: F_GETPATH writes at most PATH_MAX bytes to the given buffer.
+        let status = unsafe {
+            libc::fcntl(
+                self.profile.0.file.as_raw_fd(),
+                libc::F_GETPATH,
+                coordinates.as_mut_ptr(),
+            )
+        };
+        if status < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let path = CStr::from_bytes_until_nul(&coordinates).map_err(io::Error::other)?;
+        let path = PathBuf::from(OsStr::from_bytes(path.to_bytes()));
+        if !path.is_absolute() {
+            return Err(changed());
+        }
+        self.check()?;
+        Ok(path)
+    }
+
+    /// Duplication retains the same original read-only open file description.
+    pub fn clone_instance_lock(&self) -> io::Result<File> {
+        self.check()?;
+        self.original_lock.file.try_clone()
+    }
+
+    /// Retain each of up to two original private profile subdirectories.
+    pub fn open_private_directory(
+        &self,
+        relative: &[&OsStr],
+    ) -> io::Result<DarwinApfsProfileDirectory> {
+        if !(1..=2).contains(&relative.len()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected one or two private APFS directories",
+            ));
+        }
+        let names = relative
+            .iter()
+            .map(|name| native_leaf(name))
+            .collect::<io::Result<Vec<_>>>()?;
+        self.check()?;
+        let mut directories = Vec::with_capacity(names.len());
+        let mut parent = &self.profile;
+        for name in &names {
+            let directory = self.private_child(parent, name)?;
+            directories.push(directory);
+            parent = directories.last().expect("just retained directory");
+        }
+        let original = DarwinApfsProfileDirectory { names, directories };
+        self.verify_private_directory(&original, false)?;
+        Ok(original)
+    }
+
+    /// Check the full retained chain and, when requested, the exact empty leaf.
+    pub fn verify_private_directory(
+        &self,
+        original: &DarwinApfsProfileDirectory,
+        require_empty: bool,
+    ) -> io::Result<()> {
+        let verify = || {
+            self.check()?;
+            let mut parent = &self.profile;
+            for (name, directory) in original.names.iter().zip(&original.directories) {
+                let current = self.private_child(parent, name)?;
+                if current.0.identity != directory.0.identity {
+                    return Err(changed());
+                }
+                parent = directory;
+            }
+            Ok(())
+        };
+        verify()?;
+        if require_empty {
+            let leaf = &original.directories.last().expect("nonempty chain").0.file;
+            if DirectoryEntries::open(leaf)?.next()?.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::DirectoryNotEmpty,
+                    "original APFS journal is not empty",
+                ));
+            }
+            verify()?;
+        }
+        Ok(())
+    }
+
     /// Observe a bounded exact original leaf under the held private lease.
     pub fn read_leaf(&self, name: &OsStr, maximum_bytes: usize) -> io::Result<Vec<u8>> {
         self.check()?;
@@ -158,6 +256,20 @@ impl DarwinApfsReadLease {
         require_private(&current, self.uid, 0o700)?;
         self.original_lock.check_placement()?;
         require_private(&self.original_lock.file, self.uid, 0o600)
+    }
+
+    fn private_child(
+        &self,
+        parent: &DarwinApfsReadDirectory,
+        name: &CStr,
+    ) -> io::Result<DarwinApfsReadDirectory> {
+        let (file, _) = parent.0.open_exact(
+            name,
+            DarwinApfsDescriptorKind::Directory,
+            self.directory_entry_budget,
+        )?;
+        require_private(&file, self.uid, 0o700)?;
+        DarwinApfsReadDirectory::from_authorized_descriptor(file)
     }
 }
 
@@ -297,6 +409,50 @@ impl DirectoryEntries {
         let _ = independent.into_raw_fd();
         Ok(Self(stream))
     }
+    fn next(&mut self) -> io::Result<Option<(&[u8], u8, u64)>> {
+        loop {
+            // SAFETY: the stream exclusively owns its iterator and errno is per-thread.
+            let entry = unsafe {
+                *libc::__error() = 0;
+                libc::readdir(self.0.as_ptr())
+            };
+            if entry.is_null() {
+                let error = io::Error::last_os_error();
+                return if error.raw_os_error() == Some(0) {
+                    Ok(None)
+                } else {
+                    Err(error)
+                };
+            }
+            // SAFETY: readdir returned a live record until the next iterator call.
+            // Read individual fields because the native record has variable length.
+            let (length, record_length, kind, number) = unsafe {
+                (
+                    usize::from(std::ptr::addr_of!((*entry).d_namlen).read_unaligned()),
+                    usize::from(std::ptr::addr_of!((*entry).d_reclen).read_unaligned()),
+                    std::ptr::addr_of!((*entry).d_type).read_unaligned(),
+                    std::ptr::addr_of!((*entry).d_ino).read_unaligned(),
+                )
+            };
+            if length == 0
+                || length >= NATIVE_NAME_CAPACITY
+                || std::mem::offset_of!(libc::dirent, d_name) + length + 1 > record_length
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "malformed APFS directory entry",
+                ));
+            }
+            // SAFETY: length is within the d_name array and the reported record.
+            let name = unsafe {
+                std::slice::from_raw_parts(std::ptr::addr_of!((*entry).d_name).cast::<u8>(), length)
+            };
+            if name == b"." || name == b".." {
+                continue;
+            }
+            return Ok(Some((name, kind, number)));
+        }
+    }
 }
 
 impl Drop for DirectoryEntries {
@@ -312,50 +468,8 @@ pub(super) fn exact_entry_id(
     expected_kind: u8,
     mut remaining: usize,
 ) -> io::Result<u64> {
-    let entries = DirectoryEntries::open(directory)?;
-    loop {
-        // SAFETY: the stream exclusively owns its iterator and errno is per-thread.
-        let entry = unsafe {
-            *libc::__error() = 0;
-            libc::readdir(entries.0.as_ptr())
-        };
-        if entry.is_null() {
-            let error = io::Error::last_os_error();
-            return Err(if error.raw_os_error() == Some(0) {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "exact APFS directory entry not found",
-                )
-            } else {
-                error
-            });
-        }
-        // SAFETY: readdir returned a live record until the next iterator call.
-        // Read individual fields because the native record has variable length.
-        let (length, record_length, kind, number) = unsafe {
-            (
-                usize::from(std::ptr::addr_of!((*entry).d_namlen).read_unaligned()),
-                usize::from(std::ptr::addr_of!((*entry).d_reclen).read_unaligned()),
-                std::ptr::addr_of!((*entry).d_type).read_unaligned(),
-                std::ptr::addr_of!((*entry).d_ino).read_unaligned(),
-            )
-        };
-        if length == 0
-            || length >= NATIVE_NAME_CAPACITY
-            || std::mem::offset_of!(libc::dirent, d_name) + length + 1 > record_length
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "malformed APFS directory entry",
-            ));
-        }
-        // SAFETY: length is within the d_name array and the reported record.
-        let name = unsafe {
-            std::slice::from_raw_parts(std::ptr::addr_of!((*entry).d_name).cast::<u8>(), length)
-        };
-        if name == b"." || name == b".." {
-            continue;
-        }
+    let mut entries = DirectoryEntries::open(directory)?;
+    while let Some((name, kind, number)) = entries.next()? {
         remaining = remaining.checked_sub(1).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::FileTooLarge,
@@ -372,6 +486,10 @@ pub(super) fn exact_entry_id(
             return Ok(number);
         }
     }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        "exact APFS directory entry not found",
+    ))
 }
 
 fn read_stamp(metadata: &Metadata) -> (u64, u64, u64, u64, i64, i64, i64, i64) {
@@ -508,6 +626,50 @@ mod tests {
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidData
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn readonly_lease_keeps_original_nested_directory_and_rechecks_emptiness() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let profile = private_profile(fixture.path())?;
+        let stage = profile.join("Stage");
+        let journal = stage.join("Journal");
+        fs::DirBuilder::new().mode(0o700).create(&stage)?;
+        fs::DirBuilder::new().mode(0o700).create(&journal)?;
+        let support =
+            DarwinApfsReadDirectory::from_authorized_descriptor(File::open(fixture.path())?)?;
+        let lease = support.lease_existing_profile(OsStr::new("PrivateProfile"), 16)?;
+        assert_eq!(lease.profile_coordinates()?, fs::canonicalize(&profile)?);
+        let original =
+            lease.open_private_directory(&[OsStr::new("Stage"), OsStr::new("Journal")])?;
+        lease.verify_private_directory(&original, true)?;
+        let residue = journal.join("unsettled");
+        fs::write(&residue, b"unsettled")?;
+        assert_eq!(
+            lease
+                .verify_private_directory(&original, true)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::DirectoryNotEmpty
+        );
+        fs::remove_file(residue)?;
+        lease.verify_private_directory(&original, true)?;
+        fs::rename(&stage, profile.join("OriginalStage"))?;
+        fs::DirBuilder::new().mode(0o700).create(&stage)?;
+        fs::DirBuilder::new().mode(0o700).create(&journal)?;
+        assert_eq!(
+            lease
+                .verify_private_directory(&original, true)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert!(
+            lease
+                .open_private_directory(&[OsStr::new("stage")])
+                .is_err()
         );
         Ok(())
     }

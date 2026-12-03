@@ -1,0 +1,168 @@
+//! Capabilities-only access to an original leased, empty-journal macOS profile.
+use super::{BoundFile, EntryMetadata, FileIdentity, SizedDirectoryEntries};
+use crate::{CoreError, PRIVATE_PROFILE_DIRECTORIES, Result};
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use weftext_enrollment::{DarwinApfsProfileDirectory, DarwinApfsReadLease};
+use weftext_messages::UiMessage;
+
+pub(crate) struct SettledRead {
+    root: PathBuf,
+    lease: DarwinApfsReadLease,
+    directories: BTreeMap<PathBuf, DarwinApfsProfileDirectory>,
+}
+
+impl SettledRead {
+    pub(crate) fn admit(lease: DarwinApfsReadLease) -> Result<Self> {
+        let root = crate::absolute_path(&lease.profile_coordinates()?)?;
+        let directories = PRIVATE_PROFILE_DIRECTORIES
+            .into_iter()
+            .map(|name| {
+                let components = name.split('/').map(OsStr::new).collect::<Vec<_>>();
+                Ok((root.join(name), lease.open_private_directory(&components)?))
+            })
+            .collect::<Result<_>>()?;
+        let owner = Self {
+            root,
+            lease,
+            directories,
+        };
+        owner.check_path(owner.root())?;
+        Ok(owner)
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn check_path(&self, path: &Path) -> Result<()> {
+        let bytes = path.as_os_str().as_bytes();
+        let root = self.root.as_os_str().as_bytes();
+        if bytes != root {
+            let relative = bytes
+                .strip_prefix(root)
+                .and_then(|tail| tail.strip_prefix(b"/"))
+                .ok_or_else(|| {
+                    CoreError::new(
+                        "outsideRoot",
+                        UiMessage::error_source_outside_selected_root(),
+                    )
+                })?;
+            if relative
+                .split(|byte| *byte == b'/')
+                .any(|part| matches!(part, b"" | b"." | b"..") || part.contains(&0))
+            {
+                return Err(read_scope());
+            }
+        }
+        if self.lease.profile_coordinates()?.as_os_str() != self.root.as_os_str() {
+            return Err(read_scope());
+        }
+        for (coordinate, directory) in &self.directories {
+            self.lease.verify_private_directory(directory, self.is_journal(coordinate))
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::DirectoryNotEmpty {
+                        return CoreError::new(
+                            "unsupportedFileSaveEvidence",
+                            UiMessage::error_core_file_save_scope_retained_file_save_scope_unsupported(),
+                        );
+                    }
+                    error.into()
+                })?;
+        }
+        Ok(())
+    }
+
+    fn is_journal(&self, coordinates: &Path) -> bool {
+        coordinates.parent() == Some(self.root())
+            && coordinates.file_name() == Some(OsStr::new("journal"))
+    }
+}
+
+pub(crate) struct ParentGuard {
+    owner: Arc<SettledRead>,
+    coordinates: PathBuf,
+    leaf: OsString,
+}
+
+impl ParentGuard {
+    pub fn acquire(backend: &crate::BackendContext, path: &Path) -> Result<Self> {
+        let owner = &backend.apple;
+        let coordinates = path.parent().ok_or_else(read_scope)?;
+        let leaf = path.file_name().ok_or_else(read_scope)?;
+        if coordinates != owner.root() && !owner.directories.contains_key(coordinates) {
+            return Err(read_scope());
+        }
+        owner.check_path(path)?;
+        Ok(Self {
+            owner: Arc::clone(owner),
+            coordinates: coordinates.to_path_buf(),
+            leaf: leaf.to_owned(),
+        })
+    }
+
+    pub fn directory_entries(&self, _: usize) -> Result<(Vec<(OsString, EntryMetadata)>, bool)> {
+        if !self.owner.is_journal(&self.coordinates) {
+            return Err(read_scope());
+        }
+        self.owner.check_path(&self.coordinates)?;
+        Ok((Vec::new(), true))
+    }
+
+    pub fn sized_directory_entries(&self, max: usize) -> Result<SizedDirectoryEntries> {
+        let (_, complete) = self.directory_entries(max)?;
+        Ok((Vec::new(), complete))
+    }
+
+    pub fn open_file(&self, write: bool, create: bool) -> Result<BoundFile> {
+        if write || create || self.coordinates != self.owner.root() || self.leaf != "instance.lock"
+        {
+            return Err(read_scope());
+        }
+        self.owner.check_path(&self.coordinates)?;
+        BoundFile::bind(self.owner.lease.clone_instance_lock()?, None, &self.leaf)
+    }
+
+    pub(crate) fn directory_coordinates(&self) -> Result<PathBuf> {
+        self.owner.check_path(&self.coordinates)?;
+        Ok(self.coordinates.clone())
+    }
+
+    pub(crate) fn open_read_guard_file(&self) -> Result<BoundFile> {
+        self.open_file(false, false)
+    }
+
+    pub(crate) fn open_retiring_file(&self, _: bool) -> Result<BoundFile> {
+        Err(read_scope())
+    }
+
+    pub(crate) fn open_placement_file(&self) -> Result<BoundFile> {
+        Err(read_scope())
+    }
+
+    pub fn create_directory(&self) -> Result<BoundFile> {
+        Err(read_scope())
+    }
+
+    pub fn child_file(_: &BoundFile, _: &str) -> Result<BoundFile> {
+        Err(read_scope())
+    }
+
+    pub fn child_directory(_: &BoundFile, _: &str) -> Result<BoundFile> {
+        Err(read_scope())
+    }
+
+    pub fn directory_identity(&self) -> Result<FileIdentity> {
+        Err(read_scope())
+    }
+}
+
+pub(crate) fn read_scope() -> CoreError {
+    CoreError::new(
+        "unsupportedPlatform",
+        UiMessage::error_core_backend_descriptor_authority_required(),
+    )
+}
