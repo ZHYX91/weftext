@@ -33,6 +33,10 @@ fn viewer_wire(wire: &[u8]) -> bool {
 mod author;
 
 #[cfg(target_os = "linux")]
+#[path = "linux_gtk_desktop_owner/recovery.rs"]
+mod recovery;
+
+#[cfg(target_os = "linux")]
 mod desktop {
     use super::author;
     use std::{
@@ -99,39 +103,54 @@ mod desktop {
             policy,
             Some(entry),
         ))?;
-        let surface = if author_mode {
-            host.issue_author_surface()?
-        } else {
-            host.issue_surface()?
-        };
-        let mut handshake = serde_json::to_value(host.surface_contract(&surface)?)?;
-        let author = if author_mode {
-            Some(Arc::new(author::AuthorControl::new(&handshake)?))
-        } else {
-            handshake["calls"]
-                .as_array_mut()
-                .ok_or("the native surface contract did not contain its call list")?
-                .retain(|call| {
-                    serde_json::from_value(call["kind"].clone()).is_ok_and(super::viewer_call)
-                });
-            None
-        };
-        let handshake = serde_json::to_vec(&serde_json::json!({
-            "localContract": handshake,
-            "viewerRole": if author_mode { "linuxControlledAuthor" } else { "linuxControlledReadOnly" },
-        }))?;
-        Ok(Owner {
-            runtime,
-            host: Arc::new(host),
-            surface: Arc::new(surface),
-            author,
-            handshake,
-            assets,
-        })
+        Owner::from_host(host, runtime, assets, author_mode)
+    }
+
+    impl Owner {
+        pub(super) fn from_host(
+            host: NativeLocalHost,
+            runtime: Runtime,
+            assets: &'static NativeAssetPack,
+            author_mode: bool,
+        ) -> Result<Self, Box<dyn std::error::Error>> {
+            let surface = if author_mode {
+                host.issue_author_surface()?
+            } else {
+                host.issue_surface()?
+            };
+            let mut handshake = serde_json::to_value(host.surface_contract(&surface)?)?;
+            let author = if author_mode {
+                Some(Arc::new(author::AuthorControl::new(&handshake)?))
+            } else {
+                handshake["calls"]
+                    .as_array_mut()
+                    .ok_or("the native surface contract did not contain its call list")?
+                    .retain(|call| {
+                        serde_json::from_value(call["kind"].clone()).is_ok_and(super::viewer_call)
+                    });
+                None
+            };
+            let handshake = serde_json::to_vec(&serde_json::json!({
+                "localContract": handshake,
+                "viewerRole": if author_mode { "linuxControlledAuthor" } else { "linuxControlledReadOnly" },
+            }))?;
+            Ok(Owner {
+                runtime,
+                host: Arc::new(host),
+                surface: Arc::new(surface),
+                author,
+                handshake,
+                assets,
+            })
+        }
     }
 
     // The Linux toolkit adapter is trusted. Raw pointers must refer to live
     // arguments or owner handles issued by these calls.
+    pub(super) unsafe fn path_arg(arg: *const c_char) -> PathBuf {
+        PathBuf::from(OsStr::from_bytes(unsafe { CStr::from_ptr(arg) }.to_bytes()))
+    }
+
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wf_gtk_owner_open(
         profile: *const c_char,
@@ -148,8 +167,7 @@ mod desktop {
         {
             return ptr::null_mut();
         }
-        let path =
-            |arg| PathBuf::from(OsStr::from_bytes(unsafe { CStr::from_ptr(arg) }.to_bytes()));
+        let path = |arg| unsafe { path_arg(arg) };
         let entry = InitialDocument {
             path: path(note),
             root: Some(path(root)),

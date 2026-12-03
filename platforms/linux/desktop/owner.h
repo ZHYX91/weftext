@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 typedef struct WfGtkOwner WfGtkOwner;
+typedef struct WfGtkRecovery WfGtkRecovery;
 
 typedef struct {
     const uint8_t *data;
@@ -14,6 +15,11 @@ typedef void (*WfGtkComplete)(void *context, int ok, WfGtkBytes reply);
 
 WfGtkOwner *wf_gtk_owner_open(const char *profile, const char *enrollment, const char *broker_policy,
                              const char *note, const char *root, int author_mode);
+/* Managed startup returns either an editor or an opaque native recovery handle. */
+WfGtkOwner *wf_gtk_owner_open_managed(const char *profile, const char *enrollment,
+                                    const char *broker_policy, const char *note, const char *root,
+                                    const char *workspace_id, const char *node_id,
+                                    WfGtkRecovery **recovery);
 WfGtkBytes wf_gtk_owner_handshake(const WfGtkOwner *owner);
 WfGtkBytes wf_gtk_owner_csp(void);
 int wf_gtk_owner_asset(const WfGtkOwner *owner, const char *path, WfGtkBytes *bytes, WfGtkBytes *media_type);
@@ -32,3 +38,46 @@ int wf_gtk_owner_author_message(const WfGtkOwner *owner, const uint8_t *wire, si
                                 WfGtkAuthorComplete complete, void *context);
 int wf_gtk_owner_cancel_close(const WfGtkOwner *owner, WfGtkAuthorComplete complete, void *context);
 int wf_gtk_owner_close(WfGtkOwner *owner);
+
+typedef struct {
+    WfGtkBytes before;
+    WfGtkBytes after;
+} WfGtkRecoverySources;
+
+enum {
+    WF_RECOVERY_UNAVAILABLE,
+    WF_RECOVERY_BEFORE,
+    WF_RECOVERY_AFTER,
+    WF_RECOVERY_THIRD_STATE,
+    WF_RECOVERY_COMMITTED,
+    WF_RECOVERY_RESOLVED,
+};
+
+typedef enum {
+    WF_RECOVERY_TITLE,
+    WF_RECOVERY_OPERATION_LABEL,
+    WF_RECOVERY_BEFORE_LABEL,
+    WF_RECOVERY_AFTER_LABEL,
+    WF_RECOVERY_REFRESH_LABEL,
+    WF_RECOVERY_KEEP_LABEL,
+    WF_RECOVERY_OPEN_LABEL,
+    WF_RECOVERY_CLOSE_LABEL,
+    WF_RECOVERY_LOADING_LABEL,
+    WF_RECOVERY_UNAVAILABLE_LABEL,
+    WF_RECOVERY_BEFORE_STATUS,
+    WF_RECOVERY_AFTER_STATUS,
+    WF_RECOVERY_THIRD_STATE_LABEL,
+    WF_RECOVERY_COMMITTED_LABEL,
+    WF_RECOVERY_RESOLVED_LABEL,
+    WF_RECOVERY_CHANGED_LABEL,
+    WF_RECOVERY_EDITOR_UNAVAILABLE_LABEL,
+} WfGtkRecoveryLabel;
+
+/* The toolkit serializes access. Inspection source bytes last until the next
+ * recovery action. Only Rust can turn the retained review into a decision. */
+WfGtkBytes wf_gtk_recovery_operation_id(const WfGtkRecovery *recovery);
+int wf_gtk_recovery_inspect(WfGtkRecovery *recovery, WfGtkRecoverySources *sources);
+int wf_gtk_recovery_keep_current(WfGtkRecovery *recovery);
+WfGtkOwner *wf_gtk_recovery_open_editor(WfGtkRecovery *recovery);
+int wf_gtk_recovery_close(WfGtkRecovery *recovery);
+WfGtkBytes wf_gtk_recovery_label(size_t label, int chinese);

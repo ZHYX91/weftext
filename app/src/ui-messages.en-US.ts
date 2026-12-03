@@ -10575,5 +10575,11 @@ export const enUS: readonly string[] = [
   "The personal copy is durably retained. The original input, operation and document source are unchanged.",
   "Draft mode",
   "Saving draft",
-  "Draft saved"
+  "Draft saved",
+  "Original save operation",
+  "Keep current file",
+  "Open editor",
+  "The note could not be reopened. Refresh the original recovery review and check the note.",
+  "The current file differs from both retained versions. Check the file, then refresh the original recovery review.",
+  "The original save operation could not be verified. Refresh the recovery review."
 ];

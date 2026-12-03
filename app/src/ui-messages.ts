@@ -10576,6 +10576,12 @@ export interface MessageParamsMap {
   "shell.controlledDraftMode": {  };
   "shell.controlledDraftSaving": {  };
   "shell.controlledDraftSaved": {  };
+  "linuxRecovery.originalOperation": {  };
+  "linuxRecovery.keepCurrentFile": {  };
+  "linuxRecovery.openEditor": {  };
+  "linuxRecovery.editorUnavailable": {  };
+  "linuxRecovery.thirdState": {  };
+  "linuxRecovery.unavailable": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -26077,5 +26083,13 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "knowledge": 10561,
     "review": 10562,
     "preview": 10563
+  },
+  "linuxRecovery": {
+    "originalOperation": 10575,
+    "keepCurrentFile": 10576,
+    "openEditor": 10577,
+    "editorUnavailable": 10578,
+    "thirdState": 10579,
+    "unavailable": 10580
   }
 };

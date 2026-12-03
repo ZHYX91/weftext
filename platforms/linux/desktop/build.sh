@@ -45,7 +45,7 @@ archive="$rust_target/$rust_output/examples/liblinux_gtk_desktop_owner.a"
 [[ -f "$archive" ]]
 
 cc -std=c17 -O2 -Wall -Wextra -Werror -o "$output/$viewer" \
-  "${test_sources[@]}" platforms/linux/desktop/view.c "$archive" \
+  "${test_sources[@]}" platforms/linux/desktop/view.c platforms/linux/desktop/recovery.c "$archive" \
   $(pkg-config --cflags --libs gtk4 webkitgtk-6.0) "${rust_libraries[@]}"
 cc -std=c17 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs \
   -o "$output/web-process-extensions/libweftext-gtk-viewer.so" platforms/linux/desktop/web-process-extension.c \

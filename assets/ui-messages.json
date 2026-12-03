@@ -53993,6 +53993,36 @@
       "zh-CN": "草稿已保存",
       "en-US": "Draft saved",
       "params": {}
+    },
+    "linuxRecovery.originalOperation": {
+      "zh-CN": "原保存操作",
+      "en-US": "Original save operation",
+      "params": {}
+    },
+    "linuxRecovery.keepCurrentFile": {
+      "zh-CN": "保留当前文件",
+      "en-US": "Keep current file",
+      "params": {}
+    },
+    "linuxRecovery.openEditor": {
+      "zh-CN": "打开编辑器",
+      "en-US": "Open editor",
+      "params": {}
+    },
+    "linuxRecovery.editorUnavailable": {
+      "zh-CN": "当前无法重新打开笔记。请刷新原恢复记录后检查笔记。",
+      "en-US": "The note could not be reopened. Refresh the original recovery review and check the note.",
+      "params": {}
+    },
+    "linuxRecovery.thirdState": {
+      "zh-CN": "当前文件与保留的两个原始版本均不同。请检查当前文件，再刷新原恢复记录。",
+      "en-US": "The current file differs from both retained versions. Check the file, then refresh the original recovery review.",
+      "params": {}
+    },
+    "linuxRecovery.unavailable": {
+      "zh-CN": "当前无法核实原保存操作。请刷新恢复记录。",
+      "en-US": "The original save operation could not be verified. Refresh the recovery review.",
+      "params": {}
     }
   }
 }

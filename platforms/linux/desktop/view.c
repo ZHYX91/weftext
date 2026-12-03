@@ -7,6 +7,7 @@
 
 #include "frame.h"
 #include "owner.h"
+#include "recovery.h"
 #ifdef WF_GTK_VIEWER_QUALIFICATION
 #include "qualify.h"
 #endif
@@ -409,15 +410,18 @@ static gboolean check_binding(gpointer opaque)
 int main(int argc, char **argv)
 {
     gboolean author = FALSE;
+    gboolean managed = FALSE;
 #ifdef WF_GTK_VIEWER_QUALIFICATION
     if (argc != 9 || !g_path_is_absolute(argv[6]) || strlen(argv[7]) != 64 ||
         strspn(argv[7], "0123456789abcdef") != 64 || !*argv[8] ||
         geteuid() == 0 || g_getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS"))
         return 2;
 #else
-    author = argc == 7 && !strcmp(argv[6], "--draft-author");
+    managed = argc == 10 && !strcmp(argv[6], "--draft-author") && !strcmp(argv[7], "--managed-note");
+    author = managed || (argc == 7 && !strcmp(argv[6], "--draft-author"));
     if ((argc != 6 && !author) || geteuid() == 0 || g_getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS")) {
-        g_printerr("Usage: weftext-gtk-viewer PROFILE ENROLLMENT BROKER_POLICY NOTE LIBRARY_ROOT [--draft-author]\n");
+        g_printerr("Usage: weftext-gtk-viewer PROFILE ENROLLMENT BROKER_POLICY NOTE LIBRARY_ROOT\n"
+                   "       [--draft-author [--managed-note WORKSPACE_UUID NODE_UUID]]\n");
         return 2;
     }
 #endif
@@ -437,7 +441,16 @@ int main(int argc, char **argv)
     g_autofree gchar *host_mount = g_file_read_link("/proc/self/ns/mnt", NULL);
     if (!host_mount || !g_file_test(extensions, G_FILE_TEST_IS_DIR) || !gtk_init_check())
         return 2;
-    WfGtkOwner *owner = wf_gtk_owner_open(argv[1], argv[2], argv[3], argv[4], argv[5], author);
+    WfGtkRecovery *recovery = NULL;
+    WfGtkOwner *owner = managed
+        ? wf_gtk_owner_open_managed(argv[1], argv[2], argv[3], argv[4], argv[5], argv[8], argv[9], &recovery)
+        : wf_gtk_owner_open(argv[1], argv[2], argv[3], argv[4], argv[5], author);
+    if (recovery) {
+        if (!wf_gtk_run_recovery(recovery, &owner))
+            return 4;
+        if (!owner)
+            return 0;
+    }
     if (!owner)
         return 3;
     g_autofree gchar *handshake = string(wf_gtk_owner_handshake(owner));
