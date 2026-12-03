@@ -18,7 +18,15 @@ GTK 窗口加载 `weftext-bundle://app/index.html`。WebProcess 扩展绑定实�
 
 在装有 GTK4／WebKitGTK 6 开发库的 Linux 候选构建机上，运行 `bash platforms/linux/desktop/build.sh /absolute/new-build-output`。在服务身份自己的图形会话中启动生成的 `weftext-gtk-viewer`，依次传入 profile、登记、worker 策略、管理笔记和知识库根目录的绝对路径。WebProcess 扩展应放在可执行文件同级的 `web-process-extensions` 目录。本入口生成可验收的查看器候选。分发和目标图形环境需要各自的验收。
 
-托管测试分支用 `--qualification` 构建资格验证程序。它的 WebView 必须显示实际的管理 Typst 投影，并通过原生端口回读种子摘要和 broker 渲染结果。验证还直接确认原生写入拒绝、根目录外 Open 拒绝和外部导航拒绝。原服务 UID 分别使用独立持有的显示会话，执行首次打开及重开。监督进程核对两份源码摘要，以及 GTK 进程、worker cgroup 和原 broker 的退出回执。
+## 从同一版本复跑托管验收
+
+在原仓库的 [Linux controlled service acceptance](../../../.github/workflows/linux-controlled-service.yml) 手动运行中，选择默认分支，填写其当前完整的已审提交 SHA，并用 `gtk_scope` 选择 `viewer`、`draft` 或 `managed-save`。验收在 GitHub 托管的 Ubuntu 24.04 临时 VM 上，从同一检出构建产品及其夹具，先核对受控服务，再核对选定的 GTK 路径。默认值 `none` 运行常规受控服务和进程内原生验收。
+
+- `viewer` 核对管理 Typst 的真实投影、broker 渲染、拒绝直接写入和根外打开，以及外部导航拒绝。首次打开和重开使用服务 UID 原来拥有的独立显示会话。
+- `draft` 核对关闭和重开后一篇管理笔记的精确草稿，逐字保全作者原件。
+- `managed-save` 核对一次正常源码保存、以相同字节重开，以及作者原件的物理身份。
+
+工作流保留原显示进程身份及退出、GTK 进程树、broker 与 worker 委托回收等回执。真实中断后的原保存恢复沿用上面单列的候选证据。
 
 ## Ubuntu 24.04 Debian 候选包
 

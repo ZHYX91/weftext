@@ -9,6 +9,15 @@ on:
         description: Reviewed default-branch commit (40 hexadecimal characters)
         required: true
         type: string
+      gtk_scope:
+        description: Optional native GTK scope on the same Ubuntu VM
+        type: choice
+        default: none
+        options:
+          - none
+          - viewer
+          - draft
+          - managed-save
 
 permissions:
   contents: read
@@ -19,6 +28,7 @@ jobs:
     timeout-minutes: 65
     env:
       REVIEWED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.reviewed_sha }}
+      GTK_SCOPE: ${{ inputs.gtk_scope || 'none' }}
       CARGO_BUILD_JOBS: '2'
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -34,6 +44,12 @@ jobs:
             *) exit 1 ;;
           esac
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          case "$GTK_SCOPE" in
+            none) ;;
+            viewer|draft|managed-save)
+              [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == ZHYX91/weftext ]] ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -41,26 +57,76 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '24.19.0'
+      - name: Install optional GTK dependencies on the disposable Ubuntu VM
+        if: env.GTK_SCOPE != 'none'
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          . /etc/os-release
+          [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]]
+          dependencies="$RUNNER_TEMP/weftext-linux-acceptance/gtk-dependencies"
+          mkdir -p "$dependencies"
+          sudo -n apt-get update >"$dependencies/apt-update.log" 2>&1
+          sudo -n apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
+            xvfb xauth bubblewrap dbus-daemon libgl1-mesa-dri \
+            >"$dependencies/apt-install.log" 2>&1
+          if [[ "$GTK_SCOPE" != viewer ]]; then
+            sudo -n apt-get install -y --no-install-recommends \
+              python3-pyatspi at-spi2-core xdotool xclip openbox x11-utils \
+              >"$dependencies/apt-author-install.log" 2>&1
+            dpkg-query -W python3-pyatspi at-spi2-core xdotool xclip openbox x11-utils \
+              >"$dependencies/author-versions.log"
+          fi
+          dpkg-query -W libgtk-4-dev libwebkitgtk-6.0-dev libwebkitgtk-6.0-4 xvfb xauth \
+            bubblewrap dbus-daemon libgl1-mesa-dri >"$dependencies/gtk-versions.log"
+          cd "$dependencies"
+          apt-get download apparmor-profiles >apparmor-profile-package-download.log 2>&1
+          shopt -s nullglob
+          profile_packages=(apparmor-profiles_*_all.deb)
+          [[ ${#profile_packages[@]} == 1 ]]
+          dpkg-deb --field "${profile_packages[0]}" Package Version Architecture >apparmor-profile-package.log
+          sha256sum "${profile_packages[0]}" >>apparmor-profile-package.log
+          dpkg-deb --fsys-tarfile "${profile_packages[0]}" | tar -xOf - \
+            ./usr/share/apparmor/extra-profiles/bwrap-userns-restrict >bwrap-userns-restrict.apparmor
+          rm -- "${profile_packages[0]}"
       - name: Build exact candidate from the locked checkout
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           /usr/bin/python3 -B scripts/check_ci_checkout.py
-          npm --prefix app ci --ignore-scripts
-          npm --prefix app run build
+          case "$GTK_SCOPE" in
+            none)
+              npm --prefix app ci --ignore-scripts
+              npm --prefix app run build
+              ;;
+            viewer)
+              bash platforms/linux/desktop/build.sh "$CARGO_TARGET_DIR/weftext-gtk-viewer-qualification" --qualification
+              ;;
+            draft|managed-save)
+              bash platforms/linux/desktop/build.sh "$CARGO_TARGET_DIR/weftext-gtk-viewer" --author-qualification
+              ;;
+          esac
           cargo build --locked -p weftext-app --bin weftext-cli
           cargo build --locked -p weftext-worker-broker --bin weftext-worker-broker
           cargo build --locked -p weftext-core --example seed_linux_controlled_service
           cargo build --locked -p weftext-app --example qualify_native_local_host
           /usr/bin/python3 -B scripts/check_ci_checkout.py
       - name: Run Core seed, controlled Hosted and in-process render, and native closeout
+        if: env.GTK_SCOPE == 'none'
         run: |
           sudo -n /usr/bin/python3 -B scripts/qualify_linux_controlled_service.py \
             administer "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --runner "$RUNNER_ENVIRONMENT" \
             --commit "$REVIEWED_SHA" --tree "$(git rev-parse 'HEAD^{tree}')" --image "${ImageVersion:-unknown}"
+      - name: Run the same controlled service and the selected native GTK qualification
+        if: env.GTK_SCOPE != 'none'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 -B platforms/linux/frame-qualification/test_frame_receipts.py
+          bash platforms/linux/frame-qualification/run-gtk-controlled-service.sh "$REVIEWED_SHA" "$GTK_SCOPE"
       - name: Collect bounded original acceptance and closeout evidence
         if: ${{ always() && steps.qualify.outcome == 'success' }}
         run: |
-          mkdir "$RUNNER_TEMP/weftext-linux-acceptance"
+          mkdir -p "$RUNNER_TEMP/weftext-linux-acceptance"
           if [[ -f scripts/qualify_linux_controlled_service.py ]]; then
             sudo -n /usr/bin/python3 -B scripts/qualify_linux_controlled_service.py \
               evidence "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --runner "$RUNNER_ENVIRONMENT" \

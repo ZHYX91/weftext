@@ -20,7 +20,15 @@ Ctrl+S in the verified managed window submits the original file Save. An uncerta
 
 On a Linux candidate build host with GTK4 and WebKitGTK 6 development libraries, use `bash platforms/linux/desktop/build.sh /absolute/new-build-output`. Run the resulting `weftext-gtk-viewer` in the service-owned graphical session with absolute profile, enrollment, worker policy, managed note and library root arguments, in that order. The WebProcess extension must stay beside the binary under `web-process-extensions`. This build entry produces a testable viewer candidate. Distribution and the target graphical environment require separate acceptance.
 
-The hosted test branch builds a qualification executable with `--qualification`. Its WebView must display the real managed Typst projection and return the seed digest and broker Render result through the original native port. It checks a direct native write refusal, an outside-root Open rejection and a foreign navigation rejection. The enrolled service UID uses separate, owned displays for the initial open and reopen. The supervisor verifies both source digests and that the GTK processes, worker cgroup and original broker exited.
+## Reproduce hosted acceptance from one revision
+
+In the original repository’s [Linux controlled service acceptance](../../../.github/workflows/linux-controlled-service.yml) manual run, select the default branch, supply its full current reviewed commit SHA, and choose `viewer`, `draft`, or `managed-save` in `gtk_scope`. The GitHub-hosted Ubuntu 24.04 disposable VM builds the product and its fixtures from that checkout, qualifies the controlled service, and then checks the selected GTK path. The default `none` runs the regular controlled service and in-process native acceptance.
+
+- `viewer` checks the real managed Typst projection and broker Render, refusal of a direct write and an outside-root Open, and rejection of foreign navigation. The first open and reopen use separate displays owned by the enrolled service UID.
+- `draft` checks that closing and reopening one managed note recovers the exact Draft while preserving every byte of the original file.
+- `managed-save` checks one normal source Save, reopening with the same bytes, and the physical identity of the original file.
+
+The workflow retains receipts for the original display identity and exit, the GTK process tree, and broker and delegated worker closeout. The separately linked candidate above records original Save recovery after an actual interruption.
 
 ## Ubuntu 24.04 Debian candidate
 
