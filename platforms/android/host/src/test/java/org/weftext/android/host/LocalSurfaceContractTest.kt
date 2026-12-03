@@ -11,7 +11,7 @@ class LocalSurfaceContractTest {
         "00000000-0000-4000-8000-000000000003",
         "00000000-0000-4000-8000-000000000004",
     )
-    private val capabilities = NativeLocalCall("capabilities", "get", "/api/capabilities")
+    private val capabilities = NativeLocalCall("capabilities", "get", "/api/bootstrap")
     private val save = NativeLocalCall("save", "post", "/api/save")
 
     @Test fun publishesExactOwnerContractAndOriginalPlatformIdentity() {

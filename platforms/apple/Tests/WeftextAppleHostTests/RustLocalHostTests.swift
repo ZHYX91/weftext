@@ -29,7 +29,7 @@ private final class TransportProbe {
             "ownerGeneration":"20000000-0000-4000-8000-000000000002",
             "surfaceId":"30000000-0000-4000-8000-00000000000\(ordinal)",
             "surfaceEpoch":"40000000-0000-4000-8000-00000000000\(ordinal)"
-            },"calls":[{"kind":"capabilities","method":"get","path":"/api/capabilities"}]}
+            },"calls":[{"kind":"capabilities","method":"get","path":"/api/bootstrap"}]}
             """.utf8)
             contract = .allocate(capacity: bytes.count)
             bytes.withUnsafeBufferPointer {
@@ -120,7 +120,7 @@ final class RustLocalHostTests: XCTestCase {
         func contract(_ binding: [String: String]) throws -> AppleLocalContract {
             let body: [String: Any] = [
                 "schemaVersion": 1, "binding": binding,
-                "calls": [["kind": "capabilities", "method": "get", "path": "/api/capabilities"]]
+                "calls": [["kind": "capabilities", "method": "get", "path": "/api/bootstrap"]]
             ]
             return try AppleLocalContract(ownerJSON: JSONSerialization.data(withJSONObject: body))
         }

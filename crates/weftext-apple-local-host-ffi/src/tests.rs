@@ -148,9 +148,10 @@ mod real_owner {
         drop(binding);
         let (original, contract) = issue(&ffi);
         assert_eq!(contract["schemaVersion"], 1);
-        assert!(contract["calls"].as_array().unwrap().iter().any(|call| {
-            call == &json!({"kind": "capabilities", "method": "get", "path": "/api/capabilities"})
-        }));
+        let calls = contract["calls"].as_array().unwrap();
+        let capabilities =
+            json!({"kind": "capabilities", "method": "get", "path": "/api/bootstrap"});
+        assert!(calls.contains(&capabilities), "{calls:?}");
         let (current, current_contract) = issue(&ffi);
         assert_ne!(
             contract["binding"]["surfaceId"],
