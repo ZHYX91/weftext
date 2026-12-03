@@ -34,4 +34,4 @@ python3 platforms/linux/desktop/package.py check /absolute/new-package-output --
 
 在受控目标环境中，用 `sudo apt install /absolute/path/to/candidate.deb` 安装。安装提供 `/usr/bin/weftext-gtk-viewer`，原服务身份可在其合格图形会话里按上文传入相同的路径及可选 `--draft-author`。包只安装程序、扩展、命令链接和许可文本。受控 enrollment、私有 profile、worker broker、合格图形会话由现有部署负责。包内容核验、目标环境安装与图形验收、正式发布各有独立结论。
 
-2026-12-03，`77c4f07` 在 Ubuntu 24.04 amd64 通过原包读回、apt 安装、dpkg 文件归属核对，登记身份也从已安装命令启动了原生窗口并用 Alt+F4 正常退出。测试核对原稿和库外对照文件逐字保全、原显示和 worker 清退，并卸载本次安装。该次覆盖已安装的默认查看器。 [Ubuntu 安装包与原生窗口](https://github.com/ZHYX91/weftext/actions/runs/46994467298)
+2026-12-03，Ubuntu 24.04 amd64 的 `077c8e3` 候选使用与 `83cf4c6` 一致的产品文件，通过原包读回、apt 安装和 dpkg 文件归属核对。原服务身份启动安装后的默认查看器，并通过 Alt+F4 正常关闭。原稿和库外对照文件逐字保全，原显示和 worker 进程均已退出，测试包已卸载。[当前 Ubuntu 安装包与查看器](https://github.com/ZHYX91/weftext/actions/runs/47005984746)
