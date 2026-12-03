@@ -3,7 +3,7 @@
 
 Run as the enrolled service UID, inside dbus-run-session and xvfb-run. Requires
 Ubuntu packages python3-pyatspi, at-spi2-core, xdotool, xclip, openbox and x11-utils. Arguments:
-  EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT
+  EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT [WORKSPACE_UUID NODE_UUID]
 All paths must be absolute; EVIDENCE_DIR must already exist and be empty. NOTE
 must be a small, UTF-8 synthetic managed note with LF line endings and without
 the marker below. The caller owns the process cgroup and must verify it is empty
@@ -23,6 +23,8 @@ import pyatspi
 
 MARKER = " WEF_GTK_DRAFT_582419"
 EDITOR_NAMES = {"Typst source editor", "Typst 源码编辑器"}
+PREVIEW_READY = {"Draft preview updated", "草稿预览已更新"}
+SAVE_COMPLETE = {"Saved", "已保存"}
 TIMEOUT = 30
 
 
@@ -72,6 +74,19 @@ def editor(pid):
                and node.getState().contains(pyatspi.STATE_EDITABLE)]
     require(len(matches) <= 1, "ambiguous named Source editor")
     return matches[0] if matches else None
+
+
+def status_visible(pid, labels):
+    for node in descendants(pid):
+        if not visible(node):
+            continue
+        if node.name in labels:
+            return True
+        if "Text" in node.get_interfaces():
+            text = node.queryText()
+            if 0 < text.characterCount <= 64 and text.getText(0, text.characterCount) in labels:
+                return True
+    return False
 
 
 def tree_diagnostic(path):
@@ -174,8 +189,9 @@ def window_manager_ready(process):
 
 
 def main():
-    require(len(sys.argv) == 8, "expected EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT")
-    evidence, executable, profile, enrollment, policy, note, root = map(Path, sys.argv[1:])
+    require(len(sys.argv) in (8, 10), "expected seven paths and optional original workspace/node IDs")
+    evidence, executable, profile, enrollment, policy, note, root = map(Path, sys.argv[1:8])
+    owner = sys.argv[8:]
     require(all(path.is_absolute() for path in (evidence, executable, profile, enrollment, policy, note, root)),
             "all arguments must be absolute")
     require(evidence.is_dir() and not any(evidence.iterdir()), "evidence directory must be empty")
@@ -184,6 +200,8 @@ def main():
     require(source and len(original) <= 65536 and "\r" not in source and MARKER not in source,
             "expected a small LF UTF-8 synthetic note without the marker")
     digest = hashlib.sha256(original).hexdigest()
+    edited = source + MARKER
+    edited_digest = hashlib.sha256(edited.encode("utf-8")).hexdigest()
     require(os.geteuid() != 0 and os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"),
             "expected an ordinary UID with owned X11 and D-Bus")
     with ((evidence / "window-manager.stdout").open("xb") as stdout,
@@ -195,8 +213,10 @@ def main():
         wait_for(lambda: window_manager_ready(wm), "window manager not ready")
         for case in ("clean", "edit", "reopen"):
             with (evidence / f"{case}.stdout").open("xb") as stdout, (evidence / f"{case}.stderr").open("xb") as stderr:
-                app = subprocess.Popen([str(executable), str(profile), str(enrollment), str(policy), str(note),
-                                        str(root), "--draft-author"], stdin=subprocess.DEVNULL,
+                arguments = [str(executable), str(profile), str(enrollment), str(policy), str(note), str(root), "--draft-author"]
+                if owner:
+                    arguments += ["--managed-note", *owner]
+                app = subprocess.Popen(arguments, stdin=subprocess.DEVNULL,
                                        stdout=stdout, stderr=stderr)
                 def alive():
                     require(app.poll() is None, f"{case}: original application exited early")
@@ -206,28 +226,41 @@ def main():
                 # Controlled author starts in Source mode (main.ts), with no mode switch.
                 try:
                     control = wait_for(lambda: editor(app.pid), f"{case}: editable Source unavailable")
+                    expect_clipboard(control, edited if case == "reopen" else source,
+                                     evidence / f"{case}.clipboard-mismatch.json")
+                    if case == "edit":
+                        require(control.queryComponent().grabFocus(), "could not focus Source editor")
+                        xdotool("key", "--clearmodifiers", "ctrl+End")
+                        xdotool("type", "--clearmodifiers", "--delay", "5", "--", MARKER)
+                        expect_clipboard(control, edited, evidence / f"{case}.typed-clipboard-mismatch.json")
+                        require(checksum(note) == digest, "uncommitted edit changed the original note")
+                        if owner:
+                            xdotool("key", "--clearmodifiers", "ctrl+s")
+                            wait_for(lambda: checksum(note) == edited_digest, "Save did not write exact source bytes")
+                            wait_for(lambda: status_visible(app.pid, SAVE_COMPLETE), "original Save did not reach the UI")
+                    wait_for(lambda: status_visible(app.pid, PREVIEW_READY), f"{case}: current draft preview not ready")
                 finally:
                     tree_diagnostic(evidence / f"{case}.accessibility.json")
-                expected = source + (MARKER if case == "reopen" else "")
-                expect_clipboard(control, expected, evidence / f"{case}.clipboard-mismatch.json")
-                if case == "edit":
-                    require(control.queryComponent().grabFocus(), "could not focus Source editor")
-                    xdotool("key", "--clearmodifiers", "ctrl+End")
-                    xdotool("type", "--clearmodifiers", "--delay", "5", "--", MARKER)
-                    expect_clipboard(control, source + MARKER, evidence / f"{case}.typed-clipboard-mismatch.json")
                 # With a real WM, Alt+F4 delivers the ordinary WM_DELETE_WINDOW
                 # path; xdotool windowclose would destroy the X window directly.
                 xdotool("windowactivate", "--sync", wid)
+                require(xdotool("getactivewindow") == wid, f"{case}: original GTK window is inactive")
                 xdotool("key", "--clearmodifiers", "alt+F4")
-                code = app.wait(timeout=30)
+                try:
+                    code = app.wait(timeout=40)
+                except subprocess.TimeoutExpired:
+                    tree_diagnostic(evidence / f"{case}.after-close.accessibility.json")
+                    raise
                 require(code == 0, f"{case}: GTK application failed to drain ({code})")
-                require(checksum(note) == digest, f"{case}: author file changed")
+                source_digest = edited_digest if owner and case != "clean" else digest
+                require(checksum(note) == source_digest, f"{case}: author file differs from the expected state")
                 receipts.append({"case": case, "pid": app.pid, "exitCode": code,
-                                 "editorSha256": hashlib.sha256((source + (MARKER if case != "clean" else "")).encode()).hexdigest(),
-                                 "sourceSha256": digest})
+                                 "editorSha256": digest if case == "clean" else edited_digest,
+                                 "sourceSha256": source_digest})
         successful = True
-        print(json.dumps({"kind": "weftext-gtk-author-window/v1", "cases": receipts,
-                          "originalSourceSha256": digest, "recoveredDraftExact": True}), flush=True)
+        kind = "weftext-gtk-managed-save-window/v1" if owner else "weftext-gtk-author-window/v1"
+        proof = "savedSourceExact" if owner else "recoveredDraftExact"
+        print(json.dumps({"kind": kind, "cases": receipts, "originalSourceSha256": digest, proof: True}), flush=True)
     finally:
         if successful:
             wm.terminate()

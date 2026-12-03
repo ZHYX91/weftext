@@ -132,7 +132,7 @@ def install_inputs(stage, report):
     report["imageSha256"] = images
 
 
-def install_gtk_viewer(stage, report, *, author=False):
+def install_gtk_viewer(stage, report, *, author=False, managed_save=False):
     target = stage / "gtk-viewer"
     extensions = target / "web-process-extensions"
     target.mkdir(mode=0o755)
@@ -150,6 +150,8 @@ def install_gtk_viewer(stage, report, *, author=False):
     }
     if author:
         inputs["qualify_author.py"] = (CHECKOUT / "platforms/linux/desktop/qualify_author.py", 0o444)
+    if managed_save:
+        new(target / "managed-source.json", report["coreSeed"])
     report["gtkViewerImageSha256"] = {}
     for name, (source, mode) in inputs.items():
         with source.open("rb") as reader, (target / name).open("xb") as writer:
@@ -459,6 +461,8 @@ def qualify_gtk_viewer(stage, group, user, value, source):
 
 def qualify_gtk_author(stage, group, user, value, source):
     target = stage / "gtk-viewer"
+    managed_receipt = target / "managed-source.json"
+    managed = json_file(managed_receipt) if managed_receipt.is_file() else None
     case = "draft-author"
     casegroup = group / case
     casegroup.mkdir(mode=0o755)
@@ -469,6 +473,10 @@ def qualify_gtk_author(stage, group, user, value, source):
         os.chown(directory, user["uid"], user["gid"])
     original = digest(source)
     require(original == value["sourceSha256"], "The original author input differs from Core seed")
+    owner = [managed["owner"][key] for key in ("workspaceId", "nodeId")] if managed else []
+    if managed:
+        require(managed["sourceSha256"] == original and all(str(uuid.UUID(id)) == id for id in owner),
+                "The original managed Save coordinates differ")
 
     def place_process():
         (casegroup / "cgroup.procs").write_text(str(os.getpid()), encoding="ascii")
@@ -482,7 +490,7 @@ def qualify_gtk_author(stage, group, user, value, source):
         PYTHON, "-B", str(verifier), "run", str(evidence), case,
         PYTHON, "-B", str(target / "qualify_author.py"), str(driver), str(target / "weftext-gtk-viewer"),
         value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
-        str(source), str(source.parents[1]),
+        str(source), str(source.parents[1]), *owner,
     )
     status = None
     with ((evidence / f"{case}.owner.stdout.log").open("xb") as out,
@@ -499,13 +507,24 @@ def qualify_gtk_author(stage, group, user, value, source):
     casegroup.rmdir()
     result = json_file(evidence / f"{case}.stdout.log")
     cases = result["cases"]
-    require(result["kind"] == "weftext-gtk-author-window/v1" and result["recoveredDraftExact"] is True
-            and result["originalSourceSha256"] == original == digest(source)
+    kind = "weftext-gtk-managed-save-window/v1" if managed else "weftext-gtk-author-window/v1"
+    proof = "savedSourceExact" if managed else "recoveredDraftExact"
+    require(result["kind"] == kind and result[proof] is True and result["originalSourceSha256"] == original
             and [item["case"] for item in cases] == ["clean", "edit", "reopen"]
             and len({item["pid"] for item in cases}) == 3
-            and all(item["exitCode"] == 0 and item["sourceSha256"] == original for item in cases)
+            and all(item["exitCode"] == 0 for item in cases)
             and cases[0]["editorSha256"] == original != cases[1]["editorSha256"] == cases[2]["editorSha256"],
             "The GTK author receipt does not prove the expected edit and exact reopen")
+    installed = cases[1]["editorSha256"] if managed else original
+    require([item["sourceSha256"] for item in cases] == [original, installed, installed]
+            and digest(source) == installed, "The supervisor's author-file readback differs")
+    if managed:
+        descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            require(inspect_identity(descriptor) == managed["sourceIdentity"], "Save changed the original source object")
+        finally:
+            os.close(descriptor)
+        result["sourceIdentityUnchanged"] = True
     closeout = json_file(evidence / f"{case}.xvfb-closeout.json")
     require(closeout["state"] in ("absent", "exited"), "The original author display did not exit")
     return {**result, "displayCloseout": closeout["state"], "processTree": "empty"}
@@ -710,8 +729,9 @@ def administer(args):
         require(output("/usr/bin/findmnt", "-n", "-o", "FSTYPE", "--target", str(CGROUP)) == "cgroup2",
                 "The VM does not expose unified native cgroups")
         prepare(stage, group / "workers", report)
-        if args.gtk_viewer or args.gtk_author:
-            install_gtk_viewer(stage, report, author=args.gtk_author)
+        if args.gtk_viewer or args.gtk_author or args.gtk_managed_save:
+            install_gtk_viewer(stage, report, author=args.gtk_author or args.gtk_managed_save,
+                               managed_save=args.gtk_managed_save)
         require(unit_status(unit)["LoadState"] == "not-found" and not group.exists(),
                 "A previous unit or cgroup already exists")
         requested = True
@@ -822,9 +842,9 @@ def evidence(stage):
             if driver.is_dir() and not driver.is_symlink():
                 files.extend(driver / f"{case}.{stream}" for case in ("window-manager", "clean", "edit", "reopen")
                              for stream in ("stdout", "stderr"))
-                files.extend(driver / f"{case}.accessibility.json" for case in ("clean", "edit", "reopen"))
                 files.extend(driver / f"{case}.{check}.json" for case in ("clean", "edit", "reopen")
-                             for check in ("clipboard-mismatch", "typed-clipboard-mismatch"))
+                             for check in ("accessibility", "after-close.accessibility", "clipboard-mismatch",
+                                           "typed-clipboard-mismatch"))
     blocked, filtering_available = [], True
     try:
         tokens = stage / "actor-tokens.json"
@@ -890,8 +910,9 @@ def main():
     desktop = parser.add_mutually_exclusive_group()
     desktop.add_argument("--gtk-viewer", action="store_true")
     desktop.add_argument("--gtk-author", action="store_true")
+    desktop.add_argument("--gtk-managed-save", action="store_true")
     args = parser.parse_args()
-    require(not (args.gtk_viewer or args.gtk_author) or args.mode == "administer",
+    require(not (args.gtk_viewer or args.gtk_author or args.gtk_managed_save) or args.mode == "administer",
             "The GTK desktop is an administrator qualification")
     if args.mode in ("administer", "evidence"):
         trusted_guest(args.runner)
