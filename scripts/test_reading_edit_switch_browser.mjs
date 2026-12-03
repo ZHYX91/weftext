@@ -6,15 +6,24 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const app = fileURLToPath(new URL('../app/', import.meta.url));
+const managedFixtureSearch='?controlled-author-fixture=managed';
 const vite = await createServer({root:app,configFile:false,server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
  name:'controlled-author-fixture-origin',
  enforce:'pre',
  transform(code,id) {
-   if (!id.endsWith('/src/native-host.ts')) return;
    // Retain the actual surface-role/port requirements; Chromium cannot serve the GTK-only URI scheme.
-   const exactAddress = 'view.location.href === "weftext-bundle://app/index.html"';
-   assert.ok(code.includes(exactAddress));
-   return code.replace(exactAddress,`(${exactAddress} || view.location.search === "?controlled-author-fixture")`);
+   if (id.endsWith('/src/native-host.ts')) {
+     const exactAddress = 'view.location.href === "weftext-bundle://app/index.html"';
+     assert.ok(code.includes(exactAddress));
+     return code.replace(exactAddress,`(${exactAddress} || ["?controlled-author-fixture", ${JSON.stringify(managedFixtureSearch)}].includes(view.location.search))`);
+   }
+   if (id.endsWith('/src/native-local-transport.ts')) {
+     const bundle = 'if (location.protocol === "weftext-bundle:")';
+     const address = 'const address = new URL(this.view.location.href);';
+     assert.ok(code.includes(bundle) && code.includes(address));
+     return code.replace(bundle,`if (location.protocol === "weftext-bundle:" || (location as Location).search === ${JSON.stringify(managedFixtureSearch)})`)
+       .replace(address,`const address = new URL(this.view.location.search === ${JSON.stringify(managedFixtureSearch)} ? "weftext-bundle://app/index.html" : this.view.location.href);`);
+   }
  },
 }]});
 const browser=await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
@@ -59,6 +68,23 @@ try {
  const role={status:'absent',text:null,range:null,construct:null,encoding:null};
  const map={sourceHash,syntaxValid:true,literalRegions:[],structures:[],title:role,subtitle:role,bodyInsertion:null,unavailableReason:null,notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]};
  let holdRender = null;
+ async function fixtureReply(currentDocument,path,body) {
+   const currentSource=body.source??currentDocument.source;
+   if (path==='/api/render' && currentSource===holdRender?.source) await holdRender.promise;
+   const currentHash=createHash('sha256').update(currentSource).digest('hex');
+   const {heading,tree}=project(currentSource);
+   const fixtures={
+    '/api/bootstrap':{inventory,initialDocument:currentDocument,recoveries:[]},
+    '/api/library/open':inventory,
+    '/api/render':{ok:true,html:'',tree,diagnostics:[],sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]},dependencies:[],fontFamilies:[],compilerVersion:'injected outline browser fixture',serial:body.serial,source:body.source,headingStructure:{coverage:'complete',truncated:false,items:[heading]}},
+    '/api/editor/preview':{ok:true,source:body.proposalSource,serial:body.serial,tree},
+    '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
+    '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
+    '/api/editor-map':{...map,sourceHash:currentHash,serial:body.serial},
+    '/api/query/embedded/discover':{serial:body.serial,source:body.source,sourceHash:currentHash,syntaxValid:true,occurrences:[]},
+   };
+   return fixtures[path];
+ }
  async function installFixture(target, controlled) {
  const currentDocument=controlled ? {...doc,source:source+'\n'+noteLine+'\n',baseId:createHash('sha256').update(source+'\n'+noteLine+'\n').digest('hex')} : doc;
  const unavailable=[];
@@ -76,27 +102,78 @@ try {
      const evidence=held ? await held : body.source===currentDocument.source ? 'savedView' : 'authorDraft';
      return route.fulfill({json:{ok:true,inputRevision:body.inputRevision,evidence}});
    }
-   const currentSource=body.source??currentDocument.source;
-   if (path==='/api/render' && currentSource===holdRender?.source) await holdRender.promise;
-   const currentHash=createHash('sha256').update(currentSource).digest('hex');
-   const {heading,tree}=project(currentSource);
-   const fixtures={
-    '/api/bootstrap':{inventory,initialDocument:currentDocument,recoveries:[]},
-    '/api/library/open':inventory,
-    '/api/render':{ok:true,html:'',tree,diagnostics:[],sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]},dependencies:[],fontFamilies:[],compilerVersion:'injected outline browser fixture',serial:body.serial,source:body.source,headingStructure:{coverage:'complete',truncated:false,items:[heading]}},
-    '/api/editor/preview':{ok:true,source:body.proposalSource,serial:body.serial,tree},
-    '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
-    '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
-    '/api/editor-map':{...map,sourceHash:currentHash,serial:body.serial},
-    '/api/query/embedded/discover':{serial:body.serial,source:body.source,sourceHash:currentHash,syntaxValid:true,occurrences:[]},
-   };
-   return route.fulfill(path in fixtures ? {json:fixtures[path]}:{status:404,json:{}});
+   const reply=await fixtureReply(currentDocument,path,body);
+   return route.fulfill(reply ? {json:reply}:{status:404,json:{}});
  });
  return {currentDocument,unavailable, holdDraft(source) {
    const {promise,resolve}=Promise.withResolvers();
    draftReplies.set(source,promise);
    return resolve;
  }};
+ }
+ async function installManagedSaveFixture(target,currentDocument) {
+   const binding={
+     ownerId:'11111111-1111-4111-8111-111111111111',ownerGeneration:'22222222-2222-4222-8222-222222222222',
+     surfaceId:'33333333-3333-4333-8333-333333333333',surfaceEpoch:'44444444-4444-4444-8444-444444444444',
+   };
+   const calls=[
+     ['capabilities','/api/bootstrap','get'],['render','/api/render','post'],['editorSnapshot','/api/editor-map','post'],
+     ['draftPersist','/api/draft','post'],['queryDefinitionPending','/api/query/definition/pending','post'],
+     ['save','/api/save','post'],['operationStatus','/api/operations/status','post'],['operationSettle','/api/operations/settle','post'],
+   ].map(([kind,path,method])=>({kind,path,method}));
+   const localContract={schemaVersion:1,binding,calls}, seen=[], http=[];
+   const operationId='55555555-5555-4555-8555-555555555555',committedBase='managed-save-committed-base';
+   let commit, confirm=false;
+   await target.addInitScript(localContract=>{
+     window.weftextNative={viewerRole:'linuxControlledAuthor',localContract,closePort:{
+       postMessage(){},addEventListener(){},prepareDocumentClose(){throw new Error('Cleanup is outside this browser fixture');},
+     },async call(wire) {
+       const result=await fetch('/__managed-author-call',{method:'POST',body:wire});
+       if (!result.ok) throw new Error('Fixture dropped the original bridge reply');
+       return result.text();
+     }};
+   },localContract);
+   await target.route('**/api/**',route=>{
+     http.push(new URL(route.request().url()).pathname);
+     return route.fulfill({status:403,json:{}});
+   });
+   await target.route('**/__managed-author-call',async route=>{
+     const wire=JSON.parse(Buffer.from(route.request().postData(),'base64').toString('utf8'));
+     const call=calls.find(call=>call.kind===wire.kind);
+     assert.ok(call,'managed GTK can submit only contract operations');
+     assert.deepEqual(Object.fromEntries(Object.keys(binding).map(key=>[key,wire[key]])),binding);
+     assert.equal(wire.schemaVersion,1);
+     assert.equal(wire.bodyBase64==='',call.method==='get');
+     const original=Buffer.from(wire.bodyBase64,'base64').toString('utf8');
+     const body=original ? JSON.parse(original) : {};
+     seen.push({kind:wire.kind,body,original});
+     let reply;
+     switch (wire.kind) {
+       case 'draftPersist':
+         reply={ok:true,inputRevision:body.inputRevision,evidence:body.source===currentDocument.source?'savedView':'authorDraft'};
+         break;
+       case 'queryDefinitionPending':
+         reply={operationId,queryState:'reserved'};
+         break;
+       case 'save':
+         assert.equal(commit,undefined,'original Save must never be replayed');
+         commit={operationId,status:'committed',path:currentDocument.path,baseId:committedBase,committedSource:body.source,
+           documentSourceMatchesCommit:true,document:{...currentDocument,source:body.source,baseId:committedBase}};
+         return route.fulfill({status:502,body:'Lost bridge reply after simulated commit'});
+       case 'operationStatus':
+         reply=confirm ? commit : {operationId,status:'unknown'};
+         break;
+       case 'operationSettle':
+         reply={operationId,status:'unknown'};
+         break;
+       default:
+         reply=await fixtureReply(currentDocument,call.path,body);
+     }
+     assert.ok(reply);
+     return route.fulfill({body:Buffer.from(JSON.stringify({schemaVersion:1,...binding,requestId:wire.requestId,status:200,
+       contentType:'application/json',bodyBase64:Buffer.from(JSON.stringify(reply)).toString('base64')})).toString('base64')});
+   });
+   return {seen,http,operationId,committedBase,exposeCommit(){confirm=true;}};
  }
  await installFixture(page,false);
  await page.goto(url);
@@ -437,4 +514,57 @@ try {
  assert.deepEqual(native.unavailable,[]);
  assert.deepEqual(nativeErrors,[]);
  console.log('PASS controlled Draft UI: exact reading selection opens bare source; Ctrl+S reports only the current Draft acknowledgement and sends no unsupported request');
+
+ const managedPage=await browser.newPage({viewport:{width:1120,height:760},locale:'zh-CN'});
+ managedPage.setDefaultTimeout(18000);
+ const managedErrors=[];
+ managedPage.on('pageerror',error=>managedErrors.push(error.message));
+ const managedDocument=native.currentDocument;
+ const managed=await installManagedSaveFixture(managedPage,managedDocument);
+ await managedPage.goto(url+'/index.html'+managedFixtureSearch);
+ const managedSource=managedPage.locator('.mode-source .cm-content');
+ const saveButton=name=>managedPage.locator('.top-actions').getByRole('button',{name,exact:true});
+ await saveButton('保存').waitFor();
+ await managedSource.evaluate(element=>{ window.originalManagedEditor=element.cmTile.root.view; });
+ const query='#metadata((kind: "weftext.query")) <fixture-query>';
+ const submittedSource=managedDocument.source+query;
+ await managedSource.press('ControlOrMeta+End');
+ await managedPage.keyboard.insertText(query);
+ await managedSource.press('ControlOrMeta+s');
+ const checkOperation=saveButton('检查原操作');
+ await checkOperation.waitFor();
+ const managedStatus=managedPage.locator('.save-state[role="status"]');
+ assert.equal(await managedStatus.innerText(),'保存结果待确认');
+ const reservation=managed.seen.find(call=>call.kind==='queryDefinitionPending');
+ assert.deepEqual(reservation.body,{sessionId:managedDocument.sessionId,source:submittedSource,serial:1});
+ const originalSave=managed.seen.find(call=>call.kind==='save');
+ const originalAck=managed.seen.find(call=>call.kind==='draftPersist' && call.body.inputRevision===originalSave.body.inputRevision);
+ assert.deepEqual(originalSave.body,{sessionId:managedDocument.sessionId,baseId:managedDocument.baseId,source:submittedSource,
+   operationId:managed.operationId,inputRevision:originalAck.body.inputRevision});
+ assert.equal(originalAck.body.source,submittedSource);
+ assert.equal(originalAck.body.baseId,managedDocument.baseId);
+ const laterInput=' Later typed bytes.';
+ const completeSource=submittedSource+laterInput;
+ await managedSource.press('ControlOrMeta+End');
+ await managedPage.keyboard.insertText(laterInput);
+ managed.exposeCommit();
+ await checkOperation.click();
+ await saveButton('保存').waitFor();
+ await managedStatus.and(managedPage.getByText('草稿已保存',{exact:true})).waitFor();
+ assert.deepEqual(managed.seen.filter(call=>['save','operationStatus','operationSettle'].includes(call.kind)).map(call=>[call.kind,call.body]),[
+   ['save',originalSave.body],
+   ['operationStatus',{operationId:managed.operationId,sessionId:managedDocument.sessionId}],
+   ['operationSettle',{operationId:managed.operationId,requestKind:'save',wireDigest:createHash('sha256').update(originalSave.original).digest('hex')}],
+   ['operationStatus',{operationId:managed.operationId,sessionId:managedDocument.sessionId}],
+ ]);
+ const checkpoint=managed.seen.find(call=>call.kind==='draftPersist' && call.body.baseId===managed.committedBase);
+ assert.equal(checkpoint.body.source,completeSource);
+ assert.equal(checkpoint.body.sessionId,managedDocument.sessionId);
+ assert.notEqual(checkpoint.body.inputId,originalAck.body.inputId);
+ assert.ok(checkpoint.body.inputRevision>originalAck.body.inputRevision);
+ assert.deepEqual(await managedSource.evaluate(element=>({same:window.originalManagedEditor===element.cmTile.root.view,
+   source:element.cmTile.root.view.state.doc.toString()})),{same:true,source:completeSource});
+ assert.deepEqual(managed.http,[]);
+ assert.deepEqual(managedErrors,[]);
+ console.log('PASS managed GTK UI: one acknowledged Save, same-operation lookup after reply loss, and later input retained in the same editor');
 } finally {await browser.close(); await vite.close();}
