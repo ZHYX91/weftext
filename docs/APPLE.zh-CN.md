@@ -52,6 +52,8 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 2026-12-03，`0077489` 的临时签名 macOS bundle 用实际 Application Support 描述符验证原 APFS 读取租约，包括拒绝并发锁、读回准确字节和释放后重取。独立的 `2bfcf13` 将 Swift／Rust 链接夹具编译为 iPhone 模拟器目标，并装入原 iOS 18.5 iPhone 16。该次通过 25 项宿主测试，核对已装入的程序，观察到原 Core 在改动前拒绝未核验 profile，最后确认原 App 退出和原设备关机。该 App 使用模拟器目标；真机和产品 profile 各自验收。 [签名 macOS 读取租约](https://github.com/ZHYX91/weftext/actions/runs/46994634061) · [链接版 iPhone 模拟器](https://github.com/ZHYX91/weftext/actions/runs/46993827887)
 
+2026-12-03，`2b97ca4` 的临时 App Sandbox bundle 把原只读 Application Support 描述符交给 NativeLocalHost 使用的同一个 Rust Core。夹具拒绝目录不完整的 profile、非空日志和独立的租约持有者。实际 Swift 桥只公开 Capabilities，返回原响应，并在解码请求体前拒绝 Save。原所有者排空后，夹具重新取得租约。该结果验证测试宿主上有界的 macOS 只读模式。 [签名 macOS 原运行](https://github.com/ZHYX91/weftext/actions/runs/47001232282)
+
 正式 Core 的 Darwin／iOS 存储资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及安装流程仍未接齐。外部 picker／bookmark 只能授予具体文件能力，不能冒充 Core 的物理文件身份或事务后端；原件必须保留，导入／导出需原操作记录。未交付能力不显示为可用。
 
 ## APFS 存储探针
