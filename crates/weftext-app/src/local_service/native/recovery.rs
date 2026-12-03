@@ -196,6 +196,7 @@ impl ManagedNoteLaunch {
 fn editor(mut host: NativeLocalHost, document: Arc<Value>) -> NativeLocalHost {
     host.state.initial = Some(document);
     host.router = business_routes().with_state(host.state.clone());
+    host.managed_save_ready = true;
     host
 }
 

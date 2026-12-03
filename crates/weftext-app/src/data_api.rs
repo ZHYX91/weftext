@@ -5814,7 +5814,8 @@ mod tests {
         std::fs::rename(&path, &retained).unwrap();
         std::fs::write(&path, &source_bytes).unwrap();
         let unavailable =
-            crate::knowledge_api::file_save_delivery(&state, id.clone(), fact.clone(), None).await;
+            crate::knowledge_api::file_save_delivery(&state, id.clone(), fact.clone(), None, false)
+                .await;
         assert_eq!(unavailable["status"], "committed");
         assert_eq!(unavailable["operationId"], id);
         assert_eq!(unavailable["baseId"], fact["baseId"]);
@@ -5830,7 +5831,8 @@ mod tests {
         std::fs::rename(&path, &substitute).unwrap();
         std::fs::rename(&retained, &path).unwrap();
         let delivered =
-            crate::knowledge_api::file_save_delivery(&state, id.clone(), fact.clone(), None).await;
+            crate::knowledge_api::file_save_delivery(&state, id.clone(), fact.clone(), None, false)
+                .await;
         assert_eq!(delivered["status"], "committed");
         assert_eq!(delivered["operationId"], id);
         assert_eq!(delivered["baseId"], fact["baseId"]);

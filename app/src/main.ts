@@ -18,7 +18,7 @@ import { adoptResolvedDocument, loadNavigationDocument, selectLocalDocument, Loc
 import { fileTreeEntries } from "./file-tree";
 import { originalSaveAsSelection } from "./save-as-origin";
 import { isLinuxControlledAuthor, NativeSurface, type CloseRequest } from "./native-host";
-import { isLinuxControlledViewer } from "./native-local-transport";
+import { isLinuxControlledViewer, nativeLocalTransport } from "./native-local-transport";
 import { nativeApiIdle, freezeNativeApi, thawNativeApi } from "./api";
 import { assertNativeProposalOwnersCloseReady, freezeNativeProposalOwnersForClose, thawNativeProposalOwnersAfterClose } from "./native-proposal-owners";
 import { joinUiText } from "./ui-locale";
@@ -253,13 +253,15 @@ const modal = createLibraryModal({
 });
 const linuxControlledViewer = isLinuxControlledViewer();
 const linuxControlledAuthor = isLinuxControlledAuthor();
+let linuxManagedSave = false;
 const nativeSurface = new NativeSurface("library");
 let nativeStartupFinished = false;
 window.addEventListener("error", () => { if (!nativeStartupFinished) nativeSurface.reportFailed(); });
 window.addEventListener("unhandledrejection", () => { if (!nativeStartupFinished) nativeSurface.reportFailed(); });
 const bodyCloseParticipant = new LocalBodyClose<LiveDocument>({
     documents: () => documents,
-    persistDraft,
+    persistDraft: (doc, baseId) => persistDraft(doc, undefined, baseId),
+    closeBaseId: documentCloseBaseId,
     sourceDigest,
     prepareDocumentClose: (request, input) => linuxControlledAuthor
         ? nativeSurface.prepareDocumentClose(request, input)
@@ -1145,6 +1147,15 @@ function refreshDockView(id: string): void {
 }
 function saveBusy(doc: LiveDocument): boolean { return doc.session.savePending || historyPanel.hasPending(historyContext(doc)); }
 function pendingSave(doc: LiveDocument): LiveDocument["lastSave"] { return doc.lastSave?.deliveryEnded ? undefined : doc.lastSave; }
+function documentCloseBaseId(doc: LiveDocument): string | undefined {
+    const attempt = doc.lastSave;
+    if (!attempt) return doc.session.baseId;
+    const receipt = attempt.receipt;
+    // The validated receipt owns the effective Core Base even when delivery to
+    // this editor failed. Never install that Base without qualified delivery.
+    if (linuxManagedSave && attempt.path === undefined && attempt.sessionId === doc.session.opened.sessionId
+        && receipt?.operationId === attempt.operationId && originalCommitted(receipt)) return receipt.baseId;
+}
 
 async function refreshInventory(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
@@ -1624,7 +1635,8 @@ function renderTopbar(): void {
             setUiText(headerSaveState, state);
             setUiAttr(headerSaveState, "title", state);
         }
-        setUiText(headerSave.lastChild!, saveBusy(current) ? uiMessage("shell.saveAwaitingConfirmationEllipsis") : uiMessage("common.save"));
+        setUiText(headerSave.lastChild!, saveBusy(current) ? uiMessage("shell.saveAwaitingConfirmationEllipsis")
+            : linuxManagedSave && pendingSave(current) ? uiMessage("knowledge.checkOriginalOperation") : uiMessage("common.save"));
     }
     if (documentFileControls) {
         documentFileControls.recognition.disabled = !current;
@@ -1636,8 +1648,14 @@ function saveState(doc: LiveDocument): UiText {
     if (linuxControlledAuthor) {
         const write = doc.controlledDraftWrite;
         if (doc.writing.state.composing) return uiMessage("shell.textAwaitingConfirmation");
+        if (linuxManagedSave) {
+            if (doc.session.savePending) return uiMessage("shell.saving");
+            if (pendingSave(doc)) return uiMessage(documentCloseBaseId(doc) === undefined ? "shell.saveResultAwaitingConfirmation" : "shell.committedDeliveryIncomplete");
+            if (doc.session.opened.recoveredDraftConflict) return uiMessage("shell.recoveredDraftDiskConflict");
+        }
         if (doc.draftTimer !== undefined || write?.state === "pending") return uiMessage("shell.controlledDraftSaving");
         if (doc.draftFailure) return uiMessage("shell.draftRecoveryWriteFailed");
+        if (linuxManagedSave && !doc.session.dirty) return uiMessage("shell.saved");
         if (write?.state === "authorDraft" && doc.session.acknowledgedInputRevision === write.revision)
             return uiMessage("shell.controlledDraftSaved");
         return uiMessage(doc.session.recovered ? "shell.draftRecovered" : "shell.controlledDraftMode");
@@ -2721,7 +2739,7 @@ function revealWritingSource(doc: LiveDocument, range: WritingRange): void {
     revealSource({ ...range, path: doc.session.path, syntaxKind: "structure", isMain: true });
 }
 function scheduleDraft(doc: LiveDocument): void { clearTimeout(doc.draftTimer); doc.draftTimer = setTimeout(() => { doc.draftTimer = undefined; void persistDraft(doc).catch(showError); }, 450); }
-async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise<void> {
+async function persistDraft(doc: LiveDocument, proposedSource?: string, baseId = doc.session.baseId): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         if (bodyCloseParticipant.frozen)
@@ -2732,7 +2750,7 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
         const serial = doc.session.serial;
         const sessionId = doc.session.opened.sessionId;
         const inputRevision = doc.session.issueDraftRevision();
-        const inputId = doc.session.inputId, baseId = doc.session.baseId;
+        const inputId = doc.session.inputId;
         const controlledWrite = linuxControlledAuthor ? { revision: inputRevision, state: "pending" as const } : undefined;
         if (controlledWrite) {
             doc.controlledDraftWrite = controlledWrite;
@@ -3082,7 +3100,8 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         if (current === doc)
             refreshChrome();
     }, () => {
-        const save = linuxControlledAuthor ? doc.writing.deferUntilCompositionEnds(() => persistDraft(doc)) : saveDocument(doc);
+        const save = linuxControlledAuthor && !linuxManagedSave
+            ? doc.writing.deferUntilCompositionEnds(() => persistDraft(doc)) : saveDocument(doc);
         void save.catch(showError);
     }, undefined, session.inputId);
     editor.observe(event => {
@@ -3285,7 +3304,7 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
     });
 }
 async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
-    if (linuxControlledAuthor) return;
+    if (linuxControlledAuthor && (!linuxManagedSave || doc !== current || path !== undefined)) return;
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         if (bodyCloseParticipant.frozen)
@@ -3317,6 +3336,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
         if (doc.session.opened.recoveredDraftConflict && !path) {
             doc.session.savePending = false;
             refreshChrome();
+            if (linuxControlledAuthor) throw new ApiError("draftConflict", uiMessage("shell.recoveredDraftDiskConflict"));
             await showDraftComparison(doc);
             return;
         }
@@ -3339,6 +3359,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             }
             if (doc.session.source !== source || doc.session.serial !== serial) {
                 doc.session.savePending = false;
+                if (linuxControlledAuthor) refreshChrome();
                 throw new UiError(uiMessage("shell.saveQueryReservationInputChanged"));
             }
         }
@@ -3363,18 +3384,20 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             if (!originalCommitted(receipt)) throw new ApiError(receipt.status, uiMessage("shell.saveUnconfirmedDraftRetained"));
             receiptReceived = true;
             request.receipt = receipt;
-            if (receipt.document) unadopted.add(receipt.document.sessionId);
+            if (receipt.document && !linuxControlledAuthor) unadopted.add(receipt.document.sessionId);
             if (doc.lastSave !== request || doc.session.opened.sessionId !== (request.deliverySessionId ?? request.sessionId)) {
                 doc.lastSave = request;
                 throw new ApiError("committedDeliveryPending", uiMessage("shell.commitSessionChangedAwaitOriginalResult"));
             }
             if (receipt.recoveryIssue)
                 toast(uiMessage("shell.savedRecoveryUpdateUnavailable"), true);
-            workspaceTools.invalidateLibraryEnvironment(doc.session.opened.root);
+            if (linuxControlledAuthor) {
+                if (receipt.documentError) throw new UiError(apiErrorUiText(receipt.documentError));
+            } else workspaceTools.invalidateLibraryEnvironment(doc.session.opened.root);
             let delivered = receipt.document;
             // Status can supply an independent comparison. A known adopted
             // writer must be freshly qualified under its original Session.
-            if ((!request.path || request.deliverySessionId) && delivered?.sessionId !== doc.session.opened.sessionId) {
+            if (!linuxControlledAuthor && (!request.path || request.deliverySessionId) && delivered?.sessionId !== doc.session.opened.sessionId) {
                 const prior = doc.session.opened;
                 try {
                     const original = await api<OpenedDocument>("/api/open", { sessionId: prior.sessionId });
@@ -3409,7 +3432,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             else {
                 if (delivered) await doc.writing.settleForSessionChange();
                 if (!delivered || receipt.documentError || receipt.documentSourceMatchesCommit !== true || !rebindCommittedSave(doc.session, { ...request, sessionId: request.deliverySessionId ?? request.sessionId }, delivered)) {
-                    if (delivered) {
+                    if (delivered && !linuxControlledAuthor) {
                         doc.externalSource = delivered.source;
                         openedSessions.setComparison(doc, delivered);
                     }
@@ -3422,7 +3445,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             }
             await persistDraft(doc);
             await openedSessions.retireHandedOffWriters(doc);
-            if (inventory) {
+            if (!linuxControlledAuthor && inventory) {
                 const next = await api<Inventory>("/api/library/open", { path: inventory.root });
                 workspaceTools.assertLibraryChange(next);
                 inventory = next;
@@ -3438,7 +3461,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             // Retire the old handle while retaining its original Draft/facts.
             await openedSessions.retireHandedOffWriters(doc);
             if (doc === current) { renderSidebar(); refreshChrome(); }
-            if (doc.session.opened.kind === "managed" && doc.session.opened.workspaceId && doc.session.opened.nodeId)
+            if (!linuxControlledAuthor && doc.session.opened.kind === "managed" && doc.session.opened.workspaceId && doc.session.opened.nodeId)
                 libraryResume.remember(doc.session.opened.workspaceId, doc.session.opened.nodeId, "saved");
             toast(doc.session.dirty ? uiMessage("shell.savedLaterInputInDraft") : uiMessage("shell.savedSentence"), false);
             if (querySaveNotice) toast(uiMessage("shell.savedQueriesNotRunnable"), true);
@@ -3447,7 +3470,8 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             const failure = fileSaveFailure(error, receiptReceived, !!doc.lastSave);
             if (failure.clearAttempt)
                 doc.lastSave = undefined;
-            doc.session.error = failure.error;
+            const deliveryError = linuxControlledAuthor && doc.lastSave?.receipt?.documentError;
+            doc.session.error = deliveryError ? apiErrorUiText(deliveryError) : failure.error;
             if (error instanceof ApiError && error.currentSource != null)
                 doc.externalSource = error.currentSource;
             if (doc === current)
@@ -3886,6 +3910,15 @@ async function bootstrap(): Promise<void> {
                 if (linuxControlledAuthor && (result.initialDocument.kind !== "managed" || !result.initialDocument.workspaceId
                     || !result.initialDocument.nodeId || result.initialDocument.readOnly))
                     throw new UiError(uiMessage("error.invalidResponse"));
+                if (linuxControlledAuthor) {
+                    linuxManagedSave = await nativeLocalTransport()?.offers([
+                        { path: "/api/save", kind: "save", method: "post" },
+                        { path: "/api/operations/status", kind: "operationStatus", method: "post" },
+                        { path: "/api/operations/settle", kind: "operationSettle", method: "post" },
+                        { path: "/api/query/definition/pending", kind: "queryDefinitionPending", method: "post" },
+                    ]) ?? false;
+                    if (linuxManagedSave) headerActions.append(headerSave);
+                }
                 addDocument(result.initialDocument);
                 if (!linuxControlledAuthor) try {
                     const initialInventory = await api<Inventory>("/api/library/open", { path: result.initialDocument.root });
@@ -3926,11 +3959,17 @@ content.addEventListener("contextmenu", event => {
     openEverydayMenu(uiMessage("shell.currentBodyActions"), everydayWritingCommands(current?.writing, !!current && sourceConsumersAvailable(current) && !readOnlySource(current) && !current.editor.composing, insertEverydayQuery), toast, false);
 });
 document.addEventListener("keydown", event => {
-    if (linuxControlledAuthor) return;
     if (event.isComposing || event.keyCode === 229 || current?.editor.composing || current?.writing.state.composing)
         return;
     if (event.target instanceof Element && event.target.closest("dialog"))
         return;
+    if (linuxControlledAuthor) {
+        if (linuxManagedSave && current && !event.defaultPrevented && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+            event.preventDefault();
+            void saveDocument(current).catch(showError);
+        }
+        return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
         event.preventDefault();
         if (event.shiftKey)
@@ -4005,7 +4044,10 @@ nativeSurface.register("library-author-owners", {
 });
 nativeSurface.listen(message => {
     if (linuxControlledAuthor) {
-        if (message.type === "close-cancelled") showError(new UiError(uiMessage("native.closeBlocked")));
+        if (message.type === "close-cancelled") {
+            const committedDelivery = current && pendingSave(current) && documentCloseBaseId(current) !== undefined;
+            showError(new UiError(uiMessage(committedDelivery ? "shell.closeRecoveryUnconfirmed" : "native.closeBlocked")));
+        }
         return;
     }
     if (message.type === "reminder-activation") {

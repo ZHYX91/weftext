@@ -225,7 +225,7 @@ fn author_mode_offers_only_existing_calls_for_its_initial_document() {
     let calls: Vec<_> = NATIVE_CALLS
         .iter()
         .map(|&(kind, _)| kind)
-        .filter(|&kind| surface_operation(kind, true, true).is_ok())
+        .filter(|&kind| surface_operation(kind, true, Some(author::Profile::Draft)).is_ok())
         .collect();
     assert_eq!(
         calls,
@@ -240,10 +240,21 @@ fn author_mode_offers_only_existing_calls_for_its_initial_document() {
     );
     for kind in [Open, SessionRelease, Save, OperationSettle] {
         assert_eq!(
-            surface_operation(kind, true, true),
+            surface_operation(kind, true, Some(author::Profile::Draft)),
             Err(DispatchError::OperationUnavailable)
         );
-        assert!(surface_operation(kind, true, false).is_ok());
+        assert!(surface_operation(kind, true, None).is_ok());
+    }
+    for &(kind, _) in NATIVE_CALLS {
+        let managed = surface_operation(kind, true, Some(author::Profile::ManagedSave));
+        assert_eq!(
+            managed.is_ok(),
+            calls.contains(&kind)
+                || matches!(
+                    kind,
+                    Save | OperationStatus | OperationSettle | QueryDefinitionPending
+                )
+        );
     }
 }
 
@@ -785,6 +796,166 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
         Some(latest_source.as_str())
     );
     assert_eq!(std::fs::read(&path).unwrap(), original_source.as_bytes());
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn managed_author_resolves_only_its_original_save_and_delivers_the_same_writer() {
+    use crate::CoreTestFixture;
+    use weftext_core::{Core, DocumentDraftFlush};
+
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("state");
+    let root = temp.path().join("library");
+    let note = {
+        let mut core = Core::new(&data).unwrap();
+        core.create_library(&root).unwrap();
+        core.create_note_fixture(&root, &root, "Managed author")
+            .unwrap()
+    };
+    let path = PathBuf::from(&note.path);
+    let mut host = NativeLocalHost::open(
+        data,
+        Some(InitialDocument {
+            path: path.clone(),
+            root: Some(root),
+        }),
+    )
+    .await
+    .unwrap();
+    host.managed_save_ready = true;
+    let surface = host.issue_surface_mode(true).unwrap();
+    let send = |kind, body: Value| call(&host, &surface, kind, body.to_string().as_bytes());
+    let (status, opened) = json_reply(call(&host, &surface, CallKind::Capabilities, b"")).await;
+    assert_eq!(status, 200, "{opened}");
+    let opened = &opened["initialDocument"];
+    let session = opened["sessionId"].as_str().unwrap();
+    let base = opened["baseId"].as_str().unwrap();
+    let input = new_id();
+    let source = format!("{}\n保存回执测试。\n", note.source);
+    let draft = |base_id, revision| {
+        json!({
+            "sessionId": session, "baseId": base_id, "source": source,
+            "inputId": input, "inputRevision": revision
+        })
+    };
+    assert_eq!(
+        json_reply(send(CallKind::DraftPersist, draft(base, 1)))
+            .await
+            .0,
+        200
+    );
+
+    let status_request = |operation: &str| json!({"sessionId":session,"operationId":operation});
+    let unrelated = new_id();
+    assert_eq!(
+        json_reply(send(CallKind::OperationStatus, status_request(&unrelated)))
+            .await
+            .0,
+        403
+    );
+
+    let stale = new_id();
+    let frozen = |operation: &str, base_id: &str| {
+        json!({
+            "sessionId":session,"baseId":base_id,"source":source,
+            "operationId":operation,"inputRevision":1
+        })
+    };
+    let original_wire = frozen(&stale, &new_id()).to_string();
+    let (status, refusal) = json_reply(call(
+        &host,
+        &surface,
+        CallKind::Save,
+        original_wire.as_bytes(),
+    ))
+    .await;
+    assert_eq!(status, 409, "{refusal}");
+    assert_eq!(refusal["error"]["code"], "staleBase");
+    let followup = new_id();
+    assert_ne!(
+        json_reply(send(CallKind::Save, frozen(&followup, base)))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), note.source.as_bytes());
+    let (status, fact) = json_reply(send(CallKind::OperationStatus, status_request(&stale))).await;
+    assert_eq!(status, 200, "{fact}");
+    assert_eq!(fact["status"], "unknown");
+
+    let close_cut = |base_id: &str| DocumentDraftFlush {
+        session_id: session.into(),
+        base_id: base_id.into(),
+        source_digest: author::wire_digest(source.as_bytes()),
+        input_id: Some(input.clone()),
+    };
+    let blocked_close = host
+        .prepare_author_close(&surface, close_cut(base))
+        .await
+        .unwrap();
+    assert!(
+        host.retire_author_surface(&surface, blocked_close)
+            .await
+            .is_err()
+    );
+
+    let settle = |operation: &str, digest: String| {
+        json!({
+            "operationId": operation, "requestKind":"save", "wireDigest": digest,
+        })
+    };
+    for (id, digest) in [
+        (&stale, "0".repeat(64)),
+        (&unrelated, author::wire_digest(original_wire.as_bytes())),
+    ] {
+        assert_eq!(
+            json_reply(send(CallKind::OperationSettle, settle(id, digest)))
+                .await
+                .0,
+            403
+        );
+    }
+    let (status, fact) = json_reply(send(
+        CallKind::OperationSettle,
+        settle(&stale, author::wire_digest(original_wire.as_bytes())),
+    ))
+    .await;
+    assert_eq!(status, 200, "{fact}");
+    assert_eq!(fact["status"], "resolved");
+
+    let (status, saved) = json_reply(send(CallKind::Save, frozen(&followup, base))).await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["status"], "saved");
+    assert_eq!(saved["document"]["sessionId"], session);
+    assert_eq!(std::fs::read(&path).unwrap(), source.as_bytes());
+    let (status, confirmed) =
+        json_reply(send(CallKind::OperationStatus, status_request(&followup))).await;
+    assert_eq!(status, 200, "{confirmed}");
+    assert_eq!(confirmed["status"], "committed");
+    assert_eq!(confirmed["document"]["sessionId"], session);
+    assert_eq!(confirmed["committedSource"], source);
+    assert_eq!(
+        json_reply(send(CallKind::OperationStatus, status_request(&stale)))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        json_reply(send(
+            CallKind::DraftPersist,
+            draft(saved["baseId"].as_str().unwrap(), 2)
+        ))
+        .await
+        .0,
+        200
+    );
+    let proof = host
+        .prepare_author_close(&surface, close_cut(saved["baseId"].as_str().unwrap()))
+        .await
+        .unwrap();
+    host.retire_author_surface(&surface, proof).await.unwrap();
+    host.stop_admission_and_drain().await.unwrap();
 }
 
 #[cfg(windows)]

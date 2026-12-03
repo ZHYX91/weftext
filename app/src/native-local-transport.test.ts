@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "./api-error";
-import { isLinuxControlledViewer } from "./native-local-transport";
+import { isLinuxControlledViewer, nativeLocalTransport } from "./native-local-transport";
+import { submitOriginal, TerminatedAttempt } from "./original-operation";
 
 const owner = {
     ownerId: "10000000-0000-4000-8000-000000000001",
@@ -71,6 +72,83 @@ test("only the exact top-level bundled port opts into the Linux read-only view",
     assert.equal(isLinuxControlledViewer(view), false);
     Object.assign(view, { top: view, location: new URL("http://127.0.0.1:3000/index.html") });
     assert.equal(isLinuxControlledViewer(view), false);
+});
+
+test("native call availability checks the verified binding and the exact path, kind and method", async () => {
+    const save = { path: "/api/save", kind: "save", method: "post" } as const;
+    await nativeWindow(apple, { weftextNative: { localContract: nativeContract, call() { assert.fail("Capability check must not dispatch"); } } }, async (_api, view) => {
+        const transport = nativeLocalTransport()!;
+        assert.equal(await transport.offers([save]), true);
+        assert.equal(await transport.offers([save, { path: "/api/operations/status", kind: "operationStatus", method: "post" }]), false);
+        assert.equal(await transport.offers([{ ...save, kind: "saveAs" }]), false);
+        assert.equal(await transport.offers([{ ...save, method: "get" }]), false);
+        view.dispatchEvent(new Event("pagehide"));
+        assert.equal(await transport.offers([save]), false);
+    });
+    await nativeWindow(apple, { weftextNative: { localContract: { ...nativeContract, binding: {} }, call() { assert.fail(); } } }, async () => {
+        await assert.rejects(nativeLocalTransport()!.offers([save]), code("nativeLocalUnavailable"));
+    });
+});
+
+test("native admission capacity positively terminates a Save that never reached its port", async () => {
+    const seen: string[] = [];
+    let ready!: () => void, release!: () => void;
+    const full = new Promise<void>(resolve => { ready = resolve; });
+    const paused = new Promise<void>(resolve => { release = resolve; });
+    await nativeWindow(apple, { weftextNative: { localContract: nativeContract, call: async (wire: string) => {
+        const request = JSON.parse(Buffer.from(wire, "base64").toString("utf-8")) as Request;
+        seen.push(request.kind);
+        if (seen.length === 8) ready();
+        await paused;
+        return encoded(JSON.stringify(envelope(request, "{}")));
+    } } }, async ({ api }) => {
+        const inFlight = Array.from({length: 8}, () => api("/api/render", {}));
+        try {
+            await full;
+            await assert.rejects(submitOriginal(api, "/api/save", { operationId: "original" }, "save"),
+                (error: unknown) => error instanceof TerminatedAttempt && code("nativeLocalBusy")(error.originalError));
+            assert.deepEqual(seen, Array(8).fill("render"));
+        } finally {
+            release();
+            await Promise.all(inFlight);
+        }
+    });
+});
+
+test("only a direct unsent IPC Promise rejection from the original GTK author terminates initial submission", async () => {
+    const operationId = "original";
+    const localContract = { ...nativeContract, calls: [...nativeContract.calls,
+        { path: "/api/operations/status", kind: "operationStatus", method: "post" },
+    ] };
+    for (const failure of ["gtk-promise", "apple-promise", "gtk-throw", "gtk-wire", "gtk-replaced"] as const) {
+        const seen: string[] = [];
+        await nativeWindow(apple, { weftextNative: { localContract, viewerRole: failure === "apple-promise" ? undefined : "linuxControlledAuthor",
+            call(wire: string) {
+                const request = JSON.parse(Buffer.from(wire, "base64").toString("utf-8")) as Request;
+                seen.push(request.kind);
+                const reply = (body: string, status?: number) => Promise.resolve(encoded(JSON.stringify(envelope(request, body, status))));
+                if (request.kind === "operationStatus") return reply(JSON.stringify({operationId, status: "committed"}));
+                if (failure === "gtk-throw") throw "nativeLocalNotSubmitted";
+                if (failure === "gtk-replaced") Object.assign(window, { weftextNative: {} });
+                if (failure === "gtk-wire") return reply(JSON.stringify({ error: {
+                    code: "nativeLocalNotSubmitted", explanation: { key: "common.unavailable", params: {} }, diagnostics: [], causes: [],
+                } }), 409);
+                return Promise.reject("nativeLocalNotSubmitted");
+            },
+        } }, async ({ api }) => {
+            const saving = submitOriginal(api, "/api/save", { operationId }, "save");
+            if (failure === "gtk-promise") {
+                await assert.rejects(saving, (error: unknown) => error instanceof TerminatedAttempt && code("nativeLocalNotSubmitted")(error.originalError));
+                assert.deepEqual(seen, ["save"]);
+            } else {
+                assert.equal((await saving).status, "committed");
+                assert.deepEqual(seen, ["save", "operationStatus"]);
+            }
+        });
+    }
+    await nativeWindow(apple, { weftextNative: { localContract, viewerRole: "linuxControlledAuthor", call: () => Promise.reject("nativeLocalNotSubmitted") } }, async ({ api }) => {
+        await assert.rejects(submitOriginal(api, "/api/save", { operationId }, "save", true), code("nativeLocalNotSubmitted"));
+    });
 });
 
 test("the Apple bridge uses the fixed Core envelope and preserves UTF-8 JSON and Blob replies", async () => {

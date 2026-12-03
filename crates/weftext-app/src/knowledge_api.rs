@@ -3417,8 +3417,29 @@ async fn link_copy(
 }
 async fn status(
     State(state): State<AppState>,
+    author: Option<axum::Extension<crate::local_service::native::NativeAuthorRequest>>,
     RequestJson(request): RequestJson<StatusRequest>,
 ) -> ApiResult {
+    if let Some(axum::Extension(author)) = author {
+        let session = request
+            .session_id
+            .filter(|_| request.context.is_none())
+            .ok_or_else(native_save_scope_error)?;
+        let (id, writer) = (request.operation_id.clone(), session.clone());
+        let fact = core_call(&state, move |core| {
+            if author.permits_save_status(&id, &writer) {
+                return core.live_ordered_save_status(&id, &writer).map(Some);
+            }
+            Ok(None)
+        })
+        .await?
+        .ok_or_else(native_save_scope_error)?;
+        return Ok(Json(if fact["status"] == "committed" {
+            file_save_delivery(&state, request.operation_id, fact, Some(session), true).await
+        } else {
+            fact
+        }));
+    }
     let id = request.operation_id.clone();
     let (fact, transaction) = core_call(&state, move |core| {
         let fact = core.local_operation_status(&id)?;
@@ -3461,8 +3482,14 @@ async fn status(
         None => {
             if fact["status"] == "committed" && fact["baseId"].is_string() {
                 Ok(Json(
-                    file_save_delivery(&state, request.operation_id, fact, request.session_id)
-                        .await,
+                    file_save_delivery(
+                        &state,
+                        request.operation_id,
+                        fact,
+                        request.session_id,
+                        false,
+                    )
+                    .await,
                 ))
             } else {
                 Ok(Json(fact))
@@ -3475,11 +3502,18 @@ pub(crate) async fn file_save_delivery(
     id: String,
     mut output: Value,
     session: Option<String>,
+    managed_author: bool,
 ) -> Value {
     let delivered = async {
-        let (source, document) = core_call(state, move |core| match session {
-            Some(session) => core.refresh_local_saved_session(&id, &session),
-            None => core.reopen_local_save(&id),
+        let (source, document) = core_call(state, move |core| {
+            if let Some(session) = session {
+                return if managed_author {
+                    core.refresh_live_managed_saved_session(&id, &session)
+                } else {
+                    core.refresh_local_saved_session(&id, &session)
+                };
+            }
+            core.reopen_local_save(&id)
         })
         .await?;
         output["committedSource"] = json!(source);
@@ -3496,6 +3530,15 @@ pub(crate) async fn file_save_delivery(
     }
     output
 }
+
+pub(super) fn native_save_scope_error() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "nativeLocalOperationUnavailable",
+        UiMessage::error_native_local_operation_unavailable(),
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SettleRequest {
@@ -3506,16 +3549,13 @@ struct SettleRequest {
 async fn settle(
     State(state): State<AppState>,
     native: Option<axum::Extension<crate::local_service::native::NativeBusinessRequest>>,
+    author: Option<axum::Extension<crate::local_service::native::NativeAuthorRequest>>,
     RequestJson(request): RequestJson<SettleRequest>,
 ) -> ApiResult {
     if native
         .is_some_and(|axum::Extension(native)| !native.permits_settlement(&request.request_kind))
     {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "nativeLocalOperationUnavailable",
-            UiMessage::error_native_local_operation_unavailable(),
-        ));
+        return Err(native_save_scope_error());
     }
     if request.wire_digest.len() != 64
         || !request.wire_digest.bytes().all(|b| b.is_ascii_hexdigit())
@@ -3525,13 +3565,28 @@ async fn settle(
         ));
     }
     let fact = core_call(&state, move |core| {
+        if let Some(axum::Extension(author)) = author {
+            let Some(session) = author.save_settlement_session(
+                &request.operation_id,
+                &request.request_kind,
+                &request.wire_digest,
+            ) else {
+                return Ok(None);
+            };
+            let fact = core.live_ordered_save_status(&request.operation_id, &session)?;
+            if fact["status"] != "unknown" {
+                return Ok(Some(fact));
+            }
+        }
         core.settle_local_attempt(
             &request.operation_id,
             &request.request_kind,
             &request.wire_digest,
         )
+        .map(Some)
     })
-    .await?;
+    .await?
+    .ok_or_else(native_save_scope_error)?;
     Ok(Json(fact))
 }
 
@@ -5387,6 +5442,7 @@ mod tests {
         );
         let status = status(
             State(state),
+            None,
             crate::RequestJson(StatusRequest {
                 session_id: None,
                 operation_id: accept_op,
@@ -5431,6 +5487,7 @@ mod tests {
         assert_eq!(receipt["document"]["source"], context.source);
         let outcome = status(
             State(state.clone()),
+            None,
             crate::RequestJson(StatusRequest {
                 session_id: None,
                 operation_id: plan["operationId"].as_str().unwrap().into(),
@@ -5445,6 +5502,7 @@ mod tests {
         assert_eq!(outcome["document"]["nodeId"], receipt["document"]["nodeId"]);
         let unknown = status(
             State(state),
+            None,
             crate::RequestJson(StatusRequest {
                 session_id: None,
                 operation_id: uuid::Uuid::new_v4().to_string(),

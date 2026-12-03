@@ -25,6 +25,16 @@ export const nativeLocalOperationUnavailable = () => new ApiError("nativeLocalOp
 const unknownResult = () => new ApiError("nativeLocalResultUnknown", message("error.nativeLocalResultUnknown"));
 const busy = () => new ApiError("nativeLocalBusy", message("error.nativeLocalBusy"));
 const invalidReply = () => new ApiError("invalidResponse", message("error.invalidResponse"));
+const preflightRefusals = new WeakMap<ApiError, string>();
+
+function preflightRefusal(path: string, error: ApiError): ApiError {
+    preflightRefusals.set(error, path);
+    return error;
+}
+
+export function isNativePreflightRefusal(error: unknown, path: string): boolean {
+    return error instanceof ApiError && preflightRefusals.get(error) === path;
+}
 
 export function nativeLocalPlatform(location: Pick<Location, "protocol" | "hostname">): Platform | undefined {
     if (location.protocol === "weftext-bundle:") return "apple";
@@ -111,7 +121,7 @@ class NativeLocalTransport {
     private readonly pending = new Map<string, Pending>();
     private pendingBytes = 0;
     private retired = false;
-    private submit?: (wire: string, id: string) => void;
+    private submit?: (wire: string, id: string, path: string) => void;
     private stopBridge: () => void = () => {};
 
     constructor(private readonly view: Window, platform: Platform) {
@@ -135,13 +145,20 @@ class NativeLocalTransport {
             throw unavailable();
 
         if (platform === "apple") {
-            const port = (this.view as Window & { weftextNative?: BundlePort }).weftextNative;
+            const view = this.view as Window & { weftextNative?: BundlePort };
+            const port = view.weftextNative;
             if (!port || typeof port.call !== "function") throw unavailable();
             const local = contract(port.localContract), call = port.call.bind(port);
-            this.submit = (wire, id) => {
+            const gtkAuthorEntry = port.viewerRole === "linuxControlledAuthor" && address.href === "weftext-bundle://app/index.html";
+            this.submit = (wire, id, path) => {
                 void Promise.resolve(call(encodeBase64(new TextEncoder().encode(wire)))).then(response => {
                     if (this.current() && this.pending.has(id))
                         this.complete(id, parseReply(decodeNativeLocalText(decodeBase64(response, maxReplyBytes))));
+                }, error => {
+                    if (gtkAuthorEntry && error === "nativeLocalNotSubmitted" && this.current()
+                        && view.weftextNative === port && view.top === view && view.location.href === address.href) {
+                        this.fail(id, preflightRefusal(path, new ApiError("nativeLocalNotSubmitted", message("originalOperation.endedInputRetained"))));
+                    } else this.fail(id, unknownResult());
                 })
                     .catch(error => this.fail(id, error instanceof ApiError ? error : unknownResult()));
             };
@@ -212,6 +229,14 @@ class NativeLocalTransport {
         for (const id of this.pending.keys()) this.fail(id, unknownResult());
     }
 
+    async offers(calls: readonly (Call & { path: string })[]): Promise<boolean> {
+        const local = await this.waitReady();
+        return this.current() && !!this.submit && calls.every(({ path, method, kind }) => {
+            const call = local.calls.get(path);
+            return call?.method === method && call.kind === kind;
+        });
+    }
+
     async request(path: string, body?: unknown): Promise<Payload> {
         const original = body === undefined ? "" : JSON.stringify(body);
         const local = await this.waitReady();
@@ -219,24 +244,24 @@ class NativeLocalTransport {
         const call = local.calls.get(path);
         if (!call || (call.method === "get") !== (body === undefined) || typeof original !== "string") throw nativeLocalOperationUnavailable();
         const remaining = maxWireBytes - this.pendingBytes, maxBodyBytes = Math.floor(remaining / 4) * 3;
-        if (this.pending.size >= maxRequests || original.length > maxBodyBytes) throw busy();
+        if (this.pending.size >= maxRequests || original.length > maxBodyBytes) throw preflightRefusal(path, busy());
         const encoder = new TextEncoder();
         let bytes: Uint8Array;
         if (original.length * 3 <= maxBodyBytes) bytes = encoder.encode(original);
         else {
             const bounded = new Uint8Array(maxBodyBytes), { read, written } = encoder.encodeInto(original, bounded);
-            if (read !== original.length) throw busy();
+            if (read !== original.length) throw preflightRefusal(path, busy());
             bytes = bounded.subarray(0, written);
         }
         const id = requestId();
-        if (this.pending.has(id)) throw busy();
+        if (this.pending.has(id)) throw preflightRefusal(path, busy());
         const wire = JSON.stringify({ schemaVersion, requestId: id, ...local.binding, kind: call.kind, bodyBase64: encodeBase64(bytes) });
-        if (wire.length > maxWireBytes - this.pendingBytes) throw busy();
+        if (wire.length > maxWireBytes - this.pendingBytes) throw preflightRefusal(path, busy());
         const reply = await new Promise<unknown>((resolve, reject) => {
             const timer = setTimeout(() => this.fail(id, unknownResult()), deliveryTimeoutMs);
             this.pending.set(id, { bytes: wire.length, timer, resolve, reject });
             this.pendingBytes += wire.length;
-            try { this.submit!(wire, id); } catch { this.fail(id, unknownResult()); }
+            try { this.submit!(wire, id, path); } catch { this.fail(id, unknownResult()); }
         });
         return decodePayload(reply, local.binding, id);
     }

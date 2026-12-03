@@ -206,6 +206,7 @@ pub struct NativeLocalHost {
     router: Router,
     controlled_workers: Option<Transport>,
     settled_read: bool,
+    managed_save_ready: bool,
     admission: Arc<Mutex<Admission>>,
     native_work: work::Registry,
     jobs: work::Registry,
@@ -316,6 +317,7 @@ impl NativeLocalHost {
             router,
             controlled_workers,
             settled_read: false,
+            managed_save_ready: false,
             admission: Arc::new(Mutex::new(Admission {
                 open: true,
                 issued: false,
@@ -423,6 +425,8 @@ impl NativeLocalHost {
             LocalMethod::Post => Method::POST,
         };
         let body = decode_body(&method, envelope.body_base64)?;
+        let save_wire_digest =
+            (author && envelope.kind == CallKind::Save).then(|| author::wire_digest(&body));
         let author_session = if author {
             author::business_session(envelope.kind, &body)?
         } else {
@@ -458,8 +462,8 @@ impl NativeLocalHost {
                 .unwrap_or(false);
             (Accepted::new(self.native_work.clone()), opening)
         };
-        let author_request =
-            author.then(|| NativeAuthorRequest::new(&self.admission, &surface.binding));
+        let author_request = author
+            .then(|| NativeAuthorRequest::new(&self.admission, &surface.binding, save_wire_digest));
         if let Some(author_request) = &author_request {
             request.extensions_mut().insert(author_request.clone());
         }
@@ -494,7 +498,12 @@ impl NativeLocalHost {
         if self.settled_read && kind != CallKind::Capabilities {
             return Err(DispatchError::OperationUnavailable);
         }
-        surface_operation(kind, controlled, author)
+        let profile = author.then_some(if self.managed_save_ready {
+            author::Profile::ManagedSave
+        } else {
+            author::Profile::Draft
+        });
+        surface_operation(kind, controlled, profile)
     }
 
     fn reserve(
@@ -757,9 +766,9 @@ fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchEr
 fn surface_operation(
     kind: CallKind,
     controlled: bool,
-    author: bool,
+    author: Option<author::Profile>,
 ) -> Result<SurfaceCall, DispatchError> {
-    if author && !author::offers(kind) {
+    if author.is_some_and(|profile| !profile.offers(kind)) {
         return Err(DispatchError::OperationUnavailable);
     }
     operation(kind, controlled)

@@ -24,6 +24,8 @@ type Binding = { sessionId: string; generation: string };
 type BodySnapshot<Document> = Binding & {
     doc: Document;
     baseId: string;
+    editorBaseId: string;
+    saveAttempt: unknown;
     source: string;
     serial: number;
     inputId: string;
@@ -38,7 +40,8 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
 
     constructor(private readonly host: {
         documents(): readonly Document[];
-        persistDraft(doc: Document): Promise<void>;
+        persistDraft(doc: Document, baseId: string): Promise<void>;
+        closeBaseId?(doc: Document): string | undefined;
         sourceDigest(source: string): Promise<string>;
         prepareDocumentClose(request: CloseRequest, input: DocumentCloseInput): Promise<DocumentCloseReceipt>;
         editorReadOnly(doc: Document): boolean;
@@ -47,7 +50,12 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
 
     get frozen(): boolean { return this.bodyFrozen; }
 
-    private snapshot(doc: Document): BodySnapshot<Document> {
+    private closeBaseId(doc: Document): string | undefined {
+        if (this.host.closeBaseId) return this.host.closeBaseId(doc);
+        return doc.lastSave ? undefined : doc.session.baseId;
+    }
+
+    private snapshot(doc: Document, baseId: string): BodySnapshot<Document> {
         const sessionId = doc.session.opened.sessionId;
         let owner = this.owners.get(doc);
         if (!owner || owner.sessionId !== sessionId) {
@@ -55,7 +63,8 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
             this.owners.set(doc, owner);
         }
         return {
-            doc, ...owner, baseId: doc.session.baseId, source: doc.session.source, serial: doc.session.serial,
+            doc, ...owner, baseId, editorBaseId: doc.session.baseId, saveAttempt: doc.lastSave,
+            source: doc.session.source, serial: doc.session.serial,
             inputId: doc.session.inputId, editorGeneration: doc.editor.generation,
         };
     }
@@ -63,10 +72,11 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
     private current(snapshot: BodySnapshot<Document>): boolean {
         const { doc } = snapshot;
         return this.host.documents().includes(doc) && this.owners.get(doc)?.generation === snapshot.generation
-            && doc.session.opened.sessionId === snapshot.sessionId && doc.session.baseId === snapshot.baseId
+            && doc.session.opened.sessionId === snapshot.sessionId && doc.session.baseId === snapshot.editorBaseId
+            && doc.lastSave === snapshot.saveAttempt && this.closeBaseId(doc) === snapshot.baseId
             && doc.session.source === snapshot.source && doc.session.serial === snapshot.serial && doc.session.inputId === snapshot.inputId
             && doc.editor.generation === snapshot.editorGeneration && doc.editor.source === snapshot.source
-            && !doc.session.savePending && !doc.lastSave && !doc.editor.composing
+            && !doc.session.savePending && !doc.editor.composing
             && !doc.writing.state.pending && !doc.writing.state.composing && !doc.writing.state.busy;
     }
 
@@ -78,11 +88,15 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
             // Settle existing literal input, then reject any input staged during the asynchronous checkpoint.
             doc.writing.assertCloseReady({ allowPendingLiteral: true });
             doc.authoringAssets.assertCloseReady();
-            if (doc.editor.composing || doc.session.savePending || doc.lastSave || doc.queries.hasUnappliedAuthorInputs)
+            const baseId = this.closeBaseId(doc);
+            const saveAttempt = doc.lastSave;
+            if (doc.editor.composing || doc.session.savePending || baseId === undefined || doc.queries.hasUnappliedAuthorInputs)
                 throw new UiError(message("shell.closeAuthorInputPending"));
             await doc.writing.settleForSessionChange();
-            await this.host.persistDraft(doc);
-            const snapshot = this.snapshot(doc);
+            if (this.closeBaseId(doc) !== baseId || doc.lastSave !== saveAttempt) throw new UiError(message("shell.closeBasisChanged"));
+            await this.host.persistDraft(doc, baseId);
+            if (doc.lastSave !== saveAttempt) throw new UiError(message("shell.closeBasisChanged"));
+            const snapshot = this.snapshot(doc, baseId);
             if (doc.session.lastDraftSource !== snapshot.source || doc.session.lastDraftSerial !== snapshot.serial || doc.session.acknowledgedInputRevision === null)
                 throw new UiError(message("shell.closeNewInputAfterDraft"));
             const sourceDigest = await this.host.sourceDigest(snapshot.source);

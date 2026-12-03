@@ -213,6 +213,7 @@ async fn directory_result_rebinds_current_and_nested_dirty_sessions_and_status()
     .unwrap();
     let result = status(
         State(f.state.clone()),
+        None,
         crate::RequestJson(StatusRequest {
             session_id: None,
             operation_id,
@@ -264,6 +265,7 @@ async fn committed_directory_retry_keeps_typed_affected_failure_until_original_c
     fs::rename(&path, &retained).unwrap();
     let blocked = status(
         State(f.state.clone()),
+        None,
         crate::RequestJson(StatusRequest {
             session_id: None,
             operation_id: operation_id.clone(),
@@ -303,6 +305,7 @@ async fn committed_directory_retry_keeps_typed_affected_failure_until_original_c
     fs::rename(&retained, &path).unwrap();
     let delivered = status(
         State(f.state.clone()),
+        None,
         crate::RequestJson(StatusRequest {
             session_id: None,
             operation_id,

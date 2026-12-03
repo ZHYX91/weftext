@@ -931,11 +931,16 @@ struct FrozenSaveAsRequest {
 }
 async fn save(
     State(state): State<AppState>,
+    author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
     RequestJson(req): RequestJson<FrozenSaveRequest>,
 ) -> ApiResult {
     let id = req.operation_id.clone();
     let session = req.session_id.clone();
     let input_revision = req.input_revision;
+    let managed_author = author.is_some();
+    if managed_author && input_revision.is_none() {
+        return Err(knowledge_api::native_save_scope_error());
+    }
     let request = SaveRequest {
         session_id: req.session_id,
         base_id: req.base_id,
@@ -943,14 +948,19 @@ async fn save(
         operation_id: req.operation_id,
     };
     let output = value(
-        core_call(&state, move |c| match input_revision {
-            Some(revision) => c.save_ordered(request, revision),
-            None => c.save(request),
+        core_call(&state, move |c| {
+            if let Some(axum::Extension(author)) = author {
+                author.begin_save(c, &request)?;
+            }
+            match input_revision {
+                Some(revision) => c.save_ordered(request, revision),
+                None => c.save(request),
+            }
         })
         .await?,
     )?;
     Ok(Json(
-        knowledge_api::file_save_delivery(&state, id, output, Some(session)).await,
+        knowledge_api::file_save_delivery(&state, id, output, Some(session), managed_author).await,
     ))
 }
 async fn save_as(
@@ -973,7 +983,7 @@ async fn save_as(
         .await?,
     )?;
     Ok(Json(
-        knowledge_api::file_save_delivery(&state, id, output, None).await,
+        knowledge_api::file_save_delivery(&state, id, output, None, false).await,
     ))
 }
 async fn draft(

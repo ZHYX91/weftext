@@ -2,8 +2,10 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use weftext_core::{
-    DocumentDraftEvidence, DocumentDraftFlush, DocumentDraftReceipt, DraftInputRequest,
+    Core, CoreError, DocumentDraftEvidence, DocumentDraftFlush, DocumentDraftReceipt,
+    DraftInputRequest, SaveRequest,
 };
+use weftext_messages::UiMessage;
 
 pub(super) fn managed_initial(state: &AppState) -> bool {
     state.initial.as_ref().is_some_and(|document| {
@@ -15,12 +17,33 @@ pub(super) fn managed_initial(state: &AppState) -> bool {
     })
 }
 
-pub(super) fn offers(kind: CallKind) -> bool {
-    use CallKind::*;
-    matches!(
-        kind,
-        Capabilities | DraftPersist | DraftResume | Render | EditorSnapshot | EmbeddedQueryDiscover
-    )
+#[derive(Clone, Copy)]
+pub(super) enum Profile {
+    Draft,
+    ManagedSave,
+}
+
+impl Profile {
+    pub(super) fn offers(self, kind: CallKind) -> bool {
+        use CallKind::*;
+        matches!(
+            kind,
+            Capabilities
+                | DraftPersist
+                | DraftResume
+                | Render
+                | EditorSnapshot
+                | EmbeddedQueryDiscover
+        ) || matches!(self, Self::ManagedSave)
+            && matches!(
+                kind,
+                Save | OperationStatus | OperationSettle | QueryDefinitionPending
+            )
+    }
+}
+
+pub(super) fn wire_digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 pub(super) fn business_session(
@@ -32,7 +55,7 @@ pub(super) fn business_session(
     struct Session {
         session_id: String,
     }
-    if kind == CallKind::Capabilities {
+    if matches!(kind, CallKind::Capabilities | CallKind::OperationSettle) {
         return Ok(None);
     }
     // The actual router still validates the whole original request. This is
@@ -47,6 +70,7 @@ pub(super) struct AuthorSurface {
     opening: bool,
     session: Option<String>,
     acknowledged: Option<AcknowledgedDraft>,
+    save: Option<OriginalSave>,
     attempt: Option<String>,
 }
 
@@ -63,6 +87,10 @@ impl AuthorSurface {
         if kind == CallKind::Capabilities && !self.opening && self.session.is_none() {
             self.opening = true;
             return Ok(true);
+        }
+        if kind == CallKind::OperationSettle && self.session.is_some() {
+            // The exact original save and digest are checked by the handler.
+            return Ok(false);
         }
         if session.is_none() || self.session.as_deref() != session {
             return Err(DispatchError::OperationUnavailable);
@@ -85,6 +113,18 @@ impl AuthorSurface {
     }
 }
 
+struct OriginalSave {
+    operation_id: String,
+    wire_digest: String,
+}
+
+fn save_unavailable() -> CoreError {
+    CoreError::new(
+        "nativeLocalOperationUnavailable",
+        UiMessage::error_native_local_operation_unavailable(),
+    )
+}
+
 struct AcknowledgedDraft {
     base_id: String,
     source_digest: String,
@@ -99,13 +139,19 @@ struct AcknowledgedDraft {
 pub(crate) struct NativeAuthorRequest {
     owner: Arc<Mutex<Admission>>,
     binding: Arc<SurfaceBinding>,
+    save_wire_digest: Option<String>,
 }
 
 impl NativeAuthorRequest {
-    pub(super) fn new(owner: &Arc<Mutex<Admission>>, binding: &Arc<SurfaceBinding>) -> Self {
+    pub(super) fn new(
+        owner: &Arc<Mutex<Admission>>,
+        binding: &Arc<SurfaceBinding>,
+        save_wire_digest: Option<String>,
+    ) -> Self {
         Self {
             owner: owner.clone(),
             binding: binding.clone(),
+            save_wire_digest,
         }
     }
 
@@ -142,6 +188,73 @@ impl NativeAuthorRequest {
 
     pub(super) fn finished_opening(&self) {
         let _ = self.with_author(|author| author.opening = false);
+    }
+
+    /// Called under the original Core lock immediately before its ordered Save.
+    /// A pre-existing operation can never enter the surface's readback scope.
+    pub(crate) fn begin_save(
+        &self,
+        core: &Core,
+        request: &SaveRequest,
+    ) -> weftext_core::Result<()> {
+        let digest = self
+            .save_wire_digest
+            .as_ref()
+            .ok_or_else(save_unavailable)?;
+        if core.local_operation_status(&request.operation_id)?["status"] != "unknown" {
+            return Err(save_unavailable());
+        }
+        let previous = self
+            .with_author(|author| author.save.as_ref().map(|save| save.operation_id.clone()))
+            .map_err(|_| save_unavailable())?;
+        if let Some(previous) = previous
+            && (previous == request.operation_id
+                || !core.live_ordered_save_terminal(&previous, &request.session_id)?)
+        {
+            return Err(save_unavailable());
+        }
+        self.with_author(|author| {
+            if author.session.as_deref() != Some(request.session_id.as_str()) {
+                return Err(save_unavailable());
+            }
+            author.save = Some(OriginalSave {
+                operation_id: request.operation_id.clone(),
+                wire_digest: digest.clone(),
+            });
+            Ok(())
+        })
+        .map_err(|_| save_unavailable())?
+    }
+
+    pub(crate) fn permits_save_status(&self, operation: &str, session: &str) -> bool {
+        self.with_author(|author| {
+            Some(session) == author.session.as_deref()
+                && author
+                    .save
+                    .as_ref()
+                    .is_some_and(|save| save.operation_id == operation)
+        })
+        .unwrap_or(false)
+    }
+
+    pub(crate) fn save_settlement_session(
+        &self,
+        operation: &str,
+        kind: &str,
+        digest: &str,
+    ) -> Option<String> {
+        if kind != "save" {
+            return None;
+        }
+        self.with_author(|author| {
+            author
+                .save
+                .as_ref()
+                .filter(|save| save.operation_id == operation && save.wire_digest == digest)?;
+            author.session.clone()
+        })
+        .ok()
+        .flatten()
     }
 
     pub(crate) fn draft_acknowledger(
@@ -350,9 +463,21 @@ fn retire(
         }
         Ok(())
     };
-    {
+    let original_save = {
         let admission = owner.lock().map_err(|_| unavailable())?;
         verify(&admission)?;
+        admission
+            .author
+            .as_ref()
+            .and_then(|author| author.save.as_ref())
+            .map(|save| save.operation_id.clone())
+    };
+    if let Some(id) = original_save
+        && !core
+            .live_ordered_save_terminal(&id, session)
+            .map_err(io::Error::other)?
+    {
+        return Err(io::Error::other(save_unavailable()));
     }
     crate::desktop_api::verify_document_close(
         &mut core,
