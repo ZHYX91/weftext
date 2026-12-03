@@ -21,6 +21,7 @@ enum Status {
     RequestBusy = 7,
     RequestAlreadyActive = 8,
     ResultUnknown = 9,
+    AuthorFrozen = 10,
 }
 
 impl From<DispatchError> for Status {
@@ -34,6 +35,7 @@ impl From<DispatchError> for Status {
             DispatchError::RequestBusy => Self::RequestBusy,
             DispatchError::RequestAlreadyActive => Self::RequestAlreadyActive,
             DispatchError::ResultUnknown => Self::ResultUnknown,
+            DispatchError::AuthorFrozen => Self::AuthorFrozen,
         }
     }
 }
