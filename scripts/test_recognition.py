@@ -25,7 +25,7 @@ import unittest
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-import test_hosted as http
+from _hosted_fixture import Server, uid
 from test_hosted_content_import import HostedContentImport
 from test_local_features import tiny_png
 
@@ -123,7 +123,7 @@ def runtime_environment(value):
 
 
 def request(target, payload, format='pdf', purpose='resource', **options):
-    return {'jobId': http.uid(), 'target': target, 'format': format,
+    return {'jobId': uid(), 'target': target, 'format': format,
             'bytesBase64': base64.b64encode(payload).decode(),
             'options': {'purpose': purpose, 'languages': ['eng'], 'pages': [{'page': 1}],
                         'dpi': 144, 'scheme': 'none', **options}}
@@ -287,6 +287,10 @@ class RecognitionChecks:
 
 
 class LocalRecognition(RecognitionChecks, unittest.TestCase):
+    def __init__(self, methodName, *, executable):
+        super().__init__(methodName)
+        self.executable = executable
+
     @classmethod
     def setUpClass(cls):
         cls.artifacts = Path(tempfile.mkdtemp(prefix='weftext-recognition-local-', dir=ARTIFACTS))
@@ -300,12 +304,12 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         self.folder = self.artifacts / self._testMethodName.removeprefix('test_')
         self.folder.mkdir()
         self.root, self.data = self.folder / 'TEST-library', self.folder / 'state'
-        self.server = http.Server([ '--data-dir', str(self.data)])
+        self.server = Server(self.executable, ['--data-dir', str(self.data)])
         self.addCleanup(lambda: self.server.close())
-        self.api('/api/library/create', {'path': str(self.root), 'operationId': http.uid()})
-        self.original = created_document(self.api('/api/note/create', {'root': str(self.root), 'parent': str(self.root), 'name': 'TEST-origin', 'operationId': http.uid()}))
+        self.api('/api/library/create', {'path': str(self.root), 'operationId': uid()})
+        self.original = created_document(self.api('/api/note/create', {'root': str(self.root), 'parent': str(self.root), 'name': 'TEST-origin', 'operationId': uid()}))
         config = self.api('/api/data/schema', {'root': str(self.root)})
-        plan = self.api('/api/data/schema/prepare', {'root': str(self.root), 'source': config['source'], 'beforeSource': config['source'], 'beforeRevision': config['revision'], 'operationId': http.uid()})
+        plan = self.api('/api/data/schema/prepare', {'root': str(self.root), 'source': config['source'], 'beforeSource': config['source'], 'beforeRevision': config['revision'], 'operationId': uid()})
         self.api('/api/data/schema/install', {'operationId': plan['operationId'], 'planId': plan['planId']})
 
     def api(self, route, body=None, status=200):
@@ -355,7 +359,7 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         self.assertTrue(all('unprocessed-after-interruption' in page['losses'] for page in missing))
         for accept in (False, True):
             selected = {**review(recovered, 'note'), 'acceptPartial': accept}
-            operation = http.uid()
+            operation = uid()
             self.recognition('prepare', {'target': req['target'], 'jobId': req['jobId'], 'operationId': operation, 'review': selected}, 409)
             self.recognition('cancel-import', {'target': req['target'], 'operationId': operation})
         self.assertFalse((self.root / req['target']['name']).exists())
@@ -373,7 +377,7 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
                 self.assertEqual(job['status'], 'complete')
                 self.assertTrue(job['result']['retentionOnly'])
                 self.assertEqual(job['inputSha256'], sha(payload))
-                operation = http.uid()
+                operation = uid()
                 plan = self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': operation, 'review': review(job)})
                 self.assertEqual(plan['status'], 'prepared')
                 self.assertFalse((self.root / target['name']).exists())
@@ -388,10 +392,10 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
                 if format == 'pdf':
                     original_source = source.read_bytes()
                     physical = (source.stat().st_dev, source.stat().st_ino)
-                    parent = created_document(self.api('/api/note/create', {'root': str(self.root), 'parent': str(self.root), 'name': 'TEST-delivery-parent', 'operationId': http.uid()}))
-                    move = self.api('/api/operations/prepare', {'root': str(self.root), 'operationId': http.uid(), 'intent': {'kind': 'moveNode', 'source': str(source.parent), 'parent': str(Path(parent['path']).parent)}})
+                    parent = created_document(self.api('/api/note/create', {'root': str(self.root), 'parent': str(self.root), 'name': 'TEST-delivery-parent', 'operationId': uid()}))
+                    move = self.api('/api/operations/prepare', {'root': str(self.root), 'operationId': uid(), 'intent': {'kind': 'moveNode', 'source': str(source.parent), 'parent': str(Path(parent['path']).parent)}})
                     self.api('/api/operations/commit', {'operationId': move['operationId'], 'planId': move['planId']})
-                    y = created_document(self.api('/api/note/create', {'root': str(self.root), 'parent': str(source.parent.parent), 'name': source.parent.name, 'operationId': http.uid()}))
+                    y = created_document(self.api('/api/note/create', {'root': str(self.root), 'parent': str(source.parent.parent), 'name': source.parent.name, 'operationId': uid()}))
                     moved = self.recognition('open', original_member)
                     current = Path(moved['path'])
                     self.assertEqual(moved['nodeId'], opened['nodeId'])
@@ -423,11 +427,11 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
                         dict(target=self.target('TEST-other')), dict(options={**req['options'], 'dpi': 72})]:
             self.recognition('start', {**req, **variant}, 409)
         self.recognition('start', {**req, 'root': str(self.root)}, 422)
-        self.recognition('start', {**req, 'jobId': http.uid(), 'runtimeQualification': {'files': {}}}, 422)
-        self.recognition('start', {**req, 'jobId': http.uid(), 'target': {**target, 'inputPath': str(self.root)}}, 422)
-        self.recognition('start', {**req, 'jobId': http.uid(), 'options': {**req['options'], 'command': 'TEST'}}, 400)
-        self.recognition('start', {**req, 'jobId': http.uid(), 'options': {**req['options'], 'runtimeQualification': {'files': {}}}}, 400)
-        self.recognition('start', {**req, 'jobId': http.uid(), 'bytesBase64': '!'}, 400)
+        self.recognition('start', {**req, 'jobId': uid(), 'runtimeQualification': {'files': {}}}, 422)
+        self.recognition('start', {**req, 'jobId': uid(), 'target': {**target, 'inputPath': str(self.root)}}, 422)
+        self.recognition('start', {**req, 'jobId': uid(), 'options': {**req['options'], 'command': 'TEST'}}, 400)
+        self.recognition('start', {**req, 'jobId': uid(), 'options': {**req['options'], 'runtimeQualification': {'files': {}}}}, 400)
+        self.recognition('start', {**req, 'jobId': uid(), 'bytesBase64': '!'}, 400)
         self.recognition('start', request(target, payload, 'png', 'note'), 409)
         self.assertFalse((self.root / target['name']).exists())
 
@@ -435,15 +439,15 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         target = self.target('TEST-recovery')
         req = request(target, text_pdf([['TEST recovery']]))
         job = self.wait_job(self.recognition, self.recognition('start', req))
-        cancelled = http.uid()
+        cancelled = uid()
         ended = self.recognition('cancel-import', {'target': target, 'operationId': cancelled})
         self.assertEqual(ended['status'], 'cancelled')
         late = self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': cancelled, 'review': review(job)})
         self.assertEqual(late['status'], 'cancelled')
         self.assertFalse((self.root / target['name']).exists())
-        prepared = self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': http.uid(), 'review': review(job)})
+        prepared = self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': uid(), 'review': review(job)})
         self.server.close()
-        self.server = http.Server([ '--data-dir', str(self.data)])
+        self.server = Server(self.executable, ['--data-dir', str(self.data)])
         opened = self.api('/api/open', {'root': str(self.root), 'path': self.original['path']})
         reconnected = {**target, 'sessionId': opened['sessionId']}
         status = self.recognition('operation', {'target': reconnected, 'operationId': prepared['operationId']})
@@ -478,7 +482,7 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         # operator runtime selection. No installed tool or model is modified.
         self.server.close()
         with runtime_environment(None):
-            self.server = http.Server(['--data-dir', str(self.data)])
+            self.server = Server(self.executable, ['--data-dir', str(self.data)])
         self.original = self.api('/api/open', {'root': str(self.root), 'path': self.original['path']})
         target['sessionId'] = self.original['sessionId']
         self.assertEqual(self.recognition('status', {'jobId': req['jobId']})['resultDigest'], job['resultDigest'])
@@ -486,11 +490,11 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         text = self.assert_download(delivered, req, job)
         self.assertIn(literal, text.decode('utf-8'))
         selected = review(job, 'text')
-        rejected = http.uid()
+        rejected = uid()
         self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': rejected, 'review': selected}, 409)
         self.recognition('cancel-import', {'target': target, 'operationId': rejected})
         selected['acceptPartial'] = True
-        plan = self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': http.uid(), 'review': selected})
+        plan = self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': uid(), 'review': selected})
         self.commit(target, plan, accept=False, status=409)
         saved = self.commit(target, plan)
         source_path = self.assert_tree(self.root / target['name'], payload, saved)
@@ -524,7 +528,7 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         self.assertNotIn('result', cancelled)
         time.sleep(.3)
         self.assertEqual(self.recognition('status', {'jobId': req['jobId']})['status'], 'cancelled')
-        self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': http.uid(), 'review': review(cancelled, 'note')}, 409)
+        self.recognition('prepare', {'target': target, 'jobId': req['jobId'], 'operationId': uid(), 'review': review(cancelled, 'note')}, 409)
         self.assertFalse((self.root / target['name']).exists())
 
         # Interrupt an actual product worker after its first durable page, rather
@@ -535,7 +539,7 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         self.recognition('start', req)
         job_dir = self.observe_checkpoint(req, 'observed-host-checkpoint')
         self.server.close()
-        self.server = http.Server([ '--data-dir', str(self.data)])
+        self.server = Server(self.executable, ['--data-dir', str(self.data)])
         opened = self.api('/api/open', {'root': str(self.root), 'path': self.original['path']})
         target['sessionId'] = opened['sessionId']
         recovered = self.recognition('status', {'jobId': req['jobId']})
@@ -572,7 +576,7 @@ class LocalRecognition(RecognitionChecks, unittest.TestCase):
         final = self.wait_job(self.recognition, self.recognition('start', rerun))
         self.assertEqual(final['status'], 'complete')
         self.assertNotEqual(final['jobId'], req['jobId'])
-        plan = self.recognition('prepare', {'target': target, 'jobId': rerun['jobId'], 'operationId': http.uid(), 'review': review(final, 'note')})
+        plan = self.recognition('prepare', {'target': target, 'jobId': rerun['jobId'], 'operationId': uid(), 'review': review(final, 'note')})
         self.assertEqual(plan['status'], 'prepared')
         self.assertEqual(self.recognition('cancel-import', {'target': target, 'operationId': plan['operationId']})['status'], 'cancelled')
         self.assertFalse((self.root / target['name']).exists())
@@ -603,7 +607,7 @@ class HostedRecognition(RecognitionChecks, HostedContentImport):
         self.policy(lambda users: users['alice']['contentImports']['Native'].update(recognition=recognition))
 
     def prepare_job(self, req, job, selected=None, status=200):
-        return self.recognition('prepare', {'target': req['target'], 'jobId': req['jobId'], 'operationId': http.uid(), 'review': selected or review(job)}, status)
+        return self.recognition('prepare', {'target': req['target'], 'jobId': req['jobId'], 'operationId': uid(), 'review': selected or review(job)}, status)
 
     def commit_job(self, req, plan):
         return self.recognition('commit', {'target': req['target'], 'operationId': plan['operationId'], 'planId': plan['planId'], 'acceptLosses': True})
@@ -619,7 +623,7 @@ class HostedRecognition(RecognitionChecks, HostedContentImport):
         job = self.wait_job(self.recognition, self.recognition('start', req))
         self.assertEqual(job['status'], 'complete')
         hidden = self.recognition('status', {'jobId': req['jobId']}, 404, 'bob')
-        missing = self.recognition('status', {'jobId': http.uid()}, 404, 'bob')
+        missing = self.recognition('status', {'jobId': uid()}, 404, 'bob')
         self.assertEqual(hidden, missing)
         self.prepare_job(req, job, status=404)
         self.recognition('download', {'jobId': req['jobId']}, 404)
@@ -669,7 +673,7 @@ class HostedRecognition(RecognitionChecks, HostedContentImport):
             schema = json.loads(config['source'])
             schema['fields'].append({'id': field, 'key': 'test_agency', 'shape': {'kind': 'scalar', 'semantic': 'text'}, 'nullable': False, 'default': {'kind': 'absent'}})
             schema['types'].append({'id': type_id, 'fields': [{'id': field, 'required': False}], 'requires': [], 'conflicts': [], 'constraints': []})
-            plan = api('/api/data/schema/prepare', {'root': str(self.root), 'source': json.dumps(schema, ensure_ascii=False), 'beforeSource': config['source'], 'beforeRevision': config['revision'], 'operationId': http.uid()})
+            plan = api('/api/data/schema/prepare', {'root': str(self.root), 'source': json.dumps(schema, ensure_ascii=False), 'beforeSource': config['source'], 'beforeRevision': config['revision'], 'operationId': uid()})
             api('/api/data/schema/install', {'operationId': plan['operationId'], 'planId': plan['planId']})
         self.local(install)
         payload = official_docx()
@@ -711,7 +715,7 @@ def main():
     args = parser.parse_args()
     if not args.executable.is_file():
         parser.error('Supply an existing candidate executable')
-    http.EXE = args.executable.resolve()
+    executable = args.executable.resolve()
     if args.artifacts_dir:
         args.artifacts_dir.mkdir(parents=True, exist_ok=True)
         ARTIFACTS = args.artifacts_dir.resolve()
@@ -726,7 +730,7 @@ def main():
     if set(selected) - declared.keys():
         parser.error('Unknown test selection: ' + ', '.join(sorted(set(selected) - declared.keys())))
     manifest = {'scope': 'Recognition HTTP product boundaries; no browser or whole-version acceptance',
-                'candidate': str(http.EXE), 'candidateSha256': sha(http.EXE.read_bytes()),
+                'candidate': str(executable), 'candidateSha256': sha(executable.read_bytes()),
                 'testSourceSha256': sha(Path(__file__).read_bytes()),
                 'pythonExecutable': sys.executable, 'pythonVersion': sys.version,
                 'platform': platform.platform(), 'recognitionRuntime': RUNTIME,
@@ -735,12 +739,13 @@ def main():
         installation = (Path(RUNTIME) / 'installation.json').read_bytes()
         manifest['runtimeInstallationSha256'] = sha(installation)
         manifest['runtimeLockSha256'] = json.loads(installation)['runtimeLockSha256']
-    print('Recognition HTTP candidate:', http.EXE, 'SHA-256', manifest['candidateSha256'], flush=True)
-    outcome = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(declared[name](name) for name in selected))
+    print('Recognition HTTP candidate:', executable, 'SHA-256', manifest['candidateSha256'], flush=True)
+    suite = unittest.TestSuite(declared[name](name, executable=executable) for name in selected)
+    outcome = unittest.TextTestRunner(verbosity=2).run(suite)
     manifest.update(run=outcome.testsRun, failures=len(outcome.failures), errors=len(outcome.errors),
                     skipped=[{'test': str(test), 'reason': reason} for test, reason in outcome.skipped],
                     passed=outcome.wasSuccessful())
-    destination = ARTIFACTS / ('recognition-run-' + http.uid() + '.json')
+    destination = ARTIFACTS / ('recognition-run-' + uid() + '.json')
     destination.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), 'utf-8')
     print('Recognition run manifest:', destination, flush=True)
     return 0 if outcome.wasSuccessful() else 1

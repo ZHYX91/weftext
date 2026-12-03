@@ -20,6 +20,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "platforms" / "apple"
+APFS_PROBE = PACKAGE / "StorageProbe" / "main.c"
 SIMULATOR_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
 SIMULATOR_DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-16"
 
@@ -36,11 +37,15 @@ def static_check() -> None:
     required = ["Package.swift", "Sources/WeftextAppleHost/SurfaceGate.swift",
                 "Sources/WeftextAppleHost/BundledAssets.swift",
                 "Sources/WeftextAppleHost/NativeWebSurface.swift",
+                "Sources/WeftextAppleHost/RustLocalHost.swift",
+                "Sources/CWeftextAppleLocalHost/module.modulemap",
+                "Sources/CWeftextAppleLocalHost/include/weftext_apple_local_host_v1.h",
                 "Tests/WeftextAppleHostTests/SurfaceGateTests.swift",
                 "Tests/WeftextAppleHostTests/NativeWebSurfaceTests.swift",
+                "Tests/WeftextAppleHostTests/RustLocalHostTests.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiter.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiterTests.swift",
-                "HarnessTests/test_simulator.py"]
+                "HarnessTests/test_simulator.py", "StorageProbe/main.c"]
     for relative in required:
         if not (PACKAGE / relative).is_file():
             raise ValueError(f"Missing Apple host source: {relative}")
@@ -49,7 +54,7 @@ def static_check() -> None:
         p.read_text(encoding="utf-8", errors="strict")
     subprocess.run([sys.executable, str(PACKAGE / "HarnessTests" / "test_simulator.py")],
                    cwd=ROOT, check=True, timeout=30)
-    print("Apple source inventory and pure ownership guards passed; Swift/SDK/runtime validation was not run.")
+    print("Apple source inventory and pure build harness checks passed; Swift/SDK/runtime validation was not run.")
 
 
 def run_command(argv: list[str], run: Path, label: str, env: dict[str, str], timeout: int,
@@ -197,6 +202,12 @@ def owned_device(inventory: dict, udid: str, name: str) -> dict:
     return item
 
 
+def scoped_simulator_device(inventory: dict, udid: str, name: str) -> dict:
+    if len(inventory_devices(inventory)) != 1:
+        raise ValueError("Exact Simulator query must return only its original device")
+    return owned_device(inventory, udid, name)
+
+
 def reconcile_created_device(inventory: dict, before: dict, name: str) -> str:
     matches = [(runtime, item) for runtime, item in inventory_devices(inventory) if item.get("name") == name]
     if len(matches) != 1 or matches[0][0] != SIMULATOR_RUNTIME:
@@ -207,6 +218,91 @@ def reconcile_created_device(inventory: dict, before: dict, name: str) -> str:
         raise ValueError("Create outcome refers to a device that existed before this attempt")
     owned_device(inventory, udid, name)
     return udid
+
+
+def host_architecture(output: str) -> str:
+    architecture = output.strip()
+    if architecture not in {"arm64", "x86_64"}:
+        raise ValueError("Expected an actual supported Apple host architecture")
+    return architecture
+
+
+def simulator_runtime(inventory: dict, architecture: str) -> dict:
+    runtimes = inventory.get("runtimes")
+    if not isinstance(runtimes, list):
+        raise ValueError("Expected the installed Simulator runtime inventory")
+    matches = [runtime for runtime in runtimes
+               if isinstance(runtime, dict) and runtime.get("identifier") == SIMULATOR_RUNTIME]
+    if len(matches) != 1:
+        raise ValueError("Expected one installed iOS 18.5 Simulator runtime")
+    runtime = matches[0]
+    build = runtime.get("buildversion")
+    architectures = runtime.get("supportedArchitectures")
+    devices = runtime.get("supportedDeviceTypes")
+    if (runtime.get("isAvailable") is not True or runtime.get("version") != "18.5" or
+            not isinstance(build, str) or not re.fullmatch(r"[0-9]+[A-Z][0-9]+[a-z]?", build) or
+            not isinstance(architectures, list) or architecture not in architectures or
+            not isinstance(devices, list) or not any(
+                isinstance(device, dict) and device.get("identifier") == SIMULATOR_DEVICE_TYPE for device in devices)):
+        raise ValueError("The installed iOS 18.5 runtime, device or architecture is not qualified")
+    return runtime
+
+
+def simulator_test_environment(runtime: dict, env: dict[str, str]) -> tuple[dict[str, str], dict]:
+    # WebKit bug 293831 affects older deployment targets on iOS 18.5. Use the
+    # installed overlay only in the owned XCTest runner.
+    bundle = runtime.get("bundlePath")
+    if not isinstance(bundle, str) or not Path(bundle).is_absolute():
+        raise ValueError("The original Simulator inventory has no absolute runtime bundle")
+    directory = Path(bundle) / "Contents/Resources/RuntimeRoot/System/Cryptexes/OS/usr/lib/swift"
+    library = directory / "libswiftWebKit.dylib"
+    if not library.is_file():
+        raise ValueError("The installed iOS 18.5 runtime has no original WebKit Swift overlay")
+    size = library.stat().st_size
+    if not 0 < size <= 128 * 1024 * 1024:
+        raise ValueError("The installed WebKit Swift overlay exceeds the evidence budget")
+    key = "TEST_RUNNER_DYLD_FALLBACK_LIBRARY_PATH"
+    if key in env or "DYLD_FALLBACK_LIBRARY_PATH" in env:
+        raise ValueError("An inherited XCTest Swift library override is already configured")
+    test_env = dict(env)
+    test_env[key] = str(directory)
+    with library.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    return test_env, {"library": str(library), "actualPath": str(library.resolve()),
+                      "bytes": size, "sha256": digest,
+                      "testRunnerVariable": "DYLD_FALLBACK_LIBRARY_PATH"}
+
+
+def qualify_simulator_tools(run: Path, package: Path, env: dict[str, str], record: dict) -> dict[str, str]:
+    developer = Path(env["DEVELOPER_DIR"]).resolve()
+    selected = {}
+    for tool in ("simctl", "lipo", "otool", "xcresulttool"):
+        reported = Path(run_command(["/usr/bin/xcrun", "--find", tool], run,
+                                    "simulator-tool-" + tool, env, 60, record, package).strip())
+        if (not reported.is_absolute() or not reported.is_file() or
+                not reported.resolve().is_relative_to(developer)):
+            raise ValueError(f"Expected installed {tool} from selected Xcode")
+        # The verified launcher name can determine the tool mode (for example otool).
+        selected[tool] = str(reported)
+    return selected
+
+
+def simulator_test_receipt(summary: dict, udid: str, architecture: str, build: str, total: int) -> dict:
+    groups = summary.get("devicesAndConfigurations")
+    if not isinstance(groups, list) or len(groups) != 1 or not isinstance(groups[0], dict):
+        raise ValueError("Expected exactly one original Simulator XCTest destination")
+    device = groups[0].get("device")
+    if (not isinstance(device, dict) or device.get("deviceId") != udid or
+            device.get("architecture") != architecture or device.get("osVersion") != "18.5" or
+            device.get("osBuildNumber") != build or device.get("platform") != "iOS Simulator" or
+            device.get("modelName") != "iPhone 16"):
+        raise ValueError("The XCTest destination differs from the original booted Simulator")
+    counts = {"passedTests": total, "failedTests": 0, "expectedFailures": 0, "skippedTests": 0}
+    if (summary.get("result") != "Passed" or summary.get("totalTestCount") != total or
+            any(summary.get(key) != expected or groups[0].get(key) != expected
+                for key, expected in counts.items())):
+        raise ValueError("The original XCTest receipt does not match the full planned suite")
+    return device
 
 
 def archive_test_result(run: Path, record: dict) -> None:
@@ -239,33 +335,36 @@ def archive_test_result(run: Path, record: dict) -> None:
 def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, str], record: dict) -> None:
     """One new, exactly qualified UDID; only its observed Shutdown settles cleanup."""
     original = {"name": "Weftext-" + str(uuid.uuid4()), "runtime": SIMULATOR_RUNTIME,
-        "deviceType": SIMULATOR_DEVICE_TYPE, "createAttempted": False, "udid": None,
+        "deviceType": SIMULATOR_DEVICE_TYPE, "createAttempted": False, "ownershipVerified": False,
+        "udid": None, "bootAttempted": False, "bootStatusCompleted": False,
         "cleanupUnknown": False, "testsPassed": False}
     record["simulator"] = original
     save(run, record)
-    base = ["/usr/bin/xcrun", "simctl"]
-    for command in ("create", "bootstatus", "shutdown"):
-        run_command(base + ["help", command], run, "simulator-help-" + command, env, 30, record, package)
+    tools = qualify_simulator_tools(run, package, env, record)
+    record["selectedSimulatorTools"] = tools
+    save(run, record)
+    base = [tools["simctl"]]
     runtimes = strict_inventory(run_command(base + ["list", "runtimes", "--json"], run,
-                               "simulator-runtimes", env, 30, record, package))
-    matches = [item for item in runtimes.get("runtimes", [])
-               if isinstance(item, dict) and item.get("identifier") == SIMULATOR_RUNTIME]
-    if (len(matches) != 1 or matches[0].get("isAvailable") is not True or
-            matches[0].get("version") != "18.5" or not isinstance(matches[0].get("buildversion"), str) or
-            not isinstance(matches[0].get("supportedArchitectures"), list) or
-            "arm64" not in matches[0].get("supportedArchitectures", []) or
-            not any(item.get("identifier") == SIMULATOR_DEVICE_TYPE
-                    for item in matches[0].get("supportedDeviceTypes", []) if isinstance(item, dict))):
-        raise ValueError("The installed iOS18.5 runtime/device/architecture is not qualified")
-    original["runtimeBuild"] = matches[0]["buildversion"]
+                               "simulator-runtimes", env, 60, record, package))
+    architecture = record["hostArchitecture"]
+    runtime = simulator_runtime(runtimes, architecture)
+    original["runtimeBuild"] = runtime["buildversion"]
+    test_env, original["swiftWebKitOverlay"] = simulator_test_environment(runtime, env)
+    save(run, record)
     types = strict_inventory(run_command(base + ["list", "devicetypes", "--json"], run,
                             "simulator-device-types", env, 30, record, package))
     if sum(isinstance(item, dict) and item.get("identifier") == SIMULATOR_DEVICE_TYPE
            for item in types.get("devicetypes", [])) != 1:
         raise ValueError("Expected one installed iPhone16 device type")
-    def devices(label):
-        return strict_inventory(run_command(base + ["list", "devices", "--json"], run,
-                                label, env, 30, record, package))
+    def devices(label, timeout=30, udid=None):
+        command = base + ["list", "--json", "devices"]
+        if udid is not None:
+            command.append(udid)
+        return strict_inventory(run_command(command, run, label, env, timeout, record, package))
+
+    def read_owned(label, udid, timeout=30):
+        return scoped_simulator_device(devices(label, timeout, udid), udid, original["name"])
+
     before = devices("simulator-before-create")
     if any(item.get("name") == original["name"] for _, item in inventory_devices(before)):
         raise ValueError("Unique owned simulator name already exists; no replacement")
@@ -278,29 +377,36 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
                             run, "simulator-create", env, 60, record, package)
         udid = simulator_udid(reply.strip())
         original["udid"] = udid
-        created = devices("simulator-after-create")
+        created = devices("simulator-after-create", udid=udid)
+        device = scoped_simulator_device(created, udid, original["name"])
         if reconcile_created_device(created, before, original["name"]) != udid:
             raise ValueError("Create receipt and original simulator tuple disagree")
-        if owned_device(created, udid, original["name"]).get("state") != "Shutdown":
+        original["ownershipVerified"] = True
+        if device.get("state") != "Shutdown":
             raise ValueError("New owned simulator was not observed Shutdown before boot")
+        original["bootAttempted"] = True
         save(run, record)
         run_command(base + ["boot", udid], run, "simulator-boot", env, 60, record, package)
-        run_command(base + ["bootstatus", udid, "-b"], run, "simulator-boot-status", env, 180, record, package)
-        if owned_device(devices("simulator-after-boot"), udid, original["name"]).get("state") != "Booted":
+        run_command(base + ["bootstatus", udid, "-b"], run, "simulator-boot-status", env, 540, record, package)
+        original["bootStatusCompleted"] = True
+        if read_owned("simulator-after-boot", udid, 90).get("state") != "Booted":
             raise ValueError("Original simulator did not produce a Booted observation")
-        output = run_command(["/usr/bin/xcodebuild", "-jobs", "2", "-scheme", scheme, "-sdk", "iphonesimulator",
+        xcodebuild = str(Path(env["DEVELOPER_DIR"]) / "usr" / "bin" / "xcodebuild")
+        output = run_command([xcodebuild, "-jobs", "2", "-scheme", scheme, "-sdk", "iphonesimulator",
             "-destination", "platform=iOS Simulator,id=" + udid, "-destination-timeout", "60",
             "-parallel-testing-enabled", "NO", "-maximum-concurrent-test-simulator-destinations", "1",
             "-derivedDataPath", str(run / "ios-tests"), "-resultBundlePath", str(run / "ios-simulator.xcresult"),
             "-clonedSourcePackagesDirPath", str(run / "packages"), "CODE_SIGNING_ALLOWED=NO", "test"],
-            run, "ios-simulator-tests", env, 600, record, package)
+            run, "ios-simulator-tests", test_env, 600, record, package)
         planned = [name for source in sorted((package / "Tests").rglob("*.swift"))
                    for name in re.findall(r"\bfunc\s+(test[A-Za-z0-9_]+)\(", source.read_text(encoding="utf-8"))]
-        if not planned or len(planned) != len(set(planned)) or not all(
-                re.search(r"Test Case .*" + re.escape(name) + r"[^\n]* passed", output) for name in planned):
+        passed = re.findall(r"^Test Case '-\[[^ ]+ (test[A-Za-z0-9_]+)\]' passed \(", output, re.MULTILINE)
+        if not planned or len(planned) != len(set(planned)) or sorted(passed) != sorted(planned):
             raise ValueError("The actual planned iOS XCTest cases did not all execute and pass")
-        original.update(testsPassed=True, actualPassedCases=planned)
-        record["mechanismValidation"]["iOSSimulatorRuntime"] = {"udid": udid, "passedCases": planned}
+        summary = strict_inventory(run_command([tools["xcresulttool"], "get", "test-results", "summary",
+            "--path", str(run / "ios-simulator.xcresult")], run, "ios-simulator-result-summary", env, 60, record, package))
+        device = simulator_test_receipt(summary, udid, architecture, original["runtimeBuild"], len(planned))
+        original.update(testsPassed=True, actualPassedCases=planned, actualTestDestination=device)
     except BaseException as error:
         primary_failure = error
         original["failure"] = f"{type(error).__name__}: {error}"
@@ -308,20 +414,33 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
     finally:
         if original["createAttempted"]:
             try:
-                current = devices("simulator-before-cleanup")
                 udid = original["udid"]
-                if udid is None:
-                    udid = reconcile_created_device(current, before, original["name"])
-                    original.update(udid=udid, createOutcomeReconciled=True)
-                device = owned_device(current, udid, original["name"])
+                if original["ownershipVerified"] and original["bootAttempted"]:
+                    # The exact original device was verified before boot. Attempt
+                    # its shutdown even if a later observation stalls.
+                    needs_shutdown = True
+                else:
+                    current = devices("simulator-before-cleanup", udid=udid)
+                    observed = reconcile_created_device(current, before, original["name"])
+                    if udid is None:
+                        udid = observed
+                        original.update(udid=udid, createOutcomeReconciled=True)
+                        device = owned_device(current, udid, original["name"])
+                    else:
+                        if observed != udid:
+                            raise ValueError("Original simulator changed before cleanup")
+                        device = scoped_simulator_device(current, udid, original["name"])
+                    original["ownershipVerified"] = True
+                    needs_shutdown = device.get("state") != "Shutdown"
+                save(run, record)
                 shutdown_failure = None
-                if device.get("state") != "Shutdown":
+                if needs_shutdown:
                     try:
                         run_command(base + ["shutdown", udid], run, "simulator-shutdown", env, 60, record, package)
                     except BaseException as error:
                         shutdown_failure = error
                         original["shutdownCommandFailure"] = f"{type(error).__name__}: {error}"
-                final = owned_device(devices("simulator-after-cleanup"), udid, original["name"])
+                final = read_owned("simulator-after-cleanup", udid)
                 if final.get("state") != "Shutdown":
                     raise ValueError("Original simulator cleanup has no observed Shutdown receipt")
                 original.update(cleanupUnknown=False, finalState="Shutdown")
@@ -350,6 +469,17 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
     role_directory.mkdir()
     record["roles"] = {}
     record["unavailableRoles"] = []
+    result_bundle = record.get("simulator", {}).get("resultBundleArchive")
+    if result_bundle is not None:
+        source = run / result_bundle["archive"]
+        destination = role_directory / source.name
+        if not source.resolve().is_relative_to(run) or destination.exists():
+            raise ValueError("Invalid fixed simulator result archive role")
+        shutil.copyfile(source, destination)
+        if (destination.stat().st_size != result_bundle["bytes"] or
+                hashlib.sha256(destination.read_bytes()).hexdigest() != result_bundle["sha256"]):
+            raise ValueError("Simulator result archive changed before role freeze")
+        result_bundle["artifact"] = destination.relative_to(run).as_posix()
     selections = [("macos-test-bundle", list((run / "swift").rglob(
         "WeftextAppleHostPackageTests.xctest/Contents/MacOS/WeftextAppleHostPackageTests")),
         {"BUNDLE", "EXECUTE"}, None)]
@@ -358,7 +488,7 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
             "WeftextAppleHost.build/" + source.name + ".o")), {"OBJECT"}, None))
     selections.append(("ios-simulator-host.o", [run / "ios" / "Build" / "Products" /
                        "Debug-iphonesimulator" / "WeftextAppleHost.o"], {"OBJECT"}, {"arm64", "x86_64"}))
-    if record.get("simulatorTestsRequested"):
+    if record.get("simulatorTestsRequested") and record.get("hostArchitecture"):
         test_executables = []
         for bundle in (run / "ios-tests" / "Build" / "Products").rglob("*.xctest"):
             info = bundle / "Info.plist"
@@ -368,7 +498,11 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
             if not isinstance(executable, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", executable) or executable in {".", ".."}:
                 raise ValueError("Unsupported original iOS test-bundle executable metadata")
             test_executables.append(bundle / executable)
-        selections.append(("ios-simulator-test-bundle", test_executables, {"BUNDLE", "EXECUTE"}, {"arm64"}))
+        selections.append(("ios-simulator-test-bundle", test_executables, {"BUNDLE", "EXECUTE"},
+                           {record["hostArchitecture"]}))
+    tools = record.get("selectedSimulatorTools", {})
+    lipo = [tools["lipo"]] if "lipo" in tools else ["/usr/bin/xcrun", "lipo"]
+    otool = [tools["otool"]] if "otool" in tools else ["/usr/bin/xcrun", "otool"]
     magic_values = {"feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca",
                     "cafebabf", "bfbafeca"}
     for name, candidates, file_types, required_architectures in selections:
@@ -384,9 +518,9 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
             raise ValueError(f"Expected a bounded actual Mach-O role: {name}")
         description = run_command(["/usr/bin/file", "-b", str(source)], run,
                                   "role-" + name + "-file", env, 15, record, package).strip()
-        architectures = set(run_command(["/usr/bin/xcrun", "lipo", "-archs", str(source)], run,
+        architectures = set(run_command(lipo + ["-archs", str(source)], run,
                                        "role-" + name + "-architectures", env, 15, record, package).split())
-        headers = run_command(["/usr/bin/xcrun", "otool", "-hv", str(source)], run,
+        headers = run_command(otool + ["-hv", str(source)], run,
                               "role-" + name + "-headers", env, 15, record, package)
         if not architectures or (required_architectures is not None and architectures != required_architectures):
             raise ValueError(f"Unexpected architecture qualification for {name}")
@@ -400,17 +534,6 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
             "sha256": hashlib.sha256(data).hexdigest(), "machOMagic": data[:4].hex(),
             "architectures": sorted(architectures), "fileDescription": description,
             "headersLog": "role-" + name + "-headers.log"}
-    result_bundle = record.get("simulator", {}).get("resultBundleArchive")
-    if result_bundle is not None:
-        source = run / result_bundle["archive"]
-        destination = role_directory / source.name
-        if not source.resolve().is_relative_to(run) or destination.exists():
-            raise ValueError("Invalid fixed simulator result archive role")
-        shutil.copyfile(source, destination)
-        if (destination.stat().st_size != result_bundle["bytes"] or
-                hashlib.sha256(destination.read_bytes()).hexdigest() != result_bundle["sha256"]):
-            raise ValueError("Simulator result archive changed before role freeze")
-        result_bundle["artifact"] = destination.relative_to(run).as_posix()
     if require_complete and record["unavailableRoles"]:
         raise ValueError("A required actual Apple artifact role is missing or ambiguous")
 
@@ -460,9 +583,10 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) 
             ("first-launch", ["/usr/bin/xcodebuild", "-checkFirstLaunchStatus"]),
             ("sdks", ["/usr/bin/xcodebuild", "-showsdks"]),
             ("swift", ["/usr/bin/xcrun", "swift", "--version"]),
-            ("runtimes", ["/usr/bin/xcrun", "simctl", "list", "runtimes", "--json"]),
         ]:
-            run_command(argv, run, label, env, 60, record)
+            output = run_command(argv, run, label, env, 60, record)
+            if simulator_tests and label == "architecture":
+                record["hostArchitecture"] = host_architecture(output)
         macos_output = run_command(["/usr/bin/xcrun", "swift", "test", "--package-path", str(package_input),
                      "--scratch-path", str(run / "swift"), "--cache-path", str(state_root / "cache"),
                      "--jobs", "2"], run, "macos-tests", env, 600, record, package_input)
@@ -487,6 +611,9 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) 
                      "CODE_SIGNING_ALLOWED=NO", "build"], run, "ios-sdk-build", env, 600, record, package_input)
         if simulator_tests:
             run_simulator_tests(run, package_input, actual[0], env, record)
+            simulator = record["simulator"]
+            record["mechanismValidation"]["iOSSimulatorRuntime"] = {
+                "destination": simulator["actualTestDestination"], "passedCases": simulator["actualPassedCases"]}
         record["sourcesUnchanged"] = sources() == before
         if not record["sourcesUnchanged"]:
             raise ValueError("Apple source changed during compilation")
@@ -504,7 +631,76 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) 
             if not failed_before_role_collection:
                 raise
         finally:
+            record["runtimeValidated"] = simulator_tests and record["state"] == "passed"
             save(run, record)
+
+
+def qualify_apfs_receipts(exercise: dict, reopen: dict) -> None:
+    volume = exercise.get("volumeUuid")
+    if not isinstance(volume, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", volume):
+        raise ValueError("The original APFS volume UUID is missing")
+    if reopen.get("volumeUuid") != volume:
+        raise ValueError("The reopened fixture belongs to a different APFS volume")
+    for key in ("rootObject", "directoryObject", "publishedObject"):
+        identity = exercise.get(key)
+        if (not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{16}", identity)
+                or identity == "0" * 16 or reopen.get(key) != identity):
+            raise ValueError(f"The reopened APFS fixture changed identity: {key}")
+    sync = exercise.get("syncErrnos")
+    if sync != {"file": 0, "fullFile": 0, "directory": 0, "root": 0}:
+        raise ValueError("One or more APFS file or directory sync calls did not succeed")
+
+
+def probe_apfs(state_root: Path, developer_dir: Path) -> int:
+    if sys.platform != "darwin":
+        raise ValueError("APFS qualification requires actual macOS")
+    if not state_root.is_absolute() or not developer_dir.is_absolute():
+        raise ValueError("APFS output and DEVELOPER_DIR must be explicit absolute paths")
+    if not (developer_dir / "usr" / "bin" / "xcodebuild").is_file():
+        raise ValueError("The selected installed Xcode is unavailable")
+    parent = state_root.parent.resolve(strict=True)
+    if any(directory.samefile(ROOT) for directory in (parent, *parent.parents)):
+        raise ValueError("APFS probe output must be outside the source checkout")
+    run = parent / state_root.name
+    run.mkdir(mode=0o700, exist_ok=False)
+    identity = run.stat(follow_symlinks=False)
+    env = {**os.environ, "DEVELOPER_DIR": str(developer_dir)}
+    record = {"schemaVersion": 1, "kind": "appleApfsStorageProbe", "state": "running",
+              "startedUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "developerDirectory": str(developer_dir), "output": str(run),
+              "outputDevice": identity.st_dev, "outputInode": identity.st_ino, "commands": [],
+              "runtimeValidated": False, "productValidated": False}
+    save(run, record)
+    print(run, flush=True)
+    try:
+        data = APFS_PROBE.read_bytes()
+        record["sourceSha256"] = hashlib.sha256(data).hexdigest()
+        source = run / "apfs-probe-source.c"
+        with source.open("xb") as output:
+            output.write(data)
+        executable = run / "apfs-probe"
+        run_command(["/usr/bin/sw_vers"], run, "apfs-os", env, 30, record, run)
+        run_command(["/usr/bin/xcodebuild", "-version"], run, "apfs-xcode", env, 30, record, run)
+        run_command(["/usr/bin/xcodebuild", "-checkFirstLaunchStatus"], run, "apfs-first-launch", env, 30, record, run)
+        run_command(["/usr/bin/xcrun", "--sdk", "macosx", "clang", "-std=c17", "-Wall", "-Wextra", "-Werror",
+                     str(source), "-o", str(executable)], run, "apfs-probe-compile", env, 60, record, run)
+        record["executableSha256"] = hashlib.sha256(executable.read_bytes()).hexdigest()
+        command = [str(executable), str(run), str(identity.st_dev), str(identity.st_ino)]
+        for phase in ("exercise", "reopen"):
+            record[phase] = strict_inventory(run_command(command + [phase], run, "apfs-probe-" + phase,
+                                                         env, 60, record, run))
+            save(run, record)
+        qualify_apfs_receipts(record["exercise"], record["reopen"])
+        if (APFS_PROBE.read_bytes() != data or source.read_bytes() != data or
+                hashlib.sha256(executable.read_bytes()).hexdigest() != record["executableSha256"]):
+            raise ValueError("APFS probe source or executable changed")
+        record["state"] = "passed"
+        return 0
+    except BaseException as failure:
+        record.update(state="failed", failure=f"{type(failure).__name__}: {failure}")
+        raise
+    finally:
+        save(run, record)
 
 
 def main() -> int:
@@ -516,6 +712,9 @@ def main() -> int:
     compile_parser.add_argument("--developer-dir", type=Path, required=True)
     compile_parser.add_argument("--run-simulator-tests", action="store_true",
                                 help="Create one owned installed-iOS18.5 Simulator and run the same actual XCTest cases")
+    probe_parser = commands.add_parser("probe-apfs", help="Observe storage primitives on an actual APFS volume")
+    probe_parser.add_argument("--state-root", type=Path, required=True, help="Fresh absolute output directory")
+    probe_parser.add_argument("--developer-dir", type=Path, required=True)
     args = parser.parse_args()
     static_check()
     if args.command == "check":
@@ -530,6 +729,8 @@ def main() -> int:
             value = getattr(signal, name, None)
             if value is not None:
                 previous[value] = signal.signal(value, terminate)
+        if args.command == "probe-apfs":
+            return probe_apfs(args.state_root, args.developer_dir)
         return build(args.state_root, args.developer_dir, args.run_simulator_tests)
     finally:
         for value, handler in previous.items():

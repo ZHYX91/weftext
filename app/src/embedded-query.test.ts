@@ -23,7 +23,7 @@ test("embedded discovery preserves complete typed diagnostics and independent ma
   assert.equal(invalid.occurrences[0].controlKind, "invalid"); assert.equal(budget.occurrences[0].controlKind, "nativeBudget", "same message never selects a machine classification");
   assert.equal(invalid.occurrences[0].range.raw, occurrence().range.raw); assert.equal(invalid.occurrences[0].controlDiagnostics.length, 96);
   const notices = embeddedControlDiagnostics(invalid.occurrences[0]);
-  try { locale.set("en-US"); assert.ok(uiTextValue(notices[0]).includes("Unavailable")); assert.ok(uiTextValue(notices[0]).includes("original\u0000 العربية")); assert.ok(uiTextValue(notices[96]).includes("parallel-95")); locale.set("zh-CN"); assert.ok(uiTextValue(notices[0]).includes("原始")); assert.ok(uiTextValue(notices[96]).includes("parallel-95")); } finally { locale.set("zh-CN"); }
+  try { locale.set("en-US"); assert.ok(uiTextValue(notices[0]).includes("Unavailable")); assert.ok(uiTextValue(notices[0]).includes("original\u0000 العربية")); assert.ok(uiTextValue(notices[96]).includes("parallel-95")); locale.set("zh-CN"); assert.ok(uiTextValue(notices[0]).includes(uiTextValue(message("common.originalDiagnostic")))); assert.ok(uiTextValue(notices[96]).includes("parallel-95")); } finally { locale.set("zh-CN"); }
   assert.equal(JSON.stringify(raw), frozen);
   for (const occurrence of [{ ...rawOccurrence, controlKind: undefined }, { ...rawOccurrence, controlReason: "legacy" }, { ...rawOccurrence, controlDiagnostics: undefined }, { ...rawOccurrence, controlKind: "unknown" }, { ...rawOccurrence, reason: "legacy source reason" }, { ...rawOccurrence, controlKind: null }]) assert.throws(() => decodeEmbeddedQueryDiscovery({ ...raw, occurrences: [occurrence] }));
 });

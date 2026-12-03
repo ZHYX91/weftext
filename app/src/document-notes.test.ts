@@ -145,6 +145,6 @@ test("a late native note response cannot overwrite newer source or revoked write
     const basis = h.controller.snapshot, pending = performDocumentNotes(h.host, basis, "hash:甲", { kind: "insertFootnote", at: writingRange("甲", 1, 1), body: { mode: "literal", value: "新注" } }); await sent;
     h.editor.applyPatches("甲", [{ from: 1, to: 1, expected: "", insert: "后输入" }]); h.revoke(); const next = "甲#footnote[新注]", map = currentMap(next);
     finish({ source: next, sourceHash: map.sourceHash, map, patches: [{ from: utf8Offset("甲", 1), to: utf8Offset("甲", 1), utf16From: 1, utf16To: 1, expected: "", insert: "#footnote[新注]" }], selection: { from: next.length, to: next.length } });
-    await assert.rejects(pending, /旧提案未应用/); assert.equal(h.editor.source, "甲后输入"); assert.equal(h.calls(), 1);
+    await assert.rejects(pending, { message: uiTextValue(message("writingState.draftChangedOldProposalNotApplied")) }); assert.equal(h.editor.source, "甲后输入"); assert.equal(h.calls(), 1);
   } finally { h.controller.dispose(); }
 });

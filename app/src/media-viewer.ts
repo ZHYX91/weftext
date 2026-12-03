@@ -11,17 +11,13 @@ import type { ErrorDescription } from "./ui-diagnostics";
 import { descriptionUiText } from "./ui-diagnostics";
 import type { MediaPage, ResourceMetadata } from "./media-wire";
 export type { MediaPage, ResourceMetadata } from "./media-wire";
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-GlobalWorkerOptions.workerSrc = workerUrl;
 export interface MediaResource {
     resourceId: string;
     resource: string;
     nodeId?: string;
     name: string;
     revision: string | null;
-    readBasis?: string;
     bytes: number | null;
     contentType: string;
     metadata: ResourceMetadata;
@@ -67,6 +63,18 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
     dispose(): void;
 } {
     let disposed = false, objectUrl: string | null = null, loading: PDFDocumentLoadingTask | null = null, rendering: RenderTask | null = null;
+    const release = () => {
+        rendering?.cancel();
+        rendering = null;
+        if (loading) {
+            void loading.destroy().catch(() => {});
+            loading = null;
+        }
+        if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+        }
+    };
     container.classList.add("media-thumbnail");
     setUiAttr(container, "aria-label", displayMessage("media.exactThumbnailAria", { p0: uiDisplayParameter(descriptor.name) }));
     setUiText(container, uiMessage("media.generatingPreview"));
@@ -93,7 +101,10 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
                 const data = new Uint8Array(await blob.arrayBuffer());
                 if (disposed)
                     return;
-                const task = getDocument({ data, useSystemFonts: false, disableAutoFetch: true, useWasm: false });
+                const { openPdf } = await import("./pdf-display");
+                if (disposed)
+                    return;
+                const task = openPdf(data);
                 loading = task;
                 const document = await task.promise;
                 if (disposed)
@@ -118,7 +129,6 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
                 if (disposed)
                     return;
                 container.replaceChildren(canvas);
-                await document.cleanup();
             }
             else
                 throw new UiError(uiMessage("media.thumbnailUnsupported"));
@@ -132,14 +142,13 @@ export function renderQueryThumbnail(container: HTMLElement, descriptor: MediaRe
                 report?.("failed");
             }
         }
+        finally {
+            release();
+        }
     })();
     return { dispose: () => {
             disposed = true;
-            rendering?.cancel();
-            if (loading)
-                void loading.destroy();
-            if (objectUrl)
-                URL.revokeObjectURL(objectUrl);
+        release();
             container.replaceChildren();
         } };
 }
@@ -493,7 +502,10 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
         const data = new Uint8Array(await blob.arrayBuffer());
         if (!active(ticket))
             return;
-        const task = getDocument({ data, useSystemFonts: false, disableAutoFetch: true, useWasm: false });
+        const { openPdf } = await import("./pdf-display");
+        if (!active(ticket))
+            return;
+        const task = openPdf(data);
         loading = task;
         const loaded = await task.promise;
         if (!active(ticket)) {

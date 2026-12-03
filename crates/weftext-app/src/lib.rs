@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Request, State},
+    extract::{DefaultBodyLimit, FromRequest, Request, State},
     http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -16,11 +16,17 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::OwnedSemaphorePermit,
+    task::JoinHandle,
+};
 use weftext_core::{Core, CoreError, SaveAsRequest, SaveRequest};
 use weftext_messages::{DiagnosticOrigin, ErrorDescription, RawDiagnostic, UiMessage};
 #[cfg(test)]
 mod error_contract_tests;
+
+pub mod frozen_worker;
 
 #[cfg(test)]
 trait CoreTestFixture {
@@ -107,6 +113,7 @@ pub mod local_service;
 mod media_api;
 #[cfg(windows)]
 mod native;
+pub mod native_assets;
 mod navigation_api;
 mod owned_process;
 mod processing_api;
@@ -454,7 +461,7 @@ fn value<T: Serialize>(v: T) -> Result<Value, ApiError> {
     serde_json::to_value(v)
         .map_err(|_| ApiError::internal(UiMessage::error_response_encoding_failed()))
 }
-fn remember(state: &AppState, document: &Value) -> Result<(), ErrorDescription> {
+fn document_location(document: &Value) -> Result<(String, Location), ErrorDescription> {
     let id = document["sessionId"]
         .as_str()
         .ok_or_else(|| ErrorDescription::new(UiMessage::error_file_session_missing()))?;
@@ -464,49 +471,91 @@ fn remember(state: &AppState, document: &Value) -> Result<(), ErrorDescription> 
     let root = document["root"]
         .as_str()
         .ok_or_else(|| ErrorDescription::new(UiMessage::error_dependency_root_missing()))?;
-    state
-        .locations
-        .lock()
-        .map_err(|_| ErrorDescription::new(UiMessage::error_file_session_unavailable()))?
-        .insert(
-            id.to_owned(),
-            Location {
-                path: path.into(),
-                root: root.into(),
-            },
-        );
-    Ok(())
+    Ok((
+        id.to_owned(),
+        Location {
+            path: path.into(),
+            root: root.into(),
+        },
+    ))
 }
-fn location(state: &AppState, id: &str) -> Result<Location, LocationError> {
-    state
-        .locations
-        .lock()
-        .map_err(|_| LocationError::Unavailable)?
-        .get(id)
-        .cloned()
-        .ok_or(LocationError::Expired)
-}
-/// Disposable projections have exactly the same Session coordinate. This does
-/// not delete its persisted author Draft or original-operation recovery facts.
-fn forget_session_projection(state: &AppState, session_id: &str) -> Result<(), ApiError> {
+
+fn register_session_location(
+    state: &AppState,
+    core: &Core,
+    id: String,
+    location: Location,
+) -> Result<(), CoreError> {
+    // Core stays locked through publication and through close/forget. Other
+    // projection operations take only locations -> editor_versions -> renders.
+    core.check_session_projection(&id, &location.path, &location.root)?;
     state
         .locations
         .lock()
         .map_err(|_| {
+            CoreError::new(
+                "sessionProjectionUnavailable",
+                UiMessage::error_file_session_unavailable(),
+            )
+        })?
+        .insert(id, location);
+    Ok(())
+}
+
+fn remember_with_core(state: &AppState, core: &Core, document: &Value) -> Result<(), CoreError> {
+    let (id, location) = document_location(document)
+        .map_err(|error| CoreError::new("sessionProjectionUnavailable", error))?;
+    register_session_location(state, core, id, location)
+}
+
+async fn remember(state: &AppState, document: &Value) -> Result<(), ApiError> {
+    let (id, location) = document_location(document)?;
+    let app = state.clone();
+    core_call(state, move |core| {
+        register_session_location(&app, core, id, location)
+    })
+    .await
+}
+fn location(state: &AppState, id: &str) -> Result<Location, LocationError> {
+    with_session_location(state, id, Location::clone)
+}
+
+fn with_session_location<T>(
+    state: &AppState,
+    id: &str,
+    use_location: impl FnOnce(&Location) -> T,
+) -> Result<T, LocationError> {
+    let locations = state
+        .locations
+        .lock()
+        .map_err(|_| LocationError::Unavailable)?;
+    let location = locations.get(id).ok_or(LocationError::Expired)?;
+    Ok(use_location(location))
+}
+/// Disposable projections have exactly the same Session coordinate. This does
+/// not delete its persisted author Draft or original-operation recovery facts.
+fn forget_session_projection(state: &AppState, session_id: &str) -> Result<(), ApiError> {
+    let mut locations = state.locations.lock().map_err(|_| {
+        ApiError::internal(UiMessage::error_api_lib_session_locations_are_unavailable())
+    })?;
+    locations.remove(session_id);
+    state
+        .editor_versions
+        .lock()
+        .map_err(|_| {
             ApiError::internal(
-                weftext_messages::UiMessage::error_api_lib_session_locations_are_unavailable(),
+                UiMessage::error_api_lib_session_editor_projections_are_unavailable(),
             )
         })?
         .remove(session_id);
     state
         .renders
         .lock()
-        .map_err(|_| ApiError::internal(weftext_messages::UiMessage::error_api_lib_session_render_projections_are_unavailable()))?
-        .remove(session_id);
-    state
-        .editor_versions
-        .lock()
-        .map_err(|_| ApiError::internal(weftext_messages::UiMessage::error_api_lib_session_editor_projections_are_unavailable()))?
+        .map_err(|_| {
+            ApiError::internal(
+                UiMessage::error_api_lib_session_render_projections_are_unavailable(),
+            )
+        })?
         .remove(session_id);
     Ok(())
 }
@@ -651,7 +700,24 @@ struct LinkRequest {
     target: String,
 }
 
-async fn bootstrap(State(state): State<AppState>) -> ApiResult {
+async fn bootstrap(
+    State(state): State<AppState>,
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
+    author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
+    settled: Option<axum::Extension<local_service::native::NativeSettledReadRequest>>,
+) -> ApiResult {
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
+    if settled.is_some() {
+        core_call(&state, |core| core.verify_settled_profile()).await?;
+        return Ok(bootstrap_reply(None, None, Vec::new(), false, false));
+    }
     // The launch document is a locator, never a reusable source/Draft snapshot.
     // A browser reload must observe Core's current original identity and Draft.
     let launch = state.initial.clone();
@@ -689,7 +755,12 @@ async fn bootstrap(State(state): State<AppState>) -> ApiResult {
     let (initial, initial_error) = match reopened {
         Some(Ok(document)) => {
             let document = value(document)?;
-            remember(&state, &document)?;
+            remember(&state, &document).await?;
+            if let Some(axum::Extension(author)) = author {
+                author
+                    .opened(&document)
+                    .map_err(|_| ApiError::internal(UiMessage::error_file_service_incomplete()))?;
+            }
             (Some(document), None)
         }
         Some(Err(error)) => (
@@ -704,26 +775,51 @@ async fn bootstrap(State(state): State<AppState>) -> ApiResult {
         ),
         None => (None, None),
     };
-    Ok(Json(
+    Ok(bootstrap_reply(
+        initial,
+        initial_error,
+        recovery,
+        !native.is_some_and(|axum::Extension(request)| request.controlled),
+        true,
+    ))
+}
+
+fn bootstrap_reply(
+    initial: Option<Value>,
+    initial_error: Option<Value>,
+    recovery: Vec<weftext_core::RecoveryInfo>,
+    ordinary_files: bool,
+    full_capabilities: bool,
+) -> Json<Value> {
+    Json(
         json!({"version":env!("CARGO_PKG_VERSION"),"platform":std::env::consts::OS,
         "initialDocument":initial,"initialDocumentError":initial_error,"recoveries":recovery,
-        "capabilities":{"ordinaryFiles":true,"folderNodes":true,"sourceEditing":true,
-        "boundedRichEditing":true,"nativeTypst":true,"serverSync":false,"officeExport":true,
-        "localNoteTimeline":true,"embeddedQueryViews":true}}),
-    ))
+        "capabilities":{"ordinaryFiles":ordinary_files,
+        "folderNodes":full_capabilities,"sourceEditing":full_capabilities,
+        "boundedRichEditing":full_capabilities,"nativeTypst":full_capabilities,"serverSync":false,"officeExport":full_capabilities,
+        "localNoteTimeline":full_capabilities,"embeddedQueryViews":full_capabilities}}),
+    )
 }
 async fn open(
     State(state): State<AppState>,
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))] settled: Option<
+        axum::Extension<local_service::native::NativeSettledReadRequest>,
+    >,
     RequestJson(req): RequestJson<OpenRequest>,
 ) -> ApiResult {
     let doc = value(
         core_call(&state, move |c| match req {
+            #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+            OpenRequest::Session(_) if settled.is_some() => Err(CoreError::new(
+                "outsideRoot",
+                UiMessage::error_source_outside_selected_root(),
+            )),
             OpenRequest::Session(req) => c.reopen_local_session(&req.session_id),
             OpenRequest::Path(req) => c.open(req.path, req.root),
         })
         .await?,
     )?;
-    remember(&state, &doc)?;
+    remember(&state, &doc).await?;
     Ok(Json(doc))
 }
 async fn inventory(
@@ -743,12 +839,14 @@ async fn library_creation_defaults() -> ApiResult {
 }
 async fn create_library(
     State(state): State<AppState>,
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
     RequestJson(req): RequestJson<CreateLibraryRequest>,
 ) -> ApiResult {
+    let operation_id = local_service::native::NativeBusinessRequest::creation_operation_id(
+        native.is_some(),
+        req.operation_id,
+    )?;
     let receipt = core_call(&state, move |c| {
-        let operation_id = req
-            .operation_id
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         c.create_library_with_options_and_id(req.path, req.options, &operation_id)
     })
     .await?;
@@ -761,16 +859,17 @@ pub(crate) async fn library_creation_output(
     let id = receipt.operation_id.clone();
     let mut output = value(&receipt)?;
     let delivery = core_call(state, move |core| core.reopen_local_library_creation(&id)).await;
-    let delivered = (|| -> Result<(), ApiError> {
+    let delivered = async {
         let (library, document) = delivery?;
         output["library"] = value(library)?;
         if let Some(document) = document {
             let document = value(document)?;
-            remember(state, &document)?;
+            remember(state, &document).await?;
             output["rootDocument"] = document;
         }
-        Ok(())
-    })();
+        Ok::<(), ApiError>(())
+    }
+    .await;
     if let Err(error) = delivered {
         output["deliveryError"] = json!(error);
     }
@@ -792,12 +891,14 @@ async fn cancel_library_creation(
 }
 async fn create_note(
     State(state): State<AppState>,
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
     RequestJson(req): RequestJson<CreateNote>,
 ) -> ApiResult {
+    let id = local_service::native::NativeBusinessRequest::creation_operation_id(
+        native.is_some(),
+        req.operation_id,
+    )?;
     let (preview, receipt) = core_call(&state, move |c| {
-        let id = req
-            .operation_id
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let receipt = if let Some(markup) = req.extracted_markup {
             let title = weftext_engine::encode_literal(&req.name)
                 .map_err(|e| CoreError::from_engine("invalidName", e))?;
@@ -843,11 +944,16 @@ struct FrozenSaveAsRequest {
 }
 async fn save(
     State(state): State<AppState>,
+    author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
     RequestJson(req): RequestJson<FrozenSaveRequest>,
 ) -> ApiResult {
     let id = req.operation_id.clone();
     let session = req.session_id.clone();
     let input_revision = req.input_revision;
+    let managed_author = author.is_some();
+    if managed_author && input_revision.is_none() {
+        return Err(knowledge_api::native_save_scope_error());
+    }
     let request = SaveRequest {
         session_id: req.session_id,
         base_id: req.base_id,
@@ -855,14 +961,19 @@ async fn save(
         operation_id: req.operation_id,
     };
     let output = value(
-        core_call(&state, move |c| match input_revision {
-            Some(revision) => c.save_ordered(request, revision),
-            None => c.save(request),
+        core_call(&state, move |c| {
+            if let Some(axum::Extension(author)) = author {
+                author.begin_save(c, &request)?;
+            }
+            match input_revision {
+                Some(revision) => c.save_ordered(request, revision),
+                None => c.save(request),
+            }
         })
         .await?,
     )?;
     Ok(Json(
-        knowledge_api::file_save_delivery(&state, id, output, Some(session)).await,
+        knowledge_api::file_save_delivery(&state, id, output, Some(session), managed_author).await,
     ))
 }
 async fn save_as(
@@ -885,25 +996,52 @@ async fn save_as(
         .await?,
     )?;
     Ok(Json(
-        knowledge_api::file_save_delivery(&state, id, output, None).await,
+        knowledge_api::file_save_delivery(&state, id, output, None, false).await,
     ))
 }
 async fn draft(
     State(state): State<AppState>,
+    author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
     RequestJson(req): RequestJson<DraftRequest>,
 ) -> ApiResult {
     let revision = req.input_revision;
+    let acknowledge = author
+        .map(|axum::Extension(author)| author.draft_acknowledger(&req))
+        .transpose()
+        .map_err(|_| ApiError::bad(UiMessage::error_reopen_source()))?;
     let evidence = draft_lane::persist(&state, req).await?;
+    if let Some(acknowledge) = acknowledge {
+        acknowledge(evidence.clone())
+            .map_err(|_| ApiError::internal(UiMessage::error_file_service_incomplete()))?;
+    }
     Ok(Json(
         json!({"ok":true,"inputRevision":revision,"evidence":evidence}),
     ))
 }
 async fn resume_draft(
     State(state): State<AppState>,
-    Json(req): Json<weftext_core::ResumeDraftRequest>,
-) -> ApiResult {
-    core_call(&state, move |core| core.resume_recovered_draft(req)).await?;
-    Ok(Json(json!({"ok":true})))
+    native: Option<axum::Extension<local_service::native::NativeBusinessRequest>>,
+    request: Request,
+) -> Response {
+    let parsed: Result<weftext_core::ResumeDraftRequest, Response> = if native.is_some() {
+        RequestJson::from_request(request, &state)
+            .await
+            .map(|RequestJson(value)| value)
+            .map_err(IntoResponse::into_response)
+    } else {
+        Json::from_request(request, &state)
+            .await
+            .map(|Json(value)| value)
+            .map_err(IntoResponse::into_response)
+    };
+    let request = match parsed {
+        Ok(request) => request,
+        Err(rejection) => return rejection,
+    };
+    match core_call(&state, move |core| core.resume_recovered_draft(request)).await {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 async fn recovery(State(state): State<AppState>) -> ApiResult {
     Ok(Json(value(core_call(&state, |c| c.recoveries()).await?)?))
@@ -965,15 +1103,23 @@ struct NotesWorkerRequest {
 }
 async fn render(
     State(state): State<AppState>,
+    workers: Option<axum::Extension<compiler_worker::Transport>>,
     RequestJson(req): RequestJson<RenderRequest>,
 ) -> ApiResult {
-    compile_output(state, req, false, None).await
+    compile_output(
+        state,
+        req,
+        false,
+        None,
+        workers.map(|axum::Extension(workers)| workers),
+    )
+    .await
 }
 async fn paged(
     State(state): State<AppState>,
     RequestJson(req): RequestJson<RenderRequest>,
 ) -> ApiResult {
-    compile_output(state, req, true, None).await
+    compile_output(state, req, true, None, None).await
 }
 async fn proposal_preview(
     State(state): State<AppState>,
@@ -988,6 +1134,7 @@ async fn proposal_preview(
         },
         false,
         Some(req.proposal_source),
+        None,
     )
     .await
 }
@@ -996,6 +1143,7 @@ async fn compile_output(
     req: RenderRequest,
     paged: bool,
     proposal_source: Option<String>,
+    workers: Option<compiler_worker::Transport>,
 ) -> ApiResult {
     let preview_only = proposal_source.is_some();
     let compiled_source = proposal_source.unwrap_or_else(|| req.source.clone());
@@ -1004,72 +1152,72 @@ async fn compile_output(
     }
     let loc = location(&state, &req.session_id)?;
     writing_api::observe_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
-    let environment = writing_api::style_environment(&state, &req.session_id).await?;
-    let citation_inputs = if weftext_engine::inspect_citation_declaration(&compiled_source)
-        .map_err(|e| ApiError::from_engine(StatusCode::BAD_REQUEST, "invalid_request", e))?
-        .is_some()
-    {
-        let root = loc.root.clone();
-        let path = loc.path.clone();
-        let source = compiled_source.clone();
-        let captured = core_call(&state, move |core| {
-            let mut captured = core.admitted_compile_snapshot(&root, "live")?;
-            let citations = citation_api::freeze_citations(&mut captured, &source, &path)?;
-            Ok((captured, citations))
-        })
-        .await?;
-        Some(captured)
-    } else {
-        None
-    };
-    let preview = if citation_inputs.is_none() {
-        let session = req.session_id.clone();
-        let source = compiled_source.clone();
-        Some(
-            core_call(&state, move |core| {
-                core.preview_compile_snapshot(&session, &source)
-            })
-            .await?,
+    // Flow and Paged may intentionally arrive together. Queue the small
+    // request before creating a frozen World, with a bounded wait for capacity.
+    let permit = tokio::time::timeout(
+        Duration::from_secs(20),
+        state.render_gate.clone().acquire_owned(),
+    )
+    .await
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "busy",
+            UiMessage::error_preview_busy(),
         )
-    } else {
-        None
-    };
-    let _permit = state
-        .render_gate
-        .acquire()
-        .await
-        .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))?;
+    })?
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "compiler_unavailable",
+            UiMessage::error_compile_service_unavailable(),
+        )
+    })?;
+    writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
+    let environment = writing_api::style_environment(&state, &req.session_id).await?;
+    let has_citations = weftext_engine::inspect_citation_declaration(&compiled_source)
+        .map_err(|e| ApiError::from_engine(StatusCode::BAD_REQUEST, "invalid_request", e))?
+        .is_some();
+    let session = req.session_id.clone();
+    let source = compiled_source.clone();
+    let root = loc.root.clone();
+    let path = loc.path.clone();
+    // Core capture can outlive a disconnected request. Its result drops the
+    // frozen input before releasing admission if the waiter disappears.
+    let ((files, style, citations), permit) = core_call(&state, move |core| {
+        if has_citations {
+            let mut captured = core.admitted_compile_snapshot(&root, "live")?;
+            let citations = citation_api::freeze_citations(&mut captured, &source, &path);
+            core.release_admitted_cut(&captured.snapshot.cut_id);
+            let citations = citations?;
+            Ok(((captured.files, captured.style, citations), permit))
+        } else {
+            let preview = core.preview_compile_snapshot(&session, &source)?;
+            Ok(((preview.files, preview.style, None), permit))
+        }
+    })
+    .await?;
     let input = WorkerRequest {
         source: compiled_source.clone(),
         path: loc.path,
         root: loc.root,
         paged,
-        style: citation_inputs
-            .as_ref()
-            .and_then(|c| c.0.style.clone())
-            .or_else(|| preview.as_ref().and_then(|preview| preview.style.clone())),
+        style,
         frozen_files: {
             use base64::Engine as _;
-            let files = if let Some(captured) = &citation_inputs {
-                &captured.0.files
-            } else {
-                &preview
-                    .as_ref()
-                    .expect("the non-citation preview was captured")
-                    .files
-            };
             files
-                .iter()
-                .map(|(p, b)| {
+                .into_iter()
+                .map(|(path, bytes)| {
                     (
-                        p.clone(),
-                        base64::engine::general_purpose::STANDARD.encode(b),
+                        path,
+                        base64::engine::general_purpose::STANDARD.encode(bytes),
                     )
                 })
                 .collect()
         },
     };
-    let mut output = render_worker(input).await?;
+    let workers = workers.unwrap_or_default();
+    let mut output = render_worker_with(permit, input, &workers).await?;
     writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
     writing_api::check_style_environment(&state, &req.session_id, &environment).await?;
     output["serial"] = json!(req.serial);
@@ -1077,32 +1225,47 @@ async fn compile_output(
     output["environmentKey"] = json!(environment.key);
     output["environment"] = json!(environment.key);
     output["sessionId"] = json!(req.session_id);
-    if let Some((_, citations)) = citation_inputs {
+    if has_citations {
         output["citations"] = value(citations)?;
     }
     // A proposed source never becomes the current editor version or its cached
     // projection. Confirmation separately rechecks and patches the original Draft.
     if paged || preview_only {
-        return Ok(Json(output));
-    }
-    let mut cache = state
-        .renders
-        .lock()
-        .map_err(|_| ApiError::internal(UiMessage::error_compile_session_unavailable()))?;
-    let replace = cache.get(&req.session_id).is_none_or(|old| {
-        req.serial > old.serial || req.serial == old.serial && req.source == old.source
-    });
-    if replace {
-        cache.insert(
-            req.session_id,
+        writing_api::check_snapshot(&state, &req.session_id, &req.source, req.serial, None)?;
+    } else {
+        record_session_render(
+            &state,
+            &req.session_id,
             RenderCache {
                 source: req.source,
                 serial: req.serial,
                 output: output.clone(),
             },
-        );
+        )?;
     }
     Ok(Json(output))
+}
+
+fn record_session_render(
+    state: &AppState,
+    session_id: &str,
+    projection: RenderCache,
+) -> Result<(), ApiError> {
+    // Keep the location and exact source version live through publication.
+    // Session release uses the same lock order and cannot leave a late cache.
+    with_session_location(state, session_id, |_| {
+        let versions = state
+            .editor_versions
+            .lock()
+            .map_err(|_| ApiError::internal(UiMessage::error_compile_session_unavailable()))?;
+        writing_api::exact_version(&versions, session_id, &projection.source, projection.serial)?;
+        state
+            .renders
+            .lock()
+            .map_err(|_| ApiError::internal(UiMessage::error_compile_session_unavailable()))?
+            .insert(session_id.to_owned(), projection);
+        Ok(())
+    })?
 }
 
 async fn render_frozen_worker(
@@ -1121,40 +1284,48 @@ async fn render_frozen_target_worker(
     if total > 64 * 1024 * 1024 || request.source.len() > 2 * 1024 * 1024 {
         return Err(ApiError::bad(UiMessage::error_frozen_compile_input_limit()));
     }
-    let _permit = state
+    let permit = state
         .render_gate
-        .acquire()
+        .clone()
+        .acquire_owned()
         .await
         .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))?;
-    render_worker(WorkerRequest {
-        source: request.source,
-        path: request.path,
-        root: request.root,
-        paged,
-        style: request.style,
-        frozen_files: request
-            .files
-            .into_iter()
-            .map(|(path, bytes)| {
-                (
-                    path,
-                    base64::engine::general_purpose::STANDARD.encode(bytes),
-                )
-            })
-            .collect(),
-    })
+    render_worker(
+        permit,
+        WorkerRequest {
+            source: request.source,
+            path: request.path,
+            root: request.root,
+            paged,
+            style: request.style,
+            frozen_files: request
+                .files
+                .into_iter()
+                .map(|(path, bytes)| {
+                    (
+                        path,
+                        base64::engine::general_purpose::STANDARD.encode(bytes),
+                    )
+                })
+                .collect(),
+        },
+    )
     .await
 }
 
-async fn render_worker(input: WorkerRequest) -> Result<Value, ApiError> {
-    render_worker_with(input, &compiler_worker::Transport::default()).await
+async fn render_worker(
+    permit: OwnedSemaphorePermit,
+    input: WorkerRequest,
+) -> Result<Value, ApiError> {
+    render_worker_with(permit, input, &compiler_worker::Transport::default()).await
 }
 
 async fn render_worker_with(
+    permit: OwnedSemaphorePermit,
     input: WorkerRequest,
     transport: &compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
-    bounded_compiler_worker(value(input)?, false, transport.clone()).await
+    bounded_compiler_worker(permit, value(input)?, false, transport.clone()).await
 }
 
 #[derive(Deserialize)]
@@ -1164,6 +1335,7 @@ struct NotesWorkerOutput {
 }
 
 async fn notes_edit_worker(
+    permit: OwnedSemaphorePermit,
     input: weftext_engine::FrozenRenderRequest,
     request: weftext_engine::EditRequest,
 ) -> Result<NotesWorkerOutput, ApiError> {
@@ -1174,6 +1346,7 @@ async fn notes_edit_worker(
         return Err(ApiError::bad(UiMessage::error_notes_frozen_input_limit()));
     }
     notes_edit_from_worker(
+        permit,
         WorkerRequest {
             source: input.source,
             path: input.path,
@@ -1197,18 +1370,27 @@ async fn notes_edit_worker(
 }
 
 async fn notes_edit_from_worker(
+    permit: OwnedSemaphorePermit,
     input: WorkerRequest,
     request: weftext_engine::EditRequest,
 ) -> Result<NotesWorkerOutput, ApiError> {
-    notes_edit_from_worker_with(input, request, &compiler_worker::Transport::default()).await
+    notes_edit_from_worker_with(
+        permit,
+        input,
+        request,
+        &compiler_worker::Transport::default(),
+    )
+    .await
 }
 
 async fn notes_edit_from_worker_with(
+    permit: OwnedSemaphorePermit,
     input: WorkerRequest,
     request: weftext_engine::EditRequest,
     transport: &compiler_worker::Transport,
 ) -> Result<NotesWorkerOutput, ApiError> {
     let output = bounded_compiler_worker(
+        permit,
         value(NotesWorkerRequest { input, request })?,
         true,
         transport.clone(),
@@ -1218,29 +1400,44 @@ async fn notes_edit_from_worker_with(
         .map_err(|_| ApiError::internal(UiMessage::error_notes_dependency_receipt_invalid()))
 }
 
+fn spawn_admitted_compiler_worker<F>(
+    permit: OwnedSemaphorePermit,
+    worker: impl FnOnce(OwnedSemaphorePermit) -> F,
+) -> JoinHandle<Result<Value, ApiError>>
+where
+    F: std::future::Future<Output = Result<Value, ApiError>> + Send + 'static,
+{
+    // The process owner keeps admission until it has handled the worker's
+    // terminal outcome, even if its HTTP caller or deadline stops waiting.
+    crate::work::spawn(worker(permit))
+}
+
 async fn bounded_compiler_worker(
+    permit: OwnedSemaphorePermit,
     input: Value,
     notes_edit: bool,
     transport: compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
-    // Own the whole process future independently of an HTTP caller. Dropping
-    // that caller cannot discard a live child or its final kill/wait receipt.
-    crate::work::spawn(owned_compiler_worker(input, notes_edit, transport))
-        .await
-        .map_err(|_| {
-            let mut failure =
-                worker_failure::WorkerFailure::new(worker_failure::Kind::SupervisionLost);
-            failure.cleanup_confirmed = false;
-            ApiError::worker_failure(failure)
-        })?
+    spawn_admitted_compiler_worker(permit, move |permit| {
+        owned_compiler_worker(permit, input, notes_edit, transport)
+    })
+    .await
+    .map_err(|_| {
+        let mut failure = worker_failure::WorkerFailure::new(worker_failure::Kind::SupervisionLost);
+        failure.cleanup_confirmed = false;
+        ApiError::worker_failure(failure)
+    })?
 }
 
 async fn owned_compiler_worker(
+    permit: OwnedSemaphorePermit,
     input: Value,
     notes_edit: bool,
     transport: compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
     use worker_failure::{Kind, WorkerFailure};
+    #[cfg(not(windows))]
+    let _permit = permit;
     crate::query_runs::check()?;
     let bytes = serde_json::to_vec(&input)
         .map_err(|_| ApiError::worker_failure(WorkerFailure::new(Kind::InputEncoding)))?;
@@ -1254,6 +1451,8 @@ async fn owned_compiler_worker(
         .spawn(notes_edit)
         .await
         .map_err(ApiError::worker_failure)?;
+    #[cfg(windows)]
+    child.hold_admission(permit);
     let mut facts = WorkerFailure::new(Kind::Setup);
     facts.cleanup_confirmed = false;
     // Stream buffers live outside cancellation/try_join futures. A budget,
@@ -1408,6 +1607,60 @@ mod worker_capture_tests {
     use super::*;
     use worker_failure::{Kind, StreamCapture, WorkerFailure};
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn local_preview_queues_before_core_capture_and_reports_closed_admission() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("documents");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("note.typ");
+        std::fs::write(&path, "Saved source").unwrap();
+        let mut core = Core::new(temp.path().join("private")).unwrap();
+        let opened = core.open(&path, Some(root.clone())).unwrap();
+        let state = AppState {
+            draft_lane: Default::default(),
+            core: Arc::new(Mutex::new(core)),
+            token: Arc::from("test-token"),
+            port: 0,
+            locations: Default::default(),
+            renders: Default::default(),
+            editor_versions: Default::default(),
+            exports: Default::default(),
+            native_status: Default::default(),
+            render_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            sync_remote: Default::default(),
+            initial: None,
+        };
+        remember(&state, &value(&opened).unwrap()).await.unwrap();
+        let _core = state.core.lock().unwrap();
+        let _active = state.render_gate.clone().try_acquire_owned().unwrap();
+        let mut request = std::pin::pin!(compile_output(
+            state.clone(),
+            RenderRequest {
+                session_id: opened.session_id,
+                source: "Draft source".into(),
+                serial: 1,
+            },
+            false,
+            None,
+            None,
+        ));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(std::future::Future::poll(request.as_mut(), &mut context).is_pending());
+        state.render_gate.close();
+        let std::task::Poll::Ready(Err(error)) =
+            std::future::Future::poll(request.as_mut(), &mut context)
+        else {
+            panic!("closed admission must resolve even while Core is occupied");
+        };
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code, "compiler_unavailable");
+        assert_eq!(
+            error.explanation,
+            UiMessage::error_compile_service_unavailable()
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[tokio::test]
     #[ignore = "requires an explicit real controlled-service enrollment, broker policy and fixture image; run serially"]
@@ -1465,7 +1718,12 @@ mod worker_capture_tests {
             timeout,
         )
         .unwrap();
+        let permit = Arc::new(tokio::sync::Semaphore::new(1))
+            .acquire_owned()
+            .await
+            .unwrap();
         let error = bounded_compiler_worker(
+            permit,
             serde_json::json!({"padding":"x".repeat(32*1024*1024)}),
             notes,
             transport,
@@ -1491,6 +1749,50 @@ mod worker_capture_tests {
         assert_eq!(error.code, public);
         assert!(facts.exit.is_some());
     }
+    #[tokio::test]
+    async fn abandoned_compiler_waiter_leaves_admission_with_the_worker() {
+        let gate = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = gate.clone().try_acquire_owned().unwrap();
+        let (entered, running) = tokio::sync::oneshot::channel();
+        let (finish, released) = tokio::sync::oneshot::channel();
+        let waiter = tokio::spawn(async move {
+            spawn_admitted_compiler_worker(permit, |permit| async move {
+                let _permit = permit;
+                entered.send(()).unwrap();
+                released.await.unwrap();
+                Ok(Value::Null)
+            })
+            .await
+        });
+
+        let deadline = Duration::from_secs(5);
+        tokio::time::timeout(deadline, running)
+            .await
+            .unwrap()
+            .unwrap();
+        waiter.abort();
+        assert!(matches!(waiter.await, Err(error) if error.is_cancelled()));
+        assert!(matches!(
+            gate.clone().try_acquire_owned(),
+            Err(tokio::sync::TryAcquireError::NoPermits)
+        ));
+
+        finish.send(()).unwrap();
+        let next = tokio::time::timeout(deadline, gate.clone().acquire_owned())
+            .await
+            .unwrap()
+            .unwrap();
+        let output = spawn_admitted_compiler_worker(next, |permit| async move {
+            let _permit = permit;
+            Ok(json!({"completed": true}))
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(output["completed"], true);
+        assert_eq!(gate.available_permits(), 1);
+    }
+
     #[tokio::test]
     async fn original_stream_bytes_survive_invalid_utf8_and_real_eof() {
         let raw = vec![0xff, b'a', 0, b'\n'];
@@ -2209,60 +2511,12 @@ async fn assets(request: Request) -> Response {
 }
 
 fn notes_worker_main() -> Result<(), Box<dyn std::error::Error>> {
-    use base64::Engine as _;
-    use std::io::{Read, Write};
+    use std::io::Read;
     let mut bytes = Vec::new();
     std::io::stdin()
-        .take(96 * 1024 * 1024 + 1)
+        .take(frozen_worker::MAX_INPUT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() > 96 * 1024 * 1024 {
-        return Err(ErrorDescription::new(UiMessage::error_api_worker_notes_input_budget()).into());
-    }
-    let NotesWorkerRequest { input, request } =
-        serde_json::from_slice(&bytes).map_err(|error| {
-            ErrorDescription::new(UiMessage::error_api_worker_request_invalid())
-                .diagnostic(DiagnosticOrigin::Json, error.to_string())
-        })?;
-    let mut files = std::collections::BTreeMap::new();
-    let mut total = 0usize;
-    for (path, bytes) in input.frozen_files {
-        let decoded = base64::engine::general_purpose::STANDARD.decode(bytes)?;
-        total = total
-            .checked_add(decoded.len())
-            .ok_or("Note edit size overflow")?;
-        if total > 64 * 1024 * 1024 {
-            return Err(ErrorDescription::new(
-                UiMessage::error_api_worker_notes_frozen_files_budget(),
-            )
-            .into());
-        }
-        files.insert(path, decoded);
-    }
-    if input.source.len() > weftext_core::MAX_SOURCE_BYTES {
-        return Err(
-            ErrorDescription::new(UiMessage::error_api_worker_notes_source_budget()).into(),
-        );
-    }
-    let engine = weftext_engine::Engine::new_with_system_fonts(false)?;
-    let output = engine.edit_notes_frozen_with_dependencies(
-        &weftext_engine::FrozenRenderRequest {
-            source: input.source,
-            path: input.path,
-            root: input.root,
-            files,
-            style: input.style,
-        },
-        &request,
-    )?;
-    let output =
-        serde_json::to_vec(&json!({"edit": output.edit, "dependencies": output.dependencies}))?;
-    if output.len() > 24 * 1024 * 1024 {
-        return Err(
-            ErrorDescription::new(UiMessage::error_api_worker_notes_result_budget()).into(),
-        );
-    }
-    std::io::stdout().write_all(&output)?;
-    Ok(())
+    frozen_worker::execute(frozen_worker::Role::Notes, &bytes, &mut std::io::stdout())
 }
 
 /// Add read-navigation structure from this exact native compilation. This is
@@ -2279,60 +2533,16 @@ fn flow_render_response(
 }
 
 fn worker_main() -> Result<(), Box<dyn std::error::Error>> {
-    use base64::Engine as _;
     use std::io::{Read, Write};
     let mut input = String::new();
     std::io::stdin()
-        .take(96 * 1024 * 1024 + 1)
+        .take(frozen_worker::MAX_INPUT_BYTES as u64 + 1)
         .read_to_string(&mut input)?;
-    if input.len() > 96 * 1024 * 1024 {
-        return Err(
-            ErrorDescription::new(UiMessage::error_api_worker_render_input_budget()).into(),
-        );
-    }
-    let input = match serde_json::from_str::<RenderWorkerInput>(&input)? {
-        RenderWorkerInput::Document(input) => input,
-        RenderWorkerInput::Query(batch) => {
-            let output = batch.render()?;
-            serde_json::to_writer(std::io::stdout().lock(), &output)?;
-            std::io::stdout().flush()?;
-            return Ok(());
-        }
-    };
-    if input.source.len() > weftext_core::MAX_SOURCE_BYTES {
-        return Err("Compile source exceeds the local budget".into());
-    }
-    let engine = weftext_engine::Engine::new_with_system_fonts(false)?;
-    let output = {
-        let mut decoded = std::collections::BTreeMap::new();
-        let mut total = 0usize;
-        for (path, bytes) in input.frozen_files {
-            let bytes = base64::engine::general_purpose::STANDARD.decode(bytes)?;
-            total = total
-                .checked_add(bytes.len())
-                .ok_or("Compile input size overflow")?;
-            if total > 64 * 1024 * 1024 {
-                return Err(ErrorDescription::new(
-                    UiMessage::error_api_worker_render_frozen_files_budget(),
-                )
-                .into());
-            }
-            decoded.insert(path, bytes);
-        }
-        let request = weftext_engine::FrozenRenderRequest {
-            source: input.source,
-            path: input.path,
-            root: input.root,
-            files: decoded,
-            style: input.style,
-        };
-        if input.paged {
-            serde_json::to_value(engine.render_frozen_paged(&request)?)?
-        } else {
-            flow_render_response(&engine.render_frozen(&request)?, &request.source)?
-        }
-    };
-    serde_json::to_writer(std::io::stdout().lock(), &output)?;
+    frozen_worker::execute(
+        frozen_worker::Role::Render,
+        input.as_bytes(),
+        &mut std::io::stdout().lock(),
+    )?;
     std::io::stdout().flush()?;
     Ok(())
 }

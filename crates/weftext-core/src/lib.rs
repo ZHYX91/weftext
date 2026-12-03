@@ -5,6 +5,8 @@ pub use author_order::{
     NavigationOrderMember, NavigationOrderSnapshot, navigation_orders_changed,
     validate_workspace_settings,
 };
+#[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+pub use weftext_enrollment::DarwinApfsReadLease;
 mod capture_draft;
 mod compile_dependencies;
 mod query_product_index;
@@ -62,6 +64,7 @@ mod inventory;
 mod journal;
 mod library_creation;
 mod local_operation;
+mod managed_save_recovery;
 mod original_delivery;
 pub use library_creation::{
     InitialLibraryStyle, InitialRootNote, LibraryCreateOptions, root_query_presets,
@@ -104,13 +107,20 @@ mod error_contract_tests;
 mod recovery_tests;
 
 pub use backend::BackendContext;
+#[cfg(target_os = "android")]
+pub use backend::android as android_storage;
 use backend::{FileIdentity, FileStamp, ParentGuard, stamp};
 pub use inventory::validate_library_rules;
 pub use inventory::{Inventory, InventoryEntry, InventoryResource};
 pub use journal::RecoveryInfo;
+pub use managed_save_recovery::{
+    ManagedSaveCandidate, ManagedSaveCandidates, ManagedSaveDisposition,
+};
+pub use operations::search::{LibrarySearchNote, LibrarySearchPage};
 pub use operations::{
     AdmittedCompileSnapshot, AdmittedSnapshot, ConfigDocument, ConfigRole, FileChange,
-    LibraryStyleDocument, LibraryStyleWitness, ManagedResource, ManagedResourceSnapshotBatch,
+    LibraryStyleDocument, LibraryStyleWitness, ManagedResource, ManagedResourcePreview,
+    ManagedResourcePreviewItem, ManagedResourceSnapshotBatch, ManagedResourceSource,
     OperationChange, OperationIntent, OperationPreview, OperationReceipt, OperationRequest,
     QualifiedNode, SavedOperationSource, SnapshotFile, SnapshotSet, SnapshotWitness, TrashEntry,
 };
@@ -633,6 +643,29 @@ pub struct Core {
     query_text_index: weftext_data::QueryTextIndex,
     query_product_index: Option<query_product_index::QueryProductIndex>,
 }
+const PRIVATE_PROFILE_DIRECTORIES: [&str; 7] = [
+    "journal",
+    "drafts",
+    "draft-history",
+    device_state::DEVICE_STATE_ROOT,
+    capture_draft::CAPTURE_DIRECTORY,
+    capture_draft::CAPTURE_STAGING_DIRECTORY,
+    "capture-staging/local",
+];
+
+enum ProfileAdmission<'a> {
+    CreateOrOpen,
+    Existing {
+        physical_identity: &'a str,
+        device_id: &'a str,
+    },
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
+    SettledRead,
+}
+
 impl Core {
     /// Poll the local editor only at explicit unlocked-leaf boundaries in a
     /// read-only Query capture. The caller retains the exclusive Core lease.
@@ -695,7 +728,7 @@ impl Core {
         Self::with_backend(data_dir, BackendContext::local()?)
     }
     pub fn with_backend(data_dir: impl AsRef<Path>, backend: BackendContext) -> Result<Self> {
-        Self::open_profile(data_dir.as_ref(), backend, None)
+        Self::open_profile(data_dir.as_ref(), backend, ProfileAdmission::CreateOrOpen)
     }
     /// Reopen only the exact existing physical profile and already qualified
     /// device. Missing roots, lock or private namespaces are never created.
@@ -707,14 +740,84 @@ impl Core {
         Self::open_profile(
             data_dir.as_ref(),
             BackendContext::local()?,
-            Some((physical_identity, device_id)),
+            ProfileAdmission::Existing {
+                physical_identity,
+                device_id,
+            },
         )
     }
+
+    /// Open the exact Android descriptor-bound profile with an original empty
+    /// journal. This feature admits a bounded reader without layout repair.
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub fn open_android_settled(
+        no_backup_coordinates: PathBuf,
+        original: android_storage::AndroidEmptyJournalProfile,
+    ) -> Result<(Self, PathBuf)> {
+        Self::open_android_read_profile(
+            no_backup_coordinates,
+            backend::android::settled::OriginalProfile::Empty(original),
+        )
+    }
+
+    /// Admit exactly one previously selected app-private Typst source.
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub fn open_android_original_source(
+        no_backup_coordinates: PathBuf,
+        original: android_storage::AndroidOriginalSource,
+    ) -> Result<(Self, PathBuf)> {
+        Self::open_android_read_profile(
+            no_backup_coordinates,
+            backend::android::settled::OriginalProfile::Source(original),
+        )
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    fn open_android_read_profile(
+        no_backup_coordinates: PathBuf,
+        original: backend::android::settled::OriginalProfile,
+    ) -> Result<(Self, PathBuf)> {
+        let backend = BackendContext::android_settled(no_backup_coordinates, original)?;
+        let path = backend.android_profile_coordinates().to_path_buf();
+        let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
+        Ok((core, path))
+    }
+
+    /// Open the original app-private APFS profile under its already-held lease.
+    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    pub fn open_apple_settled(original: DarwinApfsReadLease) -> Result<(Self, PathBuf)> {
+        let backend = BackendContext::apple_settled(original)?;
+        let path = backend.apple_profile_coordinates().to_path_buf();
+        let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
+        Ok((core, path))
+    }
+
+    /// Recheck the descriptor-bound cut before accepting a settled bootstrap.
+    #[cfg(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    ))]
+    pub fn verify_settled_profile(&self) -> Result<()> {
+        self.backend.check_path(&self.data_dir)
+    }
+
     fn open_profile(
         data_dir: &Path,
         backend: BackendContext,
-        expected: Option<(&str, &str)>,
+        admission: ProfileAdmission<'_>,
     ) -> Result<Self> {
+        let (expected, create, settled) = match admission {
+            ProfileAdmission::CreateOrOpen => (None, true, false),
+            ProfileAdmission::Existing {
+                physical_identity,
+                device_id,
+            } => (Some((physical_identity, device_id)), false, false),
+            #[cfg(any(
+                all(target_os = "android", feature = "android-settled-read"),
+                all(target_os = "macos", feature = "apple-settled-read")
+            ))]
+            ProfileAdmission::SettledRead => (None, false, true),
+        };
         let data_dir = absolute_path(data_dir)?;
         let original = if let Some((physical_identity, _)) = expected {
             let profile = profile_identity::qualify_existing_profile(&data_dir)?;
@@ -729,12 +832,12 @@ impl Core {
             None
         };
         backend.check_path(&data_dir)?;
-        if expected.is_none() {
+        if create {
             backend.create_private_directory(&data_dir)?;
         }
         let data_guard = ParentGuard::acquire(&backend, &data_dir.join("instance.lock"))?;
-        let instance_lock = instance_lock(&backend, &data_dir, expected.is_none())?;
-        if expected.is_none() {
+        let instance_lock = instance_lock(&backend, &data_dir, create, !settled)?;
+        if create {
             backend.create_private_directory(&data_dir.join("journal"))?;
             backend.create_private_directory(&data_dir.join("drafts"))?;
             backend.create_private_directory(&data_dir.join("draft-history"))?;
@@ -749,20 +852,12 @@ impl Core {
                     .join("local"),
             )?;
         }
-        let private_guards = [
-            "journal",
-            "drafts",
-            "draft-history",
-            device_state::DEVICE_STATE_ROOT,
-            capture_draft::CAPTURE_DIRECTORY,
-            capture_draft::CAPTURE_STAGING_DIRECTORY,
-            "capture-staging/local",
-        ]
-        .into_iter()
-        .map(|name| {
-            ParentGuard::acquire(&backend, &data_dir.join(name).join(".private-prospective"))
-        })
-        .collect::<Result<Vec<_>>>()?;
+        let private_guards = PRIVATE_PROFILE_DIRECTORIES
+            .into_iter()
+            .map(|name| {
+                ParentGuard::acquire(&backend, &data_dir.join(name).join(".private-prospective"))
+            })
+            .collect::<Result<Vec<_>>>()?;
         let mut core = Self {
             backend,
             actor_library: None,
@@ -796,21 +891,29 @@ impl Core {
         // identity before this point. They too must complete the one-time
         // object-preserving relocation; refusing them would strand the
         // original journal simply because the GUI uses open_existing().
-        core.initialize_journal_layout(true)?;
+        core.initialize_journal_layout(!settled)?;
         core.load_journals()?;
         drop(original);
         Ok(core)
     }
-    pub fn open(
-        &mut self,
-        path: impl AsRef<Path>,
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    fn read_document_source(
+        &self,
+        path: &Path,
         root: Option<PathBuf>,
-    ) -> Result<OpenedDocument> {
-        let path = absolute_path(path.as_ref())?;
-        check_typ(&path)?;
-        self.check_pending(&path)?;
-        let mut root =
-            absolute_path(&root.unwrap_or_else(|| path.parent().unwrap().to_path_buf()))?;
+    ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
+        self.backend
+            .read_android_original_source(path, root.as_deref())
+    }
+
+    #[cfg(not(all(target_os = "android", feature = "android-settled-read")))]
+    fn read_document_source(
+        &self,
+        path: &Path,
+        root: Option<PathBuf>,
+    ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
+        self.check_pending(path)?;
+        let root = absolute_path(&root.unwrap_or_else(|| path.parent().unwrap().to_path_buf()))?;
         if !path.starts_with(&root) {
             return Err(CoreError::new(
                 "outsideRoot",
@@ -819,10 +922,20 @@ impl Core {
         }
         self.backend.check_path(&root)?;
         self.actor_library_for_root(&root)?;
-        let guard = ParentGuard::acquire(&self.backend, &path)?;
+        let guard = ParentGuard::acquire(&self.backend, path)?;
         let mut file = guard.open_file(false, false)?;
         let bytes = read_source(&mut file)?;
-        let observed = stamp(&file)?;
+        Ok((root, bytes, stamp(&file)?))
+    }
+
+    pub fn open(
+        &mut self,
+        path: impl AsRef<Path>,
+        root: Option<PathBuf>,
+    ) -> Result<OpenedDocument> {
+        let path = absolute_path(path.as_ref())?;
+        check_typ(&path)?;
+        let (mut root, bytes, observed) = self.read_document_source(&path, root)?;
         self.check_pending_identity(&observed.identity)?;
         let bound = self.admitted_binding(&observed.identity)?;
         if let Some(birth) = &bound
@@ -856,7 +969,14 @@ impl Core {
         self.actor_library_for_root(&root)?;
         let source = decode(&bytes)?;
         let info = weftext_engine::inspect(&source);
-        let workspace = self.workspace(&root)?;
+        // Android's exact source admission already proved that the original
+        // library has no managed workspace marker, without following paths.
+        let read_only = cfg!(all(target_os = "android", feature = "android-settled-read"));
+        let workspace = if read_only {
+            None
+        } else {
+            self.workspace(&root)?
+        };
         let candidate = is_canonical(&path);
         let admitted = if let Some(binding) = &bound {
             Some(binding.node_id.clone())
@@ -884,31 +1004,44 @@ impl Core {
         };
         let session_id = fresh();
         let base_id = fresh();
-        let file_scope = self.capture_file_save_scope(&path);
-        let (draft, draft_placement_pending) = if file_scope.is_ok() {
-            self.read_relocated_draft_with_identity(&path, &observed.identity)?
+        let file_scope = if read_only {
+            Err(CoreError::new(
+                "unsupportedPlatform",
+                UiMessage::error_core_backend_descriptor_authority_required(),
+            ))
         } else {
-            (None, true)
+            self.capture_file_save_scope(&path)
         };
-        let original_witness = draft.as_ref().map(Draft::witness).transpose()?;
-        let draft = if let Some(original) = draft {
-            let normalized = self.normalize_inactive_baselines(&original)?;
-            if let Some(next) = &normalized
-                && Some(next.witness()?) != original_witness
-            {
-                self.store_draft(next)?;
-            }
-            normalized
+        let (draft, draft_witness, draft_placement_pending) = if read_only {
+            // The private reader requires the retained Draft namespaces to
+            // be empty. This branch never reads or normalizes stored Drafts.
+            (None, None, false)
+        } else if file_scope.is_ok() {
+            let (draft, placement_pending) =
+                self.read_relocated_draft_with_identity(&path, &observed.identity)?;
+            let original_witness = draft.as_ref().map(Draft::witness).transpose()?;
+            let draft = if let Some(original) = draft {
+                let normalized = self.normalize_inactive_baselines(&original)?;
+                if let Some(next) = &normalized
+                    && Some(next.witness()?) != original_witness
+                {
+                    self.store_draft(next)?;
+                }
+                normalized
+            } else {
+                None
+            };
+            // All-consumed baselines can stay as their durable projection
+            // until a real persist replaces it. Retain the first ACK witness.
+            let witness = draft
+                .as_ref()
+                .map(Draft::witness)
+                .transpose()?
+                .or(original_witness);
+            (draft, witness, placement_pending)
         } else {
-            None
+            (None, None, true)
         };
-        // All-consumed baselines can stay as their durable projection until a
-        // real persist replaces it. Retain its exact witness for that first ACK.
-        let draft_witness = draft
-            .as_ref()
-            .map(Draft::witness)
-            .transpose()?
-            .or(original_witness);
         let draft = draft
             .filter(|d| d.source != source || !d.alternatives.is_empty())
             .filter(|d| {
@@ -1877,9 +2010,10 @@ fn instance_lock(
     backend: &BackendContext,
     data_dir: &Path,
     create: bool,
+    write: bool,
 ) -> Result<backend::BoundFile> {
     let guard = ParentGuard::acquire(backend, &data_dir.join("instance.lock"))?;
-    let opened = match guard.open_file(true, false) {
+    let opened = match guard.open_file(write, false) {
         Err(error) if error.code == "missing" && create => guard.open_file(true, true),
         other => other,
     };
@@ -1889,12 +2023,19 @@ fn instance_lock(
         }
         error
     })?;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(
+        target_os = "linux",
+        all(target_os = "android", feature = "android-settled-read")
+    ))]
     {
         use std::os::fd::AsRawFd;
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } < 0 {
-            let mut error: CoreError = std::io::Error::last_os_error().into();
-            error.code = "instanceBusy".into();
+            let observed = std::io::Error::last_os_error();
+            let busy = observed.raw_os_error() == Some(libc::EWOULDBLOCK);
+            let mut error: CoreError = observed.into();
+            if cfg!(target_os = "linux") || busy {
+                error.code = "instanceBusy".into();
+            }
             return Err(error);
         }
     }
@@ -1920,7 +2061,7 @@ fn check_size(bytes: &[u8]) -> Result<()> {
         Ok(())
     }
 }
-fn read_source(file: &mut backend::BoundFile) -> Result<Vec<u8>> {
+fn read_source(file: &mut (impl Read + Seek)) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     file.seek(SeekFrom::Start(0))?;
     file.take(MAX_SOURCE_BYTES as u64 + 1)

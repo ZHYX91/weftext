@@ -1,0 +1,4 @@
+module CWeftextAppleLocalHost {
+    header "include/weftext_apple_local_host_v1.h"
+    export *
+}

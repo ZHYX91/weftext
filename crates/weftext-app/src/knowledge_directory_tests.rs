@@ -100,7 +100,7 @@ fn fixture() -> Fixture {
         initial: None,
     };
     for document in &documents {
-        remember(&state, document).unwrap();
+        crate::remember_with_core(&state, &state.core.lock().unwrap(), document).unwrap();
     }
     for context in &contexts {
         observe(&state, context).unwrap();
@@ -213,6 +213,7 @@ async fn directory_result_rebinds_current_and_nested_dirty_sessions_and_status()
     .unwrap();
     let result = status(
         State(f.state.clone()),
+        None,
         crate::RequestJson(StatusRequest {
             session_id: None,
             operation_id,
@@ -264,6 +265,7 @@ async fn committed_directory_retry_keeps_typed_affected_failure_until_original_c
     fs::rename(&path, &retained).unwrap();
     let blocked = status(
         State(f.state.clone()),
+        None,
         crate::RequestJson(StatusRequest {
             session_id: None,
             operation_id: operation_id.clone(),
@@ -303,6 +305,7 @@ async fn committed_directory_retry_keeps_typed_affected_failure_until_original_c
     fs::rename(&retained, &path).unwrap();
     let delivered = status(
         State(f.state.clone()),
+        None,
         crate::RequestJson(StatusRequest {
             session_id: None,
             operation_id,
@@ -342,7 +345,8 @@ async fn local_citation_reasons_have_one_error_description_contract_and_keep_aut
     // Exercise the computed coverage failure at the serializer boundary; it is
     // not new authority and does not change any author or Core operation.
     captured.citation_rename_available = false;
-    let catalog = citation_catalog(&captured, None);
+    let resolver = knowledge::LinkResolver::new(&captured.inventory);
+    let catalog = citation_catalog(&captured, None, &resolver);
     let unready = catalog["choices"]
         .as_array()
         .unwrap()

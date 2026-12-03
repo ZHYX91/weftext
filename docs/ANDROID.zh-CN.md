@@ -7,7 +7,13 @@ translation_status: source
 
 # Android 原生宿主
 
-`platforms/android/host` 是 Kotlin/系统 WebView 的原生宿主库。它实现平台能力边界，当前还不是能离线工作的 Weftext APK：正式 Android Core 私有存储资格、同一个 App Host 的 JNI 接口、共同 Engine 的 frozen worker JNI 以及现有 TypeScript 前端的原生传输适配尚未接齐。库没有注册占位 Launcher、空业务 handler 或第二套 Core。AAR 编译和库测试不能关闭 v0.7 Mobile、IM10、LC10 验收。
+`platforms/android/host` 是 Kotlin／系统 WebView 的原生宿主库。单独的 `:engine` 模块连接共同 Engine 的隔离 JNI 执行。`weftext-android-local-host-ffi` 让组合库把 Activity 绑定到自己已接纳的 Rust `NativeLocalHost`。初始合同仅提供 `Capabilities`。原绑定或 Activity 表面退役时，宿主撤销交付。Android 离线编辑仍须接齐已核验的生产 profile、应用入口和设备验收。AAR 编译和库测试各自证明其覆盖范围。
+
+可选的 `android-settled-read` 准入使用 Android 原描述符持有固定私有 profile，并打开同一个 Core。它要求已有 profile、空日志、私有目录和准确实例锁，核验时不创建或转换 profile，随后只提供缩减的 Capabilities 返回。打开文档、恢复和作者变更仍须各自接通已核验的生命周期。
+
+在独占的 API 35 x86_64 模拟器上，`24d99a0` 收到原 App/Core 的实际 Capabilities 回包。夹具核验了原实例锁被持有时拒绝、关闭后重取、原 profile 重开，以及对过期绑定、错误令牌、非空日志和 Save 的拒绝。两个 ABI 均已构建。原 App 和模拟器已退出，夹具已卸载。[设备验收](https://github.com/ZHYX91/weftext/actions/runs/46998377908/job/143896960102)
+
+单独接纳的原件读取范围为一份 App 私有 Typst 稿件提供只读 Open。Core 要求先前已选择的准确路径和明确的根目录、原描述符所绑定的文件，以及原 Draft 目录为空。会话只在内存中使用 Android 身份。持久 journal 和 Draft 身份格式拒绝序列化它。`b2fad3b` 在独占 API 35 x86_64 模拟器上通过了实际 Kotlin/JNI/App/Core Open，回包包含准确原稿和新会话。其他路径、其他根目录以及会话重开均被拒绝。Save 和 Draft 持久化均拒绝，原稿和 Draft 证据保留，包及原进程均完成清退。两个 ABI 均已构建。[原件 Open 设备验收](https://github.com/ZHYX91/weftext/actions/runs/47005587224/job/143921162438)
 
 ## WebView 与生命周期
 
@@ -15,7 +21,7 @@ translation_status: source
 
 WebView 只加载 APK assets 的 `https://appassets.androidplatform.net/`。文件/content 访问、混合内容、任意下载、页面权限和网络请求被拒绝；外链只能由实际用户手势交还宿主。消息 listener 同时核实际 origin、实际 main-frame 和存活 generation，不相信 payload 自报。老 generation 的回包被丢弃。每个 surface 最多八个在途请求；输入 96 MiB、回复 256 MiB。字符串严格转标准 UTF-8，非法 surrogate/UTF-8 被拒绝，非 BMP、NUL 和 CRLF 不经 JNI modified UTF-8 或 shell 改写。`weftext-native-surface` 仅通知平台消息对象，不能表示 Core ready。
 
-最终 APK 必须把**同一产品构建**的 `app/dist` 原样打包到 `assets/weftext/`，包括资源与字体，并接正式前端 native transport。当前库不嵌入替代编辑器，不把浏览器 resize 或输入字面拼音当真实移动/IME 验收。
+最终 APK 必须将[同一产品构建导出的原生资源包](NATIVE-ASSETS.zh-CN.md)打包到 `assets/weftext/`，由原生应用组装入口提供产物的清单摘要，并接正式前端 native transport。APK 资源按请求核验后交付。移动端／IME 仍须完成现有预编辑和生命周期验收。
 
 ## SAF 原件与交付
 
@@ -27,11 +33,17 @@ WebView 只加载 APK assets 的 `https://appassets.androidplatform.net/`。文�
 
 ## 隔离 worker
 
-具体 worker Service 必须继承 `FrozenWorkerService` 并实现真实共同 Engine codec，manifest 声明 `isolatedProcess=true`、`exported=false`。主库不注册假 Engine service。每任务 `bindIsolatedService` 新实例，最多两个在途 OS 实例；只接受 frozen 输入，无 Core、库 token 或 SAF grant。96 MiB SharedMemory 在发送前撤所有可写映射并降为只读，worker 再拒绝可写映射；回复经有界 reliable pipe 传送，核任务号、长度、SHA-256 和 EOF。共同 Engine 的原始 JSON 仍要求 `frozen_files` map。
+`:engine` 的 `IsolatedEngineWorkerService` 继承 `FrozenWorkerService`，清单声明 `isolatedProcess=true`、`exported=false`。每任务以 `bindIsolatedService` 创建新实例，最多两个在途 OS 实例。该 worker 只接收冻结输入。JNI 调用前再次核隔离 UID，并且只使用定长的只读 direct buffer。96 MiB SharedMemory 在发送前撤所有可写映射并降为只读，worker 再拒绝可写映射，按原字节摘要核对后持有映射至同步调用返回。共同 Engine 的回复上限为 24 MiB，经原 reliable pipe 核任务号、长度、SHA-256 和 EOF。文档渲染、Notes 和批量 Query 沿用 [共用冻结执行](NATIVE-HOST.zh-CN.md) 的原始格式。
 
 worker→owner Binder 回调绑定原任务号，owner 读取内核 calling PID/UID；回包必须匹配该观察。启动单调时间是 worker 报告，不能冒充独立内核创建时间。取消只对原任务/原 Binder，预启动取消也保留绑定直到精确死亡观察。worker 自身 watchdog 最多 60 秒后终止自己的隔离进程；不能按进程名杀 Core/宿主。`result` 完成和 `terminated` 的精确 Binder death 是两件事，超时不伪造死亡，也不放行未知旧实例的替代进程。原 IO 已提交后，框架的断连/空绑定通知不能抢先否定正在校验的完整 pipe；结果由原 frame、EOF、长度和摘要、显式取消及独立 deadline 决定。调用 cancel 仅请求取消，返回不表示进程已终止。
 
 `androidTest` 的六项 Probe 测试只测隔离 UID、私有文件/网络拒绝、取消/watchdog、32 MiB 完整回复摘要、实际身份已观测后立即死亡连续三次及 app-private 文件系统/进程事实，明确不是 Engine 实现或产品功能验收。Java 没有提供的 birth/opaque 资格保持未测，不把 inode 当 Core 持久身份；祖先 FD 拒绝也按原错误记录。
+
+私有文件探针由 App 独占创建原件，跨隔离调用持有原 FD，并从同一路径重开核对设备、inode、长度与字节。实际 `ENOENT` 记录为隔离进程视图下的路径不可见，`EACCES`／`EPERM` 记录为权限拒绝。成功打开或其他错误使测试失败。网络探针只接受实际 `EACCES`／`EPERM`。
+
+第七项是单独的 NDK 存储探针，只进入 instrumentation APK。它从 Android 提供的 `noBackupFilesDir` 实际 FD 开始。已有真机探针记录过 `/data/user/0` 的符号链接和更高祖先的访问拒绝。原生探针对单个自有目录验证 FD 相对操作、同设备、拒绝符号链接、独占创建和相斥 `flock`、`renameat2(RENAME_NOREPLACE)` 的碰撞和发布、文件和目录 `fsync`、精确字节重开及清理后缺失；任一必需操作失败将记录阶段及 errno 并使该用例失败。
+
+`statx` 分别记录出生时间在重开与替换对象间的关系。独立的可选分支使用 `XATTR_CREATE` 写入 `user.*` 测试令牌，核验拒绝覆盖、重命名、全部数据文件 FD 关闭后重开，以及同名同字节重建后令牌未继承。xattr 不可用或观察不符时保留独立阶段和 errno。探针不执行 Android 15／16 App 系统调用名单外的原始 `openat2` 或 `name_to_handle_at`。该测试不建立跨进程重启、设备重启或实际断电的可靠性，也不授予 Core 持久身份资格。SAF 文件仍由明示导入与交付接入。正式 Android Core 只能落到其合格的应用私有库。
 
 ## 构建与验收
 
@@ -39,12 +51,32 @@ worker→owner Binder 回调绑定原任务号，owner 读取内核 calling PID/
 
 ```text
 python scripts/android.py check
-python scripts/android.py build --gradle-home <绝对Gradle8.13目录> --sdk <绝对SDK目录> --java-home <绝对JDK目录> --state-root <本工作区.workspace/build下独占目录>
+python scripts/android.py build --gradle-home <绝对Gradle8.13目录> --sdk <绝对SDK目录> --java-home <绝对JDK目录> --ndk <绝对NDK-r28c目录> --state-root <本工作区runtime/build下独占目录>
 ```
 
-默认离线；首次依赖下载须显式加 `--allow-dependency-downloads`。要求 SDK 35、build-tools 35.0.0、JDK 21、Gradle 8.13；固定 AGP 8.13.2、Kotlin 2.3.21、AndroidX Webkit 1.14.0，minSdk 30。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
+默认离线；首次依赖下载须显式加 `--allow-dependency-downloads`。要求 SDK 35、build-tools 35.0.0、JDK 21、Gradle 8.13 和 NDK r28c（28.2.13676358）；固定 AGP 8.13.2、Kotlin 2.3.21、AndroidX Webkit 1.14.0，minSdk 30。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
 
-实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`；后两项编制 OS instrumentation fixture APK，不运行或安装设备 APK。
+Windows 构建和设备入口接受工作区 `repos/weftext` 主检出或 Git 双向登记指向它的 linked worktree。状态、构建回执和设备计划归该工作区的 `runtime/build`。计划使用当前同一检出的成功 Windows 构建回执，并核对其源码和 APK 摘要。
+
+实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`。最后两项编制 OS instrumentation fixture APK。构建核验实际 APK 的 `minSdkVersion=30`、`targetSdkVersion=35`、instrumentation 身份及 x86_64／arm64-v8a NDK 库，且核对宿主 AAR 未包含该探针。设备入口在安装前用固定 SDK 的 `aapt2` 独立复核清单。
+
+GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产物检查。它核对 `GITHUB_SHA` 的干净检出，使用每次尝试的新 `RUNNER_TEMP` 目录、通过 SHA-256 核验的 Gradle 8.13、Temurin 21.0.10+7、Android Platform 35 revision 2、build-tools 35.0.0 和 NDK r28c。独立验证 Android 候选时，将包含 Android 工作流路径变更的准确提交推到 `test/android-host-*` 分支，回执绑定该次 push 的 `GITHUB_SHA`。回执和日志记录 AAR、JVM、lint 与双 ABI instrumentation 编译。设备验收仍走独立 Windows 原生设备入口。
+
+[Android 工作流](../.github/workflows/android.yml) 有单独的 Engine 编译任务。通过手动运行的 `build_engine` 选项启用，或把包含工作流关注路径变更的准确候选推送到 `test/android-engine-*`。任务先构建同检出的前端并运行可移植 FFI 测试，再调用 `ci-engine-build`。该入口增加 `--rust-bin`，要求安装 Rust 1.99.1 及 `x86_64-linux-android`、`aarch64-linux-android` 目标。状态根为本次独占的 `RUNNER_TEMP/weftext-android-engine-<run>-<attempt>`。入口绑定 NDK Clang、Cargo 锁定源与原前端资源，编译两份 Android API 30 ELF 动态库。它用 NDK 工具核两份库的架构及 `JNI_OnLoad`、`weftext_frozen_worker_v1`，再从 AAR 和 APK 读回原库摘要与测试用的样式、笔记模块字节。新 Cargo 缓存首次需要明确允许依赖下载。默认 OS 门禁保持原入口。
+
+Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份 ELF 的长度、摘要和符号。[原生资源包原件](NATIVE-ASSETS.zh-CN.md) 只在 APK 的 `assets/weftext` 放一份。AAR 无额外资源包或内嵌编译字体，构建检查两份 ELF 均不含任何一项完整原字体。APK 的 27 项原编译字体须各只有一个未压缩成员，实际长度和摘要与原件一致。夹具上限是单份 ELF 192 MiB，双 ABI 与共用资源包合计 640 MiB。正式包仍须独立实测体积。
+
+隔离 Service 向 JNI 传本应用的原 AssetManager。共用 Engine 只按发行清单的固定名字请求编译字体，业务请求无权选择路径。JNI 取得原 APK 成员的只读描述符，由 Rust 持有相应只读映射供 Typst 使用。缺失、已压缩、长度或 SHA-256 不符、字体不可用都会使本次执行失败。流式与分页 Render、Query、Notes 共用同一个字体提供者。Android 不读取系统字体，也不会回退到内嵌副本。
+
+通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。四项测试分别通过六个原 worker 覆盖动态冻结渲染、缺失文件、Query、中文分页渲染、原模块 Notes 和类型化失败。分页用例核对 PDF 内嵌中文字体子集，并用 Android PDF 渲染器从两页分别读回预期中文。每次调用记录原 Binder 的 PID 和 UID、回复摘要、已确认的进程退出，以及从冷调用开始到回复和退出的耗时。回执还记录现有 30 秒看门狗预算减去冷调用回复耗时的带符号差值。看门狗从受理时启动，冷调用耗时还包含绑定。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
+
+2026-12-03，API 35 x86_64 模拟器上的 `13df340` 安装版 Engine 夹具通过全部四项用例。Android 用实际 Noto Serif CJK SC 子集渲染并核对了两页中文。六个原 Binder worker 均已退出，含绑定的冷回复为 1,032–4,783 毫秒。两个 ABI 在 APK 共用一份 209,472,148 字节的原字体。按准确内嵌基线 `cd970d7` 和候选 `13df340` 核对，测试 APK 从 401,999,107 降至 256,494,336 字节，AAR 从 390,778,051 降至 34,036,820 字节，x86_64 和 arm64 ELF 分别缩小 82.25% 和 83.51%。内嵌基线未记录逐次冷调用耗时。 [内嵌基线](https://github.com/ZHYX91/weftext/actions/runs/46978848210) · [Engine 设备结果](https://github.com/ZHYX91/weftext/actions/runs/46991271362/job/143880567051)
+
+选择 `run_storage_capability` 或把包含工作流关注路径变更的准确候选推到 `test/android-storage-capability-*`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。
+
+夹具先创建一次性对象，再调用实际 Core 的 Android 只读接口。它检查独立的根目录租约、同挂载点内按 FD 相对打开、目录和文件原令牌读回、无效路径段和符号链接拒绝，并区分同名同字节替代件与保留的原件。系统允许创建硬链接时，夹具核验 Core 拒绝存在多个硬链接的文件。系统以 `EACCES` 或 `EPERM` 拒绝创建时，夹具记录原始 errno，并核验硬链接名称不存在。释放首个租约后，它在同一进程重新取得租约并再次读取原件。已部署 Core Profile、生产写入、设备重启、断电行为与 arm64 真机各有独立验收条件。
+
+API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`5c85456` 的 App 桥接夹具另在 Android 核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 
@@ -56,4 +88,6 @@ Windows SDK 本身仍读取当前用户已初始化的通用 console token 与 A
 
 实际阶段须分别记录：源静态检查；AAR/单元/lint；自有 headless AVD 的 OS 负例；真实 Core/JNI 离线编辑、原号恢复和导入导出；系统 IME 组合/选区/撤销、键盘、旋转、返回、进程重建、权限撤销、unknown 交付；双语实际 UI 与无障碍。未运行的阶段保持未验。模拟器须本工作区独占配置，不复用其他项目 AVD。
 
-依据：[Android 原生桥安全](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)、[SAF](https://developer.android.com/training/data-storage/shared/documents-files)、[SharedMemory](https://developer.android.com/reference/kotlin/android/os/SharedMemory)、[独立隔离绑定](https://developer.android.com/reference/android/content/Context#bindIsolatedService(android.content.Intent,int,java.lang.String,java.util.concurrent.Executor,android.content.ServiceConnection))、[AGP 8.13](https://developer.android.com/build/releases/agp-8-13-0-release-notes)。
+托管模拟器由 `test/android-emulator-*` 或手动 `run_emulator` 启用。独立设备作业绑定同次编译 APK，并核对实际 KVM、原 AVD、ADB 所有者、卸载和清退。`6de1a66` 在 API 35 x86_64 上通过七项探针及原进程清退。新增长期存储资格测试在同一测试 APK 上独立记录旧进程消失和同 UID 新进程的目录／文件身份读回、同名替换及测试原件清退。设备重启、断电和 Core 持久身份另有验收条件。 [原始托管运行](https://github.com/ZHYX91/weftext/actions/runs/46966657279)
+
+依据：[Android 原生桥安全](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)、[SAF](https://developer.android.com/training/data-storage/shared/documents-files)、[SharedMemory](https://developer.android.com/reference/kotlin/android/os/SharedMemory)、[独立隔离绑定](https://developer.android.com/reference/android/content/Context#bindIsolatedService(android.content.Intent,int,java.lang.String,java.util.concurrent.Executor,android.content.ServiceConnection))、[AGP 8.13](https://developer.android.com/build/releases/agp-8-13-0-release-notes)、[NDK Clang 目标](https://developer.android.com/ndk/guides/other_build_systems)、[Android 15 Bionic App 系统调用规则生成器](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/libc/tools/genseccomp.py)。

@@ -257,6 +257,39 @@ impl Core {
             serde_json::json!({"operationId":id,"status":if self.resolved(id)? {"resolved"} else {"recoveryPending"}}),
         )
     }
+
+    /// Read an admitted Save without disclosing any other operation or transferring
+    /// its writer. The caller owns the live surface and its pre-admission ID check.
+    pub fn live_ordered_save_status(&self, id: &str, session: &str) -> Result<serde_json::Value> {
+        self.check_live_ordered_save_scope(id, session)?;
+        self.local_operation_status(id)
+    }
+
+    /// Confirm the original durable terminal without materializing a delivery receipt.
+    pub fn live_ordered_save_terminal(&self, id: &str, session: &str) -> Result<bool> {
+        self.check_live_ordered_save_scope(id, session)?;
+        self.sync_local_owner()?;
+        Ok(self.operations.contains_key(id) && self.committed(id)? || self.resolved(id)?)
+    }
+
+    fn check_live_ordered_save_scope(&self, id: &str, session: &str) -> Result<()> {
+        self.check_actor_session(session)?;
+        valid_operation_id(id)?;
+        if let Some(plan) = self.operations.get(id)
+            && (plan.kind != "save"
+                || plan
+                    .file_save
+                    .as_ref()
+                    .is_none_or(|save| save.session_id != session || save.input_revision == 0))
+        {
+            return Err(CoreError::new(
+                "operationConflict",
+                UiMessage::error_core_original_scope_operation_transaction_identity_or_kind_differs(
+                ),
+            ));
+        }
+        Ok(())
+    }
     /// Independent current-document delivery; never re-saves source or needs
     /// the old Session. Stable original admission qualifies a moved owner.
     pub fn reopen_local_save(&mut self, id: &str) -> Result<(String, OpenedDocument)> {

@@ -10,18 +10,17 @@ Set WEFTEXT_SYNC_EVIDENCE_DIR to a new workspace output directory.
 """
 import uuid
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import copy
 import hashlib
 import json
 import os
 from pathlib import Path
-import sys
 import time
-import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from test_hosted import uid
+from _hosted_fixture import uid
 from test_sync_compound import SyncCompound, evidence_directory, physical_identity, tree_state
 
 
@@ -1291,12 +1290,4 @@ class SyncRevalidation(SyncCompound):
 
 
 if __name__ == '__main__':
-    available = {name for name in SyncRevalidation.__dict__ if name.startswith('test_sync_revalidation_')}
-    selected = set(sys.argv[2:])
-    unknown = selected - available
-    if unknown:
-        sys.exit('Unknown test selection: ' + ', '.join(sorted(unknown)))
-    if len(sys.argv) < 2 or not Path(sys.argv[1]).is_file():
-        sys.exit('Usage: test_sync_revalidation.py <candidate.exe> [exact_test_name ...]')
-    suite = unittest.TestSuite(SyncRevalidation(name) for name in sorted(selected or available))
-    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+    raise SystemExit(run_http_suite(SyncRevalidation))

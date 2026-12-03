@@ -5,3 +5,9 @@ dependencyResolutionManagement {
 }
 rootProject.name = "weftext-android"
 include(":host")
+if (providers.gradleProperty("weftextEngineJniRoot").isPresent) {
+    include(":engine")
+}
+if (providers.gradleProperty("weftextStorageJniRoot").isPresent) {
+    include(":storage")
+}

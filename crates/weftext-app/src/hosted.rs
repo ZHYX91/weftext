@@ -168,6 +168,26 @@ struct HostedState {
     host: Arc<str>,
     render_gate: Arc<tokio::sync::Semaphore>,
 }
+
+impl HostedState {
+    fn try_render_admission(
+        &self,
+        busy: impl FnOnce() -> ApiError,
+    ) -> Result<OwnedSemaphorePermit, ApiError> {
+        self.render_gate
+            .clone()
+            .try_acquire_owned()
+            .map_err(|error| match error {
+                tokio::sync::TryAcquireError::NoPermits => busy(),
+                tokio::sync::TryAcquireError::Closed => ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "compiler_unavailable",
+                    UiMessage::error_compile_service_unavailable(),
+                ),
+            })
+    }
+}
+
 struct HostedInner {
     core: Core,
     config: Config,
@@ -1055,7 +1075,7 @@ async fn preview(
     })
     .await?;
     // Queue capacity is bounded; await does not hold the authorization/writer lock.
-    let _permit = state.render_gate.try_acquire().map_err(|_| {
+    let permit = state.try_render_admission(|| {
         ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "busy",
@@ -1064,7 +1084,7 @@ async fn preview(
     })?;
     let output = worker_failure::observe_hosted_result(
         worker_failure::HostedContext::Preview,
-        render_worker_with(input, &state.workers).await,
+        render_worker_with(permit, input, &state.workers).await,
     );
     locked(&state, move |inner| {
         let (actor, session, _) = inner.session(&auth, &req.session_id)?;
@@ -1389,8 +1409,8 @@ impl HostedService {
             None => return Err("Non-loopback binding requires an explicit origin".into()),
         };
         let parsed = url::Url::parse(&origin)?;
-        if parsed.origin().ascii_serialization() != origin
-            || !matches!(parsed.scheme(), "http" | "https")
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.origin().ascii_serialization() != origin
             || (!address.ip().is_loopback()
                 && parsed.scheme() == "http"
                 && !config.allow_insecure_http)

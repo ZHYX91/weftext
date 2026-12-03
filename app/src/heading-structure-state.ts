@@ -93,6 +93,25 @@ export function headingTree(items: StructureHeading[]): HeadingEntry[] {
     }
     return result;
 }
+
+export function adjacentSectionTargets(tree: readonly HeadingEntry[]): Map<string, { up?: HeadingEntry; down?: HeadingEntry }> {
+    const byKey = new Map(tree.map(item => [item.key, item]));
+    const neighbors = new Map<string, { up?: HeadingEntry; down?: HeadingEntry }>();
+    for (const parent of tree) {
+        let previous: HeadingEntry | undefined;
+        for (const key of parent.children) {
+            const item = byKey.get(key);
+            if (item?.kind !== "heading") continue;
+            if (previous?.level === item.level && previous.range && !previous.generated && item.range && !item.generated) {
+                neighbors.set(previous.key, { ...neighbors.get(previous.key), down: item });
+                neighbors.set(item.key, { ...neighbors.get(item.key), up: previous });
+            }
+            previous = item;
+        }
+    }
+    return neighbors;
+}
+
 export function visibleHeadings(tree: HeadingEntry[], scope: string, collapsed: Set<string>, search: string, depth: number): {
     items: HeadingEntry[];
     matches: string[];

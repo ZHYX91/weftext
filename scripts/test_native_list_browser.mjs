@@ -26,6 +26,7 @@ try {
     const { locale } = await import('/src/ui-locale.ts')
     await import('/src/style.css')
     await import('/src/data-view.css')
+    await import('/src/ui-locale-default.ts');
     locale.set('zh-CN')
     const hash = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('')
     const int = value => ({ kind: 'int', value })

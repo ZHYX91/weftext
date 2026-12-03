@@ -1,29 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { QueryPanel } from "./query-panel";
 import { ProposalCloseGuard } from "./proposal-close-guard";
+import { LocalNavigation, selectLocalDocument } from "./local-navigation";
 import { LibraryCloseActivity } from "./library-native-close";
+import { LocalOpenedSessions } from "./local-opened-sessions";
+import { LocalBodyClose } from "./local-body-close";
 import { message, UiError, errorUiText, uiTextValue, displayMessage, uiDisplayParameter, joinUiText } from "./ui-locale";
-import { ApiError } from "./api-error";
+import { ApiError, apiErrorUiText } from "./api-error";
 import { DocumentSession, rebindCommittedSave, canRebindSaveAs, uniqueRetainedDrafts } from "./session";
 import { restoreBufferDisposition } from "./history-state";
 import { fileSaveReceipt, fileSaveFailure, type FileSaveReceipt } from "./file-save-result";
 import { originalCommitted, submitOriginal, TerminatedAttempt } from "./original-operation";
+import { LibrarySearchResults } from "./library-search";
 
 // Exercise the actual main consumers and WorkspaceTools methods. Substitute
 // transport, rendered DOM and editor construction, not transition decisions.
 const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ["chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "renderSidebar", "addDocument", "ownsOpenedSession", "retireUnownedSessions", "retireHandedOffWriters", "setComparisonTarget", "saveDocument", "pendingSave", "historyContext", "showDraftComparison"];
+const names = ["chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "runLocalNavigation", "renderSidebar", "addDocument", "trashedSource", "saveDocument", "saveState", "pendingSave", "documentCloseBaseId", "historyContext", "showDraftComparison"];
 const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ""));
 assert.equal(functions.length, names.length);
 const workspaceSource = ts.createSourceFile("workspace-tools.ts", readFileSync(new URL("./workspace-tools.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const workspaceClass = workspaceSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "WorkspaceTools") as ts.ClassDeclaration;
 assert.ok(workspaceClass);
-const methods = workspaceClass.members.filter(node => ts.isMethodDeclaration(node) && ["assertLibraryChange", "assertLibraryDeparture", "setLibrary"].includes(node.name.getText(workspaceSource)));
-assert.equal(methods.length, 3);
+const methods = workspaceClass.members.filter(node => ts.isMethodDeclaration(node) && ["assertLibraryChange", "assertLibraryDeparture", "setLibrary", "resetLibrarySearch", "observeLibrarySearchDraft", "noteSaved"].includes(node.name.getText(workspaceSource)));
+assert.equal(methods.length, 6);
 const compiled = ts.transpileModule(`${functions.map(node => node.getText(main)).join("\n")}\nclass WorkspaceScopePort { ${methods.map(node => node.getText(workspaceSource)).join("\n")} }\nglobalThis.WorkspaceScopePort = WorkspaceScopePort;`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
@@ -62,15 +67,15 @@ function fixture() {
     libraryCloseActivity: new LibraryCloseActivity(), uiMessage: message, UiError, displayMessage, uiDisplayParameter, uniqueRetainedDrafts, restoreBufferDisposition,
     inventory: original, query: "original filter", selectedFolder: "C:/original/folder",
     collapsed: new Set(["original-collapsed"]), contentSelections: new Set(["original-selection"]),
-    navigationContexts: new Map(), navigationGeneration: 0, documents: [current], current,
-    activeSourceOrigin: "original-origin", bodyCloseFrozen: false, sidebarComposing: false,
+    navigationContexts: new Map(), documents: [current], current,
+    activeSourceOrigin: "original-origin", bodyCloseParticipant: { frozen: false }, sidebarComposing: false, linuxControlledAuthor: false, linuxManagedSave: false,
     libraryResume: { remember() {} },
     pathDialog: async () => next.root, flushLiteral: async () => {}, prepareSwitch: async () => {},
+    selectLocalDocument, resolveNavigation: async () => { throw new Error("Unexpected resolved-document adoption"); },
     api: async () => next,
     normalize: (path: string) => path.replaceAll("\\", "/").toLowerCase(),
     readOnlySource: () => false, fileSaveFailure, flowScroll: null, flowHasProjection: false,
     persistDraft: async () => { effects.push("persist-draft"); },
-    releaseOpenedSession: async (id: string) => { released.push(id); },
     renderContent: () => { effects.push("content"); }, scheduleRender: () => { effects.push("schedule"); },
     toast: () => { effects.push("toast"); }, pendingCreation: null, pendingExtraction: undefined,
     showError: (error: unknown) => { throw error; },
@@ -82,12 +87,24 @@ function fixture() {
       setContext() { effects.push("set-layout"); },
     },
     DocumentSession: class { constructor() { effects.push("construct-session"); throw new Error("Unexpected editor allocation"); } },
-    structuredClone,
+    structuredClone, LibrarySearchResults,
   };
+  const openedSessions = new LocalOpenedSessions({
+    documents: () => context.documents,
+    closeActivity: context.libraryCloseActivity,
+    request: async (_path, { sessionId }) => { released.push(sessionId); return { released: true, sessionId }; },
+    reportReleaseFailure: reason => { throw new Error(uiTextValue(reason)); },
+  });
+  context.openedSessions = openedSessions;
   vm.createContext(context); vm.runInContext(compiled, context);
+  context.localNavigation = new LocalNavigation({
+    current: () => context.current, live: doc => context.documents.includes(doc),
+    owns: id => openedSessions.owns(id), release: id => openedSessions.release(id),
+  });
   const workspace: any = new context.WorkspaceScopePort();
   Object.assign(workspace, {
     closeGuard: new ProposalCloseGuard(), queryPanel: query, library: original,
+    librarySearch: new LibrarySearchResults("original search"), librarySearchScope: 0, librarySearchDrafts: new Map(),
     invalidateLibraryEnvironment() { effects.push("invalidate-environment"); },
     selectedDocumentChanged: async () => {},
   });
@@ -104,6 +121,7 @@ function fixture() {
     assert.deepEqual([...context.collapsed], before.collapsed); assert.deepEqual([...context.contentSelections], before.selection);
     assert.equal(context.activeSourceOrigin, before.origin);
     assert.equal(workspace.library, original); assert.equal(query.root, original.root);
+    assert.equal(workspace.librarySearch.needle, "original search"); assert.equal(workspace.librarySearchScope, 0);
   };
   const target = () => {
     const prior = { sessionId: "target-original", root: next.root, workspaceId: next.workspaceId, nodeId: "node", source: "base", path: "C:/next/note.typ" };
@@ -139,6 +157,7 @@ test("an admitted library change publishes the same library to main, WorkspaceTo
   const f = fixture(); await f.context.chooseLibrary();
   assert.equal(f.context.inventory, f.next); assert.equal(f.workspace.library, f.next);
   assert.equal(f.query.root, f.next.root); assert.equal(f.query.workspaceId, f.next.workspaceId);
+  assert.equal(f.workspace.librarySearch.needle, ""); assert.equal(f.workspace.librarySearchScope, 1);
   assert.equal(f.context.selectedFolder, null); assert.equal(f.context.query, ""); assert.equal(f.context.collapsed.size, 0);
   assert.equal(f.effects.filter(effect => effect === "sidebar").length, 1);
 });
@@ -211,6 +230,30 @@ test("activateDocument rechecks deferred inventory without adopting an unrelated
   assert.deepEqual(f.effects, []); assert.deepEqual(f.released, []);
 });
 
+for (const stage of ["prepare", "open"]) test(`a restored tab cannot reopen after navigation changes during ${stage}`, async () => {
+  const f = fixture(), { doc, prior } = f.target(), waiting = deferred<void>(), entered = deferred<void>();
+  doc.sourceTrashed = true;
+  f.context.inventory = { ...f.next, entries: [{ identityStatus: "admitted", nodeId: prior.nodeId }] };
+  const current = f.context.current;
+  const opened = { ...prior, sessionId: "restored-temporary" };
+  let reads = 0, adopted = false, confirmed = false;
+  f.context.prepareSwitch = async () => { if (stage === "prepare") { entered.resolve(); await waiting.promise; } };
+  f.context.api = async (route: string) => {
+    assert.equal(route, "/api/data/open"); reads++;
+    if (stage === "open") { entered.resolve(); await waiting.promise; }
+    return opened;
+  };
+  f.context.resolveNavigation = async () => { adopted = true; };
+  const navigation = f.context.runLocalNavigation((attempt: any) => f.context.selectDocument(attempt, doc), () => { confirmed = true; });
+  await entered.promise;
+  f.context.localNavigation.begin();
+  waiting.resolve(); await navigation;
+  assert.equal(adopted, false); assert.equal(confirmed, false);
+  assert.equal(f.context.current, current); assert.equal(doc.session.opened, prior);
+  assert.equal(reads, stage === "open" ? 1 : 0);
+  assert.deepEqual(f.released, stage === "open" ? [opened.sessionId] : []);
+});
+
 test("renderSidebar rejects a context mismatch before disposing the current contents or changing navigation layout", () => {
   const f = fixture(), originalContents = f.context.nodeContents;
   f.context.inventory = f.next; f.query.draftFlags.add("advanced");
@@ -251,7 +294,7 @@ test("activateDocument retains the exact original Session when navigation public
   f.query.draftFlags.add("advanced"); persistence.resolve();
   await assert.rejects(switching, (error: unknown) => error instanceof UiError);
   f.assertOriginal(before); assert.equal(doc.session.opened, fresh);
-  assert.equal(f.context.ownsOpenedSession(fresh.sessionId), true);
+  assert.equal(f.context.openedSessions.owns(fresh.sessionId), true);
   assert.equal(f.context.navigationContexts.get(doc), saved); assert.equal(JSON.stringify(saved), serialized);
   assert.deepEqual(f.released, []);
   assert.deepEqual(f.effects, ["acknowledge-save", "clear-tokens", "invalidate-document"]);
@@ -301,7 +344,7 @@ test("saveDocument retains its exact committed receipt and adopted Session when 
   assert.ok(request); assert.ok(validated); assert.equal(doc.lastSave, request);
   assert.equal(request.receipt, validated); assert.deepEqual(validated, receipt);
   assert.equal(request.operationId, receipt.operationId); assert.equal(request.deliverySessionId, opened.sessionId);
-  assert.equal(doc.session.opened, opened); assert.equal(f.context.ownsOpenedSession(opened.sessionId), true);
+  assert.equal(doc.session.opened, opened); assert.equal(f.context.openedSessions.owns(opened.sessionId), true);
   assert.equal(doc.session.savePending, false); assert.deepEqual(f.released, []);
   assert.deepEqual(routes, ["/api/save", "/api/library/open"]);
   assert.equal(f.effects.includes("sidebar"), false);
@@ -336,6 +379,149 @@ test("saveDocument clears a resolved original attempt while retaining its typed 
   assert.equal(session.opened, prior); assert.deepEqual(f.released, []);
 });
 
+test("GTK saves the acknowledged Query input and checks the same operation while retaining later edits", async () => {
+  const f = fixture();
+  const prior = { sessionId: "gtk-writer", root: "/library", workspaceId: "library", nodeId: "note", source: "before", baseId: "old-base", path: "/library/note.typ", kind: "managed" };
+  const session = new DocumentSession(prior), source = '#metadata((kind: "weftext.query")) <weftext-query-one>';
+  session.edit(source);
+  const doc = { session, writing: { state: { composing: false }, settleForSessionChange: async () => {} }, editor: { clearTokens() {} }, sourceTrashed: false };
+  const document = { ...prior, source, baseId: "saved-base" };
+  const frozen = { sessionId: prior.sessionId, baseId: prior.baseId, source, operationId: "reserved-save", inputRevision: 1 };
+  const routes: string[] = [], checkpoints: string[] = [];
+  let knownCommit = false;
+  Object.assign(f.context, {
+    linuxControlledAuthor: true, linuxManagedSave: true, current: doc, documents: [doc],
+    historyPanel: { hasPending: () => false }, historyContext: () => ({}), refreshChrome() {},
+    operationId: () => assert.fail("Use the existing Query reservation"), originalCommitted, submitOriginal, ApiError, apiErrorUiText, fileSaveReceipt, rebindCommittedSave,
+    persistDraft: async () => {
+      checkpoints.push(session.source);
+      session.acknowledgeDraft(session.source, session.serial, session.issueDraftRevision());
+    },
+    api: async (route: string, payload: object) => {
+      routes.push(route);
+      const body = structuredClone(payload);
+      if (route === "/api/query/definition/pending") {
+        assert.deepEqual(body, { sessionId: prior.sessionId, source, serial: 1 });
+        return { operationId: frozen.operationId, queryState: "reserved" };
+      }
+      if (route === "/api/save") {
+        assert.deepEqual(body, frozen);
+        throw new ApiError("nativeLocalResultUnknown", message("error.nativeLocalResultUnknown"));
+      }
+      if (route === "/api/operations/status") {
+        assert.deepEqual(body, { operationId: frozen.operationId, sessionId: prior.sessionId });
+        return knownCommit
+          ? { operationId: frozen.operationId, status: "committed", path: document.path, baseId: document.baseId, committedSource: source, document, documentSourceMatchesCommit: true }
+          : { operationId: frozen.operationId, status: "unknown" };
+      }
+      assert.equal(route, "/api/operations/settle");
+      assert.deepEqual(body, {
+        operationId: frozen.operationId, requestKind: "save",
+        wireDigest: createHash("sha256").update(JSON.stringify(frozen)).digest("hex"),
+      });
+      return { operationId: frozen.operationId, status: "unknown" };
+    },
+  });
+  await assert.rejects(f.context.saveDocument(doc), (error: unknown) => error instanceof ApiError && error.code === "nativeLocalResultUnknown");
+  assert.equal(uiTextValue(f.context.saveState(doc)), uiTextValue(message("shell.saveResultAwaitingConfirmation")));
+  session.edit("later input");
+  knownCommit = true;
+  await f.context.saveDocument(doc);
+  assert.deepEqual(routes, ["/api/query/definition/pending", "/api/save", "/api/operations/status", "/api/operations/settle", "/api/operations/status"]);
+  assert.deepEqual(checkpoints, [source, "later input"]);
+  assert.equal(session.opened, document);
+  assert.equal(session.baseSource, source);
+  assert.equal(session.source, "later input");
+  assert.equal(session.dirty, true);
+  assert.equal(f.released.length, 0);
+  assert.ok(!f.effects.includes("invalidate-environment"));
+});
+
+test("GTK keeps conflicts in the original Draft and does not open or release comparison sessions", async () => {
+  for (const recoveredDraftConflict of [true, false]) {
+    const f = fixture();
+    const prior = { sessionId: "gtk-writer", root: "/library", workspaceId: "library", nodeId: "note", source: "before", baseId: "old-base", path: "/library/note.typ", kind: "managed", recoveredDraftConflict };
+    const session = new DocumentSession(prior); session.edit("preserved input");
+    const doc = { session, writing: { state: { composing: false }, settleForSessionChange: async () => {} }, sourceTrashed: false };
+    const routes: string[] = [];
+    Object.assign(f.context, {
+      linuxControlledAuthor: true, linuxManagedSave: true, current: doc, documents: [doc],
+      historyPanel: { hasPending: () => false }, historyContext: () => ({}), refreshChrome() {},
+      showDraftComparison: () => assert.fail("GTK Save cannot open a second session"),
+      operationId: () => "gtk-save", originalCommitted, submitOriginal, ApiError, apiErrorUiText, fileSaveReceipt, rebindCommittedSave,
+      persistDraft: async () => session.acknowledgeDraft(session.source, session.serial, session.issueDraftRevision()),
+      api: async (route: string) => {
+        routes.push(route);
+        assert.equal(route, "/api/save");
+        return { operationId: "gtk-save", status: "saved", path: prior.path, baseId: "saved-base", committedSource: session.source,
+          document: { ...prior, sessionId: "unexpected-session", source: session.source, baseId: "saved-base" }, documentSourceMatchesCommit: true };
+      },
+    });
+    await assert.rejects(f.context.saveDocument(doc), (error: unknown) => error instanceof ApiError
+      && error.code === (recoveredDraftConflict ? "draftConflict" : "committedDeliveryPending"));
+    assert.deepEqual(routes, recoveredDraftConflict ? [] : ["/api/save"]);
+    assert.equal(session.opened, prior);
+    assert.equal(session.source, "preserved input");
+    assert.equal(session.lastDraftSource, "preserved input");
+    assert.equal(f.released.length, 0);
+  }
+});
+
+test("GTK can close after exact commit delivery fails only with a fresh proof of the live Draft", async () => {
+  const f = fixture();
+  const prior = { sessionId: "gtk-writer", root: "/library", workspaceId: "library", nodeId: "note", source: "before", baseId: "old-base", path: "/library/note.typ", kind: "managed" };
+  const session = new DocumentSession(prior); session.edit("newer editor input");
+  const attempt = { operationId: "gtk-save", source: "committed input", sourcePath: prior.path, sessionId: prior.sessionId };
+  const receipt = fileSaveReceipt({ operationId: attempt.operationId, status: "committed", path: prior.path, baseId: "committed-base",
+    documentError: { code: "deliveryUnavailable", explanation: message("common.unavailable"), diagnostics: [], causes: [] },
+  }, attempt);
+  const doc = {
+    session, lastSave: { ...attempt, receipt: undefined as FileSaveReceipt | undefined },
+    editor: { source: session.source, generation: 0, composing: false, freezeForClose: () => true, thawAfterClose() {} },
+    writing: { state: { pending: false, composing: false, busy: false, error: null, mapCurrent: false }, assertCloseReady() {}, settleForSessionChange: async () => {}, freezeForClose: () => true, thawAfterClose() {} },
+    queries: { hasUnappliedAuthorInputs: false, freezeForClose: () => true, thawAfterClose() {} },
+    authoringAssets: { assertCloseReady() {}, freezeForClose: () => true, thawAfterClose() {} },
+  };
+  Object.assign(f.context, { linuxControlledAuthor: true, linuxManagedSave: true, originalCommitted });
+  const checkpointBases: string[] = [];
+  let confirmed = false;
+  const bodyClose = new LocalBodyClose({
+    documents: () => [doc],
+    closeBaseId: f.context.documentCloseBaseId,
+    persistDraft: async (_doc, baseId) => {
+      checkpointBases.push(baseId);
+      session.acknowledgeDraft(session.source, session.serial, session.issueDraftRevision());
+    },
+    sourceDigest: async source => createHash("sha256").update(source).digest("hex"),
+    prepareDocumentClose: async (_close, body) => {
+      assert.equal(body.baseId, receipt.baseId);
+      assert.equal(body.inputId, session.inputId);
+      if (!confirmed) throw new UiError(message("shell.closeRecoveryUnconfirmed"));
+      return { ...body, evidence: "authorDraft", recordDigest: "d".repeat(64) };
+    },
+    editorReadOnly: () => false,
+    resumeRender() {},
+  });
+  const close = { surfaceId: "window", surfaceEpoch: "original", closeAttemptId: "close" };
+  await assert.rejects(bodyClose.prepare(close));
+  assert.deepEqual(checkpointBases, []);
+  doc.lastSave.receipt = receipt;
+  assert.equal(uiTextValue(f.context.saveState(doc)), uiTextValue(message("shell.committedDeliveryIncomplete")));
+  await assert.rejects(bodyClose.prepare(close));
+  assert.equal(bodyClose.freeze(close), false);
+  confirmed = true;
+  const [proof] = await bodyClose.prepare(close);
+  assert.equal(proof.baseId, receipt.baseId);
+  assert.equal(proof.sourceDigest, createHash("sha256").update(session.source).digest("hex"));
+  assert.equal(session.baseId, prior.baseId);
+  assert.equal(session.lastDraftSource, "newer editor input");
+  assert.deepEqual(checkpointBases, [receipt.baseId, receipt.baseId]);
+  doc.lastSave = { ...doc.lastSave };
+  assert.equal(bodyClose.freeze(close), false);
+  await bodyClose.prepare(close);
+  assert.equal(bodyClose.freeze(close), true);
+});
+
 test("activateDocument publishes an admitted file context without another writer or replacing independent node browsing", async () => {
   const f = fixture(), { doc, saved, prior } = f.target(), serialized = JSON.stringify(saved);
   const nodeFolder = f.context.selectedFolder, nodeSelection = [...f.context.contentSelections];
@@ -351,7 +537,7 @@ test("activateDocument publishes an admitted file context without another writer
   assert.deepEqual([...f.context.contentSelections], nodeSelection);
   assert.notEqual(f.context.navigationContexts.get(doc), saved); assert.equal(JSON.stringify(saved), serialized);
   assert.equal(f.context.navigationContexts.get(doc).inventory, latest);
-  assert.equal(doc.session.opened, fresh); assert.equal(f.context.ownsOpenedSession(fresh.sessionId), true);
+  assert.equal(doc.session.opened, fresh); assert.equal(f.context.openedSessions.owns(fresh.sessionId), true);
   assert.deepEqual(f.released, []); assert.equal(f.effects.includes("focus"), true);
 });
 
@@ -370,8 +556,8 @@ test("replacing a comparison retires only unowned result Sessions and keeps the 
   await f.context.activateDocument(doc);
   assert.deepEqual(f.released, [first.sessionId, "comparison-1"]);
   assert.equal(doc.session.opened, prior);
-  assert.equal(f.context.ownsOpenedSession(prior.sessionId), true);
-  assert.equal(f.context.ownsOpenedSession(next.sessionId), true);
+  assert.equal(f.context.openedSessions.owns(prior.sessionId), true);
+  assert.equal(f.context.openedSessions.owns(next.sessionId), true);
 });
 
 test("SaveAs retires the original writer only after newer target input is acknowledged", async () => {

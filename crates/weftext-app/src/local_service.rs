@@ -18,6 +18,8 @@ use std::{
     },
 };
 
+pub mod native;
+
 /// An explicit document locator; Core still qualifies identity and restores Draft.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -133,7 +135,7 @@ impl LocalService {
         // operation, including when its waiting future is cancelled.
         let data_dir = options.data_dir;
         let existing = existing.map(|(physical, device)| (physical.to_owned(), device.to_owned()));
-        let (mut core, data, listener) =
+        let (core, data, listener) =
             open_core_with_listener(listener, opening_guard, move || match existing {
                 #[cfg(windows)]
                 Some((physical, device)) => {
@@ -147,45 +149,8 @@ impl LocalService {
                 None => api::host_environment::open_core(data_dir),
             })
             .await?;
-        let initial = options
-            .initial_document
-            .map(|document| {
-                let path = std::path::absolute(document.path)?;
-                let root = document.root.map(std::path::absolute).transpose()?;
-                let opened = core.open(path, root).map_err(io::Error::other)?;
-                serde_json::to_value(opened).map(Arc::new).map_err(|error| {
-                    let mut error = api::CoreError::from(error);
-                    error.explanation =
-                        weftext_messages::UiMessage::error_local_service_document_encoding_failed();
-                    io::Error::other(error)
-                })
-            })
-            .transpose()?;
         let port = listener.local_addr()?.port();
-        let token = format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
-        let state = api::AppState {
-            draft_lane: Default::default(),
-            core: Arc::new(Mutex::new(core)),
-            token: Arc::from(token.as_str()),
-            port,
-            locations: Arc::new(Mutex::new(HashMap::new())),
-            renders: Arc::new(Mutex::new(HashMap::new())),
-            editor_versions: Arc::new(Mutex::new(HashMap::new())),
-            exports: Arc::new(Mutex::new(api::export_api::ExportStore::with_legacy_root(
-                data.join("legacy-office"),
-            ))),
-            native_status: Default::default(),
-            render_gate: Arc::new(tokio::sync::Semaphore::new(1)),
-            sync_remote: Arc::new(Mutex::new(api::remote_sync::Store::default())),
-            initial,
-        };
-        if let Some(document) = state.initial.as_ref() {
-            api::remember(&state, document).map_err(io::Error::other)?;
-        }
+        let state = app_state(core, data, options.initial_document, port)?;
         let admitting = Arc::new(AtomicBool::new(true));
         let router = router(state.clone()).layer(middleware::from_fn_with_state(
             admitting.clone(),
@@ -194,7 +159,7 @@ impl LocalService {
         Ok(Self {
             listener,
             router,
-            browser_url: format!("http://127.0.0.1:{port}/#token={token}"),
+            browser_url: format!("http://127.0.0.1:{port}/#token={}", state.token),
             state,
             admitting,
         })
@@ -240,17 +205,85 @@ impl LocalService {
             .with_graceful_shutdown(async move {
                 shutdown.await;
                 admitting.store(false, Ordering::Release);
-                close_jobs(&stopping_state);
+                close_jobs(&stopping_state, api::work::fault);
             })
             .await;
         let http_drained = tails.drain().await;
-        close_jobs(&self.state);
+        close_jobs(&self.state, api::work::fault);
         let drained = api::work::registry().drain().await;
         ServiceStopped {
             core: self.state.core,
             outcome: result.and(http_drained).and(drained),
         }
     }
+}
+
+fn app_state(
+    core: weftext_core::Core,
+    data: PathBuf,
+    initial_document: Option<InitialDocument>,
+    port: u16,
+) -> io::Result<api::AppState> {
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let mut state = api::AppState {
+        draft_lane: Default::default(),
+        core: Arc::new(Mutex::new(core)),
+        token: Arc::from(token.as_str()),
+        port,
+        locations: Arc::new(Mutex::new(HashMap::new())),
+        renders: Arc::new(Mutex::new(HashMap::new())),
+        editor_versions: Arc::new(Mutex::new(HashMap::new())),
+        exports: Arc::new(Mutex::new(api::export_api::ExportStore::with_legacy_root(
+            data.join("legacy-office"),
+        ))),
+        native_status: Default::default(),
+        render_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+        sync_remote: Arc::new(Mutex::new(api::remote_sync::Store::default())),
+        initial: None,
+    };
+    if let Some(document) = initial_document {
+        let mut core = state
+            .core
+            .lock()
+            .map_err(|_| io::Error::other("Core is unavailable"))?;
+        state.initial = Some(hydrate_initial_document(
+            &state,
+            &mut core,
+            document,
+            |_| Ok(()),
+        )?);
+    }
+    Ok(state)
+}
+
+fn hydrate_initial_document(
+    state: &api::AppState,
+    core: &mut weftext_core::Core,
+    initial: InitialDocument,
+    validate_opened: impl FnOnce(&weftext_core::OpenedDocument) -> io::Result<()>,
+) -> io::Result<Arc<serde_json::Value>> {
+    let path = std::path::absolute(initial.path)?;
+    let root = initial.root.map(std::path::absolute).transpose()?;
+    let opened = core.open(path, root).map_err(io::Error::other)?;
+    let hydrated = validate_opened(&opened).and_then(|()| {
+        let document = serde_json::to_value(&opened).map_err(|error| {
+            let mut error = api::CoreError::from(error);
+            error.explanation =
+                weftext_messages::UiMessage::error_local_service_document_encoding_failed();
+            io::Error::other(error)
+        })?;
+        api::remember_with_core(state, core, &document).map_err(io::Error::other)?;
+        Ok(Arc::new(document))
+    });
+    if hydrated.is_err() {
+        core.close_session(&opened.session_id)
+            .map_err(io::Error::other)?;
+    }
+    hydrated
 }
 
 async fn open_core_with_listener<G, F>(
@@ -273,14 +306,14 @@ where
     Ok((core, data, listener))
 }
 
-fn close_jobs(state: &api::AppState) {
+fn close_jobs(state: &api::AppState, fault: impl Fn()) {
     match state.exports.lock() {
         Ok(mut exports) => exports.close(),
-        Err(_) => api::work::fault(),
+        Err(_) => fault(),
     }
     match state.sync_remote.lock() {
         Ok(mut sync) => sync.close(),
-        Err(_) => api::work::fault(),
+        Err(_) => fault(),
     }
 }
 
@@ -303,6 +336,13 @@ pub(crate) async fn admit_request(
 }
 
 fn router(state: api::AppState) -> Router {
+    business_routes()
+        .fallback(api::assets)
+        .layer(middleware::from_fn_with_state(state.clone(), api::boundary))
+        .with_state(state)
+}
+
+fn business_routes() -> Router<api::AppState> {
     let routes = Router::new()
         .merge(api::writing_api::router())
         .merge(api::client_preferences_api::router())
@@ -344,12 +384,8 @@ fn router(state: api::AppState) -> Router {
         .route("/api/link/resolve", post(api::link_resolve))
         .route("/api/recovery", get(api::recovery))
         .route("/api/recovery/inspect", post(api::inspect_recovery))
-        .route("/api/recovery/resolve", post(api::resolve_recovery))
-        .fallback(api::assets);
-    api::query_runs::attach(routes, "/api/query")
-        .layer(DefaultBodyLimit::max(96 * 1024 * 1024))
-        .layer(middleware::from_fn_with_state(state.clone(), api::boundary))
-        .with_state(state)
+        .route("/api/recovery/resolve", post(api::resolve_recovery));
+    api::query_runs::attach(routes, "/api/query").layer(DefaultBodyLimit::max(96 * 1024 * 1024))
 }
 
 #[cfg(all(test, windows))]

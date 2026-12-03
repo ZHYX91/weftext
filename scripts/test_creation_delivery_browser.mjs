@@ -206,10 +206,10 @@ async function libraryCase() {
   await intercept("**/api/library/create", async route => { requests.push(route.request().postDataJSON());
     const response = await route.fetch(); assert.equal(response.status(), 200); arm.active = true; await route.fulfill({ response }); });
   const open = async () => { await workspaceCommand(page, "file", "创建资料库");
-    const panel = page.getByRole("dialog", { name: "创建资料库与文档排版语言", exact: true }); await panel.waitFor(); return panel; };
+    const panel = page.getByRole("dialog", { name: "创建资料库", exact: true }); await panel.waitFor(); return panel; };
   let panel = await open();
   await panel.getByRole("textbox", { name: "新资料库完整路径", exact: true }).fill(path.join(out, "UI-Created-Library"));
-  await panel.getByRole("combobox", { name: "根节点初始内容", exact: true }).selectOption("blank");
+  await panel.getByRole("combobox", { name: "首页笔记内容", exact: true }).selectOption("blank");
   await click("预览创建", panel); await click("创建资料库", panel);
   await panel.getByRole("status").filter({ hasText: "原操作" }).waitFor();
   const original = await retained(); assert.ok(original.request && original.receipt);
@@ -218,7 +218,7 @@ async function libraryCase() {
   const tabs = await page.locator(".document-tab").count(), proof = await inputY();
   panel = await open(); assert.deepEqual((await retained()).request, original.request);
   assert.equal((await retained()).receipt.operationId, original.receipt.operationId);
-  await click("确认同一创建操作", panel); await panel.waitFor({ state: "hidden" });
+  await click("继续处理上一次创建", panel); await panel.waitFor({ state: "hidden" });
   assert.equal(await retained(), null); assert.equal(requests.length, 1);
   assert.equal(await page.locator(".document-tab").count(), tabs); await expectSource(proof.after.source); await undoRedo(proof);
   return { operationId: original.request.operationId, request: original.request, receipt: original.receipt, tabs, authorPosts: requests.length };
@@ -265,7 +265,7 @@ async function saveAsCase(f, mode) {
     assert.equal(await page.locator(".document-error.session-error").count(), 0);
     const journalBefore = Object.fromEntries(await Promise.all(["plan", "commit"].map(async suffix => [suffix, sha(await readFile(journal(original.operationId, suffix)))])));
     await click("查询这次另存为原结果", page.locator(".save-as-delivery"));
-    const fact = page.getByRole("dialog", { name: "另存为原提交事实", exact: true });
+    const fact = page.getByRole("dialog", { name: "上一次另存为的结果", exact: true });
     assert.match(await fact.innerText(), new RegExp(original.operationId)); assert.match(await fact.innerText(), /documentError/); await click("关闭", fact);
     await click("结束这次交付等待，继续当前稿", page.locator(".save-as-delivery"));
     await page.locator(".save-as-delivery").filter({ hasText: "本次界面交付等待已结束" }).waitFor();
@@ -369,13 +369,13 @@ async function historyCase(f, mode) {
     // from the UI proposal. Complete its explicit UI review before preparing
     // the restore and before holding the later, separately injected D result.
     await click("比较并合并", page.locator(".document-conflict"));
-    const setupReview = page.getByRole("dialog", { name: "比较草稿与磁盘内容", exact: true });
+    const setupReview = page.getByRole("dialog", { name: "比较草稿与当前文件", exact: true });
     const setupResolution = page.waitForResponse(response => response.url().endsWith("/api/draft/resolve"));
-    await click("应用合并后的草稿", setupReview);
+    await click("把合并结果放入草稿", setupReview);
     const setupResponse = await setupResolution; assert.equal(setupResponse.status(), 200, await setupResponse.text());
     await setupReview.waitFor({ state: "hidden" });
     await page.locator(".document-conflict").waitFor({ state: "hidden" });
-    await page.getByText("已应用明确合并的草稿，保存后才会写入磁盘。", { exact: true }).waitFor();
+    await page.getByText("已更新草稿。请点“保存”把合并结果写入文件。", { exact: true }).waitFor();
     await expectSource(f.sourceS);
     await intercept("**/api/operations/status", async route => {
       if (route.request().postDataJSON().operationId === original?.operationId && !draftInjected) {

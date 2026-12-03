@@ -3,24 +3,28 @@ disposable fixtures, retained for diagnosis; no desktop or external service.
 """
 from _cli_serve import serve_command
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import base64
 import copy
 import hashlib
 import json
 from pathlib import Path
 import secrets
-import sys
 import tempfile
 import time
 import unittest
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from test_hosted import EXE, Server, uid
+from _hosted_fixture import Server, uid
 
 def sha(data): return hashlib.sha256(data).hexdigest()
 
 class RemoteSync(unittest.TestCase):
+    def __init__(self, methodName, *, executable):
+        super().__init__(methodName)
+        self.executable = executable
+
     @classmethod
     def setUpClass(cls):
         cls.evidence = Path(tempfile.mkdtemp(prefix='weftext-remote-sync-'))
@@ -28,8 +32,8 @@ class RemoteSync(unittest.TestCase):
 
     def setUp(self):
         self.folder = self.evidence / self._testMethodName; self.folder.mkdir()
-        self.a = Server(['--data-dir',str(self.folder/'state-a')]); self.addCleanup(lambda:self.a.close())
-        self.b = Server(['--data-dir',str(self.folder/'state-b')]); self.addCleanup(lambda:self.b.close())
+        self.a = Server(self.executable, ['--data-dir',str(self.folder/'state-a')]); self.addCleanup(lambda:self.a.close())
+        self.b = Server(self.executable, ['--data-dir',str(self.folder/'state-b')]); self.addCleanup(lambda:self.b.close())
         self.ra, self.rb = self.folder/'a', self.folder/'b'
         self.local(self.a,'/api/library/create',path=str(self.ra),operationId=uid())
         self.note = created_document(self.local(self.a,'/api/note/create',root=str(self.ra),parent=str(self.ra),name='Note',operationId=uid()))
@@ -43,7 +47,7 @@ class RemoteSync(unittest.TestCase):
             'users':{name:{'enabled':True,'tokenSha256':sha(self.tokens[name].encode()),'syncOwner':name.startswith('owner'),
                      'grants':{'shared':{'read':True,'write':True,'history':True,'download':True}}} for name in ['owner','owner2','author']}}
         self.config_path=self.folder/'server.json'; self.config_path.write_text(json.dumps(self.config),encoding='utf-8')
-        self.server = Server(['--data-dir',str(self.folder/'relay-state'),'--server-config',str(self.config_path)],hosted=True)
+        self.server = Server(self.executable, ['--data-dir',str(self.folder/'relay-state'),'--server-config',str(self.config_path)],hosted=True)
         self.addCleanup(lambda:self.server.close())
 
     def local(self, server, route, expected=200, **data):
@@ -127,7 +131,7 @@ class RemoteSync(unittest.TestCase):
         final={'ticket':new['ticket'],'offset':65536,'bytes':base64.b64encode(data[65536:]).decode()}
         done=self.remote('sync/append',final);self.assertTrue(done['complete']);self.assertEqual(done,self.remote('sync/append',final))
         self.remote('sync/append',{**final,'bytes':base64.b64encode(b'X'*len(data[65536:])).decode()},expected=400)
-        self.server.close();self.server=Server(['--data-dir',str(self.folder/'relay-state'),'--server-config',str(self.config_path)],hosted=True)
+        self.server.close();self.server=Server(self.executable, ['--data-dir',str(self.folder/'relay-state'),'--server-config',str(self.config_path)],hosted=True)
         self.remote('sync/append',final,expected=404)
         complete=self.remote('sync/upload',{'identity':self.identity,'record':record});self.assertTrue(complete['complete']);self.assertIsNone(complete['ticket'])
         damaged={'manifest':False,'id':sha(b'good'),'bytes':4}
@@ -171,7 +175,7 @@ class RemoteSync(unittest.TestCase):
         self.server.close(); self.a.close()
         self.config['root']=str(self.ra);self.config['files']['shared']['path']='Note/Note.typ'
         self.config_path.write_text(json.dumps(self.config),encoding='utf-8')
-        self.server=Server(['--data-dir',str(self.folder/'state-a'),'--server-config',str(self.config_path)],hosted=True)
+        self.server=Server(self.executable, ['--data-dir',str(self.folder/'state-a'),'--server-config',str(self.config_path)],hosted=True)
         doc=self.remote('open',{'resource':'shared'},actor='author')
         source=doc['source']+'\n服务端作者保存'
         result=self.remote('save',{'sessionId':doc['sessionId'],'baseId':doc['baseId'],'source':source,'operationId':uid()},actor='author')
@@ -238,7 +242,7 @@ class RemoteSync(unittest.TestCase):
         # A stopped partial blob is not a complete reusable immutable record.
         completed=start();self.assertEqual(finished(completed,'complete')['recordsDone'],1)
         self.assertEqual(chunks,[0,0,65536]);self.assertFalse(self.rb.exists())
-        self.b.close();self.b=Server(['--data-dir',str(self.folder/'state-b')])
+        self.b.close();self.b=Server(self.executable, ['--data-dir',str(self.folder/'state-b')])
         self.assertEqual(self.local(self.b,'/api/sync/remote/job',requestId=completed)['status'],'unknown')
         finished(start(),'complete');self.assertEqual(chunks,[0,0,65536]);self.assertFalse(self.rb.exists())
 
@@ -246,16 +250,17 @@ class RemoteSync(unittest.TestCase):
         self.server.close()
         changed=copy.deepcopy(self.config);changed['syncIdentity']={**self.identity,'workspaceId':uid()}
         self.config_path.write_text(json.dumps(changed),encoding='utf-8')
-        rejected=subprocess.run(serve_command(str(EXE), ['--data-dir', str(self.folder / 'relay-state'), '--server-config', str(self.config_path)]),capture_output=True,text=True,encoding='utf-8',timeout=20,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        rejected=subprocess.run(serve_command(str(self.executable), ['--data-dir', str(self.folder / 'relay-state'), '--server-config', str(self.config_path)]),capture_output=True,text=True,encoding='utf-8',timeout=20,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         self.assertNotEqual(rejected.returncode,0);self.assertIn('Persisted sync pairing',rejected.stderr)
         legacy=copy.deepcopy(self.config);legacy.pop('syncIdentity')
         for user in legacy['users'].values():user['syncOwner']=False
         self.config_path.write_text(json.dumps(legacy),encoding='utf-8')
-        self.server=Server(['--data-dir',str(self.folder/'legacy-state'),'--server-config',str(self.config_path)],hosted=True)
+        self.server=Server(self.executable, ['--data-dir',str(self.folder/'legacy-state'),'--server-config',str(self.config_path)],hosted=True)
         self.server.close();self.config_path.write_text(json.dumps(self.config),encoding='utf-8')
-        self.server=Server(['--data-dir',str(self.folder/'legacy-state'),'--server-config',str(self.config_path)],hosted=True)
+        self.server=Server(self.executable, ['--data-dir',str(self.folder/'legacy-state'),'--server-config',str(self.config_path)],hosted=True)
         self.remote('sync/status',{'identity':self.identity},expected=404)
         self.policy(lambda users:users['owner'].update(syncOwner=True))
         self.assertEqual(self.remote('sync/status',{'identity':self.identity})['identity'],self.identity)
 
-if __name__=='__main__': unittest.main(argv=[sys.argv[0]],verbosity=2)
+if __name__ == '__main__':
+    raise SystemExit(run_http_suite(RemoteSync))

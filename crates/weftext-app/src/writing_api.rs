@@ -498,6 +498,11 @@ pub(crate) async fn fonts() -> ApiResult {
 /// This route delivers only the fixed admitted distribution fonts. Ordinary
 /// library resources use their separate Core delivery boundary.
 pub(crate) fn font_asset(name: &str) -> Option<Response> {
+    let (content_type, bytes) = font_asset_parts(name)?;
+    Some(([(header::CONTENT_TYPE, content_type)], Body::from(bytes)).into_response())
+}
+
+pub(crate) fn font_asset_parts(name: &str) -> Option<(&'static str, &'static [u8])> {
     if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
         return None;
     }
@@ -511,7 +516,7 @@ pub(crate) fn font_asset(name: &str) -> Option<Response> {
     } else {
         "text/plain; charset=utf-8"
     };
-    Some(([(header::CONTENT_TYPE, content_type)], Body::from(bytes)).into_response())
+    Some((content_type, bytes))
 }
 
 /// Closed validation failures shared by the HTTP and Core-call boundaries.
@@ -644,13 +649,14 @@ pub(crate) fn observe_snapshot(
     serial: u64,
     source_hash: Option<&str>,
 ) -> Result<(), SnapshotError> {
-    location(state, session_id)?;
-    validate_source(source, source_hash)?;
-    let mut versions = state
-        .editor_versions
-        .lock()
-        .map_err(|_| SnapshotError::EditorUnavailable)?;
-    observe_version(&mut versions, session_id, source, serial)
+    super::with_session_location(state, session_id, |_| {
+        validate_source(source, source_hash)?;
+        let mut versions = state
+            .editor_versions
+            .lock()
+            .map_err(|_| SnapshotError::EditorUnavailable)?;
+        observe_version(&mut versions, session_id, source, serial)
+    })?
 }
 
 /// Check again after worker latency. An earlier request cannot publish a patch
@@ -662,13 +668,14 @@ pub(crate) fn check_snapshot(
     serial: u64,
     source_hash: Option<&str>,
 ) -> Result<(), SnapshotError> {
-    location(state, session_id)?;
-    validate_source(source, source_hash)?;
-    let versions = state
-        .editor_versions
-        .lock()
-        .map_err(|_| SnapshotError::EditorUnavailable)?;
-    exact_version(&versions, session_id, source, serial)
+    super::with_session_location(state, session_id, |_| {
+        validate_source(source, source_hash)?;
+        let versions = state
+            .editor_versions
+            .lock()
+            .map_err(|_| SnapshotError::EditorUnavailable)?;
+        exact_version(&versions, session_id, source, serial)
+    })?
 }
 
 #[derive(Deserialize)]
@@ -753,7 +760,7 @@ async fn edit(
         let environment = style_environment(&state, &req.session_id).await?;
         let original_loc = loc.clone();
         let source = req.source.clone();
-        let (frozen, guards, cut_id) = core_call(&state, move |core| {
+        let ((frozen, guards, cut_id), cut_evidence) = capture_readonly(&state, move |capture| {
             let expected = loc
                 .path
                 .parent()
@@ -764,7 +771,7 @@ async fn edit(
                     )
                 })?
                 .join("weftext-endnotes.typ");
-            let resources = core.managed_resource_snapshot(&loc.root, &loc.path)?;
+            let resources = capture.managed_resource(&loc.root, &loc.path)?;
             let module = resources
                 .into_iter()
                 .find(|resource| same_path(Path::new(&resource.path), &expected))
@@ -778,7 +785,7 @@ async fn edit(
                         UiMessage::error_api_writing_owned_endnotes_module_required(),
                     )
                 })?;
-            let captured = core.admitted_compile_snapshot(&loc.root, "live")?;
+            let captured = capture.admitted_compile_snapshot(&loc.root)?;
             let relative = expected
                 .strip_prefix(&loc.root)
                 .map_err(|_| {
@@ -790,7 +797,6 @@ async fn edit(
                 .to_string_lossy()
                 .replace('\\', "/");
             if captured.files.get(&relative) != Some(&module.bytes) {
-                core.release_compile_dependency_cut(&captured.snapshot.cut_id);
                 return Err(weftext_core::CoreError::new(
                     "staleBase",
                     UiMessage::error_api_writing_module_changed_during_capture(),
@@ -829,63 +835,48 @@ async fn edit(
             ))
         })
         .await?;
-        let cleanup_cut = cut_id.clone();
-        let result = async {
-            let _permit =
-                state.render_gate.acquire().await.map_err(|_| {
-                    ApiError::internal(UiMessage::error_compile_service_unavailable())
-                })?;
-            let receipt = super::notes_edit_worker(frozen, engine_req).await?;
-            let guard_root = original_loc.root.clone();
-            // Only the worker's actual current/proposed World reads participate.
-            // Core qualifies them against the original cut, including absences.
-            // Dependency paths never become part of the browser response.
-            let style_evidence = environment.evidence.clone();
-            let mut output = core_call(&state, move |core| {
-                let _style_evidence = style_evidence;
-                let dependencies = receipt
-                    .dependencies
-                    .iter()
-                    .map(|dependency| {
-                        weftext_core::CompileDependency::new(
-                            &dependency.path,
-                            &dependency.kind,
-                            &dependency.status,
-                        )
-                    })
-                    .collect::<weftext_core::Result<Vec<_>>>()?;
-                for (path, base_id) in guards {
-                    core.validate_snapshot(&guard_root, path, &base_id)?;
-                }
-                recheck_style_environment(core, &environment.root, &environment.basis)?;
-                let witness =
-                    core.take_compile_dependency_witness(&guard_root, &cut_id, &dependencies)?;
-                core.with_validated_compile_dependencies(&witness, |_| Ok(receipt.edit))
-            })
-            .await?;
-            validate_source(
-                output["source"].as_str().ok_or_else(|| {
-                    ApiError::internal(UiMessage::error_api_writing_endnotes_source_missing())
-                })?,
-                None,
-            )?;
-            output["serial"] = json!(req.serial);
-            Ok::<_, ApiError>(output)
-        }
-        .await;
-        let output = match result {
-            Ok(output) => output,
-            Err(error) => {
-                // A successful take consumes the cut. All earlier error paths
-                // release only retained memory; no author files are removed.
-                core_call(&state, move |core| {
-                    core.release_compile_dependency_cut(&cleanup_cut);
-                    Ok(())
+        let permit = state
+            .render_gate
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))?;
+        let receipt = super::notes_edit_worker(permit, frozen, engine_req).await?;
+        let guard_root = original_loc.root.clone();
+        // Only the worker's actual current/proposed World reads participate.
+        // Core qualifies them against the original cut, including absences.
+        let style_evidence = environment.evidence.clone();
+        let verification_evidence = cut_evidence.clone();
+        let mut output = core_call(&state, move |core| {
+            let _style_evidence = style_evidence;
+            let _cut_evidence = verification_evidence;
+            let dependencies = receipt
+                .dependencies
+                .iter()
+                .map(|dependency| {
+                    weftext_core::CompileDependency::new(
+                        &dependency.path,
+                        &dependency.kind,
+                        &dependency.status,
+                    )
                 })
-                .await?;
-                return Err(error);
+                .collect::<weftext_core::Result<Vec<_>>>()?;
+            for (path, base_id) in guards {
+                core.validate_snapshot(&guard_root, path, &base_id)?;
             }
-        };
+            recheck_style_environment(core, &environment.root, &environment.basis)?;
+            let witness =
+                core.take_compile_dependency_witness(&guard_root, &cut_id, &dependencies)?;
+            core.with_validated_compile_dependencies(&witness, |_| Ok(receipt.edit))
+        })
+        .await?;
+        validate_source(
+            output["source"].as_str().ok_or_else(|| {
+                ApiError::internal(UiMessage::error_api_writing_endnotes_source_missing())
+            })?,
+            None,
+        )?;
+        output["serial"] = json!(req.serial);
         check_snapshot(
             &state,
             &req.session_id,

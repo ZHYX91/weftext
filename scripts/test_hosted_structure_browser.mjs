@@ -1,5 +1,6 @@
+import { prepareHostedFixture, startHostedFixture } from './_hosted_browser_fixture.mjs';
 import { workspaceTab, workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
-import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
+import { stopServe, stringifyServeJson } from './_cli_serve.mjs';
 // Owned headless structure acceptance; local APIs establish only the fixture.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -9,64 +10,19 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright'), python = process.env.WEFTEXT_PYTHON;
 assert.ok(python && path.isAbsolute(python), 'Use the generic absolute Python runtime');
-const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
+const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]);
 await mkdir(out, { recursive: false });
-const sha = bytes => createHash('sha256').update(bytes).digest('hex'), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const remaining = process.argv.includes('--remaining');
 const first = process.argv.includes('--first'); assert.ok(!(remaining && first), 'Choose one run scope');
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), runScope: remaining ? 'remaining five groups, fresh owned fixture; first five recorded separately' : first ? 'first five groups, fresh owned fixture; remaining five recorded separately' : 'all ten groups', cases: [], pageErrors: [], consoleErrors: [], completed: false };
-const helper = path.join(out, 'owned-fixture.py');
-await writeFile(helper, String.raw`import json,sys,base64
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-test_hosted.EXE=Path(sys.argv[2])
-from test_hosted_structure import HostedStructure
-from test_hosted import uid
-from test_local_features import tiny_png,units
-out=Path(sys.argv[3]);c=HostedStructure("runTest");c.evidence=out/"fixture";c.evidence.mkdir();c.setUp()
-try:
- c.prepare_structure()
- def provision(api):
-  for key in ['Builtin','CopyTree','Late','Storage','Fence','Opaque','Revoke','ActorLate']:
-   c.config['structureSlots'][key]={'parent':'root','namePolicy':{'kind':'fixed','name':key}}
-   c.config['files'][key]={'path':key+'/'+key+'.typ','title':key,'editable':True}
-  c.config['structureSlots']['Created']['types']=['tasks/task']
-  doc=api('/api/open',{'root':str(c.root),'path':str(c.root/'Shared/Shared.typ')})
-  source=doc['source']+'\n模板参数槽😀\n#image("模板资源.png",width:20pt)\n'
-  api('/api/save',{'sessionId':doc['sessionId'],'baseId':doc['baseId'],'source':source,'operationId':uid()})
-  doc=api('/api/open',{'root':str(c.root),'path':doc['path']})
-  imported=api('/api/resources/prepare-import',{'sessionId':doc['sessionId'],'name':'模板资源.png','bytes':base64.b64encode(tiny_png()).decode(),'operationId':uid()})
-  api('/api/operations/commit',{'operationId':imported['operationId'],'planId':imported['planId']})
-  context=dict(sessionId=doc['sessionId'],baseId=doc['baseId'],source=doc['source'],serial=0,path=doc['path'],root=str(c.root),nodeId=doc['nodeId'],workspaceId=doc['workspaceId'],dirty=False)
-  marker='模板参数槽😀';start=source.index(marker)
-  registration=api('/api/knowledge/prepare',{'operationId':uid(),'context':context,'intent':{'kind':'templateRegister','title':'准确原生模板','parameters':[{'name':'body','kind':'markup','from':units(source[:start]),'to':units(source[:start+len(marker)])}]}})
-  api('/api/operations/commit',{'operationId':registration['operationId'],'planId':registration['planId'],'context':context})
-  c.config['structureTemplates']={'registered':{'source':'Shared','templateId':registration['preview']['templateAfter']['id']}}
-  c.config['resourceCollections']={'template-assets':{'owner':'Template','fromStructureSlot':True,'title':'Created template assets'}}
-  c.config['files']['Template']['inputs']=['template-assets/*']
- c.local(provision)
- sources={key:{'rename':True,'move':True,'trash':True,'restore':True,'copy':True,'template':True,'treeRead':True,'treeExport':True} for key in ['Shared','Other','Renamed','Moved','Restored']}
- destinations={key:{'create':True,'receive':True} for key in c.config['structureSlots']}
- def grant(users):
-  for key in c.config['structureSlots']:users['alice']['grants'][key]={'read':True,'write':True,'history':True}
-  users['alice']['grants']['Created']['fields']={'tasks/status':{'read':True,'write':True}}
-  users['alice']['library']={'schema':{'read':True}}
-  users['alice']['structure']={'sources':sources,'destinations':destinations}
-  users['alice']['resourceCollections']={'template-assets':{'read':True,'download':True}}
-  users['reader']['grants']['Opaque']={'read':True}
-  users['bob']['structure']={'destinations':{'Opaque':{'create':True}},'sources':{}}
- c.policy(grant)
- current=c.call('admin/policy',actor='admin');c.config['users']=current['users']
- docs={key:c.open(key) for key in ['Shared','Other']}
- refs={key:c.call('navigation/ref',{'sessionId':doc['sessionId']})['reference'] for key,doc in docs.items()}
- f={'root':str(c.root),'data':str(c.data),'configPath':str(c.config_path),'config':c.config,'tokens':c.tokens,'sources':{key:doc['source'] for key,doc in docs.items()},'refs':refs}
- c.config_path.write_text(json.dumps(c.config),'utf-8');(out/'fixture.json').write_text(json.dumps(f,ensure_ascii=False),'utf-8')
-finally:c.server.close()
-`, 'utf8');
+
 let fixture, server, browser, page, observer, base, stderr = '', localCalls = 0; const routeErrors = [], holders = [];
-async function start() { const child = spawnServe(exe, ['--data-dir', fixture.data, '--server-config', fixture.configPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = ''; child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes); for (let i = 0; i < 300; i++) { const match = serveReady(child); if (match) { base = match.base; return child; } if (child.exitCode !== null) throw new Error(stderr); await pause(100); } await stopServe(child); throw new Error('startup timeout'); }
-async function stop(child) { await stopServe(child); }
+async function start() {
+  const ready = await startHostedFixture(exe, fixture, bytes => { stderr += bytes; });
+  base = ready.base;
+  return ready.child;
+}
 async function api(route, body, actor = 'alice', expected = 200) { const response = await fetch(base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + fixture.tokens[actor] }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await response.json(); assert.equal(response.status, expected, JSON.stringify(value)); return value; }
 async function policy(edit) { const old = await api('admin/policy', undefined, 'admin'); edit(old.users); return api('admin/policy', { expectedGeneration: old.generation, users: old.users }, 'admin'); }
 const response = (target, predicate) => { const promise = target.waitForResponse(predicate, { timeout: 30000 }); promise.catch(() => {}); return promise; };
@@ -91,9 +47,9 @@ function bounded(promise, name) { let timer; return Promise.race([promise, new P
 function held(pattern, { before = false, statuses = [200], predicate = () => true, drop = false, block = false } = {}) { let resume, report, finish; const resumed = new Promise(resolve => resume = resolve), observed = new Promise(resolve => report = resolve), finished = new Promise(resolve => finish = resolve); let selected = false; const handler = async route => { if (selected || !predicate(route.request().postDataJSON())) { await route.continue(); return; } selected = true; try { const request = route.request().postDataJSON(); if (before) { report({ request }); await resumed; } if (block) { await route.abort('failed'); return; } const fetched = await route.fetch(), body = await fetched.json(); assert.ok(statuses.includes(fetched.status()), JSON.stringify(body)); if (!before) { report({ request, body }); await resumed; } if (drop) await route.abort('failed'); else await route.fulfill({ response: fetched }); } catch (error) { routeErrors.push(pattern + ': ' + String(error)); report({ error }); await route.abort('failed').catch(() => {}); } finally { finish(); } }; const holder = { pattern, handler, get observed() { return bounded(observed, pattern); }, get finished() { return bounded(finished, pattern + ' handler'); }, release: () => resume() }; holders.push(holder); return holder; }
 async function release(holder, target = page) { holder.release(); await holder.finished; await target.unroute(holder.pattern, holder.handler); }
 async function passed(message) { result.cases.push(message); await writeFile(path.join(out, 'progress.json'), stringifyServeJson(result, 2)); console.log(message); }
-async function restart() { fixture.config.bind = new URL(base).host; fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stop(server); server = null; server = await start(); }
+async function restart() { fixture.config.bind = new URL(base).host; fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stopServe(server); server = null; server = await start(); }
 try {
-  await writeFile(path.join(out, 'fixture-setup.log'), execFileSync(python, [helper, repo, exe, out], { windowsHide: true, stdio: 'pipe', timeout: 240000 })); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8')); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
+  fixture = await prepareHostedFixture(python, exe, out, 'structure'); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, observer] = await Promise.all([browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage()), browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage())]);
   for (const target of [page, observer]) { target.setDefaultTimeout(30000); target.on('pageerror', error => result.pageErrors.push(String(error))); target.on('console', message => { if (message.type() === 'error') result.consoleErrors.push(message.text()); }); target.on('dialog', dialog => dialog.accept()); target.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/') && !pathname.startsWith('/api/hosted/')) localCalls++; }); }
   await connected(page, 'alice'); await author(); const origin = await appendSource('\nORIGINAL_PERSONAL_DRAFT😀', 'Shared');
@@ -132,4 +88,4 @@ try {
   }
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
-finally { holders.forEach(holder => holder.release()); await browser?.close(); await stop(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }
+finally { holders.forEach(holder => holder.release()); await browser?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }

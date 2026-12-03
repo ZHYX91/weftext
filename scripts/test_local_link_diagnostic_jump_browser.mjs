@@ -21,6 +21,7 @@ try {
   await page.evaluate(async () => {
     const { mountKnowledgePanel } = await import("/src/knowledge-panel.ts");
     const { locale } = await import("/src/ui-locale.ts");
+    await import('/src/ui-locale-default.ts');
     locale.set("zh-CN");
     const { nodeSourceHash } = await import("/src/hosted-navigation-state.ts");
     const source = "正文 #link(目标) 第一处。正文 #link(目标) 第二处。";

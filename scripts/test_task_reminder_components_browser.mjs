@@ -13,7 +13,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2]);
 await mkdir(out, { recursive: false });
 const result = { mode: 'actual reminder settings, overview and activation UI in a browser; no Core or OS acceptance', sourceHashes: {}, browser: null, cases: [], pageErrors: [], completed: false };
-for (const relative of ['scripts/test_task_reminder_components_browser.mjs', 'app/src/reminder-activation.ts', 'app/src/reminder-device-control.ts', 'app/src/reminder-overview.ts', 'app/src/reminder-types.ts', 'app/src/native-control-identity.ts', 'app/src/ui-locale.ts', 'app/src/ui-diagnostics.ts', 'app/src/ui-messages.ts', 'app/src/style.css', 'app/src/data-view.css']) result.sourceHashes[relative] = createHash('sha256').update(await readFile(path.join(repo, relative))).digest('hex');
+for (const relative of ['scripts/test_task_reminder_components_browser.mjs', 'app/src/reminder-activation.ts', 'app/src/reminder-device-control.ts', 'app/src/reminder-overview.ts', 'app/src/reminder-types.ts', 'app/src/native-control-identity.ts', 'app/src/ui-locale.ts', 'app/src/ui-diagnostics.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/src/style.css', 'app/src/data-view.css']) result.sourceHashes[relative] = createHash('sha256').update(await readFile(path.join(repo, relative))).digest('hex');
 let vite, browser, page;
 const translated = key => page.evaluate(async key => { const ui = await import('/src/ui-locale.ts'); return ui.t(ui.message(key)); }, key);
 const clickMessage = async key => page.getByRole('button', { name: await translated(key), exact: true }).click();
@@ -24,7 +24,7 @@ try {
   await vite.listen();
   browser = await chromium.launch({ headless: true, ...(process.env.WEFTEXT_BROWSER_EXECUTABLE ? { executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE } : {}) }); result.browser = await browser.version();
   page = await browser.newPage(); page.on('pageerror', error => result.pageErrors.push(error.message)); await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/reminder-test.html`);
-  await page.evaluate(async()=>{await import('/src/style.css');await import('/src/data-view.css');document.querySelector('#test').className='data-panel';});
+  await page.evaluate(async()=>{await import('/src/ui-locale-default.ts');await import('/src/style.css');await import('/src/data-view.css');document.querySelector('#test').className='data-panel';});
   await caseCheck('overview exposes restricted scopes and retries the exact original settings request', async () => {
     await page.evaluate(async () => {
       const { ReminderOverview } = await import('/src/reminder-overview.ts'); const settings = { deviceId: 'device', settingsRevision: 2, libraries: [{ workspaceId: 'library', root: 'D:/TEST', enabled: true }], subscriptions: [] };
@@ -119,7 +119,7 @@ try {
       window.deviceControl=new ReminderDeviceControl({getDocument:()=>basis,notify:()=>{},applyPatch:async()=>{},openDocument:async()=>{},request:async()=>{throw new ui.UiError(ui.message('reminder.saveFirst'));}});
       document.querySelector('#test').append(window.deviceControl.element);await window.deviceControl.refresh(basis);window.errorNode=[...window.deviceControl.element.querySelectorAll('p')].find(node=>node.textContent===ui.t(ui.message('reminder.saveFirst')));
     });
-    await page.getByText(await translated('reminder.saveFirst'),{exact:true}).waitFor();await page.evaluate(async()=>{(await import('/src/ui-locale.ts')).locale.set('en-US');});
+    await page.getByText(await translated('reminder.saveFirst'),{exact:true}).waitFor();await page.evaluate(async()=>{const {locale,prepareUiLocale}=await import('/src/ui-locale.ts');await prepareUiLocale('en-US');locale.set('en-US');});
     assert.equal(await page.evaluate(()=>window.errorNode.isConnected),true);assert.equal(await page.evaluate(()=>window.errorNode.textContent),await translated('reminder.saveFirst'));
     await page.evaluate(()=>{window.deviceControl.retire();document.querySelector('#test').replaceChildren();});
   });

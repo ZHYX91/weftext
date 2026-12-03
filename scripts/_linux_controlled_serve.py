@@ -138,6 +138,10 @@ class LinuxControlledServe(OwnedServe):
     Control uses a held pidfd, not Windows identity/status/stop or numeric PID
     signalling. Exactly Ready followed by one stopped line is accepted.
     """
+    def captured_streams(self):
+        """Return the bounded original bytes observed so far, including Ready."""
+        return {name: bytes(self._streams[name]) for name in ("stdout", "stderr")}
+
     def __init__(self, executable, arguments, *, expected_image_sha256, evidence_parent):
         context = linux_context()  # Before mkdir, Popen or any service effect.
         if not isinstance(expected_image_sha256, str) or len(expected_image_sha256) != 64 or any(c not in "0123456789abcdef" for c in expected_image_sha256):

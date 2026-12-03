@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [.library(name: "WeftextAppleHost", targets: ["WeftextAppleHost"])],
     targets: [
-        .target(name: "WeftextAppleHost"),
-        .testTarget(name: "WeftextAppleHostTests", dependencies: ["WeftextAppleHost"])
+        .systemLibrary(name: "CWeftextAppleLocalHost"),
+        .target(name: "WeftextAppleHost", dependencies: ["CWeftextAppleLocalHost"]),
+        .testTarget(name: "WeftextAppleHostTests", dependencies: ["WeftextAppleHost", "CWeftextAppleLocalHost"])
     ]
 )

@@ -26,6 +26,10 @@ _SERIAL = "emulator-5580"
 _IMAGE = "system-images;android-35;google_apis;x86_64"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_$][A-Za-z_0-9$]*)+")
 _MAX_LOG = 16 * 1024 * 1024
+_ANDROID_NS = "http://schemas.android.com/apk/res/android"
+_INSTRUMENTATION_SDK = {"minSdkVersion": 30, "targetSdkVersion": 35}
+_PROBE_LIBRARY = "libweftext_storage_probe.so"
+_PROBE_ELF_MACHINES = {"arm64-v8a": 183, "x86_64": 62}
 _ENVIRONMENT_UNSET = (
     "ANDROID_AVD_HOME", "ANDROID_USER_HOME", "ANDROID_EMULATOR_HOME", "ANDROID_SDK_HOME", "ADB_VENDOR_KEYS",
     "ADB_SERVER_SOCKET", "ANDROID_ADB_SERVER_PORT", "ANDROID_SERIAL", "ADBHOST", "ADB_MDNS_AUTO_CONNECT",
@@ -144,6 +148,53 @@ def _path(value: Path | str, *, exists: bool = True) -> Path:
     return path.resolve(strict=exists)
 
 
+def _git_locator(path: Path) -> str:
+    with _path(path).open("rb") as stream:
+        data = stream.read(4097)
+    if not 0 < len(data) <= 4096:
+        raise ValueError("Git worktree locator is absent or oversized")
+    locator = data.decode("utf-8").removesuffix("\n").removesuffix("\r")
+    if any(character in locator for character in "\0\r\n") or not locator:
+        raise ValueError("Invalid Git worktree locator")
+    return locator
+
+
+def _git_target(base: Path, locator: str) -> Path:
+    # Git writes a relative ../.. common-directory locator. Canonicalize the
+    # spelling, then reject reparse points on the actual registered path.
+    return _path(Path(os.path.abspath(base / locator)))
+
+
+def workspace_for(repository: Path) -> Path:
+    """Derive the owner from the primary checkout or a reciprocal Git registration."""
+    repository = _path(repository)
+    reference = _path(repository / ".git")
+    if reference.is_dir():
+        common = reference
+    else:
+        forward = _git_locator(reference)
+        if not forward.startswith("gitdir: ") or len(forward) == len("gitdir: "):
+            raise ValueError("Invalid linked Weftext checkout")
+        registration = _git_target(repository, forward.removeprefix("gitdir: "))
+        common = _git_target(registration, _git_locator(registration / "commondir"))
+        if (registration.parent != common / "worktrees" or
+                _git_target(registration, _git_locator(registration / "gitdir")) != reference):
+            raise ValueError("Git worktree registration is not reciprocal")
+    primary = common.parent
+    if (common.name != ".git" or primary.name != "weftext" or primary.parent.name != "repos" or
+            not (common / "objects").is_dir() or not (primary / "README.md").is_file()):
+        raise ValueError("The registered primary checkout must be in <workspace>/repos/weftext")
+    return primary.parent.parent
+
+
+def owned_build_path(workspace: Path, value: Path | str, *, exists: bool = True) -> Path:
+    allowed = workspace / "runtime" / "build"
+    path = _path(value, exists=exists)
+    if path == allowed or not path.is_relative_to(allowed):
+        raise ValueError("Android state and receipts must be below this workspace's runtime/build")
+    return path
+
+
 def _properties(path: Path) -> dict[str, str]:
     content = path.read_text(encoding="utf-8")
     if len(content) > 128 * 1024:
@@ -227,9 +278,9 @@ def _strings(data: bytes, offset: int, size: int, header: int) -> list[str]:
     return result
 
 
-def _apk_manifest(apk: Path) -> dict[str, str]:
+def instrumentation_manifest(apk: Path, *, max_apk_bytes: int = 256 * 1024 * 1024) -> dict[str, str | int]:
     """Pure bounded preview only; aapt2 independently verifies it in the driver."""
-    if apk.stat().st_size > 256 * 1024 * 1024:
+    if apk.stat().st_size > max_apk_bytes:
         raise ValueError("Instrumentation APK budget exceeded")
     with zipfile.ZipFile(apk) as archive:
         manifests = [item for item in archive.infolist() if item.filename == "AndroidManifest.xml"]
@@ -241,6 +292,7 @@ def _apk_manifest(apk: Path) -> dict[str, str]:
     pool: list[str] | None = None
     package: str | None = None
     instruments: list[dict[str, str]] = []
+    sdk_versions: dict[str, int] | None = None
     cursor = 8
     while cursor < len(data):
         if cursor + 8 > len(data): raise ValueError("Truncated Manifest chunk")
@@ -257,13 +309,25 @@ def _apk_manifest(apk: Path) -> dict[str, str]:
             start, stride, count = struct.unpack_from("<HHH", data, cursor + 24)
             if name_index >= len(pool) or start < 20 or stride < 20 or 16 + start + count * stride > size:
                 raise ValueError("Invalid Manifest attributes")
+            element = pool[name_index]
+            if element == "uses-sdk":
+                if sdk_versions is not None:
+                    raise ValueError("Multiple Manifest SDK elements")
+                sdk_versions = {}
             attributes: dict[str, str] = {}
             for index in range(count):
                 attr = cursor + 16 + start + index * stride
                 namespace, name, raw, value_size, reserved, value_type, value = struct.unpack_from("<IIIHBBI", data, attr)
                 if name >= len(pool) or value_size != 8 or reserved:
                     raise ValueError("Invalid Manifest attribute")
-                if namespace != 0xffffffff and (namespace >= len(pool) or pool[namespace] != "http://schemas.android.com/apk/res/android"):
+                if namespace != 0xffffffff and (namespace >= len(pool) or pool[namespace] != _ANDROID_NS):
+                    continue
+                key = pool[name]
+                if element == "uses-sdk" and key in _INSTRUMENTATION_SDK:
+                    assert sdk_versions is not None
+                    if namespace == 0xffffffff or value_type != 0x10 or key in sdk_versions:
+                        raise ValueError("Invalid Manifest SDK version attribute")
+                    sdk_versions[key] = value
                     continue
                 if raw != 0xffffffff:
                     if raw >= len(pool): raise ValueError("Invalid Manifest raw value")
@@ -273,12 +337,12 @@ def _apk_manifest(apk: Path) -> dict[str, str]:
                     text = pool[value]
                 else:
                     continue
-                if pool[name] in attributes: raise ValueError("Duplicate Manifest attribute")
-                attributes[pool[name]] = text
-            if pool[name_index] == "manifest":
+                if key in attributes: raise ValueError("Duplicate Manifest attribute")
+                attributes[key] = text
+            if element == "manifest":
                 if package is not None: raise ValueError("Multiple Manifest roots")
                 package = attributes.get("package")
-            elif pool[name_index] == "instrumentation":
+            elif element == "instrumentation":
                 instruments.append(attributes)
         cursor += size
     if package is None or not _IDENTIFIER.fullmatch(package) or len(instruments) != 1:
@@ -288,7 +352,34 @@ def _apk_manifest(apk: Path) -> dict[str, str]:
     target = instruments[0].get("targetPackage", "")
     if not _IDENTIFIER.fullmatch(runner) or target != package:
         raise ValueError("This library OS test requires a self-targeting instrumentation APK")
-    return {"package": package, "runner": runner, "targetPackage": target}
+    if sdk_versions != _INSTRUMENTATION_SDK:
+        raise ValueError("Instrumentation APK requires minimum SDK 30 and target SDK 35")
+    return {"package": package, "runner": runner, "targetPackage": target, **sdk_versions}
+
+
+def instrumentation_probe_libraries(apk: Path, aar: Path | None = None) -> dict[str, str]:
+    """Bind the two actual ELF libraries and keep the probe out of the host AAR."""
+    if aar is not None:
+        with zipfile.ZipFile(aar) as archive:
+            if any(Path(name).name == _PROBE_LIBRARY for name in archive.namelist()):
+                raise ValueError("The private storage probe must never ship in the host AAR")
+    expected = {f"lib/{abi}/{_PROBE_LIBRARY}": (abi, machine) for abi, machine in _PROBE_ELF_MACHINES.items()}
+    libraries = {}
+    with zipfile.ZipFile(apk) as archive:
+        for item in archive.infolist():
+            if Path(item.filename).name != _PROBE_LIBRARY:
+                continue
+            if item.filename not in expected or not 64 <= item.file_size <= 2 * 1024 * 1024:
+                raise ValueError("Invalid instrumentation native probe entry")
+            abi, machine = expected[item.filename]
+            data = archive.read(item)
+            if (abi in libraries or data[:7] != b"\x7fELF\x02\x01\x01" or
+                    struct.unpack_from("<HH", data, 16) != (3, machine)):
+                raise ValueError("Instrumentation native probe ELF ABI mismatch")
+            libraries[abi] = hashlib.sha256(data).hexdigest()
+    if libraries.keys() != _PROBE_ELF_MACHINES.keys():
+        raise ValueError("Instrumentation APK requires both native storage probe ABIs")
+    return libraries
 
 
 def _sdk_inputs(sdk: Path, java_home: Path) -> dict[str, str]:
@@ -357,14 +448,24 @@ def _environment(run: Path, sdk: Path, java: Path) -> dict[str, str]:
             "TMPDIR": str(run / "temp"), "ANDROID_TMP": str(run / "temp")}
 
 
-def _build_proof(result_path: Path, apk: Path) -> tuple[dict, str]:
+def _build_proof(result_path: Path, workspace: Path) -> tuple[dict, Path, str]:
     if result_path.stat().st_size > 1024 * 1024: raise ValueError("Build result budget exceeded")
     result = json.loads(result_path.read_text(encoding="utf-8"))
-    run = _path(result["runDirectory"])
-    if result_path.parent != run or result.get("state") != "passed" or result.get("exitCode") != 0 or not result.get("sourcesUnchanged"):
+    run = owned_build_path(workspace, result["runDirectory"])
+    if (result.get("kind") != "androidHostBuild" or result.get("workspace") != str(workspace) or
+            result.get("repository") != str(_REPOSITORY) or
+            result_path != run / "result.json" or result.get("state") != "passed" or
+            result.get("exitCode") != 0 or not result.get("sourcesUnchanged")):
         raise ValueError("A successful immutable actual Android build result is required")
-    matches = [sha for name, sha in result.get("artifacts", {}).items() if _path(run / name) == apk]
-    if len(matches) != 1 or not apk.is_relative_to(run) or matches[0] != _sha(apk):
+    role = result.get("artifactRoles", {}).get("osInstrumentation", {})
+    relative = role.get("path")
+    if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+        raise ValueError("Missing exact instrumentation APK role")
+    apk = _path(run / relative)
+    if not apk.is_relative_to(run) or apk.suffix != ".apk":
+        raise ValueError("Invalid instrumentation APK role path")
+    apk_sha = _sha(apk)
+    if role.get("sha256") != apk_sha or result.get("artifacts", {}).get(relative) != apk_sha:
         raise ValueError("Exact APK path and SHA must come from the actual build artifact map")
     if ":host:assembleDebugAndroidTest" not in result.get("tasks", []):
         raise ValueError("The mapped APK must have been assembled by the product entry")
@@ -376,7 +477,7 @@ def _build_proof(result_path: Path, apk: Path) -> tuple[dict, str]:
             raise ValueError("Compiled Android source no longer matches its actual build")
     if result.get("entrySha256") != _sha(_REPOSITORY / "scripts/android.py"):
         raise ValueError("Compiled product entry no longer matches its actual build")
-    return result, matches[0]
+    return result, apk, apk_sha
 
 
 def _versions(sdk: Path, java_home: Path) -> dict:
@@ -395,24 +496,25 @@ def _versions(sdk: Path, java_home: Path) -> dict:
 
 
 def prepare_plan(*, workspace: Path, repository: Path, sdk: Path, java_home: Path,
-                 state_root: Path, apk: Path, build_result: Path, test_class: str,
+                 state_root: Path, build_result: Path, test_class: str,
                  expected_test_count: int) -> dict:
     """Pure preflight plus create-new plan. Does not execute any SDK command."""
     workspace, repository = _path(workspace), _path(repository)
-    if repository != _REPOSITORY or not (workspace / "repos/weftext/README.md").is_file() or not (workspace / "infra/README.md").is_file():
+    if repository != _REPOSITORY or workspace != workspace_for(repository):
         raise ValueError("This repository's independent Weftext workspace is required")
     sdk, java_home = _path(sdk), _path(java_home)
-    state_root = _path(state_root, exists=False)
-    if not state_root.is_relative_to(workspace / ".workspace/build") or state_root == workspace / ".workspace/build":
-        raise ValueError("Owned device state must be below this workspace's .workspace/build")
+    state_root = owned_build_path(workspace, state_root, exists=False)
     if not _IDENTIFIER.fullmatch(test_class) or not 1 <= expected_test_count <= 128:
         raise ValueError("An exact test class and bounded expected test count are required")
-    apk, build_result = _path(apk), _path(build_result)
-    result, apk_sha = _build_proof(build_result, apk)
-    if not _path(result["runDirectory"]).is_relative_to(workspace / ".workspace/build"):
-        raise ValueError("Build proof must belong to this workspace")
+    build_result = owned_build_path(workspace, build_result)
+    result, apk, apk_sha = _build_proof(build_result, workspace)
     tool_inputs = _sdk_inputs(sdk, java_home)
-    manifest = _apk_manifest(apk)
+    manifest = instrumentation_manifest(apk)
+    if result.get("instrumentationManifest") != manifest:
+        raise ValueError("Build receipt does not identify the actual instrumentation Manifest")
+    probe_libraries = instrumentation_probe_libraries(apk)
+    if result.get("storageProbeLibraries") != probe_libraries:
+        raise ValueError("Build receipt does not identify the actual instrumentation probe libraries")
     with SdkReadOnlyFiles() as sdk_files:
         sdk_readonly_files = sdk_files.verify(sdk_files.initial)
     held = _reserve_ports(); _release_ports(held)
@@ -427,6 +529,7 @@ def prepare_plan(*, workspace: Path, repository: Path, sdk: Path, java_home: Pat
             "buildResult": str(build_result), "buildResultSha256": _sha(build_result),
             "buildSources": result["sources"], "toolInputs": tool_inputs, "toolVersions": _versions(sdk, java_home),
             "helperSha256": _sha(Path(__file__)), "manifest": manifest,
+            "storageProbeLibraries": probe_libraries,
             "sdkReadOnlyFiles": sdk_readonly_files,
             "testKey": {"privatePath": str(run / "emulator-home" / "adbkey"),
                         "publicPath": str(run / "emulator-home" / "adbkey.pub"),
@@ -532,30 +635,43 @@ def _system_directory() -> Path:
     return _path(value.value)
 
 
-def _verify_dump(text: str, expected: dict[str, str]) -> None:
+def _verify_dump(text: str, expected: dict[str, str | int]) -> None:
     package = None
     instrument: dict[str, str] = {}
     in_instrument = False
     instrument_indent = 0
+    sdk: dict[str, int] = {}
+    sdk_indent = None
+    namespace = rf"(?:android:|{re.escape(_ANDROID_NS)}:)?"
     for line in text.splitlines():
         element = re.match(r"(\s*)E: (\S+)", line)
         if element:
             if in_instrument and len(element[1]) <= instrument_indent: in_instrument = False
+            if sdk_indent is not None and len(element[1]) <= sdk_indent: sdk_indent = None
+            if element[2] == "uses-sdk":
+                if sdk: raise ValueError("SDK reported multiple SDK elements")
+                sdk_indent = len(element[1])
             if element[2] == "instrumentation":
                 if instrument: raise ValueError("SDK reported multiple instrumentation elements")
                 in_instrument = True; instrument_indent = len(element[1])
-        attr = re.match(r'\s*A: (?:android:)?([A-Za-z]+)(?:\(0x[0-9a-fA-F]+\))?="([^"\r\n]*)"', line)
+        attr = re.match(rf'\s*A: {namespace}([A-Za-z]+)(?:\(0x[0-9a-fA-F]+\))?="([^"\r\n]*)"', line)
         if attr:
             if attr[1] == "package": package = attr[2]
             if in_instrument and attr[1] in ("name", "targetPackage"): instrument[attr[1]] = attr[2]
+        if sdk_indent is not None:
+            version = re.fullmatch(rf"\s*A: {namespace}(minSdkVersion|targetSdkVersion)(?:\(0x[0-9a-fA-F]+\))?="
+                                   r"(?:\(type 0x10\))?(0x[0-9a-fA-F]+|[0-9]+)\s*", line)
+            if version:
+                if version[1] in sdk: raise ValueError("SDK reported a duplicate SDK version")
+                sdk[version[1]] = int(version[2], 16 if version[2].startswith("0x") else 10)
     runner = instrument.get("name", "")
     runner = str(package) + runner if runner.startswith(".") else runner if "." in runner else str(package) + "." + runner
-    actual = {"package": package, "runner": runner, "targetPackage": instrument.get("targetPackage")}
+    actual = {"package": package, "runner": runner, "targetPackage": instrument.get("targetPackage"), **sdk}
     if actual != expected:
         raise ValueError("SDK Manifest observation disagrees with the reviewed exact plan")
 
 
-def _instrumentation(text: str, expected_class: str, expected_count: int) -> dict:
+def _instrumentation_events(text: str, expected_class: str, expected_count: int) -> dict:
     statuses: list[dict] = []
     current: dict[str, str] = {}
     terminal: list[int] = []
@@ -579,6 +695,19 @@ def _instrumentation(text: str, expected_class: str, expected_count: int) -> dic
         raise ValueError("Instrumentation process reported an error")
     return {"tests": expected_count, "failures": 0, "testNames": sorted(name[1] for name in names),
             "terminalCode": -1, "statusEvents": statuses}
+
+
+def _instrumentation(text: str, expected_class: str, expected_count: int) -> dict:
+    report = _instrumentation_events(text, expected_class, expected_count)
+    storage_events = [json.loads(status["values"]["weftextPrivateStorageFacts"]) for status in report["statusEvents"]
+                      if status["code"] == 2 and "weftextPrivateStorageFacts" in status["values"]]
+    if (len(storage_events) != 1 or storage_events[0].get("abi") != "x86_64" or
+            storage_events[0].get("mechanismsObserved") is not True or
+            storage_events[0].get("qualifiedCoreIdentity") is not False or
+            storage_events[0].get("powerLossVerified") is not False):
+        raise ValueError("Native storage probe did not report the reviewed x86_64 mechanisms")
+    report["privateStorage"] = storage_events[0]
+    return report
 
 
 class _Run:
@@ -740,28 +869,37 @@ class _Run:
         return not errors and not remaining and not job_remaining
 
 
-def validate_plan(plan_path: Path | str, *, allow_supervisor_files: bool = False) -> dict:
+def validate_plan(plan_path: Path | str, plan_sha256: str, *, allow_supervisor_files: bool = False) -> dict:
     """Pure one-shot plan validation, also usable by the outer entry before its Job/log exist."""
     plan_path = _path(plan_path)
-    if plan_path.stat().st_size > 1024 * 1024: raise ValueError("Plan budget exceeded")
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    with plan_path.open("rb") as stream:
+        payload = stream.read(1024 * 1024 + 1)
+    if plan_path.name != "plan.json" or len(payload) > 1024 * 1024 or hashlib.sha256(payload).hexdigest() != plan_sha256:
+        raise ValueError("Explicit bounded reviewed plan and exact SHA256 required")
+    plan = json.loads(payload.decode("utf-8"))
     if plan.get("schemaVersion") != 1 or plan.get("kind") != "androidOwnedOsTestPlan": raise ValueError("Invalid OS test plan")
     repository, workspace = _path(plan["repository"]), _path(plan["workspace"])
-    run, sdk, java = _path(plan["runDirectory"]), _path(plan["sdk"]), _path(plan["javaHome"])
-    if repository != _REPOSITORY or not (workspace / "repos/weftext/README.md").is_file(): raise ValueError("Wrong repository/workspace")
+    if repository != _REPOSITORY or workspace != workspace_for(repository):
+        raise ValueError("Wrong repository/workspace")
+    run = owned_build_path(workspace, plan["runDirectory"])
+    sdk, java = _path(plan["sdk"]), _path(plan["javaHome"])
     identity = str(uuid.UUID(plan["id"]))
-    if identity != plan["id"] or run.name != identity or plan_path != run / "plan.json" or not run.is_relative_to(workspace / ".workspace/build"):
+    if identity != plan["id"] or run.name != identity or plan_path != run / "plan.json":
         raise ValueError("Unowned plan path")
     allowed = {"plan.json", "owned-tree-result.json", "owned-tree.log"} if allow_supervisor_files else {"plan.json"}
     if (run / "result.json").exists() or any(path.name not in allowed for path in run.iterdir()):
         raise ValueError("A prepared plan is one-shot; prior runtime state cannot be reused")
     if not _IDENTIFIER.fullmatch(plan["testClass"]) or not 1 <= plan["expectedTestCount"] <= 128:
         raise ValueError("Invalid planned tests")
-    apk, build = _path(plan["apk"]), _path(plan["buildResult"])
-    result, apk_sha = _build_proof(build, apk)
-    manifest = _apk_manifest(apk)
-    if apk_sha != plan["apkSha256"] or _sha(build) != plan["buildResultSha256"] or result["sources"] != plan["buildSources"] or manifest != plan["manifest"]:
+    apk, build = _path(plan["apk"]), owned_build_path(workspace, plan["buildResult"])
+    result, actual_apk, apk_sha = _build_proof(build, workspace)
+    manifest = instrumentation_manifest(apk)
+    if (apk != actual_apk or apk_sha != plan["apkSha256"] or _sha(build) != plan["buildResultSha256"] or
+            result["sources"] != plan["buildSources"] or manifest != plan["manifest"] or
+            manifest != result.get("instrumentationManifest")):
         raise ValueError("Reviewed build/APK identity changed")
+    if instrumentation_probe_libraries(apk) != plan["storageProbeLibraries"] or result.get("storageProbeLibraries") != plan["storageProbeLibraries"]:
+        raise ValueError("Reviewed native storage probe libraries changed")
     if _sdk_inputs(sdk, java) != plan["toolInputs"] or _versions(sdk, java) != plan["toolVersions"]:
         raise ValueError("Reviewed SDK/JDK inputs changed")
     if _sha(Path(__file__)) != plan["helperSha256"]: raise ValueError("Reviewed helper source changed")
@@ -788,9 +926,9 @@ def validate_plan(plan_path: Path | str, *, allow_supervisor_files: bool = False
     return plan
 
 
-def run_driver(plan_path: Path | str) -> int:
+def run_driver(plan_path: Path | str, plan_sha256: str) -> int:
     """Execute only an already-reviewed one-shot plan inside the caller's exclusive Job."""
-    plan = validate_plan(Path(plan_path), allow_supervisor_files=True)
+    plan = validate_plan(Path(plan_path), plan_sha256, allow_supervisor_files=True)
     _owned_job_pids()
     reservations = _reserve_ports()
     run = Path(plan["runDirectory"])

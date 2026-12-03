@@ -21,7 +21,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-import test_hosted as hosted_harness
+from _hosted_fixture import Server, uid
 import test_local_features as local_harness
 from test_hosted_library import HostedLibrary
 from _creation_result import library_fact
@@ -422,11 +422,11 @@ class LocalProcessing(local_harness.LocalFeatures):
         self.assertEqual(Path(doc['path']).read_text('utf-8'), doc['source'])
 
 
-class LoggedHostedServer(hosted_harness.Server):
-    def __init__(self, args, prefix):
+class LoggedHostedServer(Server):
+    def __init__(self, executable, args, prefix):
         self.log_prefix = prefix
         self.closed = False
-        super().__init__(args, hosted=True)
+        super().__init__(executable, args, hosted=True)
 
     def close(self):
         if self.closed:
@@ -446,7 +446,7 @@ class HostedProcessing(HostedLibrary):
     def start(self):
         retained_json(self.config_path, self.config)
         self.start_number = getattr(self, 'start_number', 0) + 1
-        self.server = LoggedHostedServer([ '--data-dir', str(self.data),
+        self.server = LoggedHostedServer(self.executable, ['--data-dir', str(self.data),
             '--server-config', str(self.config_path)], self.folder / f'hosted-{self.start_number:02d}')
 
     def test_v061_hosted_processing_settings_use_original_role_operation_and_personal_draft(self):
@@ -479,7 +479,7 @@ class HostedProcessing(HostedLibrary):
         current = self.library_read('settings')
         invalid = copy.deepcopy(changed)
         invalid['processing']['schemaVersion'] = 999
-        self.call('library/prepare', {'role': 'settings', 'operationId': hosted_harness.uid(),
+        self.call('library/prepare', {'role': 'settings', 'operationId': uid(),
             'basis': current['basis'], 'source': json.dumps(invalid)}, status=400)
         self.assertEqual(self.library_read('settings')['source'], source)
 
@@ -564,14 +564,11 @@ def new_tests():
             if name.startswith('test_v061_')]
 
 
-def suite(only=()):
-    return unittest.TestSuite(case(name) for case, name in new_tests()
+def suite(executable, only=()):
+    return unittest.TestSuite(
+        case(name, executable=executable) if case is HostedProcessing else case(name)
+        for case, name in new_tests()
         if not only or name in only or f'{case.__name__}.{name}' in only)
-
-
-def load_tests(_loader, _tests, _pattern):
-    """Also keep unittest discovery from collecting any inherited tests."""
-    return suite()
 
 
 def main():
@@ -595,8 +592,7 @@ def main():
     ARTIFACT_PARENT = args.artifacts_dir.resolve(strict=True) if args.artifacts_dir else None
     local_harness.EXE = executable
     local_harness.ARTIFACT_PARENT = ARTIFACT_PARENT
-    hosted_harness.EXE = executable
-    result = unittest.TextTestRunner(verbosity=2).run(suite(args.only))
+    result = unittest.TextTestRunner(verbosity=2).run(suite(executable, args.only))
     if hasattr(LocalProcessing, 'root'):
         with executable.open('rb') as executable_file:
             executable_hash = hashlib.file_digest(executable_file, 'sha256').hexdigest()

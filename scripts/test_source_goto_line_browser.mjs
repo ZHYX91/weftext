@@ -60,7 +60,7 @@ try {
     assert.equal(actual.value, '第三行')
     assert.equal(actual.invalid, 'true')
     assert.match(actual.message, /请输入有效的行号/)
-    await page.evaluate(() => window.gotoFixture.localeApi.locale.set('en-US'))
+    await page.evaluate(async () => { const { locale, prepareUiLocale } = window.gotoFixture.localeApi; await prepareUiLocale('en-US'); locale.set('en-US'); })
     actual = await snapshot()
     assert(actual.retained && actual.message?.startsWith('Enter a valid line'))
     await input.fill('??')

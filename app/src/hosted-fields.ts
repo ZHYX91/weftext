@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { AuthorInputScopes, type AuthorInputFactory } from "./author-input";
@@ -52,7 +53,6 @@ type Receipt = {
     status: string;
     cell?: Cell;
 };
-type Request = <T>(path: string, data?: unknown) => Promise<T>;
 const schema: DataSchema = { definitions: {}, fields: [], types: [], aliases: {} };
 export class HostedFields {
     private epoch = 0;
@@ -74,7 +74,7 @@ export class HostedFields {
     private readonly editor = ui("section");
     private readonly message = ui("p", "hint");
     private readonly results = ui("section");
-    constructor(private host: HTMLElement, private request: Request, private onQuery?: (id: string, metadata: {
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private onQuery?: (id: string, metadata: {
         columns: string[];
         rowCount: number;
         coverage: string;
@@ -118,7 +118,7 @@ export class HostedFields {
         const epoch = this.epoch;
         const { fields } = await this.request<{
             fields: Grant[];
-        }>("fields");
+        }>("fields", undefined, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         this.prefix = hostedCachePrefix("field", deployment, actor, generation);
@@ -151,7 +151,7 @@ export class HostedFields {
                     coverage: string;
                     limited: boolean;
                 };
-            }>("query", { fields: [queryField.value], plan: { where: predicate.value || null } });
+            }>("query", { fields: [queryField.value], plan: { where: predicate.value || null } }, { policy: "independentQuery" });
             if (epoch !== this.epoch)
                 return;
             const table = ui("table");
@@ -252,7 +252,7 @@ export class HostedFields {
         this.compare = !!stored;
         setUiText(this.message, this.draft?.pending ? message("hostedFields.pendingOriginalRead") : message("hostedFields.readingField"));
         this.render();
-        const profile = await this.request<Profile>("fields/read", { resource: grant.resource, fieldId: grant.fieldId });
+        const profile = await this.request<Profile>("fields/read", { resource: grant.resource, fieldId: grant.fieldId }, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         this.profile = profile;
@@ -260,7 +260,7 @@ export class HostedFields {
         // Registry visibility is separate from field write permission; lack of tags.read
         // never removes an existing typed reference or prevents an exact field write.
         try {
-            const catalog = await this.request<RegistryCatalog>("navigation/registry");
+            const catalog = await this.request<RegistryCatalog>("navigation/registry", undefined, { policy: "scoped" });
             if (epoch !== this.epoch)
                 return;
             this.references.tagTree = new TagTree(catalog.tags.items, catalog.tags.read && catalog.tags.coverage === "complete");
@@ -360,7 +360,7 @@ export class HostedFields {
                 const epoch = this.epoch;
                 draft.pending = { resource: profile.resource, fieldId: profile.field.fieldId, basis: profile.basis, value: structuredClone(draft.value), operationId: crypto.randomUUID() };
                 this.retain(); // Must succeed before any author request.
-                const result = await this.request<Receipt>("fields/write", draft.pending);
+                const result = await this.request<Receipt>("fields/write", draft.pending, { policy: "scoped" });
                 if (epoch !== this.epoch)
                     return;
                 this.applyReceipt(result);
@@ -376,11 +376,11 @@ export class HostedFields {
                 return;
             const epoch = this.epoch;
             const req = { resource: draft.pending.resource, fieldId: draft.pending.fieldId, operationId: draft.pending.operationId };
-            let result = await this.request<Receipt>("fields/operation", req);
+            let result = await this.request<Receipt>("fields/operation", req, { policy: "scoped" });
             if (epoch !== this.epoch)
                 return;
             if (["notRegistered", "notCommitted"].includes(result.status))
-                result = await this.request<Receipt>("fields/settle", req);
+                result = await this.request<Receipt>("fields/settle", req, { policy: "scoped" });
             if (epoch !== this.epoch)
                 return;
             this.applyReceipt(result);
@@ -424,7 +424,7 @@ export class HostedFields {
             draft.tagCreation = job;
             this.retain();
             const epoch = this.epoch;
-            const receipt = await this.request<RegistryReceipt>("navigation/registry/prepare", structuredClone(job.request));
+            const receipt = await this.request<RegistryReceipt>("navigation/registry/prepare", structuredClone(job.request), { policy: "scoped" });
             if (epoch !== this.epoch || this.draft !== draft)
                 return;
             await this.receiveTagCreation(receipt);
@@ -444,7 +444,7 @@ export class HostedFields {
                 job.phase = "commit";
                 this.retain();
                 const epoch = this.epoch;
-                const next = await this.request<RegistryReceipt>("navigation/registry/commit", { operationId: job.request.operationId, planId: receipt.planId });
+                const next = await this.request<RegistryReceipt>("navigation/registry/commit", { operationId: job.request.operationId, planId: receipt.planId }, { policy: "scoped" });
                 if (epoch !== this.epoch || this.draft !== draft)
                     return;
                 await this.receiveTagCreation(next);
@@ -452,7 +452,7 @@ export class HostedFields {
             commit.disabled = this.busy || !!job.phase || !receipt?.commitAllowed;
             const lookup = action(message("hostedFields.inspectOriginalCreateAssign"), () => this.run(async () => {
                 const epoch = this.epoch;
-                const next = await this.request<RegistryReceipt>("navigation/registry/operation", { operationId: job.request.operationId });
+                const next = await this.request<RegistryReceipt>("navigation/registry/operation", { operationId: job.request.operationId }, { policy: "scoped" });
                 if (epoch !== this.epoch || this.draft !== draft)
                     return;
                 await this.receiveTagCreation(next);
@@ -462,7 +462,7 @@ export class HostedFields {
                 job.phase = "settle";
                 this.retain();
                 const epoch = this.epoch;
-                const next = await this.request<RegistryReceipt>("navigation/registry/settle", { operationId: job.request.operationId });
+                const next = await this.request<RegistryReceipt>("navigation/registry/settle", { operationId: job.request.operationId }, { policy: "scoped" });
                 if (epoch !== this.epoch || this.draft !== draft)
                     return;
                 await this.receiveTagCreation(next);
@@ -483,7 +483,7 @@ export class HostedFields {
         this.retain();
         if (incoming.status === "committed" && job.request.intent.kind === "createTag" && job.request.intent.assignTo) {
             this.changed?.();
-            const epoch = this.epoch, selected = job.request.intent.assignTo, profile = await this.request<Profile>("fields/read", { resource: selected.resource, fieldId: selected.fieldId });
+            const epoch = this.epoch, selected = job.request.intent.assignTo, profile = await this.request<Profile>("fields/read", { resource: selected.resource, fieldId: selected.fieldId }, { policy: "scoped" });
             if (epoch !== this.epoch || this.draft !== draft)
                 return;
             this.profile = profile;

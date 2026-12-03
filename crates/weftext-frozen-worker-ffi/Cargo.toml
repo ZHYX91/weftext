@@ -1,0 +1,14 @@
+[package]
+name = "weftext-frozen-worker-ffi"
+version = "0.7.0-rc.11"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+weftext-app = { path = "../weftext-app" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+memmap2 = "0.9"
+
+[build-dependencies]
+cc = "1"

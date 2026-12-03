@@ -12,6 +12,12 @@ pub mod xlsx;
 use serde::{Deserialize, Serialize};
 use weftext_messages::{DiagnosticOrigin, ErrorDescription, UiMessage};
 
+fn unescape_xml_attribute(value: &[u8]) -> quick_xml::Result<std::borrow::Cow<'_, str>> {
+    // Office parts enter these readers as UTF-8. Preserve their attribute whitespace.
+    let value = std::str::from_utf8(value).map_err(quick_xml::encoding::EncodingError::from)?;
+    Ok(quick_xml::escape::unescape(value)?)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExportLoss {

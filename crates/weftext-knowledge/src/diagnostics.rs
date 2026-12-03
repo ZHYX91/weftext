@@ -40,6 +40,7 @@ pub fn link_diagnostics(
     properties_complete: bool,
     edge_budget: usize,
 ) -> LinkDiagnostics {
+    let resolver = LinkResolver::new(inventory);
     let mut result = LinkDiagnostics {
         generation: inventory.generation.clone(),
         coverage: if properties_complete {
@@ -73,7 +74,7 @@ pub fn link_diagnostics(
             if occurrence.target.starts_with('#') {
                 continue;
             }
-            let resolution = resolve_link(&occurrence.target, source, inventory);
+            let resolution = resolver.resolve(&occurrence.target, source);
             if resolution.status == "unavailable"
                 || resolution.target.is_none() && resolution.status == "ambiguous"
             {
@@ -102,10 +103,10 @@ pub fn link_diagnostics(
         }
     }
     for input in properties {
-        let Some(source) = inventory.nodes.iter().find(|n| n.owner == input.source) else {
+        let Some(source) = resolver.first_node(&input.source) else {
             continue;
         };
-        let resolution = resolve_link(&input.target, source, inventory);
+        let resolution = resolver.resolve(&input.target, source);
         if !matches!(resolution.status.as_str(), "resolved" | "external") {
             counts.get_mut(&input.source).unwrap().2 += 1;
             if resolution.status == "unavailable"

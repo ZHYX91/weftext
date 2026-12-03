@@ -10,11 +10,45 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import OwnedWorkerObservation, event_time_ns, timed_call, freeze_policy_changes, apply_inflight_revocation, verify_policy_changes
 
-from test_hosted import digest, uid
-from test_hosted_history import HostedHistory
+from _hosted_fixture import digest, uid, require_equal
+from test_hosted_history import HostedHistory, HostedHistoryFixture
 
 
-class HostedKnowledgeLinks(HostedHistory):
+class HostedKnowledgeLinksFixture(HostedHistoryFixture):
+    def replace_body(self, resource, title, body, aliases=()):
+        doc = self.open(resource)
+        node = self.call('navigation/ref', {'sessionId': doc['sessionId']})['nodeRef']['nodeId']
+        terms = ', '.join(json.dumps(term, ensure_ascii=False) for term in aliases)
+        source = f'#metadata((id: "{node}", types: ("work",), aliases: ({terms}{"," if terms else ""}))) <weftext>\n'
+        source += f'#set document(title: [{title}])\n#title()\n\n{body}\n'
+        self.save(doc, source)
+        return self.open(resource)
+
+    def basis(self, doc, source=None, serial=1, actor='alice'):
+        source = doc['source'] if source is None else source
+        req = dict(sessionId=doc['sessionId'], source=source, sourceHash=digest(source), serial=serial)
+        self.call('editor/map', req, actor)
+        return req
+
+    def links(self, basis, actor='alice', status=200):
+        result = self.call('knowledge-links/read', basis, actor, status)
+        self.no_physical_paths(result)
+        if status == 200:
+            require_equal(result['basis']['sourceHash'], basis['sourceHash'])
+            require_equal(result['basis']['serial'], basis['serial'])
+            require_equal(result['scope'], 'configuredAuthorizedManagedSources')
+        return result
+
+    @staticmethod
+    def occurrence(edge):
+        return {key: edge['occurrence'][key] for key in ('from', 'to', 'target')}
+
+    def convert_link(self, basis, profile, edge, form, actor='alice', status=200):
+        return self.call('knowledge-links/convert', dict(basis=basis, snapshot=profile['basis']['snapshot'],
+            intent=dict(kind='link', occurrence=self.occurrence(edge), form=form)), actor, status)
+
+
+class HostedKnowledgeLinks(HostedKnowledgeLinksFixture, HostedHistory):
     def test_graph_and_heading_structure_share_authorized_basis_and_never_publish_hidden_endpoints(self):
         other = self.replace_body('Other', '关系目标', '正文')
         target = self.call('navigation/ref', {'sessionId': other['sessionId']})['reference']
@@ -64,38 +98,6 @@ class HostedKnowledgeLinks(HostedHistory):
         self.call('knowledge-links/convert',dict(basis=basis,snapshot=profile['basis']['snapshot'],intent=intent),status=410)
         reopened=self.open();fresh=self.links(self.basis(reopened,serial=4))
         self.assertFalse(any(c['fragment']=='route' for f in fresh['mentions']['fragments'] for h in f['hits'] for c in h['candidates']))
-
-    def replace_body(self, resource, title, body, aliases=()):
-        doc = self.open(resource)
-        node = self.call('navigation/ref', {'sessionId': doc['sessionId']})['nodeRef']['nodeId']
-        terms = ', '.join(json.dumps(term, ensure_ascii=False) for term in aliases)
-        source = f'#metadata((id: "{node}", types: ("work",), aliases: ({terms}{"," if terms else ""}))) <weftext>\n'
-        source += f'#set document(title: [{title}])\n#title()\n\n{body}\n'
-        self.save(doc, source)
-        return self.open(resource)
-
-    def basis(self, doc, source=None, serial=1, actor='alice'):
-        source = doc['source'] if source is None else source
-        req = dict(sessionId=doc['sessionId'], source=source, sourceHash=digest(source), serial=serial)
-        self.call('editor/map', req, actor)
-        return req
-
-    def links(self, basis, actor='alice', status=200):
-        result = self.call('knowledge-links/read', basis, actor, status)
-        self.no_physical_paths(result)
-        if status == 200:
-            self.assertEqual(result['basis']['sourceHash'], basis['sourceHash'])
-            self.assertEqual(result['basis']['serial'], basis['serial'])
-            self.assertEqual(result['scope'], 'configuredAuthorizedManagedSources')
-        return result
-
-    @staticmethod
-    def occurrence(edge):
-        return {key: edge['occurrence'][key] for key in ('from', 'to', 'target')}
-
-    def convert_link(self, basis, profile, edge, form, actor='alice', status=200):
-        return self.call('knowledge-links/convert', dict(basis=basis, snapshot=profile['basis']['snapshot'],
-            intent=dict(kind='link', occurrence=self.occurrence(edge), form=form)), actor, status)
 
     def test_links_authored_and_backlinks_keep_exact_ranges_and_do_not_save(self):
         shared = self.open()

@@ -14,6 +14,7 @@ import type { RenderNode } from "./types";
 import { DocumentSession, canRebindSaveAs, sourceConsumerNeedsComparison } from "./session";
 import { DeferredPaint } from "./deferred-paint";
 import type { OpenedDocument } from "./types";
+import { moveWritingSection } from "./writing-controls";
 
 function map(source: string, from = 0, to = source.length, text = source.slice(from, to)): WritingMap {
   const sourceHash = `hash:${source}`, role = () => ({ status: "absent", text: null, range: null, construct: null, encoding: null });
@@ -61,6 +62,69 @@ function harness(source: string, request?: WritingHost["request"]) {
   controller.installMap(map(source), source, serial);
   return { editor, controller, calls, recoveries, serial: () => serial };
 }
+
+test("a whole-section move requests one native edit and can be undone in one step", async () => {
+  const alpha = "= 第一章\n\n原稿😀\n\n== 小节\n\n小节正文";
+  const beta = "= 第二章\n\n保留正文";
+  const source = `${alpha}\n\n${beta}`;
+  const moved = `${beta}\n\n${alpha}`;
+  const headingStart = source.indexOf("= 第二章");
+  const range = writingRange(source, headingStart, headingStart + "= 第二章".length);
+  const { editor, controller, calls } = harness(source, async request => {
+    assert.equal(request.source, source);
+    assert.equal(request.sourceHash, `hash:${source}`);
+    assert.deepEqual(request.intent, { kind: "moveSection", range, direction: "up" });
+    const nextMap = map(moved);
+    return { source: moved, sourceHash: nextMap.sourceHash, map: nextMap,
+      patches: [{ from: 0, to: utf8Offset(source, source.length), utf16From: 0, utf16To: source.length, expected: source, insert: moved }],
+      selection: { from: 0, to: 0 } };
+  });
+  try {
+    editor.select(headingStart, headingStart);
+    await moveWritingSection(controller, range, "up");
+    assert.equal(calls.length, 1);
+    assert.equal(editor.source, moved);
+    assert.deepEqual(editor.selection, { from: 0, to: 0 });
+    assert.equal(undoDepth(editor.state), 1);
+    await controller.undo();
+    assert.equal(editor.source, source);
+    await controller.redo();
+    assert.equal(editor.source, moved);
+  } finally { controller.dispose(); }
+});
+
+test("a refused section move leaves the draft and undo history untouched", async () => {
+  const source = "= 第一章\n\n#let name = \"私有作用域\"\n\n= 第二章\n\n正文";
+  const start = source.indexOf("= 第二章");
+  const { editor, controller, calls } = harness(source, async () => { throw new Error("native section boundary rejected"); });
+  try {
+    await assert.rejects(moveWritingSection(controller, writingRange(source, start, start + "= 第二章".length), "up"), /native section boundary rejected/);
+    assert.equal(calls.length, 1);
+    assert.equal(editor.source, source);
+    assert.equal(undoDepth(editor.state), 0);
+  } finally { controller.dispose(); }
+});
+
+test("a delayed section move cannot replace newer typing", async () => {
+  const source = "= 第一章\n\n甲\n\n= 第二章\n\n乙";
+  const start = source.indexOf("= 第二章");
+  let requestStarted!: () => void;
+  const started = new Promise<void>(resolve => { requestStarted = resolve; });
+  let finish!: (result: WritingResult) => void;
+  const { editor, controller } = harness(source, () => new Promise(resolve => { finish = resolve; requestStarted(); }));
+  try {
+    const pending = moveWritingSection(controller, writingRange(source, start, start + "= 第二章".length), "up");
+    await started;
+    editor.applyPatches(source, [{ from: source.length, to: source.length, expected: "", insert: "新输入" }]);
+    const moved = "= 第二章\n\n乙\n\n= 第一章\n\n甲";
+    const nextMap = map(moved);
+    finish({ source: moved, sourceHash: nextMap.sourceHash, map: nextMap,
+      patches: [{ from: 0, to: utf8Offset(source, source.length), utf16From: 0, utf16To: source.length, expected: source, insert: moved }], selection: { from: 0, to: 0 } });
+    await assert.rejects(pending, { message: uiTextValue(message("writingState.draftChangedOldProposalNotApplied")) });
+    assert.equal(editor.source, `${source}新输入`);
+    assert.equal(undoDepth(editor.state), 1);
+  } finally { controller.dispose(); }
+});
 
 test("native close includes pending table gestures and complete deferred caller delivery", async () => {
   const { controller } = harness("原稿");
@@ -279,7 +343,7 @@ test("native patches preserve BOM, mixed EOL, astral text and unaffected bytes",
 
 test("native byte/UTF16 mismatch, overlapping patches, surrogate and CRLF splitting reject atomically", () => {
   const source = "甲😀\r\n乙"; const output = result(source, 0, 1, "变"); output.patches[0].from = 1;
-  assert.throws(() => validateWritingResult(source, output), /UTF-16/);
+  assert.throws(() => validateWritingResult(source, output), { message: uiTextValue(message("writingState.nativeByteUtf16Mismatch")) });
   assert.throws(() => applySourcePatches(source, [{ from: 1, to: 2, expected: source.slice(1, 2), insert: "" }]), /字符或换行/);
   assert.throws(() => applySourcePatches(source, [{ from: 4, to: 5, expected: "\n", insert: "" }]), /字符或换行/);
   assert.throws(() => applySourcePatches("abcd", [{ from: 0, to: 3, expected: "abc", insert: "x" }, { from: 2, to: 4, expected: "cd", insert: "y" }]), /重叠/);
@@ -336,7 +400,7 @@ test("late native output cannot replace a newer draft, even after equal-byte ABA
   const { editor, controller } = harness("原文", () => new Promise(resolve => { complete = resolve; }));
   controller.stageLiteral(writingRange("原文", 0, 2), "原文", "待回写"); const pending = controller.flush();
   editor.applyPatches("原文", [{ from: 0, to: 2, expected: "原文", insert: "新稿" }]); editor.applyPatches("新稿", [{ from: 0, to: 2, expected: "新稿", insert: "原文" }]);
-  complete(result("原文", 0, 2, "待回写")); await assert.rejects(pending, /旧提案未应用/); assert.equal(editor.source, "原文"); assert.equal(controller.pendingText, "待回写"); assert.equal(controller.recoverySource(), null); controller.dispose();
+  complete(result("原文", 0, 2, "待回写")); await assert.rejects(pending, { message: uiTextValue(message("writingState.draftChangedOldProposalNotApplied")) }); assert.equal(editor.source, "原文"); assert.equal(controller.pendingText, "待回写"); assert.equal(controller.recoverySource(), null); controller.dispose();
 });
 
 test("in-flight input replays only on the exact fresh returned slot and preserves later caret", async () => {
@@ -362,7 +426,7 @@ test("synthetic composition state defers commands and emits one shared undo unit
   const { editor, controller, calls } = harness("甲"); const range = writingRange("甲", 0, 1);
   controller.stageLiteral(range, "甲", "甲"); controller.compositionStart(); controller.stageLiteral(range, "甲", "甲你好");
   let switched = false; const switching = controller.deferUntilCompositionEnds(() => { switched = true; });
-  await assert.rejects(controller.flush(), /输入法组合/); assert.equal(switched, false); assert.equal(calls.length, 0);
+  await assert.rejects(controller.flush(), { message: uiTextValue(message("writingState.compositionPendingTextRetained")) }); assert.equal(switched, false); assert.equal(calls.length, 0);
   controller.compositionEnd(); await new Promise(resolve => setTimeout(resolve, 10)); await switching;
   assert.equal(editor.source, "甲你好"); assert.equal(switched, true); assert.equal(undoDepth(editor.state), 1); await controller.undo(); assert.equal(editor.source, "甲"); controller.dispose();
 });
@@ -430,20 +494,20 @@ function delayedHeadingRetirement() {
 
 test("later heading input remains a complete current-source recovery proposal after a delayed reply retires its native writer", async () => {
   const { editor, controller, pending, saved, range, requests } = delayedHeadingRetirement();
-  await assert.rejects(pending, /完整恢复草稿/);
+  await assert.rejects(pending, { message: uiTextValue(message("writingState.intermediateInputWrittenLaterRetained")) });
   assert.equal(editor.source, "= Title\n"); assert.equal(controller.pendingText, "Title\nmore"); assert.equal(controller.recoverySource(), "= Title\nmore"); assert.equal(saved.at(-1), "= Title\nmore");
   controller.stageLiteral(range, "Title", "Title\nmore 后续"); assert.equal(controller.recoverySource(), "= Title\nmore\\u{20}后续");
-  await assert.rejects(controller.flush(), /完整恢复草稿/); assert.equal(requests(), 1); controller.dispose();
+  await assert.rejects(controller.flush(), { message: uiTextValue(message("writingState.laterInputRetainedStructureChanged")) }); assert.equal(requests(), 1); controller.dispose();
 });
 
 test("session settlement brings a qualified recovery-only proposal into shared CodeMirror with its own undo unit", async () => {
-  const { editor, controller, pending } = delayedHeadingRetirement(); await assert.rejects(pending, /完整恢复草稿/);
+  const { editor, controller, pending } = delayedHeadingRetirement(); await assert.rejects(pending, { message: uiTextValue(message("writingState.intermediateInputWrittenLaterRetained")) });
   await controller.settleForSessionChange(); assert.equal(editor.source, "= Title\nmore"); assert.equal(controller.pendingText, null); assert.equal(controller.map, null);
   editor.undo(); assert.equal(editor.source, "= Title\n"); editor.undo(); assert.equal(editor.source, "= Title"); controller.dispose();
 });
 
 test("session settlement refuses a recovery-only proposal after equal-byte ABA and keeps later text", async () => {
-  const { editor, controller, pending } = delayedHeadingRetirement(); await assert.rejects(pending, /完整恢复草稿/);
+  const { editor, controller, pending } = delayedHeadingRetirement(); await assert.rejects(pending, { message: uiTextValue(message("writingState.intermediateInputWrittenLaterRetained")) });
   editor.applyPatches(editor.source, [{ from: 0, to: editor.source.length, expected: editor.source, insert: "external" }]);
   editor.applyPatches(editor.source, [{ from: 0, to: editor.source.length, expected: editor.source, insert: "= Title\n" }]);
   await assert.rejects(controller.settleForSessionChange()); assert.equal(editor.source, "= Title\n"); assert.equal(controller.pendingText, "Title\nmore"); assert.equal(controller.recoverySource(), null); controller.dispose();

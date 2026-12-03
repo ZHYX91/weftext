@@ -1,3 +1,4 @@
+import type { HostedJsonRequest, HostedQueryExecutionPath, HostedQueryFailurePolicy } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { displayMessage } from "./ui-locale";
 import { message, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
@@ -72,8 +73,8 @@ type Draft = HostedQueryDependencies & {
     };
 };
 export interface HostedRequests {
-    request<T>(path: string, body?: unknown): Promise<T>;
-    runQuery<T>(path: "query" | "query/embedded/run", body: unknown, signal: AbortSignal): Promise<T>;
+    request: HostedJsonRequest;
+    runQuery<T>(path: HostedQueryExecutionPath, body: unknown, signal: AbortSignal, policy: HostedQueryFailurePolicy): Promise<T>;
 }
 const productNames: Record<Product, UiText> = { fileCreated: message("queryPlan.fileCreated"), fileModified: message("queryPlan.fileModified"), title: message("queryColumn.title"), body: message("hostedQuery.productBody"), headings: message("hostedQuery.productHeadings"), types: message("queryPlan.noteTypes"), self: message("hostedQuery.productSelf") };
 const basePlan = (): QueryPlan => ({ scope: { descendants: true, lifecycle: "live" }, types: [], select: [], order: [] });
@@ -158,7 +159,7 @@ export class HostedQuery {
     async refreshCatalog(): Promise<void> {
         const epoch = this.epoch;
         try {
-            const catalog = await this.requests.request<Catalog>("query/catalog");
+            const catalog = await this.requests.request<Catalog>("query/catalog", undefined, { policy: "scoped" });
             if (epoch !== this.epoch)
                 return;
             const previous = this.dependencyBasis(), previousScope = JSON.stringify([this.catalog.directories, this.catalog.trash]);
@@ -224,7 +225,7 @@ export class HostedQuery {
         this.host.replaceChildren(ui("h2", "", message("hostedQuery.title")), ui("p", "hint", message("hostedQuery.authorizationHelp")), this.message, this.controls, this.results);
         this.renderControls();
         try {
-            const catalog = await this.requests.request<Catalog>("query/catalog");
+            const catalog = await this.requests.request<Catalog>("query/catalog", undefined, { policy: "scoped" });
             if (epoch !== this.epoch)
                 return;
             this.catalog = catalog;
@@ -501,7 +502,7 @@ export class HostedQuery {
             const epoch = this.epoch, serial = ++this.tagReadSerial;
             this.tagTree = undefined;
             try {
-                const registry = await this.requests.request<RegistryCatalog>("navigation/registry");
+                const registry = await this.requests.request<RegistryCatalog>("navigation/registry", undefined, { policy: "scoped" });
                 if (epoch !== this.epoch || serial !== this.tagReadSerial)
                     return;
                 this.tagTree = new TagTree(registry.tags.items, registry.tags.read && registry.tags.coverage === "complete");
@@ -599,7 +600,7 @@ export class HostedQuery {
                     label: string;
                     status: "unavailable";
                 }[];
-            }>("query/definitions", { resource: draft.owner, ...(draft.definition ? { selection: { mode: draft.selection, key: draft.definition, ...(draft.selection === "pinned" ? { revision: draft.revision } : {}) } } : {}) });
+            }>("query/definitions", { resource: draft.owner, ...(draft.definition ? { selection: { mode: draft.selection, key: draft.definition, ...(draft.selection === "pinned" ? { revision: draft.revision } : {}) } } : {}) }, { policy: "scoped" });
             if (epoch !== this.epoch || this.fingerprint() !== fingerprint)
                 return;
             if (result.resource !== draft.owner || !Array.isArray(result.definitions))
@@ -645,7 +646,7 @@ export class HostedQuery {
             const dependencies = exactHostedDependencies(draft, this.catalog);
             const plan = parseQueryPlan(draft.plan);
             exactHostedScope(plan.scope, this.catalog);
-            const response = await this.requests.runQuery<HostedQueryResponse>("query", { resources: draft.resources, fields: draft.fields, products: draft.products, relations: draft.relations, ...dependencies, parameters: parseQueryParameters(draft.parameters), plan }, controller.signal);
+            const response = await this.requests.runQuery<HostedQueryResponse>("query", { resources: draft.resources, fields: draft.fields, products: draft.products, relations: draft.relations, ...dependencies, parameters: parseQueryParameters(draft.parameters), plan }, controller.signal, "query");
             if (!this.gate.current(token, this.fingerprint()))
                 return;
             this.result = decodeHostedQuery(response);

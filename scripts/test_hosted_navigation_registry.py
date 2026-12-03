@@ -3,13 +3,13 @@ from _http_test_suite import run_http_suite
 import json
 import secrets
 
-from test_hosted import digest, uid
-from test_hosted_history import HostedHistory
+from _hosted_fixture import digest, uid
+from test_hosted_history import HostedHistory, HostedHistoryFixture
 
 
-class HostedNavigationRegistry(HostedHistory):
-    def setUp(self):
-        super().setUp()
+class HostedNavigationRegistryFixture(HostedHistoryFixture):
+    def seed(self):
+        super().seed()
         visible = self.open('Shared')
         hidden = self.open('Secret')
         self.visible_ref = self.call('navigation/ref', {'sessionId': visible['sessionId']})['reference']
@@ -59,6 +59,8 @@ class HostedNavigationRegistry(HostedHistory):
         return self.call('navigation/registry/resolve', {'kind': 'admittedDirectory', 'slot': 'PublicAdmission',
             'operationId': receipt['operationId'], 'reference': receipt['navigationRef']}, actor, status)
 
+
+class HostedNavigationRegistry(HostedNavigationRegistryFixture, HostedHistory):
     def test_registry_read_roles_are_independent_and_hidden_selectors_never_probe_source_or_path(self):
         catalog = self.registry()
         self.assertEqual([row['directory'] for row in catalog['directories']], ['VisibleFolder'])

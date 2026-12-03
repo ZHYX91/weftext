@@ -18,6 +18,7 @@ mod owner_backup;
 mod pending;
 #[cfg(all(test, windows))]
 mod pending_tests;
+pub(crate) mod search;
 mod trash;
 
 const MAX_OPERATION_BYTES: usize = 64 * 1024 * 1024;
@@ -543,6 +544,74 @@ pub struct ManagedResourceSnapshotBatch {
     pub entries: Vec<(String, Result<Vec<ManagedResource>>)>,
     pub budget_exhausted: bool,
 }
+pub enum ManagedResourceSource<'a> {
+    Committed(&'a str),
+    ObservedBase(&'a str),
+    ObservedHash(&'a str),
+}
+/// One live thumbnail read cut. The original physical evidence is owned by
+/// this invocation and never published as write bases or retained in Core.
+pub struct ManagedResourcePreview {
+    pub resources: Vec<ManagedResourcePreviewItem>,
+    pub owner: weftext_knowledge::NodeRef,
+    pub manifest_version: String,
+    source: (SnapshotBinding, Option<String>),
+    manifest: (SnapshotBinding, Option<String>),
+    resources_basis: Vec<(SnapshotBinding, Option<String>)>,
+    observed_base: Option<String>,
+}
+pub struct ManagedResourcePreviewItem {
+    pub resource_id: String,
+    pub resource_ref: String,
+    pub path: String,
+    pub bytes: Vec<u8>,
+    pub revision: Option<String>,
+    admitted: bool,
+    observed_revision: Option<String>,
+    base_id: String,
+}
+
+struct ManagedResourceCapture {
+    resources: Vec<ManagedResourcePreviewItem>,
+    resource_bindings: SnapshotBindings,
+    source: SnapshotFile,
+    source_binding: SnapshotBinding,
+    manifest_binding: (String, SnapshotBinding),
+    manifest_revision: Option<String>,
+    owner: weftext_knowledge::NodeRef,
+}
+impl ManagedResourceCapture {
+    fn into_registered_resources(self) -> (Vec<ManagedResource>, SnapshotBindings) {
+        let mut bindings = self.resource_bindings;
+        let (manifest_id, manifest) = self.manifest_binding;
+        let resources = self
+            .resources
+            .into_iter()
+            .map(|item| ManagedResource {
+                resource_id: item.resource_id,
+                resource_ref: item.resource_ref,
+                node_id: self.owner.node_id.clone(),
+                path: item.path,
+                bytes: item.bytes,
+                base_id: item.base_id,
+                revision: item.revision,
+                identity_status: if item.admitted {
+                    "admitted"
+                } else {
+                    "unadmitted"
+                }
+                .into(),
+                manifest_path: manifest.path.clone(),
+                manifest_base_id: manifest_id.clone(),
+                manifest_bytes: manifest.captured.as_ref().unwrap().bytes.clone(),
+            })
+            .collect::<Vec<_>>();
+        if !resources.is_empty() {
+            bindings.push((manifest_id, manifest));
+        }
+        (resources, bindings)
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 struct ResourceBirth {
     resource_id: String,
@@ -718,6 +787,14 @@ pub(crate) struct CapturedDirectory {
     pub(crate) path: String,
     pub(crate) identity: FileIdentity,
     pub(crate) entries: Vec<String>,
+}
+#[derive(Default)]
+struct CompileTree {
+    files: Vec<CapturedFile>,
+    directories: Vec<CapturedDirectory>,
+    file_guards: Vec<ParentGuard>,
+    file_handles: Vec<backend::BoundFile>,
+    directory_guards: Vec<ParentGuard>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct AbsentDependency {
@@ -2326,12 +2403,126 @@ impl Core {
         let path = absolute_path(node_source.as_ref())?;
         self.require_workspace(&root)?;
         let mut facts = QualifiedReadObservation::read_snapshots(self)?;
-        let (resources, bindings) =
-            self.capture_managed_resource_snapshot(&root, &path, &mut facts)?;
+        let cut = self.capture_managed_resource_snapshot(&root, &path, &mut facts)?;
         facts.check_snapshot_records()?;
         drop(facts);
+        let (resources, bindings) = cut.into_registered_resources();
         self.snapshots.extend(bindings);
         Ok(resources)
+    }
+    pub fn managed_resource_preview(
+        &self,
+        root: &Path,
+        path: &Path,
+        owner: &weftext_knowledge::NodeRef,
+        source: ManagedResourceSource<'_>,
+    ) -> Result<ManagedResourcePreview> {
+        let root = absolute_path(root)?;
+        let path = absolute_path(path)?;
+        self.require_workspace(&root)?;
+        self.check_subtree_boundary(&root, path.parent().unwrap_or(&path))?;
+        let mut facts = QualifiedReadObservation::read_snapshots(self)?;
+        let cut = self.capture_managed_resource_snapshot(&root, &path, &mut facts)?;
+        let source_matches = match source {
+            ManagedResourceSource::Committed(revision) => {
+                cut.source.revision.as_deref() == Some(revision)
+            }
+            ManagedResourceSource::ObservedHash(expected) => cut
+                .source
+                .bytes
+                .as_ref()
+                .is_some_and(|bytes| hash(bytes) == expected),
+            ManagedResourceSource::ObservedBase(id) => self
+                .snapshots
+                .get(id)
+                .is_some_and(|basis| verify_duplicate_snapshot(basis, &cut.source_binding).is_ok()),
+        };
+        if &cut.owner != owner || !source_matches {
+            return Err(CoreError::new(
+                "stalePreview",
+                UiMessage::error_core_query_scope_selected_source_object_changed(),
+            ));
+        }
+        facts.check_snapshot_records()?;
+        let (_, manifest) = cut.manifest_binding;
+        let present = cut.source_binding.captured.as_ref().unwrap();
+        let birth = facts.binding(&present.stamp.identity).unwrap();
+        let guard = ParentGuard::acquire(&self.backend, &path)?;
+        if guard.directory_identity()? != cut.source_binding.parent {
+            return Err(CoreError::new(
+                "stalePreview",
+                UiMessage::error_core_query_scope_selected_source_object_changed(),
+            ));
+        }
+        let directory = guard.directory_coordinates()?;
+        self.query_lifecycle_boundary(&root, &directory, "live")?;
+        let coordinate = directory.join(path.file_name().unwrap());
+        self.check_query_node_placement_paths(&root, &coordinate, &facts.placements(birth)?)?;
+        let manifest_version = hash(&serde_json::to_vec(&(
+            &manifest.path,
+            &manifest.parent,
+            manifest
+                .captured
+                .as_ref()
+                .map(|file| (&file.stamp, hash(&file.bytes))),
+            &cut.manifest_revision,
+        ))?);
+        let resources_basis = cut
+            .resource_bindings
+            .into_iter()
+            .zip(&cut.resources)
+            .map(|((_, binding), resource)| (binding, resource.observed_revision.clone()))
+            .collect();
+        Ok(ManagedResourcePreview {
+            resources: cut.resources,
+            owner: cut.owner,
+            manifest_version,
+            source: (cut.source_binding, cut.source.revision),
+            manifest: (manifest, cut.manifest_revision),
+            resources_basis,
+            observed_base: match source {
+                ManagedResourceSource::ObservedBase(base) => Some(base.to_owned()),
+                _ => None,
+            },
+        })
+    }
+    pub fn recheck_managed_resource_preview(
+        &self,
+        root: &Path,
+        preview: &ManagedResourcePreview,
+    ) -> Result<()> {
+        let root = absolute_path(root)?;
+        self.check_subtree_boundary(&root, Path::new(&preview.source.0.path).parent().unwrap())?;
+        if let Some(id) = &preview.observed_base {
+            let original = self.snapshots.get(id).ok_or_else(|| {
+                CoreError::new(
+                    "stalePreview",
+                    UiMessage::error_core_operations_original_snapshot_unavailable(),
+                )
+            })?;
+            verify_duplicate_snapshot(original, &preview.source.0)?;
+        }
+        let originals = [&preview.source, &preview.manifest]
+            .into_iter()
+            .chain(&preview.resources_basis);
+        let paths: Vec<_> = originals
+            .clone()
+            .map(|(binding, _)| binding.path.clone())
+            .collect();
+        let (snapshot, current) = self.capture_bounded_snapshot(&root, &paths, 66, None)?;
+        for (((original, revision), (_, actual)), file) in
+            originals.zip(&current).zip(&snapshot.files)
+        {
+            verify_duplicate_snapshot(original, actual)?;
+            if revision != &file.revision {
+                return Err(CoreError::new(
+                    "stalePreview",
+                    UiMessage::error_core_resource_original_resource_revision_qualification_changed(
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
     /// Share only this synchronous call's complete original journal evidence.
     /// Each member still captures and qualifies its own physical inputs. Keep
@@ -2376,14 +2567,19 @@ impl Core {
             let result = absolute_path(Path::new(path))
                 .and_then(|path| self.capture_managed_resource_snapshot(&root, &path, &mut facts));
             let result = match result {
-                Ok((resources, captured)) => {
-                    let size = resources.iter().map(|resource| resource.bytes.len()).sum();
+                Ok(cut) => {
+                    let size = cut
+                        .resources
+                        .iter()
+                        .map(|resource| resource.bytes.len())
+                        .sum();
                     if total.saturating_add(size) > MAX_OPERATION_BYTES
-                        || count + resources.len() > MAX_OPERATION_FILES
+                        || count + cut.resources.len() > MAX_OPERATION_FILES
                     {
                         budget_exhausted = true;
                         break;
                     }
+                    let (resources, captured) = cut.into_registered_resources();
                     total += size;
                     count += resources.len();
                     bindings.extend(captured);
@@ -2406,7 +2602,7 @@ impl Core {
         root: &Path,
         path: &Path,
         facts: &mut QualifiedReadObservation<'_>,
-    ) -> Result<(Vec<ManagedResource>, SnapshotBindings)> {
+    ) -> Result<ManagedResourceCapture> {
         let directory = path.parent().ok_or_else(|| {
             CoreError::new(
                 "invalidPath",
@@ -2466,28 +2662,36 @@ impl Core {
         } else {
             self.managed_node_with_observation(root, directory, false, Some(facts))?
         };
-        let birth = facts.binding(&node.stamp.identity).unwrap().clone();
+        let birth = facts.binding(&node.stamp.identity).unwrap();
+        let owner = weftext_knowledge::NodeRef {
+            workspace_id: birth.workspace_id.clone(),
+            node_id: birth.node_id.clone(),
+        };
         let manifest_path = directory.join("weftext.resources.json");
-        let (mut initial, initial_bindings) =
+        let (mut initial, mut initial_bindings) =
             self.capture_bounded_snapshot(root, &[display(&manifest_path)], 64, Some(facts))?;
         let manifest = initial.files.remove(0);
-        drop(initial_bindings);
-        let Some(bytes) = manifest.bytes.clone() else {
-            return Ok((Vec::new(), Vec::new()));
+        let value: Option<serde_json::Value> = manifest
+            .bytes
+            .as_deref()
+            .map(serde_json::from_slice)
+            .transpose()?;
+        let resources: &[_] = if let Some(value) = &value {
+            if value["version"] != 1 {
+                return Err(CoreError::new(
+                    "resourceManifest",
+                    UiMessage::error_core_operations_unsupported_resource_manifest_version(),
+                ));
+            }
+            value["resources"].as_array().ok_or_else(|| {
+                CoreError::new(
+                    "resourceManifest",
+                    UiMessage::error_core_operations_missing_resources_array(),
+                )
+            })?
+        } else {
+            &[]
         };
-        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
-        if value["version"] != 1 {
-            return Err(CoreError::new(
-                "resourceManifest",
-                UiMessage::error_core_operations_unsupported_resource_manifest_version(),
-            ));
-        }
-        let resources = value["resources"].as_array().ok_or_else(|| {
-            CoreError::new(
-                "resourceManifest",
-                UiMessage::error_core_operations_missing_resources_array(),
-            )
-        })?;
         if resources.len() > 64 {
             return Err(CoreError::new(
                 "budget",
@@ -2518,20 +2722,26 @@ impl Core {
             })?;
             paths.push(display(&resource_path(directory, name)?));
         }
-        if paths.is_empty() {
-            return Ok((vec![], vec![]));
-        }
         paths.push(display(&manifest_path));
-        let (cut, bindings) = self.capture_bounded_snapshot(root, &paths, 64, Some(facts))?;
-        let current_manifest = cut.files.last().unwrap();
-        if current_manifest.bytes != manifest.bytes {
+        paths.push(display(path));
+        let (mut cut, mut bindings) =
+            self.capture_bounded_snapshot(root, &paths, 66, Some(facts))?;
+        let source = cut.files.pop().unwrap();
+        let (_, source_binding) = bindings.pop().unwrap();
+        let canonical = source_binding.captured.as_ref();
+        if !locator_equal(&source.path, &node.path)
+            || canonical.map(|file| (&file.stamp, &file.bytes)) != Some((&node.stamp, &node.bytes))
+        {
             return Err(CoreError::new(
                 "scopeChanged",
-                UiMessage::error_core_operations_resource_manifest_changed_while_preparing_exact_cut(),
+                UiMessage::error_core_query_scope_selected_source_object_changed(),
             ));
         }
+        let manifest_revision = cut.files.pop().unwrap().revision;
+        let manifest_binding = bindings.pop().unwrap();
+        verify_duplicate_snapshot(&initial_bindings.remove(0).1, &manifest_binding.1)?;
         let mut result = Vec::new();
-        for (r, f) in resources.iter().zip(&cut.files) {
+        for ((r, f), (_, binding)) in resources.iter().zip(&cut.files).zip(&bindings) {
             let id = r["resourceId"].as_str().unwrap();
             let Some(bytes) = f.bytes.clone() else {
                 return Err(CoreError::new(
@@ -2539,35 +2749,33 @@ impl Core {
                     UiMessage::error_core_operations_registered_resource_file_absent(),
                 ));
             };
-            let capture = bindings
-                .iter()
-                .find(|(base_id, _)| base_id == &f.base_id)
-                .unwrap()
-                .1
-                .captured
-                .as_ref()
-                .unwrap();
+            let capture = binding.captured.as_ref().unwrap();
             let admitted = facts.resource_admitted(
                 id,
-                &birth.workspace_id,
-                &birth.node_id,
+                &owner.workspace_id,
+                &owner.node_id,
                 &capture.stamp.identity,
             )?;
-            result.push(ManagedResource {
+            result.push(ManagedResourcePreviewItem {
                 resource_id: id.into(),
-                resource_ref: format!("weftext-resource://{}/{id}", birth.workspace_id),
-                node_id: birth.node_id.clone(),
+                resource_ref: format!("weftext-resource://{}/{id}", owner.workspace_id),
                 path: f.path.clone(),
                 bytes,
                 base_id: f.base_id.clone(),
                 revision: if admitted { f.revision.clone() } else { None },
-                identity_status: if admitted { "admitted" } else { "unadmitted" }.into(),
-                manifest_path: current_manifest.path.clone(),
-                manifest_base_id: current_manifest.base_id.clone(),
-                manifest_bytes: current_manifest.bytes.clone().unwrap(),
+                admitted,
+                observed_revision: f.revision.clone(),
             });
         }
-        Ok((result, bindings))
+        Ok(ManagedResourceCapture {
+            resources: result,
+            resource_bindings: bindings,
+            source,
+            source_binding,
+            manifest_binding,
+            manifest_revision,
+            owner,
+        })
     }
     pub fn prepare_import_resource(
         &mut self,
@@ -4111,56 +4319,75 @@ impl Core {
         let session = self
             .sessions
             .get(session_id)
-            .ok_or_else(|| CoreError::new("sessionMissing", UiMessage::error_reopen_source()))?
-            .clone();
-        self.check_pending(&session.path)?;
-        let main_guard = ParentGuard::acquire(&self.backend, &session.path)?;
+            .ok_or_else(|| CoreError::new("sessionMissing", UiMessage::error_reopen_source()))?;
+        let (root, path, identity) = (
+            session.root.clone(),
+            session.path.clone(),
+            session.stamp.identity.clone(),
+        );
+        self.check_pending(&path)?;
+        let main_guard = ParentGuard::acquire(&self.backend, &path)?;
         let main = main_guard.open_file(false, false)?;
-        if stamp(&main)?.identity != session.stamp.identity {
+        if stamp(&main)?.identity != identity {
             return Err(CoreError::new(
                 "scopeChanged",
                 weftext_messages::UiMessage::error_core_operations_the_opened_source_object_was_replaced(),
             ));
         }
         drop(main);
-        let (mut files, style) = if self.has_library(&session.root)? {
-            let captured = self.admitted_compile_snapshot(&session.root, "live")?;
-            // Read-only preview retains the bytes, not a write/dependency cut.
-            self.release_compile_dependency_cut(&captured.snapshot.cut_id);
-            (captured.files, captured.style)
+        let (tree, style) = if self.has_library(&root)? {
+            let workspace = self.require_workspace(&root)?;
+            let snapshot = self.admitted_snapshot(&root)?;
+            let capture =
+                self.capture_admitted_compile_tree(&root, &workspace.workspace_id, &snapshot);
+            // A visual preview uses the admitted cut to qualify its inputs
+            // but does not retain new compile dependency or write bases.
+            self.release_admitted_cut(&snapshot.cut_id);
+            capture?
         } else {
-            let mut captured = Vec::new();
-            let mut directories = Vec::new();
-            snapshot_tree(
-                &self.backend,
-                &session.root,
-                &mut captured,
-                &mut directories,
-                false,
-            )?;
-            let (_guards, _handles) = self.hold_compile_tree(&captured, &directories)?;
-            let mut files = BTreeMap::new();
-            for file in captured {
-                let relative = Path::new(&file.path)
-                    .strip_prefix(&session.root)
-                    .map_err(|_| {
-                        CoreError::new("outsideRoot", weftext_messages::UiMessage::error_core_operations_preview_input_is_outside_its_actual_root())
-                    })?
-                    .to_str()
-                    .ok_or_else(|| CoreError::new("invalidPath", weftext_messages::UiMessage::error_core_operations_preview_path_is_not_unicode()))?
-                    .replace('\\', "/");
-                if files.insert(relative, file.bytes).is_some() {
-                    return Err(CoreError::new(
-                        "scopeChanged",
-                        weftext_messages::UiMessage::error_core_operations_preview_input_paths_are_not_unique(),
-                    ));
-                }
-            }
-            (files, None)
+            (self.capture_compile_tree(&root)?, None)
         };
-        let relative = session
-            .path
-            .strip_prefix(&session.root)
+        let mut files = BTreeMap::new();
+        let mut original_main_held = false;
+        for file in tree.files {
+            let captured_path = Path::new(&file.path);
+            if file.stamp.identity == identity
+                && backend::namespace_path_compare(captured_path, &path)?
+                    == std::cmp::Ordering::Equal
+            {
+                original_main_held = true;
+            }
+            let relative = captured_path
+                .strip_prefix(&root)
+                .map_err(|_| {
+                    CoreError::new(
+                        "outsideRoot",
+                        UiMessage::error_core_operations_preview_input_is_outside_its_actual_root(),
+                    )
+                })?
+                .to_str()
+                .ok_or_else(|| {
+                    CoreError::new(
+                        "invalidPath",
+                        UiMessage::error_core_operations_preview_path_is_not_unicode(),
+                    )
+                })?
+                .replace('\\', "/");
+            if files.insert(relative, file.bytes).is_some() {
+                return Err(CoreError::new(
+                    "scopeChanged",
+                    UiMessage::error_core_operations_preview_input_paths_are_not_unique(),
+                ));
+            }
+        }
+        if !original_main_held {
+            return Err(CoreError::new(
+                "scopeChanged",
+                UiMessage::error_core_operations_the_opened_source_object_changed_during_capture(),
+            ));
+        }
+        let relative = path
+            .strip_prefix(&root)
             .map_err(|_| {
                 CoreError::new(
                     "outsideRoot",
@@ -4183,47 +4410,54 @@ impl Core {
                 weftext_messages::UiMessage::error_core_operations_preview_input_exceeds_the_complete64_mi_b_budget(),
             ));
         }
-        let main = main_guard.open_file(false, false)?;
-        if stamp(&main)?.identity != session.stamp.identity {
-            return Err(CoreError::new(
-                "scopeChanged",
-                weftext_messages::UiMessage::error_core_operations_the_opened_source_object_changed_during_capture(),
-            ));
-        }
         Ok(weftext_engine::FrozenRenderRequest {
             source: source.into(),
-            path: session.path,
-            root: session.root,
+            path,
+            root,
             files,
             style,
         })
     }
 
-    fn hold_compile_tree(
-        &self,
-        captured: &[CapturedFile],
-        directories: &[CapturedDirectory],
-    ) -> Result<(Vec<ParentGuard>, Vec<backend::BoundFile>)> {
-        let mut guards = Vec::new();
-        let mut handles = Vec::new();
+    fn capture_compile_tree(&self, root: &Path) -> Result<CompileTree> {
+        let mut tree = CompileTree::default();
         let pending = self.pending_read();
-        for file in captured {
-            pending.check_path(Path::new(&file.path))?;
-            let guard = ParentGuard::acquire(&self.backend, Path::new(&file.path))?;
-            let mut handle = guard.open_file(false, false)?;
-            if stamp(&handle)? != file.stamp
-                || read_blob(&mut handle)? != file.bytes
-                || stamp(&handle)? != file.stamp
-            {
-                return Err(CoreError::new(
-                    "scopeChanged",
-                    UiMessage::error_core_operations_compile_input_changed_while_acquiring_shared_cut(),
-                ));
-            }
-            guards.push(guard);
-            handles.push(handle);
-        }
-        for directory in directories {
+        // Read the only admitted bytes from the handle that protects each leaf
+        // until the complete cut. Directory membership still needs a second
+        // observation because new names can appear while earlier leaves are held.
+        snapshot_tree_with(
+            &self.backend,
+            root,
+            &mut tree.files,
+            &mut tree.directories,
+            false,
+            |path| {
+                pending.check_path(path)?;
+                let guard = ParentGuard::acquire(&self.backend, path)?;
+                let mut handle = match guard.open_file(false, false) {
+                    Ok(handle) => handle,
+                    Err(error) if error.code == "missing" => return Ok(None),
+                    Err(error) => return Err(error),
+                };
+                let before = stamp(&handle)?;
+                pending.check_identity(&before.identity)?;
+                let bytes = read_blob(&mut handle)?;
+                if stamp(&handle)? != before || bytes.len() as u64 != before.size {
+                    return Err(CoreError::new(
+                        "scopeChanged",
+                        UiMessage::error_core_operations_compile_input_changed_while_acquiring_shared_cut(),
+                    ));
+                }
+                tree.file_guards.push(guard);
+                tree.file_handles.push(handle);
+                Ok(Some(CapturedFile {
+                    path: display(path),
+                    bytes,
+                    stamp: before,
+                }))
+            },
+        )?;
+        for directory in &tree.directories {
             let guard = ParentGuard::acquire(
                 &self.backend,
                 &Path::new(&directory.path).join(".compile-membership"),
@@ -4238,23 +4472,21 @@ impl Core {
                     UiMessage::error_core_operations_compile_input_membership_changed(),
                 ));
             }
-            guards.push(guard);
+            tree.directory_guards.push(guard);
         }
         pending.recheck()?;
-        Ok((guards, handles))
+        Ok(tree)
     }
 
-    fn capture_admitted_compile_snapshot(
+    fn capture_admitted_compile_tree(
         &mut self,
         root: &Path,
         workspace_id: &str,
-        snapshot: AdmittedSnapshot,
-    ) -> Result<AdmittedCompileSnapshot> {
-        let mut captured = Vec::new();
-        let mut directories = Vec::new();
-        snapshot_tree(&self.backend, root, &mut captured, &mut directories, false)?;
+        snapshot: &AdmittedSnapshot,
+    ) -> Result<(CompileTree, Option<weftext_engine::StyleModule>)> {
         self.query_draft_checkpoint()?;
-        let (mut guards, handles) = self.hold_compile_tree(&captured, &directories)?;
+        let mut tree = self.capture_compile_tree(root)?;
+        let captured = &tree.files;
         let exact_paths: BTreeMap<_, _> = captured
             .iter()
             .map(|file| (file.path.as_str(), file))
@@ -4296,7 +4528,7 @@ impl Core {
                         UiMessage::error_core_operations_negative_schema_basis_changed(),
                     ));
                 }
-                guards.push(guard);
+                tree.directory_guards.push(guard);
             }
         }
         let settings_path = root.join(ConfigRole::WorkspaceSettings.filename());
@@ -4412,10 +4644,20 @@ impl Core {
         } else {
             None
         };
+        Ok((tree, style))
+    }
+
+    fn capture_admitted_compile_snapshot(
+        &mut self,
+        root: &Path,
+        workspace_id: &str,
+        snapshot: AdmittedSnapshot,
+    ) -> Result<AdmittedCompileSnapshot> {
+        let (tree, style) = self.capture_admitted_compile_tree(root, workspace_id, &snapshot)?;
         let mut files = BTreeMap::new();
         let mut bases = Vec::new();
         let mut bindings = Vec::new();
-        for (f, guard) in captured.into_iter().zip(&guards) {
+        for (f, guard) in tree.files.into_iter().zip(&tree.file_guards) {
             let path = Path::new(&f.path);
             let base_id = fresh();
             let parent = guard.directory_identity()?;
@@ -4446,9 +4688,7 @@ impl Core {
             cut.bases.extend(bases);
         }
         self.snapshots.extend(bindings);
-        self.retain_compile_dependency_cut(root, &snapshot.cut_id, &directories)?;
-        drop(handles);
-        drop(guards);
+        self.retain_compile_dependency_cut(root, &snapshot.cut_id, &tree.directories)?;
         Ok(AdmittedCompileSnapshot {
             snapshot,
             files,
@@ -7972,6 +8212,19 @@ pub(crate) fn snapshot_tree(
     dirs: &mut Vec<CapturedDirectory>,
     skip_instance_lock: bool,
 ) -> Result<()> {
+    snapshot_tree_with(backend, root, files, dirs, skip_instance_lock, |path| {
+        capture_optional(backend, path)
+    })
+}
+
+fn snapshot_tree_with(
+    backend: &crate::BackendContext,
+    root: &Path,
+    files: &mut Vec<CapturedFile>,
+    dirs: &mut Vec<CapturedDirectory>,
+    skip_instance_lock: bool,
+    mut capture: impl FnMut(&Path) -> Result<Option<CapturedFile>>,
+) -> Result<()> {
     let mut queue = vec![root.to_path_buf()];
     let mut total = files.iter().map(|f| f.bytes.len()).sum::<usize>();
     while let Some(path) = queue.pop() {
@@ -8015,8 +8268,12 @@ pub(crate) fn snapshot_tree(
                 }
                 queue.push(child);
             } else {
-                let captured = capture_optional(backend, &child)?
-                    .ok_or_else(|| CoreError::new("scopeChanged", weftext_messages::UiMessage::error_core_operations_snapshot_file_disappeared()))?;
+                let captured = capture(&child)?.ok_or_else(|| {
+                    CoreError::new(
+                        "scopeChanged",
+                        UiMessage::error_core_operations_snapshot_file_disappeared(),
+                    )
+                })?;
                 total += captured.bytes.len();
                 files.push(captured);
                 if total > MAX_OPERATION_BYTES || files.len() > MAX_OPERATION_FILES {

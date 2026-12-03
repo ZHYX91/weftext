@@ -20,9 +20,10 @@ class SurfaceGuardTest {
     }
 
     @Test fun traversalAndAlternateSchemesNeverReachAssets() {
-        assertEquals("assets/index-abc.js", SurfaceGuard.assetPath(SurfaceGuard.ORIGIN + "/assets/index-abc.js"))
+        assertEquals("/assets/index-abc.js", SurfaceGuard.assetPath(SurfaceGuard.ORIGIN + "/assets/index-abc.js"))
+        assertEquals("/", SurfaceGuard.assetPath(SurfaceGuard.ORIGIN + "/"))
         for (path in listOf("/../secret", "/assets/./secret", "/%2e%2e/secret", "/x?path=secret", "/x#fragment",
-            "/a\\b", "//server/../secret")) {
+            "/a\\b", "//server/../secret", "/a//b", "/a/", "/字/asset.js")) {
             assertNull(path, SurfaceGuard.assetPath(SurfaceGuard.ORIGIN + path))
         }
         assertNull(SurfaceGuard.assetPath("file:///data/user/0/org.weftext/secret"))

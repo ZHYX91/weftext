@@ -6,7 +6,7 @@ use std::{
 };
 use weftext_core::{
     AdmittedCompileSnapshot, AdmittedSnapshot, ConfigDocument, ConfigRole, Core, CoreError,
-    LibraryStyleDocument, ManagedResourceSnapshotBatch, SnapshotSet,
+    LibraryStyleDocument, ManagedResource, ManagedResourceSnapshotBatch, SnapshotSet,
 };
 
 /// These tokens belong to one adapter invocation. They are retained through its
@@ -125,13 +125,27 @@ impl ReadonlyCapture<'_> {
         let batch = self.core.managed_resource_snapshots(root, paths)?;
         for (_, resources) in &batch.entries {
             if let Ok(resources) = resources {
-                for resource in resources {
-                    self.tokens.bases.push(resource.base_id.clone());
-                    self.tokens.bases.push(resource.manifest_base_id.clone());
-                }
+                self.track_resources(resources);
             }
         }
         Ok(batch)
+    }
+
+    pub(crate) fn managed_resource(
+        &mut self,
+        root: &Path,
+        path: &Path,
+    ) -> Result<Vec<ManagedResource>, CoreError> {
+        let resources = self.core.managed_resource_snapshot(root, path)?;
+        self.track_resources(&resources);
+        Ok(resources)
+    }
+
+    fn track_resources(&mut self, resources: &[ManagedResource]) {
+        for resource in resources {
+            self.tokens.bases.push(resource.base_id.clone());
+            self.tokens.bases.push(resource.manifest_base_id.clone());
+        }
     }
 
     fn finish<T>(mut self, value: T, core: Arc<Mutex<Core>>) -> (T, Arc<ReadonlyEvidence>) {

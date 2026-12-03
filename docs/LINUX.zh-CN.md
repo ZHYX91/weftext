@@ -34,3 +34,15 @@ let core = weftext_core::Core::with_backend(private_data_directory, backend)?;
 受控 CLI 绑定后在 stdout 输出一行 JSON `ready`，记录真实 URL、存储权限和每轮独有的 `serviceRunId`。正常信号关闭排空已接纳作业并释放最后一份 Core 后，stdout 输出同一轮、同一权限的 `stopped` 行。终态行缺失或不匹配时，应用收尾保持未知。
 
 受控服务 QA 可调用 `python scripts/probe_linux_controlled_service.py --fixture ABSOLUTE_FIXTURE`，使用管理员准备的合成部署及已核准程序摘要。探针要求真实的专用服务身份、Linux pidfd、未配置公开 origin 的回环监听，以及登记文件系统根外的证据目录。它核对 Core 打开、渲染及原生注释提案，全程不保存；通过持有的 pidfd 只向本次原子进程发信号，并核对终态、原 Ready 和进程退出。客体、worker 与预算归还各自需要原生证明。
+
+## 源码检查与部署验收
+
+受控作业在原 Hosted 进程确认退出后，还可用同一登记、profile 和 broker 验证 [Linux 进程内本地业务](NATIVE-HOST.zh-CN.md#linux-受控本地业务)。这项验收经本地 App 路由访问真实 Core，要求批准的 worker 返回原编辑稿的渲染结果，同时证明第二个 writer 和根外普通文件被拒绝。
+
+[Product checks](../.github/workflows/product.yml) 中的 Linux 作业在 Ubuntu 24.04 上构建内嵌前端、检查 App 的两个二进制入口，并运行 enrollment、broker、Linux Core 后端及 App 编译 worker 的普通测试。它覆盖实际 Linux 上的 socket、匿名管道、worker 回执和普通路径拒绝；需要管理员登记或专用账号的测试保留在部署验收中。仅改文档、样式或已登记浏览器测试夹具的 PR 可跳过 Rust 作业，主分支和手动运行保留。
+
+受控服务部署使用与真实服务、worker 分离的普通客户端账号，在后台部署实际接纳的 ext4／XFS 根和具备所需控制器的 cgroup v2 子树。先用专属服务身份验证 Core 持久操作与同步，再在同一候选上验证真实 Render、Notes、撤权和服务关闭。由管理该环境的原生所有者核对每项 worker 回收、cgroup 归零以及所属环境关闭。Linux 桌面的安装、日常文件存取和系统输入另须使用实际桌面候选逐项验收。
+
+[Linux controlled service acceptance](../.github/workflows/linux-controlled-service.yml) 使用 GitHub 托管 Ubuntu 24.04 VM。工作流进入默认分支后可手动验收默认分支的准确已审提交。合并前，维护者可将准确已审提交显式推送到 `test/linux-controlled-service-*`。两个入口均核对实际宿主与检出提交。该作业用产品 Core 创建合成库和原生注释模块，再通过专属 systemd 委托运行只读 Hosted Render／Notes 探针。服务、worker 和客户端使用三个不同的 Linux 身份。另一普通进程确认自己的获权 HTTP 身份，同时核实 OS 拒绝它读取原稿与密钥或连接 broker。原 Hosted 服务关闭后，[进程内原生试点](NATIVE-HOST.zh-CN.md#linux-受控本地业务) 复用其登记 profile 和 broker 渲染，并在放弃回包后核对一次原 Save。文件系统或 cgroup 资格缺失会保留失败，成功还须验证原生宿主排空、broker 回收及委托树归零。作业证据记录原件摘要与脱敏或保留状态，合成资料和凭据原件留在临时 VM 的本轮范围内。托管 Save、同步、实际桌面和发布各自单独记录验收。
+
+从同一受审提交复跑原生 GTK 查看、草稿或管理笔记保存，请选择工作流的可选 `gtk_scope`。[GTK 桌面复跑方法](../platforms/linux/desktop/README.zh-CN.md#从同一版本复跑托管验收)

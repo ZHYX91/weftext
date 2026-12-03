@@ -8,11 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import (OwnedWorkerObservation, event_time_ns, timed_call,
                                    freeze_policy_revocation, apply_inflight_revocation,
                                    verify_revocation_delivery)
-from test_hosted import uid, digest
-from test_hosted_fields import HostedFields
+from _hosted_fixture import uid, digest, require_equal
+from test_hosted_fields import HostedFields, HostedFieldsFixture
 
 
-class HostedReview(HostedFields):
+class HostedReviewFixture(HostedFieldsFixture):
     def prepare_review(self):
         for actor in ['commenter', 'targeter', 'annreader']:
             self.tokens[actor] = secrets.token_urlsafe(32)
@@ -41,10 +41,12 @@ class HostedReview(HostedFields):
     def create_annotation(self, purpose='comment', replacement='', resource='Shared'):
         source = self.open(resource)['source']
         plan, request = self.prepare_annotation(self.review(resource), dict(kind='annotationCreate', purpose=purpose, body='保留这条讨论😀', replacement=replacement, target=self.target(source)))
-        self.assertEqual(plan['status'], 'prepared')
-        self.assertEqual(self.commit_annotation(plan, resource)['status'], 'committed')
+        require_equal(plan['status'], 'prepared')
+        require_equal(self.commit_annotation(plan, resource)['status'], 'committed')
         return self.review(resource)['annotations'][0], request, plan
 
+
+class HostedReview(HostedReviewFixture, HostedFields):
     def test_review_independent_permissions_exact_targets_and_original_restart(self):
         self.prepare_review()
         self.assertEqual(self.call('review', actor='bob')['resources'], [])

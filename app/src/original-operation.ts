@@ -1,5 +1,6 @@
 import { message as uiMessage } from "./ui-locale";
 import { decodeApiErrorBody, apiErrorUiText, type ApiErrorBody } from "./api-error";
+import { isNativePreflightRefusal } from "./native-local-transport";
 import { UiError, errorUiText, type UiText } from "./ui-locale";
 /** Presentation keeps the frozen request; only the original Core journal decides effects. */
 export interface OriginalFact { operationId?: string; status: string; deliveryError?: ApiErrorBody; documentError?: ApiErrorBody }
@@ -69,7 +70,10 @@ export async function submitOriginal<T extends OriginalFact>(request: OriginalRe
     if (!originalCommitted(fact) || fact.status === "saved" && !["save", "saveAs"].includes(kind)) throw new UiError(uiMessage("originalOperation.applicableCommittedReceiptRequired"));
     return fact;
   }
-  catch (error) { return reconcileOriginal(request, attempt, error); }
+  catch (error) {
+    if (isNativePreflightRefusal(error, route)) throw new TerminatedAttempt(error);
+    return reconcileOriginal(request, attempt, error);
+  }
 }
 /** A callback/refresh is delivery, not another author transaction. */
 export async function deliverCommitted<T extends OriginalFact>(receipt: T, deliver: (receipt: T) => Promise<void>): Promise<T & OriginalFact> {

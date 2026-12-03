@@ -70,6 +70,8 @@ impl std::fmt::Display for EntryMetadata {
     }
 }
 
+pub(crate) type SizedDirectoryEntries = (Vec<(std::ffi::OsString, EntryMetadata, u64)>, bool);
+
 /// Owns the actual file and its original entry binding. Linux additionally
 /// retains parent descriptors; Windows addresses the intrinsic NT file entry
 /// handle and its existing guard closure, including the witness handoff.
@@ -137,6 +139,10 @@ impl BoundFile {
 pub struct BackendContext {
     #[cfg(target_os = "linux")]
     root: std::sync::Arc<platform::ControlledRoot>,
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    android: std::sync::Arc<android::settled::SettledRead>,
+    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    apple: std::sync::Arc<macos_settled::SettledRead>,
 }
 impl BackendContext {
     /// The original sealed Linux authority retained by this backend. Consumers
@@ -154,7 +160,19 @@ impl BackendContext {
                 {
                     ancestor.starts_with(&self.root.path)
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+                {
+                    ancestor.starts_with(self.android.root())
+                }
+                #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+                {
+                    ancestor.starts_with(self.apple.root())
+                }
+                #[cfg(not(any(
+                    target_os = "linux",
+                    all(target_os = "android", feature = "android-settled-read"),
+                    all(target_os = "macos", feature = "apple-settled-read")
+                )))]
                 {
                     let _ = ancestor;
                     true
@@ -295,12 +313,59 @@ impl BackendContext {
             root: platform::ControlledRoot::admit(enrollment, Some(profile))?,
         })
     }
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) fn android_settled(
+        no_backup_coordinates: PathBuf,
+        original: android::settled::OriginalProfile,
+    ) -> Result<Self> {
+        Ok(Self {
+            android: std::sync::Arc::new(android::settled::SettledRead::admit(
+                no_backup_coordinates,
+                original,
+            )?),
+        })
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) fn android_profile_coordinates(&self) -> &Path {
+        self.android.root()
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) fn read_android_original_source(
+        &self,
+        path: &Path,
+        root: Option<&Path>,
+    ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
+        self.android.read_original_source(path, root)
+    }
+
+    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    pub(crate) fn apple_settled(original: weftext_enrollment::DarwinApfsReadLease) -> Result<Self> {
+        Ok(Self {
+            apple: std::sync::Arc::new(macos_settled::SettledRead::admit(original)?),
+        })
+    }
+
+    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    pub(crate) fn apple_profile_coordinates(&self) -> &Path {
+        self.apple.root()
+    }
+
     pub(crate) fn check_path(&self, path: &Path) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
             self.root.check_path(path)?;
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+        self.android.check_path(path)?;
+        #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+        self.apple.check_path(path)?;
+        #[cfg(not(any(
+            target_os = "linux",
+            all(target_os = "android", feature = "android-settled-read"),
+            all(target_os = "macos", feature = "apple-settled-read")
+        )))]
         {
             let _ = path;
         }
@@ -312,7 +377,19 @@ impl BackendContext {
         {
             platform::create_private_directory(&self.root, path)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+        {
+            Err(android::settled::read_scope())
+        }
+        #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+        {
+            Err(macos_settled::read_scope())
+        }
+        #[cfg(not(any(
+            target_os = "linux",
+            all(target_os = "android", feature = "android-settled-read"),
+            all(target_os = "macos", feature = "apple-settled-read")
+        )))]
         {
             Ok(std::fs::create_dir_all(path)?)
         }
@@ -802,13 +879,14 @@ mod platform {
         directory: &File,
         max: usize,
     ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
-        directory_entries_matching(directory, max, None)
+        directory_entries_matching(directory, max, None, |name, attrs, _| (name, attrs))
     }
-    fn directory_entries_matching(
+    fn directory_entries_matching<T>(
         directory: &File,
         max: usize,
         selected: Option<&std::ffi::OsStr>,
-    ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
+        entry: impl Fn(std::ffi::OsString, EntryMetadata, u64) -> T,
+    ) -> Result<(Vec<T>, bool)> {
         // Enumerate the actual protected directory handle. A concurrent reparse
         // attribute edit cannot redirect this enumeration through a path string.
         let mut wide: Vec<u16> =
@@ -892,7 +970,10 @@ mod platform {
                     if names.len() == max {
                         return Ok((names, false));
                     }
-                    names.push((name, EntryMetadata::windows(attrs)));
+                    // FILE_DIRECTORY_INFORMATION.EndOfFile is the logical size.
+                    let size =
+                        u64::from_le_bytes(bytes[offset + 40..offset + 48].try_into().unwrap());
+                    names.push(entry(name, EntryMetadata::windows(attrs), size));
                 }
                 if next == 0 {
                     break;
@@ -922,8 +1003,12 @@ mod platform {
             // This guard owns a fresh parent handle, so this is its first
             // enumeration. NtQueryDirectoryFile retains that name filter for
             // the handle's lifetime. Unrelated siblings consume no budget.
-            let (entries, complete) =
-                directory_entries_matching(self.dirs.last().unwrap(), 1, Some(name))?;
+            let (entries, complete) = directory_entries_matching(
+                self.dirs.last().unwrap(),
+                1,
+                Some(name),
+                |name, attrs, _| (name, attrs),
+            )?;
             qualified_entry_exists(entries, complete, name)
         }
         pub fn directory_identity(&self) -> Result<FileIdentity> {
@@ -937,6 +1022,11 @@ mod platform {
             max: usize,
         ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
             directory_entries(self.dirs.last().unwrap(), max)
+        }
+        pub fn sized_directory_entries(&self, max: usize) -> Result<SizedDirectoryEntries> {
+            directory_entries_matching(self.dirs.last().unwrap(), max, None, |name, attrs, size| {
+                (name, attrs, size)
+            })
         }
         pub fn acquire(backend: &BackendContext, path: &Path) -> Result<Self> {
             let path = crate::absolute_path(path)?;
@@ -2201,15 +2291,39 @@ mod platform {
 #[path = "backend/linux.rs"]
 mod platform;
 
+#[cfg(target_os = "android")]
+pub mod android;
+
+#[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+mod macos_settled;
+
 #[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) use super::android::settled::ParentGuard;
+    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    pub(crate) use super::macos_settled::ParentGuard;
     use super::*;
+    #[cfg(not(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    )))]
     pub(crate) struct ParentGuard;
+    #[cfg(not(any(
+        all(target_os = "android", feature = "android-settled-read"),
+        all(target_os = "macos", feature = "apple-settled-read")
+    )))]
     impl ParentGuard {
         pub fn directory_entries(
             &self,
             _: usize,
         ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
+            Err(CoreError::new(
+                "unsupportedPlatform",
+                UiMessage::error_core_backend_windows_backend_required(),
+            ))
+        }
+        pub fn sized_directory_entries(&self, _: usize) -> Result<SizedDirectoryEntries> {
             Err(CoreError::new(
                 "unsupportedPlatform",
                 UiMessage::error_core_backend_windows_backend_required(),

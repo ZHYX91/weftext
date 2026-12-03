@@ -1,44 +1,30 @@
+import { prepareHostedFixture, startHostedFixture } from './_hosted_browser_fixture.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
-import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
+import { stopServe, stringifyServeJson } from './_cli_serve.mjs';
 // Real independent recovery-backup UI. ZIP checks do not claim automatic restore.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright'), python = process.env.WEFTEXT_PYTHON;
 assert.ok(python && path.isAbsolute(python));
-const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]);
 await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex'), pause = ms => new Promise(r => setTimeout(r, ms));
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], completed: false, automaticRestore: 'Not claimed; recovery materials ZIP only' };
-const helper = path.join(out, 'owned-fixture.py');
-await writeFile(helper, String.raw`import json,sys,os
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-test_hosted.EXE=Path(sys.argv[2])
-from test_hosted_owner_backup import HostedOwnerBackup
-out=Path(sys.argv[3]);c=HostedOwnerBackup("runTest");c.evidence=out/"fixture";c.evidence.mkdir();c.setUp()
-try:
- c.enable_backup()
- c.policy(lambda users:users['reader'].update(ownerBackup={'read':True}))
- b=c.open(actor='bob');c.call('draft',{'sessionId':b['sessionId'],'source':b['source']+'\nBOB_PRIVATE_BACKUP_DRAFT'},'bob');c.call('close',{'sessionId':b['sessionId']},'bob')
- (c.root/'raw-backup.bin').write_bytes(b'RAW_BACKUP_CONTENT'+os.urandom(150000));(c.root/'empty-backup-directory').mkdir()
- c.config['users']=c.call('admin/policy',actor='admin')['users']
- source=c.open()['source']
- (out/'fixture.json').write_text(json.dumps({'root':str(c.root),'data':str(c.data),'configPath':str(c.config_path),'config':c.config,'tokens':c.tokens,'source':source,'spool':str(c.spool)},ensure_ascii=False),'utf-8')
-finally:c.server.close()
-`, 'utf8');
+
 let fixture, server, browser, page, reader, base, stderr = '', localCalls = 0; const holders = [], routeErrors = [];
 function bounded(promise, label, ms = 45000) { let timer; return Promise.race([promise, new Promise((_, reject) => timer = setTimeout(() => reject(new Error('Timed out: ' + label)), ms))]).finally(() => clearTimeout(timer)); }
-async function start() { const child = spawnServe(exe, ['--data-dir', fixture.data, '--server-config', fixture.configPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = ''; child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes); for (let i = 0; i < 300; i++) { const match = serveReady(child); if (match) { base = match.base; return child; } if (child.exitCode !== null) throw new Error(stderr); await pause(100); } await stopServe(child); throw new Error('Owned startup timeout'); }
-async function stop(child) { await stopServe(child); }
+async function start() {
+  const ready = await startHostedFixture(exe, fixture, bytes => { stderr += bytes; });
+  base = ready.base;
+  return ready.child;
+}
 async function api(route, body, actor = 'alice', expected = 200) { const reply = await fetch(base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + fixture.tokens[actor] }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await reply.json(); assert.equal(reply.status, expected, JSON.stringify(value)); return value; }
 async function policy(edit) { const old = await api('admin/policy', undefined, 'admin'); edit(old.users); return api('admin/policy', { expectedGeneration: old.generation, users: old.users }, 'admin'); }
-async function restart() { fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; fixture.config.bind = new URL(base).host; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stop(server); server = null; server = await start(); }
+async function restart() { fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; fixture.config.bind = new URL(base).host; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stopServe(server); server = null; server = await start(); }
 const response = (target, predicate) => { const pending = target.waitForResponse(predicate, { timeout: 45000 }); pending.catch(() => {}); return pending; };
 const click = (name, target = page) => target.getByRole('button', { name, exact: true }).click();
 async function buttonReady(name, target = page) { await target.waitForFunction(name => [...document.querySelectorAll('button')].some(b => b.textContent === name && !b.disabled), name); }
@@ -57,7 +43,7 @@ async function lookup() { await buttonReady('查询原完整备份请求'); cons
 async function fresh() { await buttonReady('明确结束本页已完成备份回执'); await click('明确结束本页已完成备份回执'); await buttonReady('准备完整恢复资料备份'); }
 async function download(receipt, filename) { await buttonReady('下载原完整恢复备份'); const pending = page.waitForEvent('download', { timeout: 45000 }); pending.catch(() => {}); await click('下载原完整恢复备份'); const downloaded = await pending, file = path.join(out, filename); await downloaded.saveAs(file); const bytes = await readFile(file); assert.equal(bytes.length, receipt.artifact.length); assert.equal(sha(bytes), receipt.artifact.digest); await buttonReady('查询原完整备份请求'); return bytes; }
 try {
-  await writeFile(path.join(out, 'fixture-setup.log'), execFileSync(python, [helper, repo, exe, out], { windowsHide: true, timeout: 240000 })); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8')); await writeFile(fixture.configPath, JSON.stringify(fixture.config)); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
+  fixture = await prepareHostedFixture(python, exe, out, 'owner_backup'); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, reader] = await Promise.all([browser.newContext({ acceptDownloads: true, viewport: { width: 1450, height: 1100 } }).then(c => c.newPage()), browser.newContext({ viewport: { width: 1450, height: 1100 } }).then(c => c.newPage())]); for (const target of [page, reader]) { target.setDefaultTimeout(45000); target.on('pageerror', e => result.pageErrors.push(String(e))); target.on('console', m => { if (m.type() === 'error') result.consoleErrors.push(m.text()); }); target.on('request', r => { if (new URL(r.url()).pathname.startsWith('/api/') && !new URL(r.url()).pathname.startsWith('/api/hosted/')) localCalls++; }); }
   await connected(reader, 'reader'); assert.equal(await reader.getByRole('button', { name: '准备完整恢复资料备份', exact: true }).isDisabled(), true); assert.ok((await reader.locator('#owner-backup').innerText()).includes('所有人的私有草稿')); await connected(page, 'alice'); await workspaceCommand(page, 'file', '办公输出与导入'); assert.equal(await page.getByLabel('Office 输出格式', { exact: true }).locator('option[value="native"]').count(), 0); await workspaceCommand(page, 'file', '恢复资料'); await passed('independent read-only backup grant shows the full private-material scope but cannot generate; native content export remains separately unavailable');
 
@@ -77,4 +63,4 @@ try {
   assert.ok(await page.evaluate(keys => keys.every(k => sessionStorage.getItem(k) !== null), old.keys)); await policy(users => users.alice.ownerBackup = { read: true, export: true, download: true }); await click('全部文档'); await ready(); await buttonReady('准备完整恢复资料备份'); assert.equal(await page.locator('.owner-backup-pending').count(), 0); assert.equal(await cache(), null); await passed('explicit refresh after reauthorization reconnects the independently granted backup panel using the new generation without restoring the preserved old plan');
   assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); assert.equal(localCalls, 0); result.completed = true;
 } catch (e) { result.failure = String(e.stack ?? e); if (page) { await page.screenshot({ path: path.join(out, 'failure.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure.html'), await page.content().catch(() => '')).catch(() => {}); } throw e; }
-finally { holders.forEach(h => h.release()); await browser?.close(); await stop(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.stderrBytes = Buffer.byteLength(stderr); result.ownedProcessesClosed = (!browser || !browser.isConnected()) && (!server || server.exitCode !== null || server.signalCode !== null); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases.length, routeErrors })); }
+finally { holders.forEach(h => h.release()); await browser?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.stderrBytes = Buffer.byteLength(stderr); result.ownedProcessesClosed = (!browser || !browser.isConnected()) && (!server || server.exitCode !== null || server.signalCode !== null); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases.length, routeErrors })); }

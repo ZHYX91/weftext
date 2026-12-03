@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { contentLanguageControl, DEFAULT_CONTENT_LOCALE, isContentLocale } from "./content-language";
 import { disposeUiTree, joinUiText, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
@@ -63,7 +64,6 @@ type NativeCapability = {
     download: boolean;
     scope: "savedWholeLibrary";
 };
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 type OutputJob = {
     request: OfficeOutputRequest;
     receipt?: OfficeOutputReceipt;
@@ -254,7 +254,7 @@ export class HostedOffice {
     private message = ui("p", "hint");
     private editor = ui("section");
     private activeUrl?: string;
-    constructor(private host: HTMLElement, private request: Request, private context: () => HostedOfficeContext | null, private flush: () => Promise<void>, private changed?: (resource: string) => void, private owner?: HostedOfficeHost) { this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private context: () => HostedOfficeContext | null, private flush: () => Promise<void>, private changed?: (resource: string) => void, private owner?: HostedOfficeHost) { this.clear(false); }
     clear(removeCache = true) {
         this.epoch++;
         this.templateGate.invalidate();
@@ -337,11 +337,11 @@ export class HostedOffice {
                 resources: Resource[];
                 queries?: HostedOfficeQuery[];
                 native?: NativeCapability;
-            }>("export"), this.request<{
+            }>("export", undefined, { policy: "scoped" }), this.request<{
                 targets: Target[];
-            }>("office/import-targets"), this.request<{
+            }>("office/import-targets", undefined, { policy: "scoped" }), this.request<{
                 works: CitationWork[];
-            }>("citations"), this.request<LegacyCapabilities>("office/legacy-capabilities")]);
+            }>("citations", undefined, { policy: "scoped" }), this.request<LegacyCapabilities>("office/legacy-capabilities", undefined, { policy: "scoped" })]);
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         if (results[0].status === "fulfilled") {
@@ -440,7 +440,7 @@ export class HostedOffice {
             actor: string;
             deployment: string;
             generation: number;
-        }>("me");
+        }>("me", undefined, { policy: "identity" });
         if (!sameHostedLinksIdentity(identity, this.owner.identity()))
             return false;
         if (current.actor !== identity.actor || current.deployment !== identity.deployment || current.generation !== identity.generation) {
@@ -465,7 +465,7 @@ export class HostedOffice {
     private importAllowed(resource: string, format: OfficeImportFormat): boolean { const target = this.targets.find(item => item.resource === resource && item.available !== false); return !!target && (target.formats?.includes(format) ?? format === "docx"); }
     private async reloadLegacyCapabilities(): Promise<void> {
         const epoch = this.epoch, identity = this.owner?.identity();
-        const result = await this.request<LegacyCapabilities>("office/legacy-capabilities");
+        const result = await this.request<LegacyCapabilities>("office/legacy-capabilities", undefined, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch) {
             this.installLegacyCapabilities(result);
             setUiText(this.message, this.legacyError || uiMessage("office.serverSoftwareRechecked"));
@@ -499,7 +499,7 @@ export class HostedOffice {
         this.cancelling = true;
         this.render();
         try {
-            await this.request(importing ? "office/import/cancel" : "office/export/cancel", importing ? { resource: imported!.request.resource, operationId: imported!.request.operationId } : { requestId: output!.request.requestId });
+            await this.request(importing ? "office/import/cancel" : "office/export/cancel", importing ? { resource: imported!.request.resource, operationId: imported!.request.operationId } : { requestId: output!.request.requestId }, { policy: "scoped" });
             if (await this.authority(identity) && epoch === this.epoch)
                 setUiText(this.message, uiMessage("office.conversionCancellationRequested"));
         }
@@ -622,7 +622,7 @@ export class HostedOffice {
         this.cache.output = { request, phase: "prepare", query: this.queries.find(q => q.queryId === draft.queryId) };
         this.persist(); // No request can begin without its recoverable exact identity/input.
         this.render();
-        const result = await this.request<OfficeOutputReceipt>(this.outputPath("prepare"), request);
+        const result = await this.request<OfficeOutputReceipt>(this.outputPath("prepare"), request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.acceptOutput(result);
     }
@@ -631,7 +631,7 @@ export class HostedOffice {
         if (!job)
             return;
         const epoch = this.epoch, identity = this.owner?.identity();
-        const result = await this.request<OfficeOutputReceipt>(this.outputPath("status"), { requestId: job.request.requestId });
+        const result = await this.request<OfficeOutputReceipt>(this.outputPath("status"), { requestId: job.request.requestId }, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.acceptOutput(result);
     }
@@ -658,7 +658,7 @@ export class HostedOffice {
         job.confirm ??= { requestId: job.request.requestId, digest: receipt.digest, acceptLosses };
         job.phase = "confirm";
         this.persist();
-        const result = await this.request<OfficeOutputReceipt>(this.outputPath("confirm"), job.confirm);
+        const result = await this.request<OfficeOutputReceipt>(this.outputPath("confirm"), job.confirm, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.acceptOutput(result);
     }
@@ -671,7 +671,7 @@ export class HostedOffice {
         this.persist();
         const chunks: Uint8Array<ArrayBuffer>[] = [];
         for (let offset = 0; offset < receipt.length;) {
-            const result = await this.request<Parameters<typeof officeChunk>[0]>(this.outputPath("chunk"), { requestId: job.request.requestId, offset });
+            const result = await this.request<Parameters<typeof officeChunk>[0]>(this.outputPath("chunk"), { requestId: job.request.requestId, offset }, { policy: "scoped" });
             if (epoch !== this.epoch)
                 return;
             const bytes = officeChunk(result, offset, receipt.length, receipt.digest);
@@ -744,7 +744,7 @@ export class HostedOffice {
         delete this.cache.importDraft.file;
         this.persist();
         this.render();
-        const result = await this.request<OfficeImportReceipt>("office/import/prepare", request);
+        const result = await this.request<OfficeImportReceipt>("office/import/prepare", request, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.acceptImport(result);
     }
@@ -759,7 +759,7 @@ export class HostedOffice {
         delete draft.captionChoices;
         this.keep();
         try {
-            const analysis = await this.request<DocxImportAnalysis>("office/import/inspect", { resource, format: "docx", bytesBase64: uploaded.bytesBase64 });
+            const analysis = await this.request<DocxImportAnalysis>("office/import/inspect", { resource, format: "docx", bytesBase64: uploaded.bytesBase64 }, { policy: "scoped" });
             if (!await this.authority(identity) || epoch !== this.epoch || !this.importGate.accepts(generation) || draft !== this.cache.importDraft || uploaded !== draft.file || resource !== draft.resource)
                 return;
             if (!validDocxAnalysis(analysis))
@@ -780,17 +780,17 @@ export class HostedOffice {
             return;
         const epoch = this.epoch, identity = this.owner?.identity();
         const request = { resource: job.request.resource, operationId: job.request.operationId };
-        let result = await this.request<OfficeImportReceipt>("office/import/operation", request);
+        let result = await this.request<OfficeImportReceipt>("office/import/operation", request, { policy: "scoped" });
         if (epoch !== this.epoch)
             return;
         result = importReceipt(job.request, result, job.receipt, job.planId);
         if (isLegacy(job.request.format ?? "docx") && result.status === "recoveryPending") {
             if (!await this.authority(identity) || epoch !== this.epoch)
                 return;
-            result = await this.request<OfficeImportReceipt>("office/import/prepare", structuredClone(job.request));
+            result = await this.request<OfficeImportReceipt>("office/import/prepare", structuredClone(job.request), { policy: "scoped" });
         }
         else if (["notRegistered", "notCommitted"].includes(result.status))
-            result = await this.request<OfficeImportReceipt>("office/import/settle", { ...request, format: job.request.format ?? "docx" });
+            result = await this.request<OfficeImportReceipt>("office/import/settle", { ...request, format: job.request.format ?? "docx" }, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.acceptImport(result);
     }
@@ -799,7 +799,7 @@ export class HostedOffice {
         if (!job)
             return;
         const epoch = this.epoch, identity = this.owner?.identity();
-        const result = await this.request<OfficeImportReceipt>("office/import/settle", { resource: job.request.resource, operationId: job.request.operationId, format: job.request.format ?? "docx" });
+        const result = await this.request<OfficeImportReceipt>("office/import/settle", { resource: job.request.resource, operationId: job.request.operationId, format: job.request.format ?? "docx" }, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.acceptImport(result);
     }
@@ -815,7 +815,7 @@ export class HostedOffice {
         job.commit ??= { resource: job.request.resource, operationId: job.request.operationId, planId: receipt.planId, acceptLosses };
         job.phase = "commit";
         this.persist();
-        const result = await this.request<OfficeImportReceipt>("office/import/commit", job.commit);
+        const result = await this.request<OfficeImportReceipt>("office/import/commit", job.commit, { policy: "scoped" });
         if (await this.authority(identity) && epoch === this.epoch)
             this.acceptImport(result);
     }
@@ -951,7 +951,7 @@ export class HostedOffice {
                     const bytes = await fileBytes(file, 16 * 1024 * 1024);
                     if (epoch !== this.epoch || !this.templateGate.accepts(generation))
                         return;
-                    const incoming = await this.request<unknown>("office/template", { format, bytesBase64: bytes.bytesBase64 });
+                    const incoming = await this.request<unknown>("office/template", { format, bytesBase64: bytes.bytesBase64 }, { policy: "scoped" });
                     if (epoch !== this.epoch || !this.templateGate.accepts(generation))
                         return;
                     draft.template = bytes;

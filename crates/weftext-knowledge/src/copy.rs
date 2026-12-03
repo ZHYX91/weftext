@@ -1540,6 +1540,7 @@ pub fn plan_copy(input: CopyInput) -> Result<CopyPlan> {
             file.target_path.clone(),
         )
     });
+    let resolver = LinkResolver::new(&input.inventory);
     for file in ordered {
         let mut lose = |code: &str, detail: (ErrorDescription, Vec<ErrorDescription>)| {
             plan.losses.push(Loss {
@@ -1702,7 +1703,7 @@ pub fn plan_copy(input: CopyInput) -> Result<CopyPlan> {
                     }
                     let replacement = match slot.kind.as_str() {
                         "node_ref" | "nodeRef" | "ref" => {
-                            let resolved = resolve_link(&slot.target, original, &input.inventory);
+                            let resolved = resolver.resolve(&slot.target, original);
                             let old = resolved.target.ok_or_else(|| {
                                 KnowledgeError::new(
                                     "copyRef",
@@ -1719,11 +1720,10 @@ pub fn plan_copy(input: CopyInput) -> Result<CopyPlan> {
                                 format!("weftext-node://{}/{}", new.workspace_id, new.node_id)
                             })
                         }
-                        "resource_ref" | "resourceRef" => {
-                            resolve_link(&slot.target, original, &input.inventory)
-                                .resource
-                                .and_then(|resource| input.resource_map.get(&resource).cloned())
-                        }
+                        "resource_ref" | "resourceRef" => resolver
+                            .resolve(&slot.target, original)
+                            .resource
+                            .and_then(|resource| input.resource_map.get(&resource).cloned()),
                         "tag_ref" | "tagRef" => {
                             let normalized = crate::links::normalized_uri_scheme(&slot.target);
                             if let Some(mapped) = input.tag_map.get(normalized.as_ref()) {
@@ -1813,7 +1813,7 @@ pub fn plan_copy(input: CopyInput) -> Result<CopyPlan> {
                     let Some(_) = &link.destination_slot else {
                         continue;
                     };
-                    let resolution = resolve_link(&link.target, original, &input.inventory);
+                    let resolution = resolver.resolve(&link.target, original);
                     if matches!(resolution.status.as_str(), "external" | "inDocument") {
                         continue;
                     }

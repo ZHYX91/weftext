@@ -9,14 +9,13 @@ WEFTEXT_SYNC_EVIDENCE_DIR selects a fresh retained directory.
 """
 import uuid
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import hashlib
 import json
 import os
 from pathlib import Path
-import sys
-import unittest
 
-from test_hosted import uid
+from _hosted_fixture import uid
 from test_sync_compound import SyncCompound, evidence_directory, physical_identity, tree_state
 
 
@@ -27,12 +26,15 @@ class SyncRetirement(SyncCompound):
             raise RuntimeError('This harness requires Windows file identity evidence')
         cls.evidence = evidence_directory('weftext-sync-retirement-')
         print('Retained retirement sync evidence:', cls.evidence, flush=True)
-        executable = Path(sys.argv[1]).resolve(strict=True)
-        (cls.evidence / 'candidate.json').write_text(json.dumps({
-            'exe': str(executable), 'sha256': hashlib.sha256(executable.read_bytes()).hexdigest(),
-        }, indent=2), encoding='utf-8')
 
     def setUp(self):
+        executable = self.executable
+        candidate = self.evidence / 'candidate.json'
+        if not candidate.exists():
+            candidate.write_text(json.dumps({
+                'exe': str(executable), 'sha256': hashlib.sha256(executable.read_bytes()).hexdigest(),
+            }, indent=2), encoding='utf-8')
+
         names = sorted(name for name in type(self).__dict__ if name.startswith('test_sync_retirement_'))
         self.folder = self.evidence / f'c{names.index(self._testMethodName) + 1:02}'
         self.folder.mkdir()
@@ -265,12 +267,4 @@ class SyncRetirement(SyncCompound):
 
 
 if __name__ == '__main__':
-    available = {name for name in SyncRetirement.__dict__ if name.startswith('test_sync_retirement_')}
-    selected = set(sys.argv[2:])
-    unknown = selected - available
-    if unknown:
-        sys.exit('Unknown test selection: ' + ', '.join(sorted(unknown)))
-    if len(sys.argv) < 2 or not Path(sys.argv[1]).is_file():
-        sys.exit('Usage: test_sync_retirement.py <candidate.exe> [exact_test_name ...]')
-    suite = unittest.TestSuite(SyncRetirement(name) for name in sorted(selected or available))
-    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+    raise SystemExit(run_http_suite(SyncRetirement))

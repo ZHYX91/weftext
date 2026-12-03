@@ -1,9 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DOCUMENT_ROOT, headingTree, visibleHeadings, headingMatchesDisplay, type StructureHeading } from "./heading-structure-state";
+import { adjacentSectionTargets, DOCUMENT_ROOT, headingTree, visibleHeadings, headingMatchesDisplay, type StructureHeading } from "./heading-structure-state";
 import type { RenderNode } from "./types";
 const heading = (key: string, text: string, level: number): StructureHeading => ({ key, kind: "heading", text, level, generated: true });
 const tree = headingTree([heading("a", "文档根", 1), heading("b", "深层", 4), heading("c", "目标", 5), heading("d", "目标", 2), heading("e", "后记", 1)]);
+test("outline drag offers only adjacent authored siblings at the same native level", () => {
+    const authored = (key: string, level: number): StructureHeading => ({
+        ...heading(key, key, level), generated: false, range: { utf16From: 0, utf16To: 1 },
+    });
+    const full = headingTree([
+        authored("a", 1), authored("a1", 2), authored("a2", 2),
+        authored("b", 1), authored("b1", 2),
+        heading("generated", "生成标题", 1), authored("c", 1), authored("c3", 3), authored("c2", 2),
+    ]);
+    const targets = adjacentSectionTargets(full);
+    assert.deepEqual([...targets].map(([key, { up, down }]) => [key, up?.key, down?.key]), [
+        ["a", undefined, "b"], ["b", "a", undefined], ["a1", undefined, "a2"], ["a2", "a1", undefined],
+    ]);
+});
+
 test("document root is independent and real hierarchy survives skipped levels", () => { assert.equal(tree[0].key, DOCUMENT_ROOT); assert.notEqual(tree[1].key, DOCUMENT_ROOT); assert.equal(tree[2].parent, "a"); assert.equal(tree[3].parent, "b"); assert.equal(tree[4].parent, "a"); assert.equal(tree[1].descendants, 3); assert.equal(tree[1].children.length, 2); assert.equal(tree[0].descendants, 5); });
 test("search reveals matching ancestor paths and clearing restores collapsed state", () => { const collapsed = new Set(["a"]), before = [...collapsed]; assert.deepEqual(visibleHeadings(tree, DOCUMENT_ROOT, collapsed, "", 0).items.map(n => n.key), [DOCUMENT_ROOT, "a", "e"]); const search = visibleHeadings(tree, DOCUMENT_ROOT, collapsed, "目标", 0); assert.deepEqual(search.matches, ["c", "d"]); assert.deepEqual(search.items.map(n => n.key), [DOCUMENT_ROOT, "a", "b", "c", "d"]); assert.deepEqual([...collapsed], before); assert.equal(tree[1].descendants, 3); assert.equal(visibleHeadings(tree, DOCUMENT_ROOT, collapsed, "", 0).items.length, 3); });
 test("subtree and depth are separate and counts never reflect search filtering", () => { const view = visibleHeadings(tree, "b", new Set(), "", 1); assert.deepEqual(view.items.map(n => n.key), ["b", "c"]); assert.equal(view.items[0].descendants, 1); assert.deepEqual(visibleHeadings(tree, "a", new Set(), "", 1).items.map(n => n.key), ["a", "b", "d"]); });

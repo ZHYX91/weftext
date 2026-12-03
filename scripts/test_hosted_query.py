@@ -13,12 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import (OwnedWorkerObservation, event_time_ns, timed_call,
     apply_inflight_mutation, verify_inflight_change, freeze_policy_changes,
     apply_inflight_revocation, verify_policy_changes)
-from test_hosted import Server, digest, uid
-from test_hosted_fields import HostedFields
+from _hosted_fixture import digest, uid
+from test_hosted_fields import HostedFields, HostedFieldsFixture
 from test_hosted_office import HostedOffice
 
 
-class HostedQuery(HostedFields):
+class HostedQueryFixture(HostedFieldsFixture):
     def prepare_query(self):
         self.prepare_fields()
         documents = {}
@@ -31,19 +31,6 @@ class HostedQuery(HostedFields):
                       f'= 标题{name}😀\n\n正文{name}🌿\n')
             documents[name] = self.save_current(doc, source)
         return documents
-
-    def local(self, action):
-        self.server.close()
-        local = Server([ '--data-dir', str(self.data)])
-        def api(route, data=None):
-            code, result, _ = local.call(route, data)
-            self.assertEqual(code, 200, str(result)[:1500])
-            return result
-        try:
-            return action(api)
-        finally:
-            local.close()
-            self.start()
 
     def add_definition(self, plan, name='Other', label='weftext-query-test', key=None):
         def create(api):
@@ -71,6 +58,8 @@ class HostedQuery(HostedFields):
         self.policy(lambda users: [users[actor]['grants'].setdefault(resource, {}).update(query=copy.deepcopy(rights))
                                   for resource in resources])
 
+
+class HostedQuery(HostedQueryFixture, HostedFields):
     def test_query_parameters_union_distinct_and_static_denial(self):
         self.prepare_query()
         base = {'select': [self.column()], 'where': 'status == wanted',

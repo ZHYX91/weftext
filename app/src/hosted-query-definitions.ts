@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import type { AuthorInputFactory, AuthorInputSession } from "./author-input";
@@ -7,7 +8,6 @@ import { hostedCachePrefix } from "./hosted-state";
 import type { SourcePatch } from "./editor";
 import type { EmbeddedQueryBasis } from "./embedded-query";
 import { retainDefinitionReceipt, sameDefinitionBasis, validateDefinitionPatches, validatePreparedDefinition, type DefinitionAuthorContext, type DefinitionPrepareRequest, type DefinitionPrepared, type DefinitionProposal, type DefinitionReceipt, type DefinitionRecord } from "./hosted-query-definition-state";
-type Request = <T>(path: string, body: unknown) => Promise<T>;
 export interface HostedDefinitionHost {
     authorInputs?: AuthorInputFactory;
     context(): DefinitionAuthorContext | null;
@@ -35,7 +35,7 @@ export class HostedQueryDefinitions {
     private controls = ui("section");
     private preview = ui("section");
     private unreadable?: string;
-    constructor(private request: Request, private author: HostedDefinitionHost, private plan: () => string, private eligible: (resource: string) => boolean) { this.element.append(ui("h3", "", uiMessage("definitionProposal.title")), this.message, this.controls, this.preview); }
+    constructor(private request: HostedJsonRequest, private author: HostedDefinitionHost, private plan: () => string, private eligible: (resource: string) => boolean) { this.element.append(ui("h3", "", uiMessage("definitionProposal.title")), this.message, this.controls, this.preview); }
     clear() { this.inputSession?.retire(); this.inputSession = undefined; this.inputOwner = ""; this.epoch++; this.ownerGeneration++; this.operationGeneration.clear(); this.key = ""; this.records = []; this.selected = ""; this.ownerSession = ""; this.busy = false; this.unreadable = undefined; this.label = "weftext-query-new"; this.controls.replaceChildren(); this.preview.replaceChildren(); setUiText(this.message, ""); }
     async connect(deployment: string, actor: string, generation: number) {
         this.clear();
@@ -95,7 +95,7 @@ export class HostedQueryDefinitions {
             const response = await this.request<{
                 resource: string;
                 reservations: DefinitionReceipt[];
-            }>("query/definition/reservations", { sessionId: context!.sessionId });
+            }>("query/definition/reservations", { sessionId: context!.sessionId }, { policy: "scoped" });
             if (epoch !== this.epoch || generation !== this.ownerGeneration || this.ownerSession !== ownerSession || this.author.context()?.sessionId !== context!.sessionId || this.author.context()?.baseId !== context!.baseId)
                 return;
             if (response.resource !== context!.resource || !Array.isArray(response.reservations))
@@ -194,7 +194,7 @@ export class HostedQueryDefinitions {
         this.controls.append(select);
         const record = this.records.find(item => item.operationId === this.selected), check = action(uiMessage("definitionProposal.inspectOriginal"), () => this.perform(() => this.lookup(record!))), retry = action(uiMessage("definitionProposal.retryOriginal"), () => this.perform(() => this.send(record!, false))), settle = action(uiMessage("definitionProposal.invalidateOriginal"), () => this.perform(async () => {
             const epoch = this.epoch, generation = this.beginOperation(record!);
-            const receipt = await this.request<DefinitionReceipt>("query/definition/settle", { resource: record!.resource, operationId: record!.operationId });
+            const receipt = await this.request<DefinitionReceipt>("query/definition/settle", { resource: record!.resource, operationId: record!.operationId }, { policy: "scoped" });
             if (!this.currentOperation(record!, epoch, generation))
                 return;
             this.install(record!, receipt);
@@ -319,7 +319,7 @@ export class HostedQueryDefinitions {
         if (!record.request)
             throw new UiError(uiMessage("definitionProposal.originalRequestMissing"));
         this.persist();
-        const incoming = await this.request<DefinitionPrepared>("query/definition/prepare", record.request);
+        const incoming = await this.request<DefinitionPrepared>("query/definition/prepare", record.request, { policy: "scoped" });
         if (!this.currentOperation(record, epoch, generation))
             return;
         if (incoming.status !== "reserved") {
@@ -345,7 +345,7 @@ export class HostedQueryDefinitions {
     private beginOperation(record: DefinitionRecord) { const generation = (this.operationGeneration.get(record.operationId) ?? 0) + 1; this.operationGeneration.set(record.operationId, generation); return generation; }
     private currentOperation(record: DefinitionRecord, epoch: number, generation: number) { return epoch === this.epoch && this.records.includes(record) && this.operationGeneration.get(record.operationId) === generation; }
     private async lookup(record: DefinitionRecord) {
-        const epoch = this.epoch, generation = this.beginOperation(record), receipt = await this.request<DefinitionReceipt>("query/definition/operation", { resource: record.resource, operationId: record.operationId });
+        const epoch = this.epoch, generation = this.beginOperation(record), receipt = await this.request<DefinitionReceipt>("query/definition/operation", { resource: record.resource, operationId: record.operationId }, { policy: "scoped" });
         if (!this.currentOperation(record, epoch, generation))
             return;
         this.install(record, receipt);

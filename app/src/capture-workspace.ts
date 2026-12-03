@@ -68,8 +68,8 @@ export class LocalCaptureWorkspace {
     this.deviceId = await this.currentDevice();
     await this.publish(undefined);
     try { await this.refreshDrafts(); }
-    catch(error) { setUiText(this.diagnostic, errorUiText(error)); }
-    if(this.surface) { this.releaseParticipant = this.surface.register("capture", this.participant); this.surface.markReady(); }
+    catch(error) { if(this.live)setUiText(this.diagnostic, errorUiText(error)); }
+    if(this.live && this.surface) { this.releaseParticipant = this.surface.register("capture", this.participant); this.surface.markReady(); }
   }
   async refreshDrafts(): Promise<void> {
     const generation = this.generation;

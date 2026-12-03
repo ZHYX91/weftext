@@ -14,6 +14,8 @@ Windows 本地档位继续使用真实 NTFS 句柄与 share mode：保留父目�
 
 普通 `.typ` 文件不注入管理元数据。`A/A.typ` 只有声明 ID 与真实已提交 birth/object binding 匹配才接纳；相同文件名、UUID、marker 或字节不授予历史／写入资格。库存的 observed／partial 与完整 admitted cut 分开；预算或枚举错误不伪装完整空结果。原生源、Schema、资源、作者顺序、标签及导出消费者共用实际类型与物理见证。
 
+本地预览冻结有预算约束的原生输入树。Core 从持续持有到目录成员核验结束的受保护句柄读取树中每个文件，并提供同一份不可变输入给 Typst 解析动态路径和样式依赖。管理库路径还核验已接纳源、Schema 和可选 Tags 的读取切面。纯显示预览转交冻结字节而无需登记编译依赖基线，仅以当前输入覆盖原打开文件。
+
 Draft 和活动日志位于作者树之外的私有目录，但 Linux 的两者仍在同一已接纳 service root 中。完整临时记录写入并 flush 后再发布，私有替换明确 replace，公开 record 名称 create-only。Linux 同步两个移动目录，文件 flush 不代替目录项耐久。不同 data-dir 不能绕过同一 root 的 writer 协调。失去资格／磁盘满／第三态／未知结果保留原 operationId、Draft 和日志，不分配新请求重发。
 
 副本接收保留稳定的作者引用，但在目标平台重新接纳本地物理对象；历史 Windows 物理证据不转换为 Linux 连续性。完整 owner backup 冻结库和属于该库的原私有恢复材料；设备密钥、机器状态和其他库正文不进入它。内容原生导出与完整恢复 backup 仍为不同产品，不能以导出包重新建立丢失的执行责任。

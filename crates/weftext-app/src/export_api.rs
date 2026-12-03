@@ -1339,7 +1339,9 @@ mod tests {
             let bytes = core.export_native_package(&root).unwrap();
             (opened, bytes)
         };
-        remember(&state, &serde_json::to_value(&opened).unwrap()).unwrap();
+        remember(&state, &serde_json::to_value(&opened).unwrap())
+            .await
+            .unwrap();
         let request = ImportRequest {
             operation_id: uuid::Uuid::new_v4().to_string(),
             session_id: opened.session_id,

@@ -10,11 +10,11 @@ import zipfile
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import OwnedWorkerObservation, event_time_ns, timed_call, freeze_policy_changes, apply_inflight_revocation, verify_policy_changes
-from test_hosted import uid
-from test_hosted_review import HostedReview
+from _hosted_fixture import uid, require_equal
+from test_hosted_review import HostedReview, HostedReviewFixture
 
 
-class HostedOffice(HostedReview):
+class HostedOfficeFixture(HostedReviewFixture):
     def prepare_office(self):
         self.policy(lambda users: [grant.update(office={'export': True, 'download': True})
                                   for grant in users['alice']['grants'].values()])
@@ -34,11 +34,11 @@ class HostedOffice(HostedReview):
         while True:
             chunk = self.call('office/export/chunk', {**request, 'offset': len(output)}, actor)
             block = base64.b64decode(chunk['bytesBase64'])
-            self.assertEqual(chunk['offset'], len(output)); self.assertEqual(chunk['length'], len(block))
-            self.assertEqual(chunk['total'], result['length']); self.assertEqual(chunk['sha256'], result['digest'])
+            require_equal(chunk['offset'], len(output)); require_equal(chunk['length'], len(block))
+            require_equal(chunk['total'], result['length']); require_equal(chunk['sha256'], result['digest'])
             output.extend(block)
             if chunk['done']: break
-        self.assertEqual(hashlib.sha256(output).hexdigest(), result['digest'])
+        require_equal(hashlib.sha256(output).hexdigest(), result['digest'])
         (self.folder / (result['requestId'] + '.' + result['filename'].rsplit('.', 1)[-1])).write_bytes(output)
         return bytes(output)
 
@@ -47,6 +47,15 @@ class HostedOffice(HostedReview):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             return {name: archive.read(name).decode('utf-8') for name in archive.namelist() if name.endswith('.xml')}
 
+    def import_slot(self):
+        self.server.close()
+        self.config['files']['Imported'] = dict(path='Imported/document/document.typ', title='Imported', editable=True, importable=True)
+        self.config['files']['Cancelled'] = dict(path='Cancelled/document/document.typ', title='Cancelled', editable=True, importable=True)
+        self.start()
+        self.policy(lambda users: users['alice']['grants'].update({r: {'read': True, 'write': True, 'office': {'import': True}, 'annotations': {'read': True, 'target': True}} for r in ['Imported', 'Cancelled']}))
+
+
+class HostedOffice(HostedOfficeFixture, HostedReview):
     def test_office_frozen_draft_independent_output_rights_and_restart_fence(self):
         self.prepare_office()
         request = self.output_request(); request['source'] += '\nCAPTURED_UNSAVED_BODY'
@@ -223,13 +232,6 @@ class HostedOffice(HostedReview):
         self.assertIn('初始共同正文', text); self.assertIn('模板字面文本😀', text)
         self.assertNotIn('OLD_BODY', text); self.assertNotIn('OLD_NOTE', text)
         self.call('office/export/prepare', {**request, 'requestId': uid(), 'bindings': {'bodySlot': {'kind': 'field', 'text': 'tasks/status'}}}, status=400)
-
-    def import_slot(self):
-        self.server.close()
-        self.config['files']['Imported'] = dict(path='Imported/document/document.typ', title='Imported', editable=True, importable=True)
-        self.config['files']['Cancelled'] = dict(path='Cancelled/document/document.typ', title='Cancelled', editable=True, importable=True)
-        self.start()
-        self.policy(lambda users: users['alice']['grants'].update({r: {'read': True, 'write': True, 'office': {'import': True}, 'annotations': {'read': True, 'target': True}} for r in ['Imported', 'Cancelled']}))
 
     def test_office_import_original_plan_restart_loss_consent_and_create_only(self):
         self.prepare_review(); self.prepare_office(); self.create_annotation()

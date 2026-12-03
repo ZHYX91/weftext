@@ -1,92 +1,93 @@
+import { hostedSessionFixture as fixture } from "./hosted-session-lifecycle.test-support";
 import { ApiError } from "./api-error";
-import { TestDocument } from "./dom.test-support";
-import { UiError, message as uiMessage, locale, uiTextValue, setUiText, errorUiText, displayMessage, uiDisplayParameter } from "./ui-locale";
+import { message as uiMessage } from "./ui-locale";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
-import ts from "typescript";
-import { HostedDraftCache } from "./hosted-draft-cache";
+import { HostedError } from "./hosted-request-lifecycle";
 import { PersonalInputRecovery } from "./personal-input-recovery";
-import { PersonalInputStoreConflict, type PersonalInputBackend, type PersonalInputBundle } from "./personal-input-storage";
-import { OrderedDraft } from "./ordered-draft";
-import { applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft } from "./hosted-state";
-import { freezeOriginalAttempt } from "./original-operation";
-import { unavailableCommittedHistory } from "./hosted-history-state";
+import { PersonalInputStoreConflict } from "./personal-input-storage";
+import { hostedDocumentDraft } from "./hosted-state";
 
-// Execute the production lifecycle functions and their actual logout/pagehide
-// registrations. DOM/editor panels and HTTP are the only substituted boundaries.
-const sourceFile = ts.createSourceFile("hosted.ts", readFileSync(new URL("./hosted.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = new Set(["sessionAudience", "closeOwnedSession", "confirmHostedRetirementCuts", "confirmDraftBasis", "releaseViewSessions", "retryHostedRetirements", "capturedDraftAck", "queueHostedWriterRetirement", "retireHostedWriters", "hostedInput", "draftOrder", "bindHostedTransmission", "issueHostedInput", "persistHostedDraft", "hostedHistoryBasis", "finishUnavailableHistory", "save", "refreshOpenSession", "clearDisplay", "retirePersonalCopy", "controls", "retain", "personalAudience", "unresolvedPersonalSave", "observePersonalWrite", "persistPersonalInputs", "open", "checkedSaveStatus", "readDocumentReference", "publishDocumentReference", "installDocument", "verifyPersonalIdentity", "recoverPersonalOperation", "qualifyPersonalOriginalRoute", "finishPersonalOperation"]);
-const statements = sourceFile.statements.filter(node =>
-  ts.isFunctionDeclaration(node) && !!node.name && names.has(node.name.text)
-  || ts.isClassDeclaration(node) && node.name?.text === "HostedError"
-  || ts.isExpressionStatement(node) && (node.getText(sourceFile).startsWith('el("logout").onclick') || node.getText(sourceFile).startsWith('window.addEventListener("pagehide"')));
-const compiled = ts.transpileModule(statements.map(node => node.getText(sourceFile)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
   const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 }
 
-async function fixture() {
-  const testDocument = new TestDocument();
-  const nodes = new Map<string, any>(), listeners = new Map<string, (event: any) => void>();
-  const calls: { url: string; options: RequestInit }[] = [];
-  const storage = new Map<string, string>();
-  const cleared: string[] = [];
-  const el = (id: string) => {
-    if (!nodes.has(id)) nodes.set(id, testDocument.createElement("div"));
-    return nodes.get(id);
-  };
-  const context: any = {
-    hostedWriterRetirements: new Map(), orderedDrafts:new WeakMap(), OrderedDraft, hostedDocumentDraft, hostedOpenedDraft, qualifyHostedDraft,
-    applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, freezeOriginalAttempt, unavailableCommittedHistory, crypto,
-    ApiError, UiError, uiMessage, locale, uiTextValue, setUiText, errorUiText, displayMessage, uiDisplayParameter, localeDisposals: 0, interfaceLocale: { dispose() { context.localeDisposals++; } }, mountInterfaceLocale() {},
-    el, window: { addEventListener(name: string, listener: (event: any) => void) { const prior = listeners.get(name); listeners.set(name, event => { prior?.(event); listener(event); }); } },
-    document: { querySelectorAll() { return []; } },
-    everydayNavigation: { clear() {} }, everydayBar: { replaceChildren() {} },
-    personalControls: { clear() {} },
-    personalCopyVersion: 0, personalCopyEditor: undefined, personalCopyMount: testDocument.createElement("section"), personalInputList: testDocument.createElement("div"),
-    // Chrome remains a presentation port in this lifecycle harness. Its title
-    // stores and tab DOM are real so actual logout must clear them as well.
-    openDocumentTitles: new Map(), openDocumentButtons: new Map(), documentTabs: testDocument.createElement("nav"), closeHostedInspector() {},
-    renderEverydayBar() {}, renderHostedDocumentTabs() {}, syncHostedPanels() {}, noteInputAudience() { return null; }, noteInputRecovery: { count() { return 0; } },
-    authoringEditable() { return false; }, actionVersion: 0,
-    requestEpoch: 0, authorizationEpoch: 0, cachePrefix: "weftext-hosted-draft:space:alice:0:",
-    hostedCapture: undefined, captureVersion: 0, capturePanel: testDocument.createElement("section"),
-    doc: { sessionId: "alice-original", resource: "Shared", rights: { read: true, write: true } },
-    draft: { source: "unsaved draft", baseSource: "saved source" },
-    identity: { actor: "alice", deployment: "space", generation: 0 }, token: "alice-credential",
-    verifiedPersonalAudience: JSON.stringify(["space", "alice"]),
-    stableReference: undefined, retiredStructureSessions: new Set<string>(), retiredStructureSources: new Set<string>(),
-    structureDocuments: [], compareRequired: false, busy: false, expiredSessionId: undefined, draftTimer: undefined,
-    clearNodeNavigation() {}, clearTimeout, AbortSignal,
-    status(message: unknown) { context.lastStatus = uiTextValue(message); },
-    sessionStorage: { getItem(key: string) { return storage.get(key) ?? null; }, setItem(key: string, value: string) { storage.set(key, value); }, removeItem(key: string) { storage.delete(key); } },
-    fetch: async (url: string, options: RequestInit) => { calls.push({ url, options }); return {ok:true,status:200,json:async()=>url.endsWith("/draft")?{status:"inputAcknowledged",evidence:"authorDraft",inputRevision:JSON.parse(options.body as string).inputRevision}:{closed:true},arrayBuffer: async () => new ArrayBuffer(0) }; },
-    requestJson: async () => ({ active: true }),
-  };
-  for (const name of ["latexAuthoring", "diagramAuthoring", "recognitionPanel", "source", "knowledgeLinks", "citations", "navigationRegistry", "contentImport", "ownerBackup", "fields", "review", "queries", "office", "history", "library", "media", "structures"]) {
-    context[name] = { value: "unsaved draft", viewMode: "source", pausedSession: false, clear() { cleared.push(name); }, revoke() { cleared.push(name); }, hasPending() { return false; } };
+test("ordered Draft transmissions retain their owner across navigation and stop on an account or authorization change", async () => {
+  for (const change of ["same document", "same actor new document", "new actor", "revoked generation"] as const) {
+    const { context: c } = await fixture(), original = c.doc;
+    original.baseId = "alice-base";
+    c.draft.basis = { sessionId: original.sessionId, baseId: original.baseId };
+    Object.assign(c.source, { value: "first Alice input", serial: 1, authorInputId: crypto.randomUUID() });
+    const started = deferred<void>(), firstResponse = deferred<void>();
+    const calls: { credential: string; sessionId: string; source: string; revision: number }[] = [];
+    c.requestJson = async (path: string, wire: { sessionId: string; source: string; inputRevision: number }) => {
+      assert.equal(path, "draft");
+      calls.push({ credential: c.token, sessionId: wire.sessionId, source: wire.source, revision: wire.inputRevision });
+      if (calls.length === 1) { started.resolve(); await firstResponse.promise; }
+      return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision };
+    };
+    const first = c.persistHostedDraft(original);
+    await started.promise;
+    Object.assign(c.source, { value: "queued Alice input", serial: 2, authorInputId: crypto.randomUUID() });
+    const queued = c.persistHostedDraft(original);
+    const ownerChanged = change === "new actor" || change === "revoked generation";
+    const checked = ownerChanged ? assert.rejects(queued) : queued;
+    if (change === "same actor new document" || change === "new actor") {
+      c.doc = { ...original, resource: "Other", sessionId: "other-session" };
+      c.source.value = "new document input";
+      c.requestEpoch++;
+    }
+    if (ownerChanged) {
+      c.identity = { ...c.identity, generation: 1, actor: change === "new actor" ? "bob" : "alice" };
+      c.authorizationEpoch++;
+      if (change === "new actor") c.token = "bob-credential";
+    }
+    firstResponse.resolve();
+    assert.equal(await first, 1);
+    assert.equal(await checked, ownerChanged ? undefined : 2);
+    const firstWire = { credential: "alice-credential", sessionId: original.sessionId, source: "first Alice input", revision: 1 };
+    const secondWire = { ...firstWire, source: "queued Alice input", revision: 2 };
+    assert.deepEqual(calls, ownerChanged ? [firstWire] : [firstWire, secondWire], change);
   }
-  context.draftCache = new HostedDraftCache(context.sessionStorage, () => context.cachePrefix);
-  const proposals = new Map<string, PersonalInputBundle>();
-  const proposalBackend: PersonalInputBackend = {
-    async read(audience) { return structuredClone(proposals.get(audience)); },
-    async compareAndWrite(audience, expectedCommit, metadata, texts) {
-      assert.equal(proposals.get(audience)?.commitId ?? 0, expectedCommit);
-      proposals.set(audience, { commitId: expectedCommit + 1, metadata, texts: new Map(texts) });
-      return expectedCommit + 1;
-    },
-  };
-  context.personalInputs = new PersonalInputRecovery(proposalBackend);
-  await context.personalInputs.open(context.verifiedPersonalAudience);
-  context.source.personalInputRecords = () => [];
-  context.source.personalInputReference = (resource: string, reference: string) => { context.personalReferences ??= new Map(); context.personalReferences.set(resource, reference); };
-  vm.createContext(context); vm.runInContext(compiled, context);
-  return { context, nodes, listeners, calls, storage, cleared, proposals, proposalBackend };
-}
+});
+
+test("a Preview waiting for the editor flush only dispatches for its original document and actor", async () => {
+  for (const change of ["same document", "same actor new document", "new actor", "revoked generation"] as const) {
+    const { context: c } = await fixture(), selected = c.doc;
+    const started = deferred<void>(), flushed = deferred<void>();
+    c.source.flush = () => { started.resolve(); return flushed.promise; };
+    const calls: { credential: string; sessionId: string; source: string }[] = [];
+    const oldFrame = c.el("render");
+    c.document.createElement = (tag: string) => oldFrame.ownerDocument.createElement(tag);
+    let srcdoc: string | undefined;
+    oldFrame.replaceWith = (frame: { srcdoc: string }) => { srcdoc = frame.srcdoc; };
+    c.requestJson = async (path: string, data: { sessionId: string; source: string }) => {
+      assert.equal(path, "preview");
+      calls.push({ credential: c.token, sessionId: data.sessionId, source: data.source });
+      return { ok: true, html: "<p>Authorized preview</p>", explanation: null, diagnostics: [], causes: [] };
+    };
+    const pending = c.previewCurrentDocument();
+    await started.promise;
+    if (change === "same actor new document" || change === "new actor") {
+      c.doc = { ...selected, resource: "Other", sessionId: "other-session" };
+      c.requestEpoch++;
+    }
+    if (change === "new actor" || change === "revoked generation") {
+      c.identity = { ...c.identity, generation: 1, actor: change === "new actor" ? "bob" : "alice" };
+      c.authorizationEpoch++;
+      if (change === "new actor") c.token = "bob-credential";
+    }
+    c.source.value = "Latest input after flush";
+    flushed.resolve();
+    await pending;
+    assert.deepEqual(calls, change === "same document"
+      ? [{ credential: "alice-credential", sessionId: selected.sessionId, source: "Latest input after flush" }] : [], change);
+    if (change === "same document") assert.match(srcdoc!, /Authorized preview/);
+    else assert.equal(srcdoc, undefined, change);
+  }
+});
 
 test("logout releases the original document before clearing its credential and all panels", async () => {
   const f = await fixture();
@@ -155,7 +156,7 @@ test("an expired lease preserves draft and Undo, blocks saving, and does not reo
   let requests = 0;
   f.context.requestJson = async (path: string, data: { sessionId: string }) => {
     requests++; assert.equal(path, "session/keepalive"); assert.equal(data.sessionId, "alice-original");
-    throw vm.runInContext('new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410)', f.context);
+    throw new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410);
   };
   await f.context.refreshOpenSession();
   assert.equal(f.context.doc, original); assert.equal(f.context.draft, draft);
@@ -172,7 +173,7 @@ test("a late lease-expiry response cannot pause a newer document or actor", asyn
   const pending = f.context.refreshOpenSession();
   f.context.doc = { sessionId: "newer-session", resource: "Other", rights: { read: true, write: true } };
   f.context.token = "bob-credential"; f.context.identity = { actor: "bob", deployment: "space", generation: 0 };
-  reject(vm.runInContext('new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410)', f.context));
+  reject(new HostedError(new ApiError("sessionExpired", uiMessage("common.unavailable")), 410));
   await pending;
   assert.equal(f.context.compareRequired, false); assert.equal(f.context.expiredSessionId, undefined);
   assert.equal(f.context.lastStatus, undefined); assert.equal(f.storage.size, 0);
@@ -190,21 +191,32 @@ test("alias recovery queries only the frozen resource, retains unknown input and
     let rebound = 0, installed = 0, acknowledged = 0;
     c.source.rebindResourceAlias = (resource: string) => { assert.equal(resource, "Alias"); rebound++; };
     c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc.sessionId, source: c.source.value, serial: 1 });
-    c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-    c.cached = () => undefined; c.hostedOpenedDraft = hostedOpenedDraft; c.applySaveResult = applySaveResult;
-    c.finishPersonalOperation = (id: string, state: string) => { assert.equal(id, operation); assert.equal(state, "committed"); acknowledged++; };
-    c.scheduleCurrentDraft = () => {};
-    c.installDocument = (opened: any, draft: any, stableReference: string, recovered: boolean, staged: boolean, alias: boolean) => { assert.equal(stableReference, reference); assert.equal(draft.reference, reference); assert.equal(recovered, true); assert.equal(staged, true); assert.equal(alias, true); c.source.rebindResourceAlias(opened.resource); assert.equal(draft.source, "later input Y"); assert.equal(draft.baseSource, "submitted X"); assert.equal(draft.pending, undefined); assert.equal(draft.basis, undefined, "alias recovery must not borrow the alias open's new Base"); c.doc = opened; c.draft = draft; installed++; };
+      c.source.settlePersonalSave = (id: string, committed: boolean) => {
+      assert.equal(id, operation); assert.equal(committed, true); acknowledged++;
+    };
+    c.source.open = (sessionId: string, resource: string, value: string) => {
+      assert.equal(sessionId, "new-alias-session"); assert.equal(resource, "Alias");
+      assert.equal(value, "later input Y"); assert.equal(c.personalReferences.get(resource), reference);
+      c.source.value = value;
+      installed++;
+    };
     const requests: { path: string; data: any }[] = [];
     c.requestJson = async (path: string, data?: any) => {
       requests.push({ path, data });
       if (path === "me") return c.identity;
-      if (path === "open") return { resource: "Alias", sessionId: "new-alias-session", baseId: "unrelated-alias-base", source: terminal ? "submitted X" : "base B", rights: { read: true, write: true } };
+      if (path === "open") return { title: "Alias", resource: "Alias", sessionId: "new-alias-session", baseId: "unrelated-alias-base", source: terminal ? "submitted X" : "base B", rights: { read: true, write: true } };
       if (path === "navigation/ref") return { resource: "Alias", reference };
       if (path === "operation") { assert.deepEqual(JSON.parse(JSON.stringify(data)), { resource: "Shared", operationId: operation }); return { resource: "Shared", operationId: operation, status: terminal ? "committed" : "recoveryPending", baseId: "save-base" }; }
       throw new Error("unexpected author request: " + path);
     };
-    if (terminal) await c.open("Alias");
+    if (terminal) {
+      await c.open("Alias");
+      assert.equal(c.doc.resource, "Alias");
+      assert.equal(c.draft.reference, reference); assert.equal(c.stableReference.reference, reference);
+      assert.equal(c.draft.source, "later input Y"); assert.equal(c.draft.baseSource, "submitted X");
+      assert.equal(c.draft.pending, undefined);
+      assert.equal(c.draft.basis, undefined, "alias recovery must not borrow the alias open's new Base");
+    }
     else { await assert.rejects(c.open("Alias"), /原别名保存尚未终结/); assert.equal(c.doc, originalDoc); assert.equal(c.draft, retained); assert.equal(retained.pending.resource, "Shared"); }
     assert.equal(installed, terminal ? 1 : 0); assert.equal(rebound, terminal ? 1 : 0); assert.equal(acknowledged, terminal ? 1 : 0);
     assert.equal(c.source.value, "later input Y");
@@ -227,15 +239,13 @@ async function navigationReferenceFixture() {
     },
   });
   c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc?.sessionId, source: c.source.value, serial: c.source.serial, inputId: c.source.authorInputId });
-  c.sameHostedNodeAudience = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-  c.cached = (resource: string) => c.draftCache.read(resource);
   c.queries.authorChanged = () => {}; c.history.documentChanged = () => {}; c.knowledgeAuthorChanged = () => {};
-  c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; failureScope?: string }) => {
+  c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; policy?: string }) => {
     requests.push({ path, data, options });
     if (path === "me") return c.identity;
     if (path === "open") return opened;
     assert.equal(path, "navigation/ref"); assert.equal(data.sessionId, opened.sessionId);
-    assert.equal(options?.failureScope, "stagedTarget"); assert.ok(options?.signal instanceof AbortSignal);
+    assert.equal(options?.policy, "scoped"); assert.ok(options?.signal instanceof AbortSignal);
     started.resolve(); return reply.promise;
   };
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
@@ -298,9 +308,12 @@ test("failed or malformed staged references preserve A and close B using its ori
 });
 
 test("a final retention failure after target qualification does not publish B or replace A's producer", async () => {
-  const f = await navigationReferenceFixture(), c = f.context, retainOriginal = c.retain;
+  const f = await navigationReferenceFixture(), c = f.context, write = c.draftCache.write.bind(c.draftCache);
   let qualified = false;
-  c.retain = () => { if (qualified) return Promise.reject(new Error("final retention failed")); return retainOriginal(); };
+  c.draftCache.write = (resource: string, draft: unknown) => {
+    if (qualified && resource === f.original.resource) throw new Error("final retention failed");
+    return write(resource, draft);
+  };
   const pending = c.open(f.opened.resource), rejected = assert.rejects(pending, /final retention failed/);
   await f.started.promise; qualified = true; f.reply.resolve({ resource: f.opened.resource, reference: f.reference }); await rejected;
   assert.equal(c.doc, f.original); assert.equal(c.draft, f.originalDraft); assert.equal(c.source.value, "unsaved draft"); assert.deepEqual(f.producers, []);
@@ -354,6 +367,120 @@ test("explicit comparison installs only its frozen known basis before the next a
   if(aba){await assert.rejects(confirmation);assert.equal(c.draft.basis,undefined);assert.equal(c.compareRequired,true);}
   else {await confirmation;assert.equal(c.draft.basis.sessionId,selected.sessionId);assert.equal(c.draft.basis.baseId,selected.baseId);assert.equal(c.compareRequired,false);await c.persistHostedDraft(selected);}
  }
+});
+
+test("history comparison needs a qualified reread only when the comparison came from another session", async () => {
+  for (const independent of [false, true]) {
+    const f = await fixture(), c = f.context, original = c.doc;
+    Object.assign(original, { sessionId: crypto.randomUUID(), baseId: crypto.randomUUID(), source: "original saved C" });
+    const restoredSource = "restored saved A", observedSource = independent ? "independently saved F" : restoredSource;
+    const observed = { ...original, sessionId: independent ? crypto.randomUUID() : original.sessionId, baseId: crypto.randomUUID(), source: observedSource };
+    const pendingRef = deferred<void>(), releasedRef = deferred<void>(), reopened: typeof observed[] = [];
+    const source = c.source;
+    Object.assign(source, {
+      value: "retained input E", serial: 2, authorInputId: crypto.randomUUID(),
+      flush: async () => {}, checkNavigationCapacity() {},
+      open(_sessionId: string, _resource: string, value: string) { this.value = value; },
+      applyHistorySource() { assert.fail("a dirty restore keeps the original author buffer"); },
+    });
+    c.draft = { source: source.value, baseSource: original.source, basis: { sessionId: original.sessionId, baseId: original.baseId }, inputId: source.authorInputId };
+    const record = {
+      request: { resource: original.resource, operationId: "original-restore" },
+      basis: { sessionId: original.sessionId, baseId: original.baseId, source: source.value, baseSource: original.source,
+        inputId: source.authorInputId, serial: source.serial, dirty: true, path: `resource:${original.resource}`, nodeId: "node", workspaceId: "workspace", root: "" },
+      status: { status: "committed", resultStatus: "available", resultBasis: independent ? "superseded" : "current",
+        currentRevision: independent ? "later-version" : "restore-version", result: { source: restoredSource, receipt: { revisionId: "restore-version" } } },
+    };
+    const reference = "weftext-node://workspace/node", requests: { path: string; body: any }[] = [];
+    c.history.installStatus = () => record.status;
+    c.history.documentChanged = () => {};
+    c.knowledgeAuthorChanged = () => {};
+    c.queries.authorChanged = () => {};
+    c.queries.refreshCatalog = async () => {};
+      c.nodeAudience = () => ({ ...c.sessionAudience(), epoch: c.requestEpoch, sessionId: c.doc?.sessionId, source: source.value, serial: source.serial });
+      c.requestJson = async (path: string, body: any) => {
+      requests.push({ path, body });
+      if (path === "me") return c.identity;
+      if (path === "open") {
+        if (body.sessionId) return observed;
+        const qualified = { ...observed, sessionId: crypto.randomUUID(), baseId: crypto.randomUUID() };
+        reopened.push(qualified);
+        return qualified;
+      }
+      if (path === "navigation/ref") {
+        if (body.sessionId === reopened[0]?.sessionId) {
+          pendingRef.resolve();
+          await releasedRef.promise;
+        }
+        return { resource: original.resource, reference };
+      }
+      if (path === "history/status") return record.status;
+      if (path === "draft") return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: body.inputRevision };
+      assert.equal(path, "draft/resolve");
+      return { status: "draftRebased" };
+    };
+    assert.equal(await c.acknowledgeHistory(record), "superseded");
+    assert.equal(c.doc, independent ? original : observed);
+    assert.equal(f.nodes.get("current").textContent, observedSource);
+    assert.equal(f.nodes.get("save").disabled, true);
+    assert.equal(f.nodes.get("rebase").disabled, independent);
+    assert.equal(f.nodes.get("comparison-reread").hidden, !independent);
+    assert.equal(c.draft.baseSource, original.source);
+
+    if (independent) {
+      await assert.rejects(c.confirmDraftBasis(), /重新读取与核对/);
+      assert.equal(requests.some(request => request.path === "draft/resolve"), false);
+      const lateReread = c.rereadDraftComparison();
+      await pendingRef.promise;
+      source.value = "later input F while rereading";
+      source.serial++;
+      source.authorInputId = crypto.randomUUID();
+      await c.retain();
+      releasedRef.resolve();
+      await lateReread;
+      assert.equal(c.doc, original);
+      assert.equal(f.nodes.get("rebase").disabled, true);
+      assert.equal(f.nodes.get("comparison-reread").disabled, false);
+      assert.equal(c.draftCache.read(original.resource).source, source.value);
+      await c.rereadDraftComparison();
+      assert.equal(c.doc, reopened[1]);
+      assert.equal(f.nodes.get("comparison-reread").hidden, true);
+      assert.equal(f.nodes.get("rebase").disabled, false);
+      assert.equal(f.nodes.get("current").textContent, observedSource);
+      assert.equal(c.draft.baseSource, original.source);
+      assert.equal(c.draft.source, "later input F while rereading");
+    }
+    const confirming = c.doc, latestInput = source.value;
+    await c.confirmDraftBasis();
+    assert.deepEqual(JSON.parse(JSON.stringify(requests.filter(request => request.path === "draft/resolve").map(request => request.body))),
+      [{ sessionId: confirming.sessionId, source: latestInput }]);
+    assert.equal(c.draft.baseSource, observedSource);
+    assert.equal(c.draft.basis.baseId, confirming.baseId);
+    assert.equal(c.compareRequired, false);
+  }
+});
+
+test("a late comparison confirmation cannot clear a newer independent comparison", async () => {
+  for (const phase of ["flush", "response"] as const) {
+    const f = await fixture(), c = f.context, selected = c.doc;
+    const started = deferred<void>(), released = deferred<void>();
+    const hold = () => { started.resolve(); return released.promise; };
+    Object.assign(c.source, { value: "retained input", authorInputId: crypto.randomUUID(), flush: phase === "flush" ? hold : async () => {} });
+    c.compareRequired = true;
+    let resolves = 0;
+    c.requestJson = async (path: string) => { assert.equal(path, "draft/resolve"); resolves++; await hold(); return { status: "draftRebased" }; };
+    const rejected = assert.rejects(c.confirmDraftBasis());
+    await started.promise;
+    c.comparisonRereadRequired.add(selected);
+    c.controls();
+    released.resolve();
+    await rejected;
+    assert.equal(resolves, phase === "response" ? 1 : 0);
+    assert.equal(c.compareRequired, true);
+    assert.equal(c.draft.baseSource, "saved source");
+    assert.equal(f.nodes.get("rebase").disabled, true);
+    assert.equal(f.nodes.get("comparison-reread").hidden, false);
+  }
 });
 
 test("navigation retirement replays the latest actual Y transmission after two lost replies without issuing S under revision 3", async () => {
@@ -420,11 +547,60 @@ test("a Core-consumed cut stays retained after cleanup retry fails instead of ma
   assert.equal(c.hostedWriterRetirements.size, 2); assert.equal(c.hostedWriterRetirements.get(previous.sessionId).waitFor.transmission.inputRevision, 1);
 });
 
+function unavailableHistoryRecord(resource: string) {
+  const request = { resource, operationId: "unavailable-restore" };
+  return { request, status: { ...request, status: "committed", resultStatus: "unavailable" } };
+}
+
+test("unavailable-history review reads the current configured note before any editor opens", async () => {
+  const f = await fixture(), c = f.context, old = c.doc, record = unavailableHistoryRecord(old.resource);
+  const original = { source: "old protected input", baseSource: "old basis", reference: "weftext-node://workspace/original" };
+  c.draftCache.write(old.resource, original);
+  const before = new Map(f.storage), retainedRecord = structuredClone(record);
+  c.doc = undefined;
+  c.draft = undefined;
+  c.source.open = () => assert.fail("read-only review does not adopt an editor");
+  c.retain = () => assert.fail("read-only review does not rewrite the original draft");
+  const fresh = { resource: old.resource, sessionId: "temporary-session", rights: { read: true }, title: "New note",
+    source: "currently authorized saved source", recoveredDraft: "different note's draft not delivered" };
+  const reference = "weftext-node://workspace/current", requests: [string, unknown][] = [];
+  c.requestJson = async (path: string, body: unknown) => {
+    requests.push([path, body]);
+    if (path === "history/status") return record.status;
+    if (path === "open") return fresh;
+    if (path === "navigation/ref") return { resource: fresh.resource, reference };
+    assert.equal(path, "me");
+    return c.identity;
+  };
+  const reviewed = await c.finishUnavailableHistory(record);
+  assert.deepEqual(JSON.parse(JSON.stringify(reviewed)), { status: record.status, title: fresh.title, source: fresh.source, reference });
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [
+    ["history/status", record.request], ["open", { resource: old.resource }], ["navigation/ref", { sessionId: fresh.sessionId }], ["me", null],
+  ]);
+  assert.deepEqual(record, retainedRecord);
+  assert.deepEqual(f.storage, before);
+  assert.equal(c.doc, undefined);
+  assert.equal(c.draft, undefined);
+  assert.equal(c.personalReferences?.size ?? 0, 0);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].url, "/api/hosted/close");
+  assert.deepEqual(JSON.parse(String(f.calls[0].options.body)), { sessionId: fresh.sessionId });
+});
+
+test("unavailable-history review refuses a mismatched receipt before opening any note", async () => {
+  const f = await fixture(), c = f.context, record = unavailableHistoryRecord(c.doc.resource);
+  c.requestJson = async (path: string) => {
+    assert.equal(path, "history/status");
+    return { ...record.status, operationId: "unexpected-receipt" };
+  };
+  await assert.rejects(c.finishUnavailableHistory(record), /原结果交付状态已变化/);
+  assert.equal(f.calls.length, 0);
+});
+
 test("unavailable-history cleanup retains Alice's late open handle when Bob connects and close delivery fails", async () => {
   const f = await fixture(), c = f.context, selected = c.doc;
-  const record = { request: { resource: selected.resource, operationId: "unavailable-restore" }, status: { status: "committed", resultStatus: "unavailable" } };
+  const record = unavailableHistoryRecord(selected.resource);
   const started = deferred<void>(), opened = deferred<any>();
-  c.source.flush = async () => {}; c.history.installStatus = () => {};
   c.requestJson = async (path: string) => {
     if (path === "open") { started.resolve(); return opened.promise; }
     assert.equal(path, "history/status"); return record.status;
@@ -447,20 +623,24 @@ test("unavailable-history cleanup retains Alice's late open handle when Bob conn
   assert.equal(c.doc.sessionId, "bob-current"); assert.equal(c.token, "bob-credential");
 });
 
-test("unavailable-history reference failures and final retention rejection leave the original producer intact", async () => {
-  for (const failure of ["network", "resource", "actor", "retention"] as const) {
+test("unavailable-history reference failures and later authorization changes leave the original producer intact", async () => {
+  for (const failure of ["network", "resource", "actor", "generation"] as const) {
     const f = await fixture(), c = f.context, selected = c.doc, originalDraft = c.draft;
-    const fresh = { ...selected, sessionId: crypto.randomUUID(), source: "saved history source" };
-    const record = { request: { resource: selected.resource, operationId: "unavailable-restore" }, status: { status: "committed", resultStatus: "unavailable" } };
+    const fresh = { ...selected, sessionId: crypto.randomUUID(), source: "saved history source", title: "Current note" };
+    const record = unavailableHistoryRecord(selected.resource);
     const started = deferred<void>(), reply = deferred<any>(), producers: any[] = [];
-    Object.assign(c.source, { flush: async () => {}, open: (...args: any[]) => producers.push(args) });
-    c.history.installStatus = () => {};
-    if (failure === "retention") c.retain = () => Promise.reject(new Error("unavailable history retention failed"));
-    c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; failureScope?: string }) => {
+    c.source.open = (...args: any[]) => producers.push(args);
+    let observedGeneration: number | undefined;
+    c.authorizationsChanged = (_message: unknown, current: {generation: number}) => { observedGeneration = current.generation; };
+    c.requestJson = async (path: string, data?: any, options?: { signal?: AbortSignal; policy?: string }) => {
       if (path === "open") return fresh;
       if (path === "history/status") return record.status;
+      if (path === "me") {
+        assert.equal(failure, "generation");
+        return { ...c.identity, generation: 1 };
+      }
       assert.equal(path, "navigation/ref"); assert.equal(data.sessionId, fresh.sessionId);
-      assert.equal(options?.failureScope, "stagedTarget"); assert.ok(options?.signal instanceof AbortSignal);
+      assert.equal(options?.policy, "scoped"); assert.ok(options?.signal instanceof AbortSignal);
       started.resolve(); return reply.promise;
     };
     const pending = c.finishUnavailableHistory(record), rejected = assert.rejects(pending); await started.promise;
@@ -476,6 +656,7 @@ test("unavailable-history reference failures and final retention rejection leave
     assert.equal(c.doc, expectedDoc); assert.equal(c.draft, originalDraft); assert.equal(c.source.value, "unsaved draft"); assert.deepEqual(producers, []);
     assert.equal(c.personalReferences?.size ?? 0, 0); assert.equal(f.calls.length, 1); assert.equal(JSON.parse(f.calls[0].options.body as string).sessionId, fresh.sessionId);
     assert.equal((f.calls[0].options.headers as Record<string, string>).Authorization, "Bearer alice-credential");
+    assert.equal(observedGeneration, failure === "generation" ? 1 : undefined);
   }
 });
 
@@ -679,7 +860,7 @@ test("the actual normal Save consumer advances its confirmed Base while late Y r
   Object.assign(selected, { sessionId: crypto.randomUUID(), baseId: baseB, source: "B" });
   c.draft = { source: "X", baseSource: "B", basis: { sessionId: selected.sessionId, baseId: selected.baseId }, inputId: inputX };
   Object.assign(c.source, { value: "X", serial: 1, authorInputId: inputX, flush: async () => {}, beginPersonalSave: async () => {}, settlePersonalSave() {}, refreshQueries() {} });
-  c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.history.hasPending = () => false; c.knowledgeAuthorChanged = () => {}; c.finishPersonalOperation = async () => {};
+  c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.history.hasPending = () => false; c.knowledgeAuthorChanged = () => {};
   const started = deferred<any>(), committed = deferred<any>(), inputs: any[] = [];
   c.requestJson = async (path: string, wire: any) => {
     if (path === "draft") { inputs.push(structuredClone(wire)); return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision }; }

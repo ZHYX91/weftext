@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod evaluator_benchmark;
+mod expansion;
 mod predicate;
 mod prepared;
 mod relative_date;
@@ -16,6 +17,7 @@ use cel::{
         value::{BuiltinRef, CowVal, StaticVal, Val},
     },
 };
+pub(crate) use expansion::{RowExpansion, RowExpansionStep};
 use indexmap::IndexMap;
 pub use predicate::{QueryBoolean, QueryPredicate, QueryPredicateGroup};
 use prepared::PreparedExpression;
@@ -2923,19 +2925,11 @@ pub(crate) fn execute_query_leaf_traced(
             );
         }
         cells.extend(parameters.clone());
-        let expanded = if let (Some(u), Some(c)) = (&plan.unnest, &unnest) {
+        let mut expanded = if let (Some(u), Some(c)) = (&plan.unnest, &unnest) {
             match evaluate(c, &cells, schema, remaining, &env) {
                 Ok(Cell::Value {
                     value: NativeValue::Array(a),
-                }) => a
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, v)| {
-                        let mut c = cells.clone();
-                        c.insert(u.binding.clone(), Cell::value(v));
-                        (format!("{}/item/{i}", note.entity_key), c)
-                    })
-                    .collect(),
+                }) => RowExpansion::array(&note.entity_key, &u.binding, a),
                 Ok(_) => {
                     partial = true;
                     diagnostics.push(
@@ -2951,17 +2945,21 @@ pub(crate) fn execute_query_leaf_traced(
                 }
             }
         } else {
-            vec![(note.entity_key.clone(), cells)]
+            RowExpansion::single(&note.entity_key)
         };
-        for (key, cells) in expanded {
-            crate::query_checkpoint()?;
-            if data_rows.len() >= limits.max_rows {
-                partial = true;
-                diagnostics.push(
-                    weftext_messages::UiMessage::error_data_query_host_budget_exhausted().into(),
-                );
-                break 'notes;
-            }
+        loop {
+            let key = match expanded.advance(&mut cells, data_rows.len(), limits.max_rows)? {
+                RowExpansionStep::Row(key) => key,
+                RowExpansionStep::Done => break,
+                RowExpansionStep::BudgetExhausted => {
+                    partial = true;
+                    diagnostics.push(
+                        weftext_messages::UiMessage::error_data_query_host_budget_exhausted()
+                            .into(),
+                    );
+                    break 'notes;
+                }
+            };
             if let Some(p) = &predicate {
                 match evaluate(p, &cells, schema, remaining, &env) {
                     Ok(Cell::Value {

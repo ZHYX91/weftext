@@ -337,7 +337,12 @@ mod tests {
             sync_remote: Arc::new(Mutex::new(crate::remote_sync::Store::default())),
             initial: None,
         };
-        remember(&state, &value(&document).unwrap()).unwrap();
+        remember_with_core(
+            &state,
+            &state.core.lock().unwrap(),
+            &value(&document).unwrap(),
+        )
+        .unwrap();
         (directory, state, document.session_id)
     }
 

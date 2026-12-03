@@ -1,58 +1,27 @@
-import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
+import { prepareHostedFixture, startHostedFixture } from './_hosted_browser_fixture.mjs';
+import { stopServe, stringifyServeJson } from './_cli_serve.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
 // Actual publication-only citation and frozen output UI on an owned fixture.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright'), python = process.env.WEFTEXT_PYTHON;
 assert.ok(python && path.isAbsolute(python));
-const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]);
 const lastOnly = process.argv.includes('--last');
 await mkdir(out, { recursive: false });
-const sha = bytes => createHash('sha256').update(bytes).digest('hex'), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), mode: lastOnly ? 'last-revocation-only' : 'all', cases: [], pageErrors: [], consoleErrors: [], completed: false, nativeHostCompatibility: 'Not claimed by browser/ZIP checks' };
-const helper = path.join(out, 'owned-fixture.py');
-await writeFile(helper, String.raw`import json,sys,io,zipfile
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-test_hosted.EXE=Path(sys.argv[2])
-from test_hosted_citations_outputs import HostedCitationsOutputs
-out=Path(sys.argv[3]);c=HostedCitationsOutputs("runTest");c.evidence=out/"fixture";c.evidence.mkdir();c.setUp()
-try:
- c.prepare_fields()
- d=c.open();c.save(d,d['source'].replace('private: read("hidden-value")','private: "FIELD_ONLY_PRIVATE_SOURCE_MARKER"').replace('due: unknown()','due: none'))
- c.prepare_office();original=c.deliver(c.output()[0]);template=io.BytesIO()
- with zipfile.ZipFile(io.BytesIO(original)) as z,zipfile.ZipFile(template,'w') as dest:
-  for entry in z.infolist():
-   data=z.read(entry.filename)
-   if entry.filename=='word/document.xml':
-    xml=data.decode();a=xml.index('<w:body>')+len('<w:body>');b=xml.index('<w:sectPr>')
-    control='<w:sdt><w:sdtPr><w:tag w:val="Status"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>OLD_SLOT</w:t></w:r></w:p></w:sdtContent></w:sdt>'
-    data=(xml[:a]+control+xml[b:]).encode()
-   dest.writestr(entry.filename,data)
- (out/'field-template.docx').write_bytes(template.getvalue())
- c.prepare_citations()
- c.policy(lambda u:u['fields']['grants']['Shared'].update(office={'export':True,'download':True}))
- def readonly_other(users):
-  for user in users.values():
-   grant=user.get('grants',{}).get('Other')
-   if grant:
-    grant['write']=False
-    for field in grant.get('fields',{}).values():field['write']=False
- c.policy(readonly_other)
- source=c.open()['source'];c.config['users']=c.call('admin/policy',actor='admin')['users'];c.server.close();c.config['nativeWholeLibraryExport']=True;c.config['files']['Other']['editable']=False
- c.config_path.write_text(json.dumps(c.config),'utf-8')
- (out/'fixture.json').write_text(json.dumps({'root':str(c.root),'data':str(c.data),'configPath':str(c.config_path),'tokens':c.tokens,'source':source,'workRef':c.work_ref,'private':c.PRIVATE},ensure_ascii=False),'utf-8')
-finally:c.server.close()
-`, 'utf8');
+
 let fixture, server, browser, page, other, base, stderr = '', localCalls = 0; const routeErrors = [], holders = [];
-async function start() { const child = spawnServe(exe, ['--data-dir', fixture.data, '--server-config', fixture.configPath], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = ''; child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes); for (let i = 0; i < 300; i++) { const match = serveReady(child); if (match) { base = match.base; return child; } if (child.exitCode !== null) throw new Error(stderr); await pause(100); } await stopServe(child); throw new Error('startup timeout'); }
-async function stop(child) { await stopServe(child); }
+async function start() {
+  const ready = await startHostedFixture(exe, fixture, bytes => { stderr += bytes; });
+  base = ready.base;
+  return ready.child;
+}
 async function api(route, body, actor = 'alice', expected = 200) { const reply = await fetch(base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + fixture.tokens[actor] }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await reply.json(); assert.equal(reply.status, expected, JSON.stringify(value)); return value; }
 async function policy(edit) { const old = await api('admin/policy', undefined, 'admin'); edit(old.users); return api('admin/policy', { expectedGeneration: old.generation, users: old.users }, 'admin'); }
 const response = (target, predicate) => { const promise = target.waitForResponse(predicate, { timeout: 40000 }); promise.catch(() => {}); return promise; };
@@ -72,7 +41,7 @@ async function prepare(format, target = page) { await workspaceCommand(target, '
 async function download(receipt, name, target = page) { await workspaceCommand(target, 'file', '办公输出与导入'); await target.getByLabel('接受本次输出的损失', { exact: true }).check(); const confirmed = response(target, r => /\/(?:office\/)?export\/confirm$/.test(r.url())); await click('确认 Office 输出', target); assert.equal((await confirmed).status(), 200); await target.waitForFunction(() => ![...document.querySelectorAll('button')].find(b => b.textContent === '下载已确认 Office 文件').disabled); const pending = target.waitForEvent('download', { timeout: 40000 }); pending.catch(() => {}); await click('下载已确认 Office 文件', target); const downloaded = await pending, filename = path.join(out, name); await downloaded.saveAs(filename); const bytes = await readFile(filename); assert.equal(bytes.length, receipt.length); assert.equal(sha(bytes), receipt.digest); await target.waitForFunction(() => ![...document.querySelectorAll('button')].find(b => b.textContent === '明确准备一份新 Office 输出').disabled); return bytes; }
 async function fresh(target = page) { await workspaceCommand(target, 'file', '办公输出与导入'); await click('明确准备一份新 Office 输出', target); }
 try {
-  await writeFile(path.join(out, 'fixture-setup.log'), execFileSync(python, [helper, repo, exe, out], { windowsHide: true, stdio: 'pipe', timeout: 240000 })); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8')); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
+  fixture = await prepareHostedFixture(python, exe, out, 'citations_outputs'); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, other] = await Promise.all([browser.newContext({ acceptDownloads: true, viewport: { width: 1480, height: 1100 } }).then(c => c.newPage()), browser.newContext({ acceptDownloads: true, viewport: { width: 1480, height: 1100 } }).then(c => c.newPage())]);
   for (const target of [page, other]) { target.setDefaultTimeout(40000); target.on('pageerror', error => result.pageErrors.push(String(error))); target.on('console', message => { if (message.type() === 'error') result.consoleErrors.push(message.text()); }); target.on('dialog', dialog => dialog.accept()); target.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/') && !pathname.startsWith('/api/hosted/')) localCalls++; }); }
   await connected(page, 'alice'); await author(); const citation = page.locator('#citations'); await workspaceCommand(page, 'file', '办公输出与导入'); assert.equal(await page.locator('#office').isVisible(), true); assert.equal(await page.locator('#documents').isVisible(), true); assert.equal(await page.locator('#documents').getByRole('button', { name: 'Other', exact: true }).count(), 0); assert.equal(await page.getByLabel('Office 输出格式', { exact: true }).locator('option[value="native"]').count(), 0);
@@ -123,4 +92,4 @@ try {
   await passed('held protected output performs actual me authority cleanup despite removeItem failure: all consumer/source DOM clears, failures are reported, old keys survive but never restore artifacts/source/plan under the new epoch after reload');
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); if (page) { await page.screenshot({ path: path.join(out, 'failure.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure.html'), await page.content().catch(() => '')).catch(() => {}); } throw error; }
-finally { holders.forEach(h => h.release()); await browser?.close(); await stop(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }
+finally { holders.forEach(h => h.release()); await browser?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }

@@ -1,3 +1,4 @@
+import "./ui-locale-default";
 import { installSelectionReview, type SelectionReview } from "./selection-review";
 import { captureNotes, captureSections, captureTextInsertion } from "./section-capture";
 import { showHomeInbox, type ReviewItem } from "./home-inbox";
@@ -9,9 +10,15 @@ import { WorkspaceRibbon } from "./workspace-chrome";
 import "./workspace-chrome.css";
 import { disposeUiTree } from "./ui-locale";
 import { LibraryCloseActivity } from "./library-native-close";
+import { LocalBodyClose } from "./local-body-close";
+import { LocalOpenedSessions } from "./local-opened-sessions";
+import { createLibraryModal } from "./local-library-modal";
+import { sourceDigest } from "./data-projection-read";
+import { adoptResolvedDocument, loadNavigationDocument, selectLocalDocument, LocalNavigation, type NavigationAttempt, type NavigationOutcome, type ResolvedNavigationReceipt, type SavedDocumentNavigation } from "./local-navigation";
 import { fileTreeEntries } from "./file-tree";
 import { originalSaveAsSelection } from "./save-as-origin";
-import { NativeSurface, type CloseRequest } from "./native-host";
+import { isLinuxControlledAuthor, NativeSurface, type CloseRequest } from "./native-host";
+import { isLinuxControlledViewer, nativeLocalTransport } from "./native-local-transport";
 import { nativeApiIdle, freezeNativeApi, thawNativeApi } from "./api";
 import { assertNativeProposalOwnersCloseReady, freezeNativeProposalOwnersForClose, thawNativeProposalOwnersAfterClose } from "./native-proposal-owners";
 import { joinUiText } from "./ui-locale";
@@ -24,7 +31,7 @@ import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidi
 import "./style.css";
 import { originalCommitted, submitOriginal, TerminatedAttempt, type OriginalFact } from "./original-operation";
 import { fileSaveReceipt, fileSaveFailure } from "./file-save-result";
-import { RecognitionPanel } from "./recognition-panel";
+import { LazyRecognitionPanel } from "./lazy-recognition-panel";
 import { api, apiBlob, queryApi, ApiError, operationId } from "./api";
 import { mountNodeContents } from "./node-contents";
 import { SourceEditor, applySourcePatches, sourceBoundary, type SourceSelection } from "./editor";
@@ -41,7 +48,7 @@ import { HistoryPanel } from "./history-panel";
 import { compareSourceChanges } from "./review-changes-view";
 import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import { DocumentSession, encodeLiteral, canRebindSaveAs, rebindCommittedSave, sourceConsumerNeedsComparison, sourceMoveComparisonMessage, uniqueRetainedDrafts } from "./session";
-import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingSnapshot, type WritingRange } from "./writing";
+import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, literalTextOffset, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingSnapshot, type WritingRange } from "./writing";
 import { nativeElement } from "./native-node";
 import { installNavigationLayout } from "./navigation-layout";
 import { WorkspaceDock } from "./workspace-dock";
@@ -73,6 +80,7 @@ import { NoteInputRecovery } from "./note-input-recovery";
 import { openLibraryCreation } from "./library-creation";
 import "./document-notes.css";
 import { WorkspaceTools } from "./workspace-tools";
+import type { LibrarySearchRange, LibrarySearchRevealMode } from "./library-search";
 import type { KnowledgeTextMapping, KnowledgeContext } from "./knowledge-panel";
 import { PagedPreview } from "./paged-preview";
 import { absoluteFileTarget, relativeFileTarget, quoteTypstString } from "./links";
@@ -134,14 +142,16 @@ const modes: {
     id: ViewMode;
     title: UiText;
     hint: UiText;
-    short: string;
 }[] = [
-    { id: "source", title: uiMessage("shell.viewSource"), short: "V01", hint: uiMessage("shell.viewSourceDescription") },
-    { id: "styled", title: uiMessage("shell.viewStyledSource"), short: "V02", hint: uiMessage("shell.viewStyledSourceDescription") },
-    { id: "focus", title: uiMessage("shell.viewSyntaxOnDemand"), short: "V03", hint: uiMessage("shell.viewSyntaxOnDemandDescription") },
-    { id: "write", title: uiMessage("shell.viewVisualEditing"), short: "V04", hint: uiMessage("shell.viewVisualEditingDescription") },
-    { id: "read", title: uiMessage("shell.viewReading"), short: "V05", hint: uiMessage("shell.viewReadingDescription") },
+    { id: "source", title: uiMessage("shell.viewSource"), hint: uiMessage("shell.viewSourceDescription") },
+    { id: "styled", title: uiMessage("shell.viewStyledSource"), hint: uiMessage("shell.viewStyledSourceDescription") },
+    { id: "focus", title: uiMessage("shell.viewSyntaxOnDemand"), hint: uiMessage("shell.viewSyntaxOnDemandDescription") },
+    { id: "write", title: uiMessage("shell.viewVisualEditing"), hint: uiMessage("shell.viewVisualEditingDescription") },
+    { id: "read", title: uiMessage("shell.viewReading"), hint: uiMessage("shell.viewReadingDescription") },
 ];
+type DraftEvidence = "authorDraft" | "savedView";
+type EditingViewMode = Exclude<ViewMode, "read">;
+type VisualWritingGroups = ReturnType<typeof groupWritingRenderNodes>;
 interface LiveDocument {
     navigationKey: string;
     adoptedCreationId?: string;
@@ -151,10 +161,12 @@ interface LiveDocument {
     writing: WritingController;
     queries: EmbeddedQueryController;
     mode: ViewMode;
+    lastEditingMode: EditingViewMode;
     renderTimer?: ReturnType<typeof setTimeout>;
     draftTimer?: ReturnType<typeof setTimeout>;
     draftChain: Promise<void>;
     draftFailure: UiText | null;
+    controlledDraftWrite?: { revision: number; state: "pending" | DraftEvidence };
     rendering: number;
     renderGeneration: number;
     lastSave?: {
@@ -235,110 +247,44 @@ workspaceBody.append(content, dock.right);
 app.append(shell, toastHost);
 let inventory: Inventory | null = null;
 let documents: LiveDocument[] = [];
-let bodyCloseFrozen = false;
 const libraryCloseActivity = new LibraryCloseActivity();
+const modal = createLibraryModal({
+    closeActivity: libraryCloseActivity,
+    document,
+    element: el,
+    closeButton: close => button("", close, "icon-button", "close"),
+});
+const linuxControlledViewer = isLinuxControlledViewer();
+const linuxControlledAuthor = isLinuxControlledAuthor();
+let linuxManagedSave = false;
 const nativeSurface = new NativeSurface("library");
 let nativeStartupFinished = false;
 window.addEventListener("error", () => { if (!nativeStartupFinished) nativeSurface.reportFailed(); });
 window.addEventListener("unhandledrejection", () => { if (!nativeStartupFinished) nativeSurface.reportFailed(); });
-const bodyOwners = new WeakMap<LiveDocument, {
-    sessionId: string;
-    generation: string;
-}>();
-function bodySnapshot(doc: LiveDocument) {
-    const sessionId = doc.session.opened.sessionId;
-    let owner = bodyOwners.get(doc);
-    if (!owner || owner.sessionId !== sessionId) {
-        owner = { sessionId, generation: crypto.randomUUID() };
-        bodyOwners.set(doc, owner);
-    }
-    return { doc, sessionId, generation: owner.generation, baseId: doc.session.baseId, source: doc.session.source, serial: doc.session.serial, inputId: doc.session.inputId, editorGeneration: doc.editor.generation };
-}
-function currentBody(snapshot: ReturnType<typeof bodySnapshot>): boolean {
-    const { doc } = snapshot;
-    return documents.includes(doc) && bodyOwners.get(doc)?.generation === snapshot.generation && doc.session.opened.sessionId === snapshot.sessionId && doc.session.baseId === snapshot.baseId && doc.session.source === snapshot.source && doc.session.serial === snapshot.serial && doc.session.inputId === snapshot.inputId && doc.editor.generation === snapshot.editorGeneration && doc.editor.source === snapshot.source && !doc.session.savePending && !doc.lastSave && !doc.editor.composing && !doc.writing.state.pending && !doc.writing.state.composing && !doc.writing.state.busy;
-}
-let preparedBody: {
-    request: string;
-    snapshots: ReturnType<typeof bodySnapshot>[];
-} | undefined;
-const frozenBodyRenders = new Set<LiveDocument>();
-function thawBodyClose(): void {
-    bodyCloseFrozen = false;
-    preparedBody = undefined;
-    for (const doc of documents) {
-        doc.writing.thawAfterClose();
-        doc.queries.thawAfterClose();
-        doc.authoringAssets.thawAfterClose();
-        doc.editor.thawAfterClose(doc.mode === "read" || doc.mode === "write" || readOnlySource(doc));
-    }
-    for (const doc of frozenBodyRenders) if (documents.includes(doc)) scheduleRender(doc, 0);
-    frozenBodyRenders.clear();
-}
-/** Body-only close preparation. Other producer owners must supply their own
- * Core proof or block close; this never marks the whole surface ready. */
-export const bodyCloseParticipant = {
-    async prepare(request: object) {
-        preparedBody = undefined;
-        if (bodyCloseFrozen)
-            throw new UiError(uiMessage("shell.closePreparationFrozen"));
-        const owned = [...documents], snapshots: ReturnType<typeof bodySnapshot>[] = [], proofs = [];
-        for (const doc of owned) {
-            // Existing literal input can settle into Core; later staged input must
-            // fail the strict checks after the asynchronous checkpoint and at freeze.
-            doc.writing.assertCloseReady({ allowPendingLiteral: true });
-            doc.authoringAssets.assertCloseReady();
-            if (doc.editor.composing || doc.session.savePending || doc.lastSave || doc.queries.hasUnappliedAuthorInputs)
-                throw new UiError(uiMessage("shell.closeAuthorInputPending"));
-            await doc.writing.settleForSessionChange();
-            await persistDraft(doc);
-            const snapshot = bodySnapshot(doc);
-            if (doc.session.lastDraftSource !== snapshot.source || doc.session.lastDraftSerial !== snapshot.serial || doc.session.acknowledgedInputRevision === null)
-                throw new UiError(uiMessage("shell.closeNewInputAfterDraft"));
-            const sourceDigest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot.source)))].map(value => value.toString(16).padStart(2, "0")).join("");
-            const result = await api<{
-                sessionId: string;
-                baseId: string;
-                sourceDigest: string;
-                recordDigest: string;
-                evidence: "authorDraft" | "savedView";
-            }>("/api/desktop/document-flush", { sessionId: snapshot.sessionId, baseId: snapshot.baseId, sourceDigest, inputId: snapshot.inputId });
-            if (!currentBody(snapshot) || !result || result.sessionId !== snapshot.sessionId || result.baseId !== snapshot.baseId || result.sourceDigest !== sourceDigest || !["authorDraft", "savedView"].includes(result.evidence) || typeof result.recordDigest !== "string" || !/^[a-f0-9]{64}$/.test(result.recordDigest))
-                throw new UiError(uiMessage("shell.closeRecoveryUnconfirmed"));
-            doc.writing.assertCloseReady();
-            snapshots.push(snapshot);
-            proofs.push({ kind: "document" as const, ownerId: JSON.stringify([doc.session.opened.workspaceId ?? "local", doc.session.opened.nodeId ?? doc.session.path]), ownerGeneration: snapshot.generation, sessionId: snapshot.sessionId, baseId: snapshot.baseId, sourceDigest, inputId: snapshot.inputId, evidence: result.evidence, recordDigest: result.recordDigest });
-        }
-        if (documents.length !== owned.length || owned.some((doc, at) => documents[at] !== doc) || snapshots.some(snapshot => !currentBody(snapshot)))
-            throw new UiError(uiMessage("shell.closeBasisChanged"));
-        preparedBody = { request: JSON.stringify(request), snapshots };
-        return proofs;
+const bodyCloseParticipant = new LocalBodyClose<LiveDocument>({
+    documents: () => documents,
+    persistDraft: (doc, baseId) => persistDraft(doc, undefined, baseId),
+    closeBaseId: documentCloseBaseId,
+    sourceDigest,
+    prepareDocumentClose: (request, input) => linuxControlledAuthor
+        ? nativeSurface.prepareDocumentClose(request, input)
+        : api("/api/desktop/document-flush", input),
+    editorReadOnly: doc => doc.mode === "read" || doc.mode === "write" || readOnlySource(doc),
+    resumeRender: doc => scheduleRender(doc, 0),
+});
+const openedSessions = new LocalOpenedSessions({
+    documents: () => documents,
+    closeActivity: libraryCloseActivity,
+    request: api,
+    reportReleaseFailure: reason => {
+        const item = el("div", "toast error", reason);
+        item.setAttribute("role", "alert");
+        const dismiss = button("", () => item.remove(), "icon-button", "close");
+        setUiAttr(dismiss, "aria-label", uiMessage("common.close"));
+        item.append(dismiss);
+        toastHost.append(item);
     },
-    freeze(request: object): boolean {
-        if (!preparedBody || preparedBody.request !== JSON.stringify(request) || preparedBody.snapshots.length !== documents.length || preparedBody.snapshots.some((snapshot, at) => documents[at] !== snapshot.doc || !currentBody(snapshot) || snapshot.doc.queries.hasUnappliedAuthorInputs))
-            return false;
-        try {
-            for (const snapshot of preparedBody.snapshots)
-                snapshot.doc.writing.assertCloseReady();
-        }
-        catch {
-            return false;
-        }
-        bodyCloseFrozen = true;
-        for (const snapshot of preparedBody.snapshots) {
-            if (!snapshot.doc.writing.freezeForClose() || !snapshot.doc.queries.freezeForClose() || !snapshot.doc.authoringAssets.freezeForClose() || !snapshot.doc.editor.freezeForClose()) {
-                thawBodyClose();
-                return false;
-            }
-            if (snapshot.doc.renderTimer !== undefined) frozenBodyRenders.add(snapshot.doc);
-            clearTimeout(snapshot.doc.renderTimer);
-            clearTimeout(snapshot.doc.draftTimer);
-            snapshot.doc.renderTimer = snapshot.doc.draftTimer = undefined;
-        }
-        return true;
-    },
-    thaw: thawBodyClose,
-};
+});
 let current: LiveDocument | null = null;
 let renderedDocument: LiveDocument | null = null;
 let renderedMode: ViewMode | null = null;
@@ -346,13 +292,13 @@ const everydayNavigation = new EverydayNavigation();
 const libraryResume = new LibraryResume(localStorage);
 let rememberedVisit: string | null = null;
 let navigatingHistory = false;
-let navigationGeneration = 0;
-const navigationContexts = new Map<LiveDocument, {
-    inventory: Inventory | null;
-    query: string;
-    collapsed: string[];
-    scroll: number;
-}>();
+const localNavigation = new LocalNavigation<LiveDocument>({
+    current: () => current,
+    live: doc => documents.includes(doc),
+    owns: id => openedSessions.owns(id),
+    release: id => openedSessions.release(id),
+});
+const navigationContexts = new Map<LiveDocument, SavedDocumentNavigation>();
 let query = "";
 let selectedFolder: string | null = null;
 let nodeQuery = "";
@@ -422,23 +368,16 @@ async function openInventoryEntry(entry: InventoryEntry, root: string, workspace
     else await openDocument(entry.path, root);
 }
 async function openAdmittedNote(nodeId: string, root: string, workspaceId: string): Promise<boolean> {
-    return libraryCloseActivity.run(async () => {
-        const generation = ++navigationGeneration;
+    const outcome = await runLocalNavigation(async attempt => {
         await prepareSwitch();
-        if (generation !== navigationGeneration) return false;
-        const opened = await api<OpenedDocument>("/api/data/open", { root, entityKey: `weftext-node://${workspaceId}/${nodeId}` });
-        if (generation !== navigationGeneration) {
-            await releaseOpenedSession(opened.sessionId);
-            return false;
-        }
-        if (opened.nodeId !== nodeId || opened.workspaceId !== workspaceId) {
-            await releaseOpenedSession(opened.sessionId);
+        if (!attempt.isCurrent()) return;
+        const opened = attempt.track(await api<OpenedDocument>("/api/data/open", { root, entityKey: `weftext-node://${workspaceId}/${nodeId}` }));
+        if (!attempt.isCurrent()) return;
+        if (opened.nodeId !== nodeId || opened.workspaceId !== workspaceId)
             throw new UiError(uiMessage("shell.returnTargetMismatch"));
-        }
-        let accepted = false;
-        await acceptResolvedDocument(opened, value => { accepted = value; });
-        return accepted;
+        return resolveNavigation(attempt, opened);
     });
+    return outcome.kind === "adopted";
 }
 async function withBackgroundNote<T>(root: string, entityKey: string, contextCurrent: () => boolean,
     action: (target: LiveDocument, available: () => boolean) => Promise<T>): Promise<T> {
@@ -453,12 +392,12 @@ async function withBackgroundNote<T>(root: string, entityKey: string, contextCur
             || normalize(existing.session.path) !== normalize(opened.path)))
             throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
         const target = existing ?? addDocument(opened, false);
-        const available = () => documents.includes(target) && contextCurrent() && !bodyCloseFrozen && target.session.opened.nodeId === opened.nodeId
+        const available = () => documents.includes(target) && contextCurrent() && !bodyCloseParticipant.frozen && target.session.opened.nodeId === opened.nodeId
             && target.session.opened.workspaceId === opened.workspaceId && !readOnlySource(target) && !target.sourceTrashed
             && !target.session.opened.recoveredDraftConflict && !target.comparisonTarget && !target.externalSource
             && !saveBusy(target) && !pendingSave(target) && sourceConsumersAvailable(target) && !target.writing.retainInput && !target.editor.composing;
         return await action(target, available);
-    } finally { if (!ownsOpenedSession(opened.sessionId)) await releaseOpenedSession(opened.sessionId); }
+    } finally { if (!openedSessions.owns(opened.sessionId)) await openedSessions.release(opened.sessionId); }
 }
 
 async function appendMaterial(): Promise<void> {
@@ -534,6 +473,13 @@ function everydayCommands(): EverydayCommand[] {
     const doc = current, selection = reviewCurrentSelection();
     return [
         { id: "quick-open", label: uiMessage("shell.quickOpen"), detail: uiMessage("shell.quickOpenShortcut"), run: showQuickOpen },
+        { id: "library-search", label: uiMessage("librarySearch.title"), unavailable: !inventory?.workspaceId ? uiMessage("shell.openLibraryFirst") : undefined, run: () => workspaceTools.findInLibrary() },
+        ...([-1, 1] as const).map(direction => ({
+            id: direction === -1 ? "previous-library-hit" : "next-library-hit",
+            label: uiMessage(direction === -1 ? "heading.previousMatch" : "heading.nextMatch"),
+            unavailable: workspaceTools.canStepLibrarySearch(direction) ? undefined : uiMessage("common.unavailable"),
+            run: () => workspaceTools.stepLibrarySearch(direction),
+        })),
         { id: "recent", label: uiMessage("shell.recentVisits"), run: () => showRecent() },
         { id: "comment-selection", label: uiMessage("selectionReview.comment"), unavailable: !selection ? uiMessage("knowledge.currentExactSelection") : undefined, run: () => selection?.open("comment") },
         { id: "suggest-selection", label: uiMessage("selectionReview.suggest"), unavailable: !selection ? uiMessage("knowledge.currentExactSelection") : undefined, run: () => selection?.open("suggestion") },
@@ -560,9 +506,7 @@ async function stepNavigation(direction: -1 | 1): Promise<void> {
             return;
         navigatingHistory = true;
         try {
-            await activateDocument(target);
-            if (current === target)
-                everydayNavigation.arrive(direction, key);
+            await runLocalNavigation(attempt => selectDocument(attempt, target), () => everydayNavigation.arrive(direction, key));
         }
         finally {
             navigatingHistory = false;
@@ -571,6 +515,7 @@ async function stepNavigation(direction: -1 | 1): Promise<void> {
     } finally { finishNativeActivity(); }
 }
 function renderEverydayBar(): void {
+    if (linuxControlledAuthor) return;
     if (current && !navigatingHistory) everydayNavigation.visit(current.navigationKey);
     const opened = current?.session.opened;
     const visit = opened && opened.kind === "managed" && opened.workspaceId && opened.nodeId ? [opened.workspaceId, opened.nodeId] as const : null;
@@ -753,7 +698,7 @@ let readingSelection: {
     serial: number;
     selection: NonNullable<KnowledgeContext["selection"]>;
 } | null = null;
-const recognitionPanel = new RecognitionPanel({
+const recognitionPanel = new LazyRecognitionPanel({
     request: (path, body) => api(`/api/recognition${path}`, body),
     identity: () => current ? current.session.opened.root : null,
     committed: root => workspaceTools.invalidateLibraryEnvironment(root),
@@ -770,6 +715,13 @@ const recognitionPanel = new RecognitionPanel({
     }),
 });
 let recognitionSession = "";
+function workspaceDocumentBasis(doc: LiveDocument | null) {
+    if (!doc || doc.sourceTrashed || !sourceConsumersAvailable(doc)) return null;
+    const { session } = doc;
+    const { sessionId, root, nodeId, workspaceId } = session.opened;
+    return { sessionId, source: session.source, serial: session.serial, inputId: session.inputId, baseId: session.baseId,
+        path: session.path, root, nodeId, workspaceId, dirty: session.dirty, inputRevision: session.acknowledgedInputRevision ?? undefined };
+}
 const workspaceTools = new WorkspaceTools({
     extractSection: item => {
         const doc = current;
@@ -777,13 +729,14 @@ const workspaceTools = new WorkspaceTools({
         if (!doc || !heading) return toast(uiMessage("heading.outlineBasisChanged"), true);
         void libraryCloseActivity.run(() => extractNote(doc, heading.range)).catch(showError);
     },
-    moveSection: (item, direction) => {
+    moveSection: (item, direction, neighbor) => {
         const doc = current;
         if (!doc || doc.mode === "read" || readOnlySource(doc) || !sourceConsumersAvailable(doc) || !doc.session.projectionCurrent)
             return toast(uiMessage("everydayWriting.writableSessionRequired"), true);
         const heading = doc.writing.map?.structures.find(s => s.kind === "heading" && s.levelWritable && s.range.utf16From === item.range?.utf16From && s.range.utf16To === item.range.utf16To);
-        if (!heading) return toast(uiMessage("heading.outlineBasisChanged"), true);
-        void libraryCloseActivity.run(() => moveWritingSection(doc.writing, heading.range, direction)).catch(showError);
+        const target = neighbor && doc.writing.map?.structures.find(s => s.kind === "heading" && s.levelWritable && s.range.utf16From === neighbor.range?.utf16From && s.range.utf16To === neighbor.range?.utf16To);
+        if (!heading || (neighbor && !target)) return toast(uiMessage("heading.outlineBasisChanged"), true);
+        void libraryCloseActivity.run(() => moveWritingSection(doc.writing, heading.range, direction, target?.range)).catch(showError);
     },
     getOutlineSnapshot: () => {
         const doc = current;
@@ -809,7 +762,13 @@ const workspaceTools = new WorkspaceTools({
         return true;
     },
     embeddedQueries: () => current && sourceConsumersAvailable(current) ? current.queries.outputSelections() : [],
-    getDocument: () => current && !current.sourceTrashed && sourceConsumersAvailable(current) ? { sessionId: current.session.opened.sessionId, source: current.session.source, serial: current.session.serial, inputId: current.session.inputId, baseId: current.session.baseId, path: current.session.path, root: current.session.opened.root, nodeId: current.session.opened.nodeId, workspaceId: current.session.opened.workspaceId, dirty: current.session.dirty, inputRevision: current.session.acknowledgedInputRevision ?? undefined } : null,
+    getDocument: () => workspaceDocumentBasis(current),
+    getLibrarySearchDraft: opened => {
+        const matches = documents.filter(({ session }) => opened.kind === "managed" && !!opened.nodeId && !!opened.workspaceId &&
+            session.opened.kind === "managed" && session.opened.nodeId === opened.nodeId && session.opened.workspaceId === opened.workspaceId &&
+            normalize(session.opened.root) === normalize(opened.root) && normalize(session.path) === normalize(opened.path));
+        return workspaceDocumentBasis(matches.length === 1 ? matches[0] : null) ?? undefined;
+    },
     selection: () => {
         if (!current)
             return undefined;
@@ -820,8 +779,20 @@ const workspaceTools = new WorkspaceTools({
         return range.from === range.to ? undefined : range;
     },
     sourceInsertionRange: () => current && (current.mode === "source" || current.mode === "styled") ? current.editor.selection : undefined,
-    beforeAction: prepareSwitch, notify: toast, openDocument, openResolved: acceptResolvedDocument, releaseOpenedSession,
-    openResolvedConfirmed: async opened => { let accepted = false; await acceptResolvedDocument(opened, value => { accepted = value; }); return accepted; },
+    beforeAction: prepareSwitch, notify: toast, openDocument,
+    openResolved: async (load, options) => {
+        let opened: OpenedDocument | undefined;
+        let receipt: ResolvedNavigationReceipt | undefined;
+        await runLocalNavigation(async attempt => {
+            opened = await loadNavigationDocument(attempt, load, options);
+            if (opened) return resolveNavigation(attempt, opened, options?.current);
+        }, doc => {
+            if (!opened) return;
+            const attempt = localNavigation.active;
+            receipt = { opened, isCurrent: () => localNavigation.active === attempt && current === doc && documents.includes(doc) };
+        });
+        return receipt;
+    },
     refreshLibrary: async (root) => libraryCloseActivity.run(async () => {
 
         if (inventory && normalize(inventory.root) === normalize(root))
@@ -870,7 +841,7 @@ const workspaceTools = new WorkspaceTools({
                         return;
                     if (fresh && (fresh.source !== doc.session.baseSource || normalize(fresh.path) !== normalize(doc.session.path))) {
                         doc.externalSource = fresh.source;
-                        setComparisonTarget(doc, fresh);
+                        openedSessions.setComparison(doc, fresh);
                         doc.session.error = uiMessage("shell.syncDiskChanged");
                     }
                     else if (unavailable)
@@ -884,7 +855,7 @@ const workspaceTools = new WorkspaceTools({
                 });
             }
             finally {
-                retireUnownedSessions(fresh?.sessionId);
+                openedSessions.retireUnowned(fresh?.sessionId);
                 doc.sourceRefreshing = false;
                 if (stillOpen())
                     scheduleRender(doc, 0);
@@ -906,7 +877,7 @@ const workspaceTools = new WorkspaceTools({
         renderSidebar();
 
     }),
-    canEditSource: () => !bodyCloseFrozen && !!current && sourceConsumersAvailable(current) && current.mode !== "read" && !readOnlySource(current) && !current.writing.state.composing,
+    canEditSource: () => !bodyCloseParticipant.frozen && !!current && sourceConsumersAvailable(current) && current.mode !== "read" && !readOnlySource(current) && !current.writing.state.composing,
     savedDefinition: async (result, basis) => libraryCloseActivity.run(async () => {
         const receipt = result as OriginalFact & { document?: OpenedDocument; committedSource?: string; documentSourceMatchesCommit?: boolean };
         if (originalCommitted(receipt)) workspaceTools.invalidateLibraryEnvironment(basis.root);
@@ -917,7 +888,7 @@ const workspaceTools = new WorkspaceTools({
             const doc = documents.find(item => item.session.opened.sessionId === basis.sessionId);
             if (!doc) throw new UiError(uiMessage("shell.querySavedReopen"));
             const comparison = (key: "shell.queryCommittedDiskChanged" | "shell.querySavedNewInputRetained"): never => {
-                setComparisonTarget(doc, returned); doc.externalSource = returned.source;
+                openedSessions.setComparison(doc, returned); doc.externalSource = returned.source;
                 doc.session.error = uiMessage(key);
                 if (doc === current) renderContent();
                 throw new UiError(uiMessage(key));
@@ -932,7 +903,7 @@ const workspaceTools = new WorkspaceTools({
             doc.session.acknowledgeSave(opened.source, opened.baseId, opened.path);
             doc.lastSave = undefined; doc.session.projection = null;
             await persistDraft(doc); scheduleRender(doc, 0); await refreshInventory(); refreshChrome();
-        } finally { retireUnownedSessions(returned.sessionId, opened.sessionId); }
+        } finally { openedSessions.retireUnowned(returned.sessionId, opened.sessionId); }
     }),
     selectSource: (from, to) => {
         if (current) {
@@ -945,6 +916,7 @@ const workspaceTools = new WorkspaceTools({
             current.editor.select(from, to);
         }
     },
+    revealLibrarySearchHit,
     applyPatch: async (patch, basis) => libraryCloseActivity.run(async () => {
 
         const doc = documents.find(item => item.session.opened.sessionId === basis.sessionId);
@@ -966,8 +938,7 @@ const workspaceTools = new WorkspaceTools({
         else {
             if (!inventory?.workspaceId || target.workspaceId !== inventory.workspaceId)
                 throw new UiError(uiMessage("shell.targetOutsideCurrentLibrary"));
-            await prepareSwitch();
-            await acceptResolvedDocument(await api<OpenedDocument>("/api/data/open", { root: inventory.root, entityKey: `weftext-node://${target.workspaceId}/${target.nodeId}` }));
+            await openAdmittedNote(target.nodeId, inventory.root, target.workspaceId);
         }
 
     }),
@@ -1029,7 +1000,7 @@ const workspaceTools = new WorkspaceTools({
         else if (opened && doc) {
             doc.session.error = uiMessage("shell.fileOperationCompletedNewInputRetained");
             refreshChrome();
-            setComparisonTarget(doc, opened);
+            openedSessions.setComparison(doc, opened);
             deliveryPending = doc.session.error;
         }
         if (receipt.documentDisposition === "created" && !opened) deliveryPending ||= uiMessage("shell.createdDocumentNotDelivered");
@@ -1063,7 +1034,7 @@ const workspaceTools = new WorkspaceTools({
                 related.session.error = displayMessage("shell.folderOperationCompleted", { p0: uiDisplayParameter(effect.documentError ? apiErrorUiText(effect.documentError) : uiMessage("shell.childNoteChanged")) });
                 if (effect.document) {
                     related.saveAsChangedTarget = effect.document.path;
-                    setComparisonTarget(related, effect.document);
+                    openedSessions.setComparison(related, effect.document);
                 }
                 deliveryPending ||= related.session.error;
             }
@@ -1072,7 +1043,7 @@ const workspaceTools = new WorkspaceTools({
         }
         await refreshInventory();
         if (deliveryPending) throw new UiError(deliveryPending);
-        } finally { retireUnownedSessions(...returned.map(document => document?.sessionId)); }
+        } finally { openedSessions.retireUnowned(...returned.map(document => document?.sessionId)); }
 
     }),
     stylesChanged: async (root) => libraryCloseActivity.run(async () => {
@@ -1089,11 +1060,11 @@ const workspaceTools = new WorkspaceTools({
 
     }),
 });
-const interfaceLocale = new InterfaceLocaleControl(localLocalePreferences(api), () => nativeSurface.confirmLocale());
+const interfaceLocale = linuxControlledAuthor ? undefined : new InterfaceLocaleControl(localLocalePreferences(api), () => nativeSurface.confirmLocale());
 document.documentElement.lang = locale.current;
 locale.subscribe(value => { document.documentElement.lang = value; });
 window.addEventListener("pagehide", event => { if (!event.persisted)
-    interfaceLocale.dispose(); });
+    interfaceLocale?.dispose(); });
 const navigationLayout = installNavigationLayout({ shell, sidebar: dock.left, workspaceBody, inspector: dock.right, toolbar: ribbon.element, notify: toast });
 function historyContext(doc: LiveDocument | null): HistoryContext | null {
   if (!doc) return null;
@@ -1121,21 +1092,21 @@ const historyPanel = new HistoryPanel({
             const comparison = fact.document;
             if (comparison) received.add(comparison.sessionId);
             if (!documents.includes(doc) || doc.session.opened !== prior || fact.operationId !== result.receipt.operationId || fact.status !== "committed" || fact.baseId !== result.receipt.baseId || fact.path !== result.receipt.path || fact.committedSource !== result.source || !comparison || comparison.nodeId !== basis.nodeId || comparison.workspaceId !== basis.workspaceId || comparison.kind !== "managed" || comparison.source !== result.source || fact.documentSourceMatchesCommit !== true || fact.documentError) {
-                if (comparison && documents.includes(doc) && comparison.nodeId === basis.nodeId && comparison.workspaceId === basis.workspaceId) { setComparisonTarget(doc, comparison); doc.externalSource = comparison.source; }
+                if (comparison && documents.includes(doc) && comparison.nodeId === basis.nodeId && comparison.workspaceId === basis.workspaceId) { openedSessions.setComparison(doc, comparison); doc.externalSource = comparison.source; }
                 throw new UiError(uiMessage("shell.restoreCommittedCurrentSessionChanged"));
             }
             comparison.recoveredDraftVariants = uniqueRetainedDrafts([...(prior.recoveredDraftVariants ?? []), ...(comparison.recoveredDraftVariants ?? []), ...result.protectedDrafts]);
             // A restore receipt proves X committed. It does not prove a later
             // Y was authored over X, or authorize an automatic reviewed merge.
             if (restoreBufferDisposition(basis, historyContext(doc)) !== "replaceClean") {
-                setComparisonTarget(doc, comparison); doc.externalSource = comparison.source;
+                openedSessions.setComparison(doc, comparison); doc.externalSource = comparison.source;
                 throw new UiError(uiMessage("shell.restoreCommittedCurrentSessionChanged"));
             }
             const opened = await api<OpenedDocument>("/api/open", { sessionId: prior.sessionId });
             received.add(opened.sessionId);
             await doc.writing.settleForSessionChange();
             if (!documents.includes(doc) || doc.session.opened !== prior || restoreBufferDisposition(basis, historyContext(doc)) !== "replaceClean" || opened.sessionId !== prior.sessionId || opened.nodeId !== basis.nodeId || opened.workspaceId !== basis.workspaceId || opened.source !== result.source || opened.recoveredDraftConflict) {
-                if (documents.includes(doc)) { setComparisonTarget(doc, comparison); doc.externalSource = comparison.source; }
+                if (documents.includes(doc)) { openedSessions.setComparison(doc, comparison); doc.externalSource = comparison.source; }
                 throw new UiError(uiMessage("shell.restoreCommittedCurrentSessionChanged"));
             }
             opened.recoveredDraftVariants = comparison.recoveredDraftVariants;
@@ -1143,8 +1114,8 @@ const historyPanel = new HistoryPanel({
             doc.session.opened = opened;
             doc.session.acknowledgeSave(result.source, opened.baseId, opened.path);
             doc.lastSave = undefined; doc.session.projection = null; doc.editor.clearTokens(); doc.queries.invalidate();
-            await persistDraft(doc); setComparisonTarget(doc, undefined); scheduleRender(doc, 0); await refreshInventory(); refreshChrome();
-        } finally { retireUnownedSessions(...received); }
+            await persistDraft(doc); openedSessions.setComparison(doc, undefined); scheduleRender(doc, 0); await refreshInventory(); refreshChrome();
+        } finally { openedSessions.retireUnowned(...received); }
     }),
   finishDelivery: async (operationId, basis) => libraryCloseActivity.run(async () => {
 
@@ -1153,11 +1124,11 @@ const historyPanel = new HistoryPanel({
         const fact = await api<OriginalFact & { document?: OpenedDocument }>("/api/operations/status", { operationId });
         try {
         if (fact.operationId !== operationId || fact.status !== "committed" || !fact.document || fact.document.nodeId !== basis.nodeId || fact.document.workspaceId !== basis.workspaceId) throw new UiError(uiMessage("shell.originalCurrentObjectUnreadable"));
-        setComparisonTarget(doc, fact.document); doc.externalSource = fact.document.source;
+        openedSessions.setComparison(doc, fact.document); doc.externalSource = fact.document.source;
         const prior = doc.session.opened;
         await showDraftComparison(doc);
         return await (doc.session.opened !== prior && !doc.comparisonTarget);
-        } finally { retireUnownedSessions(fact.document?.sessionId); }
+        } finally { openedSessions.retireUnowned(fact.document?.sessionId); }
 
     }),
 });
@@ -1201,6 +1172,15 @@ function refreshDockView(id: string): void {
 }
 function saveBusy(doc: LiveDocument): boolean { return doc.session.savePending || historyPanel.hasPending(historyContext(doc)); }
 function pendingSave(doc: LiveDocument): LiveDocument["lastSave"] { return doc.lastSave?.deliveryEnded ? undefined : doc.lastSave; }
+function documentCloseBaseId(doc: LiveDocument): string | undefined {
+    const attempt = doc.lastSave;
+    if (!attempt) return doc.session.baseId;
+    const receipt = attempt.receipt;
+    // The validated receipt owns the effective Core Base even when delivery to
+    // this editor failed. Never install that Base without qualified delivery.
+    if (linuxManagedSave && attempt.path === undefined && attempt.sessionId === doc.session.opened.sessionId
+        && receipt?.operationId === attempt.operationId && originalCommitted(receipt)) return receipt.baseId;
+}
 
 async function refreshInventory(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
@@ -1220,6 +1200,7 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
         if (!opened.nodeId || !opened.workspaceId || opened.kind !== "managed") throw new UiError(uiMessage("shell.createdNodeIdentityRequired"));
         workspaceTools.assertLibraryChange(inventory);
         workspaceTools.invalidateLibraryEnvironment(opened.root);
+        const attempt = activate ? localNavigation.begin() : undefined;
         if (activate) await prepareSwitch();
         const restored = documents.find(item => item.session.opened.nodeId === opened.nodeId && item.session.opened.workspaceId === opened.workspaceId);
         // A delivered birth is not authority to replace an active writer.
@@ -1228,119 +1209,65 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
                 await refreshInventory();
                 return;
             }
-            setComparisonTarget(restored, opened);
+            openedSessions.setComparison(restored, opened);
             restored.externalSource = opened.source;
             throw new UiError(uiMessage("shell.createdNodeAlreadyOpenPending"));
         }
         if (!inventory || inventory.workspaceId !== opened.workspaceId || normalize(inventory.root) !== normalize(opened.root))
             throw new UiError(uiMessage("shell.creationTargetChanged"));
-        addDocument(opened, activate);
+        addDocument(opened, attempt?.isCurrent() ?? false);
         const adopted = documents.find(item => item.session.opened.sessionId === opened.sessionId);
         if (adopted) adopted.adoptedCreationId = operationId;
         await refreshInventory();
-    } finally { retireUnownedSessions(opened.sessionId); finishNativeActivity(); }
+    } finally { openedSessions.retireUnowned(opened.sessionId); finishNativeActivity(); }
 }
-async function acceptResolvedDocument(opened: OpenedDocument, confirmed?: (accepted: boolean) => void): Promise<void> {
-    const finishNativeActivity = libraryCloseActivity.begin();
-    let refreshed: OpenedDocument | null = null;
-    let generation = 0, adopted: LiveDocument | undefined;
-    try {
-        workspaceTools.assertLibraryChange(inventory);
-        generation = ++navigationGeneration;
-        await prepareSwitch();
-        if (generation !== navigationGeneration) return;
-        const existing = opened.nodeId && opened.workspaceId ? documents.find(item =>
-            item.session.opened.nodeId === opened.nodeId && item.session.opened.workspaceId === opened.workspaceId
-            && readOnlySource(item) === (opened.readOnly === true || opened.kind === "trash" || opened.kind === "managedTrash")) : undefined;
-        if (!existing) {
-            addDocument(opened);
-            adopted = current ?? undefined;
-        } else {
-            await existing.writing.settleForSessionChange();
-            if (generation !== navigationGeneration || !documents.includes(existing)) return;
-            workspaceTools.assertLibraryChange(inventory);
-            // A new Core Session cannot take this editor's producer merely
-            // because the NodeID and source string happen to match.
-            if (!readOnlySource(existing) && !pendingSave(existing)) {
-                try {
-                    refreshed = await api<OpenedDocument>("/api/open", { sessionId: existing.session.opened.sessionId });
-                } catch (error) {
-                    existing.session.error = joinUiText([uiMessage("shell.originalFileSessionUnavailable"), error instanceof Error ? errorUiText(error) : String(error)]);
-                }
-                if (generation !== navigationGeneration || !documents.includes(existing)) return;
-            }
-            const candidate = refreshed ?? opened;
-            if (candidate.sessionId === existing.session.opened.sessionId
-                && candidate.source === existing.session.baseSource && !pendingSave(existing)) {
-                existing.session.opened = candidate;
-                existing.editor.clearTokens();
-                existing.sourceTrashed = false;
-                existing.session.acknowledgeSave(candidate.source, candidate.baseId, candidate.path);
-                existing.session.projection = null;
-                await persistDraft(existing);
-                if (generation !== navigationGeneration || !documents.includes(existing)) return;
-                scheduleRender(existing, 0);
-            } else {
-                existing.externalSource = candidate.source;
-                setComparisonTarget(existing, candidate);
-                existing.session.error = uiMessage("shell.openedTargetDiskChanged");
-            }
-            workspaceTools.assertLibraryChange(inventory);
+function runLocalNavigation(
+    navigate: (attempt: NavigationAttempt) => Promise<LiveDocument | undefined>,
+    onAdopted?: (doc: LiveDocument) => void,
+): Promise<NavigationOutcome<LiveDocument>> {
+    return libraryCloseActivity.run(() => localNavigation.run(navigate, onAdopted));
+}
+function acceptResolvedDocument(opened: OpenedDocument): Promise<NavigationOutcome<LiveDocument>> {
+    return runLocalNavigation(attempt => resolveNavigation(attempt, opened));
+}
+function openResolvedDocument(load: () => Promise<OpenedDocument>): Promise<NavigationOutcome<LiveDocument>> {
+    return runLocalNavigation(async attempt => resolveNavigation(attempt, await load()));
+}
+function resolveNavigation(attempt: NavigationAttempt, opened: OpenedDocument, contextCurrent?: () => boolean): Promise<LiveDocument | undefined> {
+    return adoptResolvedDocument(attempt, opened, {
+        assertAvailable: () => workspaceTools.assertLibraryChange(inventory),
+        current: contextCurrent,
+        prepare: prepareSwitch,
+        documents: () => documents,
+        readOnly: readOnlySource,
+        pendingSave: doc => !!pendingSave(doc),
+        add: addDocument,
+        refresh: sessionId => api<OpenedDocument>("/api/open", { sessionId }),
+        refreshFailed: (doc, error) => {
+            doc.session.error = joinUiText([uiMessage("shell.originalFileSessionUnavailable"), error instanceof Error ? errorUiText(error) : String(error)]);
+        },
+        refreshWriter: async (doc, candidate) => {
+            doc.session.opened = candidate;
+            doc.editor.clearTokens();
+            doc.sourceTrashed = false;
+            doc.session.acknowledgeSave(candidate.source, candidate.baseId, candidate.path);
+            doc.session.projection = null;
+            await persistDraft(doc);
+            if (attempt.isCurrent() && documents.includes(doc)) scheduleRender(doc, 0);
+        },
+        compare: (doc, candidate) => {
+            doc.externalSource = candidate.source;
+            openedSessions.setComparison(doc, candidate);
+            doc.session.error = uiMessage("shell.openedTargetDiskChanged");
+        },
+        select: existing => {
             current = existing;
-            adopted = existing;
             activeSourceOrigin = null;
             renderContent();
             renderSidebar();
             void workspaceTools.selectedDocumentChanged().catch(showError);
-        }
-    } finally {
-        try {
-            if (refreshed && !ownsOpenedSession(refreshed.sessionId)) await releaseOpenedSession(refreshed.sessionId);
-            if (!ownsOpenedSession(opened.sessionId)) await releaseOpenedSession(opened.sessionId);
-            confirmed?.(adopted !== undefined && current === adopted && documents.includes(adopted) && generation === navigationGeneration);
-        } finally { finishNativeActivity(); }
-    }
-}
-function setComparisonTarget(doc: LiveDocument, target?: OpenedDocument): void {
-    const prior = doc.comparisonTarget;
-    doc.comparisonTarget = target;
-    if (prior?.sessionId !== target?.sessionId) retireUnownedSessions(prior?.sessionId);
-}
-/** Unadopted results may retire immediately. A former writer is eligible only
- * after its caller has durably handed off the current input. */
-function retireUnownedSessions(...ids: (string | undefined)[]): void {
-    for (const id of new Set(ids)) if (id && !ownsOpenedSession(id))
-        void releaseOpenedSession(id).catch(() => undefined);
-}
-async function retireHandedOffWriters(doc: LiveDocument): Promise<void> {
-    if (doc.writing.retainInput || doc.session.acknowledgedInputRevision === null) return;
-    for (const id of doc.retiringSessions ?? []) if (!ownsOpenedSession(id)) {
-        try { await releaseOpenedSession(id); doc.retiringSessions?.delete(id); }
-        catch { /* the existing release alert is visible; keep the handle for a later ACK */ }
-    }
-}
-function ownsOpenedSession(sessionId: string): boolean {
-    return documents.some(document => document.session.opened.sessionId === sessionId || document.comparisonTarget?.sessionId === sessionId);
-}
-/** Release only a handle no longer owned by an editor or comparison. A former
- * writer must first hand off its durable input. This is no native close permit. */
-async function releaseOpenedSession(sessionId: string): Promise<void> {
-    const finishNativeActivity = libraryCloseActivity.begin();
-    try {
-        if (ownsOpenedSession(sessionId)) throw new UiError(uiMessage("desktop.sessionAlreadyAdopted"));
-        try {
-            const result = await api<{ released: boolean; sessionId: string }>("/api/session/release", { sessionId });
-            if (result.released !== true || result.sessionId !== sessionId) throw new UiError(uiMessage("desktop.sessionReleaseFailed", { sessionId }));
-            for (const document of documents) document.retiringSessions?.delete(sessionId);
-        } catch (error) {
-            const item = el("div", "toast error", uiMessage("desktop.sessionReleaseFailed", { sessionId }));
-            item.setAttribute("role", "alert");
-            const dismiss = button("", () => item.remove(), "icon-button", "close");
-            setUiAttr(dismiss, "aria-label", uiMessage("common.close"));
-            item.append(dismiss); toastHost.append(item);
-            throw error;
-        }
-    } finally { finishNativeActivity(); }
+        },
+    });
 }
 function toast(message: UiText, error = false): void {
     const item = el("div", `toast ${error ? "error" : ""}`, message);
@@ -1349,36 +1276,6 @@ function toast(message: UiText, error = false): void {
 }
 function showError(error: unknown): void { toast(error instanceof Error ? errorUiText(error) : String(error), true); }
 function setBusy(target: HTMLButtonElement, busy: boolean): void { target.disabled = busy; target.classList.toggle("busy", busy); }
-async function modal<T>(title: UiText, description: UiText, build: (form: HTMLFormElement, close: (value: T | null) => void) => void): Promise<T | null> {
-    const finishNativeActivity = libraryCloseActivity.begin();
-    try {
-        const trigger = document.activeElement as HTMLElement | null;
-        const dialog = el("dialog", "modal");
-        setUiAttr(dialog, "aria-label", title);
-        const closeButton = button("", () => close(null), "icon-button", "close");
-        setUiAttr(closeButton, "aria-label", displayMessage("shell.closeDocument", { p0: uiDisplayParameter(title) }));
-        const heading = el("div", "modal-heading");
-        heading.append(el("h2", "", title), closeButton);
-        dialog.append(heading, el("p", "modal-description", description));
-        const form = el("form", "modal-form");
-        dialog.append(form);
-        document.body.append(dialog);
-        let resolve!: (value: T | null) => void;
-        const result = new Promise<T | null>(r => { resolve = r; });
-        function close(value: T | null): void {
-            dialog.close();
-            dialog.remove();
-            if (trigger?.isConnected)
-                trigger.focus({ preventScroll: true });
-            resolve(value);
-        }
-        dialog.addEventListener("cancel", event => { event.preventDefault(); close(null); });
-        build(form, close);
-        dialog.showModal();
-        setTimeout(() => form.querySelector<HTMLElement>("input,textarea,button")?.focus(), 20);
-        return await (result);
-    } finally { finishNativeActivity(); }
-}
 async function pathDialog(kind: "openLibrary" | "createLibrary" | "file" | "saveAs"): Promise<string | null> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
@@ -1416,7 +1313,7 @@ async function pathDialog(kind: "openLibrary" | "createLibrary" | "file" | "save
     } finally { finishNativeActivity(); }
 }
 function renderSidebar(): void {
-    if (sidebarComposing)
+    if (linuxControlledAuthor || sidebarComposing)
         return;
     workspaceTools.assertLibraryChange(inventory);
     navigationLayout.captureSidebarState();
@@ -1758,9 +1655,13 @@ function renderTopbar(): void {
     headerSave.disabled = !current || saveBusy(current);
     if (current) {
         headerSaveState.className = `save-state ${current.session.dirty ? "dirty" : ""}`;
-        setUiText(headerSaveState, saveState(current));
-        setUiAttr(headerSaveState, "title", saveState(current));
-        setUiText(headerSave.lastChild!, saveBusy(current) ? uiMessage("shell.saveAwaitingConfirmationEllipsis") : uiMessage("common.save"));
+        const state = saveState(current);
+        if (!linuxControlledAuthor || headerSaveState.textContent !== uiTextValue(state)) {
+            setUiText(headerSaveState, state);
+            setUiAttr(headerSaveState, "title", state);
+        }
+        setUiText(headerSave.lastChild!, saveBusy(current) ? uiMessage("shell.saveAwaitingConfirmationEllipsis")
+            : linuxManagedSave && pendingSave(current) ? uiMessage("knowledge.checkOriginalOperation") : uiMessage("common.save"));
     }
     if (documentFileControls) {
         documentFileControls.recognition.disabled = !current;
@@ -1768,11 +1669,28 @@ function renderTopbar(): void {
         documentFileControls.timeline.disabled = !current?.session.opened.nodeId || !current?.session.opened.workspaceId;
     }
 }
-function saveState(doc: LiveDocument): UiText { return doc.writing.state.pending ? uiMessage("shell.textAwaitingConfirmation") : doc.session.opened.recoveredDraftConflict ? uiMessage("shell.recoveredDraftDiskConflict") : historyPanel.hasPending(historyContext(doc)) ? uiMessage("shell.originalHistoryRestorePending") : doc.session.savePending ? uiMessage("shell.saving") : pendingSave(doc) ? uiMessage("shell.saveResultAwaitingConfirmation") : doc.draftFailure ? uiMessage("shell.draftRecoveryWriteFailed") : doc.session.recovered ? uiMessage("shell.draftRecovered") : doc.session.dirty ? uiMessage("shell.unsaved") : uiMessage("shell.saved"); }
+function saveState(doc: LiveDocument): UiText {
+    if (linuxControlledAuthor) {
+        const write = doc.controlledDraftWrite;
+        if (doc.writing.state.composing) return uiMessage("shell.textAwaitingConfirmation");
+        if (linuxManagedSave) {
+            if (doc.session.savePending) return uiMessage("shell.saving");
+            if (pendingSave(doc)) return uiMessage(documentCloseBaseId(doc) === undefined ? "shell.saveResultAwaitingConfirmation" : "shell.committedDeliveryIncomplete");
+            if (doc.session.opened.recoveredDraftConflict) return uiMessage("shell.recoveredDraftDiskConflict");
+        }
+        if (doc.draftTimer !== undefined || write?.state === "pending") return uiMessage("shell.controlledDraftSaving");
+        if (doc.draftFailure) return uiMessage("shell.draftRecoveryWriteFailed");
+        if (linuxManagedSave && !doc.session.dirty) return uiMessage("shell.saved");
+        if (write?.state === "authorDraft" && doc.session.acknowledgedInputRevision === write.revision)
+            return uiMessage("shell.controlledDraftSaved");
+        return uiMessage(doc.session.recovered ? "shell.draftRecovered" : "shell.controlledDraftMode");
+    }
+    return doc.writing.state.pending ? uiMessage("shell.textAwaitingConfirmation") : doc.session.opened.recoveredDraftConflict ? uiMessage("shell.recoveredDraftDiskConflict") : historyPanel.hasPending(historyContext(doc)) ? uiMessage("shell.originalHistoryRestorePending") : doc.session.savePending ? uiMessage("shell.saving") : pendingSave(doc) ? uiMessage("shell.saveResultAwaitingConfirmation") : doc.draftFailure ? uiMessage("shell.draftRecoveryWriteFailed") : doc.session.recovered ? uiMessage("shell.draftRecovered") : doc.session.dirty ? uiMessage("shell.unsaved") : uiMessage("shell.saved");
+}
 function renderTabs(): void {
     const ids = JSON.stringify(documents.map(doc => doc.session.opened.sessionId));
     if (tabs.dataset.ids === ids) {
-        tabs.querySelectorAll<HTMLButtonElement>(".document-tab").forEach((tab, i) => {
+        tabs.querySelectorAll<HTMLElement>(".document-tab").forEach((tab, i) => {
             const doc = documents[i];
             tab.className = `document-tab ${doc === current ? "selected" : ""}`;
             tab.setAttribute("aria-current", doc === current ? "page" : "false");
@@ -1790,7 +1708,8 @@ function renderTabs(): void {
     tabs.replaceChildren();
     tabs.hidden = !documents.length;
     for (const doc of documents) {
-        const tab = button("", () => activateDocument(doc), `document-tab ${doc === current ? "selected" : ""}`, "file");
+        const tabClass = `document-tab ${doc === current ? "selected" : ""}`;
+        const tab = linuxControlledAuthor ? el("span", tabClass) : button("", () => activateDocument(doc), tabClass, "file");
         tab.setAttribute("aria-current", doc === current ? "page" : "false");
         setUiAttr(tab, "title", doc.session.path);
         tab.append(el("span", "tab-name", basename(doc.session.path)));
@@ -1798,7 +1717,7 @@ function renderTabs(): void {
             tab.append(el("span", "tab-dirty", "•"));
         tabs.append(tab);
     }
-    if (documents.length) {
+    if (documents.length && !linuxControlledAuthor) {
         const add = button("", openOutsideFile, "icon-button tab-add", "plus");
         setUiAttr(add, "aria-label", uiMessage("shell.openAnotherFile"));
         tabs.append(add);
@@ -1812,7 +1731,7 @@ statusbar.append(statusLeft, statusMode, statusRight, workPanel.statusButton);
 function renderStatus(): void {
     statusLeft.replaceChildren();
     statusRight.replaceChildren();
-    statusMode.hidden = !current;
+    statusMode.hidden = !current || linuxControlledAuthor;
     if (!current) {
         statusLeft.append(el("span", "", uiMessage("shell.filesOnYourDevice")));
         statusRight.append(el("span", "", uiMessage("shell.localPreviewEdition")));
@@ -1843,15 +1762,15 @@ function renderStatus(): void {
         right.append(icon("alert"), el("span", "", uiMessage("shell.previewErrorSourceRetained")));
     if (doc.draftFailure)
         right.append(el("span", "error-label", displayMessage("shell.recoveryDraftNotWritten", { p0: uiDisplayParameter(doc.draftFailure) })));
-    else if (session.dirty && session.lastDraftSource === session.source)
+    else if (!linuxControlledAuthor && session.dirty && session.lastDraftSource === session.source)
         right.append(el("span", "", uiMessage("shell.recoveryDraftRetained")));
 }
 async function showHome(): Promise<void> {
     if (!current) return;
     await libraryCloseActivity.run(async () => {
-        const generation = ++navigationGeneration;
+        const attempt = localNavigation.begin();
         await prepareSwitch();
-        if (generation !== navigationGeneration) return;
+        if (!attempt.isCurrent()) return;
         current = null;
         workspaceTools.documentChanged();
         renderContent();
@@ -1864,10 +1783,8 @@ function openHomeQueue(kind: "capture" | "reviews"): Promise<void> {
         request: api, current: sameLibrary,
         scope: library?.workspaceId ? {root: library.root, workspaceId: library.workspaceId} : null,
         deliver: async original => {
-            const opened = await api<OpenedDocument>("/api/capture/draft/open-result", original);
-            let accepted = false;
-            await acceptResolvedDocument(opened, value => { accepted = value; });
-            if (!accepted) throw new UiError(uiMessage("capture.pending"));
+            const outcome = await openResolvedDocument(() => api<OpenedDocument>("/api/capture/draft/open-result", original));
+            if (outcome.kind !== "adopted") throw new UiError(uiMessage("capture.pending"));
         },
         openReview: async (item: ReviewItem) => {
             if (!library?.workspaceId || !sameLibrary()) throw new UiError(uiMessage("queryHit.changed"));
@@ -1877,6 +1794,14 @@ function openHomeQueue(kind: "capture" | "reviews"): Promise<void> {
     }));
 }
 function renderWelcome(): void {
+    if (linuxControlledAuthor) {
+        if (startupError) {
+            const error = el("p", "startup-error", startupError);
+            error.setAttribute("role", "alert");
+            content.append(error);
+        }
+        return;
+    }
     const welcome = el("section", "welcome");
     const eyebrow = el("div", "eyebrow", uiMessage("shell.yourWritingSpaceEyebrow"));
     welcome.append(eyebrow, el("h1", "", uiMessage("shell.welcomeHeadline")), el("p", "welcome-intro", uiMessage("shell.welcomeDescription")));
@@ -1943,7 +1868,7 @@ function localPersonalNumbering(doc: LiveDocument) {
 function localAuthoringEnvironment(doc: LiveDocument): AuthoringPanelsEnvironment {
     const readable = () => current === doc && sourceConsumersAvailable(doc) && !doc.sourceTrashed;
     return {
-        controller: doc.writing, readable, editable: () => !bodyCloseFrozen && readable() && !readOnlySource(doc) && doc.mode !== "read" && !saveBusy(doc) && !pendingSave(doc),
+        controller: doc.writing, readable, editable: () => !bodyCloseParticipant.frozen && readable() && !readOnlySource(doc) && doc.mode !== "read" && !saveBusy(doc) && !pendingSave(doc),
         projection: () => readable() && doc.session.projectionCurrent ? doc.session.projection : null,
         selection: () => doc.editor.selection, requestEdit: request => api("/api/edit", request), previewProposal: request => api("/api/editor/preview", request),
         revealSource: range => revealWritingSource(doc, range), revealRendered: key => {
@@ -1990,7 +1915,7 @@ async function openLocalNumbering(doc: LiveDocument): Promise<void> {
         }));
     } finally { finishNativeActivity(); }
 }
-function renderDocument(): void {
+function renderDocument(visualGroups?: VisualWritingGroups): void {
     if (!current)
         return;
     const doc = current;
@@ -2003,57 +1928,68 @@ function renderDocument(): void {
     viewSwitch.setAttribute("role", "group");
     setUiAttr(viewSwitch, "aria-label", uiMessage("shell.documentView"));
     for (const mode of modes) {
+        if ((linuxControlledViewer || linuxControlledAuthor) && mode.id !== "read" && mode.id !== "source") continue;
         const choice = button(mode.title, () => changeMode(mode.id), doc.mode === mode.id ? "view-choice active" : "view-choice");
-        setUiAttr(choice, "title", () => `${uiTextValue(mode.short)} · ${uiTextValue(mode.hint)}`);
+        setUiAttr(choice, "title", mode.hint);
         choice.setAttribute("aria-pressed", String(doc.mode === mode.id));
         choice.dataset.documentControl = `mode:${mode.id}`;
         viewSwitch.append(choice);
     }
     controls.append(viewSwitch);
-    const layout = el("select", "layout-choice");
-    layout.dataset.documentControl = "layout";
-    setUiAttr(layout, "aria-label", uiMessage("shell.documentLayout"));
-    for (const [value, label] of [["continuous", uiMessage("shell.continuousLayout")], ["paged", uiMessage("shell.pagedPreview")]] as const) {
-        const option = el("option", "", label);
-        option.value = value;
-        layout.append(option);
+    if (!linuxControlledAuthor) {
+        const layout = el("select", "layout-choice");
+        layout.dataset.documentControl = "layout";
+        setUiAttr(layout, "aria-label", uiMessage("shell.documentLayout"));
+        for (const [value, label] of [["continuous", uiMessage("shell.continuousLayout")], ["paged", uiMessage("shell.pagedPreview")]] as const) {
+            const option = el("option", "", label);
+            option.value = value;
+            layout.append(option);
+        }
+        layout.value = doc.layout;
+        layout.onchange = () => { void doc.writing.deferUntilCompositionEnds(async () => libraryCloseActivity.run(async () => {
+                await doc.writing.flush(); doc.readingReturn = undefined; doc.layout = layout.value as LiveDocument["layout"]; renderContent();
+            })).catch(showError); };
+        controls.append(layout);
     }
-    layout.value = doc.layout;
-    layout.onchange = () => { void doc.writing.deferUntilCompositionEnds(async () => libraryCloseActivity.run(async () => {
-            await doc.writing.flush(); doc.readingReturn = undefined; doc.layout = layout.value as LiveDocument["layout"]; renderContent();
-        })).catch(showError); };
-    controls.append(layout);
     if (doc.mode === "read" && doc.layout === "continuous") controls.append(readingAppearanceControls());
     if (doc.mode === "source") {
         const preview = button(previewVisible ? uiMessage("shell.collapsePreview") : uiMessage("shell.showPreview"), () => { previewVisible = !previewVisible; localStorage.setItem("weftext-preview", String(previewVisible)); renderContent(); }, "text-button preview-toggle", "eye");
         preview.dataset.documentControl = "preview";
         controls.append(preview);
     }
-    setDocumentGroup("view", "document-mode", uiMessage("shell.documentView"), [controls]);
+    if (linuxControlledAuthor) content.append(controls);
+    else setDocumentGroup("view", "document-mode", uiMessage("shell.documentView"), [controls]);
     const caption = el("div", "view-caption");
-    if (doc.mode === "read" || readOnlySource(doc))
-        caption.append(el("span", "readonly-label", readOnlySource(doc) ? uiMessage("shell.recycledReadOnly") : uiMessage("shell.readOnlyCurrentDraft")));
-    if (doc.layout === "continuous" && !readOnlySource(doc) && ["read", "source", "styled"].includes(doc.mode)) {
-        const next = doc.mode === "read" ? "source" : "read";
-        const shortcut = button(uiMessage(next === "source" ? "embeddedQuery.editSource" : "shell.viewReading"), () => changeMode(next, true), "text-button read-edit-shortcut");
+    if (!linuxControlledViewer && (doc.mode === "read" || trashedSource(doc) || readOnlySource(doc))) {
+        const label = trashedSource(doc) ? uiMessage("shell.recycledReadOnly")
+            : readOnlySource(doc) ? uiMessage("shell.fileReadOnly") : uiMessage("shell.readOnlyCurrentDraft");
+        caption.append(el("span", "readonly-label", label));
+    }
+    if (doc.layout === "continuous" && !readOnlySource(doc)) {
+        const next = doc.mode === "read" ? doc.lastEditingMode : "read";
+        const label = next === "read" ? "shell.viewReading" : linuxControlledAuthor ? "embeddedQuery.editSource" : "shell.switchToEditing";
+        const shortcut = button(uiMessage(label), () => changeMode(next, true), "text-button read-edit-shortcut");
         // Preserve a live rendered-text selection until the click can map it.
         if (doc.mode === "read") shortcut.addEventListener("mousedown", event => { if (event.button === 0) event.preventDefault(); });
         caption.append(shortcut);
     }
-    if (doc.session.recovered)
+    if (doc.session.recovered && !linuxControlledAuthor)
         caption.append(button(uiMessage("shell.recoveredPreviousDraftView"), showDraftComparison, "recovery-caption"));
-    if (noteInputRecovery.count(localPersonalAudience()))
+    if (!linuxControlledAuthor && noteInputRecovery.count(localPersonalAudience()))
         caption.append(button(uiMessage("shell.retrieveUnappliedNoteInput"), showRecovery, "recovery-caption"));
     if (caption.childElementCount) content.append(caption);
     doc.notesMount?.dispose();
-    const authoring = el("section", "document-authoring-controls"), notes = el("div", "document-notes-summary");
-    authoring.append(button(uiMessage("shell.numberingControls"), () => openLocalNumbering(doc), "text-button"), notes);
-    setDocumentGroup("insert", "document-notes", uiMessage("documentNotes.title"), [authoring]);
-    const outline = button(uiMessage("shell.outlineHeadingStructure"), async () => libraryCloseActivity.run(async () => {
-        await workspaceTools.show("outline");
-    }), "text-button");
-    setDocumentGroup("view", "document-outline", uiMessage("localChrome.navigation"), [outline]);
-    if (doc.mode !== "read" && !readOnlySource(doc)) {
+    if (!linuxControlledAuthor) {
+        const authoring = el("section", "document-authoring-controls"), notes = el("div", "document-notes-summary");
+        authoring.append(button(uiMessage("shell.numberingControls"), () => openLocalNumbering(doc), "text-button"), notes);
+        setDocumentGroup("insert", "document-notes", uiMessage("documentNotes.title"), [authoring]);
+        const outline = button(uiMessage("shell.outlineHeadingStructure"), async () => libraryCloseActivity.run(async () => {
+            await workspaceTools.show("outline");
+        }), "text-button");
+        setDocumentGroup("view", "document-outline", uiMessage("localChrome.navigation"), [outline]);
+        doc.notesMount = mountDocumentNotes(notes, documentNotesHost(localAuthoringEnvironment(doc)));
+    }
+    if (!linuxControlledAuthor && doc.mode !== "read" && !readOnlySource(doc)) {
         const history = el("div", "source-history-controls");
         for (const [redo, label] of [[false, uiMessage("hostedEditor.undo")], [true, uiMessage("hostedEditor.redo")]] as const) {
             const control = button(label, () => doc.writing.deferUntilCompositionEnds(() => redo ? doc.writing.redo() : doc.writing.undo()), "format-button", redo ? "redo" : "undo");
@@ -2062,15 +1998,16 @@ function renderDocument(): void {
         }
         setDocumentGroup("home", "document-history", uiMessage("localChrome.history"), [history]);
     }
-    doc.notesMount = mountDocumentNotes(notes, documentNotesHost(localAuthoringEnvironment(doc)));
     if (doc.session.opened.recoveredDraftConflict) {
         const conflict = el("div", "document-error document-conflict");
-        conflict.append(icon("alert"), el("span", "", uiMessage("shell.recoveredDraftDiskDiffers")), button(uiMessage("shell.compareAndMerge"), showDraftComparison, "button-secondary compact"));
+        conflict.append(icon("alert"), el("span", "", uiMessage("shell.recoveredDraftDiskDiffers")));
+        if (!linuxControlledAuthor) conflict.append(button(uiMessage("shell.compareAndMerge"), showDraftComparison, "button-secondary compact"));
         content.append(conflict);
     }
     if (doc.session.error) {
         const error = el("div", "document-error session-error");
-        error.append(icon("alert"), el("span", "", doc.session.error), doc.saveAsChangedTarget ? button(uiMessage("shell.openSaveAsTarget"), () => openDocument(doc.saveAsChangedTarget!), "text-button") : button(uiMessage("shell.compareDiskContent"), showDraftComparison, "text-button"));
+        error.append(icon("alert"), el("span", "", doc.session.error));
+        if (!linuxControlledAuthor) error.append(doc.saveAsChangedTarget ? button(uiMessage("shell.openSaveAsTarget"), () => openDocument(doc.saveAsChangedTarget!), "text-button") : button(uiMessage("shell.compareDiskContent"), showDraftComparison, "text-button"));
         content.append(error);
     }
     if (doc.lastSave?.path && doc.lastSave.receipt) {
@@ -2085,7 +2022,7 @@ function renderDocument(): void {
     if (doc.layout === "paged") {
         if (["source", "styled"].includes(doc.mode)) {
             const sourcePane = el("section", "source-pane");
-            setDocumentGroup("home", "document-format", uiMessage("localChrome.text"), [sourceToolbar(doc)]);
+            if (!linuxControlledAuthor) setDocumentGroup("home", "document-format", uiMessage("localChrome.text"), [sourceToolbar(doc)]);
             const host = el("div", "source-host");
             sourcePane.append(host);
             doc.editor.mount(host);
@@ -2109,7 +2046,7 @@ function renderDocument(): void {
     else if (["source", "styled"].includes(doc.mode)) {
         const sourcePane = el("section", "source-pane");
         setUiAttr(sourcePane, "aria-label", uiMessage("shell.sourceEditingArea"));
-        setDocumentGroup("home", "document-format", uiMessage("localChrome.text"), [sourceToolbar(doc)]);
+        if (!linuxControlledAuthor) setDocumentGroup("home", "document-format", uiMessage("localChrome.text"), [sourceToolbar(doc)]);
         const host = el("div", "source-host");
         sourcePane.append(host);
         doc.editor.mount(host);
@@ -2142,7 +2079,7 @@ function renderDocument(): void {
                 if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) cancel();
             }, { capture: true });
         }
-        renderProjection(doc);
+        renderProjection(doc, visualGroups);
         if (doc.mode === "write" && !readOnlySource(doc)) {
             const commands = createWritingCommandGroups(doc.writing, { onError: showError, insertLink, revealSource: range => revealWritingSource(doc, range) });
             setDocumentGroup("home", "document-format", uiMessage("localChrome.text"), [commands.format]);
@@ -2214,9 +2151,9 @@ function stopReadingOutline(): void {
     readingOutlineTracker = null;
     workspaceTools.setReadingHeading(null);
 }
-function renderContent(): void {
+function renderContent(visualGroups?: VisualWritingGroups): void {
     stopReadingOutline();
-    const focusDocument = current, focusGeneration = navigationGeneration;
+    const focusDocument = current, focusGeneration = localNavigation.active;
     const focused = document.activeElement as HTMLElement | null, controlKey = focused?.dataset.documentControl;
     const ownedControl = focused?.closest<HTMLElement>("[data-document-owner]")?.dataset.documentOwner === focusDocument?.navigationKey;
     const recognitionCurrent = current?.session.opened.root ?? "";
@@ -2246,15 +2183,15 @@ function renderContent(): void {
     for (const document of documents) { document.notesMount?.dispose(); document.notesMount = undefined; }
     clearDocumentGroups();
     content.replaceChildren();
-    current ? renderDocument() : renderWelcome();
+    current ? renderDocument(visualGroups) : renderWelcome();
     renderTopbar();
     renderTabs();
     renderStatus();
     renderEverydayBar();
-    if (focusDocument && controlKey && ownedControl && current === focusDocument && navigationGeneration === focusGeneration
-        && !bodyCloseFrozen && !focusDocument.editor.composing && !focusDocument.writing.state.composing
+    if (focusDocument && controlKey && ownedControl && current === focusDocument && localNavigation.active === focusGeneration
+        && !bodyCloseParticipant.frozen && !focusDocument.editor.composing && !focusDocument.writing.state.composing
         && (document.activeElement === focused || document.activeElement === document.body)) {
-        const target = ribbon.element.querySelector<HTMLElement>(`[data-document-owner="${CSS.escape(focusDocument.navigationKey)}"] [data-document-control="${CSS.escape(controlKey)}"]`);
+        const target = (linuxControlledAuthor ? content : ribbon.element).querySelector<HTMLElement>(`[data-document-owner="${CSS.escape(focusDocument.navigationKey)}"] [data-document-control="${CSS.escape(controlKey)}"]`);
         if (target?.isConnected && !target.matches(":disabled") && !target.closest("[hidden],[inert]") && target.getClientRects().length)
             target.focus({ preventScroll: true });
     }
@@ -2263,14 +2200,15 @@ function refreshChrome(): void {
     workspaceTools.refreshOutline();
     workPanel.selectProblemScope(current?.navigationKey ?? null);
     if (current) renderDiagnostics(current);
-    void timelineView.documentChanged().catch(showError);
+    if (!linuxControlledAuthor) void timelineView.documentChanged().catch(showError);
     const comparisonMessage = current && documentComparisonMessage(current);
     if (current && comparisonMessage) {
         current.session.error = comparisonMessage;
         let notice = content.querySelector<HTMLElement>(".document-error.session-error");
         if (!notice) {
             notice = el("div", "document-error session-error");
-            notice.append(icon("alert"), el("span", "", comparisonMessage), button(uiMessage("shell.compareDiskContent"), showDraftComparison, "text-button"));
+            notice.append(icon("alert"), el("span", "", comparisonMessage));
+            if (!linuxControlledAuthor) notice.append(button(uiMessage("shell.compareDiskContent"), showDraftComparison, "text-button"));
             content.querySelector(".document-body")?.before(notice);
         }
         else {
@@ -2325,7 +2263,7 @@ function refreshProjectionNotice(doc: LiveDocument): void {
     }
 }
 function projectionPresentation(doc: LiveDocument): readonly unknown[] { return [doc, doc.session.opened.sessionId, doc.session.source, doc.session.serial, doc.session.projection, doc.writing.map, doc.mode, doc.layout, renderHost, sourceConsumersAvailable(doc), readOnlySource(doc)]; }
-function renderProjection(doc: LiveDocument): void {
+function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups): void {
     if (doc !== current || !renderHost)
         return;
     if (doc.writing.retainInput || doc.editor.composing) {
@@ -2369,7 +2307,7 @@ function renderProjection(doc: LiveDocument): void {
     projectionMappings = [];
     const writingMap = doc.mode === "write" && !readOnlySource(doc) && projectionCurrent ? doc.writing.map : null;
     const structures = writingStructureIndex(writingMap);
-    const groups = writingMap ? groupWritingRenderNodes(projection.tree, writingMap, doc.session.source) : [];
+    const groups = writingMap ? visualGroups ?? groupWritingRenderNodes(projection.tree, writingMap, doc.session.source) : [];
     const grouped = new Map(groups.flatMap(group => group.memberKeys.map(key => [key, group] as const)));
     const emptySlots = new Map((writingMap ? groupWritingEmptySlots(projection.tree, writingMap, doc.session.source) : []).map(slot => [slot.nodeKey, slot.region]));
     doc.queries.beginProjection(projection.tree, { sessionId: doc.session.opened.sessionId, source: projection.source, serial: projection.serial, inputId: doc.session.inputId });
@@ -2429,7 +2367,7 @@ function renderProjection(doc: LiveDocument): void {
         const semanticRole = node.attrs["data-weftext-role"], noteId = node.attrs["data-weftext-note-id"], targetId = node.attrs["data-weftext-target-id"];
         if (semanticRole === "heading")
             markPersonalHeading(element, ++personalHeadingOrdinal);
-        if (projectionCurrent && typeof noteId === "string" && ["footnote-reference", "endnote-reference"].includes(String(semanticRole))) {
+        if (!linuxControlledAuthor && projectionCurrent && typeof noteId === "string" && ["footnote-reference", "endnote-reference"].includes(String(semanticRole))) {
             element.setAttribute("role", "button");
             element.setAttribute("tabindex", "0");
             setUiAttr(element, "aria-label", displayMessage("shell.viewNoteBodyMarkers", { p0: uiDisplayParameter(semanticRole === "endnote-reference" ? uiMessage("shell.endnote") : uiMessage("shell.footnote")) }));
@@ -2444,7 +2382,7 @@ function renderProjection(doc: LiveDocument): void {
             });
         }
         const target = node.attrs.href;
-        if (tag === "a" && typeof target === "string") {
+        if (!linuxControlledAuthor && tag === "a" && typeof target === "string") {
             element.setAttribute("href", "#");
             setUiAttr(element, "title", target);
             element.addEventListener("click", event => { event.preventDefault(); void navigateLink(target).catch(showError); });
@@ -2453,12 +2391,12 @@ function renderProjection(doc: LiveDocument): void {
             element.append(draw(child));
         if (node.text)
             element.append(uiTextNode(node.text));
-        if (projectionCurrent && typeof targetId === "string" && ["figure", "equation"].includes(String(semanticRole))) {
+        if (!linuxControlledAuthor && projectionCurrent && typeof targetId === "string" && ["figure", "equation"].includes(String(semanticRole))) {
             const actions = el("span", "document-notes-object-actions");
             actions.append(button(semanticRole === "equation" ? uiMessage("shell.equationNumberCaption") : uiMessage("shell.objectCaptionNumbering"), () => openDocumentNotes(documentNotesHost(localAuthoringEnvironment(doc)), "caption", targetId), "text-button"));
             element.append(actions);
         }
-        if (projectionCurrent && typeof noteId === "string" && ["footnote-body", "endnote-body"].includes(String(semanticRole)))
+        if (!linuxControlledAuthor && projectionCurrent && typeof noteId === "string" && ["footnote-body", "endnote-body"].includes(String(semanticRole)))
             element.append(button(uiMessage("shell.viewBodyMarkersNotes"), () => openDocumentNotes(documentNotesHost(localAuthoringEnvironment(doc)), semanticRole === "endnote-body" ? "endnote" : "footnote", noteId), "text-button"));
         const empty = emptySlots.get(node.key);
         if (doc.mode === "write" && !readOnlySource(doc) && empty) {
@@ -2515,7 +2453,8 @@ function renderProjection(doc: LiveDocument): void {
     };
     host.onmouseup = readActions;
     host.onkeyup = readActions;
-    void workspaceTools.projectionChanged(host, projectionMappings).catch(showError);
+    if (!linuxControlledAuthor)
+        void workspaceTools.projectionChanged(host, projectionMappings).catch(showError);
     if (doc.mode === "write" && !readOnlySource(doc)) {
         if (doc.session.projectionCurrent && doc.writing.map?.bodyInsertion?.writable) {
             const input = el("textarea", "literal-input append-input");
@@ -2602,22 +2541,24 @@ function showReadingActions(doc: LiveDocument): boolean {
     if (from > run.to || !sourceBoundary(doc.session.source, from)) return false;
     const selected = range.collapsed ? { from, to: from } : readingTextSelection(doc);
     if (!selected) return false;
-    const serial = doc.session.serial;
+    const { serial, inputId } = doc.session;
     const location = {from: selected.from, to: selected.to};
-    if (!range.collapsed && doc.session.source.slice(location.from, location.to) !== selection.toString()) location.to = location.from;
+    const exact = range.collapsed || doc.session.source.slice(location.from, location.to) === selection.toString();
+    if (!exact) location.to = location.from;
     const anchorRange = document.createRange();
     anchorRange.selectNodeContents(run.node);
     const rect = anchorRange.getBoundingClientRect();
     if (!rect.height) return false;
     const anchor: ReadingReturnAnchor = { from: run.from, to: run.to, text: run.text, top: rect.top - scroller.getBoundingClientRect().top, editing: true };
-    const valid = () => doc === current && doc.mode === "read" && doc.session.serial === serial && projection === doc.session.projection && doc.session.projectionCurrent;
+    const valid = () => doc === current && doc.mode === "read" && doc.layout === "continuous" && doc.session.serial === serial &&
+        doc.session.inputId === inputId && projection === doc.session.projection && doc.session.projectionCurrent && sourceConsumersAvailable(doc) && !readOnlySource(doc);
     const tools = el("div", "reading-selection-tools");
     tools.setAttribute("role", "toolbar");
     const edit = button(uiMessage("writing.editHere"), async () => {
-        if (valid()) await changeMode("styled", true, { anchor, location });
+        if (valid()) await changeMode(linuxControlledAuthor ? "source" : "styled", true, { anchor, location, valid, visual: exact && !linuxControlledAuthor });
     }, "text-button");
     tools.append(edit);
-    if (location.to > location.from) {
+    if (!linuxControlledAuthor && location.to > location.from) {
         const target = { ...location, visibleExcerpt: doc.session.source.slice(location.from, location.to), elementRole: "text" };
         for (const kind of ["comment","suggestion"] as const) {
             const label = kind === "comment" ? uiMessage("selectionReview.comment") : uiMessage("selectionReview.suggest");
@@ -2636,7 +2577,7 @@ function showReadingActions(doc: LiveDocument): boolean {
 }
 function reviewCurrentSelection(range?: Range): SelectionReview | null {
     const doc = current;
-    if (!doc || bodyCloseFrozen || !sourceConsumersAvailable(doc) || doc.sourceTrashed || !doc.session.opened.nodeId || readOnlySource(doc)) return null;
+    if (!doc || bodyCloseParticipant.frozen || !sourceConsumersAvailable(doc) || doc.sourceTrashed || !doc.session.opened.nodeId || readOnlySource(doc)) return null;
     const source = doc.session.source;
     let selected: KnowledgeContext["selection"] | null = null;
     const sourceSurface = doc.mode === "source" || doc.mode === "styled" || doc.mode === "focus" && !!doc.editor.revealed;
@@ -2689,14 +2630,14 @@ function readingEditLocation(doc: LiveDocument, anchor: ReadingReturnAnchor | nu
 }
 /** Only map exact, unique rendered main-source text, never generated or included text. */
 function readingTextRuns(doc: LiveDocument, host: HTMLElement) {
-    const runs = new Map<string, { node: Node; text: string; from: number; to: number } | null>();
+    const runs = new Map<string, { node: Node; text: string; from: number; to: number; origin: Origin } | null>();
     const source = doc.session.source;
     for (const { node, text, origin } of projectionMappings) {
         if (!origin?.isMain) continue;
         const from = origin.utf16From, to = origin.utf16To;
         const key = `${from}:${to}`;
         const exact = Number.isSafeInteger(from) && Number.isSafeInteger(to) && to > from && text.trim() && origin.raw === text && sourceBoundary(source, from) && sourceBoundary(source, to) && source.slice(from, to) === text && host.contains(node);
-        runs.set(key, !runs.has(key) && exact ? { node, text, from, to } : null);
+        runs.set(key, !runs.has(key) && exact ? { node, text, from, to, origin } : null);
     }
     return runs;
 }
@@ -2751,54 +2692,127 @@ function renderDiagnostics(doc: LiveDocument): void {
         actions: [{ id: "source", label: uiMessage("shell.viewSource"), run: async () => {
             if (!documents.includes(doc) || doc.session.serial !== serial || doc.session.inputId !== inputId || !doc.session.projectionCurrent)
                 throw new UiError(uiMessage("shell.closeBasisChanged"));
-            if (current !== doc) await activateDocument(doc);
+            if (current !== doc) {
+                const outcome = await runLocalNavigation(attempt => selectDocument(attempt, doc));
+                if (outcome.kind !== "adopted") throw new UiError(uiMessage("shell.closeBasisChanged"));
+            }
             if (current !== doc) throw new UiError(uiMessage("shell.closeBasisChanged"));
             if (diagnostic.origin) await revealSource(diagnostic.origin); else await changeMode("source");
         } }],
     })));
 }
-async function changeMode(mode: ViewMode, shortcut = false, editHere?: { anchor: ReadingReturnAnchor; location: SourceSelection }): Promise<void> {
+async function changeMode(mode: ViewMode, shortcut = false, editHere?: { anchor: ReadingReturnAnchor; location: SourceSelection; valid(): boolean; visual: boolean }, rememberView = true): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         const doc = current;
-        if (!doc || doc.editor.composing)
+        if (!doc || doc.editor.composing || editHere && !editHere.valid())
             return;
-        const previous = doc.mode, generation = navigationGeneration;
+        const previous = doc.mode, generation = localNavigation.active;
         if (doc.writing.state.composing) {
             await doc.writing.deferUntilCompositionEnds(() => {
-                if (current === doc && navigationGeneration === generation && doc.mode === previous)
-                    return changeMode(mode, shortcut, editHere);
+                if (current === doc && localNavigation.active === generation && doc.mode === previous)
+                    return changeMode(mode, shortcut, editHere, rememberView);
             });
             return;
         }
         const projection = doc.session.projection, inputId = doc.session.inputId;
-        const entersSource = previous === "read" && (mode === "source" || mode === "styled");
-        const anchor = entersSource ? editHere?.anchor ?? captureReadingReturn(doc) : null;
-        const location = entersSource ? editHere?.location ?? readingEditLocation(doc, anchor) : null;
-        if (mode === "source" || mode === "styled")
+        const entersEditing = previous === "read" && mode !== "read";
+        const anchor = entersEditing ? editHere?.anchor ?? captureReadingReturn(doc) : null;
+        const location = entersEditing ? editHere?.location ?? readingEditLocation(doc, anchor) : null;
+        if (mode !== "read")
             await doc.writing.settleForSessionChange();
         else
             await doc.writing.flush();
-        if (current !== doc || navigationGeneration !== generation || doc.mode !== previous || doc.editor.composing)
+        if (current !== doc || localNavigation.active !== generation || doc.mode !== previous || doc.editor.composing || editHere && !editHere.valid())
             return;
-        if (entersSource) {
-            doc.readingReturn = anchor && doc.session.projection === projection && doc.session.inputId === inputId && doc.session.projectionCurrent
+        const contextCurrent = doc.session.projection === projection && doc.session.inputId === inputId && doc.session.projectionCurrent && sourceConsumersAvailable(doc);
+        const target = contextCurrent && doc.editor.source === doc.session.source ? location : null;
+        let visualGroups: VisualWritingGroups | undefined;
+        let visualSelection = false;
+        if (target && projection?.tree && (editHere?.visual || mode === "write")) {
+            const map = doc.writing.map;
+            if (map) {
+                visualGroups = groupWritingRenderNodes(projection.tree, map, doc.session.source);
+                const eligible = visualGroups.filter(({ region }) => {
+                    const from = region.range.utf16From, to = region.range.utf16To;
+                    return target.from >= from && target.to <= to &&
+                        literalTextOffset(region.range.raw, region.text, target.from - from) !== null &&
+                        literalTextOffset(region.range.raw, region.text, target.to - from) !== null;
+                });
+                visualSelection = eligible.length === 1;
+                if (editHere?.visual && visualSelection)
+                    mode = "write";
+            }
+        }
+        if (entersEditing) {
+            doc.readingReturn = anchor && contextCurrent
                 ? { anchor, sessionId: doc.session.opened.sessionId, source: doc.session.source, edited: false } : undefined;
-        } else if (!["read", "source", "styled"].includes(mode))
-            doc.readingReturn = undefined;
+            if ((mode === "focus" || mode === "write") && flowScroll)
+                doc.scroll[mode] = flowScroll.scrollTop;
+        }
+        if (mode === "read" && previous !== "read")
+            doc.lastEditingMode = previous;
         doc.editor.clearReveal();
         doc.mode = mode;
         doc.queries.modeChanged();
         activeSourceOrigin = null;
-        localStorage.setItem("weftext-view", mode);
-        renderContent();
-        if (location && doc.session.projection === projection && doc.session.inputId === inputId && doc.session.projectionCurrent && sourceConsumersAvailable(doc) && doc.editor.source === doc.session.source)
-            doc.editor.select(location.from, location.to);
+        if (target && mode === "focus" && renderHost) {
+            const runs = [...readingTextRuns(doc, renderHost).values()].filter(run => run && run.from <= target.from && target.to <= run.to);
+            const run = runs.length === 1 ? runs[0] : null;
+            if (run && doc.editor.reveal({ from: run.from, to: run.to, raw: run.text }, doc.session.source))
+                activeSourceOrigin = run.origin;
+        }
+        if (target && mode === "write") {
+            doc.editor.select(target.from, target.to, false);
+            if (visualSelection)
+                doc.writing.restoreNavigationFocus();
+        }
+        if (rememberView) localStorage.setItem("weftext-view", mode);
+        renderContent(mode === "write" ? visualGroups : undefined);
+        if (target && (mode === "focus" || mode === "source" || mode === "styled"))
+            doc.editor.select(target.from, target.to, doc.editor.view.dom.isConnected);
         else if (shortcut && mode !== "read" && doc.editor.view.dom.isConnected)
             doc.editor.view.focus();
         else if (shortcut && mode === "read")
             content.querySelector<HTMLElement>(".read-edit-shortcut")?.focus({ preventScroll: true });
     } finally { finishNativeActivity(); }
+}
+async function revealLibrarySearchHit(range: LibrarySearchRange | undefined, mode: LibrarySearchRevealMode): Promise<void> {
+    const doc = current;
+    if (!doc) return;
+    const { source, inputId } = doc.session, navigation = localNavigation.active;
+    const stillCurrent = () => current === doc && localNavigation.active === navigation &&
+        doc.session.inputId === inputId && doc.session.source === source && sourceConsumersAvailable(doc);
+    const reading = mode === "read" || readOnlySource(doc) || (mode === "current" && doc.mode === "read");
+    if (!reading) {
+        if (!range) return;
+        const editingMode = doc.mode === "styled" ? "styled" : "source";
+        if (doc.mode !== editingMode) await changeMode(editingMode, false, undefined, mode === "edit");
+        if (!stillCurrent() || doc.mode !== editingMode) throw new UiError(uiMessage("queryHit.changed"));
+        doc.sourceScroll = undefined;
+        doc.editor.select(range.from, range.to);
+        return;
+    }
+    if (doc.mode !== "read") await changeMode("read", false, undefined, false);
+    if (!range) return;
+    if (stillCurrent() && doc.layout === "continuous" && !doc.session.projectionCurrent) await compile(doc);
+    if (!stillCurrent() || doc.mode !== "read") throw new UiError(uiMessage("queryHit.changed"));
+    const host = renderHost, scroller = flowScroll;
+    const matches = doc.layout === "continuous" && doc.session.projectionCurrent && host?.isConnected && scroller
+        ? [...readingTextRuns(doc, host).values()].filter(run => run && run.from <= range.from && range.to <= run.to)
+        : [];
+    const run = matches.length === 1 ? matches[0] : null;
+    if (!run || !scroller) {
+        toast(uiMessage("librarySearch.locationNotRendered"));
+        return;
+    }
+    const selection = document.createRange();
+    selection.setStart(run.node, range.from - run.from);
+    selection.setEnd(run.node, range.to - run.from);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(selection);
+    scroller.scrollTop += selection.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3;
+    doc.scroll.read = scroller.scrollTop;
 }
 function revealSource(origin: Origin): void {
     if (!current || !origin.isMain || !current.session.projectionCurrent)
@@ -2826,10 +2840,10 @@ function revealWritingSource(doc: LiveDocument, range: WritingRange): void {
     revealSource({ ...range, path: doc.session.path, syntaxKind: "structure", isMain: true });
 }
 function scheduleDraft(doc: LiveDocument): void { clearTimeout(doc.draftTimer); doc.draftTimer = setTimeout(() => { doc.draftTimer = undefined; void persistDraft(doc).catch(showError); }, 450); }
-async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise<void> {
+async function persistDraft(doc: LiveDocument, proposedSource?: string, baseId = doc.session.baseId): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
-        if (bodyCloseFrozen)
+        if (bodyCloseParticipant.frozen)
             throw new UiError(uiMessage("shell.closeRecoveryWriteFrozen"));
         clearTimeout(doc.draftTimer);
         doc.draftTimer = undefined;
@@ -2837,7 +2851,12 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
         const serial = doc.session.serial;
         const sessionId = doc.session.opened.sessionId;
         const inputRevision = doc.session.issueDraftRevision();
-        const inputId = doc.session.inputId, baseId = doc.session.baseId;
+        const inputId = doc.session.inputId;
+        const controlledWrite = linuxControlledAuthor ? { revision: inputRevision, state: "pending" as const } : undefined;
+        if (controlledWrite) {
+            doc.controlledDraftWrite = controlledWrite;
+            if (doc === current) renderTopbar();
+        }
         const request = doc.draftChain.catch(() => undefined).then(async () => libraryCloseActivity.run(async () => {
 
             const recovery = doc.session.recoveryContinuation;
@@ -2848,11 +2867,13 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
                 }
                 doc.session.recoveryContinuationSettled = true;
             }
-            const ack = await api<{ ok: boolean; inputRevision: number; evidence: "authorDraft" | "savedView" }>("/api/draft", { sessionId, source, inputRevision, inputId, baseId });
+            const ack = await api<{ ok: boolean; inputRevision: number; evidence: DraftEvidence }>("/api/draft", { sessionId, source, inputRevision, inputId, baseId });
             if (doc.session.opened.sessionId !== sessionId || !ack || ack.ok !== true || !["authorDraft","savedView"].includes(ack.evidence) || ack.inputRevision !== inputRevision) throw new UiError(uiMessage("shell.querySavedNewInputRetained"));
             doc.session.acknowledgeDraft(source, serial, inputRevision, inputId);
-            await retireHandedOffWriters(doc);
+            await openedSessions.retireHandedOffWriters(doc);
             doc.draftFailure = null;
+            if (controlledWrite && doc.controlledDraftWrite === controlledWrite)
+                doc.controlledDraftWrite = { revision: inputRevision, state: ack.evidence };
 
         }));
         doc.draftChain = request;
@@ -2860,6 +2881,8 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
             await request;
         }
         catch (error) {
+            if (controlledWrite && doc.controlledDraftWrite === controlledWrite)
+                doc.controlledDraftWrite = undefined;
             const failure = error instanceof ApiError && error.code === "tooLarge"
                 ? new ApiError(error.code, uiMessage("shell.sourceSizeLimitExceeded"), error.diagnostics, error.details, error.causes)
                 : error;
@@ -2867,8 +2890,10 @@ async function persistDraft(doc: LiveDocument, proposedSource?: string): Promise
             throw failure;
         }
         finally {
-            if (doc === current)
+            if (doc === current) {
+                if (controlledWrite) renderTopbar();
                 renderStatus();
+            }
         }
     } finally { finishNativeActivity(); }
 }
@@ -2905,7 +2930,7 @@ async function compile(doc: LiveDocument): Promise<void> {
             const [result, editorMap] = await Promise.all([
                 api<RenderOutput>("/api/render", queryBasisWire(basis)),
                 api<unknown>("/api/editor-map", queryBasisWire(basis)).then(value => decodeEditorMapResponse(value, basis.serial)),
-                doc.queries.discover(basis),
+                linuxControlledAuthor ? undefined : doc.queries.discover(basis),
             ]);
             if (!sourceConsumersAvailable(doc) || generation !== doc.renderGeneration || sessionId !== doc.session.opened.sessionId || doc.session.inputId !== basis.inputId)
                 return;
@@ -2958,8 +2983,11 @@ async function chooseLibrary(): Promise<void> {
         const path = await pathDialog("openLibrary");
         if (!path)
             return;
+        const attempt = localNavigation.begin();
         await flushLiteral();
+        if (!attempt.isCurrent()) return;
         const next = await api<Inventory>("/api/library/open", { path });
+        if (!attempt.isCurrent()) return;
         workspaceTools.assertLibraryChange(next);
         inventory = next;
         selectedFolder = null;
@@ -3062,7 +3090,7 @@ async function extractNote(doc: LiveDocument, heading?: WritingRange): Promise<v
                     } else toast(uiMessage("writing.extractionSourceChanged"), true);
                 }
                 if (inventory?.root === job.root) await refreshInventory();
-            } finally { if (!ownsOpenedSession(opened.sessionId)) await releaseOpenedSession(opened.sessionId); }
+            } finally { if (!openedSessions.owns(opened.sessionId)) await openedSessions.release(opened.sessionId); }
         });
         pendingExtraction = undefined;
     } catch (error) {
@@ -3124,7 +3152,7 @@ async function createNote(): Promise<void> {
 async function prepareSwitch(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
-        if (bodyCloseFrozen)
+        if (bodyCloseParticipant.frozen)
             throw new UiError(uiMessage("shell.closeDocumentSwitchFrozen"));
         captureNavigation();
         if (current)
@@ -3134,33 +3162,24 @@ async function prepareSwitch(): Promise<void> {
     } finally { finishNativeActivity(); }
 }
 async function openDocument(path: string, root?: string): Promise<void> {
-    const finishNativeActivity = libraryCloseActivity.begin();
-    try {
-        const existing = documents.find(doc => normalize(doc.session.path) === normalize(path));
-        if (existing && !existing.sourceTrashed) {
-            await activateDocument(existing);
-            return;
-        }
-        const generation = ++navigationGeneration;
-        await prepareSwitch();
-        if (generation !== navigationGeneration)
-            return;
-        const opened = await api<OpenedDocument>("/api/open", { path, root });
-        if (generation !== navigationGeneration) {
-            await releaseOpenedSession(opened.sessionId);
-            return;
-        }
-        if (opened.kind === "managed" && documents.some(doc => doc.sourceTrashed && doc.session.opened.nodeId === opened.nodeId && doc.session.opened.workspaceId === opened.workspaceId))
-            await acceptResolvedDocument(opened);
-        else {
-            try { addDocument(opened); }
-            finally { if (!ownsOpenedSession(opened.sessionId)) await releaseOpenedSession(opened.sessionId); }
-        }
-    } finally { finishNativeActivity(); }
+    await runLocalNavigation(attempt => navigatePath(attempt, path, root));
 }
-function readOnlySource(doc: LiveDocument): boolean { return doc.session.opened.readOnly === true || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
+async function navigatePath(attempt: NavigationAttempt, path: string, root?: string): Promise<LiveDocument | undefined> {
+    if (!attempt.isCurrent()) return;
+    const existing = documents.find(doc => normalize(doc.session.path) === normalize(path));
+    if (existing && !existing.sourceTrashed) return selectDocument(attempt, existing);
+    await prepareSwitch();
+    if (!attempt.isCurrent()) return;
+    const opened = attempt.track(await api<OpenedDocument>("/api/open", { path, root }));
+    if (!attempt.isCurrent()) return;
+    if (opened.kind === "managed" && documents.some(doc => doc.session.opened.nodeId === opened.nodeId && doc.session.opened.workspaceId === opened.workspaceId))
+        return resolveNavigation(attempt, opened);
+    return addDocument(opened);
+}
+function trashedSource(doc: LiveDocument): boolean { return doc.sourceTrashed || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
+function readOnlySource(doc: LiveDocument): boolean { return linuxControlledViewer || doc.session.opened.readOnly === true || doc.session.opened.kind === "trash" || doc.session.opened.kind === "managedTrash"; }
 function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
-    if (bodyCloseFrozen)
+    if (bodyCloseParticipant.frozen)
         throw new UiError(uiMessage("shell.closeLateOpenFrozen"));
     workspaceTools.assertLibraryChange(inventory);
     const session = new DocumentSession(opened);
@@ -3168,10 +3187,11 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     const editor = new SourceEditor(session.source, (source, inputId, changes, previous) => {
         const pending = doc.readingReturn;
         if (pending) {
-            const anchor = pending.sessionId === session.opened.sessionId && pending.source === session.source && pending.source === previous.toString() && (doc.mode === "source" || doc.mode === "styled")
+            const anchor = pending.sessionId === session.opened.sessionId && pending.source === session.source && pending.source === previous.toString() && doc.mode !== "read"
                 ? mapReadingReturnAnchor(pending.anchor, changes, source) : null;
             doc.readingReturn = anchor ? { ...pending, anchor, source, edited: true } : undefined;
         }
+        workspaceTools.observeLibrarySearchDraft(session.opened.sessionId, session.inputId, inputId, changes, source);
         session.edit(source, inputId);
         doc.queries.invalidate();
         readingSelection = null;
@@ -3182,7 +3202,11 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         scheduleRender(doc);
         if (current === doc)
             refreshChrome();
-    }, () => { void saveDocument(doc).catch(showError); }, undefined, session.inputId);
+    }, () => {
+        const save = linuxControlledAuthor && !linuxManagedSave
+            ? doc.writing.deferUntilCompositionEnds(() => persistDraft(doc)) : saveDocument(doc);
+        void save.catch(showError);
+    }, undefined, session.inputId);
     editor.observe(event => {
         if (event.kind === "reveal" && !editor.revealed && doc?.mode === "focus") {
             activeSourceOrigin = null;
@@ -3200,14 +3224,14 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
             });
     });
     const preference = localStorage.getItem("weftext-view");
-    const mode = modes.some(m => m.id === preference) ? preference as ViewMode : "styled";
+    const mode = linuxControlledAuthor ? "source" : linuxControlledViewer ? "read" : modes.some(m => m.id === preference) ? preference as ViewMode : "styled";
     const writing = new WritingController({
-        actionAvailable: () => !bodyCloseFrozen && current === doc,
+        actionAvailable: () => !bodyCloseParticipant.frozen && current === doc,
         refreshMap: basis => api<unknown>("/api/editor-map", basis).then(value => decodeEditorMapResponse(value, basis.serial)),
         editor, basis: () => ({ sessionId: session.opened.sessionId, source: session.source, serial: session.serial }),
         // A temporary consumer pause cannot revoke pending literal settlement.
         // Only the reviewed placement conflict blocks new native visual actions.
-        editable: () => !bodyCloseFrozen && !sourceConsumerNeedsComparison(doc.session.opened, doc.comparisonTarget) && doc.mode !== "read" && !readOnlySource(doc), request: request => api("/api/edit", request),
+        editable: () => !bodyCloseParticipant.frozen && !sourceConsumerNeedsComparison(doc.session.opened, doc.comparisonTarget) && doc.mode !== "read" && !readOnlySource(doc), request: request => api("/api/edit", request),
         onState: () => {
             if (!doc)
                 return;
@@ -3227,10 +3251,10 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
             }>("/api/data/schema", { root: session.opened.root })).schema);
         }),
         openDefinition: async (owner) => libraryCloseActivity.run(async () => {
-            await acceptResolvedDocument(await api<OpenedDocument>("/api/data/open", { root: session.opened.root, entityKey: owner, lifecycle: "live" }));
+            await openResolvedDocument(() => api<OpenedDocument>("/api/data/open", { root: session.opened.root, entityKey: owner, lifecycle: "live" }));
         }),
         basis: () => ({ sessionId: session.opened.sessionId, source: session.source, serial: session.serial, inputId: session.inputId }), mode: () => doc.mode,
-        editable: () => !bodyCloseFrozen && sourceConsumersAvailable(doc) && current === doc && doc.mode !== "read" && !readOnlySource(doc) && !doc.sourceTrashed && !writing.state.composing,
+        editable: () => !bodyCloseParticipant.frozen && sourceConsumersAvailable(doc) && current === doc && doc.mode !== "read" && !readOnlySource(doc) && !doc.sourceTrashed && !writing.state.composing,
         request: (path, basis) => {
             if (!sourceConsumersAvailable(doc))
                 return Promise.reject(new UiError(uiMessage("shell.queryNoteLocationNeedsComparison")));
@@ -3311,7 +3335,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
             if (!lifecycle || !row.path)
                 throw new UiError(uiMessage("shell.queryRowExactNavigationMissing"));
             if (row.entityKey)
-                await acceptResolvedDocument(await api<OpenedDocument>("/api/data/open", { root: session.opened.root, entityKey: row.entityKey, lifecycle, ...(lifecycle === "trash" ? { revision: row.revision } : {}) }));
+                await openResolvedDocument(() => api<OpenedDocument>("/api/data/open", { root: session.opened.root, entityKey: row.entityKey, lifecycle, ...(lifecycle === "trash" ? { revision: row.revision } : {}) }));
             else if (lifecycle === "live")
                 await openDocument(row.path, session.opened.root);
             else
@@ -3325,9 +3349,10 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         }, changed: async () => libraryCloseActivity.run(async () => {
             doc.session.projection = null; doc.renderGeneration++; doc.queries.invalidate(); await compile(doc);
         }) });
-    doc = { navigationKey: opened.sessionId, session, editor, writing, queries, mode, authoringAssets, draftChain: Promise.resolve(), draftFailure: null, rendering: 0, renderGeneration: 0, scroll: {}, layout: "continuous", deferredProjection: new DeferredPaint() };
-    installWritingContext(editor, writing, () => current === doc && !bodyCloseFrozen && !readOnlySource(doc) && sourceConsumersAvailable(doc) && doc.mode !== "read",
-        text => toast(text, true), insertEverydayQuery, async () => workspaceTools.annotateSelection(), () => libraryCloseActivity.run(() => extractNote(doc)));
+    doc = { navigationKey: opened.sessionId, session, editor, writing, queries, mode, lastEditingMode: mode === "read" ? "source" : mode, authoringAssets, draftChain: Promise.resolve(), draftFailure: null, rendering: 0, renderGeneration: 0, scroll: {}, layout: "continuous", deferredProjection: new DeferredPaint() };
+    if (!linuxControlledAuthor)
+        installWritingContext(editor, writing, () => current === doc && !bodyCloseParticipant.frozen && !readOnlySource(doc) && sourceConsumersAvailable(doc) && doc.mode !== "read",
+            text => toast(text, true), insertEverydayQuery, async () => workspaceTools.annotateSelection(), () => libraryCloseActivity.run(() => extractNote(doc)));
 
     workspaceTools.assertLibraryChange(inventory);
     documents.push(doc);
@@ -3336,107 +3361,62 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         activeSourceOrigin = null;
         renderSidebar();
         renderContent();
-        void workspaceTools.selectedDocumentChanged().catch(showError);
+        if (!linuxControlledAuthor) void workspaceTools.selectedDocumentChanged().catch(showError);
         scheduleRender(doc, 0);
         if (session.recovered) toast(uiMessage("shell.lastUnsavedDraftRecovered"));
     } else renderTabs();
     return doc;
 }
 async function activateDocument(doc: LiveDocument): Promise<void> {
-    const finishNativeActivity = libraryCloseActivity.begin();
-    let fresh: OpenedDocument | null = null;
-    try {
-        const initialNavigation = navigationContexts.get(doc);
-        workspaceTools.assertLibraryChange(initialNavigation ? initialNavigation.inventory : inventory);
-        const generation = ++navigationGeneration;
-        const activeLibrary = inventory;
-        if (doc.sourceTrashed && activeLibrary && activeLibrary.workspaceId === doc.session.opened.workspaceId && activeLibrary.entries.some(entry => entry.identityStatus === "admitted" && entry.nodeId === doc.session.opened.nodeId)) {
-            await prepareSwitch();
-            await acceptResolvedDocument(await api<OpenedDocument>("/api/data/open", { root: activeLibrary.root, entityKey: `weftext-node://${doc.session.opened.workspaceId}/${doc.session.opened.nodeId}` }));
-            return;
-        }
-        if (current === doc)
-            return;
-        await prepareSwitch();
-        if (generation !== navigationGeneration)
-            return;
-        const prior = doc.session.opened;
-        try {
-            fresh = await api<OpenedDocument>("/api/open", { sessionId: prior.sessionId });
-        } catch (error) {
-            doc.session.error = joinUiText([uiMessage("shell.originalFileSessionUnavailable"), error instanceof Error ? errorUiText(error) : String(error)]);
-            // An entity lookup can only supply a comparison after losing the
-            // original Session, never another producer for this editor.
-            if (prior.nodeId && prior.workspaceId && !readOnlySource(doc)) {
-                try {
-                    fresh = await api<OpenedDocument>("/api/data/open", { root: prior.root, entityKey: `weftext-node://${prior.workspaceId}/${prior.nodeId}` });
-                } catch { /* leave the original local input untouched */ }
+    await runLocalNavigation(attempt => selectDocument(attempt, doc));
+}
+function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<LiveDocument | undefined> {
+    return selectLocalDocument(attempt, doc, {
+        alive: target => documents.includes(target),
+        current: () => current,
+        inventory: () => inventory,
+        saved: target => navigationContexts.get(target),
+        assertLibraryChange: next => workspaceTools.assertLibraryChange(next),
+        prepare: prepareSwitch,
+        request: api,
+        readOnly: readOnlySource,
+        resolveNavigation,
+        setComparison: (target, opened) => openedSessions.setComparison(target, opened),
+        persistDraft,
+        publish: (target, saved) => {
+            if (flowScroll && flowHasProjection && current)
+                current.scroll[current.mode] = flowScroll.scrollTop;
+            if (saved) navigationContexts.set(target, saved);
+            current = target;
+            restoreNavigation(target);
+            if (target.mode === "write")
+                target.writing.restoreNavigationFocus();
+            activeSourceOrigin = null;
+            renderSidebar();
+            renderContent();
+            void workspaceTools.selectedDocumentChanged().catch(showError);
+            if (saved) {
+                const tree = sidebar.querySelector(".file-tree");
+                if (tree) tree.scrollTop = saved.scroll;
             }
-        }
-        if (generation !== navigationGeneration)
-            return;
-        const retained = navigationContexts.get(doc);
-        const saved = retained ? { ...retained, collapsed: [...retained.collapsed] } : undefined;
-        if (saved?.inventory) {
-            const before = saved.inventory, latest = await api<Inventory>("/api/library/open", { path: before.root });
-            if (generation !== navigationGeneration)
-                return;
-            workspaceTools.assertLibraryChange(latest);
-            saved.inventory = latest;
-        }
-        workspaceTools.assertLibraryChange(saved ? saved.inventory : inventory);
-        if (fresh?.sessionId === prior.sessionId && fresh.source === doc.session.baseSource) {
-            doc.session.opened = fresh;
-            doc.session.acknowledgeSave(fresh.source, fresh.baseId, fresh.path);
-            doc.sourceTrashed = false;
-            doc.editor.clearTokens();
-            doc.queries.invalidate();
-            doc.session.projection = null;
-            await persistDraft(doc);
-        }
-        else if (fresh) {
-            doc.externalSource = fresh.source;
-            setComparisonTarget(doc, fresh);
-            doc.session.error = uiMessage("shell.returnTargetDiskChanged");
-        }
-        if (generation !== navigationGeneration)
-            return;
-        workspaceTools.assertLibraryChange(saved ? saved.inventory : inventory);
-        if (flowScroll && flowHasProjection && current)
-            current.scroll[current.mode] = flowScroll.scrollTop;
-        if (saved) navigationContexts.set(doc, saved);
-        current = doc;
-        restoreNavigation(doc);
-        if (doc.mode === "write")
-            doc.writing.restoreNavigationFocus();
-        activeSourceOrigin = null;
-        renderSidebar();
-        renderContent();
-        void workspaceTools.selectedDocumentChanged().catch(showError);
-        if (saved) {
-            const tree = sidebar.querySelector(".file-tree");
-            if (tree)
-                tree.scrollTop = saved.scroll;
-        }
-        if (["source", "styled"].includes(doc.mode))
-            doc.editor.view.focus();
-        if (!doc.session.projectionCurrent)
-            scheduleRender(doc, 0);
-    } finally {
-        try { if (fresh && !ownsOpenedSession(fresh.sessionId)) await releaseOpenedSession(fresh.sessionId); }
-        finally { finishNativeActivity(); }
-    }
+            if (["source", "styled"].includes(target.mode))
+                target.editor.view.focus();
+            if (!target.session.projectionCurrent)
+                scheduleRender(target, 0);
+        },
+    });
 }
 async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
+    if (linuxControlledAuthor && (!linuxManagedSave || doc !== current || path !== undefined)) return;
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
-        if (bodyCloseFrozen)
+        if (bodyCloseParticipant.frozen)
             throw new UiError(uiMessage("shell.closeSaveFrozen"));
         if (historyPanel.hasPending(historyContext(doc))) { toast(uiMessage("shell.historyRestoreBeforeSave"), true); return; }
         if (doc.session.savePending)
             return;
-        if ((doc.sourceTrashed || readOnlySource(doc)) && !path) {
-            toast(uiMessage("shell.noteRecycledRestoreOrSaveAs"), true);
+        if ((trashedSource(doc) || readOnlySource(doc)) && !path) {
+            toast(trashedSource(doc) ? uiMessage("shell.noteRecycledRestoreOrSaveAs") : uiMessage("shell.fileReadOnlyCannotOverwrite"), true);
             return;
         }
         if (doc.writing.state.composing) {
@@ -3459,6 +3439,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
         if (doc.session.opened.recoveredDraftConflict && !path) {
             doc.session.savePending = false;
             refreshChrome();
+            if (linuxControlledAuthor) throw new ApiError("draftConflict", uiMessage("shell.recoveredDraftDiskConflict"));
             await showDraftComparison(doc);
             return;
         }
@@ -3481,6 +3462,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             }
             if (doc.session.source !== source || doc.session.serial !== serial) {
                 doc.session.savePending = false;
+                if (linuxControlledAuthor) refreshChrome();
                 throw new UiError(uiMessage("shell.saveQueryReservationInputChanged"));
             }
         }
@@ -3505,18 +3487,24 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             if (!originalCommitted(receipt)) throw new ApiError(receipt.status, uiMessage("shell.saveUnconfirmedDraftRetained"));
             receiptReceived = true;
             request.receipt = receipt;
-            if (receipt.document) unadopted.add(receipt.document.sessionId);
+            if (receipt.document && !linuxControlledAuthor) unadopted.add(receipt.document.sessionId);
             if (doc.lastSave !== request || doc.session.opened.sessionId !== (request.deliverySessionId ?? request.sessionId)) {
                 doc.lastSave = request;
                 throw new ApiError("committedDeliveryPending", uiMessage("shell.commitSessionChangedAwaitOriginalResult"));
             }
             if (receipt.recoveryIssue)
                 toast(uiMessage("shell.savedRecoveryUpdateUnavailable"), true);
-            workspaceTools.invalidateLibraryEnvironment(doc.session.opened.root);
+            if (linuxControlledAuthor) {
+                if (receipt.documentError) throw new UiError(apiErrorUiText(receipt.documentError));
+            } else if (request.path) {
+                workspaceTools.invalidateLibraryEnvironment(doc.session.opened.root);
+            } else {
+                workspaceTools.noteSaved(doc.session.opened.root, { sessionId: request.sessionId, source: request.source });
+            }
             let delivered = receipt.document;
             // Status can supply an independent comparison. A known adopted
             // writer must be freshly qualified under its original Session.
-            if ((!request.path || request.deliverySessionId) && delivered?.sessionId !== doc.session.opened.sessionId) {
+            if (!linuxControlledAuthor && (!request.path || request.deliverySessionId) && delivered?.sessionId !== doc.session.opened.sessionId) {
                 const prior = doc.session.opened;
                 try {
                     const original = await api<OpenedDocument>("/api/open", { sessionId: prior.sessionId });
@@ -3525,7 +3513,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
                         throw new UiError(uiMessage("shell.savedBasisChangedCheckDisk"));
                     delivered = original;
                 } catch (error) {
-                    if (delivered) { setComparisonTarget(doc, delivered); doc.externalSource = delivered.source; }
+                    if (delivered) { openedSessions.setComparison(doc, delivered); doc.externalSource = delivered.source; }
                     throw error;
                 }
             }
@@ -3533,7 +3521,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
                 // The original physical creation must deliver its actual fresh Core Session.
                 const opened = delivered;
                 if (!opened || receipt.documentError || receipt.documentSourceMatchesCommit !== true || opened.path !== receipt.path || !canRebindSaveAs(request.source, opened)) {
-                    if (opened) { setComparisonTarget(doc, opened); doc.externalSource = opened.source; }
+                    if (opened) { openedSessions.setComparison(doc, opened); doc.externalSource = opened.source; }
                     throw new UiError(uiMessage("shell.saveAsOriginalPhysicalDeliveryPending"));
                 }
                 await doc.writing.settleForSessionChange();
@@ -3551,9 +3539,9 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             else {
                 if (delivered) await doc.writing.settleForSessionChange();
                 if (!delivered || receipt.documentError || receipt.documentSourceMatchesCommit !== true || !rebindCommittedSave(doc.session, { ...request, sessionId: request.deliverySessionId ?? request.sessionId }, delivered)) {
-                    if (delivered) {
+                    if (delivered && !linuxControlledAuthor) {
                         doc.externalSource = delivered.source;
-                        setComparisonTarget(doc, delivered);
+                        openedSessions.setComparison(doc, delivered);
                     }
                     throw new ApiError("committedDeliveryPending", uiMessage("shell.savedBasisChangedCheckDisk"));
                 }
@@ -3563,8 +3551,8 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
                 scheduleRender(doc, 0);
             }
             await persistDraft(doc);
-            await retireHandedOffWriters(doc);
-            if (inventory) {
+            await openedSessions.retireHandedOffWriters(doc);
+            if (!linuxControlledAuthor && inventory) {
                 const next = await api<Inventory>("/api/library/open", { path: inventory.root });
                 workspaceTools.assertLibraryChange(next);
                 inventory = next;
@@ -3578,9 +3566,9 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             doc.lastSave = undefined;
             // The new target's input is durable and owns this editor now.
             // Retire the old handle while retaining its original Draft/facts.
-            await retireHandedOffWriters(doc);
+            await openedSessions.retireHandedOffWriters(doc);
             if (doc === current) { renderSidebar(); refreshChrome(); }
-            if (doc.session.opened.kind === "managed" && doc.session.opened.workspaceId && doc.session.opened.nodeId)
+            if (!linuxControlledAuthor && doc.session.opened.kind === "managed" && doc.session.opened.workspaceId && doc.session.opened.nodeId)
                 libraryResume.remember(doc.session.opened.workspaceId, doc.session.opened.nodeId, "saved");
             toast(doc.session.dirty ? uiMessage("shell.savedLaterInputInDraft") : uiMessage("shell.savedSentence"), false);
             if (querySaveNotice) toast(uiMessage("shell.savedQueriesNotRunnable"), true);
@@ -3589,7 +3577,8 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             const failure = fileSaveFailure(error, receiptReceived, !!doc.lastSave);
             if (failure.clearAttempt)
                 doc.lastSave = undefined;
-            doc.session.error = failure.error;
+            const deliveryError = linuxControlledAuthor && doc.lastSave?.receipt?.documentError;
+            doc.session.error = deliveryError ? apiErrorUiText(deliveryError) : failure.error;
             if (error instanceof ApiError && error.currentSource != null)
                 doc.externalSource = error.currentSource;
             if (doc === current)
@@ -3597,7 +3586,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             throw error;
         }
         finally {
-            retireUnownedSessions(...unadopted);
+            openedSessions.retireUnowned(...unadopted);
             doc.session.savePending = false;
             if (doc === current) { if (request.path || retry) renderContent(); else refreshChrome(); }
         }
@@ -3636,7 +3625,7 @@ async function endSaveAsDelivery(doc: LiveDocument, request: NonNullable<LiveDoc
         if (doc.session.savePending || doc.lastSave !== request || !request.path || !request.receipt || !["saved", "committed"].includes(request.receipt.status)) throw new UiError(uiMessage("shell.confirmedSaveAsRequiredToEnd"));
         await doc.writing.settleForSessionChange(); await persistDraft(doc);
         if (doc.lastSave !== request || doc.session.savePending) throw new UiError(uiMessage("shell.saveStateChangedOriginalRetained"));
-        request.deliveryEnded = true; doc.session.error = null; setComparisonTarget(doc, undefined); doc.externalSource = undefined;
+        request.deliveryEnded = true; doc.session.error = null; openedSessions.setComparison(doc, undefined); doc.externalSource = undefined;
         if (doc === current) renderContent();
         toast(uiMessage("shell.saveAsDeliveryEndedNotice"));
     } finally { finishNativeActivity(); }
@@ -3736,7 +3725,7 @@ async function showDraftComparison(doc = current): Promise<void> {
         await doc.writing.settleForSessionChange();
         if (doc.session.opened.sessionId !== confirmed.sessionId || doc.session.source !== confirmed.source || doc.session.serial !== confirmed.serial || doc.session.inputId !== confirmed.inputId || doc.editor.generation !== confirmed.generation) {
             doc.session.opened.recoveredDraftVariants = [...(doc.session.opened.recoveredDraftVariants ?? []), { path: fresh.path, baseSource: fresh.source, source: result.source, baseKnown: true }];
-            setComparisonTarget(doc, fresh);
+            openedSessions.setComparison(doc, fresh);
             await persistDraft(doc);
             doc.session.error = uiMessage("shell.mergeConfirmationNewInput");
             if (doc === current)
@@ -3757,13 +3746,39 @@ async function showDraftComparison(doc = current): Promise<void> {
         doc.editor.apply(0, doc.editor.source.length, result.source);
         if (installDiskView && fresh.viewInputId) { doc.session.inputId = fresh.viewInputId; doc.editor.authorInputId = fresh.viewInputId; }
         await persistDraft(doc);
-        await retireHandedOffWriters(doc);
-        setComparisonTarget(doc, undefined);
+        await openedSessions.retireHandedOffWriters(doc);
+        openedSessions.setComparison(doc, undefined);
         workspaceTools.documentChanged();
         scheduleRender(doc, 0);
         renderContent();
         toast(result.action === "discardRecovered" ? uiMessage("shell.diskVersionAppliedRecoveryKept") : uiMessage("shell.explicitMergeApplied"));
-    } finally { retireUnownedSessions(received?.sessionId); finishNativeActivity(); }
+    } finally { openedSessions.retireUnowned(received?.sessionId); finishNativeActivity(); }
+}
+function recoveryStateText(state: string): UiText {
+    const labels: Record<string, UiText> = {
+        before: uiMessage("shell.recoveryCompleteBefore"),
+        knownBefore: uiMessage("shell.recoveryCompleteBefore"),
+        after: uiMessage("shell.recoveryCompletePlanned"),
+        knownAfter: uiMessage("shell.recoveryCompletePlanned"),
+        knownIntermediate: uiMessage("shell.recoveryConfirmedIntermediate"),
+        mixedKnown: uiMessage("shell.recoveryPartialAllFilesConfirmed"),
+        thirdState: uiMessage("shell.recoveryOtherChanges"),
+        unavailable: uiMessage("shell.recoveryUnreadable"),
+        prepared: uiMessage("shell.recoveryStatusPrepared"),
+        committed: uiMessage("shell.recoveryStatusCommitted"),
+        resolved: uiMessage("shell.recoveryStatusResolved"),
+        pending: uiMessage("shell.recoveryStatusReview"),
+    };
+    return Object.hasOwn(labels, state) ? labels[state] : uiMessage("shell.recoveryStatusReview");
+}
+function appendRecoveryDescription(container: HTMLElement, description: RecoveryInfo["description"]): void {
+    container.append(el("p", "field-help", description.explanation));
+    if (!description.diagnostics.length && !description.causes.length && !description.details)
+        return;
+    const details = el("details", "recovery-member");
+    details.append(el("summary", "", uiMessage("common.originalDiagnostic")),
+        el("p", "field-help", coreDescriptionUiText(description)));
+    container.append(details);
 }
 async function showRecovery(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
@@ -3780,7 +3795,9 @@ async function showRecovery(): Promise<void> {
                 form.append(el("p", "recovery-empty", uiMessage("shell.noPendingFileOperations")));
             for (const record of recoveries) {
                 const item = el("div", "recovery-item");
-                item.append(el("strong", "", record.path), el("p", "", coreDescriptionUiText(record.description)), el("span", "", displayMessage("shell.operationStatus", { p0: uiDisplayParameter(record.status) })));
+                item.append(el("strong", "", record.path));
+                appendRecoveryDescription(item, record.description);
+                item.append(el("span", "", recoveryStateText(record.status)));
                 const inspect = button(uiMessage("shell.compareAndResolve"), async () => libraryCloseActivity.run(async () => {
                     await inspectRecovery(record.operationId); setUiText(inspect, uiMessage("shell.viewAgain"));
                 }), "button-secondary compact");
@@ -3796,15 +3813,15 @@ async function inspectRecovery(id: string): Promise<void> {
     try {
         const record = await api<RecoveryInfo>("/api/recovery/inspect", { operationId: id });
         const decision = await modal<string>(uiMessage("shell.inspectFileRecovery"), uiMessage("shell.inspectFileRecoveryDescription"), (form, close) => {
-            form.append(el("p", "field-help", () => `${record.path}\n${uiTextValue(coreDescriptionUiText(record.description))}`));
-            const states: Record<string, UiText> = { knownBefore: uiMessage("shell.recoveryCompleteBefore"), knownAfter: uiMessage("shell.recoveryCompletePlanned"), knownIntermediate: uiMessage("shell.recoveryConfirmedIntermediate"), mixedKnown: uiMessage("shell.recoveryPartialAllFilesConfirmed"), thirdState: uiMessage("shell.recoveryOtherChanges"), unavailable: uiMessage("shell.recoveryUnreadable") };
+            form.append(el("p", "field-help", record.path));
+            appendRecoveryDescription(form, record.description);
             if (record.coherence)
-                form.append(el("p", "field-help", states[record.coherence] ?? record.coherence));
+                form.append(el("p", "field-help", recoveryStateText(record.coherence)));
             if (record.members?.length) {
                 for (const member of record.members) {
                     const details = el("details", "recovery-member");
                     details.open = true;
-                    details.append(el("summary", "", () => `${uiTextValue(member.path)}${uiTextValue(member.targetPath ? ` → ${member.targetPath}` : "")} · ${uiTextValue(states[member.state] ?? member.state)}`));
+                    details.append(el("summary", "", () => `${uiTextValue(member.path)}${uiTextValue(member.targetPath ? ` → ${member.targetPath}` : "")} · ${uiTextValue(recoveryStateText(member.state))}`));
                     const columns = el("div", "comparison recovery-comparison");
                     for (const [label, image] of [[uiMessage("shell.preOperationContent"), member.before], [uiMessage("shell.plannedContent"), member.after], [uiMessage("shell.currentContent"), member.current]] as const) {
                         const pane = el("div", "field-label");
@@ -3930,20 +3947,20 @@ async function insertLink(): Promise<void> {
     } finally { finishNativeActivity(); }
 }
 async function navigateLink(target: string): Promise<void> {
-    const finishNativeActivity = libraryCloseActivity.begin();
-    try {
-        if (!current)
-            return;
+    const originatingDocument = current;
+    if (!originatingDocument) return;
+    let fragment: string | undefined;
+    await runLocalNavigation(async attempt => {
+        const stillCurrent = () => current === originatingDocument && attempt.isCurrent();
         if (target.startsWith("#")) {
             const anchor = renderHost?.querySelector(`#${CSS.escape(`native-${target.slice(1)}`)}`);
             if (anchor) {
-                current.readingReturn = undefined;
+                originatingDocument.readingReturn = undefined;
                 anchor.scrollIntoView({ block: "center", behavior: "smooth" });
                 return;
             }
             throw new UiError(uiMessage("shell.previewAnchorMissing"));
         }
-        const originatingDocument = current;
         const result = await api<{
             path?: string;
             root?: string;
@@ -3959,7 +3976,8 @@ async function navigateLink(target: string): Promise<void> {
                 rectangle?: import("./media-selection").MediaRectangle;
                 textRange?: {from: number; to: number};
             };
-        }>("/api/link/resolve", { sessionId: current.session.opened.sessionId, target });
+        }>("/api/link/resolve", { sessionId: originatingDocument.session.opened.sessionId, target });
+        if (!stillCurrent()) return;
         if (result.externalUrl) {
             await modal<void>(uiMessage("shell.openExternalLink"), result.externalUrl, (form, close) => { const link = el("a", "button-primary", uiMessage("shell.openInBrowser")); link.href = result.externalUrl!; link.target = "_blank"; link.rel = "noopener noreferrer"; form.append(link, button(uiMessage("common.cancel"), () => close(null), "button-secondary")); });
         }
@@ -3968,29 +3986,26 @@ async function navigateLink(target: string): Promise<void> {
                 throw new UiError(uiMessage("shell.resourceLinkExactIdentityMissing"));
             if (result.fragment && result.resourceFragment?.status !== "found")
                 throw new UiError(uiMessage("mediaSelection.exactPdfPageUnavailable"));
-            if (current !== originatingDocument) return;
-            const owner = await api<OpenedDocument>("/api/data/open", { root: result.root, entityKey: result.ownerEntityKey });
-            if (current !== originatingDocument) { retireUnownedSessions(owner.sessionId); return; }
-            try {
-                workspaceTools.openResource(owner, { resource: result.resourceRef, revision: result.revision, ...(result.resourceFragment?.status === "found" ? {pageIndex: result.resourceFragment.pageIndex, rectangle: result.resourceFragment.rectangle, textRange: result.resourceFragment.textRange} : {}) }, () => retireUnownedSessions(owner.sessionId));
-            } catch (error) { retireUnownedSessions(owner.sessionId); throw error; }
+            const owner = attempt.track(await api<OpenedDocument>("/api/data/open", { root: result.root, entityKey: result.ownerEntityKey }));
+            if (!stillCurrent()) return;
+            workspaceTools.openResource(owner, { resource: result.resourceRef, revision: result.revision, ...(result.resourceFragment?.status === "found" ? {pageIndex: result.resourceFragment.pageIndex, rectangle: result.resourceFragment.rectangle, textRange: result.resourceFragment.textRange} : {}) }, () => openedSessions.retireUnowned(owner.sessionId));
+            attempt.transfer(owner);
         }
         else if (result.entityKey) {
-            const opened = await api<OpenedDocument>("/api/data/open", { root: result.root, entityKey: result.entityKey });
-            await acceptResolvedDocument(opened);
-            if (current && result.fragment) {
-                current.pendingFragment = result.fragment;
-                scrollFragment(current);
-            }
+            const opened = attempt.track(await api<OpenedDocument>("/api/data/open", { root: result.root, entityKey: result.entityKey }));
+            if (!stillCurrent()) return;
+            fragment = result.fragment;
+            return resolveNavigation(attempt, opened);
         }
         else if (result.path) {
-            await openDocument(result.path, result.root);
-            if (current && result.fragment) {
-                current.pendingFragment = result.fragment;
-                scrollFragment(current);
-            }
+            fragment = result.fragment;
+            return navigatePath(attempt, result.path, result.root);
         }
-    } finally { finishNativeActivity(); }
+    }, doc => {
+        if (!fragment) return;
+        doc.pendingFragment = fragment;
+        scrollFragment(doc);
+    });
 }
 function scrollFragment(doc: LiveDocument): void {
     if (doc !== current || !doc.pendingFragment || !doc.session.projectionCurrent || !renderHost)
@@ -4012,6 +4027,7 @@ async function bootstrap(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         try {
+            if (linuxControlledAuthor && !nativeSurface.isNative) throw new UiError(uiMessage("error.nativeLocalUnavailable"));
             const result = await api<{
                 library?: Inventory | null;
                 inventory?: Inventory | null;
@@ -4026,8 +4042,20 @@ async function bootstrap(): Promise<void> {
             recoveries = result.recoveries ?? [];
             startupError = result.initialDocumentError ? apiErrorUiText(result.initialDocumentError) : null;
             if (result.initialDocument && !documents.length) {
+                if (linuxControlledAuthor && (result.initialDocument.kind !== "managed" || !result.initialDocument.workspaceId
+                    || !result.initialDocument.nodeId || result.initialDocument.readOnly))
+                    throw new UiError(uiMessage("error.invalidResponse"));
+                if (linuxControlledAuthor) {
+                    linuxManagedSave = await nativeLocalTransport()?.offers([
+                        { path: "/api/save", kind: "save", method: "post" },
+                        { path: "/api/operations/status", kind: "operationStatus", method: "post" },
+                        { path: "/api/operations/settle", kind: "operationSettle", method: "post" },
+                        { path: "/api/query/definition/pending", kind: "queryDefinitionPending", method: "post" },
+                    ]) ?? false;
+                    if (linuxManagedSave) headerActions.append(headerSave);
+                }
                 addDocument(result.initialDocument);
-                try {
+                if (!linuxControlledAuthor) try {
                     const initialInventory = await api<Inventory>("/api/library/open", { path: result.initialDocument.root });
                     workspaceTools.assertLibraryChange(initialInventory);
                     inventory = initialInventory;
@@ -4040,17 +4068,19 @@ async function bootstrap(): Promise<void> {
         }
         renderSidebar();
         renderContent();
-        if (!startupError)
+        if (!startupError && !linuxControlledAuthor)
             void ensureOfflineFonts().catch(error => toast(displayMessage("shell.offlineFontsIncomplete", { p0: uiDisplayParameter(error instanceof Error ? errorUiText(error) : String(error)) }), true));
     } finally { finishNativeActivity(); }
 }
 window.addEventListener("beforeunload", event => {
+    if (linuxControlledAuthor && bodyCloseParticipant.frozen) return;
     if (documents.some(doc => doc.session.dirty || pendingSave(doc) || doc.draftFailure || doc.writing.state.pending)) {
         event.preventDefault();
         event.returnValue = "";
     }
 });
 content.addEventListener("contextmenu", event => {
+    if (linuxControlledAuthor) return;
     if (!(event.target instanceof Element) || !event.target.closest(".flow-document") || event.target.closest("input,textarea,a,button,[contenteditable=true]"))
         return;
     if (current?.mode === "read") {
@@ -4064,10 +4094,33 @@ content.addEventListener("contextmenu", event => {
     openEverydayMenu(uiMessage("shell.currentBodyActions"), everydayWritingCommands(current?.writing, !!current && sourceConsumersAvailable(current) && !readOnlySource(current) && !current.editor.composing, insertEverydayQuery), toast, false);
 });
 document.addEventListener("keydown", event => {
+    if (linuxControlledAuthor || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        current?.editor.composing || current?.writing.state.composing || (event.target instanceof Element && event.target.closest("dialog")))
+        return;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || !event.shiftKey || event.key.toLowerCase() !== "f")
+        return;
+    // Reserve the library command before CodeMirror can consume its local search shortcut.
+    event.preventDefault();
+    event.stopPropagation();
+    if (!inventory?.workspaceId) {
+        toast(uiMessage("shell.openLibraryFirst"));
+        return;
+    }
+    try { workspaceTools.findInLibrary(); }
+    catch (error) { showError(error); }
+}, { capture: true });
+document.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229 || current?.editor.composing || current?.writing.state.composing)
         return;
     if (event.target instanceof Element && event.target.closest("dialog"))
         return;
+    if (linuxControlledAuthor) {
+        if (linuxManagedSave && current && !event.defaultPrevented && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+            event.preventDefault();
+            void saveDocument(current).catch(showError);
+        }
+        return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
         event.preventDefault();
         if (event.shiftKey)
@@ -4141,13 +4194,21 @@ nativeSurface.register("library-author-owners", {
     thaw: thawLibraryClose,
 });
 nativeSurface.listen(message => {
+    if (linuxControlledAuthor) {
+        if (message.type === "close-cancelled") {
+            const committedDelivery = current && pendingSave(current) && documentCloseBaseId(current) !== undefined;
+            showError(new UiError(uiMessage(committedDelivery ? "shell.closeRecoveryUnconfirmed" : "native.closeBlocked")));
+        }
+        return;
+    }
     if (message.type === "reminder-activation") {
         const actionId = typeof message.actionId === "string" ? message.actionId : undefined;
         void libraryCloseActivity.run(async () => {
             let accepted = false;
             try {
                 if (typeof message.activationKey !== "string" || !actionId) throw new UiError(uiMessage("error.invalidResponse"));
-                await workspaceTools.activateReminder(message.activationKey);
+                const origin = localNavigation.active;
+                await workspaceTools.activateReminder(message.activationKey, () => localNavigation.active === origin);
                 accepted = true;
             } catch (error) { showError(error); }
             finally { if (actionId) nativeSurface.post({ type: "action-delivered", actionId, accepted }); }
@@ -4169,8 +4230,8 @@ nativeSurface.listen(message => {
         try {
             if (!opened || [opened.sessionId, opened.source, opened.baseId, opened.path, opened.root].some(value => typeof value !== "string"))
                 throw new UiError(uiMessage("error.invalidResponse"));
-            await acceptResolvedDocument(opened);
-            accepted = ownsOpenedSession(opened.sessionId);
+            const outcome = await acceptResolvedDocument(opened);
+            accepted = outcome.kind === "adopted" && openedSessions.owns(opened.sessionId);
             if (!accepted) throw new UiError(uiMessage("shell.closeBasisChanged"));
         } catch (error) { showError(error); }
         finally { if (deliveryId) nativeSurface.post({ type: "document-delivered", deliveryId, accepted }); }
@@ -4191,7 +4252,7 @@ function mountWorkspaceRibbon(): void {
         timeline: button(uiMessage("shell.timeline"), () => historyPanel.open(), "text-button"),
     };
     ribbon.setGroup("file", "document", uiMessage("localChrome.document"), [documentFileControls.saveAs, documentFileControls.recognition, documentFileControls.timeline, button(uiMessage("shell.recoveryRecords"), showRecovery, "text-button", "undo")]);
-    ribbon.setGroup("file", "preferences", uiMessage("localChrome.preferences"), [interfaceLocale.element]);
+    if (interfaceLocale) ribbon.setGroup("file", "preferences", uiMessage("localChrome.preferences"), [interfaceLocale.element]);
     ribbon.setGroup("view", "layouts", uiMessage("projectRow.layouts"), [
         button(uiMessage("projectRow.writingLayout"), () => dock.applyLayout("writing"), "text-button"),
         button(uiMessage("projectRow.researchLayout"), () => dock.applyLayout("research"), "text-button"),
@@ -4202,9 +4263,21 @@ function mountWorkspaceRibbon(): void {
         button(uiMessage("shell.insertEmbeddedQuery"), insertEverydayQuery, "text-button"),
     ]);
 }
-mountWorkspaceRibbon();
-installSelectionReview(range => current?.mode === "read" && current.layout === "continuous" ? null : reviewCurrentSelection(range), showError);
+if (linuxControlledAuthor) {
+    headerSaveState.setAttribute("role", "status");
+    shell.style.gridTemplateColumns = "minmax(0, 1fr)";
+    for (const element of [dock.left, dock.right, headerSidebarToggle, everydayBar, headerHome, headerSave, ribbon.element, workPanel.element, workPanel.statusButton])
+        element.remove();
+} else {
+    mountWorkspaceRibbon();
+    installSelectionReview(range => current?.mode === "read" && current.layout === "continuous" ? null : reviewCurrentSelection(range), showError);
+}
 renderSidebar();
 renderContent();
-void bootstrap().then(() => { nativeSurface.markReady(); nativeStartupFinished = true; }).catch(error => { showError(error); nativeSurface.reportFailed(); });
+void bootstrap().then(() => {
+    if (linuxControlledAuthor && (startupError || documents.length !== 1))
+        throw new UiError(startupError ?? uiMessage("error.nativeLocalUnavailable"));
+    nativeSurface.markReady();
+    nativeStartupFinished = true;
+}).catch(error => { showError(error); nativeSurface.reportFailed(); });
 import { coreDescriptionUiText, engineDiagnosticUiText } from "./ui-diagnostics";

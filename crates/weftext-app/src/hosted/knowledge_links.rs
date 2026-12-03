@@ -810,6 +810,7 @@ fn capture(
 /// Resource fragments use metadata derived from these exact qualified bytes;
 /// a page-looking URI alone cannot certify a PDF page or acquire a writer.
 fn resource_fragments(captured: &Captured) -> Vec<knowledge::ResourceFragmentQualification> {
+    let resolver = knowledge::LinkResolver::new(&captured.inventory);
     let mut seen = BTreeSet::new();
     let mut metadata = BTreeMap::new();
     let mut out = vec![];
@@ -818,7 +819,7 @@ fn resource_fragments(captured: &Captured) -> Vec<knowledge::ResourceFragmentQua
         let scan = knowledge::native_links_bounded(&node.source, remaining, 1024 * 1024);
         remaining = remaining.saturating_sub(scan.links.len());
         for link in scan.links {
-            let resolution = knowledge::resolve_link(&link.target, node, &captured.inventory);
+            let resolution = resolver.resolve(&link.target, node);
             if let (Some(resource), Some(fragment)) = (resolution.resource, resolution.fragment) {
                 if !seen.insert((resource.clone(), fragment.clone())) {
                     continue;
@@ -975,13 +976,14 @@ async fn compile(state: &HostedState, captured: &mut Captured) {
     }
 }
 fn relevant_labels(captured: &Captured) -> BTreeSet<knowledge::NodeRef> {
+    let resolver = knowledge::LinkResolver::new(&captured.inventory);
     let mut relevant = BTreeSet::new();
     let mut remaining = MAX_EDGES;
     for source in &captured.inventory.nodes {
         let scan = knowledge::native_links_bounded(&source.source, remaining, 1024 * 1024);
         remaining = remaining.saturating_sub(scan.links.len());
         for link in scan.links {
-            let resolution = knowledge::resolve_link(&link.target, source, &captured.inventory);
+            let resolution = resolver.resolve(&link.target, source);
             if resolution.fragment.is_some()
                 && let Some(target) = resolution.target
             {

@@ -6,10 +6,21 @@ use std::{
     collections::BTreeMap,
     io::{Cursor, Read, Write},
 };
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use zip::{ZipArchive, ZipWriter, result::ZipError, write::SimpleFileOptions};
 
 pub(super) const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 pub(super) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+
+fn archive_error(error: ZipError) -> DocxError {
+    DocxError::new(
+        weftext_messages::ErrorDescription::new(weftext_messages::UiMessage::error_export_archive())
+            .diagnostic(
+                weftext_messages::DiagnosticOrigin::Dependency,
+                error.to_string(),
+            ),
+    )
+}
+
 pub(super) struct Package {
     pub parts: BTreeMap<String, Vec<u8>>,
     pub rels: Element,
@@ -25,36 +36,17 @@ impl Package {
                     weftext_messages::UiMessage::error_export_docx_package_archive_bytes_exceeded(),
                 )));
             }
-            let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| {
-                DocxError::new(
-                    weftext_messages::ErrorDescription::new(
-                        weftext_messages::UiMessage::error_export_archive(),
-                    )
-                    .diagnostic(
-                        weftext_messages::DiagnosticOrigin::Dependency,
-                        e.to_string(),
-                    ),
-                )
-            })?;
+            let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(archive_error)?;
             if zip.len() > 1024 {
                 return Err(DocxError::new(weftext_messages::ErrorDescription::new(
                     weftext_messages::UiMessage::error_export_docx_package_part_count_exceeded(),
                 )));
             }
+            zip.validate_header_consistency().map_err(archive_error)?;
             let mut total = 0u64;
             for i in 0..zip.len() {
-                let f = zip.by_index(i).map_err(|e| {
-                    DocxError::new(
-                        weftext_messages::ErrorDescription::new(
-                            weftext_messages::UiMessage::error_export_archive(),
-                        )
-                        .diagnostic(
-                            weftext_messages::DiagnosticOrigin::Dependency,
-                            e.to_string(),
-                        ),
-                    )
-                })?;
-                let name = f.name().to_owned();
+                let f = zip.by_index(i).map_err(archive_error)?;
+                let name = f.name().map_err(archive_error)?.into_owned();
                 if f.is_dir() {
                     continue;
                 }

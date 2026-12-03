@@ -295,6 +295,8 @@ pub enum RecoveryIdentity {
         handle_type: i32,
         handle: Vec<u8>,
     },
+    #[serde(skip)]
+    AndroidPrivate,
 }
 impl From<&FileIdentity> for RecoveryIdentity {
     fn from(identity: &FileIdentity) -> Self {
@@ -317,6 +319,7 @@ impl From<&FileIdentity> for RecoveryIdentity {
                 handle_type: *handle_type,
                 handle: handle.clone(),
             },
+            FileIdentity::AndroidPrivate { .. } => Self::AndroidPrivate,
         }
     }
 }
@@ -1016,17 +1019,20 @@ impl Core {
         published
     }
     pub(crate) fn commit_sequence(&self, id: &str) -> Result<u64> {
-        self.committed_record(id)?
-            .map(|record| record.commit_sequence)
-            .ok_or_else(|| {
-                CoreError::new(
-                    "identityPending",
-                    weftext_messages::UiMessage::error_core_backend_accepted_decision_missing(),
-                )
-            })
+        self.commit_sequence_if_present(id)?.ok_or_else(|| {
+            CoreError::new(
+                "identityPending",
+                weftext_messages::UiMessage::error_core_backend_accepted_decision_missing(),
+            )
+        })
+    }
+    pub(crate) fn commit_sequence_if_present(&self, id: &str) -> Result<Option<u64>> {
+        Ok(self
+            .committed_record(id)?
+            .map(|record| record.commit_sequence))
     }
     pub(crate) fn committed(&self, id: &str) -> Result<bool> {
-        Ok(self.committed_record(id)?.is_some())
+        Ok(self.commit_sequence_if_present(id)?.is_some())
     }
     pub(crate) fn committed_plans(&self) -> Result<Vec<&Plan>> {
         self.backend.check_path(&self.data_dir)?;
@@ -1556,6 +1562,62 @@ impl Core {
         result.description = UiMessage::recovery_current_files_retained().into();
         Ok(result)
     }
+
+    /// Retain the exact before/after image reviewed on the original managed
+    /// note. This writes only the original journal's resolution record.
+    pub fn resolve_managed_save_keep_current(
+        &mut self,
+        root: &Path,
+        path: &Path,
+        owner: &weftext_knowledge::NodeRef,
+        reviewed: &RecoveryInfo,
+    ) -> Result<()> {
+        let changed = || {
+            CoreError::new(
+                "recoveryChanged",
+                UiMessage::error_core_transaction_recovery_after_verification_changed_before_original_decision(),
+            )
+        };
+        let id = reviewed.operation_id.as_str();
+        let candidates = self.managed_note_save_candidates(root, path, owner, Some(id))?;
+        if !matches!(candidates.candidates.as_slice(), [candidate]
+            if candidate.disposition == ManagedSaveDisposition::RecoveryPending)
+        {
+            return Err(changed());
+        }
+        let plan = self.operations.get(id).ok_or_else(changed)?;
+        let before = plan.before.as_deref().ok_or_else(changed)?;
+        let expected = match reviewed.status.as_str() {
+            "before" => before,
+            "after" => plan.after.as_slice(),
+            _ => return Err(changed()),
+        };
+        if reviewed.path != plan.path
+            || reviewed.before_source.as_deref().map(str::as_bytes) != Some(before)
+            || reviewed.after_source.as_bytes() != plan.after
+            || reviewed.current_source.as_deref().map(str::as_bytes) != Some(expected)
+        {
+            return Err(changed());
+        }
+        let guard = ParentGuard::acquire(&self.backend, Path::new(&plan.path))?;
+        let mut file = guard.open_file(false, false)?;
+        let observed = stamp(&file)?;
+        if plan.identity.as_ref() != Some(&observed.identity)
+            || read_source(&mut file)? != expected
+            || stamp(&file)? != observed
+        {
+            return Err(changed());
+        }
+        // Recheck the entry without requesting a second exclusive data handle.
+        let named = guard.open_placement_file()?;
+        if stamp(&named)? != observed || self.committed(id)? || self.resolved(id)? {
+            return Err(changed());
+        }
+        // The original source guards remain held across publication under the
+        // Core lease, excluding concurrent controlled writes by this owner.
+        self.resolve_record(id, "keepCurrent")
+    }
+
     pub fn operation_status(&self, operation_id: &str) -> Result<RecoveryInfo> {
         self.inspect_recovery(operation_id)
     }
@@ -1835,6 +1897,65 @@ mod description_tests {
 #[cfg(all(test, windows))]
 mod journal_bucket_tests {
     use super::*;
+
+    #[test]
+    fn managed_keep_current_rechecks_original_review_at_the_journal_decision() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("private");
+        let root = tmp.path().join("library");
+        let mut core = Core::new(&data).unwrap();
+        core.create_library(&root).unwrap();
+        let note = core.create_note_fixture(&root, &root, "Note").unwrap();
+        let path = PathBuf::from(&note.path);
+        let owner = weftext_knowledge::NodeRef {
+            workspace_id: note.workspace_id.clone().unwrap(),
+            node_id: note.node_id.clone().unwrap(),
+        };
+        let after = format!("{}\nOriginal interrupted Save\n", note.source);
+        let id = fresh();
+        hosted::set_test_failpoint("sourceWritten");
+        assert_eq!(
+            core.save(SaveRequest {
+                operation_id: id.clone(),
+                session_id: note.session_id,
+                base_id: note.base_id,
+                source: after.clone(),
+            })
+            .unwrap_err()
+            .code,
+            "injectedFailure"
+        );
+        drop(core);
+        let mut core = Core::new(data).unwrap();
+        let observed = core.inspect_recovery(&id).unwrap();
+        assert_eq!(observed.status, "after");
+        fs::write(&path, &note.source).unwrap();
+        assert_eq!(
+            core.resolve_managed_save_keep_current(&root, &path, &owner, &observed)
+                .unwrap_err()
+                .code,
+            "recoveryChanged"
+        );
+        fs::write(&path, "third state").unwrap();
+        let third = core.inspect_recovery(&id).unwrap();
+        assert_eq!(third.status, "thirdState");
+        assert!(
+            core.resolve_managed_save_keep_current(&root, &path, &owner, &third)
+                .is_err()
+        );
+        assert!(!core.journal_path(&id, "resolution").exists());
+
+        fs::write(&path, &note.source).unwrap();
+        let current = core.inspect_recovery(&id).unwrap();
+        assert_eq!(current.status, "before");
+        core.resolve_managed_save_keep_current(&root, &path, &owner, &current)
+            .unwrap();
+        assert_eq!(
+            core.local_operation_status(&id).unwrap()["status"],
+            "resolved"
+        );
+        assert_eq!(fs::read(&path).unwrap(), note.source.as_bytes());
+    }
 
     #[test]
     fn flushed_resolution_residue_never_spends_pending_settlement_reservation() {

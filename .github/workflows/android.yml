@@ -1,0 +1,371 @@
+name: Android host compile checks
+
+on:
+  push:
+    branches: [main, 'test/android-host-*', 'test/android-emulator-*', 'test/android-engine-*', 'test/android-storage-capability-*']
+    paths: &android_paths
+      - 'platforms/android/**'
+      - 'scripts/android.py'
+      - 'scripts/test_android_entry.py'
+      - 'scripts/check_ci_checkout.py'
+      - 'docs/ANDROID*'
+      - '.github/workflows/android.yml'
+      - 'crates/weftext-frozen-worker-ffi/**'
+      - 'crates/weftext-app/src/frozen_worker.rs'
+      - 'crates/weftext-app/src/frozen_worker/**'
+      - 'crates/weftext-core/src/backend/android.rs'
+      - 'crates/weftext-core/examples/android_storage_capability.rs'
+  pull_request:
+    paths: *android_paths
+  workflow_dispatch:
+    inputs:
+      run_emulator:
+        description: Run the seven Android host probes on a fresh Ubuntu emulator
+        type: boolean
+        default: false
+      build_engine:
+        description: Build the isolated Android Engine AAR and instrumentation fixture
+        type: boolean
+        default: false
+      run_engine_emulator:
+        description: Build and exercise the isolated Engine fixture on a fresh API 35 x86_64 emulator
+        type: boolean
+        default: false
+      run_storage_capability:
+        description: Exercise the Core read capability on a fresh API 35 x86_64 emulator
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-host-compile:
+    name: AAR, lint, JVM tests and two-ABI instrumentation compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_EMULATOR_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-emulator-')) }}
+    steps:
+      - &android_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - &android_python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - &android_java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7'
+          verify-signature: true
+      - name: Verify Android entry contracts and sources
+        run: |
+          python -B scripts/test_android_entry.py
+          python -B scripts/android.py check
+      - &android_tools
+        name: Provision exact Android SDK packages and verified Gradle
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$tools"
+          mkdir "$tools/sdk"
+          cp -a "$ANDROID_HOME/licenses" "$tools/sdk/licenses"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" --sdk_root="$tools/sdk" --channel=0 --install \
+            'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' </dev/null
+          archive="$tools/gradle-8.13-bin.zip"
+          curl --fail --silent --show-error --location --retry 2 \
+            https://services.gradle.org/distributions/gradle-8.13-bin.zip --output "$archive"
+          printf '%s  %s\n' '20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78' "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$tools"
+      - name: Compile Android host and instrumentation
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fixture_args=()
+          if [[ "$ANDROID_EMULATOR_OPT_IN" == true ]]; then fixture_args+=(--retain-device-fixture); fi
+          python -B scripts/android.py ci-build \
+            --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" \
+            --ndk "$tools/sdk/ndk/28.2.13676358" \
+            --state-root "$RUNNER_TEMP/weftext-android-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --allow-dependency-downloads "${fixture_args[@]}"
+      - run: python -B scripts/check_ci_checkout.py
+      - name: Transfer exact test input to the opted-in emulator job
+        if: env.ANDROID_EMULATOR_OPT_IN == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/device-fixture/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Preserve compile receipt and log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
+            ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/gradle.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android-engine-compile:
+    name: Isolated Android Engine FFI and two-ABI fixture
+    if: (github.event_name == 'workflow_dispatch' && (inputs.build_engine || inputs.run_engine_emulator)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-engine-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      ANDROID_ENGINE_DEVICE_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_engine_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-engine-device-')) }}
+    steps:
+      - *android_checkout
+      - *android_python
+      - *android_java
+      - *android_tools
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build the same-checkout embedded frontend
+        run: |
+          npm --prefix app ci --ignore-scripts
+          npm --prefix app run build
+      - &android_rust
+        name: Provision the selected Rust compiler and Android targets
+        run: |
+          export RUSTUP_HOME="$RUNNER_TEMP/weftext-android-rustup-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$RUSTUP_HOME"
+          rustup toolchain install 1.99.1 --profile minimal --target x86_64-linux-android --target aarch64-linux-android
+          cargo="$(rustup which --toolchain 1.99.1 cargo)"
+          printf 'WEFTEXT_ANDROID_RUST_BIN=%s\n' "$(dirname "$cargo")" >> "$GITHUB_ENV"
+      - name: Check the portable FFI contract
+        run: |
+          set -o pipefail
+          python -B platforms/android/tools/test_engine_build.py
+          host="$RUNNER_TEMP/weftext-android-ffi-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$host"
+          export CARGO_HOME="$host/cargo-home"
+          export CARGO_TARGET_DIR="$host/target"
+          export CARGO_BUILD_JOBS=2
+          export RUSTC="$WEFTEXT_ANDROID_RUST_BIN/rustc"
+          "$WEFTEXT_ANDROID_RUST_BIN/cargo" test --locked --release -p weftext-frozen-worker-ffi --lib 2>&1 | tee "$host/ffi.log"
+      - name: Compile and qualify the isolated Engine AAR and instrumentation APK
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          engine_args=(
+            --gradle-home "$tools/gradle-8.13"
+            --sdk "$tools/sdk"
+            --java-home "$JAVA_HOME"
+            --ndk "$tools/sdk/ndk/28.2.13676358"
+            --rust-bin "$WEFTEXT_ANDROID_RUST_BIN"
+            --state-root "$RUNNER_TEMP/weftext-android-engine-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            --allow-dependency-downloads
+          )
+          if [[ "$ANDROID_ENGINE_DEVICE_OPT_IN" == true ]]; then engine_args+=(--retain-device-fixture); fi
+          python -B scripts/android.py ci-engine-build "${engine_args[@]}"
+      - run: python -B scripts/check_ci_checkout.py
+      - name: Transfer the exact Engine instrumentation APK and receipt
+        if: env.ANDROID_ENGINE_DEVICE_OPT_IN == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-engine-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/device-fixture/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Preserve actual Engine artifacts and original build facts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-android-ffi-${{ github.run_id }}-${{ github.run_attempt }}/ffi.log
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/*.log
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/build/engine/outputs/**/*.aar
+            ${{ runner.temp }}/weftext-android-engine-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/build/engine/outputs/**/*.apk
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android-storage-capability-compile:
+    name: Android Core read capability and two-ABI instrumentation APK
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_storage_capability) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - *android_checkout
+      - *android_python
+      - *android_java
+      - *android_tools
+      - *android_rust
+      - name: Build the original Cargo Core and package the disposable instrumentation fixture
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -B scripts/android.py ci-storage-capability-build \
+            --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" \
+            --ndk "$tools/sdk/ndk/28.2.13676358" --rust-bin "$WEFTEXT_ANDROID_RUST_BIN" \
+            --state-root "$RUNNER_TEMP/weftext-android-storage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --retain-device-fixture --allow-dependency-downloads
+      - run: python -B scripts/check_ci_checkout.py
+      - name: Transfer the exact Core capability instrumentation APK and receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-storage-capability-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-storage-${{ github.run_id }}-${{ github.run_attempt }}/device-fixture/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Preserve Core capability build facts and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-storage-capability-compile-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-android-storage-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
+            ${{ runner.temp }}/weftext-android-storage-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android-host-emulator:
+    name: Android API 35 x86_64 host probes on KVM
+    needs: android-host-compile
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-emulator-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_RUNTIME_PROFILE: host
+      ANDROID_RUNTIME_STATE_DIR: weftext-android-device
+      ANDROID_RUNTIME_FIXTURE_DIR: weftext-android-emulator-input
+      ANDROID_RUNTIME_RESULT_NAME: android-emulator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7'
+          verify-signature: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
+      - &android_emulator_tools
+        name: Check the actual hosted KVM device and provision the emulator SDK
+        run: |
+          stat -c 'KVM node %F mode %a gid %g' /dev/kvm
+          tools="$RUNNER_TEMP/weftext-android-emulator-sdk-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$tools" "$tools/sdk" "$tools/manager-home"
+          cp -a "$ANDROID_HOME/licenses" "$tools/sdk/licenses"
+          ANDROID_USER_HOME="$tools/manager-home" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            --sdk_root="$tools/sdk" --channel=0 --install 'platform-tools' 'emulator' 'build-tools;35.0.0' \
+            'cmdline-tools;12.0' 'system-images;android-35;google_apis;x86_64' </dev/null
+      - &android_emulator_run
+        name: Run the selected instrumentation as an unprivileged owner in private namespaces
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-emulator-sdk-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fixture="$RUNNER_TEMP/$ANDROID_RUNTIME_FIXTURE_DIR-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          state="$RUNNER_TEMP/$ANDROID_RUNTIME_STATE_DIR-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          # The privileged setup only creates private mounts, loopback and a limited child group.
+          # Checkout code and every tool run as the original non-root runner UID.
+          export WEFTEXT_ANDROID_OUTER_NET="$(readlink /proc/self/ns/net)"
+          export WEFTEXT_ANDROID_OUTER_MOUNT="$(readlink /proc/self/ns/mnt)"
+          runner_uid="$(id -u)"
+          kvm_gid="$(stat -c %g /dev/kvm)"
+          if [[ "$kvm_gid" == 0 ]]; then kvm_gid="$(id -g)"; fi
+          sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_ARCH,GITHUB_WORKSPACE,GITHUB_SHA,RUNNER_TEMP,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,WEFTEXT_ANDROID_OUTER_NET,WEFTEXT_ANDROID_OUTER_MOUNT \
+            unshare --mount --net --pid --mount-proc --fork --kill-child /usr/bin/bash -euc '
+              runner_uid=$1
+              kvm_gid=$2
+              shift 2
+              login_dir=$(getent passwd "$runner_uid" | cut -d: -f6)
+              [[ "$runner_uid" != 0 && "$kvm_gid" != 0 && "$login_dir" == /home/* &&
+                 "$GITHUB_WORKSPACE" == "$login_dir"/* && "$RUNNER_TEMP" == "$login_dir"/* ]]
+              ip link set lo up
+              mount -t tmpfs -o mode=1777 tmpfs /tmp
+              mkdir /tmp/weftext-checkout /tmp/weftext-runner-temp
+              mount --bind "$GITHUB_WORKSPACE" /tmp/weftext-checkout
+              mount --bind "$RUNNER_TEMP" /tmp/weftext-runner-temp
+              mount -t tmpfs -o "mode=0755,uid=$runner_uid,gid=$kvm_gid" tmpfs "$login_dir"
+              mkdir -p "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+              mount --bind /tmp/weftext-checkout "$GITHUB_WORKSPACE"
+              mount -o remount,bind,ro "$GITHUB_WORKSPACE"
+              mount --bind /tmp/weftext-runner-temp "$RUNNER_TEMP"
+              cd "$GITHUB_WORKSPACE"
+              exec setpriv --reuid="$runner_uid" --regid="$kvm_gid" --clear-groups --no-new-privs --reset-env /usr/bin/env \
+                "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" "RUNNER_ARCH=$RUNNER_ARCH" \
+                "GITHUB_WORKSPACE=$GITHUB_WORKSPACE" "GITHUB_SHA=$GITHUB_SHA" "RUNNER_TEMP=$RUNNER_TEMP" \
+                "GITHUB_RUN_ID=$GITHUB_RUN_ID" "GITHUB_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" \
+                "WEFTEXT_ANDROID_OUTER_NET=$WEFTEXT_ANDROID_OUTER_NET" "WEFTEXT_ANDROID_OUTER_MOUNT=$WEFTEXT_ANDROID_OUTER_MOUNT" "$@"
+            ' weftext-android "$runner_uid" "$kvm_gid" "$(command -v python)" -B scripts/android.py ci-device \
+            --sdk "$tools/sdk" --java-home "$JAVA_HOME" --avdmanager "$tools/sdk/cmdline-tools/12.0/bin/avdmanager" \
+            --fixture "$fixture" --state-root "$state" --profile "$ANDROID_RUNTIME_PROFILE"
+      - &android_emulator_checkout
+        run: python -B scripts/check_ci_checkout.py
+      - &android_emulator_report
+        name: Preserve exact hosted device report and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.ANDROID_RUNTIME_RESULT_NAME }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/result.json
+            ${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+            !${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/keygen.log
+            !${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/adb-sdk.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android-engine-emulator:
+    name: Isolated Engine on the owned API 35 x86_64 AVD
+    needs: android-engine-compile
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_engine_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-engine-device-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_RUNTIME_PROFILE: engine
+      ANDROID_RUNTIME_STATE_DIR: weftext-android-engine-device
+      ANDROID_RUNTIME_FIXTURE_DIR: weftext-android-engine-emulator-input
+      ANDROID_RUNTIME_RESULT_NAME: android-engine-emulator
+    steps:
+      - *android_checkout
+      - *android_python
+      - *android_java
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-engine-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-engine-emulator-input-${{ github.run_id }}-${{ github.run_attempt }}
+      - *android_emulator_tools
+      - *android_emulator_run
+      - *android_emulator_checkout
+      - *android_emulator_report
+
+  android-storage-capability-emulator:
+    name: Android Core read capability on the owned API 35 x86_64 AVD
+    needs: android-storage-capability-compile
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_storage_capability) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_RUNTIME_PROFILE: storage
+      ANDROID_RUNTIME_STATE_DIR: weftext-android-storage-device
+      ANDROID_RUNTIME_FIXTURE_DIR: weftext-android-storage-capability-input
+      ANDROID_RUNTIME_RESULT_NAME: android-storage-capability-emulator
+    steps:
+      - *android_checkout
+      - *android_python
+      - *android_java
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-storage-capability-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-storage-capability-input-${{ github.run_id }}-${{ github.run_attempt }}
+      - *android_emulator_tools
+      - *android_emulator_run
+      - *android_emulator_checkout
+      - *android_emulator_report

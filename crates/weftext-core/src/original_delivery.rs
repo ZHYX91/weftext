@@ -63,6 +63,69 @@ mod tests {
     }
 
     #[test]
+    fn managed_save_delivery_keeps_the_exact_writer_when_discovery_is_ambiguous() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let mut core = Core::new(temp.path().join("private")).unwrap();
+        core.create_library(&root).unwrap();
+        let note = core.create_note_fixture(&root, &root, "Original").unwrap();
+        let session_id = &note.session_id;
+        let source = format!("{}\nCommitted text.\n", note.source);
+        let later = format!("{source}\nLater input.");
+        core.persist_test_input(session_id, &source, 1).unwrap();
+        core.persist_test_input(session_id, &later, 2).unwrap();
+        let producer = core.sessions[session_id].draft_producer_id.clone();
+        let operation = fresh();
+        let saved = core
+            .save_ordered(
+                SaveRequest {
+                    session_id: session_id.clone(),
+                    base_id: note.base_id,
+                    source: source.clone(),
+                    operation_id: operation.clone(),
+                },
+                1,
+            )
+            .unwrap();
+
+        let copy = root.join("Copy");
+        fs::create_dir(&copy).unwrap();
+        fs::copy(&note.path, copy.join("Copy.typ")).unwrap();
+        assert_eq!(
+            core.reopen_local_save(&operation).unwrap_err().code,
+            "committedResultUnavailable"
+        );
+        let (committed, delivered) = core
+            .refresh_live_managed_saved_session(&operation, session_id)
+            .unwrap();
+        assert_eq!(committed, source);
+        assert_eq!(&delivered.session_id, session_id);
+        assert_eq!(delivered.base_id, saved.receipt.base_id);
+        assert_eq!(delivered.recovered_draft.as_deref(), Some(later.as_str()));
+        assert!(delivered.recovered_draft_variants.is_empty());
+        assert_eq!(core.sessions[session_id].draft_producer_id, producer);
+
+        let draft_before = core
+            .current_session_draft_record(session_id)
+            .unwrap()
+            .unwrap()
+            .1;
+        fs::write(&note.path, format!("{source}\nExternal edit.")).unwrap();
+        assert!(
+            core.refresh_live_managed_saved_session(&operation, session_id)
+                .is_err()
+        );
+        assert_eq!(core.sessions[session_id].bytes, source.as_bytes());
+        assert_eq!(
+            core.current_session_draft_record(session_id)
+                .unwrap()
+                .unwrap()
+                .1,
+            draft_before
+        );
+    }
+
+    #[test]
     fn save_refresh_external_edit_is_comparison_without_rebasing_the_original_writer() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("ordinary.typ");
@@ -509,6 +572,22 @@ mod tests {
 }
 
 impl Core {
+    /// Check the original actor and in-memory coordinates before an app
+    /// publishes an OpenedDocument location. This neither reopens nor rebases it.
+    pub fn check_session_projection(&self, id: &str, path: &Path, root: &Path) -> Result<()> {
+        self.check_actor_session(id)?;
+        let session = &self.sessions[id];
+        if path.as_os_str() != Path::new(session.path.to_string_lossy().as_ref()).as_os_str()
+            || root.as_os_str() != Path::new(session.root.to_string_lossy().as_ref()).as_os_str()
+        {
+            return Err(CoreError::new(
+                "sourceIdentityChanged",
+                UiMessage::error_core_original_delivery_original_open_file_unavailable(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Refresh an existing local writer, never select a replacement by its name
     /// or bytes. A missing Session has no authority to reopen an old tab.
     pub fn reopen_local_session(&mut self, session_id: &str) -> Result<OpenedDocument> {
@@ -636,6 +715,88 @@ impl Core {
             source,
             self.refresh_original_session(session_id, document, false)?,
         ))
+    }
+
+    /// Deliver the unchanged commit to its explicitly selected managed writer.
+    /// Discovery of a moved source or an independent comparison uses the generic
+    /// reopen paths. This writer already holds the original physical admission.
+    pub fn refresh_live_managed_saved_session(
+        &mut self,
+        id: &str,
+        session_id: &str,
+    ) -> Result<(String, OpenedDocument)> {
+        self.sync_local_owner()?;
+        self.check_actor_session(session_id)?;
+        let unavailable = || {
+            CoreError::new(
+                "sourceIdentityChanged",
+                UiMessage::error_core_original_delivery_original_open_file_unavailable(),
+            )
+        };
+        let receipt = self.file_save_fact(id)?.ok_or_else(|| {
+            CoreError::new(
+                "notCommitted",
+                UiMessage::error_core_local_operation_no_committed_original_file_save(),
+            )
+        })?;
+        let plan = &self.operations[id];
+        let save = plan.file_save.as_ref().unwrap();
+        let writer = &self.sessions[session_id];
+        if plan.kind != "save"
+            || plan.history_restore.is_some()
+            || save.session_id != session_id
+            || save.input_revision == 0
+            || save.draft_producer_id != writer.draft_producer_id
+        {
+            return Err(CoreError::new(
+                "operationConflict",
+                UiMessage::error_core_original_scope_operation_transaction_identity_or_kind_differs(
+                ),
+            ));
+        }
+        let QualifiedInputScope::Library { binding } = &save.scope else {
+            return Err(unavailable());
+        };
+        let (path, root) = (&writer.path, &writer.root);
+        if path != Path::new(&plan.path)
+            || root != Path::new(&binding.root)
+            || !path
+                .strip_prefix(root)
+                .is_ok_and(|relative| !inventory::internal(relative))
+            || writer.file_scope.as_ref().ok() != Some(&save.scope)
+            || plan.identity.as_ref() != Some(&writer.stamp.identity)
+            || writer.base_id != receipt.base_id
+            || writer.bytes != plan.after
+        {
+            return Err(unavailable());
+        }
+        self.validate_current_file_save_scope(&save.scope, path)?;
+        // Unlike a parent-only discovery check, this also rejects a rule
+        // that directly excludes this source leaf.
+        self.check_discovery_boundary(root, path)?;
+        let qualified = self.qualified_node_for_session_at(root, path, session_id)?;
+        let current = qualified.captured_file();
+        if current.stamp != writer.stamp
+            || current.bytes != writer.bytes
+            || qualified.revision != receipt.revision_id
+        {
+            return Err(unavailable());
+        }
+
+        // Keep the normal Draft projection and same-writer rebind. A competing
+        // disk read must not turn this scoped delivery into a comparison.
+        let (path, root) = (path.clone(), root.clone());
+        let document = self.open(&path, Some(root.clone()))?;
+        if document.kind != "managed" || Path::new(&document.root) != root {
+            self.sessions.remove(&document.session_id);
+            return Err(unavailable());
+        }
+        let document = self.refresh_original_session(session_id, document, false)?;
+        if document.session_id != session_id {
+            self.sessions.remove(&document.session_id);
+            return Err(unavailable());
+        }
+        Ok((document.source.clone(), document))
     }
 
     /// Refresh only a live writer captured by this original transaction. Late

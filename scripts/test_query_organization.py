@@ -1,21 +1,26 @@
 """Owned real-program acceptance of ordinary root presets and native Query organization."""
+import argparse
 from _creation_result import created_document, library_fact
-import json
+from _hosted_fixture import Server
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 import uuid
-import test_hosted
-import test_hosted_query
+from test_hosted_query import HostedQueryFixture
 
 def uid(): return str(uuid.uuid4())
 def plan(): return {'scope':{'descendants':True,'lifecycle':'live'},'types':[],'select':[],'order':[]}
 
-class QueryOrganization(unittest.TestCase):
+class OrganizationCase(unittest.TestCase):
+    def __init__(self, methodName, *, executable):
+        super().__init__(methodName)
+        self.executable = executable
+
+
+class QueryOrganization(OrganizationCase):
     def setUp(self):
         self.folder=Path(tempfile.mkdtemp(prefix='weftext-org-')); print('Query organization evidence:',self.folder,flush=True)
-        self.data=self.folder/'state'; self.root=self.folder/'Library'; self.server=test_hosted.Server(['--data-dir',str(self.data)]); self.addCleanup(lambda:self.server.close()); self.serial=0
+        self.data=self.folder/'state'; self.root=self.folder/'Library'; self.server=Server(self.executable, ['--data-dir',str(self.data)]); self.addCleanup(lambda:self.server.close()); self.serial=0
         self.options={'initialRoot':{'title':'我的首页😀','queries':['tasks','events']}}
         self.operation=uid(); self.receipt=self.call('/api/library/create',{'path':str(self.root),'operationId':self.operation,'options':self.options})
         self.doc=self.receipt['rootDocument']
@@ -70,7 +75,7 @@ class QueryOrganization(unittest.TestCase):
     def test_root_user_changes_survive_restart_and_original_creation_retry(self):
         owner=self.doc['nodeId']; source=f'#metadata((id: "{owner}", types: ())) <weftext>\n\n用户清空预设后自己的正文😀\n'
         self.call('/api/save',{'sessionId':self.doc['sessionId'],'baseId':self.doc['baseId'],'source':source,'operationId':uid()})
-        self.server.close(); self.server=test_hosted.Server(['--data-dir',str(self.data)])
+        self.server.close(); self.server=Server(self.executable, ['--data-dir',str(self.data)])
         receipt=self.call('/api/library/create',{'path':str(self.root),'operationId':self.operation,'options':self.options}); self.assertEqual({key:receipt[key] for key in ('operationId','root','workspaceId','status','rootNotePath')},{key:self.receipt[key] for key in ('operationId','root','workspaceId','status','rootNotePath')})
         self.doc=receipt['rootDocument']; self.assertEqual(self.doc['source'],source); self.serial=0
         self.assertEqual(self.discover()[1],[])
@@ -78,7 +83,7 @@ class QueryOrganization(unittest.TestCase):
         envelope=(self.root/'.weftext-workspace.json').read_bytes()
         binding=self.call('/api/sync/enable',{'root':str(self.root),'operationId':uid()}); identity=binding['identity']; objects=[{'kind':'node','id':self.doc['nodeId']},{'kind':'schema'}]; exchange=self.folder/'exchange'
         self.call('/api/sync/export',{'root':str(self.root),'directory':str(exchange),'objects':objects})
-        replica=test_hosted.Server(['--data-dir',str(self.folder/'replica-state')]); self.addCleanup(replica.close); destination=self.folder/'Replica'
+        replica=Server(self.executable, ['--data-dir',str(self.folder/'replica-state')]); self.addCleanup(replica.close); destination=self.folder/'Replica'
         def call(route,body):
             code,value,_=replica.call(route,body); self.assertEqual(code,200,(route,value)); return value
         call('/api/sync/receive',{'identity':identity,'directory':str(exchange)})
@@ -97,9 +102,12 @@ class QueryOrganization(unittest.TestCase):
         self.call('/api/operations/commit',{'operationId':apply['operationId'],'planId':apply['planId']})
         self.assertEqual(Path(self.doc['path']).read_text('utf-8'),changed); self.assertEqual((self.root/'.weftext-workspace.json').read_bytes(),envelope)
 
-class HostedOrganization(unittest.TestCase):
+class HostedOrganization(OrganizationCase):
     def setUp(self):
-        self.fixture=test_hosted_query.HostedQuery('runTest'); self.fixture.evidence=Path(tempfile.mkdtemp(prefix='weftext-org-hosted-')); print('Hosted organization evidence:',self.fixture.evidence,flush=True); self.fixture.setUp(); self.addCleanup(self.fixture.tearDown)
+        evidence = Path(tempfile.mkdtemp(prefix='weftext-org-hosted-'))
+        print('Hosted organization evidence:', evidence, flush=True)
+        self.fixture = self.enterContext(HostedQueryFixture.create(self.executable, evidence / 'fixture'))
+
     def test_form_catalog_exposes_only_independently_granted_shapes_and_arrangement_cannot_gain_write(self):
         h=self.fixture
         h.policy(lambda users: users['reader']['grants']['Shared'].update(fields={'tasks/status':{'read':True,'write':False}}))
@@ -127,5 +135,18 @@ class HostedOrganization(unittest.TestCase):
         h.call('query/embedded/edit',{**next_basis,'occurrenceId':newer[0]['id'],'action':'remove'},status=410)
         readonly=h.open('Shared'); h.call('query/embedded/edit',{'sessionId':readonly['sessionId'],'source':readonly['source'],'serial':0,'occurrenceId':found[0]['id'],'action':'remove'},status=404)
 
-if __name__=='__main__':
-    test_hosted.EXE=Path(sys.argv.pop(1)).resolve(); unittest.main(verbosity=2)
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('executable', type=Path)
+    args = parser.parse_args()
+    executable = args.executable.resolve(strict=True)
+    suite = unittest.TestSuite(
+        case(name, executable=executable)
+        for case in (QueryOrganization, HostedOrganization)
+        for name in unittest.defaultTestLoader.getTestCaseNames(case)
+    )
+    return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

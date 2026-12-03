@@ -1,8 +1,27 @@
-import { enUS, zhCN, messageParamTypes, type MessageKey, type MessageParamsMap } from "./ui-messages";
+import { messageDefinitions, type MessageDefinition, type MessageKey, type MessageParameterTypes, type MessageParamsMap } from "./ui-messages";
 import { parseStrictJson } from "./strict-json";
 export type UiLocale = "zh-CN" | "en-US";
 export type { MessageKey } from "./ui-messages";
 export type MessageParams<K extends MessageKey> = MessageParamsMap[K];
+type MessageCatalog = Readonly<Partial<Record<MessageKey, string>>>;
+const catalogs = new Map<UiLocale, readonly string[]>();
+const loading = new Map<UiLocale, Promise<void>>();
+
+export function installDefaultUiCatalog(catalog: readonly string[]): void {
+    catalogs.set("zh-CN", catalog);
+}
+
+export function prepareUiLocale(value: UiLocale): Promise<void> {
+    if (catalogs.has(value)) return Promise.resolve();
+    const pending = loading.get(value);
+    if (pending) return pending;
+    const request = value === "zh-CN" ? import("./ui-messages.zh-CN").then(module => module.zhCN) :
+        import("./ui-messages.en-US").then(module => module.enUS);
+    const prepared = request.then(catalog => { catalogs.set(value, catalog); })
+        .finally(() => { loading.delete(value); });
+    loading.set(value, prepared);
+    return prepared;
+}
 type MessageArgs<K extends MessageKey> = {
     [P in K]: [
         keyof MessageParams<P>
@@ -56,6 +75,22 @@ type LocalMessageArgs<K extends MessageKey> = {
         params: LocalMessageParams<P>
     ];
 }[K];
+const noMessageParameters: MessageParameterTypes = Object.freeze({});
+function messageDefinition(key: string): MessageDefinition | undefined {
+    const separator = key.lastIndexOf(".");
+    if (separator < 1)
+        return;
+    const namespace = key.slice(0, separator), leaf = key.slice(separator + 1);
+    if (!Object.hasOwn(messageDefinitions, namespace))
+        return;
+    const names = messageDefinitions[namespace];
+    if (Object.hasOwn(names, leaf))
+        return names[leaf];
+}
+function parameterTypesFor(key: string): MessageParameterTypes | undefined {
+    const definition = messageDefinition(key);
+    return typeof definition === "number" ? noMessageParameters : definition?.[1];
+}
 export function message<K extends MessageKey>(key: K, ...args: MessageArgs<K>): UiMessage<K> {
     const spec = parseUiMessage({ key, params: args[0] ?? {} });
     if (!spec)
@@ -64,12 +99,12 @@ export function message<K extends MessageKey>(key: K, ...args: MessageArgs<K>): 
 }
 /** A local display may quote exact author UTF-16. It is never a wire-message payload. */
 export function displayMessage<K extends MessageKey>(key: K, ...args: LocalMessageArgs<K>): LocalDisplayMessage {
-    const params = args[0] ?? {}, expected: Readonly<Record<string, string>> = messageParamTypes[key];
+    const params = args[0] ?? {}, expected = parameterTypesFor(key);
     if (!expected || Object.keys(params).length !== Object.keys(expected).length)
         throw new Error(`Invalid display message parameters: ${key}`);
     for (const [name, type] of Object.entries(expected)) {
         const value = (params as Readonly<Record<string, unknown>>)[name];
-        if (type === "text" ? !isUiText(value) : type === "integer" ? typeof value !== "number" || !Number.isSafeInteger(value) : typeof value !== "number" || !Number.isFinite(value))
+        if (type === "text" ? !isUiText(value) : typeof value !== "number" || !Number.isSafeInteger(value))
             throw new Error(`Invalid display message parameter: ${key}.${name}`);
     }
     const spec = { key, params: Object.freeze({ ...params }) };
@@ -115,16 +150,18 @@ export function parseUiMessage(value: unknown): UiMessage | undefined {
     })[LOCAL_DISPLAY])
         return;
     const wire = value as Record<string, unknown>;
-    if (Object.keys(wire).sort().join(",") !== "key,params" || typeof wire.key !== "string" || !Object.hasOwn(zhCN, wire.key) || !wire.params || typeof wire.params !== "object" || Array.isArray(wire.params))
+    if (Object.keys(wire).sort().join(",") !== "key,params" || typeof wire.key !== "string" || !wire.params || typeof wire.params !== "object" || Array.isArray(wire.params))
         return;
     const key = wire.key as MessageKey, params = wire.params as Record<string, unknown>;
-    const expected: Readonly<Record<string, string>> = messageParamTypes[key];
+    const expected = parameterTypesFor(key);
+    if (!expected)
+        return;
     const actualKeys = Object.keys(params).sort(), expectedKeys = Object.keys(expected).sort();
     if (actualKeys.length !== expectedKeys.length || actualKeys.some((name, index) => name !== expectedKeys[index]))
         return;
     for (const [name, type] of Object.entries(expected)) {
         const item = params[name];
-        if (type === "text" ? typeof item !== "string" || !isUnicodeScalarText(item) : type === "integer" ? typeof item !== "number" || !Number.isSafeInteger(item) : typeof item !== "number" || !Number.isFinite(item))
+        if (type === "text" ? typeof item !== "string" || !isUnicodeScalarText(item) : typeof item !== "number" || !Number.isSafeInteger(item))
             return;
     }
     const parsed = { key, params: Object.freeze({ ...params }) };
@@ -160,8 +197,15 @@ export function normalizeUiLocale(value: unknown): UiLocale {
     return value === "en-US" ? "en-US" : "zh-CN";
 }
 /** Pure template resolution: unknown languages and absent translations use the Chinese source. */
-export function renderUiMessage(locale: unknown, spec: UiDisplayMessage, translations: Readonly<Partial<Record<MessageKey, string>>> = enUS): string {
-    const template = normalizeUiLocale(locale) === "en-US" ? translations[spec.key] ?? zhCN[spec.key] : zhCN[spec.key];
+export function renderUiMessage(locale: unknown, spec: UiDisplayMessage, translations?: MessageCatalog): string {
+    const language = normalizeUiLocale(locale);
+    const definition = messageDefinition(spec.key);
+    const index = typeof definition === "number" ? definition : definition?.[0];
+    const catalog = catalogs.get(language);
+    const template = index === undefined ? undefined
+        : (language === "en-US" && translations ? translations[spec.key] : catalog?.[index]) ?? catalogs.get("zh-CN")?.[index];
+    if (!template)
+        throw new Error(`UI locale catalog is unavailable: ${language}`);
     return renderUiTemplate(template, (key: string) => {
         const value = (spec.params as Readonly<Record<string, UiText | number>>)[key];
         if (value === undefined)
@@ -177,6 +221,8 @@ class UiLocaleContext {
     set(value: UiLocale): void {
         if (value !== "zh-CN" && value !== "en-US")
             throw new Error("Unsupported UI locale");
+        if (!catalogs.has(value))
+            throw new Error("UI locale catalog is unavailable");
         if (this.value === value)
             return;
         this.value = value;

@@ -7,11 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from owned_worker_observer import OwnedWorkerObservation, event_time_ns, timed_call, freeze_policy_changes, apply_inflight_revocation, verify_policy_changes
 from urllib.parse import quote
 
-from test_hosted import digest, uid
-from test_hosted_history import HostedHistory
+from _hosted_fixture import digest, uid, require, require_equal
+from test_hosted_history import HostedHistory, HostedHistoryFixture
 
 
-class HostedNavigationFragments(HostedHistory):
+class HostedNavigationFragmentsFixture(HostedHistoryFixture):
     def labelled(self, body='= Target heading <target>\n\nTarget body.', resource='Shared'):
         doc = self.open(resource)
         source = doc['source'].split('\n', 1)[0] + '\n\n' + body + '\n'
@@ -38,16 +38,18 @@ class HostedNavigationFragments(HostedHistory):
         return result
 
     def exact_origin(self, fragment, source, label):
-        self.assertEqual(fragment['status'], 'found')
-        self.assertEqual(fragment['label'], label)
-        self.assertEqual(fragment['sourceHash'], digest(source))
+        require_equal(fragment['status'], 'found')
+        require_equal(fragment['label'], label)
+        require_equal(fragment['sourceHash'], digest(source))
         origin = fragment['origin']
-        self.assertTrue(origin['isMain'])
+        require(origin['isMain'], 'Fragment was not located in the main author source')
         text = source.encode('utf-16-le')[origin['utf16From'] * 2:origin['utf16To'] * 2].decode('utf-16-le')
-        self.assertEqual(text, origin['raw'])
-        self.assertTrue(text)
-        self.assertEqual(source.encode()[origin['from']:origin['to']].decode(), text)
+        require_equal(text, origin['raw'])
+        require(text, 'Fragment source range is empty')
+        require_equal(source.encode()[origin['from']:origin['to']].decode(), text)
 
+
+class HostedNavigationFragments(HostedNavigationFragmentsFixture, HostedHistory):
     def test_fragment_strict_identity_encoding_and_actual_utf16_range(self):
         doc, reference = self.labelled('😀 before\n\n= 中文标题 <章节一>\n\n= Hash label <hash-name>')
         for suffix in ['章节一', quote('章节一')]:

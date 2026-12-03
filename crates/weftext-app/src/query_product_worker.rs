@@ -32,7 +32,10 @@ pub(super) struct BatchOutput {
 }
 
 impl BatchRequest {
-    pub(super) fn render(self) -> Result<BatchOutput, Box<dyn std::error::Error>> {
+    pub(super) fn render(
+        self,
+        engine: impl FnOnce() -> Result<weftext_engine::Engine, weftext_engine::EngineError>,
+    ) -> Result<BatchOutput, Box<dyn std::error::Error>> {
         if self.query_sources.is_empty()
             || self.query_sources.len() > BATCH_NOTES
             || self
@@ -57,7 +60,7 @@ impl BatchRequest {
             size += bytes.len();
             files.insert(name, bytes);
         }
-        let engine = weftext_engine::Engine::new_with_system_fonts(false)?;
+        let engine = engine()?;
         Ok(BatchOutput {
             query_products: engine.frozen_query_products(
                 &self.root,
@@ -103,11 +106,13 @@ pub(super) async fn run(
         frozen_files: frozen_files.as_ref(),
         query_sources,
     })?;
-    // Keep the render permit until the owned process has finished, including
-    // when the HTTP caller gives up waiting for this batch.
-    let output = crate::work::spawn(async move {
-        let _permit = permit;
-        owned_compiler_worker(payload, false, compiler_worker::Transport::default()).await
+    let output = spawn_admitted_compiler_worker(permit, move |permit| {
+        owned_compiler_worker(
+            permit,
+            payload,
+            false,
+            compiler_worker::Transport::default(),
+        )
     })
     .await
     .map_err(|_| ApiError::internal(UiMessage::error_compile_service_unavailable()))??;

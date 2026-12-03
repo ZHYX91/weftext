@@ -30,7 +30,27 @@ async function login(p,actor){await p.goto(base);await p.getByLabel('访问凭�
 async function open(p){await p.getByRole('button',{name:'共同文档',exact:true}).click();await workspaceTab(p, 'view');await p.locator('#source .cm-content[contenteditable=true]').waitFor();await p.getByRole('button',{name:'预览',exact:true}).waitFor();}
 async function fillSource(p, text){const e=p.locator('#source .cm-content');await e.click();await e.press('ControlOrMeta+a');await p.keyboard.insertText(text);}
 async function sourceValue(p){return (await p.locator('#source .cm-line').allTextContents()).join('\n');}
-async function save(p){const response=p.waitForResponse(r=>r.url().endsWith('/api/hosted/save'));await p.getByRole('button',{name:'保存',exact:true}).click();return (await response).status();}
+async function save(p){const [response]=await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/hosted/save')),p.getByRole('button',{name:'保存',exact:true}).click()]);return response.status();}
+async function reread(p){
+ const [reply]=await Promise.all([
+  p.waitForResponse(response=>response.url().endsWith('/api/hosted/open')&&response.request().postDataJSON()?.resource==='shared'&&!response.request().postDataJSON()?.sessionId),
+  workspaceCommand(p,'file','重新读取与核对'),
+ ]);
+ assert.equal(reply.status(),200);return reply.json();
+}
+async function confirm(p,opened,retained){
+ await p.locator('#comparison').waitFor();
+ assert.equal(await p.locator('#current').textContent(),opened.source);
+ assert.equal(await p.locator('#save').isDisabled(),true);
+ assert.equal(await sourceValue(p),retained);
+ const [reply]=await Promise.all([
+  p.waitForResponse(response=>response.url().endsWith('/api/hosted/draft/resolve')),
+  p.locator('#rebase').click(),
+ ]);
+ assert.equal(reply.status(),200);assert.equal((await reply.json()).status,'draftRebased');
+ assert.deepEqual(reply.request().postDataJSON(),{sessionId:opened.sessionId,source:retained});
+ await p.locator('#comparison').waitFor({state:'hidden'});
+}
 try{
  const data=path.join(out,'state'), root=path.join(out,'library');
  local=await start(['--data-dir',data]);
@@ -67,14 +87,25 @@ try{
  await workspaceCommand(page, 'home', '撤销');assert.equal(await sourceValue(page),initial);
  await workspaceCommand(page, 'view', '更新写作预览');
  await page.locator('#source [role=status]').filter({hasText:'预览对应当前草稿'}).waitFor({timeout:30000});
+ const linkText='中文远端测试😀', linkTarget='https://example.test/notes';
+ const linkSource=page.locator('#source .cm-content');
+ await linkSource.press('ControlOrMeta+End');
+ await linkSource.press('ArrowUp');
+ await linkSource.press('Home');
+ await linkSource.press('Shift+End');
+ assert.equal(await page.evaluate(()=>window.getSelection().toString()),linkText);
  await workspaceMode(page, 'V04 可视写作');
  await workspaceCommand(page, 'insert', '链接');
  const linkDialog=page.getByRole('dialog',{name:'添加链接',exact:true});
- await linkDialog.getByLabel('目标地址',{exact:true}).fill('https://example.test/notes');
- await linkDialog.getByLabel('显示文字',{exact:true}).fill('测试链接');await linkDialog.getByRole('button',{name:'添加',exact:true}).click();await linkDialog.waitFor({state:'hidden'});
+ await linkDialog.getByLabel('目标地址',{exact:true}).fill(linkTarget);
+ assert.equal(await linkDialog.getByLabel('显示文字',{exact:true}).count(),0);
+ await linkDialog.getByRole('button',{name:'添加',exact:true}).click();
+ await linkDialog.waitFor({state:'hidden'});
  await workspaceMode(page, 'V05 阅读');
- await page.getByRole('link',{name:'测试链接',exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:'测试链接',exact:true}).getAttribute('href'),'https://example.test/notes');
+ const authoredLink=page.getByRole('link',{name:linkText,exact:true});
+ await authoredLink.waitFor();assert.equal(await authoredLink.getAttribute('href'),linkTarget);
  await workspaceMode(page, 'V01 源码');
+ assert.equal(await sourceValue(page),initial.replace(linkText,`#link("${linkTarget}")[${linkText}]`));
  await workspaceCommand(page, 'home', '撤销');assert.equal(await sourceValue(page),initial);
  assert.equal((await readFile(path.join(root,'Shared','Shared.typ'))).toString(),initial);
  await page.screenshot({path:path.join(out,'five-view-undo.png'),fullPage:true});
@@ -85,25 +116,66 @@ try{
  await workspaceCommand(bob, 'file', '重新读取与核对');await bob.locator('#comparison:not([hidden])').waitFor();
  assert.match(await bob.locator('#current').innerText(),/甲保存/);assert.match(await sourceValue(bob),/乙冲突/);
  await bob.screenshot({path:path.join(out,'conflict.png'),fullPage:true});
- await fillSource(bob,initial+'甲保存。乙合并。');await bob.getByRole('button',{name:'已核对，以当前稿作为保存依据',exact:true}).click();
+ const merged=initial+'甲保存。乙合并。';
+ await fillSource(bob,merged);await bob.getByRole('button',{name:'已核对，以当前稿作为保存依据',exact:true}).click();
  await bob.getByRole('button',{name:'保存',exact:true}).waitFor({state:'visible'});assert.equal(await save(bob),200);
  result.cases.push('two browser users preserve both drafts and explicitly merge');
 
- await workspaceCommand(page, 'file', '重新读取与核对');await page.locator('#status').filter({hasText:'已读取当前稿'}).waitFor();
- await contextA.setOffline(true);await fillSource(page,initial+'甲离线输入。');
- assert.match(await sourceValue(page),/离线输入/);
- await contextA.setOffline(false);await workspaceCommand(page, 'file', '重新读取与核对');
- await page.locator('#status').filter({hasText:'已恢复个人草稿'}).waitFor();assert.match(await sourceValue(page),/离线输入/);
- assert.equal(await save(page),200);result.cases.push('disconnected typing retained and revalidated after reconnect');
+ const storagePath=path.join(root,'Shared','Shared.typ');
+ const beforeOffline=await reread(page);
+ assert.equal(beforeOffline.source,merged);
+ await page.locator('#comparison').waitFor();
+ assert.equal(await sourceValue(page),initial+'甲保存。');
+ await fillSource(page,merged);
+ await confirm(page,beforeOffline,merged);
+ await contextA.setOffline(true);
+ const offlineDraft=merged+'甲离线输入。';
+ await fillSource(page,offlineDraft);
+ assert.equal(await sourceValue(page),offlineDraft);
+ assert.equal(await readFile(storagePath,'utf8'),merged);
+ await contextA.setOffline(false);
+ const afterOffline=await reread(page);
+ assert.notEqual(afterOffline.sessionId,beforeOffline.sessionId);
+ assert.equal(afterOffline.source,merged);
+ await confirm(page,afterOffline,offlineDraft);
+ assert.equal(await readFile(storagePath,'utf8'),merged);
+ assert.equal(await save(page),200);
+ assert.equal(await readFile(storagePath,'utf8'),offlineDraft);
+ result.cases.push('disconnected exact input retains the other author’s commit; reconnect compares it against the qualified current session without writing until separate Save');
 
- let finish;const received=new Promise(resolve=>finish=resolve);
- await page.route('**/api/hosted/save',async route=>{const response=await route.fetch();assert.equal(response.status(),200);finish();await route.abort('failed');});
- await fillSource(page,initial+'丢响应已提交。');await page.getByRole('button',{name:'保存',exact:true}).click();await received;
+ let finish;
+ const received=new Promise(resolve=>finish=resolve);
+ const lostSource=initial+'丢响应已提交。';
+ await page.route('**/api/hosted/save',async route=>{
+  const response=await route.fetch();
+  finish({status:response.status(),body:await response.json(),request:route.request().postDataJSON()});
+  await route.abort('failed');
+ });
+ await fillSource(page,lostSource);
+ await page.getByRole('button',{name:'保存',exact:true}).click();
+ const lost=await received;
+ assert.equal(lost.status,200);assert.equal(lost.body.status,'committed');assert.equal(lost.request.source,lostSource);
  await page.locator('#status').filter({hasText:'fetch'}).waitFor();
  await page.unroute('**/api/hosted/save');
- await page.reload();await page.getByRole('button',{name:'共同文档',exact:true}).waitFor();await open(page);
- await page.locator('#status').filter({hasText:'已读取当前稿'}).waitFor();assert.match(await sourceValue(page),/丢响应已提交/);
- assert.equal(await page.locator('#save').isEnabled(),true);result.cases.push('lost save response reconciled by original operation after page reload');
+ assert.equal(await readFile(storagePath,'utf8'),lostSource);
+ const duplicateSaves=[];
+ const countSave=request=>{if(request.url().endsWith('/api/hosted/save'))duplicateSaves.push(request.postDataJSON());};
+ page.on('request',countSave);
+ await page.reload();await page.getByRole('button',{name:'共同文档',exact:true}).waitFor();
+ const [operationReply,lostOpenReply]=await Promise.all([
+  page.waitForResponse(response=>response.url().endsWith('/api/hosted/operation')&&response.request().postDataJSON()?.operationId===lost.request.operationId),
+  page.waitForResponse(response=>response.url().endsWith('/api/hosted/open')&&response.request().postDataJSON()?.resource==='shared'),
+  open(page),
+ ]);
+ assert.equal(operationReply.status(),200);assert.equal((await operationReply.json()).status,'committed');
+ assert.equal(lostOpenReply.status(),200);
+ const afterLost=await lostOpenReply.json();assert.equal(afterLost.source,lostSource);
+ await confirm(page,afterLost,lostSource);
+ assert.equal(await page.locator('#save').isEnabled(),true);
+ assert.equal(await readFile(storagePath,'utf8'),lostSource);
+ assert.deepEqual(duplicateSaves,[]);
+ page.off('request',countSave);
+ result.cases.push('lost Save reconciles the original committed ID after reload, retains exact bytes and confirms the qualified writer without resending Save');
 
  const preview=page.waitForResponse(r=>r.url().endsWith('/api/hosted/preview') && r.status()!==429);await workspaceCommand(page, 'view', '预览');const previewResponse=await preview;assert.equal(previewResponse.status(),200);await writeFile(path.join(out,'preview.json'),await previewResponse.text());await page.locator('#render:not([hidden])').waitFor();
  await page.locator('#render').scrollIntoViewIfNeeded();

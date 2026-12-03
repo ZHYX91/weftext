@@ -1,37 +1,38 @@
 """Conservative PR scope selection; main/manual runs always keep the Windows gate."""
 import json
 import os
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
-from mvp import BROWSER_CHECK_SCRIPTS
+from browser_checks import load_browser_registry
 
-FRONTEND_BROWSER_PATHS = {'scripts/' + name for name in BROWSER_CHECK_SCRIPTS} | {
-    'scripts/_browser_runtime.mjs', 'scripts/_workspace_browser.mjs',
-}
+ROOT = Path(__file__).resolve().parents[1]
 ROOT_DOCUMENTS = {'README.md', 'README.zh-CN.md', 'AGENTS.md', 'AGENTS.zh-CN.md'}
 
 
-def needs_windows(paths):
+def needs_windows(paths, *, frontend_browser_paths=None):
+    if frontend_browser_paths is None:
+        frontend_browser_paths = load_browser_registry(ROOT).frontend_paths
     if not paths:
         return True
     for path in paths:
         if not path or path.startswith('/') or '\\' in path or any(part in ('.', '..', '') for part in path.split('/')):
             return True
-        suffix = PurePosixPath(path).suffix
-        if path in ROOT_DOCUMENTS or path.startswith('docs/') and suffix == '.md':
+        if path in ROOT_DOCUMENTS or path.startswith('docs/') and PurePosixPath(path).suffix == '.md':
             continue
-        if path in FRONTEND_BROWSER_PATHS or path == 'app/index.html':
+        if path in frontend_browser_paths:
             continue
-        # Shared wire types are a contract even though they live in the UI tree.
-        if path.startswith('app/src/') and suffix in ('.ts', '.css') and path != 'app/src/types.ts':
+        # The hosted Linux job runs unit tests and builds the styles. Production
+        # modules and application entry points also feed the embedded native bundle.
+        if path.startswith('app/src/') and path.endswith(('.test.ts', '.css')):
             continue
         return True
     return False
 
 
 def select_scope(event_name, event, changed_paths):
+    frontend_browser_paths = load_browser_registry(ROOT).frontend_paths
     if event_name != 'pull_request':
         return True, 'Main, push and manual runs retain the full Windows gate'
     try:
@@ -40,9 +41,10 @@ def select_scope(event_name, event, changed_paths):
         if not all(isinstance(value, str) and re.fullmatch(r'[0-9a-f]{40}', value) for value in (base, head)):
             raise ValueError('Invalid PR commit identity')
         paths = changed_paths(base, head)
-        required = needs_windows(paths)
-        return required, ('Native, dependency, CI, contract or unknown changes' if required
-                          else 'Frontend/browser fixtures or documentation only; native Windows acceptance was not run')
+        required = needs_windows(paths, frontend_browser_paths=frontend_browser_paths)
+        return required, ('Runtime, dependency, CI, Windows packaging or unknown changes' if required
+                          else 'Frontend tests, styles, default browser fixtures or documentation only; '
+                               'Windows product gate was not run')
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         return True, 'PR diff unavailable; retain the full Windows gate'
 

@@ -1707,3 +1707,92 @@ fn default_literal_document_title_certifies_complete_link_absence() {
         );
     }
 }
+
+#[test]
+fn request_local_resolution_preserves_duplicates_collisions_and_qualified_roots() {
+    let source = node(A, "Folder/source.typ", "", "source");
+    let duplicate = node(B, "Folder/other.typ", "", "duplicate ID");
+    let nested = NodeSnapshot {
+        path: url::Url::parse("file:///D:/notes/Folder/nested.typ")
+            .unwrap()
+            .to_string(),
+        ..node(C, "nested.typ", "", "different admitted root")
+    };
+    let target = node(B, "Folder/target.typ", "", "first ID");
+    let mut snapshot = inventory(vec![source, target, duplicate, nested]);
+    let resource = ResourceSnapshot {
+        key: format!("weftext-resource://{WORKSPACE}/{D}"),
+        path: "file:///D:/notes/Folder/material.pdf".into(),
+        revision_id: "asset-1".into(),
+    };
+    snapshot.resources.push(resource.clone());
+
+    let resolver = LinkResolver::new(&snapshot);
+    let source = &snapshot.nodes[0];
+    assert_eq!(
+        resolver.first_node(&owner(B)).unwrap().title.as_deref(),
+        Some("first ID")
+    );
+    assert_eq!(resolver.resolve(&id_link(B), source).status, "ambiguous");
+    let resolved = resolver.resolve("target.typ#route", source);
+    assert_eq!(resolved.status, "resolved");
+    assert_eq!(resolved.target, Some(owner(B)));
+    assert_eq!(resolver.resolve("TARGET.typ", source).status, "unavailable");
+    assert_eq!(resolver.resolve("missing.typ", source).status, "missing");
+    assert_eq!(
+        resolver.resolve("material.pdf", source).resource.as_deref(),
+        Some(resource.key.as_str())
+    );
+    assert_eq!(
+        resolver.resolve("MATERIAL.pdf", source).status,
+        "unavailable"
+    );
+    for path in ["material.pdf", "Folder/material.pdf"] {
+        assert_eq!(
+            resolver
+                .resolve(&format!("weftext-workspace://{WORKSPACE}/{path}"), source)
+                .status,
+            "missing",
+        );
+    }
+    assert_eq!(
+        resolver
+            .resolve("file:///D:/notes/Folder/MATERIAL.pdf", source)
+            .status,
+        "unavailable",
+    );
+    assert_eq!(resolver.resolve(&resource.path, source).status, "resolved");
+
+    let mut snapshot = snapshot.clone();
+    snapshot.nodes.pop(); // The nested root is no longer in the authorized cut.
+    assert_eq!(
+        LinkResolver::new(&snapshot)
+            .resolve(
+                &format!("weftext-workspace://{WORKSPACE}/Folder/material.pdf"),
+                &snapshot.nodes[0]
+            )
+            .resource,
+        Some(resource.key.clone()),
+    );
+    snapshot.resources.push(resource.clone());
+    snapshot.resources.push(ResourceSnapshot {
+        path: snapshot.nodes[1].path.clone(),
+        ..resource.clone()
+    });
+    snapshot.coverage = Coverage::Partial;
+    let resolver = LinkResolver::new(&snapshot);
+    let source = &snapshot.nodes[0];
+    for address in [
+        resource.key.as_str(),
+        "material.pdf",
+        "target.typ",
+        snapshot.nodes[1].path.as_str(),
+        resource.path.as_str(),
+    ] {
+        let result = resolver.resolve(address, source);
+        assert_eq!(result.status, "ambiguous", "{address}");
+        assert!(result.target.is_none() && result.resource.is_none());
+    }
+    assert_eq!(resolver.resolve(&id_link(C), source).status, "unavailable");
+    assert_eq!(resolver.resolve(&id_link(D), source).status, "unavailable");
+}

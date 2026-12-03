@@ -1134,7 +1134,7 @@ async fn open_document(
             "The explicit document delivery could not be encoded",
         )
     })?;
-    crate::remember(state, &value).map_err(|_| {
+    crate::remember(state, &value).await.map_err(|_| {
         error(
             "documentDelivery",
             "The explicit document could not be registered",
@@ -1186,7 +1186,7 @@ async fn open_capture_document(
         )
     })?;
     let prepared = match serde_json::to_value(&opened) {
-        Ok(value) => crate::remember(state, &value).map_err(|_| {
+        Ok(value) => crate::remember(state, &value).await.map_err(|_| {
             error(
                 "captureResultUnavailable",
                 "The original Capture Session could not be registered",
@@ -1229,15 +1229,23 @@ async fn verify(state: &crate::AppState, proofs: Vec<Proof>) -> bool {
                 Proof::Document {
                     session_id,
                     base_id,
-                    source_digest, input_id, evidence, record_digest,
+                    source_digest,
+                    input_id,
+                    evidence,
+                    record_digest,
                     ..
                 } => {
-                    let receipt = core.flush_document_draft(weftext_core::DocumentDraftFlush {
-                        session_id,
-                        base_id,
-                        source_digest, input_id: Some(input_id),
-                    })?;
-                    if receipt.evidence != evidence || (evidence == weftext_core::DocumentDraftEvidence::SavedView && receipt.record_digest != record_digest) { return Err(weftext_core::CoreError::new("draftFlushMismatch", weftext_messages::UiMessage::error_core_draft_recovery_the_persisted_draft_does_not_contain_the_prepared_input())); }
+                    crate::desktop_api::verify_document_close(
+                        core,
+                        weftext_core::DocumentDraftFlush {
+                            session_id,
+                            base_id,
+                            source_digest,
+                            input_id: Some(input_id),
+                        },
+                        evidence,
+                        &record_digest,
+                    )?;
                 }
                 Proof::Capture {
                     draft_id,
@@ -1303,49 +1311,52 @@ async fn draft_call(
     }
 }
 async fn retire(state: &crate::AppState, proofs: Vec<Proof>, sessions: Vec<String>) -> bool {
+    let projection = state.clone();
     let result = crate::core_call(state, move |core| {
         for proof in proofs {
             if let Proof::Document {
                 session_id,
                 base_id,
-                source_digest, input_id, evidence, record_digest,
+                source_digest,
+                input_id,
+                evidence,
+                record_digest,
                 ..
             } = proof
             {
-                let receipt = core.flush_document_draft(weftext_core::DocumentDraftFlush {
-                    session_id: session_id.clone(),
-                    base_id,
-                    source_digest, input_id: Some(input_id),
-                })?;
-                if receipt.evidence != evidence || (evidence == weftext_core::DocumentDraftEvidence::SavedView && receipt.record_digest != record_digest) { return Err(weftext_core::CoreError::new("draftFlushMismatch", weftext_messages::UiMessage::error_core_draft_recovery_the_persisted_draft_does_not_contain_the_prepared_input())); }
+                crate::desktop_api::verify_document_close(
+                    core,
+                    weftext_core::DocumentDraftFlush {
+                        session_id,
+                        base_id,
+                        source_digest,
+                        input_id: Some(input_id),
+                    },
+                    evidence,
+                    &record_digest,
+                )?;
             }
         }
         // This set was built only by real successful native producer calls on
         // this surface. It includes earlier sessions explicitly superseded by
         // its own document rebinds, never unrelated cross-command CLI sessions.
-        let mut retired = Vec::new();
+        let mut complete = true;
         for session in sessions {
             match core.close_session(&session) {
                 Ok(()) => {}
                 Err(error) if error.code == "sessionMissing" => {}
-                Err(_) => return Ok((retired, false)),
+                Err(_) => return Ok(false),
             }
-            retired.push(session);
+            // These are only disposable projections of the actual retired
+            // sessions. Keep the Core guard until they have been removed.
+            if crate::forget_session_projection(&projection, &session).is_err() {
+                complete = false;
+            }
         }
-        Ok((retired, true))
+        Ok(complete)
     })
     .await;
-    let Ok((retired, mut complete)) = result else {
-        return false;
-    };
-    // These are only disposable projections of the sessions actually retired
-    // above. No CLI session, author Draft or other surface is pruned by age.
-    for id in &retired {
-        if crate::forget_session_projection(state, id).is_err() {
-            complete = false;
-        }
-    }
-    complete
+    result.unwrap_or(false)
 }
 async fn update_preference(
     state: &crate::AppState,

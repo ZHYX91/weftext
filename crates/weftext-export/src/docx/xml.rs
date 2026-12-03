@@ -158,7 +158,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Element, DocxError> {
                             weftext_messages::UiMessage::error_export_docx_xml_attribute_invalid(),
                         ))
                     })?;
-                    let value = a.unescape_value().map_err(|e| {
+                    let value = crate::unescape_xml_attribute(&a.value).map_err(|e| {
                         DocxError::new(
                             weftext_messages::ErrorDescription::new(
                                 weftext_messages::UiMessage::error_export_xml(),

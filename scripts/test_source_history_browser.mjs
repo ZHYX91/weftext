@@ -6,9 +6,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from './_browser_runtime.mjs';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if (!process.argv[2]) throw new Error('Usage: node scripts/test_source_history_browser.mjs NEW_OWNED_OUTPUT_DIRECTORY');
 const out = path.resolve(process.argv[2]);
@@ -24,6 +24,7 @@ const result = { scope: 'Current SourceEditor, WritingController and CodeMirror 
 const modulePath = name => '/@fs/' + path.join(repo, name).replaceAll('\\', '/');
 await writeFile(path.join(fixture, 'index.html'), '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><title>Owned source history regression</title><div id="host" style="height:420px"></div><script type="module" src="/fixture.js"></script></html>');
 await writeFile(path.join(fixture, 'fixture.js'), `
+import ${JSON.stringify(modulePath('app/src/ui-locale-default.ts'))};
 import { SourceEditor } from ${JSON.stringify(modulePath('app/src/editor.ts'))};
 import { WritingController } from ${JSON.stringify(modulePath('app/src/writing.ts'))};
 import { nativeElement } from ${JSON.stringify(modulePath('app/src/native-node.ts'))};

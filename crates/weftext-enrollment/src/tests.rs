@@ -25,6 +25,21 @@ fn physical_identity_requires_one_strict_platform_tag() {
 }
 
 #[test]
+fn android_private_identity_cannot_enter_durable_records() {
+    let identity = PhysicalIdentity::AndroidPrivate {
+        profile_token: [1; 16],
+        source_token: [2; 16],
+    };
+    assert!(serde_json::to_string(&identity).is_err());
+    let encoded = serde_json::json!({
+        "platform": "androidPrivate",
+        "profile_token": vec![1; 16],
+        "source_token": vec![2; 16],
+    });
+    assert!(serde_json::from_value::<PhysicalIdentity>(encoded).is_err());
+}
+
+#[test]
 fn workspace_json_policy_preserves_maximum_exact_decimal_integer() {
     let value: serde_json::Value = serde_json::from_str("9007199254740991.0").unwrap();
     assert_eq!(value.as_f64(), Some(9_007_199_254_740_991.0));

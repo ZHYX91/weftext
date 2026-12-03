@@ -14,3 +14,7 @@ body:has(> #capture) { margin: 0; min-width: 320px; background: #f5f4ef; color: 
 .capture-diagnostic { white-space: pre-wrap; overflow-wrap: anywhere; color: #9b342a; }
 .capture-field-recovery:empty, .capture-recovery:empty, .capture-diagnostic:empty { display: none; }
 .capture-surface input:focus-visible, .capture-surface textarea:focus-visible, .capture-surface select:focus-visible, .capture-surface button:focus-visible { outline: 2px solid #395f85; outline-offset: 2px; }
+
+.capture-recovery-item { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.capture-recovery-item textarea { box-sizing: border-box; width: 100%; }
+.capture-recovery-cut { display: grid; gap: 8px; }

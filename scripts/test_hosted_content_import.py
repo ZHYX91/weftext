@@ -12,8 +12,8 @@ import io
 import json
 import zipfile
 
-from test_hosted import uid, digest
-from test_hosted_history import HostedHistory
+from _hosted_fixture import uid, digest, require_equal
+from test_hosted_history import HostedHistory, HostedHistoryFixture
 from test_hosted_media import HostedMedia
 from test_local_features import tiny_png
 
@@ -93,7 +93,7 @@ def bibliography_upload(format, title='Imported Publication'):
     raise ValueError(format)
 
 
-class HostedContentImport(HostedHistory):
+class HostedContentImportFixture(HostedHistoryFixture):
     def prepare_imports(self, *, install_schema=True):
         def provision(api):
             schema = api('/api/data/schema', {'root': str(self.root)})
@@ -159,9 +159,9 @@ class HostedContentImport(HostedHistory):
 
     def execute(self, request, actor='alice'):
         plan = self.prepare(request, actor)
-        self.assertEqual(plan['status'], 'prepared', plan)
+        require_equal(plan['status'], 'prepared', lambda: plan)
         result = self.commit(plan, actor)
-        self.assertEqual(result['status'], 'committed', result)
+        require_equal(result['status'], 'committed', lambda: result)
         self.no_physical_paths(result)
         return result
 
@@ -171,6 +171,8 @@ class HostedContentImport(HostedHistory):
     def member_list(self, slot='Native', actor='alice', status=200):
         return self.call('import/members', {'slot': slot}, actor, status)
 
+
+class HostedContentImport(HostedContentImportFixture, HostedHistory):
     def test_content_import_default_denial_schema_and_closed_input(self):
         self.prepare_imports()
         request = self.request()

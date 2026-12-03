@@ -16,22 +16,26 @@ import wave
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
-from test_hosted import uid
-from test_hosted_query import HostedQuery
-from test_hosted_review import HostedReview
+from _hosted_fixture import uid, require, require_equal
+from test_hosted_query import HostedQuery, HostedQueryFixture
+from test_hosted_review import HostedReviewFixture
 from test_hosted_office import HostedOffice
-from test_hosted_scopes import HostedScopes
+from test_hosted_scopes import HostedScopesFixture
 from test_hosted_library import visible_html_text
 from test_local_features import tiny_png
 from owned_worker_observer import OwnedWorkerObservation, event_time_ns, timed_call
 
 
-class HostedMedia(HostedQuery):
-    prepare_review = HostedReview.prepare_review
-    prepare_annotation = HostedReview.prepare_annotation
-    commit_annotation = HostedReview.commit_annotation
-    commit_local = HostedScopes.commit_local
-    operation_local = HostedScopes.operation_local
+class HostedMediaFixture(HostedQueryFixture):
+    prepare_review = HostedReviewFixture.prepare_review
+
+    prepare_annotation = HostedReviewFixture.prepare_annotation
+
+    commit_annotation = HostedReviewFixture.commit_annotation
+
+    commit_local = HostedScopesFixture.commit_local
+
+    operation_local = HostedScopesFixture.operation_local
 
     def prepare_media(self, query=False):
         if query:
@@ -58,7 +62,7 @@ class HostedMedia(HostedQuery):
                                    'path': str(self.root/'Shared/Shared.typ')})
             paged = api('/api/paged', {'sessionId': doc['sessionId'],
                         'source': 'PDF page one\n#pagebreak()\nPDF page two\n', 'serial': 1})
-            self.assertTrue(paged['ok'], paged)
+            require(paged['ok'], 'Product could not generate the two-page media fixture', lambda: paged)
             self.payloads['pdf'] = ('pages.pdf', base64.b64decode(paged['pdfBase64']))
             for name, payload in self.payloads.values():
                 plan = api('/api/resources/prepare-import', {'sessionId': doc['sessionId'],
@@ -105,24 +109,26 @@ class HostedMedia(HostedQuery):
             chunk = self.call('media/download/chunk' if download else 'media/chunk',
                              {'ticket': ticket['ticket'], 'offset': len(output)}, actor)
             block = base64.b64decode(chunk['bytesBase64'])
-            self.assertLessEqual(len(block), 65536)
-            self.assertEqual(chunk['offset'], len(output))
-            self.assertEqual(chunk['length'], len(block))
-            self.assertEqual(chunk['total'], ticket['bytes'])
+            require(len(block) <= 65536, 'Media chunk exceeds the delivery limit')
+            require_equal(chunk['offset'], len(output))
+            require_equal(chunk['length'], len(block))
+            require_equal(chunk['total'], ticket['bytes'])
             output.extend(block)
             if chunk['done']:
                 break
-        self.assertEqual(hashlib.sha256(output).hexdigest(), ticket['sha256'])
+        require_equal(hashlib.sha256(output).hexdigest(), ticket['sha256'])
         return bytes(output)
 
     def hold_leaf(self, asset):
         leaf = self.root/self.config['resources'][asset]['path']
         held = leaf.with_name('OwnedHeld-' + leaf.name)
-        self.assertTrue(leaf.resolve().is_relative_to(self.root.resolve()))
-        self.assertFalse(held.exists())
+        require(leaf.resolve().is_relative_to(self.root.resolve()), 'Media leaf resolves outside the owned library')
+        require(not held.exists(), 'Media hold destination already exists')
         leaf.rename(held)
         return leaf, held
 
+
+class HostedMedia(HostedMediaFixture, HostedQuery):
     def test_media_default_closed_exact_delivery_and_hidden_siblings(self):
         self.prepare_media()
         self.assertEqual(self.call('media', actor='reader')['resources'], [])

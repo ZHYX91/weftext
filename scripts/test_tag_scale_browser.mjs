@@ -75,16 +75,7 @@ async function releaseQuery(holder, query, before, focusName, keepWatching = fal
 try {
   await start(); await api('/api/library/create', { path: root, operationId: randomUUID() }); const anchor = createdDocument(await api('/api/note/create', { root, parent: root, name: 'Anchor', operationId: randomUUID() }));
   const schema = await api('/api/data/schema', { root }); await writeFile(path.join(out, 'schema.json'), schema.source);
-  const helper = path.join(out, 'owned-native-fixture.py'); await writeFile(helper, String.raw`import json,sys
-from pathlib import Path
-sys.path.insert(0,str(Path(sys.argv[1])/'scripts'))
-from test_hierarchical_tags import native_tags
-out=Path(sys.argv[2]);schema=(out/'schema.json').read_text('utf-8')
-for count in (5000,5001):
- payload,tree,manifest,source=native_tags(schema,count)
- (out/('chain-'+str(count)+'.weftext')).write_bytes(payload)
- (out/('original-'+str(count)+'.json')).write_text(json.dumps({'tree':tree,'manifest':manifest,'source':source},ensure_ascii=False),'utf-8')
-`, 'utf8'); execFileSync(python, [helper, repo, out], { windowsHide: true, timeout: 60000 });
+  execFileSync(python, ['-B', path.join(repo, 'scripts', '_native_tag_fixture.py'), out], { windowsHide: true, timeout: 60000 });
   const uploaded = await readFile(path.join(out, 'chain-5000.weftext')), beforeImport = performance.now();
   const imported = await api('/api/exchange/prepare', { root, parent: root, name: 'FiveThousand', format: 'native', bytesBase64: uploaded.toString('base64'), sessionId: anchor.sessionId, baseId: anchor.baseId, operationId: randomUUID() }); assert.equal(imported.kind, 'importNative');
   assert.equal((await api('/api/exchange/commit', { operationId: imported.operationId, planId: imported.planId, acceptLosses: true })).status, 'committed');
@@ -114,12 +105,16 @@ for count in (5000,5001):
   const filterField = filter.getByLabel(/^字段/), filterOperator = filter.getByLabel(/^条件/), filterValue = filter.getByLabel('筛选值（准确输入）', { exact: true }), group = aggregate.getByLabel(/^分组/), aggregateOperator = aggregate.getByLabel(/^汇总/), amount = aggregate.getByLabel(/^数值字段/), planInput = query.getByLabel('完整 Query 计划 JSON', { exact: true }), parameters = query.getByLabel('本次调用的原生参数 JSON', { exact: true });
   const originalInputs = { field: await filterField.inputValue(), operator: await filterOperator.inputValue(), value: await filterValue.inputValue(), group: await group.inputValue(), aggregateOperator: await aggregateOperator.inputValue(), amount: await amount.inputValue(), plan: await planInput.inputValue(), parameters: await parameters.inputValue(), builderOpen: await builder.evaluate(element => element.open), advancedOpen: await advanced.evaluate(element => element.open) };
   const heldTree = await holdQuery(query); if (!await builder.evaluate(element => element.open)) await builder.locator(':scope > summary').click(); if (!await advanced.evaluate(element => element.open)) await advanced.locator(':scope > summary').click();
-  await filterField.selectOption('tasks/priority'); await filterOperator.selectOption('>='); await filterValue.fill('-'); await group.selectOption('tasks/status'); await aggregateOperator.selectOption('sum'); await amount.selectOption('tasks/priority');
+  await filterField.selectOption('tasks/priority'); await filterOperator.selectOption('>='); await filterValue.fill('-'); await group.selectOption('tasks/status');
+  await aggregateOperator.selectOption('sum');
+  assert.equal(await amount.locator('option[value="tasks/priority"]').count(), 0, 'Sum must not offer the enum field as a numeric input');
+  await aggregateOperator.selectOption('min');
+  await amount.selectOption('tasks/priority');
   const unfinishedPlan = '{"unapplied": "尚未应用😀",\n'; await planInput.fill(unfinishedPlan); await planInput.evaluate(element => element.setSelectionRange(3, 12, 'backward'));
   // Whitespace-only raw parameter editing keeps the original frozen invocation
   // semantically identical, so the actual 200 must still install its result.
   await parameters.fill('{\n  \n}\n'); await navigation.getByRole('button', { name: '收起子级', exact: true }).first().press('Enter'); await navigation.getByRole('button', { name: '展开子级', exact: true }).first().press('Enter'); assert.equal(await navigation.getByRole('button', { name: '收起子级', exact: true }).first().evaluate(element => element === document.activeElement), true);
-  const treeBeforeDelivery = await watchQueryNodes(), treeAfterDelivery = await releaseQuery(heldTree, query, treeBeforeDelivery, 'expanded'); assert.equal(await query.locator('.query-card').count(), heldTree.receipt.rows); assert.equal(await filterValue.inputValue(), '-'); assert.equal(await planInput.inputValue(), unfinishedPlan); assert.equal(await aggregateOperator.inputValue(), 'sum');
+  const treeBeforeDelivery = await watchQueryNodes(), treeAfterDelivery = await releaseQuery(heldTree, query, treeBeforeDelivery, 'expanded'); assert.equal(await query.locator('.query-card').count(), heldTree.receipt.rows); assert.equal(await filterValue.inputValue(), '-'); assert.equal(await planInput.inputValue(), unfinishedPlan); assert.equal(await aggregateOperator.inputValue(), 'min');
   const heldTextarea = await holdQuery(query); assert.equal(await filterValue.inputValue(), '-'); assert.equal(await group.inputValue(), 'tasks/status'); assert.equal(await amount.inputValue(), 'tasks/priority'); assert.equal(await planInput.inputValue(), unfinishedPlan); await planInput.focus(); await planInput.press('Control+Home'); await planInput.press('ArrowRight'); await planInput.press('Shift+ArrowRight');
   const textareaBeforeDelivery = await watchQueryNodes(); assert.deepEqual([textareaBeforeDelivery.plan.start, textareaBeforeDelivery.plan.end], [1, 2]);
   // Synthetic DOM composition routing is explicit evidence of this lifecycle;

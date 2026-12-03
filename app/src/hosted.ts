@@ -1,10 +1,10 @@
-import { cancellableQuery } from "./cancellable-query";
-import { OrderedDraft, type OrderedDraftTransmission } from "./ordered-draft";
+import "./ui-locale-default";
+import { createHostedRequestLifecycle, HostedError, type HostedIdentity as Me } from "./hosted-request-lifecycle";
+import { bindHostedSessionDeparture, createHostedSessionLifecycle } from "./hosted-session-lifecycle";
 import { WorkspaceRibbon, type RibbonTab } from "./workspace-chrome";
 import "./workspace-chrome.css";
 import { parseUiMessage, disposeUiTree } from "./ui-locale";
 import { decodeRawDiagnostics, decodeErrorCauses, descriptionUiText } from "./ui-diagnostics";
-import { ApiError, decodeApiError } from "./api-error";
 import { joinUiText } from "./ui-locale";
 import { InterfaceLocaleControl, hostedLocalePreferences, publicLocalePreferences } from "./ui-locale-settings";
 import { locale } from "./ui-locale";
@@ -24,12 +24,14 @@ import { HostedOffice } from "./hosted-office";
 import { HostedEditor } from "./hosted-editor";
 import { HostedQuery } from "./hosted-query";
 import { HostedHistory } from "./hosted-history";
-import { PersonalInputRecovery, PERSONAL_COPY_ONLY_SLOT, isPersonalCopy, personalInputText, type BrowserProposalAck, type PersonalInputRecord, type PersonalOriginalRouteProof } from "./personal-input-recovery";
+import { createHostedHistoryDelivery } from "./hosted-history-delivery";
+import { createHostedDocumentWorkflow } from "./hosted-document-workflow";
+import { createHostedSaveRecovery, type HostedStableReference } from "./hosted-save-recovery";
+import { PersonalInputRecovery, PERSONAL_COPY_ONLY_SLOT, isPersonalCopy, personalInputText, type BrowserProposalAck, type PersonalInputRecord } from "./personal-input-recovery";
 import { renderPersonalInputs } from "./personal-input-panel";
 import { replayPersonalInput } from "./source-input-origin";
 import { PersonalControlInput } from "./personal-control-input";
 import type { AuthorInputFactory, AuthorInputSession, AuthorProducerState } from "./author-input";
-import { freezeOriginalAttempt } from "./original-operation";
 import { HostedLibrary } from "./hosted-library";
 import { HostedMedia } from "./hosted-media";
 import { HostedStructure } from "./hosted-structure";
@@ -44,56 +46,50 @@ import { HostedContentImport } from "./hosted-content-import";
 import { HostedOwnerBackup } from "./hosted-owner-backup";
 import { LatexInsertionPanel } from "./latex-insertion";
 import { DiagramPanel } from "./diagram-ui";
-import type { PanelHost } from "./data-panel";
+import "./diagram.css";
+import { createHostedAuthoringHost } from "./hosted-authoring-host";
 import { decodeProcessingDocument } from "./processing-settings-panel";
 import type { StructureReceipt, StructureRequest } from "./hosted-structure-state";
 import { nodeFragmentOrigin, nodeReferenceParts, nodeSourceHash, nodeTargetDraft, sameHostedNodeAudience, type HostedNodeAudience, type HostedNodeBasis, type HostedNodeFragmentResult, type HostedNodeResolution } from "./hosted-navigation-state";
-import { currentHostedHistoryResult, unavailableCommittedHistory, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
-import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import type { HostedQueryRow } from "./hosted-query-state";
-import { RecognitionPanel } from "./recognition-panel";
-import { bindHostedDraftReference, draftDisposition, applySaveResult, freezeHostedSave, hostedOpenedDraft, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, sameHostedQueryAudience, sameHostedQueryIdentity, type HostedDraft } from "./hosted-state";
-type Rights = {
-    read: boolean;
-    write: boolean;
-    history: boolean;
-    download: boolean;
-};
-type Doc = {
-    viewInputId?: string;
-    resource: string;
-    title: string;
-    sessionId: string;
-    baseId: string;
-    source: string;
-    recoveredDraft?: string;
-    recoveredDraftBaseSource?: string;
-    recoveredDraftWitness?: string;
-    recoveredDraftConflict: boolean;
-    rights: Rights;
-};
-type Me = {
-    actor: string;
-    deployment: string;
-    generation: number;
-    version: string;
-};
-type SaveStatus = {
-    status: string;
-    operationId: string;
-    resource?: string;
-    baseId?: string;
-};
+import { LazyRecognitionPanel } from "./lazy-recognition-panel";
+import { bindHostedDraftReference, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft, type HostedDocument as Doc } from "./hosted-state";
 // Only an actual install establishes adoption of the reviewed recovery primary.
 const recoveryContinuations = new WeakMap<Doc, Promise<void> | null>();
-function checkedSaveStatus(result: SaveStatus, operationId: string, resource: string): SaveStatus {
-    if (!result || typeof result !== "object" || result.operationId !== operationId || !["committed", "cancelled", "resolved", "recoveryPending", "notCommitted", "notRegistered"].includes(result.status) || result.status !== "notRegistered" && result.resource !== resource || result.status === "committed" && (typeof result.baseId !== "string" || !result.baseId))
-        throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
-    return result;
-}
+const { requestJson, requestBytes, runQuery: runHostedQuery } = createHostedRequestLifecycle({
+    audience: () => ({ requestEpoch, epoch: authorizationEpoch, credential: token, actor: identity?.actor,
+        deployment: identity?.deployment, generation: identity?.generation, sessionId: doc?.sessionId, queryVersion: queries.version }),
+    clearDisplay,
+    confirmIdentity,
+    refuseQuery: reason => queries.refuseResult(reason),
+    fetch: (path, init) => fetch(path, init),
+    isRetired: target => {
+        const { sessionId, resource } = (target ?? {}) as { sessionId?: string; resource?: string };
+        return typeof sessionId === "string" && retiredStructureSessions.has(sessionId)
+            || typeof resource === "string" && retiredStructureSources.has(resource);
+    },
+    resumeDraftInput: target => {
+        const installed = doc;
+        if (!installed || installed.sessionId !== (target as { sessionId?: string } | undefined)?.sessionId || !recoveryContinuations.has(installed))
+            return;
+        let pending = recoveryContinuations.get(installed);
+        if (!pending) {
+            pending = requestJson("draft/resume", { sessionId: installed.sessionId, recordWitness: installed.recoveredDraftWitness, recoveredSource: installed.recoveredDraft }, { policy: "currentDocument" }).then(() => undefined).catch(error => {
+                if (!(error instanceof HostedError) || !["draftChanged", "draftProducerActive", "draftProducerUnavailable"].includes(error.code))
+                    throw error;
+            });
+            recoveryContinuations.set(installed, pending);
+        }
+        return pending.then(() => { recoveryContinuations.delete(installed); }, error => {
+            recoveryContinuations.set(installed, null);
+            throw error;
+        });
+    },
+});
+
 const root = document.querySelector<HTMLElement>("#hosted")!;
 root.classList.add("hosted-shell");
-root.innerHTML = `<header><span class="brand">Weftext</span><span><span data-ui-message="hostedShell.remotePreviewEdition"></span></span><button id="logout" hidden><span data-ui-message="hostedShell.logoutClearCache"></span></button></header>
+root.innerHTML = `<header><span class="brand">Weftext</span><span data-ui-message="hostedShell.remoteWriting"></span><button id="logout" hidden><span data-ui-message="hostedShell.logoutClearCache"></span></button></header>
 <form id="login"><h1><span data-ui-message="hostedShell.connectSpace"></span></h1><p><span data-ui-message="hostedShell.credentialsDescription"></span></p><label><span data-ui-message="hostedShell.accessCredentials"></span><input id="token" type="password" autocomplete="off" required minlength="32"></label><button><span data-ui-message="hostedShell.connect"></span></button></form>
 <p id="status" role="status" aria-live="polite"><span data-ui-message="hostedShell.notConnected"></span></p>
 <section id="workspace" hidden><aside><h2><span data-ui-message="hostedShell.accessibleDocuments"></span></h2><form id="search"><input id="term" data-ui-aria-label="hostedShell.searchAuthorizedDocuments" aria-label="" data-ui-placeholder="hostedShell.searchDocumentsPlaceholder" placeholder=""><button><span data-ui-message="hostedShell.search"></span></button></form><button id="refresh"><span data-ui-message="hostedShell.allDocuments"></span></button><nav id="documents" data-ui-aria-label="hostedShell.documents" aria-label=""></nav></aside>
@@ -102,7 +98,7 @@ root.innerHTML = `<header><span class="brand">Weftext</span><span><span data-ui-
 <p id="stable-link" hidden><label><span data-ui-message="hostedShell.authorizedStableNoteLink"></span><input id="node-reference" data-ui-aria-label="hostedShell.authorizedStableNoteLink" aria-label="" readonly></label><button id="copy-reference" disabled><span data-ui-message="hostedShell.copyStableNoteLink"></span></button></p>
 <section id="node-navigation" data-ui-aria-label="hostedShell.stableFragmentNavigation" aria-label="" hidden></section>
 <section id="source" data-ui-aria-label="hostedShell.hostedDocumentEditor" aria-label=""></section>
-<section id="comparison" hidden><h2><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></h2><p><span data-ui-message="hostedShell.comparisonDescription"></span></p><pre id="current"></pre><button id="rebase"><span data-ui-message="hostedShell.confirmCurrentSaveBasis"></span></button></section>
+<section id="comparison" hidden><h2><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></h2><p><span data-ui-message="hostedShell.comparisonDescription"></span></p><pre id="current"></pre><button id="rebase"><span data-ui-message="hostedShell.confirmCurrentSaveBasis"></span></button><button id="comparison-reread" hidden><span data-ui-message="hostedShell.rereadAndCheck"></span></button></section>
 <section id="history-list" data-ui-aria-label="hostedShell.hostedNoteTimeline" aria-label="" hidden></section>
 
 <section id="personal-inputs" data-ui-aria-label="hostedShell.personalUnuploadedInputOperations" aria-label="" hidden></section>
@@ -136,10 +132,6 @@ function mountInterfaceLocale(audience?: {
 mountInterfaceLocale();
 document.documentElement.lang = locale.current;
 locale.subscribe(value => { document.documentElement.lang = value; });
-window.addEventListener("pagehide", event => {
-    if (!event.persisted)
-        interfaceLocale?.dispose();
-});
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const everydayNavigation = new EverydayNavigation();
 let navigatingHistory = false;
@@ -372,11 +364,11 @@ async function showCapturePicker(): Promise<void> {
     }
     const captured = { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, epoch: authorizationEpoch, credential: token }, version = ++captureVersion;
     const current = () => version === captureVersion && captureAudienceCurrent(captured);
-    const [catalog, views] = await Promise.all([requestJson<StructureCatalog>("structure").then(decodeStructureCatalog), requestJson<{
+    const [catalog, views] = await Promise.all([requestJson<StructureCatalog>("structure", undefined, { policy: "scoped" }).then(decodeStructureCatalog), requestJson<{
             recovery: {
                 draftId: string;
             };
-        }[]>("capture/draft/list", {})]);
+        }[]>("capture/draft/list", {}, { policy: "scoped" })]);
     if (!current())
         return;
     const existing = captureUi("select", "data-input"), slots = captureUi("select", "data-input"), diagnostic = captureUi("p", "data-warning");
@@ -497,117 +489,139 @@ let actionVersion = 0;
 let requestEpoch = 0;
 let authorizationEpoch = 0;
 let compareRequired = false;
+// A comparison from an independent Session cannot rebase the initiating writer.
+const comparisonRereadRequired = new WeakSet<Doc>();
 let installingDocument = false;
 let draftTimer: ReturnType<typeof setTimeout> | undefined;
 let expiredSessionId: string | undefined;
 const authoringEditable = (): boolean => !!doc?.rights.write && !busy && !source.pausedSession && source.viewMode !== "read" && !compareRequired && !draft?.pending && !history.hasPending(doc.resource);
-const authoringHost: PanelHost = {
-    authorInputs: basis => { const selected = doc; return selected ? authorInputs({ kind: "body", resource: selected.resource, reference: draft?.reference }, () => doc === selected && doc.sessionId === basis.sessionId && !source.pausedSession, undefined, () => source.serial) : undefined; },
-    request: <T>(path: string, body?: unknown): Promise<T> => {
-        if (path !== "/api/editor/preview")
-            return Promise.reject(new UiError(uiMessage("hostedShell.writingControlReadEndpointUnavailable")));
-        return requestJson<T>("editor/preview", body);
-    },
-    getDocument: () => doc && identity && !source.pausedSession ? { sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, baseId: doc.baseId, path: `resource:${doc.resource}`, root: "", dirty: source.value !== doc.source } : null,
-    applyPatch: async (patch, basis) => {
-        await source.flush();
-        if (!authoringEditable() || doc?.sessionId !== basis.sessionId || doc.baseId !== basis.baseId || source.value !== basis.source || source.serial !== basis.serial || source.authorInputId !== basis.inputId)
-            throw new UiError(uiMessage("hostedShell.hostedProposalBasisChanged"));
-        retain();
-        await source.applyQueryPatches([{ from: patch.from, to: patch.to, insert: patch.text, expected: basis.source.slice(patch.from, patch.to) }], basis, "input.authoring.proposal");
-    },
-    openDocument: async () => { throw new UiError(uiMessage("hostedShell.cannotOpenHostPath")); },
-    notify: message => status(message), prepareAction: async () => {
-        await source.flush();
-        if (!authoringEditable())
-            throw new UiError(uiMessage("hostedShell.checkDraftSaveBeforeEditing"));
-        retain();
-    },
-};
+const authoringHost = createHostedAuthoringHost({
+    document: () => doc,
+    authenticated: () => !!identity,
+    draftReference: () => draft?.reference,
+    editor: source,
+    editable: authoringEditable,
+    authorInputs,
+    request: requestJson,
+    retain: () => retain(),
+    notify: message => status(message),
+});
 const latexAuthoring = new LatexInsertionPanel({ ...authoringHost, selection: () => source.selection, editable: authoringEditable });
 const diagramAuthoring = new DiagramPanel(authoringHost, authoringEditable);
 el<HTMLButtonElement>("latex").onclick = () => { void latexAuthoring.open().catch(error => status(error instanceof Error ? errorUiText(error) : String(error))); };
 el<HTMLButtonElement>("diagram").onclick = () => { void diagramAuthoring.open().catch(error => status(error instanceof Error ? errorUiText(error) : String(error))); };
 const retiredStructureSessions = new Set<string>();
 const retiredStructureSources = new Set<string>();
-function sessionAudience() { return { authorization: authorizationEpoch, credential: token, actor: identity?.actor, generation: identity?.generation, deployment: identity?.deployment }; }
-type HostedSessionAudience = Pick<HostedNodeAudience, "authorization" | "credential" | "actor" | "generation" | "deployment">;
-async function closeOwnedSession(sessionId: string, captured: HostedSessionAudience): Promise<void> {
-    const entry = hostedWriterRetirements.get(sessionId) ?? { sessionId, audience: captured };
-    hostedWriterRetirements.set(sessionId, entry);
-    if (entry.closing) return entry.closing;
-    const closing = (async () => {
-        if (Array.from(hostedWriterRetirements.values()).some(item => item.waitFor?.target.sessionId === sessionId))
-            await confirmHostedRetirementCuts(sessionId);
-        if (entry.waitFor) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        if (!entry.audience.credential) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        const response = await fetch("/api/hosted/close", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${entry.audience.credential}` }, body: JSON.stringify({ sessionId }), cache: "no-store", keepalive: true, signal: AbortSignal.timeout(10000) });
-        if (response.status === 410) await response.arrayBuffer();
-        else if (!response.ok || (await response.json()).closed !== true) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        if (hostedWriterRetirements.get(sessionId) === entry) hostedWriterRetirements.delete(sessionId);
-    })();
-    entry.closing = closing;
-    try { await closing; } finally { if (entry.closing === closing) entry.closing = undefined; }
-}
-function releaseViewSessions() {
-    const captured = sessionAudience(), selected = doc;
-    const waiting = selected && Array.from(hostedWriterRetirements.values()).some(entry => entry.waitFor?.target.sessionId === selected.sessionId);
-    const input = selected && waiting ? hostedInput(selected) : undefined;
-    const transmission = selected && input ? draftOrder(selected).issued(input) : undefined;
-    const sessions = new Set(retiredStructureSessions);
-    if (selected) sessions.add(selected.sessionId);
-    for (const id of sessions) {
-        const entry = hostedWriterRetirements.get(id) ?? {sessionId:id,audience:captured};
-        if (selected && input) entry.waitFor = {target:selected,input,audience:captured,transmission};
-        hostedWriterRetirements.set(id,entry);
-    }
-    if (selected && input) {
-        if (transmission) bindHostedTransmission(selected,transmission);
-        else if (selected.rights.write) {
-            // Departure is an actual current-input checkpoint. Capture it once;
-            // all subsequent cleanup reuses this original transmission.
-            const issued = issueHostedInput(selected,input,wire=>capturedDraftAck(wire,captured));
-            void issued.result.then(()=>retireHostedWriters(selected,issued.transmission)).catch(()=>{});
-        }
-    }
-    void retryHostedRetirements().catch(()=>{});
-}
-async function confirmHostedRetirementCuts(sessionId: string): Promise<void> {
-    for (const entry of Array.from(hostedWriterRetirements.values())) {
-        while (entry.waitFor?.target.sessionId === sessionId) {
-            const pending = entry.waitFor, transmission = pending.transmission;
-            if (!transmission) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-            const order = draftOrder(pending.target);
-            await order.retry(transmission,wire=>capturedDraftAck(wire,pending.audience));
-            await order.settled();
-            if (entry.waitFor === pending && pending.transmission === transmission) entry.waitFor = undefined;
-        }
-    }
-    if (Array.from(hostedWriterRetirements.values()).some(entry=>entry.waitFor?.target.sessionId===sessionId))
-        throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-}
-async function retryHostedRetirements(): Promise<void> {
-    const waiting = new Set(Array.from(hostedWriterRetirements.values()).flatMap(entry => entry.waitFor ? [entry.waitFor.target.sessionId] : []));
-    for (const id of waiting) {
-        try { await confirmHostedRetirementCuts(id); } catch { /* Keep the exact target cut and both handles. */ }
-    }
-    for (const entry of Array.from(hostedWriterRetirements.values())) if (!entry.waitFor) {
-        try { await closeOwnedSession(entry.sessionId, entry.audience); } catch { /* retain for the next owned cleanup */ }
-    }
-}
-async function capturedDraftAck(wire: Parameters<Parameters<OrderedDraft["persist"]>[1]>[0], captured: HostedSessionAudience): Promise<{ inputRevision: number }> {
-    const response = await fetch("/api/hosted/draft", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${captured.credential}` }, body: JSON.stringify(wire), cache: "no-store", keepalive: true, signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    const ack = await response.json();
-    if (ack.status !== "inputAcknowledged" || !["authorDraft","savedView"].includes(ack.evidence) || ack.inputRevision !== wire.inputRevision) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    return ack;
-}
+const hostedSessions = createHostedSessionLifecycle({
+    audience: () => ({ authorization: authorizationEpoch, credential: token, actor: identity?.actor, generation: identity?.generation, deployment: identity?.deployment }),
+    document: () => doc,
+    draft: () => draft,
+    input: () => source,
+    retiredSessions: () => retiredStructureSessions,
+    request: requestJson,
+    fetch: (path, init) => fetch(path, init),
+});
+const {
+    sessionAudience, sessionAudienceCurrent, closeOwnedSession, releaseViewSessions, retryHostedRetirements,
+    queueHostedWriterRetirement, acknowledgedHostedInput, persistHostedDraft,
+} = hostedSessions;
+const saveRecovery = createHostedSaveRecovery({
+    state: {
+        get identity() { return identity; },
+        get verifiedPersonalAudience() { return verifiedPersonalAudience; },
+        get token() { return token; },
+        get authorizationEpoch() { return authorizationEpoch; },
+        get stableReference() { return stableReference; },
+    },
+    editor: () => source,
+    personalInputs: () => personalInputs,
+    requestJson,
+    authorizationsChanged,
+    status: text => status(text),
+    controls,
+});
+const { personalAudience, unresolvedPersonalSave, observePersonalWrite, persistPersonalInputs, verifyPersonalIdentity, recoverPersonalOperation } = saveRecovery;
+const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = createHostedHistoryDelivery({
+    request: requestJson,
+    session: hostedSessions,
+    editor: source,
+    document: () => doc,
+    draft: () => draft,
+    requestEpoch: () => requestEpoch,
+    personalAudience,
+    verifyPersonalIdentity,
+    installStatus: (record, incoming) => history.installStatus(record, incoming),
+    retain: () => retain(),
+    requireComparisonReread: selected => { comparisonRereadRequired.add(selected); },
+    selectDocument: target => { doc = target; },
+    showDraft: (next, replaceClean, fresh) => {
+        draft = next;
+        compareRequired = !replaceClean;
+        el("comparison").hidden = replaceClean;
+        setUiText(el("current"), replaceClean ? "" : fresh.source);
+        setUiText(el("title"), fresh.title);
+    },
+    publishRestore: (target, reference) => {
+        history.documentChanged();
+        controls();
+        queries.authorChanged(true);
+        knowledgeAuthorChanged();
+        void queries.refreshCatalog();
+        publishDocumentReference(target, reference);
+    },
+});
+const { open, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
+    state: {
+        get doc() { return doc; }, set doc(value) { doc = value; },
+        get draft() { return draft; }, set draft(value) { draft = value; },
+        get identity() { return identity; },
+        get stableReference() { return stableReference; }, set stableReference(value) { stableReference = value; },
+        get requestEpoch() { return requestEpoch; }, set requestEpoch(value) { requestEpoch = value; },
+        get compareRequired() { return compareRequired; }, set compareRequired(value) { compareRequired = value; },
+        comparisonRereadRequired,
+        get installingDocument() { return installingDocument; }, set installingDocument(value) { installingDocument = value; },
+        recoveryContinuations,
+    },
+    editor: () => source,
+    session: hostedSessions,
+    recovery: saveRecovery,
+    requestJson,
+    draftCache,
+    readDocumentReference,
+    nodeAudience,
+    clearNodeNavigation,
+    authorizationsChanged,
+    list,
+    scheduleCurrentDraft,
+    historyPending: resource => history.hasPending(resource),
+    status: text => status(text),
+    controls,
+    showStableReference: reference => {
+        el<HTMLInputElement>("node-reference").value = reference;
+        el("stable-link").hidden = false;
+    },
+    showTitle: title => setUiText(el("title"), title),
+    showComparison: (required, current) => {
+        el("comparison").hidden = !required;
+        setUiText(el("current"), required ? current : "");
+    },
+    documentChanged: () => history.documentChanged(),
+    hidePreview: () => {
+        el<HTMLIFrameElement>("render").srcdoc = "";
+        el("render").hidden = true;
+    },
+    authorChanged: settled => {
+        queries.authorChanged(settled);
+        knowledgeAuthorChanged();
+    },
+    refreshCatalog: () => { void queries.refreshCatalog(); },
+});
 async function refreshOpenSession() {
     const selected = doc, captured = sessionAudience();
     if (!selected || !identity || selected.sessionId === expiredSessionId)
         return;
     try {
-        await requestJson("session/keepalive", { sessionId: selected.sessionId }, { signal: AbortSignal.timeout(10000) });
+        await requestJson("session/keepalive", { sessionId: selected.sessionId }, { policy: "currentDocument", signal: AbortSignal.timeout(10000) });
     }
     catch (error) {
         const current = sessionAudience();
@@ -646,7 +660,7 @@ const queries = new HostedQuery(el("query"), { request: requestJson, runQuery: r
         retain();
     },
 }, () => source.queryInputsChanged(), navigateResource, queryFieldActions);
-const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), (path, body, signal) => requestJson(path, body, { signal }), {
+const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJson, {
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
     flush: async () => { await source.historyBasis(true); },
@@ -662,7 +676,7 @@ async function readSharedProcessingDefaults() {
     const profile = await requestJson<{
         source: string;
         basis: string;
-    }>("library/read", { role: "settings" });
+    }>("library/read", { role: "settings" }, { policy: "scoped" });
     const current = sessionAudience();
     if ((["authorization", "credential", "actor", "generation", "deployment"] as const).some(key => original[key] !== current[key]))
         throw new UiError(uiMessage("hostedShell.sharedSettingsReadPermissionChanged"));
@@ -692,8 +706,8 @@ const citations = new HostedCitations(el("citations"), requestJson, {
 function knowledgeAuthorChanged() { knowledgeLinks.documentChanged(); citations.documentChanged(); }
 const navigationRegistry = new HostedNavigationRegistry(el("navigation-registry"), requestJson, { authorInputs, identity: hostedIdentity, authorizationChanged: authorizationsChanged, registryChanged: () => queries.environmentChanged(uiMessage("hostedShell.tagStructureChangedQueryMustRerun")) });
 const contentImport = new HostedContentImport(el("content-import"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged, open: openQueryResource });
-const recognitionPanel = new RecognitionPanel({
-    request: (path, body) => requestJson(`recognition${path}`, body),
+const recognitionPanel = new LazyRecognitionPanel({
+    request: (path, body) => requestJson(`recognition${path}`, body, { policy: "scoped" }),
     identity: () => identity ? JSON.stringify([identity.deployment, identity.actor, identity.generation]) : null,
     target: () => null,
     notify: message => status(message),
@@ -711,8 +725,15 @@ recognitionButton.onclick = () => { void recognitionPanel.open().catch(error => 
 el("workspace").querySelector("article > .actions")!.append(recognitionButton);
 const ownerBackup = new HostedOwnerBackup(el("owner-backup"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged });
 const history = new HostedHistory(el("history-list"), requestJson, {
-    context: () => doc && draft ? { resource: doc.resource, sessionId: doc.sessionId, path: `resource:${doc.resource}`, root: "", baseId: doc.baseId, baseSource: doc.source, source: source.value, serial: source.serial, inputId: source.authorInputId, inputRevision: draftOrder(doc).acknowledged(hostedInput(doc)), dirty: source.value !== doc.source, readOnly: !doc.rights.write || source.viewMode === "read", savePending: !!draft.pending, unresolvedSave: compareRequired } : null,
-    basis: hostedHistoryBasis, pendingChanged: () => { controls(); queries.authorChanged(); knowledgeAuthorChanged(); scheduleCurrentDraft(); }, restored: acknowledgeHistory, finishUnavailable: finishUnavailableHistory,
+    context: () => doc && draft ? { resource: doc.resource, sessionId: doc.sessionId, path: `resource:${doc.resource}`, root: "", baseId: doc.baseId, baseSource: doc.source, source: source.value, serial: source.serial, inputId: source.authorInputId, inputRevision: acknowledgedHostedInput(doc), dirty: source.value !== doc.source, readOnly: !doc.rights.write || source.viewMode === "read", savePending: !!draft.pending, unresolvedSave: compareRequired } : null,
+    basis: hostedHistoryBasis, pendingChanged: scope => {
+        controls();
+        if (scope === "readOnly")
+            return;
+        queries.authorChanged();
+        knowledgeAuthorChanged();
+        scheduleCurrentDraft();
+    }, restored: acknowledgeHistory, finishUnavailable: finishUnavailableHistory,
 });
 const library = new HostedLibrary(el("library"), requestJson, async (role) => {
     const epoch = requestEpoch;
@@ -729,7 +750,7 @@ const library = new HostedLibrary(el("library"), requestJson, async (role) => {
     if (epoch === requestEpoch)
         status(uiMessage("hostedShell.libraryConfigurationCommitted"));
 }, authorInputs);
-const media: HostedMedia = new HostedMedia(el("media"), (path, body, signal) => requestJson(path, body, { signal }), context => review.mediaChanged(context), context => review.openMedia(context));
+const media: HostedMedia = new HostedMedia(el("media"), requestJson, context => review.mediaChanged(context), context => review.openMedia(context));
 let structureDocuments: {
     resource: string;
     title: string;
@@ -752,7 +773,7 @@ const structures = new HostedStructure(el("structure"), requestJson, {
             const ref = await requestJson<{
                 resource: string;
                 reference: string;
-            }>("navigation/ref", { sessionId: selected.sessionId });
+            }>("navigation/ref", { sessionId: selected.sessionId }, { policy: "scoped" });
             if (epoch !== requestEpoch || doc !== selected)
                 throw new UiError(uiMessage("hostedShell.bodySessionChangedDuringCheck"));
             draft = bindHostedDraftReference(draft, ref.reference);
@@ -811,7 +832,7 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
     retain();
     const expected = `weftext-node://${result.nodeRef.workspaceId}/${result.nodeRef.nodeId}`;
     const original = selected?.resource === intent.source && draft ? { ...draft, source: source.value } : intent.source ? cached(intent.source) : undefined;
-    const fresh = await requestJson<Doc>("open", { resource: result.resource });
+    const fresh = await requestJson<Doc>("open", { resource: result.resource }, { policy: "scoped" });
     let adopted = false;
     try {
         if (epoch !== requestEpoch || doc !== selected)
@@ -844,11 +865,7 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
             await closeOwnedSession(fresh.sessionId, audience);
     }
 }
-let stableReference: {
-    resource: string;
-    sessionId: string;
-    reference: string;
-} | undefined;
+let stableReference: HostedStableReference | undefined;
 let nodeNavigationVersion = 0;
 function clearNodeNavigation() { nodeNavigationVersion++; el("node-navigation").replaceChildren(); el("node-navigation").hidden = true; }
 function nodeAudience(): HostedNodeAudience { return { epoch: requestEpoch, authorization: authorizationEpoch, credential: token, actor: identity?.actor, deployment: identity?.deployment, generation: identity?.generation, sessionId: doc?.sessionId, source: source.value, serial: source.serial, navigation: nodeNavigationVersion }; }
@@ -897,7 +914,7 @@ async function navigateReference(reference: string) {
     let staged: Doc | undefined, adopted = false, adoptedAudience: ReturnType<typeof nodeAudience> | undefined;
     nodeNavigationMessage(reference, uiMessage("hostedShell.resolvingAuthorizedLink"));
     try {
-        const parts = nodeReferenceParts(reference), resolved = await requestJson<HostedNodeResolution>("navigation/resolve", { reference });
+        const parts = nodeReferenceParts(reference), resolved = await requestJson<HostedNodeResolution>("navigation/resolve", { reference }, { policy: "scoped" });
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
         if (!resolved.resource || resolved.reference !== reference)
@@ -920,7 +937,7 @@ async function navigateReference(reference: string) {
             targetDraft = draft!;
         }
         else {
-            staged = await requestJson<Doc>("open", { resource: resolved.resource });
+            staged = await requestJson<Doc>("open", { resource: resolved.resource }, { policy: "scoped" });
             target = staged;
             if (!sameHostedNodeAudience(captured, nodeAudience()))
                 return;
@@ -950,10 +967,10 @@ async function navigateReference(reference: string) {
         const basis: HostedNodeBasis = { sessionId: target.sessionId, source: currentTarget ? source.value : targetDraft.source, serial: currentTarget || retainedAlias ? source.serial : source.retainedSourceSerial(target.resource, targetDraft.source), sourceHash: await nodeSourceHash(currentTarget ? source.value : targetDraft.source) };
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
-        await requestJson("editor/map", basis);
+        await requestJson("editor/map", basis, { policy: currentTarget ? "currentDocument" : "scoped" });
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
-        const result = await requestJson<HostedNodeFragmentResult>("navigation/fragment", { ...basis, reference });
+        const result = await requestJson<HostedNodeFragmentResult>("navigation/fragment", { ...basis, reference }, { policy: "scoped" });
         if (!sameHostedNodeAudience(captured, nodeAudience()))
             return;
         const origin = nodeFragmentOrigin(result, target.resource, reference, basis);
@@ -995,142 +1012,12 @@ async function navigateReference(reference: string) {
     }
 }
 /** Read only the staged session. No producer, draft or visible owner is changed. */
-async function readDocumentReference(selected: Doc): Promise<string> {
-    const result = await requestJson<{ resource: string; reference: string }>("navigation/ref", { sessionId: selected.sessionId }, { signal: AbortSignal.timeout(10000), failureScope: "stagedTarget" });
-    if (result.resource !== selected.resource || typeof result.reference !== "string" || !/^weftext-node:\/\//.test(result.reference))
-        throw new UiError(uiMessage("hostedShell.noteAuthorizedStableIdentityMissing"));
-    return result.reference;
-}
-function publishDocumentReference(selected: Doc, reference: string): void {
-    stableReference = { resource: selected.resource, sessionId: selected.sessionId, reference };
-    el<HTMLInputElement>("node-reference").value = reference;
-    el("stable-link").hidden = false;
-    controls();
-}
-async function acknowledgeHistory(record: HostedHistoryRecord): Promise<"applied" | "superseded"> {
-    const selected = doc, epoch = requestEpoch, audience = sessionAudience();
-    if (!selected || !draft || selected.resource !== record.request.resource || !record.status?.result)
-        throw new UiError(uiMessage("hostedShell.openOriginalForRestoreReceipt"));
-    await source.flush();
-    if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-        throw new UiError(uiMessage("hostedShell.objectChangedRestoreReceiptRetained"));
-    const fresh = await requestJson<Doc>("open", { resource: selected.resource, sessionId: selected.sessionId });
-    let adopted = false;
-    try {
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        const target = fresh.sessionId === selected.sessionId ? fresh : selected;
-        const reference = await readDocumentReference(target);
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId });
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        const accepted = history.installStatus(record, confirmed);
-        if (!accepted.result)
-            throw new UiError(uiMessage("hostedShell.restoreResultNoCurrentDeliveryRight"));
-        await retain();
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>audience[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.restoreObjectOrUserChanged"));
-        source.personalInputReference(target.resource, reference);
-        const installed = currentHostedHistoryResult(record, fresh.source, accepted), buffer = { sessionId: selected.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId };
-        const current: HistoryContext = { ...buffer, path: `resource:${selected.resource}`, root: "", baseId: selected.baseId, baseSource: selected.source, dirty: buffer.source !== selected.source, nodeId: record.basis.nodeId, workspaceId: record.basis.workspaceId };
-        const replaceClean = installed && fresh.sessionId === selected.sessionId && !fresh.recoveredDraftConflict && restoreBufferDisposition(record.basis, current) === "replaceClean";
-        if (replaceClean) source.applyHistorySource(accepted.result.source, buffer);
-        const retainedSource = source.value, originalDraftBase = draft.baseSource;
-        // Keep the initiating producer. A returned comparison never grants
-        // a different writer permission to adopt this editor's later input.
-        if (target !== selected) orderedDrafts.set(target, draftOrder(selected));
-        doc = target;
-        source.open(target.sessionId, target.resource, retainedSource);
-        source.disabled = !target.rights.write;
-        draft = { ...draft, source: retainedSource, baseSource: replaceClean ? fresh.source : originalDraftBase,
-            basis: replaceClean ? { sessionId: target.sessionId, baseId: target.baseId } : draft.basis };
-        compareRequired = !replaceClean;
-        el("comparison").hidden = replaceClean;
-        setUiText(el("current"), replaceClean ? "" : fresh.source);
-        setUiText(el("title"), fresh.title);
-        adopted = target === fresh;
-        retain();
-        history.documentChanged();
-        controls();
-        queries.authorChanged(true);
-        knowledgeAuthorChanged();
-        void queries.refreshCatalog();
-        publishDocumentReference(target, reference);
-        if (target.rights.write) await persistHostedDraft(target,retainedSource);
-        return replaceClean ? "applied" : "superseded";
-    }
-    finally {
-        if (!adopted && fresh.sessionId !== selected.sessionId) {
-            try {
-                await closeOwnedSession(fresh.sessionId, audience);
-            }
-            catch { /* Keep the original receipt even if session cleanup became unavailable. */ }
-        }
-    }
-}
-async function finishUnavailableHistory(record: HostedHistoryRecord): Promise<void> {
-    const selected = doc, epoch = requestEpoch, captured = sessionAudience();
-    if (!selected || !draft || selected.resource !== record.request.resource || !unavailableCommittedHistory(record))
-        throw new UiError(uiMessage("hostedShell.openOriginalConfigurationQueryFact"));
-    await source.flush();
-    if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-        throw new UiError(uiMessage("hostedShell.objectChangedOriginalFactRetained"));
-    const fresh = await requestJson<Doc>("open", { resource: selected.resource });
-    let adopted = false;
-    try {
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        const reference = await readDocumentReference(fresh);
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        const confirmed = await requestJson<HostedHistoryStatus>("history/status", { resource: record.request.resource, operationId: record.request.operationId });
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        history.installStatus(record, confirmed);
-        if (!unavailableCommittedHistory(record))
-            throw new UiError(uiMessage("hostedShell.originalDeliveryStatusChanged"));
-        await retain();
-        if (epoch !== requestEpoch || doc !== selected || !draft || (["authorization","credential","actor","generation","deployment"] as const).some(key=>captured[key] !== sessionAudience()[key]))
-            throw new UiError(uiMessage("hostedShell.rereadObjectOrUserChanged"));
-        source.personalInputReference(fresh.resource, reference);
-        const retainedSource = source.value;
-        doc = fresh;
-        draft = { ...draft, source: retainedSource };
-        source.open(fresh.sessionId, fresh.resource, retainedSource);
-        source.disabled = !fresh.rights.write;
-        compareRequired = true;
-        el("comparison").hidden = false;
-        setUiText(el("current"), fresh.source);
-        setUiText(el("title"), fresh.title);
-        adopted = true;
-        retain();
-        history.documentChanged();
-        knowledgeAuthorChanged();
-        controls();
-        publishDocumentReference(fresh, reference);
-        queueHostedWriterRetirement(selected,fresh);
-        if (fresh.rights.write) await persistHostedDraft(fresh,retainedSource);
-    }
-    finally {
-        if (!adopted) {
-            try {
-                await closeOwnedSession(fresh.sessionId,captured);
-            }
-            catch { /* Preserve original evidence when cleanup is unavailable. */ }
-        }
-    }
-}
 async function openQueryResource(resource: string) {
     const epoch = requestEpoch;
     await source.flush();
     if (epoch !== requestEpoch)
         return;
     await run(() => open(resource));
-}
-class HostedError extends ApiError {
-    constructor(error: ApiError, public http: number) { super(error.code, error.explanation, error.diagnostics, error.details, error.causes, http); }
 }
 function clearDisplay(message: UiText, clearToken = false) {
     let captureFailure: unknown;
@@ -1243,136 +1130,6 @@ function clearDisplay(message: UiText, clearToken = false) {
     mountInterfaceLocale();
     status(() => uiTextValue(clearErrors.length ? displayMessage("hostedShell.protectedDisplayClearStorageFailure", { p0: uiDisplayParameter(message) }) : message) + uiTextValue(personalFailure ? uiMessage("hostedShell.personalInputMemoryAfterClearSuffix") : ""));
 }
-interface HostedRequestOptions {
-    signal?: AbortSignal;
-    failureScope?: "stagedTarget";
-}
-interface HostedDeliveryOptions extends HostedRequestOptions {
-    responseKind: "json" | "bytes";
-    queryRunId?: string;
-    previewAttempt?: number;
-}
-function requestJson<T>(path: string, data?: unknown, options: HostedRequestOptions = {}): Promise<T> {
-    return sendHostedRequest<T>(path, data, { ...options, responseKind: "json" });
-}
-function requestBytes(path: string, data?: unknown, options: HostedRequestOptions = {}): Promise<ArrayBuffer> {
-    return sendHostedRequest<ArrayBuffer>(path, data, { ...options, responseKind: "bytes" });
-}
-async function runHostedQuery<T>(path: string, data: unknown, signal: AbortSignal): Promise<T> {
-    if (path !== "query" && path !== "query/embedded/run")
-        throw new TypeError("A cancellable query requires a hosted Query execution route");
-    const epoch = requestEpoch, credential = token;
-    const original = <V>(route: string, payload: unknown, queryRunId?: string): Promise<V> => {
-        if (epoch !== requestEpoch || credential !== token)
-            return Promise.reject(new UiError(uiMessage("hostedShell.authorizationChangedRefreshDocuments")));
-        return sendHostedRequest<V>(route, payload, { responseKind: "json", queryRunId });
-    };
-    return cancellableQuery(signal, () => original<{ runId: string }>("query/prepare", {}),
-        id => original<T>(path, data, id), runId => original("query/cancel", { runId }));
-}
-async function sendHostedRequest<T>(path: string, data: unknown, options: HostedDeliveryOptions): Promise<T> {
-    const { signal, failureScope, queryRunId, responseKind, previewAttempt = 0 } = options;
-    const epoch = requestEpoch, credential = token;
-    const target = data as {
-        sessionId?: string;
-    } | undefined, installed = doc;
-    if (path === "draft" && installed && installed.sessionId === target?.sessionId && recoveryContinuations.has(installed)) {
-        let pending = recoveryContinuations.get(installed);
-        if (!pending) {
-            pending = requestJson("draft/resume", { sessionId: installed.sessionId, recordWitness: installed.recoveredDraftWitness, recoveredSource: installed.recoveredDraft }).then(() => undefined).catch(error => {
-                if (!(error instanceof HostedError) || !["draftChanged", "draftProducerActive", "draftProducerUnavailable"].includes(error.code))
-                    throw error;
-            });
-            recoveryContinuations.set(installed, pending);
-        }
-        try {
-            await pending;
-            recoveryContinuations.delete(installed);
-        }
-        catch (error) {
-            recoveryContinuations.set(installed, null);
-            throw error;
-        }
-    }
-    if (epoch !== requestEpoch || credential !== token)
-        throw new UiError(uiMessage("hostedShell.authorizationChangedRefreshDocuments"));
-    const audience = () => ({ epoch: authorizationEpoch, credential: token, actor: identity?.actor, deployment: identity?.deployment, generation: identity?.generation, sessionId: doc?.sessionId, queryVersion: queries.version }), captured = audience();
-    const response = await fetch(`/api/hosted/${path}`, { method: data === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(queryRunId ? { "X-Weftext-Query-Run": queryRunId } : {}) }, body: data === undefined ? undefined : JSON.stringify(data), cache: "no-store", signal });
-    if (!response.ok) {
-        const result = await readStrictJsonResponse(response) as {
-            error?: {
-                code: string;
-                explanation: unknown;
-            };
-        };
-        const requestTarget = data as {
-            sessionId?: string;
-            resource?: string;
-        } | undefined, retired = !!requestTarget && (typeof requestTarget.sessionId === "string" && retiredStructureSessions.has(requestTarget.sessionId) || typeof requestTarget.resource === "string" && retiredStructureSources.has(requestTarget.resource));
-        // Only a read-only preview can wait for the shared compiler. Author save
-        // requests keep their explicit original-operation recovery path.
-        if (path === "preview" && response.status === 429 && previewAttempt < 5) {
-            await new Promise(resolve => setTimeout(resolve, 500));
-            if (epoch === requestEpoch && credential === token)
-                return sendHostedRequest<T>(path, data, { ...options, previewAttempt: previewAttempt + 1 });
-        }
-        if (response.status === 401 && sameHostedQueryIdentity(captured, audience()))
-            clearDisplay(uiMessage("hostedShell.credentialsInvalidCacheCleared"), true);
-        if ([404, 409, 410].includes(response.status) && retired && sameHostedQueryIdentity(captured, audience())) {
-            try {
-                const current = await requestJson<Me>("me");
-                if (sameHostedQueryIdentity(captured, audience()) && (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation)) {
-                    clearDisplay(uiMessage("hostedShell.authorizationChangedViewsCacheCleared"));
-                    await confirmIdentity(current);
-                }
-            }
-            catch { /* A retired structural coordinate never clears a newer buffer or actor. */ }
-        }
-        else if (response.status === 404 && path === "query" && sameHostedQueryIdentity(captured, audience())) {
-            try {
-                const current = await requestJson<Me>("me");
-                if (sameHostedQueryIdentity(captured, audience())) {
-                    if (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation) {
-                        clearDisplay(uiMessage("hostedShell.authorizationChangedRefreshDocuments"));
-                        await confirmIdentity(current);
-                    }
-                    else if (sameHostedQueryAudience(captured, audience()))
-                        queries.refuseResult(uiMessage("hostedShell.queryObjectOrScopeUnavailable"));
-                }
-            }
-            catch {
-                if (sameHostedQueryAudience(captured, audience()))
-                    queries.refuseResult(uiMessage("hostedShell.queryEligibilityUnverified"));
-            }
-        }
-        else if ([404, 410].includes(response.status) && path.startsWith("media/") && sameHostedQueryIdentity(captured, audience())) {
-            // A hidden/unknown asset is not a revocation of the independently open
-            // note. Only a current identity's changed actor epoch clears all views.
-            try {
-                const current = await requestJson<Me>("me");
-                if (sameHostedQueryIdentity(captured, audience()) && (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation)) {
-                    clearDisplay(uiMessage("hostedShell.authorizationChangedRefreshMedia"));
-                    await confirmIdentity(current);
-                }
-            }
-            catch { /* Caller stops this resource delivery; personal source remains protected. */ }
-        }
-        else if ([404, 409, 410].includes(response.status) && (failureScope === "stagedTarget" || path === "office/legacy-capabilities" || path === "open" || path.startsWith("navigation/") || path.startsWith("structure/") || path.startsWith("knowledge-links/") || path.startsWith("citations/") || path.startsWith("export/") || path.startsWith("import/") || path.startsWith("owner-backup/") || path.startsWith("recognition/")) && sameHostedQueryIdentity(captured, audience())) {
-            try {
-                const current = await requestJson<Me>("me");
-                if (sameHostedQueryIdentity(captured, audience()) && (current.actor !== captured.actor || current.deployment !== captured.deployment || current.generation !== captured.generation)) {
-                    clearDisplay(uiMessage("hostedShell.authorizationChangedRefreshLinks"));
-                    await confirmIdentity(current);
-                }
-            }
-            catch { /* Stop this link delivery without treating a hidden same-epoch target as source revocation. */ }
-        }
-        else if (response.status === 404 && failureScope !== "stagedTarget" && !retired && path !== "query" && path !== "open" && !path.startsWith("navigation/") && !path.startsWith("structure/") && !path.startsWith("knowledge-links/") && !path.startsWith("citations/") && !path.startsWith("export/") && !path.startsWith("import/") && !path.startsWith("owner-backup/") && !path.startsWith("media/") && epoch === requestEpoch && credential === token)
-            clearDisplay(uiMessage("hostedShell.objectAuthorizationChangedRefreshDocuments"));
-        throw new HostedError(decodeApiError(result.error) ?? new ApiError("invalidResponse", uiMessage("error.invalidResponse")), response.status);
-    }
-    return (responseKind === "bytes" ? response.arrayBuffer() : readStrictJsonResponse(response)) as Promise<T>;
-}
 function controls() {
     renderEverydayBar();
     renderHostedDocumentTabs();
@@ -1393,19 +1150,12 @@ function controls() {
         el<HTMLButtonElement>(id).disabled = busy || !doc || source.pausedSession && id === "preview";
     el<HTMLButtonElement>("download").disabled = busy || !doc?.rights.download || source.pausedSession;
     el<HTMLButtonElement>("history").disabled = busy || !doc?.rights.history || source.pausedSession;
-    el<HTMLButtonElement>("rebase").disabled = busy || !doc?.rights.write || source.pausedSession || !!draft?.pending;
+    const rereadComparison = compareRequired && !!doc && comparisonRereadRequired.has(doc);
+    el<HTMLButtonElement>("rebase").disabled = busy || !doc?.rights.write || source.pausedSession || !!draft?.pending || !compareRequired || rereadComparison;
+    const reread = el<HTMLButtonElement>("comparison-reread");
+    reread.hidden = !rereadComparison;
+    reread.disabled = busy || !rereadComparison;
     el<HTMLButtonElement>("copy-reference").disabled = busy || !stableReference || stableReference.sessionId !== doc?.sessionId;
-}
-function retain(): Promise<BrowserProposalAck | undefined> {
-    if (!doc || !draft)
-        return Promise.resolve(undefined);
-    draft.source = source.value;
-    draft.inputId = source.authorInputId;
-    // Storage failure is visible and prevents a save request that could lose an
-    // unknown operation receipt on reload.
-    const write = persistPersonalInputs();
-    draftCache.write(doc.resource, draft);
-    return write;
 }
 async function confirmIdentity(next: Me): Promise<void> {
     identity = next;
@@ -1423,64 +1173,6 @@ async function confirmIdentity(next: Me): Promise<void> {
     verifiedPersonalAudience = audience;
     sessionStorage.setItem("weftext-hosted-identity", JSON.stringify(next));
     controls();
-}
-function personalAudience(): string | null { const current = identity ? JSON.stringify([identity.deployment, identity.actor]) : ""; return current && current === verifiedPersonalAudience ? current : null; }
-/** A known route is not a terminal operation result. A fresh session identity
- * can exclude a separately proved node, never guess an alias. */
-function unresolvedPersonalSave(selected: Doc, preparedOperationId?: string): boolean {
-    const audience = personalAudience();
-    if (!audience)
-        return false;
-    const reference = stableReference?.resource === selected.resource && stableReference.sessionId === selected.sessionId ? stableReference.reference : undefined;
-    return personalInputs.list(audience).some(record => {
-        const pending = record.pending;
-        if (!pending || pending.status !== "unresolved")
-            return false;
-        // This exact newly prepared request has not been sent yet. Every older
-        // operation remains a barrier, including one recovered after logout.
-        if (pending.operationId === preparedOperationId && pending.route === "known" && pending.resource === selected.resource)
-            return false;
-        return record.owner.kind !== "body" || !record.owner.reference || !reference || record.owner.resource === selected.resource || record.owner.reference === reference || pending.route === "known" && pending.resource === selected.resource;
-    });
-}
-function observePersonalWrite(write: Promise<BrowserProposalAck>, audience: string): Promise<BrowserProposalAck> {
-    void write.catch(error => {
-        if (personalAudience() === audience) {
-            status(errorUiText(error));
-            controls();
-        }
-    });
-    return write;
-}
-function persistPersonalInputs(): Promise<BrowserProposalAck | undefined> {
-    const audience = personalAudience();
-    if (!audience)
-        return Promise.resolve(undefined);
-    const updates = source.personalInputRecords();
-    return observePersonalWrite(personalInputs.update(audience, updates), audience);
-}
-async function qualifyPersonalOriginalRoute(proof: PersonalOriginalRouteProof): Promise<void> {
-    const audience = personalAudience(), epoch = authorizationEpoch, credential = token;
-    if (!audience || proof.audience !== audience)
-        throw new UiError(uiMessage("hostedShell.reauthenticateOriginalAccount"));
-    const operationId = proof.kind === "hostedDraft" ? proof.pending.operationId : proof.receipt.operationId;
-    const original = personalInputs.list(audience).find(record => record.pending?.operationId === operationId && record.pending.route === "unknownOriginalRoute");
-    if (!original)
-        return;
-    await observePersonalWrite(personalInputs.proveOriginalRoute(audience, original, proof), audience);
-    if (personalAudience() !== audience || epoch !== authorizationEpoch || credential !== token)
-        throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
-}
-async function finishPersonalOperation(operationId: string, terminal: "committed" | "cancelled" | "resolved", receipt: SaveStatus): Promise<void> {
-    const audience = personalAudience(), epoch = authorizationEpoch, credential = token;
-    if (!audience || typeof receipt.resource !== "string" || receipt.status !== terminal)
-        throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
-    checkedSaveStatus(receipt, operationId, receipt.resource);
-    await qualifyPersonalOriginalRoute({ kind: "coreReceipt", audience, receipt: { operationId, resource: receipt.resource, status: terminal } });
-    if (personalAudience() !== audience || epoch !== authorizationEpoch || credential !== token)
-        throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
-    source.settlePersonalSave(operationId, terminal === "committed");
-    await Promise.all(personalInputs.list(audience).filter(record => record.pending?.operationId === operationId).map(record => observePersonalWrite(personalInputs.settle(audience, record, terminal), audience)));
 }
 function showPersonalInputs(): void {
     const audience = personalAudience();
@@ -1634,38 +1326,6 @@ async function discardRetiredPersonalProducer(producer: AuthorProducerState, aud
     if (!personalControls.acknowledge(producer, "discarded"))
         throw new Error("原退休表单已变化，未采用较早的处置。");
 }
-async function verifyPersonalIdentity(audience: string, epoch: number): Promise<void> {
-    const next = await requestJson<Me>("me");
-    if (authorizationEpoch !== epoch || personalAudience() !== audience)
-        throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
-    if (!identity || next.actor !== identity.actor || next.deployment !== identity.deployment || next.generation !== identity.generation) {
-        authorizationsChanged(uiMessage("hostedShell.authorizationChangedNewInputRetained"), next);
-        throw new UiError(uiMessage("hostedShell.reopenOriginalUnderNewAuthorization"));
-    }
-}
-async function recoverPersonalOperation(record: PersonalInputRecord, audience: string): Promise<void> {
-    const epoch = authorizationEpoch;
-    await verifyPersonalIdentity(audience, epoch);
-    record = personalInputs.current(audience, record);
-    if (!record.pending || record.owner.kind !== "body")
-        throw new UiError(uiMessage("hostedShell.bodySaveOperationMissing"));
-    if (record.pending.route !== "known")
-        throw new UiError(uiMessage("personalInput.unknownOriginalRoute"));
-    const resource = record.pending.resource;
-    let outcome = await requestJson<SaveStatus>("operation", { resource, operationId: record.pending.operationId });
-    if (authorizationEpoch !== epoch || personalAudience() !== audience)
-        return;
-    checkedSaveStatus(outcome, record.pending.operationId, resource);
-    if (["notRegistered", "notCommitted"].includes(outcome.status))
-        outcome = await requestJson<SaveStatus>("operation/settle", { resource, operationId: record.pending.operationId });
-    if (authorizationEpoch !== epoch || personalAudience() !== audience)
-        return;
-    personalInputs.current(audience, record);
-    checkedSaveStatus(outcome, record.pending.operationId, resource);
-    if (!["committed", "cancelled", "resolved"].includes(outcome.status))
-        throw new UiError(uiMessage("hostedShell.originalSaveUnknownIdRetained"));
-    await finishPersonalOperation(record.pending.operationId, outcome.status as "committed" | "cancelled" | "resolved", outcome);
-}
 async function restorePersonalInput(record: PersonalInputRecord, audience: string): Promise<void> {
     record = personalInputs.current(audience, record);
     if (isPersonalCopy(record))
@@ -1689,7 +1349,7 @@ async function restorePersonalInput(record: PersonalInputRecord, audience: strin
     const reference = await requestJson<{
         resource: string;
         reference: string;
-    }>("navigation/ref", { sessionId: selected.sessionId });
+    }>("navigation/ref", { sessionId: selected.sessionId }, { policy: "scoped" });
     const hash = await nodeSourceHash(basis.source);
     if (authorizationEpoch !== epoch || personalAudience() !== audience || doc !== selected || source.value !== basis.source || source.serial !== basis.serial || source.authorInputId !== basis.inputId)
         throw new UiError(uiMessage("hostedShell.recoveryCheckNewInputOrObjectChanged"));
@@ -1707,7 +1367,7 @@ function cached(resource: string): HostedDraft | undefined {
 async function connect() {
     const epoch = requestEpoch, credential = token;
     const previous = identity ?? JSON.parse(sessionStorage.getItem("weftext-hosted-identity") ?? "null") as Me | undefined;
-    const next = await requestJson<Me>("me");
+    const next = await requestJson<Me>("me", undefined, { policy: "identity" });
     if (epoch !== requestEpoch || credential !== token)
         return;
     if (previous && (next.actor !== previous.actor || next.deployment !== previous.deployment || next.generation !== previous.generation))
@@ -1756,13 +1416,13 @@ async function list(term?: string) {
             title: string;
         }[];
         complete: boolean;
-    }>("search", { text: term })) : undefined;
+    }>("search", { text: term }, { policy: "scoped" })) : undefined;
     const items = rows?.rows ?? (await requestJson<{
         documents: {
             resource: string;
             title: string;
         }[];
-    }>("documents")).documents;
+    }>("documents", undefined, { policy: "identity" })).documents;
     if (epoch !== requestEpoch)
         return;
     structureDocuments = items;
@@ -1782,152 +1442,6 @@ async function list(term?: string) {
     if (rows)
         status(rows.complete ? displayMessage("hostedShell.accessibleSearchCount", { p0: items.length }) : displayMessage("hostedShell.searchIncompleteCount", { p0: items.length }));
 }
-async function open(resource: string) {
-    source.checkNavigationCapacity(resource);
-    clearNodeNavigation();
-    const prior = doc, captured = nodeAudience();
-    const current = () => doc === prior && sameHostedNodeAudience(captured, nodeAudience());
-    const sameIdentity = () => { const now = sessionAudience(); return (["authorization", "credential", "actor", "generation", "deployment"] as const).every(key => captured[key] === now[key]); };
-    const authority = async () => {
-        if (!sameIdentity())
-            return false;
-        const next = await requestJson<Me>("me");
-        if (!sameIdentity())
-            return false;
-        if (next.actor !== captured.actor || next.deployment !== captured.deployment || next.generation !== captured.generation) {
-            authorizationsChanged(uiMessage("hostedShell.authorizationUpdatedReselectDocument"), next);
-            return false;
-        }
-        return true;
-    };
-    await source.flush();
-    if (!current())
-        return;
-    retain();
-    status(uiMessage("hostedShell.verifyingTargetKeepDraftUndo"));
-    const currentIdentity = await requestJson<Me>("me");
-    if (!sameIdentity())
-        return;
-    if (identity && (currentIdentity.generation !== identity.generation || currentIdentity.actor !== identity.actor || currentIdentity.deployment !== identity.deployment)) {
-        authorizationsChanged(uiMessage("hostedShell.authorizationUpdatedReselectDocument"), currentIdentity);
-        await list();
-        return;
-    }
-    if (!current())
-        return;
-    let opened: Doc | undefined, adopted = false;
-    try {
-        opened = await requestJson<Doc>("open", { resource });
-        if (!await authority() || !current())
-            return;
-        if (opened.resource !== resource)
-            throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
-        const reference = await readDocumentReference(opened);
-        if (!await authority() || !current())
-            return;
-        let targetDraft = cached(resource) ?? hostedDocumentDraft(opened);
-        let alias = false, recoveredSave = false;
-        if (prior && draft?.reference && source.pausedSession && prior.resource !== resource) {
-            if (reference === draft.reference) {
-                targetDraft = { ...draft, source: source.value };
-                alias = true;
-            }
-        }
-        if (targetDraft.pending) {
-            const originalResource = targetDraft.pending.resource;
-            const audience = personalAudience();
-            if (targetDraft.pending.request && audience) {
-                await qualifyPersonalOriginalRoute({ kind: "hostedDraft", audience, pending: { operationId: targetDraft.pending.operationId, resource: originalResource, request: targetDraft.pending.request } });
-                if (!current())
-                    return;
-            }
-            let outcome = await requestJson<SaveStatus>("operation", { resource: originalResource, operationId: targetDraft.pending.operationId }, { failureScope: "stagedTarget" });
-            if (!current())
-                return;
-            checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
-            if (["notRegistered", "notCommitted"].includes(outcome.status))
-                outcome = await requestJson<SaveStatus>("operation/settle", { resource: originalResource, operationId: targetDraft.pending.operationId }, { failureScope: "stagedTarget" });
-            if (!current())
-                return;
-            checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
-            if (outcome.status === "committed") {
-                await finishPersonalOperation(targetDraft.pending.operationId, "committed", outcome);
-                targetDraft = applySaveResult(targetDraft, targetDraft.pending.source, null);
-                recoveredSave = true;
-            }
-            else if (["cancelled", "resolved"].includes(outcome.status)) {
-                await finishPersonalOperation(targetDraft.pending.operationId, outcome.status as "cancelled" | "resolved", outcome);
-                delete targetDraft.pending;
-            }
-        }
-        if (alias && targetDraft.pending)
-            throw new Error("原别名保存尚未终结；原编号、resource、输入和 Undo 保留，没有将待核对提案重绑到新别名。");
-        if (!await authority() || !current())
-            return;
-        await retain();
-        if (!current())
-            return;
-        targetDraft = bindHostedDraftReference(hostedOpenedDraft(opened.source, qualifyHostedDraft(opened, targetDraft)), reference);
-        // A quota failure must happen while the original editor and session still
-        // exist. This exact prepared cache is not written again during install.
-        try {
-            draftCache.write(opened.resource, targetDraft);
-        }
-        catch {
-            throw new UiError(uiMessage("hostedShell.targetRecoveryNotDurableNoSwitch"));
-        }
-        // Install only after every target qualification/recovery succeeds. Closing
-        // the former session uses its captured actor and cannot clear the new view.
-        installDocument(opened, targetDraft, reference, recoveredSave, true, alias);
-        adopted = true;
-        if (alias)
-            scheduleCurrentDraft();
-        if (prior)
-            await closeOwnedSession(prior.sessionId, captured);
-    }
-    finally {
-        if (opened && !adopted)
-            await closeOwnedSession(opened.sessionId, captured);
-    }
-}
-function installDocument(opened: Doc, retainedDraft: HostedDraft, reference: string, recoveredSave = false, stagedCache = false, rebindAlias = false) {
-    if (!rebindAlias)
-        source.checkNavigationCapacity(opened.resource);
-    const qualified = bindHostedDraftReference(qualifyHostedDraft(opened, retainedDraft), reference);
-    source.personalInputReference(opened.resource, reference);
-    if (rebindAlias)
-        source.rebindResourceAlias(opened.resource);
-    clearNodeNavigation();
-    requestEpoch++;
-    doc = opened;
-    draft = stagedCache ? qualified : hostedOpenedDraft(opened.source, qualified);
-    installingDocument = true;
-    if (opened.recoveredDraft != null && opened.recoveredDraftWitness && draft.source === opened.recoveredDraft)
-        recoveryContinuations.set(opened, null);
-    try {
-        source.open(opened.sessionId, opened.resource, draft.source, draft.inputId);
-        source.disabled = !opened.rights.write;
-    }
-    finally {
-        installingDocument = false;
-    }
-    setUiText(el("title"), opened.title);
-    compareRequired = opened.recoveredDraftConflict || draftDisposition(opened.source, draft) === "compare";
-    el("comparison").hidden = !compareRequired;
-    setUiText(el("current"), compareRequired ? opened.source : "");
-    history.documentChanged();
-    el<HTMLIFrameElement>("render").srcdoc = "";
-    el("render").hidden = true;
-    if (!stagedCache)
-        retain();
-    controls();
-    queries.authorChanged(true);
-    knowledgeAuthorChanged();
-    publishDocumentReference(opened, reference);
-    if (recoveredSave)
-        void queries.refreshCatalog();
-    status(draft.pending ? uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain") : compareRequired ? uiMessage("hostedShell.bothDraftsRetainedCompareMerge") : draft.source !== opened.source ? uiMessage("hostedShell.personalDraftRecoveredBodyUnsaved") : uiMessage("hostedShell.currentDraftRead"));
-}
 document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || source.composing || !identity || busy || event.target instanceof Element && event.target.closest("dialog"))
         return;
@@ -1943,153 +1457,6 @@ document.addEventListener("keydown", event => {
         void run(() => stepNavigation(event.key === "ArrowLeft" ? -1 : 1));
     }
 });
-const orderedDrafts = new WeakMap<Doc, OrderedDraft>();
-type HostedSessionRetirement = {
-    sessionId: string;
-    audience: HostedSessionAudience;
-    waitFor?: { target: Doc; input: ReturnType<typeof hostedInput>; audience: HostedSessionAudience; transmission?: OrderedDraftTransmission };
-    closing?: Promise<void>;
-};
-const hostedWriterRetirements = new Map<string, HostedSessionRetirement>();
-function queueHostedWriterRetirement(previous: Doc, target: Doc): void {
-    if (previous.sessionId === target.sessionId) return;
-    const input = hostedInput(target);
-    const cut = {target,input,audience:sessionAudience(),transmission:draftOrder(target).issued(input)};
-    for (const entry of hostedWriterRetirements.values()) if (entry.waitFor?.target.sessionId === previous.sessionId) entry.waitFor = cut;
-    hostedWriterRetirements.set(previous.sessionId,{sessionId:previous.sessionId,audience:sessionAudience(),waitFor:cut});
-}
-async function retireHostedWriters(selected: Doc, transmission: OrderedDraftTransmission): Promise<void> {
-    if (draftOrder(selected).acknowledged(transmission) !== transmission.inputRevision) return;
-    for (const entry of hostedWriterRetirements.values()) if (entry.waitFor?.target.sessionId === selected.sessionId && entry.waitFor.transmission === transmission) entry.waitFor = undefined;
-    for (const entry of Array.from(hostedWriterRetirements.values())) if (!entry.waitFor) await closeOwnedSession(entry.sessionId,entry.audience);
-}
-
-function draftOrder(selected: Doc): OrderedDraft { let order = orderedDrafts.get(selected); if (!order) { order = new OrderedDraft(); orderedDrafts.set(selected, order); } return order; }
-function hostedInput(selected: Doc, value = source.value) {
-    return { sessionId: selected.sessionId, source: value, serial: source.serial, inputId: source.authorInputId,
-        ...(doc === selected && draft ? draft.basis?.sessionId === selected.sessionId ? { baseId: draft.basis.baseId } : { retainedBaseSource: draft.baseSource } : { baseId: selected.baseId }) };
-}
-function bindHostedTransmission(selected: Doc, transmission: OrderedDraftTransmission): void {
-    for (const entry of hostedWriterRetirements.values()) if (entry.waitFor?.target.sessionId === selected.sessionId) {
-        entry.waitFor.input = transmission;
-        entry.waitFor.transmission = transmission;
-    }
-}
-function issueHostedInput(selected: Doc, input: ReturnType<typeof hostedInput>, send: Parameters<OrderedDraft["persist"]>[1]) {
-    let transmission!: OrderedDraftTransmission;
-    const result = draftOrder(selected).persist(input,send,cut=>{transmission=cut;bindHostedTransmission(selected,cut);});
-    return {transmission,result};
-}
-async function persistHostedDraft(selected: Doc, value = source.value): Promise<number> {
-    const issued = issueHostedInput(selected,hostedInput(selected,value),async wire=>{
-        const ack = await requestJson<{status:string;inputRevision:number;evidence:"authorDraft"|"savedView"}>("draft",wire);
-        if (ack.status !== "inputAcknowledged" || !["authorDraft","savedView"].includes(ack.evidence)) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-        return ack;
-    });
-    const revision = await issued.result;
-    await retireHostedWriters(selected,issued.transmission);
-    return revision;
-}
-async function hostedHistoryBasis(settle: boolean) {
-    const selected = doc, epoch = requestEpoch;
-    const basis = await source.historyBasis(settle);
-    if (!selected || selected !== doc || epoch !== requestEpoch) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    await persistHostedDraft(selected, basis.source);
-    if (selected !== doc || epoch !== requestEpoch || draftOrder(selected).acknowledged(hostedInput(selected)) === undefined) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    return basis;
-}
-async function save() {
-    if (!doc || !draft || draft.pending || compareRequired || history.hasPending(doc.resource))
-        return;
-    if (unresolvedPersonalSave(doc)) {
-        status(uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain"));
-        return;
-    }
-    await source.flush();
-    if (!doc || !draft || draft.pending || compareRequired || history.hasPending(doc.resource))
-        return;
-    if (unresolvedPersonalSave(doc)) {
-        status(uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain"));
-        return;
-    }
-    draft.source = source.value;
-    const epoch = requestEpoch;
-    const selected = doc;
-    const input = hostedInput(selected);
-    const inputRevision = await persistHostedDraft(selected, input.source);
-    if (epoch !== requestEpoch || doc !== selected || draftOrder(selected).acknowledged(hostedInput(selected)) !== inputRevision) throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-    const sent = input.source;
-    const op = crypto.randomUUID();
-    // Freeze the exact wire independently of the mutable editor before hashing.
-    const frozen = freezeOriginalAttempt(freezeHostedSave({ ...draft, source: sent }, selected.sessionId, selected.baseId, op, inputRevision), "save");
-    const exactRequest = JSON.parse(frozen.wire);
-    await source.beginPersonalSave(op, sent);
-    if (epoch !== requestEpoch || doc !== selected || !draft) {
-        source.settlePersonalSave(op, false);
-        return;
-    }
-    draft.source = source.value;
-    draft.pending = { resource: selected.resource, operationId: op, source: sent, request: exactRequest };
-    await retain();
-    if (epoch !== requestEpoch || doc !== selected || !draft)
-        return;
-    if (unresolvedPersonalSave(selected, op)) {
-        controls();
-        status(uiMessage("hostedShell.originalSaveUnknownCannotSaveAgain"));
-        return;
-    }
-    controls();
-    queries.authorChanged();
-    knowledgeAuthorChanged();
-    try {
-        const result = await requestJson<SaveStatus>("save", exactRequest);
-        if (epoch !== requestEpoch || doc !== selected || !draft)
-            return;
-        checkedSaveStatus(result, op, selected.resource);
-        if (result.status !== "committed") {
-            status(uiMessage("hostedShell.saveUnconfirmedCheckOriginal"));
-            return;
-        }
-        doc.baseId = result.baseId!;
-        doc.source = sent;
-        await finishPersonalOperation(op, "committed", result);
-        if (epoch !== requestEpoch || doc !== selected || !draft)
-            return;
-        draft = applySaveResult(draft, sent, {sessionId:selected.sessionId,baseId:result.baseId!});
-        retain();
-        source.refreshQueries();
-        queries.authorChanged(true);
-        knowledgeAuthorChanged();
-        void queries.refreshCatalog();
-        const laterInputRetained = draft.source !== sent;
-        status(() => uiTextValue(uiMessage("shell.savedSentence")) + uiTextValue(laterInputRetained ? uiMessage("hostedShell.newInputStillInDraft") : ""));
-    }
-    catch (error) {
-        if (epoch !== requestEpoch || !draft)
-            throw error;
-        // Network/unknown failure keeps the exact original ID until status lookup.
-        if (error instanceof HostedError && error.http === 409) {
-            let result = await requestJson<SaveStatus>("operation", { resource: selected.resource, operationId: op });
-            if (epoch !== requestEpoch || doc !== selected || !draft)
-                throw error;
-            checkedSaveStatus(result, op, selected.resource);
-            if (["notRegistered", "notCommitted"].includes(result.status))
-                result = await requestJson<SaveStatus>("operation/settle", { resource: selected.resource, operationId: op });
-            if (epoch !== requestEpoch || doc !== selected || !draft)
-                throw error;
-            checkedSaveStatus(result, op, selected.resource);
-            if (result.status === "cancelled") {
-                await finishPersonalOperation(op, "cancelled", result);
-                if (epoch !== requestEpoch || doc !== selected || !draft)
-                    return;
-                delete draft.pending;
-                compareRequired = true;
-            }
-        }
-        retain();
-        throw error;
-    }
-}
 async function run(action: () => Promise<void>) {
     if (busy)
         return;
@@ -2139,9 +1506,12 @@ function scheduleCurrentDraft() {
     }, 800);
 }
 el<HTMLFormElement>("login").onsubmit = e => { e.preventDefault(); token = el<HTMLInputElement>("token").value.trim(); void run(connect); };
-el("logout").onclick = () => { clearDisplay(uiMessage("hostedShell.signedOut"), true); el<HTMLInputElement>("token").value = ""; };
+bindHostedSessionDeparture({
+    logout: el<HTMLButtonElement>("logout"), credential: el<HTMLInputElement>("token"), page: window,
+    clearDisplay, disposeInterfaceLocale: () => interfaceLocale?.dispose(), retain, releaseViewSessions,
+});
 el("refresh").onclick = () => void run(async () => {
-    const epoch = requestEpoch, current = await requestJson<Me>("me");
+    const epoch = requestEpoch, current = await requestJson<Me>("me", undefined, { policy: "identity" });
     if (epoch !== requestEpoch)
         return;
     if (!identity || current.generation !== identity.generation || current.actor !== identity.actor || current.deployment !== identity.deployment)
@@ -2156,17 +1526,26 @@ el("refresh").onclick = () => void run(async () => {
 el<HTMLFormElement>("search").onsubmit = e => { e.preventDefault(); void run(() => list(el<HTMLInputElement>("term").value.trim())); };
 el("save").onclick = () => void run(save);
 el("reopen").onclick = () => void run(() => open(doc!.resource));
+el("comparison-reread").onclick = () => void run(rereadDraftComparison);
 el("rebase").onclick = () => void run(confirmDraftBasis);
+async function rereadDraftComparison(): Promise<void> {
+    if (doc && compareRequired && comparisonRereadRequired.has(doc))
+        await open(doc.resource);
+}
 async function confirmDraftBasis(): Promise<void> {
-    if (!doc || !draft)
+    if (!doc || !draft || !compareRequired)
         return;
-    const selected = doc, retained = draft, epoch = requestEpoch;
+    const selected = doc, retained = draft, epoch = requestEpoch, audience = sessionAudience();
+    if (comparisonRereadRequired.has(selected))
+        throw new UiError(uiMessage("hostedShell.rereadAndCheck"));
+    const current = () => doc === selected && draft === retained && requestEpoch === epoch && sessionAudienceCurrent(audience)
+        && compareRequired && !comparisonRereadRequired.has(selected);
     await source.flush();
-    if (doc !== selected || draft !== retained || requestEpoch !== epoch)
+    if (!current())
         throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     const basis = { sessionId: selected.sessionId, baseId: selected.baseId, source: source.value, inputId: source.authorInputId };
-    const resolved = await requestJson<{ status: string }>("draft/resolve", { sessionId: basis.sessionId, source: basis.source });
-    if (resolved.status !== "draftRebased" || doc !== selected || draft !== retained || requestEpoch !== epoch || selected.baseId !== basis.baseId || source.value !== basis.source || source.authorInputId !== basis.inputId)
+    const resolved = await requestJson<{ status: string }>("draft/resolve", { sessionId: basis.sessionId, source: basis.source }, { policy: "currentDocument" });
+    if (resolved.status !== "draftRebased" || !current() || selected.baseId !== basis.baseId || source.value !== basis.source || source.authorInputId !== basis.inputId)
         throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
     retained.baseSource = selected.source;
     retained.basis = { sessionId: basis.sessionId, baseId: basis.baseId };
@@ -2176,9 +1555,14 @@ async function confirmDraftBasis(): Promise<void> {
     el("comparison").hidden = true;
     status(uiMessage("hostedShell.mergeBasisConfirmedSaveToCommit"));
 }
-el("preview").onclick = () => void run(async () => {
-    const epoch = requestEpoch;
+async function previewCurrentDocument() {
+    const selected = doc, epoch = requestEpoch, audience = sessionAudience();
+    if (!selected)
+        return;
+    const current = () => doc === selected && requestEpoch === epoch && sessionAudienceCurrent(audience);
     await source.flush();
+    if (!current())
+        return;
     const renderedSource = source.value;
     const rendered = await requestJson<{
         ok: boolean;
@@ -2186,8 +1570,8 @@ el("preview").onclick = () => void run(async () => {
         explanation: unknown;
         diagnostics: unknown;
         causes: unknown;
-    }>("preview", { sessionId: doc!.sessionId, source: renderedSource });
-    if (epoch !== requestEpoch)
+    }>("preview", { sessionId: selected.sessionId, source: renderedSource }, { policy: "preview" });
+    if (!current())
         return;
     if (source.value !== renderedSource) {
         status(uiMessage("hostedShell.draftChangedRegeneratePreview"));
@@ -2209,28 +1593,32 @@ el("preview").onclick = () => void run(async () => {
     frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>body{padding:24px;line-height:1.8;font-family:serif}img,svg{max-width:100%}</style>${rendered.html}`;
     el("render").replaceWith(frame);
     status(uiMessage("hostedShell.previewAuthorizedDependenciesOnly"));
-});
+}
+el("preview").onclick = () => void run(previewCurrentDocument);
 el("download").onclick = () => void run(async () => {
-    const epoch = requestEpoch;
-    const resource = doc!.resource;
+    const epoch = requestEpoch, selected = doc!, captured = sessionAudience();
+    const resource = selected.resource;
+    const current = () => epoch === requestEpoch && doc === selected && sessionAudienceCurrent(captured);
     const prepared = await requestJson<{
         ticket: string;
         length: number;
         sha256: string;
         chunkSize: number;
-    }>("download/prepare", { resource });
+    }>("download/prepare", { resource }, { policy: "scoped" });
+    if (!current())
+        return;
     const chunks: ArrayBuffer[] = [];
     for (let offset = 0; offset < prepared.length; offset += prepared.chunkSize) {
-        chunks.push(await requestBytes("download/chunk", { ticket: prepared.ticket, offset }));
-        if (epoch !== requestEpoch)
+        chunks.push(await requestBytes("download/chunk", { ticket: prepared.ticket, offset }, { policy: "scoped" }));
+        if (!current())
             return;
     }
     const blob = new Blob(chunks, { type: "text/plain;charset=utf-8" });
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map(b => b.toString(16).padStart(2, "0")).join("");
+    if (!current())
+        return;
     if (hash !== prepared.sha256)
         throw new UiError(uiMessage("hostedShell.downloadIncompleteNoDelivery"));
-    if (epoch !== requestEpoch)
-        return;
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -2255,7 +1643,7 @@ el("copy-reference").onclick = () => void run(async () => {
     const latest = await requestJson<{
         resource: string;
         reference: string;
-    }>("navigation/ref", { sessionId: selected.sessionId });
+    }>("navigation/ref", { sessionId: selected.sessionId }, { policy: "scoped" });
     if (epoch !== requestEpoch || stableReference !== selected || latest.resource !== selected.resource || latest.reference !== selected.reference)
         return;
     await navigator.clipboard.writeText(latest.reference);
@@ -2268,20 +1656,11 @@ window.addEventListener("beforeunload", e => {
         e.preventDefault();
     }
 });
-window.addEventListener("pagehide", e => {
-    if (e.persisted)
-        return;
-    try {
-        retain();
-    }
-    catch { /* A storage refusal must not prevent session release. */ }
-    releaseViewSessions();
-});
 setInterval(() => {
     if (!identity || busy)
         return;
     const old = identity, epoch = requestEpoch, credential = token;
-    void requestJson<Me>("me").then(async (next) => {
+    void requestJson<Me>("me", undefined, { policy: "identity" }).then(async (next) => {
         if (epoch !== requestEpoch || credential !== token || identity !== old)
             return;
         if (next.generation !== old.generation || next.actor !== old.actor || next.deployment !== old.deployment) {
@@ -2398,4 +1777,3 @@ installHostedLayout();
 
 if (token)
     void run(connect);
-import { readStrictJsonResponse } from "./strict-json";

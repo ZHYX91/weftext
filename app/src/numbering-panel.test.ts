@@ -50,7 +50,8 @@ test("surface observations clear old source previews on revocation and bind to t
   const controller = new NumberingController(host({ readable: () => readable, binding: () => binding, observeState: (_element, callback) => { listener = callback; return () => { listener = () => {}; }; } }), storage());
   const stop = controller.observeSurface({} as HTMLElement, () => {}); await controller.prepare(); assert.ok(controller.preview);
   readable = false; listener(); assert.equal(controller.preview, null); assert.equal(controller.available, false); await assert.rejects(controller.apply());
-  readable = true; binding = "note-b"; listener(); assert.equal(controller.available, false); stop();
+  readable = true; listener(); assert.equal(controller.available, false, "retired authority must not revive for the same binding");
+  binding = "note-b"; listener(); assert.equal(controller.available, false); assert.throws(() => controller.setPersonal("show")); assert.throws(() => controller.setPersonalDefault(true)); stop();
 });
 test("composition prevents author preparation and application", async () => {
   let composing = false;

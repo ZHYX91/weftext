@@ -17,42 +17,6 @@ await mkdir(out, { recursive: false });
 const result = { exe, sha256: createHash('sha256').update(await readFile(exe)).digest('hex'), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], httpFailures: [], completed: false };
 result.frontend = dev ? 'current Vite sources; component integration only' : 'embedded candidate';
 result.resourceDiagnostics = process.env.WEFTEXT_TEST_RESOURCE_DIAGNOSTICS === '1';
-const helper = path.join(out, 'owned-fixture.py');
-await writeFile(helper, String.raw`import json,sys,uuid
-from pathlib import Path
-sys.path.insert(0,sys.argv[1]+"/scripts")
-import test_hosted
-from _creation_result import created_document
-test_hosted.EXE=Path(sys.argv[2]);out=Path(sys.argv[3]);c=test_hosted.Hosted("runTest");c.evidence=out
-body='\n= 一、重复标题 <alpha>\n\n正文#footnote[*中文脚注*] <memo>。再次#footnote(<memo>)。\n\n#figure(table(columns:2,[甲],[乙]),caption:[原始表题]) <tab>\n\n$ x+y $\n\n= 一、重复标题 <beta>\n'
-c.setUp()
-try:
- c.server.close();local=test_hosted.Server(['--data-dir',str(c.data)])
- try:
-  code,doc,_=local.call('/api/open',{'path':str(c.root/'Shared/Shared.typ'),'root':str(c.root)});assert code==200,doc
-  source=doc['source']+body;code,receipt,_=local.call('/api/save',{'sessionId':doc['sessionId'],'baseId':doc['baseId'],'source':source,'operationId':str(uuid.uuid4())});assert code==200,receipt
-  owner={'workspaceId':doc['workspaceId'],'nodeId':doc['nodeId']}
- finally:local.close()
- c.config['files']['Shared']['inputs']=['notes-assets/*']
- c.config['resourceCollections']={'notes-assets':{'owner':'Shared','expectedOwner':owner,'title':'Notes assets'}}
- for actor in ['alice','bob','reader']:c.config['users'][actor]['resourceCollections']={'notes-assets':{'read':True,'download':True,'import':actor=='alice'}}
- c.config_path.write_text(json.dumps(c.config),'utf-8')
- c.start()
- def grant_collections(users):
-  for actor in ['alice','bob','reader']:users[actor]['resourceCollections']={'notes-assets':{'read':True,'download':True,'import':actor=='alice'}}
- c.policy(grant_collections)
- c.server.close()
- localroot=out/'local-library';localdata=out/'local-state';local=test_hosted.Server(['--data-dir',str(localdata)])
- try:
-  code,value,_=local.call('/api/library/create',{'path':str(localroot),'operationId':str(uuid.uuid4())});assert code==200,value
-  code,ldoc,_=local.call('/api/note/create',{'root':str(localroot),'parent':str(localroot),'name':'Notes','operationId':str(uuid.uuid4())});assert code==200,ldoc
-  ldoc=created_document(ldoc)
-  local_source=ldoc['source']+body;code,value,_=local.call('/api/save',{'sessionId':ldoc['sessionId'],'baseId':ldoc['baseId'],'source':local_source,'operationId':str(uuid.uuid4())});assert code==200,value
- finally:local.close()
- (out/'fixture.json').write_text(json.dumps({'root':str(c.root),'data':str(c.data),'configPath':str(c.config_path),'tokens':c.tokens,'source':source,'localRoot':str(localroot),'localData':str(localdata),'localPath':ldoc['path'],'localSource':local_source},ensure_ascii=False),'utf-8')
-finally:
- if c.server.process.poll() is None:c.server.close()
-`, 'utf8');
 let fixture, browser, local, hosted, stderr = '';
 const stderrByScope = { local: '', hosted: '' }, stderrEvents = [], apiEvents = [], contexts = new Set();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -167,7 +131,10 @@ async function numbering(page, isHosted) {
   const endpoint = isHosted ? '/api/hosted/editor/preview' : '/api/editor/preview', response = page.waitForResponse(reply => reply.url().endsWith(endpoint) && reply.status() === 200);
   await click(page, '预览文档编号'); const preview = await (await response).json(); assert.ok(preview.ok && preview.tree); assert.equal(await page.getByRole('dialog').getByText(/一、重复标题：无编号 →/).count(), 2);
   await click(page, '应用到文档（一次草稿修改）'); await sourceChanged(page, { includes: ['weftext:heading-numbering'] }, isHosted);
-  const beforePersonal = await rawSource(page, isHosted); await page.getByLabel('此篇个人辅助序号显示', { exact: true }).selectOption('show'); await click(page, '关闭');
+  const beforePersonal = await rawSource(page, isHosted), personal = page.getByLabel('此篇个人辅助序号显示', { exact: true });
+  assert.equal(await personal.isEnabled(), true, 'personal display remains available for the same readable note after the document edit');
+  assert.equal(await page.getByRole('button', { name: '应用到文档（一次草稿修改）', exact: true }).isDisabled(), true, 'the prior author preview cannot be reused after its source changed');
+  await page.getByLabel('此篇个人辅助序号显示', { exact: true }).selectOption('show'); await click(page, '关闭');
   assert.equal(await rawSource(page, isHosted), beforePersonal);
   return beforePersonal;
 }
@@ -179,7 +146,7 @@ async function captionsAndReading(page, isHosted) {
   await notes(page, '题注与编号'); await page.getByRole('button', { name: /^公式本体编号 ·/ }).click(); await page.getByLabel('题注编号方式', { exact: true }).selectOption('none'); await click(page, '应用公式本体编号'); await waitNoteApplied(page); await sourceChanged(page, { notEquals: numbered }, isHosted);
   await content.click(); await content.press('ControlOrMeta+z'); await sourceChanged(page, { equals: numbered }, isHosted); await content.press('ControlOrMeta+z'); await sourceChanged(page, { equals: original }, isHosted);
   await workspaceMode(page, isHosted ? 'V05 阅读' : '阅读'); const markers = page.getByRole('button', { name: '查看脚注正文与全部标记', exact: true }); await markers.first().waitFor(); const second = await markers.nth(1).getAttribute('data-document-node-key'); await markers.first().click();
-  const dialog = page.getByRole('dialog', { name: '脚注、尾注与题注' }); assert.equal(await dialog.locator('textarea,input,select').count(), 0, 'read view must not expose author controls or native source'); assert.equal((await dialog.locator('.document-notes-reading').innerText()).includes('*'), false); await click(page, '跳到正文第 2 处标记'); await dialog.waitFor({ state: 'detached' }); assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-document-node-key')), second);
+  const dialog = page.getByRole('dialog', { name: '脚注、尾注与题注' }); assert.equal(await dialog.locator('textarea,input,select').count(), 0, 'read view must not expose author controls or native source'); assert.equal((await dialog.locator('.document-notes-reading').innerText()).includes('*'), false); await click(page, '跳到正文第 2 处标记'); await dialog.waitFor({ state: 'detached' }); await page.waitForFunction(expectedKey => document.activeElement?.getAttribute('data-document-node-key') === expectedKey, second); assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-document-node-key')), second);
   assert.equal(await page.locator('.personal-heading-number').count(), 2); await workspaceMode(page, isHosted ? 'V01 源码' : '源码'); await sourceChanged(page, { equals: original }, isHosted); assert.equal(await rawSource(page, isHosted), original);
 }
 async function installAndInsertEndnote(page, isHosted) {
@@ -218,7 +185,7 @@ async function numberingWithEndnote(page, isHosted) {
 }
 async function hostedAPI(route, body, actor = 'alice') { const response = await fetch(hosted.base + '/api/hosted/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + fixture.tokens[actor], 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value; }
 try {
-  execFileSync(python, [helper, repo, exe, out], { windowsHide: true }); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8'));
+  execFileSync(python, ['-B', path.join(repo, 'scripts', '_notes_numbering_fixture.py'), exe, out], { windowsHide: true }); fixture = JSON.parse(await readFile(path.join(out, 'fixture.json'), 'utf8'));
   browser = await chromium.launch({ headless: true, ...(process.env.WEFTEXT_CHROMIUM ? { executablePath: process.env.WEFTEXT_CHROMIUM } : { channel: 'chrome' }) });
   local = await start(['--data-dir', fixture.localData, '--open', fixture.localPath, '--root', fixture.localRoot], false);
   const page = await observedPage('local');

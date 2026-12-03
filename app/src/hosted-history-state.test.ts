@@ -1,8 +1,5 @@
-import ts from "typescript";
-import vm from "node:vm";
-import { readFileSync } from "node:fs";
-import { OrderedDraft } from "./ordered-draft";
-import { UiError } from "./ui-locale";
+import { installHostedHistoryDeliveryFixture, installHostedSessionFixture } from "./hosted-lifecycle-ports.test-support";
+import type { HostedRequestOptions } from "./hosted-request-lifecycle";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { currentHostedHistoryResult, hostedHistoryPending, hostedHistoryStatus, resumeHostedHistoryRecord, unavailableCommittedHistory, type HostedHistoryRecord, type HostedHistoryStatus } from "./hosted-history-state";
@@ -101,12 +98,7 @@ test("clean restore is one real shared Undo; dirty and late input remain author 
   const parts = historySourceDiff("A\r\n", "D😀\r\n"); assert.equal(parts.filter(part => part.kind !== "added").map(part => part.text).join(""), "A\r\n"); assert.equal(parts.filter(part => part.kind !== "removed").map(part => part.text).join(""), "D😀\r\n");
 });
 
-// Execute the real hosted consumer and ACK queue; replace HTTP and UI ports.
-const hostedSource=ts.createSourceFile("hosted.ts",readFileSync(new URL("./hosted.ts",import.meta.url),"utf8"),ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
-const consumerNames=["acknowledgeHistory","readDocumentReference","publishDocumentReference","queueHostedWriterRetirement","retireHostedWriters","hostedInput","draftOrder","bindHostedTransmission","issueHostedInput","persistHostedDraft"];
-const hostedFunctions=hostedSource.statements.filter(node=>ts.isFunctionDeclaration(node)&&consumerNames.includes(node.name?.text??""));
-assert.equal(hostedFunctions.length,consumerNames.length);
-const hostedConsumer=ts.transpileModule(hostedFunctions.map(node=>node.getText(hostedSource)).join("\n"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
+// Use the real hosted delivery and ACK owners with controlled HTTP and editor ports.
 function historyConsumerFixture(later=false) {
  const original={resource:"owner",sessionId:"session",baseId:"baseC",viewInputId:"00000000-0000-4000-8000-000000000001",source:"C😀\r\n",rights:{write:true}};
  const fresh={...original,sessionId:original.sessionId,baseId:"baseA",source:"A\r\n"};
@@ -118,17 +110,19 @@ function historyConsumerFixture(later=false) {
   flush:async()=>{},open(session:string,resource:string,value:string){assert.ok(references.has(resource),"history must bind the producer before opening it");producers.push({session,resource,value,reference:references.get(resource)});this.value=value;},refreshQueries(){},
   personalInputReference(resource:string,reference:string){references.set(resource,reference);},
   applyHistorySource(value:string){historyApplications.push(value);this.value=value;this.serial++;}};
- const context:any={doc:original,draft:{source:source.value,baseSource:original.source,basis:{sessionId:original.sessionId,baseId:original.baseId}},source,requestEpoch:1,authorizationEpoch:0,compareRequired:false,
-  token:"original",identity:{actor:"alice",deployment:"space",generation:0},AbortSignal,
-  OrderedDraft,orderedDrafts:new WeakMap(),hostedWriterRetirements:new Map(),currentHostedHistoryResult,restoreBufferDisposition,
-  uiMessage:message,UiError,HostedError:class extends Error{},sessionAudience:()=>({credential:context.token,authorization:context.authorizationEpoch,actor:context.identity.actor,deployment:context.identity.deployment,generation:context.identity.generation}),
-  closeOwnedSession:async(id:string,audience:any)=>{closed.push(id);closeAudiences.push(audience);},
-  el:(id:string)=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},setUiText(){},retain(){},controls(){},
+ const context:any={doc:original,draft:{source:source.value,baseSource:original.source,basis:{sessionId:original.sessionId,baseId:original.baseId}},source,requestEpoch:1,authorizationEpoch:0,compareRequired:false,comparisonRereadRequired:new WeakSet(),
+  token:"original",identity:{actor:"alice",deployment:"space",generation:0},AbortSignal,retiredStructureSessions:new Set(),
+  setUiText(){},
+  el:(id:string)=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},retain(){},controls(){},
+  publishDocumentReference(target: typeof original, reference: string) { context.stableReference = { resource: target.resource, sessionId: target.sessionId, reference }; },
   history:{installStatus:(original:HostedHistoryRecord,incoming:HostedHistoryStatus)=>hostedHistoryStatus(original,incoming),documentChanged(){ }},
   queries:{authorChanged(){},refreshCatalog:async()=>{}},knowledgeAuthorChanged(){},
-  requestJson:async(path:string,body:any,options?:{signal?:AbortSignal;failureScope?:string})=>{calls.push([path,body]);if(path==="open")return fresh;if(path==="navigation/ref"){assert.equal(body.sessionId,original.sessionId);assert.equal(options?.failureScope,"stagedTarget");assert.ok(options?.signal instanceof AbortSignal);referenceStarted();return referenceReply??{resource:original.resource,reference:"weftext-node://workspace/original"};}if(path==="history/status")return committed;if(path==="draft"){if(rejectAck)throw new Error("ACK delivery failed");return {status:"inputAcknowledged",evidence:"authorDraft",inputRevision:body.inputRevision};}throw new Error(`unexpected ${path}`);},
+  requestJson:async(path:string,body:any,options:HostedRequestOptions)=>{calls.push([path,body]);if(path==="open")return fresh;if(path==="navigation/ref"){assert.equal(body.sessionId,original.sessionId);assert.equal(options.policy,"scoped");assert.ok(options?.signal instanceof AbortSignal);referenceStarted();return referenceReply??{resource:original.resource,reference:"weftext-node://workspace/original"};}if(path==="history/status")return committed;if(path==="draft"){if(rejectAck)throw new Error("ACK delivery failed");return {status:"inputAcknowledged",evidence:"authorDraft",inputRevision:body.inputRevision};}throw new Error(`unexpected ${path}`);},
  };
- vm.createContext(context);vm.runInContext(hostedConsumer,context);
+ const session=installHostedSessionFixture(context);
+ installHostedHistoryDeliveryFixture(context,{ ...session,
+  closeOwnedSession:async(id,audience)=>{closed.push(id);closeAudiences.push(audience);},
+ });
  return {context,original,fresh,calls,closed,closeAudiences,elements,references,producers,historyApplications,started,delayReference:(reply:Promise<any>)=>{referenceReply=reply;},reject:(value:boolean)=>{rejectAck=value;}};
 }
 test("real hosted restore consumer preserves Y on its original Base and persists that basis before retiring the old writer",async()=>{

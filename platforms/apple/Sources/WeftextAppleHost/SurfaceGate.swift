@@ -71,25 +71,29 @@ public enum AppleAppOrigin {
 
     public static func accepts(_ url: URL) -> Bool {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        return parts.scheme == scheme && parts.host == host && parts.port == nil &&
+        return parts.scheme == scheme && parts.percentEncodedHost == host && parts.port == nil &&
             parts.user == nil && parts.password == nil
     }
 
     public static func assetPath(_ url: URL) throws -> String {
         guard accepts(url), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.query == nil, parts.fragment == nil else { throw AppleHostFailure.invalidOrigin }
-        let encoded = parts.percentEncodedPath
-        guard encoded.hasPrefix("/"), !encoded.contains("%") else { throw AppleHostFailure.invalidAsset }
-        let path = String(encoded.dropFirst())
-        guard validAssetPath(path) else { throw AppleHostFailure.invalidAsset }
+        let path = parts.percentEncodedPath
+        guard url.absoluteString == "\(scheme)://\(host)\(path)",
+              path == "/" || validAssetPath(path) else { throw AppleHostFailure.invalidAsset }
         return path
     }
 
-    public static func validAssetPath(_ path: String) -> Bool {
-        guard !path.isEmpty, path.utf8.count <= 1024, !path.contains("\\"),
-              path.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value <= 0x7e }),
-              !path.contains("%"), !path.contains("?"), !path.contains("#") else { return false }
-        return path.split(separator: "/", omittingEmptySubsequences: false)
-            .allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    static func validAssetPath(_ path: String) -> Bool {
+        if path == "/index.html" { return true }
+        guard path.first == "/" else { return false }
+        let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0] == "assets" || parts[0] == "fonts" else { return false }
+        let leaf = parts[1]
+        return !leaf.isEmpty && leaf.utf8.count <= 255 && leaf.first != "." && leaf.last != "." &&
+            leaf.utf8.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) ||
+                    $0 == 46 || $0 == 95 || $0 == 45
+            }
     }
 }

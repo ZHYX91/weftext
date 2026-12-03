@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep) || path.isAbsolute(relativeOutput), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/work-panel.ts', 'app/src/work-panel-state.ts', 'app/src/work-panel.css', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'assets/ui-messages.json', 'app/package.json', 'app/package-lock.json', 'scripts/_browser_runtime.mjs', 'scripts/test_work_panel_browser.mjs'];
+const inputs = ['app/src/work-panel.ts', 'app/src/work-panel-state.ts', 'app/src/work-panel.css', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'assets/ui-messages.json', 'app/package.json', 'app/package-lock.json', 'scripts/_browser_runtime.mjs', 'scripts/test_work_panel_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { schemaVersion: 1, startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated WorkPanel component', developmentOnly: true, cases: [], pageErrors: [], completed: false,
     limits: ['Synthetic caller diagnostics/tasks/results exercise the real presentation component only.', 'No Core/backend, native desktop input, actual OS IME or assistive-technology acceptance.', 'No import, export, recognition, sync or durable author operation is executed by this component check.'], sourceBefore: await inventory() };
@@ -23,7 +23,7 @@ async function check(name, run) { const entry = { name, passed: false }; result.
 try {
     server = await createServer({ root: path.join(repo, 'app'), configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] } }, plugins: [{ name: 'owned-work-panel-fixture', configureServer(server) { server.middlewares.use('/__work_panel_check', (_request, response) => {
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
-        response.end(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:14px sans-serif}.test-workspace{height:100%;display:flex;flex-direction:column}#author{flex:1;min-height:80px;margin:12px}footer{height:28px;display:flex;align-items:center;border-top:1px solid #ddd}</style></head><body><main class="test-workspace"><textarea id="author" aria-label="Author source"></textarea><footer></footer></main><script type="module">import {WorkPanel} from '/src/work-panel.ts';import {locale} from '/src/ui-locale.ts';import '/src/work-panel.css';const panel=new WorkPanel({storage:localStorage,notify:text=>{throw new Error(String(text))}});panel.setContext('work-panel-fixture:A');document.querySelector('footer').before(panel.element);document.querySelector('footer').append(panel.statusButton);window.fixture={panel,locale};window.fixtureReady=true;</script></body></html>`);
+        response.end(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:14px sans-serif}.test-workspace{height:100%;display:flex;flex-direction:column}#author{flex:1;min-height:80px;margin:12px}footer{height:28px;display:flex;align-items:center;border-top:1px solid #ddd}</style></head><body><main class="test-workspace"><textarea id="author" aria-label="Author source"></textarea><footer></footer></main><script type="module">import '/src/ui-locale-default.ts';import {WorkPanel} from '/src/work-panel.ts';import {locale,prepareUiLocale} from '/src/ui-locale.ts';import '/src/work-panel.css';const panel=new WorkPanel({storage:localStorage,notify:text=>{throw new Error(String(text))}});panel.setContext('work-panel-fixture:A');document.querySelector('footer').before(panel.element);document.querySelector('footer').append(panel.statusButton);window.fixture={panel,locale,prepareUiLocale};window.fixtureReady=true;</script></body></html>`);
     }); } }] });
     await server.listen();
     browser = await chromium.launch({ executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE, headless: true });
@@ -142,7 +142,7 @@ try {
         assert.equal(await page.locator('.work-panel-status-button').evaluate(element => element === document.activeElement), true);
     });
     await check('localized labels and existing facts remain consistent on reopening', async () => {
-        await page.evaluate(() => { window.fixture.locale.set('en-US'); window.fixture.panel.reveal('tasks'); });
+        await page.evaluate(async () => { await window.fixture.prepareUiLocale('en-US'); window.fixture.locale.set('en-US'); window.fixture.panel.reveal('tasks'); });
         assert.match(await page.locator('.work-panel-status-button').innerText(), /^Work panel:/);
         assert.equal(await page.getByRole('tab', { name: 'Tasks (1)', exact: true }).count(), 1);
         assert.match(await panel.locator('.work-panel-content:not([hidden])').innerText(), /Cancelled/);

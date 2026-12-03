@@ -21,6 +21,10 @@ pub enum CallKind {
     Capabilities,
     Documents,
     Open,
+    SessionRelease,
+    DraftPersist,
+    DraftResume,
+    Render,
     EditorSnapshot,
     LibraryInspect,
     LibraryCreate,
@@ -29,6 +33,8 @@ pub enum CallKind {
     SaveAs,
     QueryCatalog,
     QueryRun,
+    EmbeddedQueryDiscover,
+    QueryDefinitionPending,
     OperationPrepare,
     OperationCommit,
     OperationStatus,
@@ -83,8 +89,14 @@ impl CallKind {
         use LocalMethod::*;
         Some(match self {
             Capabilities => (Get, "/api/bootstrap"),
-            Documents => return None,
+            Documents
+            | DraftPersist
+            | DraftResume
+            | EmbeddedQueryDiscover
+            | QueryDefinitionPending => return None,
             Open => (Post, "/api/open"),
+            SessionRelease => (Post, "/api/session/release"),
+            Render => (Post, "/api/render"),
             EditorSnapshot => (Post, "/api/editor-map"),
             LibraryInspect => (Post, "/api/library/open"),
             LibraryCreate => (Post, "/api/library/create"),
@@ -132,6 +144,20 @@ impl CallKind {
             RemoteSyncStart => (Post, "/api/sync/remote/start"),
             RemoteSyncJob => (Post, "/api/sync/remote/job"),
             RemoteSyncStop => (Post, "/api/sync/remote/stop"),
+        })
+    }
+
+    /// Extra calls needed by an admitted native editor. The console and named
+    /// pipe keep their existing operation set.
+    pub(crate) fn native_local_route(self) -> Option<(LocalMethod, &'static str)> {
+        use CallKind::*;
+        use LocalMethod::Post;
+        Some(match self {
+            DraftPersist => (Post, "/api/draft"),
+            DraftResume => (Post, "/api/draft/resume"),
+            EmbeddedQueryDiscover => (Post, "/api/query/embedded/discover"),
+            QueryDefinitionPending => (Post, "/api/query/definition/pending"),
+            _ => return self.local_route(),
         })
     }
 
@@ -339,6 +365,7 @@ mod tests {
             Some((LocalMethod::Post, "/api/save"))
         );
         assert!(CallKind::LibraryCreate.remote_route().is_none());
+        assert!(CallKind::SessionRelease.remote_route().is_none());
     }
 
     #[test]

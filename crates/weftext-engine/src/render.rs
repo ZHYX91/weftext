@@ -14,7 +14,7 @@ use typst::{
     utils::LazyHash,
 };
 use typst_html::{HtmlDocument, HtmlNode};
-use typst_kit::fonts::{self, FontStore};
+use typst_kit::fonts::FontStore;
 use typst_syntax::{DiagSpanKind, FileId, Span};
 
 pub struct Engine {
@@ -46,18 +46,40 @@ impl Engine {
         Self::new_with_system_fonts(true)
     }
 
+    #[cfg(not(target_os = "android"))]
     pub fn new_with_system_fonts(system_fonts: bool) -> Result<Self, EngineError> {
-        let mut fonts = FontStore::new();
-        fonts.extend(fonts::embedded());
-        fonts.extend(crate::fonts::cjk_fonts().flat_map(|bytes| {
-            typst::text::Font::iter(typst::foundations::Bytes::new(bytes)).map(|font| {
-                let info = font.info().clone();
-                (font, info)
-            })
-        }));
+        let mut fonts = crate::fonts::distribution_store(
+            |asset| crate::fonts::bundled_font_asset(asset.file()),
+            false,
+        )?;
         if system_fonts {
-            fonts.extend(fonts::system());
+            fonts.extend(typst_kit::fonts::system());
         }
+        Ok(Self::with_font_store(fonts))
+    }
+
+    /// A mobile worker must supply the qualified installed distribution.
+    #[cfg(target_os = "android")]
+    pub fn new_with_system_fonts(_system_fonts: bool) -> Result<Self, EngineError> {
+        Err(crate::fonts::invalid_distribution())
+    }
+
+    /// Use the exact native font set from the owned platform resource package.
+    /// The provider is called only for fixed names, in the same order as the
+    /// embedded font set. A missing, altered or unusable font fails the cut.
+    /// The supplied bytes back Typst directly and can be read-only mappings.
+    pub fn new_with_distribution_fonts<B>(
+        source: impl FnMut(&crate::DistributionFont) -> Option<B>,
+    ) -> Result<Self, EngineError>
+    where
+        B: AsRef<[u8]> + Send + Sync + 'static,
+    {
+        Ok(Self::with_font_store(crate::fonts::distribution_store(
+            source, true,
+        )?))
+    }
+
+    fn with_font_store(fonts: FontStore) -> Self {
         let families: Vec<_> = fonts
             .book()
             .families()
@@ -81,11 +103,11 @@ impl Engine {
         library.styles.set(TextElem::font, FontList(fallback));
         library.styles.set(TextElem::lang, Lang::CHINESE);
         crate::style_adapter::install(&mut library);
-        Ok(Self {
+        Self {
             library: LazyHash::new(library),
             fonts,
             families,
-        })
+        }
     }
 
     pub fn render(

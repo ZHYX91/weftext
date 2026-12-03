@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { AuthorInputScopes, type AuthorInputFactory } from "./author-input";
@@ -7,7 +8,6 @@ import { sameHostedLinksIdentity, type HostedLinksIdentity } from "./hosted-know
 import { registryIntent, registryReceipt, type RegistryCatalog, type RegistryDraft, type RegistryReceipt, type RegistryRequest, type RegistryResult } from "./hosted-navigation-registry-state";
 import { TagTree } from "./tag-tree";
 import { tagPicker } from "./tag-picker";
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 type Job = {
     request: RegistryRequest;
     receipt?: RegistryReceipt;
@@ -65,7 +65,7 @@ export class HostedNavigationRegistry {
     private message = ui("p", "hint");
     private editor = ui("section");
     private resolved = ui("section");
-    constructor(private host: HTMLElement, private request: Request, private owner: HostedRegistryHost) { this.inputScopes = new AuthorInputScopes(owner.authorInputs); this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private owner: HostedRegistryHost) { this.inputScopes = new AuthorInputScopes(owner.authorInputs); this.clear(false); }
     clear(removeCache = true): void {
         this.inputScopes.clear();
         this.catalogSerial++;
@@ -124,7 +124,7 @@ export class HostedNavigationRegistry {
             actor: string;
             deployment: string;
             generation: number;
-        }>("me");
+        }>("me", undefined, { policy: "identity" });
         if (!sameHostedLinksIdentity(identity, this.owner.identity()))
             return false;
         if (current.actor !== identity.actor || current.deployment !== identity.deployment || current.generation !== identity.generation) {
@@ -177,7 +177,7 @@ export class HostedNavigationRegistry {
     private async refresh(): Promise<void> {
         const epoch = this.epoch, serial = ++this.catalogSerial, identity = this.owner.identity();
         try {
-            const result = await this.request<RegistryCatalog>("navigation/registry");
+            const result = await this.request<RegistryCatalog>("navigation/registry", undefined, { policy: "scoped" });
             if (!await this.authority(identity) || epoch !== this.epoch || serial !== this.catalogSerial)
                 return;
             if (result.directoryScope !== "configuredAuthorizedDirectories" || !["complete", "partial"].includes(result.directoryCoverage) || !Array.isArray(result.directories) || !Array.isArray(result.admissionSlots) || !result.tags || !["complete", "partial", "unavailable"].includes(result.tags.coverage) || !Array.isArray(result.tags.items))
@@ -220,7 +220,7 @@ export class HostedNavigationRegistry {
         const request = { operationId: crypto.randomUUID(), intent }, epoch = this.epoch, identity = this.owner.identity();
         this.cache.job = { request, phase: "prepare" };
         this.persist();
-        const result = await this.request<RegistryReceipt>("navigation/registry/prepare", structuredClone(request));
+        const result = await this.request<RegistryReceipt>("navigation/registry/prepare", structuredClone(request), { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         this.accept(result);
@@ -230,7 +230,7 @@ export class HostedNavigationRegistry {
         if (!job)
             return;
         const epoch = this.epoch, identity = this.owner.identity();
-        const result = await this.request<RegistryReceipt>("navigation/registry/operation", { operationId: job.request.operationId });
+        const result = await this.request<RegistryReceipt>("navigation/registry/operation", { operationId: job.request.operationId }, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         this.accept(result);
@@ -245,7 +245,7 @@ export class HostedNavigationRegistry {
         job.commit ??= { operationId: job.request.operationId, planId: job.receipt.planId };
         job.phase = "commit";
         this.persist();
-        const result = await this.request<RegistryReceipt>("navigation/registry/commit", job.commit);
+        const result = await this.request<RegistryReceipt>("navigation/registry/commit", job.commit, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         this.accept(result);
@@ -259,14 +259,14 @@ export class HostedNavigationRegistry {
         const epoch = this.epoch, identity = this.owner.identity();
         job.phase = "settle";
         this.persist();
-        const result = await this.request<RegistryReceipt>("navigation/registry/settle", { operationId: job.request.operationId });
+        const result = await this.request<RegistryReceipt>("navigation/registry/settle", { operationId: job.request.operationId }, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch)
             return;
         this.accept(result);
     }
     private async resolve(body: unknown, expected: string): Promise<void> {
         const epoch = this.epoch, serial = ++this.resolveSerial, identity = this.owner.identity();
-        const result = await this.request<RegistryResult>("navigation/registry/resolve", body);
+        const result = await this.request<RegistryResult>("navigation/registry/resolve", body, { policy: "scoped" });
         if (!await this.authority(identity) || epoch !== this.epoch || serial !== this.resolveSerial)
             return;
         if (!result || result.reference !== expected || result.status !== "available" || result.readOnly !== true)

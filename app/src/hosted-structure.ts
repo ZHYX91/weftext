@@ -1,9 +1,9 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { action, nativeFormControls, emptyNativeValue, fieldsForTypes, formatNativeValue, typeConflicts, ui, valueEditor } from "./data-panel";
 import { hostedCachePrefix } from "./hosted-state";
 import { canCommitStructure, clearStructureCapture, decodeStructureCatalog, decodeStructureDraft, freezeStructureRequest, initialStructureDraft, structureEnded, structureInput, structureReceipt, structureSelectors, type StructureCatalog, type StructureDraft, type StructureKind, type StructureReceipt, type StructureRequest } from "./hosted-structure-state";
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 export interface HostedStructureHost {
     protect(request: StructureRequest, phase: "prepare" | "commit"): Promise<void>;
     changed(receipt: StructureReceipt, request: StructureRequest): void | Promise<void>;
@@ -40,7 +40,7 @@ export class HostedStructure {
     private message = ui("p", "hint");
     private coverage = ui("p", "hint");
     private prepareButton = action(uiMessage("hostedStructure.prepareOriginal"), () => this.run(() => this.prepare()));
-    constructor(private host: HTMLElement, private request: Request, private bridge: HostedStructureHost) { this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private bridge: HostedStructureHost) { this.clear(false); }
     get hasPending() { return !!this.draft.pending && !structureEnded(this.draft.pending.receipt?.status); }
     clear(removeCache = true) {
         this.epoch++;
@@ -109,7 +109,7 @@ export class HostedStructure {
         await this.refresh();
     }
     async refresh() {
-        const epoch = this.epoch, version = ++this.catalogVersion, value = decodeStructureCatalog(await this.request<StructureCatalog>("structure"));
+        const epoch = this.epoch, version = ++this.catalogVersion, value = decodeStructureCatalog(await this.request<StructureCatalog>("structure", undefined, { policy: "scoped" }));
         if (epoch !== this.epoch || version !== this.catalogVersion)
             return;
         this.catalog = value;
@@ -317,7 +317,7 @@ export class HostedStructure {
         await this.bridge.protect(request, "prepare");
         if (epoch !== this.epoch)
             return;
-        const value = await this.request<StructureReceipt>("structure/prepare", request);
+        const value = await this.request<StructureReceipt>("structure/prepare", request, { policy: "scoped" });
         if (epoch === this.epoch)
             await this.receive(value);
     }
@@ -372,14 +372,14 @@ export class HostedStructure {
         if (pending.revision !== d.revision || pending.input !== structureInput(d))
             card.append(ui("p", "hint", uiMessage("hostedStructure.inputIntentChanged")));
         const recover = action(uiMessage("hostedStructure.inspectOriginal"), () => this.run(async () => {
-            const epoch = this.epoch, value = await this.request<StructureReceipt>("structure/operation", { resource: pending.request.resource, operationId: pending.request.operationId });
+            const epoch = this.epoch, value = await this.request<StructureReceipt>("structure/operation", { resource: pending.request.resource, operationId: pending.request.operationId }, { policy: "scoped" });
             if (epoch === this.epoch)
                 await this.receive(value);
         }));
         recover.disabled = this.busy;
         const retry = action(uiMessage("hostedStructure.retryOriginalPrepare"), () => this.run(async () => {
             this.persist();
-            const epoch = this.epoch, value = await this.request<StructureReceipt>("structure/prepare", pending.request);
+            const epoch = this.epoch, value = await this.request<StructureReceipt>("structure/prepare", pending.request, { policy: "scoped" });
             if (epoch === this.epoch)
                 await this.receive(value);
         }));
@@ -397,13 +397,13 @@ export class HostedStructure {
                 return;
             if (!canCommitStructure(this.draft, this.catalog))
                 throw new UiError(uiMessage("hostedStructure.protectBasisChanged"));
-            const value = await this.request<StructureReceipt>("structure/commit", pending.commit);
+            const value = await this.request<StructureReceipt>("structure/commit", pending.commit, { policy: "scoped" });
             if (epoch === this.epoch)
                 await this.receive(value);
         }));
         commit.disabled = this.busy || !canCommitStructure(d, this.catalog);
         const settle = action(uiMessage("hostedStructure.settleOriginal"), () => this.run(async () => {
-            const epoch = this.epoch, value = await this.request<StructureReceipt>("structure/settle", { resource: pending.request.resource, operationId: pending.request.operationId });
+            const epoch = this.epoch, value = await this.request<StructureReceipt>("structure/settle", { resource: pending.request.resource, operationId: pending.request.operationId }, { policy: "scoped" });
             if (epoch === this.epoch)
                 await this.receive(value);
         }));

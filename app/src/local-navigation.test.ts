@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LibraryCloseActivity } from "./library-native-close";
+import { adoptResolvedDocument, loadNavigationDocument, LocalNavigation, type NavigationAttempt } from "./local-navigation";
+import { DocumentSession } from "./session";
+import type { OpenedDocument } from "./types";
+
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(done => { resolve = done; });
+    return { promise, resolve };
+}
+
+function opened(sessionId: string, nodeId = sessionId, source = "disk"): OpenedDocument {
+    return { sessionId, nodeId, source, kind: "managed", path: `${nodeId}.typ`, root: "library", workspaceId: "workspace", baseId: "base" };
+}
+
+interface Document {
+    session: DocumentSession;
+    writing: { settleForSessionChange(): Promise<void> };
+    comparison?: OpenedDocument;
+    pendingSave?: boolean;
+}
+
+function fixture(initial = opened("A")) {
+    const documents: Document[] = [], released: string[] = [], fragments: [Document, string][] = [];
+    const releaseErrors = new Map<string, Error>(), releaseAlerts: [string, Error][] = [];
+    const activity = new LibraryCloseActivity();
+    const add = (opened: OpenedDocument): Document => {
+        const doc = { session: new DocumentSession(opened), writing: { settleForSessionChange: async () => {} } };
+        documents.push(doc);
+        return doc;
+    };
+    const origin = add(initial);
+    let current: Document | null = origin;
+    const select = (doc: Document) => { current = doc; };
+    const navigation = new LocalNavigation({
+        current: () => current,
+        live: doc => documents.includes(doc),
+        owns: id => documents.some(doc => doc.session.opened.sessionId === id || doc.comparison?.sessionId === id),
+        release: async id => {
+            released.push(id);
+            const error = releaseErrors.get(id);
+            if (error) {
+                releaseAlerts.push([id, error]);
+                throw error;
+            }
+        },
+    });
+    const ports = {
+        documents: () => documents,
+        prepare: async () => {},
+        assertAvailable: () => {},
+        readOnly: (doc: Document) => !!doc.session.opened.readOnly,
+        pendingSave: (doc: Document) => !!doc.pendingSave,
+        add: (opened: OpenedDocument) => {
+            const doc = add(opened);
+            select(doc);
+            return doc;
+        },
+        refresh: async (id: string) => documents.find(doc => doc.session.opened.sessionId === id)!.session.opened,
+        refreshFailed: (_doc: Document, error: unknown) => { throw error; },
+        refreshWriter: async (doc: Document, opened: OpenedDocument) => {
+            doc.session.opened = opened;
+            doc.session.acknowledgeSave(opened.source, opened.baseId, opened.path);
+        },
+        compare: (doc: Document, opened: OpenedDocument) => { doc.comparison = opened; },
+        select,
+    };
+    const open = (load: (attempt: NavigationAttempt) => Promise<OpenedDocument | undefined>, fragment?: string) =>
+        activity.run(() => navigation.run(async attempt => {
+            const doc = await load(attempt);
+            if (doc) return adoptResolvedDocument(attempt, doc, ports);
+        }, doc => { if (fragment) fragments.push([doc, fragment]); }));
+    return { activity, add, documents, released, fragments, releaseErrors, releaseAlerts, navigation, ports, origin, open, current: () => current };
+}
+
+test("native close waits through document adoption", async () => {
+    const f = fixture(), entered = deferred<void>(), resume = deferred<void>();
+    f.ports.prepare = async () => { entered.resolve(); await resume.promise; };
+    const pending = f.open(async () => opened("B"));
+    await entered.promise;
+    assert.throws(() => f.activity.checkpoint());
+    resume.resolve();
+    assert.deepEqual(await pending, { kind: "adopted", document: f.current() });
+    assert.equal(f.activity.freeze(f.activity.checkpoint()), true);
+    assert.deepEqual(f.released, []);
+});
+
+test("a later navigation supersedes a result already awaiting draft preparation", async () => {
+    const f = fixture(), entered = deferred<void>(), resume = deferred<void>();
+    f.ports.prepare = async () => { entered.resolve(); await resume.promise; };
+    const pending = f.open(async () => opened("late-open"));
+    await entered.promise;
+    f.navigation.begin();
+    resume.resolve();
+    assert.deepEqual(await pending, { kind: "superseded" });
+    assert.equal(f.current(), f.origin);
+    assert.deepEqual(f.released, ["late-open"]);
+});
+
+test("a late result cannot adopt an existing writer removed during settlement", async () => {
+    const f = fixture(), existing = f.add(opened("old-B", "B")), entered = deferred<void>(), resume = deferred<void>();
+    existing.session.edit("unsaved author input");
+    existing.writing.settleForSessionChange = async () => { entered.resolve(); await resume.promise; };
+    const pending = f.open(async () => opened("new-B", "B"));
+    await entered.promise;
+    f.documents.splice(f.documents.indexOf(existing), 1);
+    resume.resolve();
+    assert.deepEqual(await pending, { kind: "no-document" });
+    assert.equal(existing.session.source, "unsaved author input");
+    assert.deepEqual(f.released, ["new-B"]);
+});
+
+test("opening an existing writer preserves its draft and reveals the fragment on that exact document", async () => {
+    const f = fixture(), existing = f.add(opened("old-B", "B"));
+    existing.session.edit("unsaved author input");
+    const matching = await f.open(async () => opened("new-B", "B"), "exact-label");
+    assert.deepEqual(matching, { kind: "adopted", document: existing });
+    assert.deepEqual(f.released, ["new-B"]);
+    assert.deepEqual(f.fragments, [[existing, "exact-label"]]);
+    assert.equal(existing.session.opened.sessionId, "old-B");
+    assert.equal(existing.session.source, "unsaved author input");
+
+    existing.pendingSave = true;
+    const comparison = opened("disk-B", "B", "changed disk");
+    assert.deepEqual(await f.open(async () => comparison), { kind: "adopted", document: existing });
+    assert.equal(existing.comparison, comparison);
+    assert.equal(existing.session.source, "unsaved author input");
+    assert.deepEqual(f.released, ["new-B"]);
+});
+
+test("a reported spare release failure still delivers the adopted writer and its exact fragment", async () => {
+    const f = fixture(), existing = f.add(opened("old-B", "B"));
+    const releaseError = new Error("release effect unknown");
+    f.releaseErrors.set("spare-B", releaseError);
+    existing.session.edit("unsaved author input");
+
+    const outcome = await f.open(async () => opened("spare-B", "B"), "exact-label");
+
+    assert.deepEqual(outcome, { kind: "adopted", document: existing });
+    assert.deepEqual(f.fragments, [[existing, "exact-label"]]);
+    assert.equal(f.current(), existing);
+    assert.equal(existing.session.source, "unsaved author input");
+    assert.deepEqual(f.released, ["spare-B"]);
+    assert.deepEqual(f.releaseAlerts, [["spare-B", releaseError]]);
+});
+
+test("a reported release failure preserves the exact original navigation error", async () => {
+    const f = fixture(), primaryError = new Error("target source changed"), releaseError = new Error("release effect unknown");
+    f.releaseErrors.set("spare-B", releaseError);
+
+    await assert.rejects(f.open(attempt => loadNavigationDocument(attempt, async () => opened("spare-B", "B"), {
+        validate: async () => { throw primaryError; },
+    }), "exact-label"), error => error === primaryError);
+
+    assert.equal(f.current(), f.origin);
+    assert.deepEqual(f.fragments, []);
+    assert.deepEqual(f.released, ["spare-B"]);
+    assert.deepEqual(f.releaseAlerts, [["spare-B", releaseError]]);
+});
+
+test("A → B → A retires the original activation even when A is the same document object", async () => {
+    const f = fixture(), reply = deferred<OpenedDocument>();
+    const pending = f.open(attempt => loadNavigationDocument(attempt, () => reply.promise), "retired-fragment");
+    await f.open(async () => opened("B"));
+    await f.navigation.run(async () => { f.ports.select(f.origin); return f.origin; });
+    reply.resolve(opened("retired-A", "A"));
+    assert.deepEqual(await pending, { kind: "superseded" });
+    assert.equal(f.current(), f.origin);
+    assert.deepEqual(f.released, ["retired-A"]);
+    assert.deepEqual(f.fragments, []);
+});
+
+test("rapid links keep the later attempt's selection and exact fragment while releasing the old handle", async () => {
+    const f = fixture(), old = deferred<OpenedDocument>(), latest = deferred<OpenedDocument>();
+    const releaseError = new Error("release effect unknown");
+    f.releaseErrors.set("late-B", releaseError);
+    const oldLink = f.open(attempt => loadNavigationDocument(attempt, () => old.promise), "same-label");
+    const newLink = f.open(attempt => loadNavigationDocument(attempt, () => latest.promise), "same-label");
+    latest.resolve(opened("C"));
+    const result = await newLink;
+    assert.equal(result.kind, "adopted");
+    old.resolve(opened("late-B", "B"));
+    assert.deepEqual(await oldLink, { kind: "superseded" });
+    assert.equal(f.current()!.session.opened.sessionId, "C");
+    assert.deepEqual(f.fragments, [[f.current(), "same-label"]]);
+    assert.deepEqual(f.released, ["late-B"]);
+    assert.deepEqual(f.releaseAlerts, [["late-B", releaseError]]);
+});
+
+test("no-document cleanup reports failures, continues releasing, and leaves owned or transferred handles alone", async () => {
+    const f = fixture(), releaseError = new Error("release effect unknown");
+    f.releaseErrors.set("first", releaseError);
+    const outcome = await f.open(async attempt => {
+        for (const id of ["first", "first", "A", "second"]) attempt.track(opened(id));
+        attempt.transfer(attempt.track(opened("viewer")));
+        return undefined;
+    }, "no-fragment");
+
+    assert.deepEqual(outcome, { kind: "no-document" });
+    assert.equal(f.current(), f.origin);
+    assert.deepEqual(f.fragments, []);
+    assert.deepEqual(f.released, ["first", "second"]);
+    assert.deepEqual(f.releaseAlerts, [["first", releaseError]]);
+});

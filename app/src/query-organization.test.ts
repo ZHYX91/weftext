@@ -93,3 +93,31 @@ test("aggregate additions preserve raw expressions and aliases, choose distinct 
   assert.throws(() => parseQueryPlan('{"group":{"keys":[],"aggregates":[{"name":"n","op":"count","expr":"title"}]}}'));
   assert.throws(() => parseQueryPlan('{"group":{"keys":[],"aggregates":[{"name":"n","op":"sum"}]}}'));
 });
+
+test("renaming a grouped output retains direct sort identities through collisions and incomplete input", async () => {
+  const { groupColumnRenamer, groupWithKey } = await import("./query-grouping");
+  const key = { name: "category", expr: "title" }, metric = { name: "total", op: "count" as const };
+  const original: QueryPlan = { ...plan(), group: { keys: [key], aggregates: [metric] }, order: [
+    { expr: "total", descending: true, nulls: "first" },
+    { expr: "category", descending: false, nulls: "last" },
+    { expr: "total + 1", descending: false, nulls: "last" },
+  ] };
+  const rename = groupColumnRenamer(original);
+  rename(metric, "category");
+  rename(metric, "");
+  rename(metric, "number");
+  assert.deepEqual(original.order, [
+    { expr: "number", descending: true, nulls: "first" },
+    { expr: "category", descending: false, nulls: "last" },
+    { expr: "total + 1", descending: false, nulls: "last" },
+  ]);
+  original.group = groupWithKey(original.group, { key: "amount", expr: 'field("money/amount")' });
+  original.order.push({ expr: "number", descending: false, nulls: "last" });
+  rename(metric, "records");
+  rename(key, "topic");
+  assert.deepEqual(original.order.map(term => term.expr), ["records", "topic", "total + 1", "records"]);
+  // An independent replacement of a sort expression retires the old binding.
+  original.order[0].expr = "amount";
+  rename(metric, "rows");
+  assert.deepEqual(original.order.map(term => term.expr), ["amount", "topic", "total + 1", "rows"]);
+});

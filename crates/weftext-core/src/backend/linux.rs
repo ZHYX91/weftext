@@ -627,11 +627,11 @@ fn raw_stamp(file: &File) -> Result<FileStamp> {
     })
 }
 pub(crate) fn attributes(file: &BoundFile) -> Result<EntryMetadata> {
-    fenced_fact(file, raw_attributes)
+    fenced_fact(file, |file| Ok(raw_attributes(file)?.0))
 }
-fn raw_attributes(file: &File) -> Result<EntryMetadata> {
+fn raw_attributes(file: &File) -> Result<(EntryMetadata, u64)> {
     let m = file.metadata()?;
-    Ok(EntryMetadata {
+    let attributes = EntryMetadata {
         kind: if m.is_dir() {
             EntryKind::Directory
         } else if m.is_file() {
@@ -646,7 +646,8 @@ fn raw_attributes(file: &File) -> Result<EntryMetadata> {
             gid: m.gid(),
             links: m.nlink(),
         },
-    })
+    };
+    Ok((attributes, m.len()))
 }
 pub(crate) fn file_coordinates(file: &BoundFile) -> Result<PathBuf> {
     fenced_fact(file, raw_file_coordinates)
@@ -666,6 +667,14 @@ fn directory_entries(
     directory: &File,
     max: usize,
 ) -> Result<(Vec<(OsString, EntryMetadata)>, bool)> {
+    directory_entries_with(directory, max, |name, attrs, _| (name, attrs))
+}
+
+fn directory_entries_with<T>(
+    directory: &File,
+    max: usize,
+    entry: impl Fn(OsString, EntryMetadata, u64) -> T,
+) -> Result<(Vec<T>, bool)> {
     // A separate open-file description prevents concurrent enumerations sharing
     // or exhausting one descriptor's seek position.
     let scan = open_at(
@@ -743,7 +752,7 @@ fn directory_entries(
                 return Err(os_error());
             }
             let file = unsafe { File::from_raw_fd(fd) };
-            let metadata = raw_attributes(&file)?;
+            let (metadata, size) = raw_attributes(&file)?;
             if metadata.is_unsupported() {
                 return Err(error(
                     "unsupportedPath",
@@ -762,7 +771,7 @@ fn directory_entries(
                 0,
             )?;
             opaque_identity(&qualified)?;
-            entries.push((name, metadata));
+            entries.push(entry(name, metadata, size));
         }
     }
 }
@@ -811,6 +820,11 @@ impl ParentGuard {
     }
     pub fn directory_entries(&self, max: usize) -> Result<(Vec<(OsString, EntryMetadata)>, bool)> {
         fenced_fact(self.parent(), |file| directory_entries(file, max))
+    }
+    pub fn sized_directory_entries(&self, max: usize) -> Result<SizedDirectoryEntries> {
+        fenced_fact(self.parent(), |file| {
+            directory_entries_with(file, max, |name, attrs, size| (name, attrs, size))
+        })
     }
     pub fn open_file(&self, write: bool, create: bool) -> Result<BoundFile> {
         open_bound(self.parent(), &self.name, false, write, create)

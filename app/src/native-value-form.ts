@@ -158,13 +158,12 @@ export interface PanelHost {
     getDocument(): DocumentBasis | null;
     applyPatch(patch: SourcePatch, basis: DocumentBasis): Promise<void>;
     openDocument(path: string, root?: string): Promise<void>;
-    openResolved?(document: OpenedDocument): Promise<void>;
-    /** Receipt from this exact navigation attempt, including a retained Draft
-     * comparison; matching a later current node is not an acceptance proof. */
-    openResolvedConfirmed?(document: OpenedDocument): Promise<boolean>;
-    /** Only a fresh result never handed to the actual document owner. This
-     * releases its disposable Session, not an author/native close proof. */
-    releaseOpenedSession?(sessionId: string): Promise<void>;
+    /** Begin the navigation before loading. The document owner releases any
+     * returned handle that did not become a document or comparison. */
+    openResolved?(
+        load: (current: () => boolean) => Promise<OpenedDocument | undefined>,
+        options?: import("./local-navigation").ResolvedNavigationOptions,
+    ): Promise<import("./local-navigation").ResolvedNavigationReceipt | undefined>;
     openTemplates?(): void | Promise<void>;
     notify(message: UiText, error?: boolean): void;
     /** A confirmed Core mutation changed the original library's Query environment. */

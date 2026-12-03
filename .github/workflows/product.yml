@@ -33,6 +33,7 @@ jobs:
       - name: Check Linux service receipts and build paths
         run: |
           python -B scripts/test_linux_controlled_serve.py
+          python -B scripts/test_linux_controlled_probe.py
           python -B scripts/test_build_receipt.py ReceiptBoundary.test_cargo_target_canonicalizes_parent_alias_but_not_leaf
 
   frontend:
@@ -54,7 +55,7 @@ jobs:
       - run: python scripts/mvp.py check --group frontend --group browser
         env:
           WEFTEXT_BROWSER_REPORT: ${{ runner.temp }}/weftext-frontend-browser
-      - run: git diff --exit-code
+      - run: python scripts/check_ci_checkout.py
       - name: Preserve failed browser evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -63,6 +64,46 @@ jobs:
           path: ${{ runner.temp }}/weftext-frontend-browser
           if-no-files-found: ignore
           retention-days: 7
+
+  linux-source:
+    name: Linux source and unit checks
+    needs: check-scope
+    if: ${{ !cancelled() && (needs.check-scope.result != 'success' || needs.check-scope.outputs.windows_required != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build embedded frontend
+        run: |
+          npm --prefix app ci --ignore-scripts
+          npm --prefix app run build
+      - name: Check native Linux app and CLI targets
+        run: cargo check --locked -p weftext-app --bins
+      - name: Test shared Office and native exchange formats
+        run: cargo test --locked -p weftext-export --lib
+      - name: Test Linux enrollment, backend and compiler workers
+        run: |
+          cargo test --locked -p weftext-enrollment -p weftext-worker-broker
+          cargo test --locked -p weftext-core --lib backend::platform::tests::
+          cargo test --locked -p weftext-app --lib compiler_worker -- --test-threads=1
+          cargo test --locked -p weftext-app --lib local_service::native::tests -- --test-threads=1
+          cargo test --locked -p weftext-app --lib work::tests::scoped_owner_tracks_nested_work_and_contains_faults -- --exact
+          cargo test --locked -p weftext-app --lib native_assets::tests
+          cargo test --locked -p weftext-app --lib frozen_worker::tests
+          cargo check --locked -p weftext-app --features native-asset-tool --bin weftext-native-assets
+      - run: python scripts/check_ci_checkout.py
 
   windows-product:
     name: Windows product gate
@@ -134,6 +175,8 @@ jobs:
       - name: Initialize this attempt's original evidence without building
         id: evidence
         run: python scripts/ci_windows_package.py init
+      - name: Verify the original CI checkout before packaging
+        run: python scripts/check_ci_checkout.py
       - name: Build the canonical release package, verify its receipt independently and run every original check
         id: package
         env:
@@ -142,7 +185,7 @@ jobs:
           TEMP: ${{ steps.evidence.outputs.temp }}
           TMP: ${{ steps.evidence.outputs.temp }}
         run: python scripts/ci_windows_package.py package --evidence "$env:WEFTEXT_CI_EVIDENCE" --preparation "$env:WEFTEXT_CI_PREPARATION"
-      - run: git diff --exit-code
+      - run: python scripts/check_ci_checkout.py
       - name: Retain original controls and exact new package identities
         id: collect
         if: always() && steps.evidence.outputs.evidence != ''

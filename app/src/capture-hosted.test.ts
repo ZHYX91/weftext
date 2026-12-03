@@ -1,6 +1,7 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HostedCaptureSession, type HostedCaptureRequest, type HostedCaptureView } from "./capture-hosted";
+import { HostedCaptureSession, type HostedCaptureView } from "./capture-hosted";
 import { captureText, captureString, emptyCaptureAuthorTexts } from "./capture-draft-state";
 import { PersonalInputRecovery } from "./personal-input-recovery";
 import type { PersonalInputBundle } from "./personal-input-storage";
@@ -18,7 +19,7 @@ function view(): HostedCaptureView {
 const catalog: StructureCatalog = { scope: "configuredAuthorizedStructure", coverage: "complete", sources: [], slots: [], templates: [] };
 test("retired hosted producer stages only proved text; a fresh pure projection cannot recover its former protected candidate", async () => {
   const initial = view(), persisted = storage(); let current = true, privateReads = 0;
-  const request: HostedCaptureRequest = async <T>(path: string): Promise<T> => { assert.equal(path, "capture/draft/read"); privateReads++; return structuredClone(initial) as T; };
+  const request: HostedJsonRequest = async <T>(path: string): Promise<T> => { assert.equal(path, "capture/draft/read"); privateReads++; return structuredClone(initial) as T; };
   const options = { deployment: "deployment", actor: "alice", draftId: initial.recovery.draftId, recovery: persisted.store, current: () => current };
   const first = await HostedCaptureSession.open(request, options); assert.equal(first.controller.state.input.fields.length, 1);
   current = false; first.controller.edit(first.controller.state.input); await assert.rejects(first.controller.drain());
@@ -34,7 +35,7 @@ test("committed creation delivery failure keeps its original pending identity an
   const original = view(), persisted = storage(), operationId = crypto.randomUUID(), paths: string[] = [];
   original.recovery.pending = { operationId, requestKind: "hostedStructure", inputRevision: original.recovery.inputRevision };
   const fact = { resource: "approved", operationId, status: "committed", commitAllowed: false, result: { resource: "created-member", canOpen: true, status: "available", nodeRef: { workspaceId: crypto.randomUUID(), nodeId: crypto.randomUUID() } } };
-  const request: HostedCaptureRequest = async <T>(path: string): Promise<T> => { paths.push(path); if (path === "capture/draft/read") return structuredClone(original) as T; assert.equal(path, "capture/draft/operation"); return structuredClone(fact) as T; };
+  const request: HostedJsonRequest = async <T>(path: string): Promise<T> => { paths.push(path); if (path === "capture/draft/read") return structuredClone(original) as T; assert.equal(path, "capture/draft/operation"); return structuredClone(fact) as T; };
   const session = await HostedCaptureSession.open(request, { deployment: "deployment", actor: "alice", draftId: original.recovery.draftId, recovery: persisted.store, current: () => true });
   for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(session.save("open", catalog, async () => { throw new Error("controlled document delivery failure"); }, async () => assert.fail("No close")), /controlled document delivery failure/);
   assert.equal(session.controller.state.draft.pending!.operationId, operationId);

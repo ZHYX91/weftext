@@ -23,11 +23,11 @@ const functions = ["button", "el", "setDocumentGroup", "clearDocumentGroups", "s
 });
 const render = main.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "renderDocument") as ts.FunctionDeclaration;
 assert.ok(render.body);
-const viewEnd = render.body.statements.findIndex(node => ts.isExpressionStatement(node) && node.expression.getText(main).startsWith('setDocumentGroup("view", "document-mode"'));
+const viewEnd = render.body.statements.findIndex(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => declaration.name.getText(main) === "caption"));
 assert.ok(viewEnd >= 0);
 // Only retain the real view-control construction prefix; body/editor rendering
 // after this boundary is unrelated to restoration of the rebuilt chrome.
-const viewCode = ts.transpileModule(functions.join("\n") + `\nfunction renderDocument() { ${render.body.statements.slice(0, viewEnd + 1).map(node => node.getText(main)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+const viewCode = ts.transpileModule(functions.join("\n") + `\nfunction renderDocument() { ${render.body.statements.slice(0, viewEnd).map(node => node.getText(main)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
 
@@ -120,12 +120,12 @@ test("frozen workspace commands cannot hide a view or move focus", async t => {
     assert.equal(f.document.activeElement, f.input);
 });
 
-function viewFixture(t: TestContext) {
+function viewFixture(t: TestContext, linuxControlledAuthor = false) {
     const { document, append } = dom(t), ribbon = append("nav"), content = append("main"), outside = append();
     const doc = { navigationKey: "doc-a", mode: "source", layout: "continuous", session: { opened: { root: "root" } }, scroll: {}, notesMount: undefined,
         editor: { composing: false, clearReveal() {}, view: { scrollDOM: { scrollTop: 0 } } }, queries: { detach() {}, modeChanged() {} }, deferredProjection: { clear() {} },
         writing: { state: { composing: false }, flush: async () => {}, settleForSessionChange: async () => {}, deferUntilCompositionEnds: async (run: () => Promise<void>) => run() } };
-    const context: any = { document, current: doc, documents: [doc], navigationGeneration: 1, bodyCloseFrozen: false, recognitionSession: "root", recognitionPanel: { retireDisplay() {} },
+    const context: any = { document, linuxControlledViewer: false, linuxControlledAuthor, current: doc, documents: [doc], localNavigation: { active: Symbol() }, bodyCloseParticipant: { frozen: false }, recognitionSession: "root", recognitionPanel: { retireDisplay() {} },
         renderedDocument: null, renderedMode: null, flowScroll: null, flowHasProjection: false, readingOutlineTracker: null, pagedPreview: null, workspaceTools: { attachSurface() {}, setReadingHeading() {} }, projectionMappings: [], renderHost: null,
         documentRibbonGroups: [], content, ribbon: { element: ribbon, setGroup: (_tab: string, _id: string, _label: unknown, nodes: Element[]) => ribbon.append(...nodes), clearGroup: () => ribbon.replaceChildren() },
         documentComparisonMessage: () => null, renderWelcome() {}, renderTopbar() {}, renderTabs() {}, renderStatus() {}, renderEverydayBar() {},
@@ -134,8 +134,9 @@ function viewFixture(t: TestContext) {
         modes: ["source", "read"].map(id => ({ id, title: id, short: id, hint: id })), showError(error: unknown) { throw error; },
     };
     vm.createContext(context); vm.runInContext(viewCode, context); context.renderContent();
-    const control = (key: string): Element => { const element = ribbon.querySelector(`[data-document-control="${key}"]`); assert.ok(element); return element; };
-    return { document, doc, context, outside, control };
+    const controls = linuxControlledAuthor ? content : ribbon;
+    const control = (key: string): Element => { const element = controls.querySelector(`[data-document-control="${key}"]`); assert.ok(element); return element; };
+    return { document, doc, context, outside, control, controls };
 }
 for (const key of ["mode:source", "layout", "preview"] as const) test(`View rebuild restores the equivalent ${key} control by document and semantic identity`, async t => {
     const f = viewFixture(t), prior = f.control(key); prior.focus();
@@ -143,6 +144,15 @@ for (const key of ["mode:source", "layout", "preview"] as const) test(`View rebu
     else prior.onclick?.();
     await turn(); const next = f.control(key);
     assert.notEqual(next, prior); assert.equal(prior.isConnected, false); assert.equal(f.document.activeElement, next);
+});
+test("GTK author keeps continuous view controls and restores focus in the document", async t => {
+    const f = viewFixture(t, true), preview = f.control("preview");
+    assert.ok(f.control("mode:source"));
+    assert.ok(f.control("mode:read"));
+    assert.equal(f.controls.querySelector('[data-document-control="layout"]'), null);
+    preview.focus(); preview.onclick?.();
+    await turn();
+    assert.equal(f.document.activeElement, f.control("preview"));
 });
 test("deferred View update preserves focus moved away while writer settlement is pending", async t => {
     const f = viewFixture(t), wait = deferred(), prior = f.control("layout");
@@ -152,8 +162,8 @@ test("deferred View update preserves focus moved away while writer settlement is
 for (const changed of ["document", "generation", "frozen", "composition", "render-focus"] as const) test(`View restoration cannot overrule ${changed}`, t => {
     const f = viewFixture(t); f.control("layout").focus();
     if (changed === "document") f.context.current = { ...f.doc, navigationKey: "doc-b" };
-    else if (changed === "generation") f.context.renderEverydayBar = () => { f.context.navigationGeneration++; };
-    else if (changed === "frozen") f.context.bodyCloseFrozen = true;
+    else if (changed === "generation") f.context.renderEverydayBar = () => { f.context.localNavigation.active = Symbol(); };
+    else if (changed === "frozen") f.context.bodyCloseParticipant.frozen = true;
     else if (changed === "composition") f.doc.writing.state.composing = true;
     else f.context.renderEverydayBar = () => f.outside.focus();
     f.context.renderContent(); assert.notEqual(f.document.activeElement, f.control("layout"));

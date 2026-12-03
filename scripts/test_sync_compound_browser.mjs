@@ -384,13 +384,13 @@ function assertNoOldConsumers(s, from, sessionId) {
 }
 async function confirmedMergeAndSave(s, originalSession) {
   await s.page.getByRole('button', { name: '比较磁盘内容', exact: true }).click();
-  const comparison = s.page.getByRole('dialog').filter({ has: s.page.getByRole('heading', { name: '比较草稿与磁盘内容', exact: true }) });
+  const comparison = s.page.getByRole('dialog').filter({ has: s.page.getByRole('heading', { name: '比较草稿与当前文件', exact: true }) });
   await comparison.waitFor();
   const merged = s.nodes[0].afterSource + s.leftDraft.slice(s.nodes[0].source.length) + '\n明确合并后继续保存\n';
-  await comparison.getByLabel('合并后的草稿（可编辑）', { exact: true }).fill(merged);
+  await comparison.getByLabel('合并后的草稿，可以继续编辑', { exact: true }).fill(merged);
   const rendered = s.page.waitForResponse(response => response.url().endsWith('/api/render') && response.request().postDataJSON()?.source === merged && response.ok(), { timeout: 30000 }); rendered.catch(() => {});
   const knowledge = s.page.waitForResponse(response => response.url().endsWith('/api/knowledge/read') && response.request().postDataJSON()?.context?.source === merged && response.ok(), { timeout: 30000 }); knowledge.catch(() => {});
-  await comparison.getByRole('button', { name: '应用合并后的草稿', exact: true }).click(); await comparison.waitFor({ state: 'detached' });
+  await comparison.getByRole('button', { name: '把合并结果放入草稿', exact: true }).click(); await comparison.waitFor({ state: 'detached' });
   const renderResponse = await rendered, output = await renderResponse.json(), newSession = renderResponse.request().postDataJSON().sessionId;
   assert.equal(output.ok, true); assert.notEqual(newSession, originalSession);
   assert.equal((await knowledge).request().postDataJSON().context.sessionId, newSession);
@@ -440,11 +440,11 @@ const cases = [
     await s.page.locator('.knowledge-empty').waitFor();
     assertNoOldConsumers(s, consumerStart, originalSession);
     await s.page.getByRole('button', { name: '比较磁盘内容', exact: true }).click();
-    const comparison = s.page.getByRole('dialog').filter({ has: s.page.getByRole('heading', { name: '比较草稿与磁盘内容', exact: true }) });
+    const comparison = s.page.getByRole('dialog').filter({ has: s.page.getByRole('heading', { name: '比较草稿与当前文件', exact: true }) });
     await comparison.waitFor();
-    assert.equal(await comparison.getByLabel('草稿原始版本', { exact: true }).inputValue(), s.nodes[0].source);
-    assert.equal(await comparison.getByLabel('当前磁盘内容', { exact: true }).inputValue(), s.nodes[0].afterSource);
-    assert.equal(await comparison.getByLabel('合并后的草稿（可编辑）', { exact: true }).inputValue(), s.leftDraft);
+    assert.equal(await comparison.getByLabel('草稿开始前的版本', { exact: true }).inputValue(), s.nodes[0].source);
+    assert.equal(await comparison.getByLabel('文件当前内容', { exact: true }).inputValue(), s.nodes[0].afterSource);
+    assert.equal(await comparison.getByLabel('合并后的草稿，可以继续编辑', { exact: true }).inputValue(), s.leftDraft);
     s.observations.push({ point: 'explicit-read-only-comparison', originalBase: s.nodes[0].source, currentSaved: s.nodes[0].afterSource, personalDraft: s.leftDraft });
     await comparison.screenshot({ path: path.join(s.folder, 'success-compound-exact-comparison.png') });
     await comparison.getByRole('button', { name: '关闭并保留草稿', exact: true }).click();

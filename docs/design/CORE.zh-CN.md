@@ -271,6 +271,14 @@ Linux 的 `BoundFile` 保留 root／parent FD 与准确 basename；`openat2` 使
 
 托管编译 broker 绑定已准入 Core 后端持有的同一 `ValidatedEnrollment`；每次启动固定原登记路径、身份和完整摘要，另读同一路径不能替换 authority。实例的单一启动许可由已接受任务持有至原 worker 进程树终局回执，HTTP 调用方断开也不释放；占用时在启动前拒绝，启动／清理未知则关闭后续 worker 准入且不能宣称干净排空。
 
+**macOS APFS 只读描述符。** `weftext-enrollment::qualify_apfs_read_descriptor` 接受 macOS 上已打开的只读描述符，支持目录或只有一个硬链接的常规文件。它从该描述符读取 APFS 卷 UUID 和已核验的原生 64 位文件 ID，结果仅标识本次实际观察的对象。Core 现有持久化与写入准入继续约束所有作者会话，包括 RQ26 库外普通 Typst 文件。可选的 Apple APFS 工作流使用实际目录、重命名、重开、替换、硬链接和写权限用例验证 Rust 正式入口。
+
+同一 enrollment 模块可持有原获权目录描述符，并在其下打开一个常规文件。它另开相对目录描述符，在预算内按准确名称字节枚举。拒绝跟随链接，打开的对象须与实际目录项及原卷相符。有界读取使用原文件描述符，在读取前后复核父目录、文件名、对象身份与元数据。原目录项被替换、链接文件、拼写别名、不支持的文件系统或预算耗尽时，读取失败。结果仅覆盖该能力下观察到的字节，Core 接线仍负责更高层目录定位、授权和作者写入保护。
+
+macOS 的可选 SettledRead 接线共用现有 Core 准入，并要求已获权的私有 profile。APFS 租约保留原锁和每个私有目录，包括 `capture-staging/local` 的父目录。Core 在准入及回复 Capabilities 前核验准确的原空日志。Host 只公开该调用。准入不创建或修复 profile。
+
+Darwin 作者接线需要用户实际授予的目录或文件能力。目录遍历须持有每层父目录的描述符，按真实卷核验准确名称，拒绝链接与跨挂载，并为原请求持续保留原位置见证。原子不覆盖重命名可在双方父目录与原来源目录项均获资格后保护新目标。覆盖现有作者文件还须连续防护其他写入方及已打开的写句柄，替换时须证明被移出的准确字节。冲突或结果未知时保留原输入和恢复责任。文件同步与目录同步分别记录，进程中断后的恢复和真实断电耐久须独立验收。
+
 **Server 与后续平台。** Server writer service 使用 OS 隔离目录，普通客户端和 worker 不直写；fence 每次实际文件动作和日志决议。该部署可实现强 namespace 与自动恢复。Linux 的普通 advisory 锁无法阻止任意同用户工具；Linux 首轮可提供受控服务目录或明确的独占宿主模式，开放本地写后端待单独证明。网络文件系统逐项认证。可选 checkout→三方导回服务于长期外部编辑或不合格后端，保留原 Base/current/proposed；不是正常 Desktop 保存的强制步骤。
 
 不需要抵抗磁盘所有者刻意绕过隔离、直接损坏日志或恶意内核；普通编辑器/同步器竞态、已有句柄和 mapping 在需验证范围内。范围外行为不产生声称“任意外部写都安全”的承诺。无所需保护时保稿并返回该动作的明确边界，不暗降级到覆盖未观察稿件的 observed-only save。
@@ -362,6 +370,8 @@ producer公布轻量FieldAccessProfile：内部绑定当前exact sourceRevision�
 
 `CompileSnapshot` 保存 exact SourceSnapshot、Environment、完整实际 World dependencies、最终官方 semantic projection/origin map、输出或诊断。合法源/body 编译或投影失败仍保原源、Draft 和可用静态 fields；旧预览不能冒当前。worker 无 ambient 文件/网络/凭据/写权，有可终止的时间/内存/输出预算；无完整追踪不给强资格。编译不会创建身份、保存或隐式调用业务动作。
 
+本地 Flow、Paged 和提案预览在冻结 World 前取得编译名额。排队有时限，等待时仅持有请求输入。调用方断开后，仍在执行的阻塞捕获继续持有名额。启动 worker 后，由原 worker 持有者保留名额直至处理终态。交付仍须通过当前 Draft 和样式核验。
+
 产品错误和计算出的状态说明使用 canonical `UiMessage`（语义 key 与有类型的命名参数），不按机器 code、英文或中文运行时文本推导翻译。`ErrorDescription` 的 `explanation`、`diagnostics`、`causes` 均必填；原始诊断保留原文，并明确标注 `os/json/typst/network/externalTool/dependency` 来源。作者正文、第三方诊断与真实历史原文不进入产品模板。Core 错误另保机器 code、获权 `currentSource` 和类型化 details；普通状态投影不重新公开受保护源码。真正因果链最多 32 项，超出时完整原结构进入既有类型化问题集合，不截断或 panic。并列校验／编译问题不折成因果链或拼接字符串；其预算由原输入及生产边界控制。聚合 details 区分 Data 的真实分类、产品问题与未满足的准确语义证据；解码证据描述不授予写入资格。
 
 JSON 正文路由共用一个请求解析边界：授权 middleware 先于正文，先核 JSON 内容类型，再按原路由字节上限读取原请求。框架字段／语法错误保原 HTTP 状态及原诊断，并使用同一类型化错误 envelope。处理器收到请求前，唯一 Data 严格解析器检查原字节中的全部对象键，包含泛型 Value 和嵌套 JSON；不从已丢失重复键的对象声称验证成功。响应 JSON 不改作请求解析器。原提交回执与后续交付独立，交付错误携带完整获权类型化事实，不覆盖已知提交状态。
@@ -414,6 +424,8 @@ Type/Value、Query/CEL/参数、View/Action和导出共用SOURCE语义，原spel
 GC保当前已接纳revision/schema facts、仍可达source/Query/trash/history binding、active cut/run、未决plan/conflict/Job责任的准确roots。cut lease登记与journal snapshot读取同事务，不能先GC再注册；TTL结束明确expired，缺旧blob/config不取latest。current文件唯一authority保持，保留cut/history blobs只服务历史/冻结读与恢复，不作为raw current fallback。当前source/Query schema baseline在仍可达期间保其原配置版本，不永久保无消费者的所有版本。
 
 私有读取 cut 的显式释放统一回收其全部 basis，包括未绑定结构读集的可选 Tags 捕获；只回收本次读取依据，不改作者文件、接纳事实、原 Plan 或独立 witness。纯验证、临时成员比较、构建失败及已返回的未发布 Query 错误在可靠收尾处释放。强写 Plan 已拥有准确文件／目录／缺席及成员集后，可结束其临时读取；成功 Query 的观察版行打开和原 strong cut 仍有实际消费者，不能因为输出缓存只存 JSON 就提前释放。此边界不引入全局 GC 或后台回收服务。
+
+本机全库搜索分别观察原始目录发现覆盖与本页保留的输入。已提交的 Birth 和放置记录、当前发现规则及物理身份共同确定在用 Node 候选。发现阶段最多读取 16 MiB 缺少 Birth 的可见规范源文件，用于检测重复声明。已绑定 Birth 的对象在正文进入所选页面时才检查当前声明。每次请求在同一 Core 写入者租约下冻结本页已保存正文、准确 Schema 和批注账本。游标按 NodeId 升序推进，达到正文预算时可结束本页并继续翻页。本页正文或声明冲突、已接纳成员不可用，以及原始目录发现预算耗尽均返回部分结果。各页分别观察，发生变更后从第一页刷新。搜索不创建写入依据。
 
 
 Job 固定输入版本/输出/loss/确认/预算/actor，保存步骤、attempt/effect key、批准消费、费用结算与 stop。建议应用把目标源+annotation accepted 状态同 Plan 提交；转换输出 staged 不代表文档已保存或下载交付。下载固定确认的 exact output，续传不换内容，逐交付授权。外部请求 unknown 保存原 attempt，先查询 provider；只有被证明同 key 幂等/条件写才可安全重试，不声称跨网络 exactly-once。stop 阻止之后获权步骤，不撤回已发生效果。
@@ -558,6 +570,8 @@ live、Trash 及混合调用按原实际生命周期快照与所选 after 判定
 
 Server 的独立 syncOwner capability 仅授权明确 syncIdentity 的完整不可变记录传输，不继承文档或字段权，不授予原始路径、private state 或作者树安装。持久策略绑定配对，actor/epoch/票据与每块交付/接收在同一服务锁下重验；撤权清缓存、重新授权不复活旧票据。服务端已有同一物理副本的用户保存沿用原 Core outbox，relay 不因接收 manifest 改 current。上传按完整记录摘要幂等；半条记录是有界可丢内存缓存，完整记录由原 Core immutable store 保留，不能把传输进度当作者 receipt。下载冻结记录字节，不在续传时取 latest。
 
+单条记录暂存会验证传入的准确摘要与字节、规范 manifest 与工作区，以及同一写入副本和操作是否已经绑定另一份 manifest。记录数与字节数预算以经过资格核验的目录清单为准。重试核对指定记录的原始字节。已有负载记录的存储须出示原配对，才能继续接收单条记录或整批数据。空存储可先建立明示配对，再保留负载。读取完整历史和整批导入仍会逐条验证保留的负载，再求得因果接纳结果。历史消费者报告存量损坏并保留原件。
+
 本地网络客户端只在准确配对与有限记录目录下复制，网络等待不持有 Core writer 锁。每条完成记录再经 Core 校验，部分或重启传输保留已收完整记录，安装继续使用已有 Plan 资格与恢复机制。此通道信任同所有者设备/账户；TLS、权限和摘要分别处理传输机密、披露资格和完整性，不构成设备签名/恶意 provider 协议。
 
 
@@ -629,6 +643,10 @@ Draft 持久布局必需先 `scope, identity`，再正文；历史枚举仅在�
 HTTP 与原生 Draft 写入必须携带同一活动 producer 递增的 `inputRevision`，Core 在完整原稿落盘后才 ACK；旧序号重试还须重新核实当前原记录。保存冻结原已确认序号与原稿摘要，纳入 fileSave v4 参与者、指纹与 commit；Query 定义的生成稿同时绑定生成前的作者 cut。更晚 Y 已 ACK 时，迟到保存可提交 S，保留 Y 为 proposal，并将其已知 Base 接续到真正提交的 S；不得将 Y 改签为已提交 baseline。正常交付继续原 Session，丢回执和重启仍保留 Y。
 
 活动原 Session 收到合格普通保存结果后，客户端将 Draft 的已知依据推进到该结果准确的 `baseId`，保留响应期间的新输入与输入身份，使后续连续保存使用实际见过的基准。跨 Session／别名的原操作恢复不能借返回的新 Base 改签未知依据；仍沿原依据进入明确比较或恢复。
+
+受信任的本地宿主已知原受管笔记身份时，Core 可在打开编辑会话前查找该笔记的原 Save 操作号。查找核对当前物理对象、已提交出生及位置、原作用域和准确 Plan。每次最多返回 32 个操作号及已提交、已解决或待恢复状态。准确操作号可以查询更早的合格 Plan。缺失操作号的结果仍未确认，查到的操作号本身不决定如何恢复或授予编辑权限。仅用于恢复的原生宿主保留同一个待恢复 Save，并提供已核验的前像或后像读回。显式选择保留当前原稿时，结算前须在原受保护文件上再次核对同一读回。该决定只追加原结算记录。当前字节变化或无法核验时停止结算。
+
+受管笔记宿主先核对是否有待恢复 Save，再签发编辑器表面。需要恢复时，原操作终态且同一笔记无待恢复保存后，由同一 App 和 Core 宿主打开准确笔记。转换失败时保留该恢复宿主，以便重新核查原件。
 
 未携序号的普通保存只适用于没有有序 Draft 的同步生产者（例如 CLI 的独立 Session），不能借用交互 Session 的 ACK。历史恢复另走显式原请求与完整 Draft 保护，不冒充普通作者输入。原号重试、独立 producer、Undo 与同值 ABA 保持原边界；旧 fileSave 原件保留，缺证明不静默升级。产品与故障注入结果须对应实际候选。
 

@@ -6,7 +6,7 @@ mod embedded_query;
 pub use citations::*;
 pub use embedded_query::*;
 mod editor_types;
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod font_tests;
 mod fonts;
 mod frozen;
@@ -20,7 +20,7 @@ mod style;
 mod style_adapter;
 mod types;
 mod world;
-pub use fonts::{bundled_font_asset, bundled_font_manifest};
+pub use fonts::{DistributionFont, bundled_font_asset, bundled_font_manifest};
 pub use frozen::{FrozenQueryProduct, FrozenQuerySource, FrozenRenderRequest};
 pub use paged::PagedOutput;
 pub use products::RenderProducts;
@@ -31,7 +31,9 @@ pub use editor::{
     inspect_editor_with_style, source_hash, standard_binding_available,
 };
 pub use editor_types::*;
-pub use inspect::{certify_metadata_declaration, inspect, inspect_metadata};
+pub use inspect::{
+    certify_metadata_declaration, inspect, inspect_identity_and_title, inspect_metadata,
+};
 pub use notes::*;
 pub use numbering::*;
 pub use render::{Engine, native_literal_display};

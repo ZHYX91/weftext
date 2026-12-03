@@ -8,6 +8,7 @@ use super::{ApiError, ApiResult, AppState, core_call, location, value};
 #[cfg(test)]
 use crate::CoreTestFixture;
 use crate::RequestJson;
+use crate::readonly_evidence::{ReadonlyEvidence, capture_readonly};
 use axum::{
     Json, Router,
     body::Body,
@@ -20,8 +21,10 @@ use base64::Engine;
 use image::ImageDecoder;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, io::Cursor};
-use weftext_core::{Core, CoreError, ManagedResource, SnapshotFile};
+use std::{collections::BTreeSet, io::Cursor, path::Path, sync::Arc};
+use weftext_core::{
+    CoreError, ManagedResource, ManagedResourcePreview, ManagedResourceSource, SnapshotFile,
+};
 use weftext_knowledge::{PdfPageFacts, ResourceFacts, Timebase};
 use weftext_messages::{DiagnosticOrigin, ErrorDescription, UiMessage};
 
@@ -158,13 +161,13 @@ pub(crate) struct ResourceSet {
 pub(crate) async fn resource_set(
     state: &AppState,
     session_id: &str,
-) -> Result<ResourceSet, ApiError> {
+) -> Result<(ResourceSet, Arc<ReadonlyEvidence>), ApiError> {
     let loc = location(state, session_id)?;
-    let managed = core_call(state, move |core| {
-        core.managed_resource_snapshot(loc.root, loc.path)
+    let (managed, evidence) = capture_readonly(state, move |capture| {
+        capture.managed_resource(&loc.root, &loc.path)
     })
     .await?;
-    analyze_resources(managed).await
+    Ok((analyze_resources(managed).await?, evidence))
 }
 pub(crate) async fn analyze_resources(
     managed: Vec<ManagedResource>,
@@ -236,8 +239,8 @@ pub(crate) async fn qualified_resource(
     session_id: &str,
     resource: &str,
     revision: &str,
-) -> Result<QualifiedResource, ApiError> {
-    let mut set = resource_set(state, session_id).await?;
+) -> Result<(QualifiedResource, Arc<ReadonlyEvidence>), ApiError> {
+    let (mut set, evidence) = resource_set(state, session_id).await?;
     let position = set
         .resources
         .iter()
@@ -257,7 +260,7 @@ pub(crate) async fn qualified_resource(
             UiMessage::error_api_media_resource_version_changed(),
         ));
     }
-    Ok(selected)
+    Ok((selected, evidence))
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -268,7 +271,7 @@ async fn list(
     State(state): State<AppState>,
     RequestJson(request): RequestJson<SessionRequest>,
 ) -> ApiResult {
-    let set = resource_set(&state, &request.session_id).await?;
+    let (set, _evidence) = resource_set(&state, &request.session_id).await?;
     let resources: Vec<_> = set.resources.iter().map(descriptor).collect();
     Ok(Json(json!({"resources":resources,"warnings":set.warnings})))
 }
@@ -276,7 +279,7 @@ fn descriptor(item: &QualifiedResource) -> Value {
     json!({
         "resourceId":item.resource_id,"resource":item.resource_ref,"nodeId":item.node_id,
         "name":std::path::Path::new(&item.file.path).file_name().unwrap_or_default().to_string_lossy(),
-        "revision":item.file.revision,"readBasis":item.file.base_id,"bytes":item.file.bytes.as_ref().map(Vec::len),
+        "revision":item.file.revision,"bytes":item.file.bytes.as_ref().map(Vec::len),
         "contentType":item.content_type,"metadata":item.metadata,"annotationReady":item.facts.is_some(),
         "currentness":item.file.currentness,
     })
@@ -296,193 +299,204 @@ struct NavigationPreviewRequest {
     entity_key: String,
     source_hash: String,
 }
-/// Browsing never opens an editor or replaces a row's source with latest data.
-/// The admitted NodeRef and original displayed source hash qualify a read basis;
-/// subsequent pixels use the same exact-source/resource preview path as Query.
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum PreviewSource {
+    Navigation { source_hash: String },
+    Query { revision: String },
+}
+
+impl PreviewSource {
+    fn core_basis(&self) -> ManagedResourceSource<'_> {
+        match self {
+            Self::Navigation { source_hash } => ManagedResourceSource::ObservedHash(source_hash),
+            Self::Query { revision } => revision.strip_prefix("observed-source:").map_or(
+                ManagedResourceSource::Committed(revision),
+                ManagedResourceSource::ObservedBase,
+            ),
+        }
+    }
+}
+
 async fn navigation_preview(
     State(state): State<AppState>,
     RequestJson(request): RequestJson<NavigationPreviewRequest>,
 ) -> ApiResult {
-    let proof = core_call(&state, move |core| {
-        let inventory = core.inventory(&request.root)?;
-        let entity = crate::data_api::resolve_entity(&inventory, &request.entity_key)?;
-        let cut = core.read_snapshot(&request.root, std::slice::from_ref(&entity.path))?;
-        let file = &cut.files[0];
-        let source = file
-            .bytes
-            .as_ref()
-            .and_then(|bytes| std::str::from_utf8(bytes).ok());
-        if request.source_hash.len() != 64
-            || file.node_id != entity.node_id
-            || source
-                .is_none_or(|source| weftext_engine::source_hash(source) != request.source_hash)
-        {
-            return Err(CoreError::new(
-                "stalePreview",
-                UiMessage::error_api_media_note_preview_basis_changed(),
-            ));
-        }
-        Ok(QueryPreviewRequest {
-            root: request.root,
-            entity_key: request.entity_key,
-            revision: format!("observed-source:{}", file.base_id),
-        })
-    })
-    .await?;
-    query_preview(State(state), crate::RequestJson(proof)).await
+    thumbnail_preview(
+        &state,
+        request.root,
+        request.entity_key,
+        PreviewSource::Navigation {
+            source_hash: request.source_hash,
+        },
+    )
+    .await
 }
+
+async fn query_preview(
+    State(state): State<AppState>,
+    RequestJson(request): RequestJson<QueryPreviewRequest>,
+) -> ApiResult {
+    thumbnail_preview(
+        &state,
+        request.root,
+        request.entity_key,
+        PreviewSource::Query {
+            revision: request.revision,
+        },
+    )
+    .await
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct QueryPreviewResourceRequest {
     root: String,
     entity_key: String,
-    revision: String,
+    source_basis: PreviewSource,
+    manifest_version: String,
     resource: String,
     resource_revision: String,
 }
-fn query_resource_cut(
-    core: &mut Core,
-    request: &QueryPreviewRequest,
-) -> Result<Vec<ManagedResource>, CoreError> {
-    let inventory = core.inventory(&request.root)?;
-    let entity = crate::data_api::resolve_entity(&inventory, &request.entity_key)?;
-    let observed = request.revision.strip_prefix("observed-source:");
-    if let Some(base) = observed {
-        core.validate_snapshot(&request.root, &entity.path, base)?;
-    }
-    let mut managed = core.managed_resource_snapshot(&request.root, &entity.path)?;
-    let manifest = std::path::Path::new(&entity.path)
-        .parent()
-        .ok_or_else(|| {
-            CoreError::new(
-                "invalidPath",
-                UiMessage::error_api_media_preview_owner_missing(),
-            )
-        })?
-        .join("weftext.resources.json")
-        .to_string_lossy()
-        .into_owned();
-    let mut paths = vec![entity.path.clone(), manifest];
-    paths.extend(managed.iter().map(|resource| resource.path.clone()));
-    let cut = core.read_snapshot(&request.root, &paths)?;
-    if request.revision.is_empty()
-        || (observed.is_none() && cut.files[0].revision.as_deref() != Some(&request.revision))
-        || cut.files[0].node_id != entity.node_id
-    {
-        return Err(CoreError::new(
-            "stalePreview",
-            UiMessage::error_api_media_query_preview_basis_changed(),
-        ));
-    }
-    if let Some(base) = observed {
-        core.validate_snapshot(&request.root, &entity.path, base)?;
-    }
-    let manifest = &cut.files[1];
-    if managed.is_empty()
-        && manifest.bytes.as_ref().is_some_and(|bytes| {
-            serde_json::from_slice::<Value>(bytes)
-                .ok()
-                .is_none_or(|value| !value["resources"].as_array().is_some_and(Vec::is_empty))
-        })
-    {
-        return Err(CoreError::new(
-            "scopeChanged",
-            UiMessage::error_api_media_preview_manifest_changed(),
-        ));
-    }
-    for (resource, file) in managed.iter_mut().zip(&cut.files[2..]) {
-        if file.bytes.as_ref() != Some(&resource.bytes)
-            || file.revision != resource.revision
-            || manifest.bytes.as_ref() != Some(&resource.manifest_bytes)
-        {
-            return Err(CoreError::new(
-                "scopeChanged",
-                UiMessage::error_api_media_preview_object_changed(),
-            ));
-        }
-        resource.base_id = file.base_id.clone();
-        resource.manifest_base_id = manifest.base_id.clone();
-    }
-    Ok(managed)
+
+async fn capture_thumbnail(
+    state: &AppState,
+    root: String,
+    entity_key: String,
+    source: PreviewSource,
+) -> Result<ManagedResourcePreview, ApiError> {
+    core_call(state, move |core| {
+        let inventory = core.inventory(&root)?;
+        let entity = crate::data_api::resolve_entity(&inventory, &entity_key)?;
+        let owner = weftext_knowledge::NodeRef {
+            workspace_id: inventory.workspace_id.unwrap(),
+            node_id: entity.node_id.unwrap(),
+        };
+        core.managed_resource_preview(
+            Path::new(&root),
+            Path::new(&entity.path),
+            &owner,
+            source.core_basis(),
+        )
+    })
+    .await
 }
-async fn query_preview(
-    State(state): State<AppState>,
-    RequestJson(request): RequestJson<QueryPreviewRequest>,
+
+async fn recheck_thumbnail(
+    state: &AppState,
+    root: String,
+    cut: ManagedResourcePreview,
+) -> Result<(), ApiError> {
+    core_call(state, move |core| {
+        core.recheck_managed_resource_preview(Path::new(&root), &cut)
+    })
+    .await
+}
+
+fn thumbnail_format(metadata: &ResourceMetadata) -> bool {
+    matches!(
+        metadata,
+        ResourceMetadata::Image { .. } | ResourceMetadata::Pdf { .. }
+    )
+}
+
+async fn thumbnail_preview(
+    state: &AppState,
+    root: String,
+    entity_key: String,
+    source_basis: PreviewSource,
 ) -> ApiResult {
-    let source_base = request
-        .revision
-        .strip_prefix("observed-source:")
-        .map(str::to_owned);
-    let source_revision = if source_base.is_some() {
-        None
-    } else {
-        Some(request.revision.clone())
-    };
-    let source_basis_kind = if source_base.is_some() {
-        "observed"
-    } else {
-        "committed"
-    };
-    let cut = core_call(&state, move |core| query_resource_cut(core, &request)).await;
-    let managed = match cut {
-        Ok(managed) => managed,
-        Err(error) => {
-            return Ok(Json(
-                json!({"state":"unavailable","sourceRevision":source_revision,"sourceBaseId":source_base,"sourceBasisKind":source_basis_kind,"explanation":error.explanation,"diagnostics":error.diagnostics,"causes":error.causes}),
-            ));
-        }
-    };
-    let set = analyze_resources(managed).await?;
-    let thumbnail = set.resources.iter().find(|resource| {
-        resource.file.revision.is_some()
-            && matches!(
-                resource.metadata,
-                ResourceMetadata::Image { .. } | ResourceMetadata::Pdf { .. }
-            )
-    });
-    if let Some(resource) = thumbnail {
-        return Ok(Json(
-            json!({"state":"ready","descriptor":descriptor(resource),"previewBasis":"currentResourceAtRowSource","sourceRevision":source_revision,"sourceBaseId":source_base,"sourceBasisKind":source_basis_kind}),
-        ));
+    let result = async {
+        let mut cut = capture_thumbnail(state, root.clone(), entity_key, source_basis.clone()).await?;
+        let resources = std::mem::take(&mut cut.resources);
+        let empty = resources.is_empty();
+        let node_id = cut.owner.node_id.clone();
+        let descriptor = crate::work::spawn_blocking(move || {
+            resources.into_iter().find_map(|resource| {
+                let revision = resource.revision?;
+                let (metadata, content_type) = inspect_media(&resource.bytes);
+                if !thumbnail_format(&metadata) {
+                    return None;
+                }
+                let annotation_ready = metadata_facts(&metadata, &resource.resource_ref, &revision).is_some();
+                Some(json!({
+                    "resourceId":resource.resource_id,"resource":resource.resource_ref,"nodeId":node_id,
+                    "name":Path::new(&resource.path).file_name().unwrap_or_default().to_string_lossy(),
+                    "revision":revision,"bytes":resource.bytes.len(),"contentType":content_type,
+                    "metadata":metadata,"annotationReady":annotation_ready,"currentness":"accepted",
+                }))
+            })
+        })
+        .await
+        .map_err(|_| ApiError::internal(UiMessage::error_api_media_metadata_read_incomplete()))?;
+        let manifest_version = cut.manifest_version.clone();
+        recheck_thumbnail(state, root, cut).await?;
+        Ok::<_, ApiError>((descriptor, manifest_version, empty))
     }
-    Ok(Json(
-        json!({"state":if set.resources.is_empty(){"absent"}else{"unsupported"},"sourceRevision":source_revision,"sourceBaseId":source_base,"sourceBasisKind":source_basis_kind,
-            "explanation":UiMessage::error_api_media_thumbnail_unavailable(),"diagnostics":[],"causes":[]}),
-    ))
+    .await;
+    Ok(Json(match result {
+        Ok((Some(descriptor), manifest_version, _)) => json!({
+            "state":"ready","descriptor":descriptor,"sourceBasis":source_basis,"manifestVersion":manifest_version,
+        }),
+        Ok((None, _, empty)) => json!({
+            "state": if empty { "absent" } else { "unsupported" }, "sourceBasis": source_basis,
+            "explanation":UiMessage::error_api_media_thumbnail_unavailable(),"diagnostics":[],"causes":[],
+        }),
+        Err(error) => json!({
+            "state":"unavailable","sourceBasis":source_basis,"explanation":error.explanation,
+            "diagnostics":error.diagnostics,"causes":error.causes,
+        }),
+    }))
 }
+
+fn stale_thumbnail() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "stalePreview",
+        UiMessage::error_api_media_thumbnail_version_changed(),
+    )
+}
+
 async fn query_preview_resource(
     State(state): State<AppState>,
     RequestJson(request): RequestJson<QueryPreviewResourceRequest>,
 ) -> Result<Response, ApiError> {
-    let proof = QueryPreviewRequest {
-        root: request.root,
-        entity_key: request.entity_key,
-        revision: request.revision,
-    };
-    let managed = core_call(&state, move |core| query_resource_cut(core, &proof)).await?;
-    let mut set = analyze_resources(managed).await?;
-    let index = set
-        .resources
-        .iter()
-        .position(|resource| {
+    let mut cut = capture_thumbnail(
+        &state,
+        request.root.clone(),
+        request.entity_key,
+        request.source_basis,
+    )
+    .await?;
+    if cut.manifest_version != request.manifest_version {
+        return Err(stale_thumbnail());
+    }
+    let selected = std::mem::take(&mut cut.resources)
+        .into_iter()
+        .find(|resource| {
             resource.resource_ref == request.resource
-                && resource.file.revision.as_deref() == Some(&request.resource_revision)
+                && resource.revision.as_deref() == Some(&request.resource_revision)
         })
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "stalePreview",
-                UiMessage::error_api_media_thumbnail_version_changed(),
-            )
-        })?;
-    let resource = set.resources.remove(index);
-    let bytes = resource
-        .file
-        .bytes
-        .ok_or_else(|| ApiError::bad(UiMessage::error_api_media_thumbnail_bytes_unavailable()))?;
+        .ok_or_else(stale_thumbnail)?;
+    let (bytes, content_type) = crate::work::spawn_blocking(move || {
+        let (metadata, content_type) = inspect_media(&selected.bytes);
+        if !thumbnail_format(&metadata) {
+            return Err(stale_thumbnail());
+        }
+        Ok((selected.bytes, content_type))
+    })
+    .await
+    .map_err(|_| ApiError::internal(UiMessage::error_api_media_metadata_read_incomplete()))??;
+    recheck_thumbnail(&state, request.root, cut).await?;
     Ok((
         [
-            (header::CONTENT_TYPE, resource.content_type),
+            (header::CONTENT_TYPE, content_type),
             (header::CONTENT_DISPOSITION, "inline".into()),
         ],
         Body::from(bytes),
@@ -500,12 +514,20 @@ async fn read(
     State(state): State<AppState>,
     RequestJson(request): RequestJson<ReadRequest>,
 ) -> Result<Response, ApiError> {
-    let item = qualified_resource(
+    let (item, evidence) = qualified_resource(
         &state,
         &request.session_id,
         &request.resource,
         &request.revision,
     )
+    .await?;
+    let loc = location(&state, &request.session_id)?;
+    let (item, _evidence) = core_call(&state, move |core| {
+        for file in [&item.file, &item.manifest] {
+            core.validate_snapshot(&loc.root, &file.path, &file.base_id)?;
+        }
+        Ok((item, evidence))
+    })
     .await?;
     let bytes = item
         .file
@@ -690,7 +712,9 @@ fn pdf_metadata(bytes: &[u8]) -> Result<ResourceMetadata, ErrorDescription> {
         ErrorDescription::new(UiMessage::error_api_media_pdf_unreadable())
             .diagnostic(DiagnosticOrigin::Dependency, error.to_string())
     })?;
-    if document.is_encrypted() {
+    // lopdf can open an encrypted document whose user password is empty.
+    // Keep Weftext's PDF profile closed to those documents as well.
+    if document.is_encrypted() || document.was_encrypted() {
         return Err(ErrorDescription::new(
             UiMessage::error_api_media_pdf_encrypted(),
         ));
@@ -1457,6 +1481,7 @@ mod tests {
     #[tokio::test]
     async fn inventory_resource_preview_uses_exact_ordinary_bytes_without_editor_session() {
         use std::sync::{Arc, Mutex};
+        use weftext_core::Core;
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("ordinary");
         std::fs::create_dir(&root).unwrap();
@@ -1773,8 +1798,7 @@ mod tests {
             ResourceMetadata::Unsupported { .. }
         ));
     }
-    #[test]
-    fn pdf_page_facts_are_real_and_unrotated() {
+    fn pdf_page_fixture() -> lopdf::Document {
         use lopdf::{Object, dictionary};
         let mut document = lopdf::Document::with_version("1.5");
         document.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
@@ -1788,6 +1812,11 @@ mod tests {
         );
         let catalog = document.add_object(dictionary! {"Type"=>"Catalog","Pages"=>pages});
         document.trailer.set("Root", catalog);
+        document
+    }
+    #[test]
+    fn pdf_page_facts_are_real_and_unrotated() {
+        let mut document = pdf_page_fixture();
         let mut bytes = Vec::new();
         document.save_to(&mut bytes).unwrap();
         let ResourceMetadata::Pdf { pages } = pdf_metadata(&bytes).unwrap() else {
@@ -1797,6 +1826,36 @@ mod tests {
         assert_eq!(pages[0].width, 300.0);
         assert_eq!(pages[0].height, 400.0);
         assert_eq!(pages[0].rotation, 90);
+    }
+    #[test]
+    fn pdf_metadata_rejects_encrypted_documents_with_or_without_a_user_password() {
+        use lopdf::{EncryptionState, EncryptionVersion, Object, Permissions};
+        for user_password in ["", "sample-user-password"] {
+            let mut document = pdf_page_fixture();
+            document.trailer.set(
+                "ID",
+                vec![
+                    Object::string_literal("weftext-pdf-fixture"),
+                    Object::string_literal("weftext-pdf-fixture"),
+                ],
+            );
+            let state = EncryptionState::try_from(EncryptionVersion::V2 {
+                document: &document,
+                owner_password: "sample-owner-password",
+                user_password,
+                key_length: 128,
+                permissions: Permissions::all(),
+            })
+            .unwrap();
+            document.encrypt(&state).unwrap();
+            let mut bytes = Vec::new();
+            document.save_to(&mut bytes).unwrap();
+            let error = pdf_metadata(&bytes).unwrap_err();
+            assert_eq!(
+                error.explanation.key(),
+                UiMessage::error_api_media_pdf_encrypted().key(),
+            );
+        }
     }
     #[test]
     fn compressed_pdf_structure_is_refused_before_unbounded_decoder() {
@@ -1852,9 +1911,10 @@ mod tests {
             &state,
             &json!({"sessionId":opened.session_id,"path":opened.path,"root":opened.root}),
         )
+        .await
         .ok()
         .unwrap();
-        let mut set = resource_set(&state, &opened.session_id).await.unwrap();
+        let (mut set, _evidence) = resource_set(&state, &opened.session_id).await.unwrap();
         assert_eq!(set.resources.len(), 1);
         let selected = set.resources.remove(0);
         let revision = selected.file.revision.clone().unwrap();
@@ -1985,7 +2045,9 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(ready["state"], "ready");
-        assert_eq!(ready["previewBasis"], "currentResourceAtRowSource");
+        assert_eq!(ready["sourceBasis"]["kind"], "query");
+        assert_eq!(ready["sourceBasis"]["revision"], request.revision);
+        assert!(ready["descriptor"].get("readBasis").is_none());
         assert!(
             state.locations.lock().unwrap().is_empty(),
             "thumbnail does not create or select an editor session"
@@ -1993,7 +2055,10 @@ mod tests {
         let raw = QueryPreviewResourceRequest {
             root: request.root.clone(),
             entity_key: request.entity_key.clone(),
-            revision: request.revision.clone(),
+            source_basis: PreviewSource::Query {
+                revision: request.revision.clone(),
+            },
+            manifest_version: ready["manifestVersion"].as_str().unwrap().into(),
             resource: ready["descriptor"]["resource"].as_str().unwrap().into(),
             resource_revision: ready["descriptor"]["revision"].as_str().unwrap().into(),
         };
@@ -2042,9 +2107,8 @@ mod tests {
         .unwrap()
         .0;
         assert_eq!(ready["state"], "ready");
-        assert_eq!(ready["sourceBasisKind"], "observed");
-        assert!(ready["sourceRevision"].is_null());
-        assert_eq!(ready["sourceBaseId"], observed.base_id);
+        assert_eq!(ready["sourceBasis"]["kind"], "query");
+        assert_eq!(ready["sourceBasis"]["revision"], observed_request.revision);
         std::fs::write(
             &opened.path,
             format!("{}\nAnother external draft\n", opened.source),

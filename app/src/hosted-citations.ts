@@ -1,3 +1,4 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { replaceUiChildren, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { AuthorInputScopes, type AuthorInputFactory } from "./author-input";
@@ -10,7 +11,6 @@ import { exactKeys } from "./ui-diagnostics";
 import type { EmbeddedQueryBasis } from "./embedded-query";
 import type { SourcePatch } from "./editor";
 import { citationInsertionByte, citationInputScope, decodeNativeCitationSnapshot, newNativeCitationInputs, renderNativeCitations, type NativeCitationInputs, type NativeCitationSnapshot } from "./native-citations";
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 export interface HostedCitationHost {
     authorInputs?: AuthorInputFactory;
     context(): HostedLinksContext | null;
@@ -47,7 +47,7 @@ export class HostedCitations {
     private proposeButton?: HTMLButtonElement;
     private message = ui("p", "hint");
     private editor = ui("section");
-    constructor(private host: HTMLElement, private request: Request, private owner: HostedCitationHost) { this.inputScopes = new AuthorInputScopes(owner.authorInputs); this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private owner: HostedCitationHost) { this.inputScopes = new AuthorInputScopes(owner.authorInputs); this.clear(false); }
     clear(removeCache = true): void {
         this.inputScopes.clear();
         this.inputOwner = "";
@@ -94,7 +94,7 @@ export class HostedCitations {
         }
         this.documentChanged();
         try {
-            const raw = await this.request<unknown>("citations");
+            const raw = await this.request<unknown>("citations", undefined, { policy: "scoped" });
             if (epoch !== this.epoch || !sameHostedLinksIdentity(identity, this.owner.identity()) || !await this.authority(identity) || epoch !== this.epoch || !sameHostedLinksIdentity(identity, this.owner.identity()))
                 return;
             const result = decodeCitationCatalog(raw);
@@ -122,7 +122,7 @@ export class HostedCitations {
             serial: number;
             sourceHash: string;
             profile: NativeCitationSnapshot;
-        }>("citations/editor", { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial });
+        }>("citations/editor", { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial }, { policy: "scoped" });
         if (epoch !== this.epoch || version !== this.inputVersion || !sameHostedLinksContext(context, this.owner.context()) || !await this.authority(context) || epoch !== this.epoch || version !== this.inputVersion || !sameHostedLinksContext(context, this.owner.context()))
             return;
         if (!result || typeof result !== "object" || !exactKeys(result as unknown as Record<string, unknown>, ["resource", "serial", "sourceHash", "profile"]) || result.resource !== context.resource || result.serial !== context.serial || result.sourceHash !== hash)
@@ -146,7 +146,7 @@ export class HostedCitations {
             const basis = await this.owner.basis(), hash = await nodeSourceHash(context.source);
             if (!sameHostedLinksContext(context, this.owner.context()))
                 return;
-            const result = await this.request<CitationProposal>("citations/edit", { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial, generation: profile.generation, intent });
+            const result = await this.request<CitationProposal>("citations/edit", { sessionId: context.sessionId, source: context.source, sourceHash: hash, serial: context.serial, generation: profile.generation, intent }, { policy: "scoped" });
             if (epoch !== this.epoch || version !== this.inputVersion || JSON.stringify(state) !== inputs || !sameHostedLinksContext(context, this.owner.context()) || !await this.authority(context))
                 return;
             await this.owner.apply(citationPatches(result, context, hash), basis);
@@ -173,7 +173,7 @@ export class HostedCitations {
             actor: string;
             deployment: string;
             generation: number;
-        }>("me");
+        }>("me", undefined, { policy: "identity" });
         if (!sameHostedLinksIdentity(identity, this.owner.identity()))
             return false;
         if (current.actor !== identity.actor || current.deployment !== identity.deployment || current.generation !== identity.generation) {
@@ -215,7 +215,7 @@ export class HostedCitations {
             if (!sameHostedLinksContext(context, this.owner.context()))
                 return;
             this.persist();
-            const result = await this.request<CitationProposal>("citations/propose", { sessionId: context.sessionId, source: context.source, serial: context.serial, sourceHash: hash, key: frozen.key, work: frozen.work });
+            const result = await this.request<CitationProposal>("citations/propose", { sessionId: context.sessionId, source: context.source, serial: context.serial, sourceHash: hash, key: frozen.key, work: frozen.work }, { policy: "scoped" });
             if (!await this.authority(context) || epoch !== this.epoch || version !== this.inputVersion || !sameHostedLinksContext(context, this.owner.context()))
                 return;
             await this.owner.apply(citationPatches(result, context, hash), basis);

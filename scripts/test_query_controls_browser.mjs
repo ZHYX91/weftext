@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel component', developmentOnly: true,
   limits: ['Bounded host returns schema, registry and a strict local Query result; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
@@ -25,7 +25,8 @@ try {
   server = await createServer({ root: path.join(repo, 'app'), configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] } }, plugins: [{ name: 'query-controls-fixture', configureServer(server) { server.middlewares.use('/__query_controls_check', (_request, response) => {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/src/data-view.css"><style>html,body{height:100%;margin:0;font:14px sans-serif}main{height:100%;display:flex}.query-panel{flex:1;min-height:0}</style><main></main><script type="module">
-      import {QueryPanel} from '/src/query-panel.ts';import {locale,uiTextValue} from '/src/ui-locale.ts';import {localQueryResult} from '/src/query-result.test-support.ts';
+      import '/src/ui-locale-default.ts';
+      import {QueryPanel} from '/src/query-panel.ts';import {locale,prepareUiLocale,uiTextValue} from '/src/ui-locale.ts';import {localQueryResult} from '/src/query-result.test-support.ts';
       const calls=[],notifications=[],root='D:/query-component',workspaceId='query-fixture',tagRef='weftext-tag://query-fixture/root',tagLabel='研究 😀';
       const schema={definitions:{},aliases:{},types:[],fields:[{id:'tags-field',key:'tags',shape:{kind:'list',items:{kind:'scalar',semantic:'tag_ref'},min:0,max:null},nullable:false}]};
       const host={getDocument:()=>null,async applyPatch(){throw Error('No author writer in this component check')},async openDocument(){throw Error('No author navigation in this component check')},notify(text,error){notifications.push({text:uiTextValue(text),error:!!error})},async runQuery(route,body){ return this.request(route,body); },async request(route,body){
@@ -43,7 +44,7 @@ try {
         throw Error('Unexpected component route '+route);
       }};
       locale.set('zh-CN');const panel=new QueryPanel(host);document.querySelector('main').append(panel.element);
-      window.fixture={panel,locale,calls,notifications,tagRef,tagLabel};panel.setLibrary({root,workspaceId});window.fixtureReady=true;
+      window.fixture={panel,locale,prepareUiLocale,calls,notifications,tagRef,tagLabel};panel.setLibrary({root,workspaceId});window.fixtureReady=true;
     </script>`);
   }); } }] });
   await server.listen();
@@ -97,7 +98,7 @@ try {
     await search.fill('中文 😀 retained');
     await search.evaluate(element => { element.setSelectionRange(3, 5); window.originalQueryInput = element; window.originalChip = document.querySelector('.query-chip'); });
     const count = await queryCount();
-    await page.evaluate(() => { window.fixture.locale.set('en-US'); window.fixture.panel.documentChanged(); });
+    await page.evaluate(async () => { await window.fixture.prepareUiLocale('en-US'); window.fixture.locale.set('en-US'); window.fixture.panel.documentChanged(); });
     assert.match(await chips.innerText(), /Tag:.*研究 😀.*This tag only/);
     assert.equal(await search.evaluate(element => element === window.originalQueryInput && element === document.activeElement && document.querySelector('.query-chip') === window.originalChip), true);
     assert.deepEqual(await search.evaluate(element => [element.value, element.selectionStart, element.selectionEnd]), ['中文 😀 retained', 3, 5]);
@@ -371,6 +372,20 @@ try {
     assert.deepEqual(model.group.keys, [{ name: 'kept', expr: 'title.startsWith("A")' }]);
     assert.deepEqual(model.group.aggregates.map(item => item.name), ['price_sum', 'existing']);
     assert.deepEqual(model.order, [{expr: 'price_sum', descending: false, nulls: 'first'}]);
+    await sort.selectOption('kept');
+    await controls.getByRole('button', { name: 'Add sort', exact: true }).click();
+    const metricName = rows.nth(1).getByLabel('Output column name');
+    // Typing a new name may pass through a collision and an empty value. Each
+    // direct sort must stay bound to its original output column throughout.
+    await metricName.fill('kept');
+    await metricName.fill('');
+    await metricName.fill('price_total');
+    model = await page.evaluate(() => window.fixture.groupPlan);
+    assert.deepEqual(model.order, [
+      { expr: 'price_total', descending: false, nulls: 'first' },
+      { expr: 'kept', descending: false, nulls: 'first' },
+    ]);
+    assert.match(await controls.locator('section').last().innerText(), /price_total/);
   });
   await check('Ctrl+Space completes a real schema field at the caret and leaves the surrounding CEL unchanged', async () => {
     const controls = page.locator('#author-group-test');
@@ -422,6 +437,62 @@ try {
     await controls.getByRole('button', { name: 'Adopt complete condition' }).click();
     assert.equal(await page.evaluate(() => window.fixture.groupPlan.where), await editor.inputValue());
     await controls.evaluate(el => el.remove());
+  });
+  await check('keyboard edits keep focus with the affected grouping row or the replacement plan controls', async () => {
+    await page.evaluate(async () => {
+      const { queryPlanControls } = await import('/src/query-plan-controls.ts');
+      const { parseQueryPlan } = await import('/src/query-plan.ts');
+      const plan = parseQueryPlan(JSON.stringify({ group: {
+        keys: [{ name: 'title', expr: 'title' }],
+        aggregates: [{ name: 'first', op: 'count' }, { name: 'second', op: 'count' }],
+      } }));
+      const related = parseQueryPlan('{}');
+      const schema = { definitions: {}, aliases: {}, types: [], fields: [], relations: [{ id: 'project' }] };
+      const fixture = document.createElement('section'), relationFixture = document.createElement('section');
+      fixture.id = 'query-group-focus-fixture';
+      relationFixture.id = 'query-relation-focus-fixture';
+      fixture.append(queryPlanControls(plan, null, () => {}));
+      relationFixture.append(queryPlanControls(related, schema, () => {}));
+      document.body.append(fixture, relationFixture);
+      Object.assign(window.fixture, { focusPlan: plan, focusRelationPlan: related });
+    });
+    const assertFocus = async locator => assert.equal(await locator.evaluate(el => document.activeElement === el), true);
+    const activate = async locator => { await locator.focus(); await page.keyboard.press('Enter'); };
+    const grouping = page.locator('#query-group-focus-fixture');
+    const group = grouping.getByText("Grouping and aggregates (author's query)", { exact: true });
+    await activate(group);
+    const rows = grouping.locator('.query-group-column');
+    const metric = rows.nth(1).getByLabel('Function for this metric');
+    await metric.focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await metric.inputValue(), 'countValues');
+    await assertFocus(metric);
+    await page.keyboard.press('Tab');
+    await assertFocus(rows.nth(1).locator('textarea'));
+
+    await activate(rows.nth(2).getByRole('button', { name: 'Move up' }));
+    assert.deepEqual(await page.evaluate(() => window.fixture.focusPlan.group.aggregates.map(row => row.name)), ['second', 'first']);
+    const moved = rows.nth(1).getByLabel('Output column name');
+    assert.equal(await moved.inputValue(), 'second');
+    await assertFocus(moved);
+    await activate(rows.first().getByRole('button', { name: 'Remove column' }));
+    await assertFocus(rows.first().getByLabel('Output column name'));
+    await activate(rows.last().getByRole('button', { name: 'Remove column' }));
+    await assertFocus(rows.first().getByLabel('Output column name'));
+    await activate(rows.first().getByRole('button', { name: 'Remove column' }));
+    await assertFocus(group);
+
+    const stage = grouping.getByText('Filter and calculate result rows', { exact: true });
+    await activate(stage);
+    await grouping.getByLabel('Result filter (CEL, optional)').fill('title != ""');
+    await activate(grouping.getByRole('button', { name: 'Apply result filter and calculation' }));
+    assert.equal(await page.evaluate(() => window.fixture.focusPlan.where), 'title != ""');
+    await assertFocus(stage);
+
+    const relation = page.locator('#query-relation-focus-fixture .query-relation-controls');
+    await activate(relation.getByRole('button', { name: 'Add a hop' }));
+    assert.equal(await page.evaluate(() => window.fixture.focusRelationPlan.advanced.related.relation), 'project');
+    await assertFocus(relation);
   });
   result.requests = await page.evaluate(() => window.fixture.calls);
   result.notifications = await page.evaluate(() => window.fixture.notifications);

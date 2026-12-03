@@ -4,23 +4,22 @@ import uuid
 import copy
 import json
 import secrets
-from test_hosted import uid, digest, Server
+from _hosted_fixture import uid, digest, Server, HostedFixture, require_equal
 from test_hosted_editor import HostedEditor
 
 
-class HostedFields(HostedEditor):
-
+class HostedFieldsFixture(HostedFixture):
     def prepare_fields(self):
         self.server.close()
-        local = Server([ '--data-dir', str(self.data)])
+        local = Server(self.executable, ['--data-dir', str(self.data)])
         try:
             code, schema, _ = local.call('/api/data/schema', {'root': str(self.root)})
-            self.assertEqual(code, 200, schema)
+            require_equal(code, 200, lambda: schema)
             op = uid()
             code, plan, _ = local.call('/api/data/schema/prepare', {'root': str(self.root), 'source': schema['source'], 'beforeSource': schema['source'], 'beforeRevision': schema['revision'], 'operationId': op})
-            self.assertEqual(code, 200, plan)
+            require_equal(code, 200, lambda: plan)
             code, result, _ = local.call('/api/data/schema/install', {'operationId': op, 'planId': plan['planId']})
-            self.assertEqual(code, 200, result)
+            require_equal(code, 200, lambda: result)
         finally: local.close()
         self.start()
         for name in ['Shared', 'Other', 'Secret']:
@@ -42,6 +41,8 @@ class HostedFields(HostedEditor):
     def proposal(self, profile, value='done', op=None):
         return {'resource': profile['resource'], 'fieldId': 'tasks/status', 'basis': profile['basis'], 'value': {'kind': 'text', 'value': value}, 'operationId': op or uid()}
 
+
+class HostedFields(HostedFieldsFixture, HostedEditor):
     def test_fields_keep_current_hidden_source_and_durable_original_receipt(self):
         self.prepare_fields()
         self.policy(lambda users: users['alice']['grants']['Shared'].update(fields={'tasks/status': {'read': True, 'write': True}}))

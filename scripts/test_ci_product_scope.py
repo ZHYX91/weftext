@@ -1,27 +1,38 @@
 """Only an explicit frontend/doc-only PR may omit native Windows checks."""
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import ci_product_scope as scope
+import browser_checks as browser
 
 
 class ScopeTests(unittest.TestCase):
     event = {'pull_request': {'base': {'sha': 'a' * 40}, 'head': {'sha': 'b' * 40}}}
 
-    def test_known_frontend_browser_and_documentation_changes_can_use_the_frontend_gate(self):
-        self.assertFalse(scope.needs_windows(['app/src/source-search.ts', 'app/src/style.css',
+    def test_unit_tests_styles_default_browser_and_documentation_can_use_the_frontend_gate(self):
+        self.assertFalse(scope.needs_windows(['app/src/source-search.test.ts', 'app/src/style.css',
             'scripts/test_source_search_pattern_browser.mjs', 'scripts/_browser_runtime.mjs',
             'docs/WORKFLOW.md', 'README.zh-CN.md']))
 
     def test_native_dependencies_packaging_ci_contracts_and_unknown_paths_keep_windows(self):
         for path in ('crates/weftext-core/src/lib.rs', 'Cargo.lock', 'app/package-lock.json',
                      'packaging/windows/host-contract.json', '.github/workflows/product.yml',
-                     'app/src/types.ts', 'scripts/mvp.py', 'scripts/new_check.mjs', 'new-file.txt'):
+                     'scripts/mvp.py', 'scripts/browser_checks.py',
+                     'scripts/test_capture_workspace_browser.mjs', 'scripts/test_capture_mount_browser.mjs',
+                     'scripts/_cli_serve.mjs', 'scripts/new_check.mjs', 'new-file.txt'):
             with self.subTest(path=path):
-                self.assertTrue(scope.needs_windows(['app/src/editor.ts', path]))
+                self.assertTrue(scope.needs_windows(['app/src/editor.test.ts', path]))
+
+    def test_production_app_modules_and_bundle_entry_points_keep_windows(self):
+        for path in ('app/src/source-search.ts', 'app/src/native-host.ts', 'app/src/types.ts',
+                     'app/src/hosted-http-regression.ts', 'app/index.html', 'app/capture.html',
+                     'app/hosted.html', 'app/vite.config.ts'):
+            with self.subTest(path=path):
+                self.assertTrue(scope.needs_windows([path]))
 
     def test_empty_or_malformed_paths_keep_windows(self):
         for paths in ([], [''], ['../docs/a.md'], ['docs//a.md'], ['/docs/a.md'], ['docs\\a.md']):
@@ -58,22 +69,60 @@ class ScopeTests(unittest.TestCase):
             git(*identity, 'commit', '-qm', 'native source')
             base = git('rev-parse', 'HEAD')
             (root / 'app/src').mkdir(parents=True)
-            git('mv', 'crates/core/old.rs', 'app/src/new.ts')
+            git('mv', 'crates/core/old.rs', 'app/src/new.test.ts')
             git(*identity, 'commit', '-qm', 'move source')
             head = git('rev-parse', 'HEAD')
             with patch.object(scope.subprocess, 'run', side_effect=lambda args, **kwargs:
                               original_run(args, cwd=root, **kwargs)):
                 paths = scope.git_changed_paths(base, head)
             self.assertIn('crates/core/old.rs', paths)
-            self.assertIn('app/src/new.ts', paths)
+            self.assertIn('app/src/new.test.ts', paths)
+            self.assertFalse(scope.needs_windows(['app/src/new.test.ts']))
             self.assertTrue(scope.needs_windows(paths))
 
     def test_reduced_pr_scope_explicitly_does_not_claim_native_acceptance(self):
-        reader = Mock(return_value=['app/src/editor.ts'])
+        reader = Mock(return_value=['app/src/editor.test.ts'])
         required, reason = scope.select_scope('pull_request', self.event, reader)
         self.assertFalse(required)
-        self.assertIn('native Windows acceptance was not run', reason)
+        self.assertIn('Windows product gate was not run', reason)
         reader.assert_called_once_with('a' * 40, 'b' * 40)
+
+    def test_scope_tracks_a_new_default_check_from_the_same_registry(self):
+        with tempfile.TemporaryDirectory(prefix='browser-registry-') as directory:
+            root = Path(directory)
+            check = browser.BrowserCheck('nested/test_new_browser.mjs', browser.GATE)
+            script = root / check.path
+            script.parent.mkdir(parents=True)
+            script.touch()
+            with patch.object(scope, 'ROOT', root), patch.object(browser, 'FRONTEND_HELPERS', ()), \
+                    patch.object(browser, 'CHECKS', (check,)):
+                self.assertEqual(browser.load_browser_registry(root).default_checks, (check,))
+                self.assertFalse(scope.select_scope('pull_request', self.event, Mock(return_value=[check.path]))[0])
+
+    def test_unregistered_missing_duplicate_and_invalid_browser_declarations_fail(self):
+        with tempfile.TemporaryDirectory(prefix='browser-registry-') as directory:
+            root = Path(directory)
+            check = browser.BrowserCheck('test_first_browser.mjs', browser.GATE)
+            script = root / check.path
+            script.parent.mkdir()
+            script.touch()
+            nested = script.parent / 'nested/test_new_browser.mjs'
+            nested.parent.mkdir()
+            nested.touch()
+            stale = replace(check, script='test_deleted_browser.mjs')
+            cases = (
+                ((check,), 'unregistered=.*scripts/nested/test_new_browser.mjs'),
+                ((check, stale), 'missing=.*scripts/test_deleted_browser.mjs'),
+                ((check, check), 'Duplicate browser check declaration'),
+                ((replace(check, mode='unknown'),), 'Invalid browser check declaration'),
+                ((replace(check, report_directory='../outside'),), 'Invalid or duplicate browser report directory'),
+                ((replace(check, environment=('WEFTEXT_TEST_EXECUTABLE',)),), 'cannot require extra inputs'),
+            )
+            for checks, message in cases:
+                with self.subTest(checks=checks), patch.object(scope, 'ROOT', root), \
+                        patch.object(browser, 'CHECKS', checks), patch.object(browser, 'FRONTEND_HELPERS', ()), \
+                        self.assertRaisesRegex(ValueError, message):
+                    scope.select_scope('push', {}, Mock())
 
 
 if __name__ == '__main__':

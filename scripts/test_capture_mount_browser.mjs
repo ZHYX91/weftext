@@ -21,6 +21,7 @@ try{
   await page.route("**/capture-mount-fixture",route=>route.fulfill({contentType:"text/html",body:'<!doctype html><meta charset="utf-8"><main id="capture"></main>'}));
   await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/capture-mount-fixture`);result.browser=await page.evaluate(()=>navigator.userAgent);
   const keys=await page.evaluate(async()=>{
+    await import("/src/ui-locale-default.ts");
     const [{mountLocalCapture},state,{PersonalInputRecovery},{captureAuthorInput},{nativeControlAddress},{t,message}]=await Promise.all([import("/src/capture-mount.ts"),import("/src/capture-draft-state.ts"),import("/src/personal-input-recovery.ts"),import("/src/author-input.ts"),import("/src/native-control-identity.ts"),import("/src/ui-locale.ts")]);
     const device=crypto.randomUUID(),a=crypto.randomUUID(),b=crypto.randomUUID(),basis={schemaRef:"weftext-config://fixture/schema",semanticDigest:"a".repeat(64)};
     const schema={definitions:{},aliases:{note:"fixture/note"},types:[{id:"fixture/note",fields:[{id:"fixture/amount",required:false}],requires:[],conflicts:[]}],fields:[{id:"fixture/amount",key:"amount",nullable:false,shape:{kind:"scalar",semantic:"int"}}]};

@@ -340,6 +340,7 @@ pub(super) async fn spawn(command: &mut Command) -> io::Result<Child> {
         job: Some(job),
         exit_code: None,
         complete: false,
+        admission: None,
         stdin,
         stdout,
         stderr,
@@ -351,11 +352,17 @@ pub(crate) struct Child {
     job: Option<OwnedHandle>,
     exit_code: Option<u32>,
     complete: bool,
+    admission: Option<tokio::sync::OwnedSemaphorePermit>,
     pub stdin: Option<Pipe>,
     pub stdout: Option<Pipe>,
     pub stderr: Option<Pipe>,
 }
 impl Child {
+    pub(crate) fn hold_admission(&mut self, permit: tokio::sync::OwnedSemaphorePermit) {
+        debug_assert!(self.admission.is_none());
+        self.admission = Some(permit);
+    }
+
     pub fn try_wait(&mut self) -> io::Result<Option<Status>> {
         if let Some(process) = &self.process {
             match unsafe { WaitForSingleObject(raw(process), 0) }.0 {
@@ -424,28 +431,44 @@ impl Drop for Child {
         }
         // This fallback is actual retained cleanup, not an exit receipt. The
         // caller's result stays unknown; shutdown joins this work as well.
-        let child = Child {
+        let cleanup = FinalCleanup(Child {
             process: self.process.take(),
             job: self.job.take(),
             exit_code: self.exit_code,
             complete: false,
+            admission: self.admission.take(),
             stdin: self.stdin.take(),
             stdout: self.stdout.take(),
             stderr: self.stderr.take(),
-        };
+        });
         self.complete = true;
         if tokio::runtime::Handle::try_current().is_ok() {
-            crate::work::spawn(async move {
-                let mut child = child;
-                if child.kill().await.is_err() {
-                    crate::work::fault();
-                    child.complete = true;
-                }
-            });
+            crate::work::spawn(cleanup.finish());
         } else {
             crate::work::fault();
-            let mut child = child;
-            child.complete = true;
+        }
+    }
+}
+
+/// A delayed or abandoned final wait still owns the Job and its admission.
+struct FinalCleanup(Child);
+
+impl FinalCleanup {
+    async fn finish(mut self) {
+        if self.0.kill().await.is_err() && !matches!(self.0.try_wait(), Ok(Some(_))) {
+            crate::work::fault();
+        }
+    }
+}
+
+impl Drop for FinalCleanup {
+    fn drop(&mut self) {
+        if !self.0.complete {
+            if let Some(permit) = &self.0.admission {
+                permit.semaphore().close();
+            }
+            // Prevent another detached retry. The Job handle still closes.
+            self.0.complete = true;
         }
     }
 }
@@ -453,6 +476,35 @@ impl Drop for Child {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn final_cleanup_releases_admission_only_after_a_confirmed_exit() {
+        for confirmed in [false, true] {
+            let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+            let cleanup = FinalCleanup(Child {
+                process: None,
+                job: None,
+                exit_code: confirmed.then_some(0),
+                complete: false,
+                admission: Some(gate.clone().try_acquire_owned().unwrap()),
+                stdin: None,
+                stdout: None,
+                stderr: None,
+            });
+            assert_eq!(gate.available_permits(), 0);
+            if confirmed {
+                cleanup.finish().await;
+                assert!(gate.clone().try_acquire_owned().is_ok());
+            } else {
+                drop(cleanup);
+                assert!(matches!(
+                    gate.clone().try_acquire_owned(),
+                    Err(tokio::sync::TryAcquireError::Closed)
+                ));
+            }
+        }
+    }
+
     #[test]
     fn arguments_preserve_empty_quotes_backslashes_and_unicode_without_shell_syntax() {
         let mut out = Vec::new();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activateReminderNotification, openReminderActivationMember } from "./reminder-activation";
+import { loadNavigationDocument, LocalNavigation } from "./local-navigation";
 import { TestDocument, TestElement } from "./dom.test-support";
 import type { PanelHost } from "./data-panel";
 import type { OpenedDocument } from "./types";
@@ -31,11 +32,29 @@ function install(t: test.TestContext) {
 }
 function fixture(activation: unknown) {
     const calls: { route: string; body?: any }[] = [], adopted: OpenedDocument[] = [], released: string[] = [], errors: unknown[] = [];
-    let current: any = null;
+    let current: OpenedDocument | null = null;
+    const navigation = new LocalNavigation<OpenedDocument>({
+        current: () => current,
+        live: document => adopted.includes(document),
+        owns: id => adopted.some(document => document.sessionId === id),
+        release: async id => { released.push(id); },
+    });
     const host = {
         getDocument: () => current, prepareAction: async () => {}, applyPatch: async () => {}, openDocument: async () => {},
-        notify: (error: unknown) => errors.push(error), releaseOpenedSession: async (id: string) => { released.push(id); },
-        openResolvedConfirmed: async (document: OpenedDocument) => { adopted.push(document); current = document; return true; },
+        notify: (error: unknown) => errors.push(error),
+        openResolved: (async (load, options) => {
+            const outcome = await navigation.run(async attempt => {
+                const document = await loadNavigationDocument(attempt, load, options);
+                if (!document) return;
+                adopted.push(document);
+                current = document;
+                return document;
+            });
+            if (outcome.kind === "adopted") {
+                const attempt = navigation.active;
+                return { opened: outcome.document, isCurrent: () => navigation.active === attempt && current === outcome.document };
+            }
+        }) satisfies NonNullable<PanelHost["openResolved"]>,
         request: async (route: string, body?: unknown) => { calls.push({ route, body }); return route.endsWith("/open") ? { ...opened, ...(body as any).owner } : activation; },
     } as unknown as PanelHost;
     return { host, calls, adopted, released, errors };
@@ -43,8 +62,12 @@ function fixture(activation: unknown) {
 
 test("one original notification member waits for the real document owner before completing", async () => {
     const f = fixture({ candidates: [member()], issues: [] }), received = deferred<void>();
-    const adopt = f.host.openResolvedConfirmed!;
-    f.host.openResolvedConfirmed = async document => { await received.promise; return adopt(document); };
+    const adopt = f.host.openResolved!;
+    f.host.openResolved = (load, options) => adopt(async current => {
+        const document = await load(current);
+        await received.promise;
+        return document;
+    }, options);
     let completed = false;
     const pending = activateReminderNotification(f.host, activationKey).then(() => { completed = true; });
     await flush();
@@ -56,7 +79,7 @@ test("one original notification member waits for the real document owner before 
 
 test("a superseded navigation cannot acknowledge the original notification as opened", async () => {
     const f = fixture({ candidates: [member()], issues: [] });
-    f.host.openResolvedConfirmed = async () => false;
+    f.host.openResolved = async () => undefined;
     await assert.rejects(activateReminderNotification(f.host, activationKey));
     assert.equal(f.adopted.length, 0);
 });
@@ -102,8 +125,12 @@ test("malformed activation keys and invalid returned members never open document
 test("summary admits only one choice through actual document adoption", async t => {
     const document = install(t), f = fixture({ candidates: [member(), member(second)], issues: [] });
     const ready = deferred<void>();
-    const adopt = f.host.openResolvedConfirmed!;
-    f.host.openResolvedConfirmed = async opened => { await ready.promise; return adopt(opened); };
+    const adopt = f.host.openResolved!;
+    f.host.openResolved = (load, options) => adopt(async current => {
+        const document = await load(current);
+        await ready.promise;
+        return document;
+    }, options);
     await activateReminderNotification(f.host, activationKey);
     const dialog = document.body.find("dialog"), [, refresh] = dialog.children;
     const choices = dialog.all().filter(element => element.tag === "section").flatMap(row => row.children.filter(child => child.tag === "button"));
@@ -144,12 +171,12 @@ test("summary refresh blocks choices and retires the old rows; a failed open per
     f.host.request = request;
     retired.onclick?.(); await flush();
     assert.equal(f.calls.length, 1);
-    const adopt = f.host.openResolvedConfirmed!;
-    f.host.openResolvedConfirmed = async () => false;
+    const adopt = f.host.openResolved!;
+    f.host.openResolved = async () => undefined;
     choices()[0].onclick?.(); await flush();
     assert.equal(f.errors.length, 1); assert.equal(dialog.open, true);
     assert.equal(choices()[0].getAttribute("aria-disabled"), null);
-    f.host.openResolvedConfirmed = adopt;
+    f.host.openResolved = adopt;
     choices()[0].onclick?.(); await flush();
     assert.deepEqual(f.adopted.map(item => item.nodeId), [second.nodeId]);
     assert.equal(dialog.isConnected, false);

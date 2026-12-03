@@ -1,17 +1,16 @@
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { action, ui, type DocumentBasis, type PanelHost } from "./data-panel";
-import { DiagramController, diagramOccurrences, diagramPatch, type DiagramOccurrence } from "./diagram-state";
+import { DiagramController, diagramOccurrences, diagramPatch, type DiagramOccurrence, type DiagramRenderer } from "./diagram-state";
 import { renderDiagramPng } from "./diagram-render";
 import { createNativeProposalOwner } from "./native-proposal-owners";
-import "./diagram.css";
 /** Host supplies the same current-draft and permission checked patch route. */
 export class DiagramPanel {
     private readonly dialogs = new Map<string, {
         dialog: HTMLDialogElement;
         clear(): void;
     }>();
-    constructor(private readonly host: PanelHost, private readonly editable: () => boolean = () => true) { }
+    constructor(private readonly host: PanelHost, private readonly editable: () => boolean = () => true, private readonly render: DiagramRenderer = renderDiagramPng) { }
     clear(): void {
         for (const item of this.dialogs.values())
             item.clear();
@@ -114,7 +113,7 @@ export class DiagramPanel {
             source: string;
             width: string;
         }>();
-        const controller = new DiagramController(renderDiagramPng);
+        const controller = new DiagramController(this.render);
         source.value = controller.source;
         const preview = ui("div", "diagram-preview");
         const status = ui("p", "data-help");

@@ -1,0 +1,339 @@
+// Exercise the production local reader and document owners with delayed Core
+// responses. Synthetic documents and compiler products do not claim native
+// desktop, filesystem or real-user-data acceptance.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { createServer } from '../app/node_modules/vite/dist/node/index.js';
+import { chromium } from './_browser_runtime.mjs';
+import { workspaceCommand } from './_workspace_browser.mjs';
+
+const root = fileURLToPath(new URL('../app/', import.meta.url));
+const server = await createServer({root, configFile:false, server:{host:'127.0.0.1',port:0,hmr:false}});
+let browser;
+const deferred = () => {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    return {promise, resolve};
+};
+const digest = value => createHash('sha256').update(value).digest('hex');
+try {
+    await server.listen();
+    browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
+    const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+    async function fixture({targetDraft, mismatchRelease = false, properties = false} = {}) {
+        const page = await browser.newPage({locale:'zh-CN',viewport:{width:1100,height:760}});
+        page.setDefaultTimeout(10000);
+        await page.addInitScript(editable => {
+            localStorage.setItem('weftext-view',editable ? 'write' : 'read');
+            window.linkScrolls = [];
+            const scroll = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = function(...args) {
+                if (this.id === 'native-target') window.linkScrolls.push(this.dataset.documentNodeKey);
+                return scroll.apply(this,args);
+            };
+        }, properties);
+        const errors = [], requests = [], sessions = new Map(), gates = [];
+        page.on('pageerror',error=>errors.push(error.message));
+        let sequence = 0, recoveredTarget = false;
+        const document = (name, sessionId = `${name}-${++sequence}`) => {
+            const source = `Document ${name}.`;
+            const doc = {sessionId,viewInputId:`input-${sessionId}`,path:`/fixture/${name}/${name}.typ`,root:'/fixture',
+                workspaceId:'library',nodeId:name,kind:'managed',source,baseId:digest(source)};
+            if (name === 'B' && targetDraft && !recoveredTarget) {
+                doc.recoveredDraft = targetDraft;
+                recoveredTarget = true;
+            }
+            sessions.set(sessionId,doc);
+            return doc;
+        };
+        const initial = document('A','original-A');
+        const inventory = {root:'/fixture',workspaceId:'library',status:'ready',complete:true,entries:[],warnings:[]};
+        const fieldFor = name => ({id:`fixture/property-${name.toLowerCase()}`,key:`Property ${name}`,shape:{kind:'scalar',semantic:'text'},nullable:false});
+        const propertyFields = ['A','B'].map(fieldFor);
+        const schema = {
+            fields:propertyFields,definitions:{},aliases:{},
+            types:propertyFields.map(field=>({id:`${field.id}-owner`,fields:[{id:field.id,required:true}],requires:[],conflicts:[]})),
+        };
+        const schemaRead = {schema,source:JSON.stringify(schema),revision:'fixture-schema',builtinDefault:false,canInstall:false};
+        const absent = {status:'absent',text:null,range:null,construct:null,encoding:null};
+        const text = (key,value) => ({key,kind:'text',tag:null,text:value,children:[],attrs:{},origin:null,writable:false});
+        const node = (key,tag,children,attrs={}) => ({key,kind:'element',tag,text:null,children,attrs,origin:null,writable:false});
+        const projection = (name, source) => node(`${name}-root`,'div',[
+            node(`${name}-title`,'h1',[text(`${name}-title-text`,`Document ${name}`)]),
+            ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
+            ...[['native-note','Native B'],['path-note','Path B'],['native-fast','Native C'],['external','External'],['#target','Local target'],
+                ...(properties ? [['native-back','Native A']] : [])]
+                .map(([href,label])=>node(`${name}-${href}`,'p',[node(`${name}-${label}`,'a',[text(`${name}-${label}-text`,label)],{href})])),
+            ...Array.from({length:55},(_,i)=>node(`${name}-p${i}`,'p',[text(`${name}-t${i}`,`Paragraph ${i+1} in ${name}.`)])),
+            node(`${name}-target`,'p',[text(`${name}-target-text`,`${name} target`)],{id:'target'}),
+        ]);
+        const resolutions = {
+            'native-note':{root:'/fixture',entityKey:'weftext-node://library/B',fragment:'target'},
+            'native-fast':{root:'/fixture',entityKey:'weftext-node://library/C'},
+            'path-note':{root:'/fixture',path:'/fixture/B/B.typ',fragment:'target'},
+            'external':{externalUrl:'https://example.invalid/explicit-link'},
+            ...(properties ? {'native-back':{root:'/fixture',entityKey:'weftext-node://library/A',fragment:'target'}} : {}),
+        };
+        await page.route('**/api/**',async route=>{
+            const path = new URL(route.request().url()).pathname, body = route.request().postDataJSON() ?? {};
+            const request = {path,body}; requests.push(request);
+            const current = sessions.get(body.sessionId) ?? initial;
+            const source = body.source ?? current.source, sourceHash = digest(source);
+            let value;
+            if (path === '/api/data/open') value = document(body.entityKey.split('/').at(-1));
+            else if (path === '/api/open') value = body.sessionId ? sessions.get(body.sessionId) : document(body.path.split('/').at(-1).replace(/\.typ$/,''));
+            else if (properties && path === '/api/data/project') {
+                const field = fieldFor(current.nodeId), type = `${field.id}-owner`;
+                const fieldValue = source.includes('\n') ? source.split('\n').at(-1) : `${current.nodeId} stored property`;
+                value = {serial:body.serial,sourceHash,schemaRevision:schemaRead.revision,schemaHash:digest(schemaRead.source),readOnly:false,
+                    projection:{qualification:'qualified',id:current.nodeId,types:[type],resolvedTypes:[type],unknownFields:[],diagnostics:[],budgetExhausted:false,
+                        fields:[{fieldId:field.id,key:field.key,cell:{state:'value',value:{kind:'text',value:fieldValue}},sourceRange:null,raw:null,writable:true,required:true,unbound:[]}]}};
+            } else if (properties && path === '/api/data/edit' && current.nodeId === 'B' && body.key === fieldFor('B').key) {
+                value = {from:source.length,to:source.length,text:`\n${body.value.value}`};
+            }
+            else value = {
+                '/api/bootstrap':{inventory,initialDocument:initial,recoveries:[]},
+                '/api/library/open':inventory,
+                '/api/link/resolve':resolutions[body.target],
+                '/api/session/release':{sessionId:mismatchRelease ? 'unrelated-release' : body.sessionId,released:true},
+                '/api/render':{ok:true,html:'',tree:projection(current.nodeId,source),diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source,
+                    sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]}},
+                '/api/editor-map':{sourceHash,serial:body.serial,syntaxValid:true,literalRegions:[],structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
+                    notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]},
+                '/api/query/embedded/discover':{serial:body.serial,source,sourceHash,syntaxValid:true,occurrences:[]},
+                '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
+                '/api/navigation/tags':{baseId:'tags',complete:true,tags:[]},
+                '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
+                ...(properties ? {'/api/data/schema':schemaRead,'/api/data/references':{nodes:[],complete:true,diagnostics:[]}} : {}),
+            }[path];
+            const gate = gates.find(gate=>!gate.used && gate.matches(request));
+            if (gate) { gate.used = true; gate.entered.resolve({request,value}); await gate.release.promise; }
+            return route.fulfill(value === undefined ? {status:404,json:{}} : {json:value});
+        });
+        await page.goto(origin);
+        await page.locator('.flow-document').getByRole('heading',{name:'Document A',exact:true}).waitFor();
+        const hold = matches => {
+            const gate = {matches,entered:deferred(),release:deferred(),used:false}; gates.push(gate);
+            return gate;
+        };
+        const idle = async () => {
+            await page.waitForFunction(async () => (await import('/src/native-api-gate.ts')).nativeApiIdle());
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        };
+        const click = label => page.locator('.flow-document').getByRole('link',{name:label,exact:true}).click();
+        const visible = name => page.locator('.flow-document').getByRole('heading',{name:`Document ${name}`,exact:true}).waitFor();
+        const home = async () => { await page.getByRole('button',{name:'首页',exact:true}).click(); await page.locator('.welcome').waitFor(); };
+        const backToA = async () => { await page.locator('.document-tab').filter({hasText:'A.typ'}).click(); await visible('A'); };
+        const finish = async () => {
+            for (const gate of gates) gate.release.resolve();
+            await idle();
+            assert.deepEqual(errors,[]);
+            assert.equal(requests.some(request=>request.path === '/api/save' || request.path === '/api/edit'),false,'navigation must not save or edit author content');
+            await page.close();
+        };
+        return {page,requests,hold,idle,click,visible,home,backToA,finish};
+    }
+
+    // Leaving and returning to the same object must retire the old activation.
+    for (const label of ['Native B','Path B','External']) {
+        const f = await fixture(), gate = f.hold(request=>request.path === '/api/link/resolve');
+        await f.click(label); await gate.entered.promise;
+        await f.home(); await f.backToA();
+        gate.release.resolve(); await f.idle();
+        await f.visible('A');
+        assert.equal(await f.page.locator('dialog[open]').count(),0,label + ' cannot open a late dialog');
+        assert.equal(f.requests.some(request=>request.path === '/api/data/open' || request.path === '/api/open' && request.body.path),false,label + ' cannot open a retired target');
+        await f.finish();
+    }
+
+    // A result that already allocated a native session must be released exactly.
+    {
+        const f = await fixture(), gate = f.hold(request=>request.path === '/api/data/open');
+        await f.click('Native B'); const original = await gate.entered.promise;
+        await f.home(); gate.release.resolve(); await f.idle();
+        assert.equal(await f.page.locator('.welcome').isVisible(),true);
+        assert.deepEqual(f.requests.filter(request=>request.path === '/api/session/release').map(request=>request.body.sessionId),[original.value.sessionId]);
+        assert.equal(await f.page.locator('.document-tab').count(),1);
+        await f.finish();
+    }
+
+    // A local fragment click wins even though it does not replace the document.
+    {
+        const f = await fixture(), gate = f.hold(request=>request.path === '/api/link/resolve');
+        await f.click('Native B'); await gate.entered.promise;
+        await f.click('Local target'); gate.release.resolve(); await f.idle();
+        await f.visible('A');
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['A-target']);
+        assert.equal(f.requests.some(request=>request.path === '/api/data/open'),false);
+        await f.finish();
+    }
+
+    // Two requests from one reader are ordered by activation, not arrival.
+    {
+        const f = await fixture(), gate = f.hold(request=>request.path === '/api/link/resolve' && request.body.target === 'native-note');
+        await f.click('Native B'); await gate.entered.promise;
+        await f.click('Native C'); await f.visible('C');
+        gate.release.resolve(); await f.idle(); await f.visible('C');
+        assert.equal(f.requests.some(request=>request.path === '/api/data/open' && request.body.entityKey.endsWith('/B')),false);
+        await f.finish();
+    }
+
+    // A retired path open must not apply its fragment to the newer reader, even
+    // when that reader happens to contain a label with exactly the same text.
+    {
+        const f = await fixture(), gate = f.hold(request=>request.path === '/api/open' && request.body.path);
+        await f.click('Path B'); const original = await gate.entered.promise;
+        await f.click('Native C'); await f.visible('C');
+        gate.release.resolve(); await f.idle(); await f.visible('C');
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),[]);
+        assert.deepEqual(f.requests.filter(request=>request.path === '/api/session/release').map(request=>request.body.sessionId),[original.value.sessionId]);
+        await f.finish();
+    }
+
+    // Current path and stable-ID links still navigate and reveal the exact
+    // accepted target, including an already open writer.
+    for (const [first, second] of [['Native B','Path B'],['Path B','Native B']]) {
+        const f = await fixture();
+        await f.click(first); await f.visible('B'); await f.idle();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
+        await f.backToA(); await f.page.evaluate(()=>{window.linkScrolls=[];});
+        await f.click(second); await f.visible('B'); await f.idle();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
+        assert.equal(await f.page.locator('.document-tab').count(),2,'reuse the already open target writer');
+        await f.finish();
+    }
+
+    for (const stage of ['schema','project']) {
+        const f = await fixture({properties:true});
+        const panel = f.page.getByRole('complementary',{name:'笔记属性',exact:true});
+        const property = name => panel.getByRole('textbox',{name:`Property ${name}`,exact:true});
+        const apply = name => panel.locator(`[data-field-key="Property ${name}"]`).getByRole('button',{name:'应用到草稿',exact:true});
+        const waitProperty = async (name,value) => {
+            await property(name).waitFor();
+            await f.page.waitForFunction(({label,value}) => document.querySelector(`textarea[aria-label="${label}"]`)?.value === value,
+                {label:`Property ${name}`,value});
+            assert.equal(await property(name === 'A' ? 'B' : 'A').count(),0);
+        };
+        const project = (sessionId,action) => f.page.waitForRequest(request => new URL(request.url()).pathname === '/api/data/project'
+            && request.postDataJSON()?.sessionId === sessionId).catch(cause => {
+                throw new Error(`${action} did not request properties for ${sessionId}`,{cause});
+            });
+        await workspaceCommand(f.page,'knowledge','属性');
+        await waitProperty('A','A stored property');
+        await f.idle();
+        await property('A').fill('A retained form proposal');
+        assert.equal(await apply('A').isEnabled(),true);
+        const aAction = await apply('A').elementHandle();
+        const pendingA = f.hold(({path,body}) => path === `/api/data/${stage}` && (stage === 'schema' || body.sessionId === 'original-A'));
+        const nextARead = f.page.waitForRequest(request => new URL(request.url()).pathname === `/api/data/${stage}`);
+        await panel.getByRole('button',{name:'刷新',exact:true}).click();
+        await nextARead;
+        await pendingA.entered.promise;
+
+        // The property owner is already open. Both the new writer and the
+        // property request must belong to B before we let A finish.
+        const pendingB = f.hold(({path,body}) => path === '/api/data/project' && body.sessionId === 'B-1');
+        const readB = project('B-1','New tab');
+        await f.click('Path B');
+        await readB;
+        await pendingB.entered.promise;
+        await f.visible('B');
+        assert.equal(await apply('A').count(),0,'A field action is still mounted under the active B document');
+        pendingB.release.resolve();
+        await waitProperty('B','B stored property');
+        await property('B').fill('B exact property proposal');
+        const aProjects = () => f.requests.filter(item => item.path === '/api/data/project' && item.body.sessionId === 'original-A').length;
+        const beforeLateA = aProjects();
+        pendingA.release.resolve();
+        await f.idle();
+        assert.equal(aProjects(),beforeLateA,'a retired schema read must not start an A projection');
+        await waitProperty('B','B exact property proposal');
+        assert.equal(await property('B').evaluate(input => document.activeElement === input),true);
+        await aAction.evaluate(button => { if (button.isConnected) throw new Error('Old A action is still attached'); button.click(); });
+        assert.equal(f.requests.filter(item=>item.path === '/api/data/edit').length,0);
+        const editB = f.page.waitForRequest(request => new URL(request.url()).pathname === '/api/data/edit');
+        await apply('B').click();
+        assert.deepEqual((await editB).postDataJSON(),{sessionId:'B-1',source:'Document B.',serial:0,
+            key:'Property B',path:[],value:{kind:'text',value:'B exact property proposal'}});
+        await f.idle();
+
+        // Tab switching and stable-ID reopening use independent publication
+        // paths. Both must target the same original A writer and form draft.
+        const tabA = project('original-A','Existing tab');
+        await f.backToA();
+        assert.deepEqual((await tabA).postDataJSON(),{sessionId:'original-A',source:'Document A.',serial:0});
+        await waitProperty('A','A retained form proposal');
+        assert.equal(await apply('A').isEnabled(),true);
+        const backToB = project('B-1','Return to B');
+        await f.page.locator('.document-tab').filter({hasText:'B.typ'}).click();
+        await backToB;
+        await f.visible('B');
+        await waitProperty('B','B exact property proposal');
+        const reopenA = project('original-A','Stable-ID reopen');
+        await f.click('Native A');
+        assert.deepEqual((await reopenA).postDataJSON(),{sessionId:'original-A',source:'Document A.',serial:0});
+        await f.visible('A');
+        await waitProperty('A','A retained form proposal');
+        assert.equal(await apply('A').isEnabled(),true);
+        assert.equal(await f.page.locator('.document-tab').count(),2);
+        assert.equal(f.requests.filter(item=>item.path === '/api/data/edit').length,1);
+        await f.finish();
+    }
+
+    // A bad release receipt reports its exact session while the already
+    // adopted writer still receives its fragment.
+    {
+        const f = await fixture({mismatchRelease:true});
+        await f.click('Path B'); await f.visible('B'); await f.idle();
+        await f.backToA(); await f.page.evaluate(()=>{window.linkScrolls=[];});
+        await f.click('Native B'); await f.visible('B'); await f.idle();
+        const releases = f.requests.filter(request=>request.path === '/api/session/release');
+        assert.equal(releases.length,1);
+        const alert = f.page.getByRole('alert').filter({hasText:releases[0].body.sessionId});
+        await alert.waitFor();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
+        await alert.getByRole('button',{name:'关闭',exact:true}).click();
+        await alert.waitFor({state:'detached'});
+        await f.finish();
+    }
+
+    // A second open of the same node keeps the existing draft producer,
+    // including its visible content and exact native fragment.
+    {
+        const targetDraft = 'Retained unsaved B draft';
+        const f = await fixture({targetDraft});
+        await f.click('Path B'); await f.visible('B'); await f.idle();
+        const draft = f.page.locator('.flow-document').getByText(targetDraft,{exact:true});
+        await draft.waitFor();
+        const writer = f.requests.find(request=>request.path === '/api/render' && request.body.source === targetDraft).body.sessionId;
+        await f.backToA(); await f.page.evaluate(()=>{window.linkScrolls=[];});
+        await f.click('Native B'); await f.visible('B'); await f.idle();
+        await draft.waitFor();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['B-target']);
+        const releases = f.requests.filter(request=>request.path === '/api/session/release').map(request=>request.body.sessionId);
+        assert.equal(releases.length,1);
+        assert.notEqual(releases[0],writer);
+        assert.equal(f.requests.filter(request=>request.path === '/api/render' && request.body.source === targetDraft).at(-1).body.sessionId,writer);
+        await f.finish();
+    }
+
+    // Existing-writer qualification can also lose navigation after the target
+    // has opened. Its eventual completion cannot attach a fragment elsewhere.
+    {
+        const f = await fixture();
+        await f.click('Native B'); await f.visible('B'); await f.idle();
+        await f.backToA(); await f.page.evaluate(()=>{window.linkScrolls=[];});
+        const gate = f.hold(request=>request.path === '/api/open' && request.body.sessionId.startsWith('B-'));
+        await f.click('Native B'); await gate.entered.promise;
+        await f.click('Native C'); await f.visible('C');
+        gate.release.resolve(); await f.idle(); await f.visible('C');
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),[]);
+        assert.ok(f.requests.some(request=>request.path === '/api/session/release' && request.body.sessionId.startsWith('B-')));
+        await f.finish();
+    }
+    console.log('Local navigation, exact fragment ownership, and two-tab property ownership checked');
+} finally {
+    await browser?.close();
+    await server.close();
+}

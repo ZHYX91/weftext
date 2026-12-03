@@ -21,23 +21,28 @@ function decode(value: unknown): ReminderActivation {
 /** Re-authorize the original notification member immediately before opening.
  * A late, unadopted OpenResult is released; it cannot become another document. */
 export async function openReminderActivationMember(host: PanelHost, activationKey: string, owner: ReminderOwner, current = () => true): Promise<void> {
-    if (!host.openResolvedConfirmed || !current()) throw new UiError(message("shell.closeBasisChanged"));
-    await host.prepareAction?.();
-    if (!current()) throw new UiError(message("shell.closeBasisChanged"));
-    const document = await host.request<OpenedDocument>("/api/reminders/activation/open", { activationKey, owner });
-    if (!current()) {
-        await host.releaseOpenedSession?.(document.sessionId);
-        throw new UiError(message("shell.closeBasisChanged"));
-    }
-    if (!await host.openResolvedConfirmed(document))
+    if (!host.openResolved || !current()) throw new UiError(message("shell.closeBasisChanged"));
+    const receipt = await host.openResolved(async available => {
+        await host.prepareAction?.();
+        if (!available()) return;
+        return host.request<OpenedDocument>("/api/reminders/activation/open", { activationKey, owner });
+    }, {
+        current,
+        validate: async opened => {
+            if (opened.workspaceId !== owner.workspaceId || opened.nodeId !== owner.nodeId)
+                throw new UiError(message("shell.returnTargetMismatch"));
+        },
+    });
+    if (!receipt?.isCurrent())
         throw new UiError(message("shell.closeBasisChanged"));
 }
 
 /** One member navigates only after the real owner accepts it. A summary,
  * expired notification or restricted member set is presented explicitly. */
-export async function activateReminderNotification(host: PanelHost, activationKey: string): Promise<void> {
+export async function activateReminderNotification(host: PanelHost, activationKey: string, isCurrent = () => true): Promise<void> {
     if (!uuid.test(activationKey)) throw new UiError(message("error.invalidResponse"));
     const original = decode(await host.request("/api/reminders/activation", { activationKey }));
+    if (!isCurrent()) throw new UiError(message("shell.closeBasisChanged"));
     if (original.candidates.length === 1 && original.issues.length === 0) {
         await openReminderActivationMember(host, activationKey, original.candidates[0].owner);
         return;

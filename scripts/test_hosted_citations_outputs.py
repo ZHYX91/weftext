@@ -12,12 +12,12 @@ import subprocess
 import zipfile
 import xml.etree.ElementTree as ET
 
-from test_hosted import EXE, digest, uid
-from test_hosted_office import HostedOffice
-from test_hosted_query import HostedQuery
+from _hosted_fixture import digest, uid, require, require_equal
+from test_hosted_office import HostedOffice, HostedOfficeFixture
+from test_hosted_query import HostedQuery, HostedQueryFixture
 
 
-class HostedCitationsOutputs(HostedOffice, HostedQuery):
+class HostedCitationsOutputsFixture(HostedOfficeFixture, HostedQueryFixture):
     PRIVATE = 'PRIVATE_WORK_BODY_NEVER_IN_PUBLICATION_OUTPUT'
 
     def prepare_citations(self):
@@ -64,17 +64,19 @@ class HostedCitationsOutputs(HostedOffice, HostedQuery):
 
     def assert_publication_only(self, value):
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        self.assertIn('Granted Publication', text)
+        require('Granted Publication' in text, 'Output omitted the independently granted publication')
         for hidden in [self.PRIVATE, digest(self.work_source), str(self.root), 'HIDDEN_PAYLOAD_987']:
-            self.assertNotIn(hidden, text)
+            require(hidden not in text, 'Output contains protected work data or a physical path')
 
     def apply_utf16(self, original, proposal):
         units = original.encode('utf-16-le')
         for patch in sorted(proposal['patches'], key=lambda p: p['from'], reverse=True):
-            self.assertEqual(units[patch['from']*2:patch['to']*2].decode('utf-16-le'), patch['expected'])
+            require_equal(units[patch['from']*2:patch['to']*2].decode('utf-16-le'), patch['expected'])
             units = units[:patch['from']*2]+patch['text'].encode('utf-16-le')+units[patch['to']*2:]
-        self.assertEqual(units.decode('utf-16-le'), proposal['source'])
+        require_equal(units.decode('utf-16-le'), proposal['source'])
 
+
+class HostedCitationsOutputs(HostedCitationsOutputsFixture, HostedOffice, HostedQuery):
     def test_native_citation_controls_reuse_forms_actual_products_and_stale_basis(self):
         self.prepare_citations()
         doc = self.open()
@@ -269,7 +271,7 @@ class HostedCitationsOutputs(HostedOffice, HostedQuery):
                           path='Shared/Shared.typ', root=str(self.folder/'offline-package-root'),
                           paged=True, frozen_files=frozen)
         (self.folder/'offline-package-root').mkdir()
-        compiled = subprocess.run([str(EXE), '--render-worker'], input=json.dumps(worker),
+        compiled = subprocess.run([str(self.executable), '--render-worker'], input=json.dumps(worker),
             capture_output=True, encoding='utf-8', timeout=40,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         (self.folder/'offline-compile.stdout.json').write_text(compiled.stdout, 'utf-8')

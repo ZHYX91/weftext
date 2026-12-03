@@ -593,7 +593,7 @@ try {
   await structureView().getByRole('button', { name: '上一命中', exact: true }).press('Enter'); await selectedHeading(secondRoot.key);
   await structureView().getByRole('button', { name: '下一命中', exact: true }).press('Enter'); await selectedHeading(firstRoot.key);
   await searchHeadings(''); await click('全部展开', structureView()); await structureRow(childHeading.key).locator('.outline-jump').click();
-  await structureView().getByRole('button', { name: '所选子树', exact: true }).press('Enter');
+  await structureView().getByRole('button', { name: '只看所选章节和它的下级内容', exact: true }).press('Enter');
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.outlineControl), 'selected-subtree');
   assert.equal(await structureView().locator('.knowledge-heading-list > li').count(), 2);
   assert.equal(await structureRow(childHeading.key).count(), 1); assert.equal(await structureRow(deepHeading.key).count(), 1);

@@ -1,4 +1,4 @@
-import { UiError, message, locale } from "./ui-locale";
+import { UiError, message, locale, prepareUiLocale } from "./ui-locale";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { InterfaceLocaleControl, decodeClientPreferences, hostedLocalePreferences, publicLocalePreferences, localLocalePreferences } from "./ui-locale-settings";
@@ -70,15 +70,60 @@ class PreferenceNode {
 }
 function held<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(accept => { resolve = accept; }); return { promise, resolve }; }
 const preference = (uiLocale: UiLocale, revision = 1) => ({ revision, preferences: { uiLocale } });
-async function preferenceControl(adapter: import("./ui-locale-settings").LocalePreferenceAdapter, run: (control: InterfaceLocaleControl, choose: (value: UiLocale) => void, confirmations: UiLocale[], tick: () => Promise<void>) => Promise<void>) {
+async function preferenceControl(adapter: import("./ui-locale-settings").LocalePreferenceAdapter, run: (control: InterfaceLocaleControl, choose: (value: UiLocale) => void, confirmations: UiLocale[], tick: () => Promise<void>) => Promise<void>, prepare = prepareUiLocale) {
   const original = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => new PreferenceNode() } });
   const confirmations: UiLocale[] = [];
-  const control = new InterfaceLocaleControl(adapter, () => confirmations.push(locale.current));
+  const control = new InterfaceLocaleControl(adapter, () => confirmations.push(locale.current), prepare);
   const select = (control.element as unknown as PreferenceNode).childNodes[0].childNodes[1];
   try { await run(control, value => { select.value = value; select.onchange!(); }, confirmations, async () => { await new Promise(resolve => setImmediate(resolve)); }); }
   finally { control.dispose(); locale.set("zh-CN"); if (original) Object.defineProperty(globalThis, "document", original); else Reflect.deleteProperty(globalThis, "document"); }
 }
+
+test("a locale selection waits for its catalog before publishing or persisting", async () => {
+  const catalog = held<void>();
+  const writes: UiLocale[] = [];
+  await preferenceControl({
+    read: async () => preference("zh-CN"),
+    write: async (_revision, value) => { writes.push(value); return preference(value, 2); },
+  }, async (control, choose, confirmations, tick) => {
+    await tick();
+    const select = (control.element as unknown as PreferenceNode).childNodes[0].childNodes[1];
+    choose("en-US");
+    await tick();
+    assert.equal(locale.current, "zh-CN");
+    assert.equal(select.value, "zh-CN");
+    assert.deepEqual(writes, []);
+    assert.deepEqual(confirmations, ["zh-CN"]);
+    catalog.resolve();
+    await tick();
+    assert.equal(select.value, "en-US");
+    assert.deepEqual(writes, ["en-US"]);
+    assert.deepEqual(confirmations, ["zh-CN", "en-US"]);
+  }, value => value === "en-US" ? catalog.promise : Promise.resolve());
+});
+
+test("an unavailable saved catalog keeps the current display and offers window recovery", async () => {
+  let ready = false;
+  await preferenceControl({
+    read: async () => preference("en-US"),
+    write: async () => { throw new Error("Reload must be read-only"); },
+  }, async (control, _choose, confirmations, tick) => {
+    await tick();
+    const [, status, reload] = (control.element as unknown as PreferenceNode).childNodes;
+    assert.equal(locale.current, "zh-CN");
+    assert.equal(status.hidden, false);
+    assert.match(status.textContent, /无法加载所选语言/);
+    assert.equal(reload.hidden, true);
+    assert.deepEqual(confirmations, []);
+    ready = true;
+    await control.refresh(true);
+    await tick();
+    assert.equal(locale.current, "en-US");
+    assert.equal(status.hidden, true);
+    assert.deepEqual(confirmations, ["en-US"]);
+  }, async () => { if (!ready) throw new Error("Catalog unavailable"); });
+});
 
 test("personal locale only confirms settled reads/writes, never the optimistic choice", () => {
   const write = held<ReturnType<typeof preference>>();

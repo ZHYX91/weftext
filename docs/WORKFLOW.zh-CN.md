@@ -25,17 +25,50 @@ translation_status: source
 
 在 Windows 运行 `python scripts/benchmark_query_http.py 候选CLI 新证据目录 --notes 1000 --samples 20`，可测量本地筛选、排序和分组。基准通过 Core 导入合成原生包，核对结果覆盖及计数，并记录程序摘要、各新服务进程的首次请求、后续请求 p50/p95 和服务进程峰值工作集。操作系统文件缓存可能已预热。证据目录放在源码树之外。当前清单中笔记和所在文件夹分别占用条目，此基准允许最多 2,000 篇笔记。
 
+查询数组展开的定向分配基准使用 `cargo test --locked -p weftext-data --test query_expansion query_expansion_allocations -- --ignored --nocapture`。在基线和候选上用相同测试源码和 Rust 配置运行。基准分别走普通查询与高级查询，在 1,000 个别名、256 KiB 正文和一行预算下，统计执行线程请求的累计分配字节。进程峰值工作集另由 HTTP 基准记录。
+
+2026-12-03 的 Chromium 158 对照以 `79e7143` 为基线，使用 `13038ef` 的本地和 Hosted 生产前端。两入口均冷缓存加载同一批合成业务响应，首组 JS 请求各 6 个，解码 JS 各减少 439,442 字节，受控服务的 gzip 传输各减少约 87 kB。同一对照逐条核对两套字典，并在两入口实际切语言和打开识别面板。结果度量前端资源加载；原生冷启动耗时另行验收。
+
+2026-12-03，同一托管 Windows Server 2022 任务按顺序构建并运行了 `7257876` 与 `d12960e` 的生产 CLI。驱动核对了源码及二进制身份。读取字节取自 CLI 进程的 `GetProcessIoCounters`，包含 HTTP 等进程 I/O，子进程另计。两端均核对搜索行唯一且续页前进、预览包含修改后的引用源，以及同步待接收内容、重启、准确分支头和另一份作者文件保全。
+
+| 合成任务 | 基线 → 候选耗时 | 基线 → 候选 CLI 读取字节 |
+| --- | ---: | ---: |
+| 搜索 96 篇各 24 KiB 的笔记，两端均完整 | 1,048 → 530 ms | 21,588,476 → 2,634,045 |
+| 搜索 96 篇各 224 KiB 的笔记，73 → 96 条命中 | 3,581 → 3,938 ms | 111,254,353 → 22,295,355 |
+| 24 KiB 夹具热预览，6 次中位数 | 490 → 407 ms | 12,028,384 → 9,622,158 |
+| 224 KiB 夹具热预览，6 次中位数 | 1,439 → 1,377 ms | 99,837,983 → 77,742,493 |
+| 同步 blob 上传末块，4 次中位数 | 42.9 → 18.4 ms | 8,197,111 → 262 |
+| 同步 manifest 上传末块，4 次中位数 | 39.9 → 20.5 ms | 7,900,239 → 28,998 |
+
+大正文搜索只在候选端跑全，两侧耗时对应的工作量不同。对照只执行一组，顺序固定。原生冷启动、物理磁盘 I/O 和内存峰值另行验收。[Windows 性能对照](https://github.com/ZHYX91/weftext/actions/runs/46980772661)
+
 纯文档改动运行 `python scripts/check.py`。涉及 schema、类型/时间算法或模型时运行 `python scripts/check.py --models`。实现切片增加自己的格式、静态分析和必要测试；跨平台、文件故障、权限、编辑和 Office 输出按真实影响选场景。失败记录实际原因；不通过删断言或改期望掩盖问题。
 
-`python scripts/mvp.py check` 运行全部检查，也可用重复的 `--group` 选择 `source`、`scripts`、`frontend`、`browser`、`cli`、`rust`、`http`。分组不推断改动影响，也不授予未运行组通过。`source` 不要求 Cargo 或 Node；`scripts` 运行脚本合同；`frontend` 安装锁定依赖、测试并构建；`browser` 用已安装的 Chrome／Chromium 运行明确登记的开发前端回归，无需构建 Rust 程序。后三组消费同批冻结产品角色。默认完整入口包括 `browser`，保留原 CLI 在较长 Rust 检查之前的次序，以及全部 HTTP 脚本。真实容量测试集中于 `reminder_device_state::integration_tests::capacity`，仍由完整 Rust 组逐项执行；64／65 成员、1024／1025 输入、合法 ledger 容量和真实 5 秒 permit 均不缩减。
+`python scripts/mvp.py check` 运行全部检查，也可用重复的 `--group` 选择 `source`、`scripts`、`frontend`、`browser`、`cli`、`rust`、`http`。分组不推断改动影响，也不授予未运行组通过。`source` 不要求 Cargo 或 Node；`scripts` 运行脚本合同；`frontend` 安装锁定依赖、测试并构建；`browser` 用已安装的 Chrome／Chromium 运行明确登记的开发前端回归，无需构建 Rust 程序。后三组消费同批冻结产品角色。默认完整入口包括 `browser`，保留原 CLI 在较长 Rust 检查之前的次序，以及全部 HTTP 脚本。识别面板的常规浏览器场景验证当前接口契约、撤权和原结果显示，使用受控业务响应。识别运行时与真实产物由对应产品场景验收。真实容量测试集中于 `reminder_device_state::integration_tests::capacity`，仍由完整 Rust 组逐项执行；64／65 成员、1024／1025 输入、合法 ledger 容量和真实 5 秒 permit 均不缩减。
 
-Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser`，共用一次依赖安装。浏览器组覆盖链接诊断迟到、标题组合输入、当前选区插入、完整字符跳转、表格边界与工作面板焦点、窄窗布局、源码搜索、Query 参数与同票据取消、组件语言切换。它们注入 Core 夹具，不能证明安装版、真实系统 IME、辅助技术或原生桌面验收。需要明确选择已安装浏览器时，设置 `WEFTEXT_BROWSER_EXECUTABLE`；浏览器模块始终从 `app` 锁定的公开 `playwright-core` 开发依赖加载。`WEFTEXT_BROWSER_REPORT` 可指定源码树外的新绝对证据目录，默认使用独立临时目录。每个脚本的原始 stdout、stderr 和退出事实都保存在同一报告根，失败停止后续脚本并保留原输出；CI 在失败时上传该目录。入口拒绝覆盖已有目录，不下载浏览器。Windows `package` 只运行 `PACKAGE_CHECK_GROUPS` 定义的交付检查，避免重复执行这组开发浏览器夹具；它仍须完成同批 GUI／CLI 的全部交付检查和后续原生验收。
+Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser`，共用一次依赖安装。浏览器组覆盖链接诊断与文档导航迟到、标题组合输入、源码组合输入收尾与撤销／重做、当前选区插入、完整字符跳转、表格边界与工作面板焦点、窄窗布局、源码搜索、Query 参数与同票据取消、组件语言切换。它们注入 Core 夹具，不能证明安装版、真实系统 IME、辅助技术或原生桌面验收。需要明确选择已安装浏览器时，设置 `WEFTEXT_BROWSER_EXECUTABLE`；浏览器模块始终从 `app` 锁定的公开 `playwright-core` 开发依赖加载。`WEFTEXT_BROWSER_REPORT` 可指定源码树外的新绝对证据目录，默认使用独立临时目录。每个脚本的原始 stdout、stderr 和退出事实都保存在同一报告根，失败停止后续脚本并保留原输出；CI 在失败时上传该目录。入口拒绝覆盖已有目录，不下载浏览器。Windows `package` 只运行 `PACKAGE_CHECK_GROUPS` 定义的交付检查，避免重复执行这组开发浏览器夹具；它仍须完成同批 GUI／CLI 的全部交付检查和后续原生验收。
+
+浏览器脚本统一登记在 `scripts/browser_checks.py`。常规门禁按登记次序运行；定向脚本的登记项列出所需前端或 CLI、参数、环境变量及报告目录。新增或改名的浏览器脚本须同步登记，CI 也从这份清单选择受影响的常规检查。前端单元测试递归发现 `app/src` 下的 `*.test.ts`。
+
+托管 HTTP 和浏览器验收共用服务夹具。提供 CLI 绝对路径和本次独占的证据目录后，夹具建立合成库，使用启动回执中的身份关闭服务。需要跨阶段重启的浏览器场景从同一证据目录恢复原库和配置。
 
 前端普通 JSON 与二进制交付分别使用本地 `api`／`apiBlob` 和托管 `requestJson`／`requestBytes`。Query 业务取消单独使用 `queryApi`／`runHostedQuery`，保留同一票据的准备、单次执行及取消确认；面板与内嵌 Query 的 host 分别暴露普通 `request` 与执行 `runQuery`；普通本地请求遇到第三参数直接拒绝，不静默忽略或转为 Query。托管请求的传输期限与失败作用域使用具名选项，预览重试计数由传输内部维护。终止 HTTP 传输不证明业务已取消或作者效果没有发生。
 
+在原生资产保留来源上，本地业务调用须取得当前主文档的宿主桥及 Rust `NativeLocalHost::surface_contract` 投影的合同。原生宿主持有不透明能力，页面发送所选调用类别、准确编码正文，以及原绑定与请求标识。缺少原生接线或操作不可用时，页面显示明确错误。原生 Query 取消须等宿主接通完整票据生命周期后才能使用。页面退役或未收到回执后，仍沿原编号核对 Core 原操作。Windows 回环入口和托管 HTTP 各沿现有传输合同运行。
+
+受控原生宿主可为通过资格核验的初始受管笔记签发一个作者表面。关闭准备将已确认的准确输入及修订号绑定到原表面和 Core 回执。工具包冻结输入后，Rust 排空已接纳工作，复核同一输入，再退役会话和派生状态。被替代或中断的关闭仍可恢复原 Draft。Ubuntu 上的 `297cd7a` 候选通过了 GTK Draft 的无改动关闭、编辑后关闭及重开，实际走了编辑器、原 Core 和普通关窗流程。重开的 Draft 与编辑后字节一致，原件未变，原进程均已退出。[GTK 验收](https://github.com/ZHYX91/weftext/actions/runs/46999964615)
+
+GTK 受管启动先核验指定资料库和笔记，再提供有序保存、Query 定义检查，以及已接纳原保存的状态查询和结清。确认交付沿用原写入会话。Ubuntu 的 `c3cdc0c` 候选通过无改动关闭、实际 Ctrl+S 保存和重开。写入及重开的字节一致，原物理文件身份一致，三个应用进程均正常退出。仅草稿模式继续持久化当前输入。[GTK 保存验收](https://github.com/ZHYX91/weftext/actions/runs/47005164066)
+
+Ubuntu 24.04 amd64 的 `0d94581` 另在独立托管 VM 上复用了已通过默认查看验收的同一份 Debian 包。该包由 `077c8e3` 构建，产品文件与 `83cf4c6` 一致，包的 SHA-256 为 `7acfab93eb39e07a2827a6b18f0407b26e3097462517c67f0dfd311225444bb5`。核对原包后，作业通过 apt 安装，由合成资料库的受控服务身份从 `/usr/bin/weftext-gtk-viewer` 打开受管作者窗口。真实 Ctrl+S 写入准确字节并保持原物理文件身份，重开后内容一致，三个应用进程均正常退出。库外对照文件保持不变，原显示与 broker／worker 进程均已清退，测试包已卸载。[默认查看验收](https://github.com/ZHYX91/weftext/actions/runs/47005984746) · [原始 Debian 包归档](https://github.com/ZHYX91/weftext/actions/runs/47005984746/artifacts/15673327868) · [安装版受管保存验收](https://github.com/ZHYX91/weftext/actions/runs/47010109572)
+
+Ubuntu 的 `7b49cbb` 候选对真实中断的原保存打开 GTK 原生恢复窗口，提供两份只读原内容。明确选择保留当前文件后，窗口才允许打开编辑器。同一进程渲染并显示准确源码，回读保留原换行，随后正常关闭。另一进程核对了原操作终态和同一物理文件。[GTK 原生恢复验收](https://github.com/ZHYX91/weftext/actions/runs/47006697455)
+
+Ubuntu 受控运行 `4e48724` 在文件已写、原提交事实尚未落盘时中断了本次有主保存。Core 通过同一原操作识别写入前和写入后状态，并拒绝第三状态、过期复核以及文件被替换后的决策。原 Plan 保留，明确选择保留当前文件后记录了原操作终态。新进程重开同一物理文件，核对了字节和原终态。[原生 Core 恢复](https://github.com/ZHYX91/weftext/actions/runs/47002990565)
+
 源码插入范围与批注选区分别传递。引用、普通笔记链接与 LaTeX 使用按钮操作时的实时 UTF-16 编辑范围，折叠光标也是有效插入点；提交给原生引用 API 前才转换成 UTF-8 字节位置。没有编辑光标时保留获权阅读选区或文末插入策略，移动光标与取消预览不产生 Draft 编辑或保存。业务准备仍经既有 Core 确认；浏览器夹具中的 ACK 请求计数不证明物理 Draft 写入。
 
-PR 的检查范围由 `scripts/ci_product_scope.py` 保守选择。明确的前端 TypeScript／CSS、已登记浏览器夹具或 Markdown 文档改动运行 Frontend／browser 和 Design 门，Windows job 记为跳过，不代表原生验收通过。共享类型、Rust／Core、依赖、打包、CI 自身和未知路径仍运行完整 Windows 门。选择器不可用、取差异失败或结果缺失时也运行完整门；文件改名同时核删除和新增路径。`main` 推送与手动任务始终生成并检查完整 Windows 候选，并发设置继续取消过时的同分支运行。最终主线完整包及原生验收各自保留真实结论。
+`scripts/ci_product_scope.py` 保守选择 PR 检查范围。只有 `app/src` 下的 `*.test.ts` 或 CSS、已登记的默认浏览器夹具或文档 Markdown 改动时，运行 Frontend／browser 和 Design 门，Windows 产品门记为跳过。生产前端模块及 HTML 入口共同进入原生宿主嵌入包，因此与共享类型、Rust／Core、构建配置、依赖、打包、CI 和未知路径一样，运行完整 Windows 产品门。选择器不可用、取差异失败或结果缺失时也运行完整门。文件改名同时核对删除和新增路径。`main` 推送与手动任务始终生成并检查完整 Windows 候选，并发设置继续取消过时的同分支运行。
 
 Rust 组保留原 workspace／all-targets Clippy，随后依次运行：
 
@@ -47,7 +80,7 @@ cargo test --locked -p weftext-app --message-format=json-render-diagnostics -- -
 
 首条测试命令保留其他 Core／workspace 用例的默认并行度与全部默认目标，只把完整名称匹配的真实 64 成员许可用例交给第二条独立运行；[固定 Rust 1.99.1 的 libtest 实现](https://github.com/rust-lang/rust/blob/1.99.1/library/test/src/lib.rs#L498-L537)对 `--exact --skip` 采用完整名称相等，不排除名称带此前缀的新增用例。第二条仍使用真实单调时钟、原 5 秒硬期限和全部容量／授权断言，作为隔离时间基准；不缩减 setup、放宽期限或省略用例。第三条运行完整 App 默认目标。三条合计覆盖原 workspace 的全部默认 lib／bin／doctests，并保留当前 manifest 的默认 feature 选择；Core 当前没有可选 feature。独立 App Core／HTTP fixture 共享进程级后台 producer registry，服务退出必须排空该 registry，因此 App 用例之间串行调度。每个用例内部的 Tokio 多线程运行时、并发 HTTP、真实容量、退出排空及原截止时间保持不变。直接运行 App 测试或带名称筛选时也使用 `-- --test-threads=1`，不依赖私有环境变量。隔离时间基准通过不代表并行 I/O 压力下仍满足期限；此前并行压力失败保留为该次实际结果，不能用隔离通过改写。
 
-App 中的编译器场景会启动真实 worker。优先使用 `mvp.py check --group rust`，由入口绑定同批 CLI；单独运行 App 测试时，须将 `WEFTEXT_TEST_EXECUTABLE` 明确指向当前源码构建的同批 CLI，并保留串行测试参数。缺映像的 setup 失败不代表编译场景已验证，不借旧程序或在测试中隐式构建兜底。
+App 中的编译器场景会启动真实 worker。优先使用 `mvp.py check --group rust`，由入口绑定同批 CLI；单独运行 App 测试时，须将 `WEFTEXT_TEST_EXECUTABLE` 明确指向当前源码构建的同批 CLI，并保留串行测试参数。缺映像的 setup 失败不代表编译场景已验证，不借旧程序或在测试中隐式构建兜底。HTTP 等待方退出后，渲染、PDF、Query 和原生 Notes 编译的后台 worker 继续持有并发名额。Windows Job 在后备清理期间继续持有名额。最终仍无法确认进程已退出时关闭准入。名额被占用时，本机编译等待，托管预览返回 429。托管准入关闭后返回 503。托管 Office 模板检查同样持有名额，直到后台解析结束。回归测试用受控后台任务和清理结果检验名额归属。
 
 Windows 构建在固定双角色批次旁生成 `build-input-receipt.json`。`check --artifacts ABSOLUTE_RECEIPT` 在该回执记录的同一源码根执行，可用于实际 Git 检出或规范打包拥有的固定源码副本；它只复用这批产物字节，所选检查每次重新执行，不读取旧 PASS。回执严格绑定准确源码根／target／profile、完整公开源码与前端、双角色和原 catalog、实际顶层 Rust／Cargo／Node／npm 与所列明确构建配置；源码中的脚本、文档或 fixture 变化也要求新批次。每组边界及最终重新核输入；源根改变、缺失或未完成回执、非法路径、角色／字节／配置不一致均拒绝。资格观察要求外部 Cargo home、明确工具／SDK 路径及工具搜索目录为绝对路径；Cargo 配置中的自定义工具须以直接环境覆盖明确选择，未解析的 include、条件 linker 与 `[env]` 工具选择均拒绝，不猜测实际工具。它不证明所有隐式 SDK、系统库及传递依赖相同，也不证明可重现构建或整版验收。普通 `build` 继续支持没有 Git 元数据的解压 `source.zip`；`package` 仍要求实际 Git 产品检出，拒绝分组和外部回执，并在固定源码副本执行原完整检查与打包。
 
@@ -71,9 +104,9 @@ CLI 合同入口保留业务用例与唯一报告，Win32／ConPTY、受控 rela
 
 宿主启动重构复用同一 `weftext` 程序和原 HTTP 检查；`cargo test --locked -p weftext-app -- --test-threads=1` 同时覆盖库中的既有消费者、持久目录／启动参数／浏览器错误和本机服务关闭回归。库的 `LocalService` 生命周期用真实监听及 Core 租约验证：重复占用拒绝，宿主停止后原端口和私有状态可重新取得；端口冲突不能留下租约。停滞交接测试实际阻塞同一交接 helper 的回调，核对超时返回、宿主运行时销毁，以及浏览器尚未完成时 HTTP 仍可用且停止可完成；它不冒充真实 Shell 扩展或浏览器验收。目录／启动器选择的纯测试只证明选择和错误语义，不作为 macOS／Linux 实机结果。继续按影响矩阵分别验真实桌面、worker 进程、权限、草稿及恢复；本轮不为结构迁移另建验收体系。
 
-受控 Linux 编译传输另须在 Linux 上执行既有 `cargo test --locked -p weftext-worker-broker` 及 `cargo test --locked -p weftext-app compiler_worker -- --test-threads=1`。Windows 执行仅覆盖共用严格帧／回执校验，不覆盖 Linux socket、取消、匿名管道取消或终局状态映射。显式运行的 `scripts/test_linux_worker_broker.py` 要求已独立审查的 root 所有部署，不得替换为无约束进程或省略失败的内核条件。宣称产品集成前，须对 broker 准确批准的产品映像执行托管渲染／编辑／引用授权及原操作回归。
+Linux Product 作业通过 `cargo test --locked -p weftext-export --lib` 执行共用 Office 和原生交换测试，核对编译及归档解析。受控 Linux 编译传输另须在 Linux 上执行既有 `cargo test --locked -p weftext-worker-broker` 及 `cargo test --locked -p weftext-app compiler_worker -- --test-threads=1`。Windows 执行仅覆盖共用严格帧／回执校验，不覆盖 Linux socket、取消、匿名管道取消或终局状态映射。显式运行的 `scripts/test_linux_worker_broker.py` 要求已独立审查的 root 所有部署，不得替换为无约束进程或省略失败的内核条件。宣称产品集成前，须对 broker 准确批准的产品映像执行托管渲染／编辑／引用授权及原操作回归。
 
-Pull Request 和 main 更新还运行 [Product checks](../.github/workflows/product.yml)：Linux 使用 Python 3.11 调用同一 `check --group frontend`，按锁执行 TypeScript 测试、类型检查和 Vite 构建；Windows 使用固定 Node.js 24.19.0、Rust 1.99.1 和 Python 3.11，在一次完整规范 release 打包的同批固定源码产物上执行上述独立进程回执检查。原 Design checks 继续独立运行，产品作业没有允许失败或跳过断言的后备路径。CI 不发布，也不代替真实桌面输入、系统 IME、辅助技术、NAS 或其他操作系统的产品验收。
+GitHub 的 Frontend 作业在 Linux 上使用 Python 3.11，执行上述前端和浏览器组。按前述范围运行的 Windows 产品门使用固定 Node.js 24.19.0、Rust 1.99.1 和 Python 3.11，在同批固定源码的规范 release 包上执行独立进程回执检查。打包启动前和 CI 作业的最终检出检查会核对 GitHub 指定的提交，并报告暂存、未暂存和未跟踪的路径，遵循 Git 忽略规则。Design checks 继续独立运行。实际桌面输入、系统 IME、辅助技术、NAS、其他系统的产品验收和正式发布分别记证。作业定义见 [Product checks](../.github/workflows/product.yml)。
 
 Windows 作业总预算为 150 分钟，容纳顺序执行的完整 CLI、Rust 与 HTTP 脚本。CLI 合同先于较长的 Rust 检查运行；失败时立即输出有界、脱敏的原异常和本用例近期子进程／relay 诊断，并标明本轮新建的结果目录与产物目录，避免把缓存中的旧结果当成当前通过。产品操作和各用例本身的截止时间保持不变。
 
@@ -89,6 +122,8 @@ Windows 作业总预算为 150 分钟，容纳顺序执行的完整 CLI、Rust �
 开发 profile 仅将 `sha2` 依赖以 `opt-level = 3` 编译，测试 profile 继承此设置，避免每条 CLI 命令对大型调试程序做完整身份校验时执行未优化的哈希内环。其余开发代码仍沿用原设置；SHA-256 算法、原文件句柄上的完整读取、owner 资格和所有期限均不变，不缓存或省略校验。发布 profile 独立保持原设置。
 
 ## 按影响选择验证环境
+
+独立 Capture 的浏览器回归检查保存的语言只请求对应消息目录。所选目录载入失败时回退到中文，切换语言须待新目录就绪，并保留当前输入及选区。用相同锁定依赖和构建配置比较主页面、Hosted 与 Capture 的首屏资源时，跟随各入口的静态 JavaScript 导入，按文件记录原始字节与 gzip 字节。原生启动耗时另在同一合格 Windows/WebView2 环境测量。
 
 常规改动优先使用纯引擎、HTTP 和可用的无头／后台浏览器，避免占用宿主焦点。按本轮改动和实际消费者选择下表中的最小范围；仅有窄屏视口不算 Mobile，HTTP 或 DOM 赋值也不算真实输入法、触屏或辅助技术操作。
 

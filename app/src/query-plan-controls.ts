@@ -1,13 +1,13 @@
 import { uiDisplayParameter } from "./ui-locale";
 import { displayMessage } from "./ui-locale";
 import type { AuthorInputSession } from "./author-input";
-import { message, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
+import { disposeUiTree, message, replaceUiChildren, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 /** Visible controls edit the existing native QueryPlan; unknown CEL stays intact. */
 import { action, fieldNames, typeNames, ui, valueEditor, emptyNativeValue, type DataSchema, type NativeValue, type Shape, type FormReferences } from "./data-panel";
 import { andPredicates, validateQueryGroup, validateQueryPredicate, type QueryBoolean, type QueryPlan, type QueryPredicate, type QueryPredicateGroup } from "./query-plan";
 import { filterOperandShape, filterOperators, queryPredicate } from "./query-predicate";
 import { updateQueryChoices } from "./query-control-state";
-import { extendQueryGroup, groupWithKey, supportsAggregate, type AggregateOp } from "./query-grouping";
+import { extendQueryGroup, groupColumnRenamer, groupWithKey, supportsAggregate, type AggregateOp } from "./query-grouping";
 import { queryExpressionFields } from "./query-expression-fields";
 import { queryResultStageControls } from "./query-result-stage";
 import { queryRelationControls } from "./query-relation-controls";
@@ -55,9 +55,13 @@ function select(label: UiText, options: [
 function labeled(label: UiText, input: HTMLElement): HTMLLabelElement { const wrapper = ui("label", "data-label", label); wrapper.append(input); return wrapper; }
 function groupingControls(plan: QueryPlan, fields: PlanField[], actualSchema: DataSchema, changed: () => void,
     safely: (run: () => void) => void, inputs?: AuthorInputSession): HTMLElement {
+    type Group = NonNullable<QueryPlan["group"]>;
+    type Column = Group["keys"][number] | Group["aggregates"][number];
+    type Focus = { column: Column | undefined; control: "name" | "function" | "up" | "down" };
     const metricChoices: [string, UiText][] = [["count", message("queryAggregate.count")], ["countValues", message("queryAggregate.countValues")], ["countDistinct", message("queryAggregate.countDistinct")], ["avg", message("queryAggregate.avg")], ["sum", message("queryAggregate.sum")], ["min", message("queryAggregate.minimumValue")], ["max", message("queryAggregate.maximumValue")]];
     const group = ui("details");
-    group.append(ui("summary", "", message("queryPlan.groupingDisclosure")));
+    const summary = ui("summary", "", message("queryPlan.groupingDisclosure"));
+    group.append(summary);
     const rows = ui("div", "query-group-columns"), groupError = ui("p", "data-warning");
     groupError.setAttribute("role", "status");
     const groupChanged = () => {
@@ -69,12 +73,17 @@ function groupingControls(plan: QueryPlan, fields: PlanField[], actualSchema: Da
     };
     const rowSlots = new Set<string>();
     const previousOperands = new WeakMap<object, string>();
-    const drawGroup = () => {
+    const renameColumn = groupColumnRenamer(plan);
+    const drawGroup = (focus?: Focus) => {
         for (const slot of rowSlots) inputs?.invalidate(slot);
         rowSlots.clear();
-        rows.replaceChildren();
+        replaceUiChildren(rows);
         const group = plan.group;
-        if (!group) return;
+        if (!group) {
+            if (focus) summary.focus();
+            return;
+        }
+        let restored: HTMLElement | undefined;
         for (const kind of ["keys", "aggregates"] as const) {
             const list = group[kind];
             list.forEach((column, index) => {
@@ -87,17 +96,19 @@ function groupingControls(plan: QueryPlan, fields: PlanField[], actualSchema: Da
                 const slot = `plan-group-${kind}-${index}`;
                 rowSlots.add(slot + "-name");
                 inputs?.bind(name, slot + "-name");
-                name.oninput = () => { column.name = name.value; groupChanged(); };
+                name.oninput = () => { renameColumn(column, name.value); groupChanged(); };
                 row.append(labeled(message("queryPlan.outputName"), name));
+                let metricFunction: HTMLSelectElement | undefined;
                 if (metric) {
                     const op = select(message("queryPlan.editFunction"), metricChoices, column.op);
+                    metricFunction = op;
                     op.onchange = () => {
                         if (column.expr) previousOperands.set(column, column.expr);
                         column.op = op.value as AggregateOp;
                         if (column.op === "count") delete column.expr;
                         else column.expr ??= previousOperands.get(column) ?? "";
                         groupChanged();
-                        drawGroup();
+                        drawGroup({ column, control: "function" });
                     };
                     row.append(labeled(message("queryPlan.editFunction"), op));
                 }
@@ -111,20 +122,32 @@ function groupingControls(plan: QueryPlan, fields: PlanField[], actualSchema: Da
                     row.append(labeled(message("queryPlan.stageExpression"), expression));
                 }
                 const adjust = (delta: number) => {
-                    if (!delta) list.splice(index, 1);
-                    else [list[index], list[index + delta]] = [list[index + delta], list[index]];
+                    let restore: Focus;
+                    if (delta) {
+                        [list[index], list[index + delta]] = [list[index + delta], list[index]];
+                        restore = { column, control: delta < 0 ? "up" : "down" };
+                    } else {
+                        const columns = [...group.keys, ...group.aggregates], position = columns.indexOf(column);
+                        restore = { column: columns[position + 1] ?? columns[position - 1], control: "name" };
+                        list.splice(index, 1);
+                    }
                     if (!group.keys.length && !group.aggregates.length) delete plan.group;
                     groupChanged();
-                    drawGroup();
+                    drawGroup(restore);
                 };
                 const up = action(message("queryShortcut.moveUp"), () => adjust(-1));
                 const down = action(message("nodeContents.moveDown"), () => adjust(1));
                 up.disabled = index === 0;
                 down.disabled = index === list.length - 1;
+                if (focus?.column === column) {
+                    const control = { name, function: metricFunction, up, down }[focus.control];
+                    restored = control && !control.disabled ? control : name;
+                }
                 row.append(up, down, action(message("queryPlan.removeColumn"), () => adjust(0)));
                 rows.append(row);
             });
         }
+        if (focus) (restored ?? summary).focus();
     };
     drawGroup();
     const groupField = select(message("queryPlan.groupFieldLabel"), [["", message("queryPlan.noNewKey")], ...fields.map((field): [string, UiText] => [field.expr, field.label])], "");
@@ -178,15 +201,24 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
         }
     };
     let requireAdoptedCondition = () => {};
-    const adoptPlan = (next: QueryPlan) => {
+    const adoptPlan = (next: QueryPlan, control: "resultStage" | "relations") => {
         requireAdoptedCondition();
         for (const key of Object.keys(plan) as (keyof QueryPlan)[]) delete plan[key];
         Object.assign(plan, next);
         changed();
-        host.replaceWith(queryPlanControls(plan, schema, changed, references, inputs, conditionLabel, embedded));
+        const replacement = queryPlanControls(plan, schema, changed, references, inputs, conditionLabel, embedded);
+        const destination = control === "resultStage"
+            ? replacement.querySelector<HTMLElement>(":scope > details:first-child > summary")
+            : replacement.querySelector<HTMLElement>(".query-relation-controls");
+        disposeUiTree(host);
+        host.replaceWith(replacement);
+        if (destination) {
+            if (control === "relations") destination.tabIndex = -1;
+            destination.focus();
+        }
     };
     if (!embedded) {
-        host.append(queryResultStageControls(plan, schema, next => safely(() => adoptPlan(next()))));
+        host.append(queryResultStageControls(plan, schema, next => safely(() => adoptPlan(next(), "resultStage"))));
         if (plan.advanced?.from || plan.advanced?.unionAll) {
             host.append(ui("pre", "", JSON.stringify(plan, null, 2)), error);
             return host;
@@ -437,7 +469,7 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
     sorting.append(ui("h4", "", message("queryPanel.sortLabel")), orderList, sortHint, sort, direction,
         labeled(message("queryPlan.nullPlacement"), nulls), addSort);
     host.append(sorting);
-    host.append(groupingControls(plan, fields, actualSchema, () => { changed(); updateSortFields(); }, safely, inputs));
+    host.append(groupingControls(plan, fields, actualSchema, () => { changed(); updateSortFields(); drawOrder(); }, safely, inputs));
     const limit = ui("input", "data-input");
     limit.type = "number";
     limit.min = "1";
@@ -458,7 +490,7 @@ export function queryPlanControls(plan: QueryPlan, schema: DataSchema | null, ch
         const relationHost = ui("div");
         const showRelations = () => relationHost.replaceChildren(queryRelationControls(plan,
             schema?.relations?.map(relation => relation.id) ?? [], next => safely(() => {
-                adoptPlan(next);
+                adoptPlan(next, "relations");
             })));
         showRelations();
         host.append(relationHost);

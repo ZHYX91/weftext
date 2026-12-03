@@ -14,9 +14,9 @@ from owned_worker_observer import (OwnedWorkerObservation, event_time_ns, timed_
     apply_inflight_mutation, verify_inflight_change)
 from pathlib import Path
 
-from test_hosted import uid
-from test_hosted_media import HostedMedia
-from test_hosted_office import HostedOffice
+from _hosted_fixture import uid, require_equal
+from test_hosted_media import HostedMedia, HostedMediaFixture
+from test_hosted_office import HostedOffice, HostedOfficeFixture
 from test_hosted_library import visible_html_text
 from test_local_features import tiny_png
 from test_outputs import CT, P, R, W, package, unpack
@@ -42,7 +42,7 @@ def image_docx():
     })
 
 
-class HostedResourceCollections(HostedMedia):
+class HostedResourceCollectionsFixture(HostedMediaFixture):
     def prepare_collections(self, query=False):
         if query:
             self.prepare_query()
@@ -74,8 +74,8 @@ class HostedResourceCollections(HostedMedia):
     def import_asset(self, name='new.png', payload=None, actor='alice'):
         plan, request = self.import_prepare(self.import_request(name, payload), actor)
         committed = self.import_commit(plan, actor)
-        self.assertEqual(committed['status'], 'committed')
-        self.assertEqual(committed['resourceRefs'], plan['resourceRefs'])
+        require_equal(committed['status'], 'committed')
+        require_equal(committed['resourceRefs'], plan['resourceRefs'])
         return committed['assets'][0], committed, request
 
     def enable_inputs(self):
@@ -85,7 +85,7 @@ class HostedResourceCollections(HostedMedia):
 
     def prepare_import_slot_collection(self):
         self.prepare_review()
-        HostedOffice.import_slot(self)
+        HostedOfficeFixture.import_slot(self)
         self.server.close()
         self.config['resourceCollections'] = {'imported-assets': {
             'owner': 'Imported', 'fromImportSlot': True, 'title': 'Imported resources'}}
@@ -104,12 +104,14 @@ class HostedResourceCollections(HostedMedia):
         request = {'resource': 'Imported', 'operationId': uid(),
                    'bytesBase64': base64.b64encode(original).decode()}
         plan = self.call('office/import/prepare', request)
-        self.assertEqual(plan['status'], 'prepared')
+        require_equal(plan['status'], 'prepared')
         commit = {key: plan[key] for key in ('resource', 'operationId', 'planId')}
-        self.assertEqual(self.call('office/import/commit', {**commit, 'acceptLosses': True})['status'], 'committed')
-        self.assertEqual((self.root/'Imported/document/original.docx').read_bytes(), original)
+        require_equal(self.call('office/import/commit', {**commit, 'acceptLosses': True})['status'], 'committed')
+        require_equal((self.root/'Imported/document/original.docx').read_bytes(), original)
         return original
 
+
+class HostedResourceCollections(HostedResourceCollectionsFixture, HostedMedia):
     def test_collection_independent_producer_and_future_member_grants(self):
         self.prepare_collections()
         self.assertEqual(self.call('media', actor='reader')['resources'], [])

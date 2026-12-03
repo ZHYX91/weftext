@@ -7,49 +7,24 @@ does not exercise the real OS default profile. No Word/WPS automation or
 synthetic conversion receipt is used.
 """
 from _creation_result import created_document
+import argparse
 import base64
 import hashlib
 from html.parser import HTMLParser
 import json
 from pathlib import Path
 import secrets
-import sys
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
-
-import test_hosted
-from test_hosted import uid, digest, Server as BaseServer
+from _hosted_fixture import uid, digest, Server as BaseServer
 from test_hosted_office import HostedOffice
 
 
-EXE = Path(sys.argv[1]).resolve()
-EVIDENCE = Path(sys.argv[2]).resolve()
-RUN_ROOT = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else EVIDENCE
-MODE = sys.argv[4] if len(sys.argv) > 4 else 'explicit'
-if MODE not in {'explicit', 'long'}:
-    raise ValueError('Mode must be explicit or long; default-profile execution is not supported')
-test_hosted.EXE = EXE
-
-
 class Server(BaseServer):
-    def call(self, route, data=None, token=None, headers=None):
-        # The external converter has a 90 s product deadline. A first private
-        # profile may build host caches; the client must wait for that bounded
-        # receipt rather than interrupt it at the generic harness's 40 s.
-        auth = {'Authorization': 'Bearer ' + (token or '')} if self.hosted else {'X-Weftext-Token': self.token}
-        request = Request(self.url + route, data=None if data is None else json.dumps(data).encode(),
-                          headers={'Content-Type': 'application/json', **auth, **(headers or {})})
-        try:
-            response = urlopen(request, timeout=130)
-        except HTTPError as error:
-            response = error
-        with response:
-            raw = response.read()
-            value = json.loads(raw) if 'json' in response.headers.get('Content-Type', '') else raw
-            return response.status, value, response.headers
+    # The external converter has a 90 s product deadline. Give its private
+    # profile time to build host caches before expecting the bounded receipt.
+    request_timeout = 130
 
 
 def file_hash(path):
@@ -70,32 +45,28 @@ def visible_html(html):
 
 
 class HostedLegacyOffice(HostedOffice):
-    @classmethod
-    def setUpClass(cls):
-        if EVIDENCE.exists():
-            raise RuntimeError('Evidence directory must be new; existing originals stay intact')
-        EVIDENCE.mkdir(parents=True)
-        if RUN_ROOT != EVIDENCE:
-            if RUN_ROOT.exists():
-                raise RuntimeError('Work directory must also be new; no original is overwritten')
-            RUN_ROOT.mkdir(parents=True)
-        cls.evidence = EVIDENCE
-        cls.summary = {'executable': str(EXE), 'executableSha256': file_hash(EXE),
-                       'actualExecution': 'owned Windows Server process; its private LibreOffice profile',
-                       'workDirectory': str(RUN_ROOT), 'dataDirectoryMode': MODE,
-                       'wordOrWpsStarted': False, 'cases': []}
+    def __init__(self, method, *, executable, evidence, work_root, mode):
+        super().__init__(method, executable=executable)
+        self.evidence = evidence
+        self.work_root = work_root
+        self.summary = {'executable': str(self.executable), 'executableSha256': file_hash(self.executable),
+                        'actualExecution': 'owned Windows Server process; its private LibreOffice profile',
+                        'workDirectory': str(work_root), 'dataDirectoryMode': mode,
+                        'wordOrWpsStarted': False, 'cases': []}
 
     @classmethod
-    def tearDownClass(cls):
-        (EVIDENCE / 'summary.json').write_text(json.dumps(cls.summary, ensure_ascii=False, indent=2), 'utf-8')
+    def setUpClass(cls):
+        # This suite receives explicit directories from its CLI.
+        pass
 
     def setUp(self):
         # Keep this Windows fixture short: CreateProcess's cwd does not accept
         # arbitrary extended-length paths even when file IO supports them.
-        self.folder = EVIDENCE
-        self.data = RUN_ROOT / 's'
-        self.root = RUN_ROOT / 'l'
-        local = Server(['--data-dir', str(self.data)])
+        self.folder = self.evidence
+        self.addCleanup(self.close)
+        self.data = self.work_root / 's'
+        self.root = self.work_root / 'l'
+        local = Server(self.executable, ['--data-dir', str(self.data)])
         try:
             self.assertEqual(local.call('/api/library/create', {'path': str(self.root), 'operationId': uid()})[0], 200)
             code, doc, _ = local.call('/api/note/create', {'root': str(self.root), 'parent': str(self.root), 'name': 'Shared', 'operationId': uid()})
@@ -112,12 +83,12 @@ class HostedLegacyOffice(HostedOffice):
                        'files': {'Shared': {'path': 'Shared/Shared.typ', 'title': 'Shared', 'editable': True}},
                        'users': {actor: {'enabled': True, 'tokenSha256': digest(self.tokens[actor]), 'grants': {'Shared': rights.copy()}}
                                  for actor in ['alice', 'bob']}}
-        self.config_path = EVIDENCE / 'server.json'
+        self.config_path = self.evidence / 'server.json'
         self.start()
 
     def start(self):
         self.config_path.write_text(json.dumps(self.config), 'utf-8')
-        self.server = Server(['--data-dir', str(self.data), '--server-config', str(self.config_path)], hosted=True)
+        self.server = Server(self.executable, ['--data-dir', str(self.data), '--server-config', str(self.config_path)], hosted=True)
 
     def call(self, route, data=None, actor='alice', status=200, headers=None):
         result = super().call(route, data, actor, status, headers)
@@ -312,16 +283,32 @@ def ordinary_bytes(data):
     return base64.b64encode(data).decode()
 
 
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('executable', type=Path)
+    parser.add_argument('evidence', type=Path)
+    parser.add_argument('work_root', nargs='?', type=Path)
+    parser.add_argument('mode', nargs='?', choices=('explicit', 'long'), default='explicit')
+    args = parser.parse_args()
+
+    executable = args.executable.resolve(strict=True)
+    evidence = args.evidence.resolve()
+    work_root = args.work_root.resolve() if args.work_root else evidence
+    if evidence.exists() or work_root.exists():
+        parser.error('Evidence and work directories must be new')
+    evidence.mkdir(parents=True)
+    if work_root != evidence:
+        work_root.mkdir(parents=True)
+    method = ('test_long_data_path_is_refused_before_start_and_original_result_is_recoverable'
+              if args.mode == 'long' else 'test_real_doc_http_export_import_original_recovery_and_revocation')
+    case = HostedLegacyOffice(method, executable=executable, evidence=evidence, work_root=work_root,
+                              mode=args.mode)
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite([case]))
+    case.summary.update(passed=result.wasSuccessful(), testsRun=result.testsRun,
+                        failures=len(result.failures), errors=len(result.errors))
+    (evidence / 'summary.json').write_text(json.dumps(case.summary, ensure_ascii=False, indent=2), 'utf-8')
+    return 0 if result.wasSuccessful() else 1
+
+
 if __name__ == '__main__':
-    method = 'test_long_data_path_is_refused_before_start_and_original_result_is_recoverable' if MODE == 'long' else 'test_real_doc_http_export_import_original_recovery_and_revocation'
-    suite = unittest.TestSuite([HostedLegacyOffice(method)])
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    if 'summary' in HostedLegacyOffice.__dict__:
-        marker = EVIDENCE / 'summary.json'
-        summary = json.loads(marker.read_text('utf-8')) if marker.exists() else {}
-        summary['passed'] = result.wasSuccessful()
-        summary['testsRun'] = result.testsRun
-        summary['failures'] = len(result.failures)
-        summary['errors'] = len(result.errors)
-        marker.write_text(json.dumps(summary, ensure_ascii=False, indent=2), 'utf-8')
-    sys.exit(not result.wasSuccessful())
+    raise SystemExit(main())

@@ -247,12 +247,12 @@ try {
 
   await start(); browser = await chromium.launch({ headless: true, ...(process.env.WEFTEXT_BROWSER_EXECUTABLE ? { executablePath: process.env.WEFTEXT_BROWSER_EXECUTABLE } : { channel: 'chrome' }) }); result.browser = browser.version(); page = await browser.newPage({ viewport: { width:1440, height:1100 } }); await observe(page); await page.goto((await frontend()) + '/#token=' + token);
 
-  await workspaceCommand(page, 'file', '创建资料库'); let dialog = page.getByRole('dialog', { name:'创建资料库与文档排版语言', exact:true });
+  await workspaceCommand(page, 'file', '创建资料库'); let dialog = page.getByRole('dialog', { name:'创建资料库', exact:true });
 
   async function previewRootNote(dialog) {
     await dialog.getByLabel('新资料库完整路径').fill(root);
-    await dialog.getByLabel('根节点初始内容').selectOption('queries');
-    await dialog.getByLabel('根笔记标题（可留空）').fill('我的普通首页😀');
+    await dialog.getByLabel('首页笔记内容').selectOption('queries');
+    await dialog.getByLabel('首页笔记标题（可留空）').fill('我的普通首页😀');
     await dialog.getByLabel('初始查询：任务', {exact:true}).check();
     await dialog.getByLabel('初始查询：事件', {exact:true}).check();
     await click('预览创建', dialog);
@@ -266,16 +266,16 @@ try {
   await page.route('**/api/library/create', async route => { creations.push(route.request().postDataJSON()); if (lose) { lose=false; const reply=await route.fetch(); result.lostCreation=await reply.json(); await route.abort('failed'); } else await route.continue(); });
 
   await workspaceCommand(page, 'file', '创建资料库');
-  dialog = page.getByRole('dialog', {name:'创建资料库与文档排版语言', exact:true});
+  dialog = page.getByRole('dialog', {name:'创建资料库', exact:true});
   assert.equal(await dialog.getByLabel('新资料库完整路径').inputValue(),'');
-  assert.equal(await dialog.getByLabel('根节点初始内容').inputValue(),'none');
+  assert.equal(await dialog.getByLabel('首页笔记内容').inputValue(),'none');
   await previewRootNote(dialog);
   await click('创建资料库',dialog);
-  await until(()=>dialog.getByRole('button',{name:'确认同一创建操作',exact:true}).isEnabled());
-  assert.equal(await dialog.getByLabel('根节点初始内容').isDisabled(),true);
+  await until(()=>dialog.getByRole('button',{name:'继续处理上一次创建',exact:true}).isEnabled());
+  assert.equal(await dialog.getByLabel('首页笔记内容').isDisabled(),true);
   await click('关闭',dialog);
 
-  await workspaceCommand(page, 'file', '创建资料库'); dialog=page.getByRole('dialog',{name:'创建资料库与文档排版语言',exact:true}); await click('确认同一创建操作',dialog); await until(()=>creations.length===2); await page.unroute('**/api/library/create'); assert.equal(creations.length,2); assert.deepEqual(creations[0],creations[1]);
+  await workspaceCommand(page, 'file', '创建资料库'); dialog=page.getByRole('dialog',{name:'创建资料库',exact:true}); await click('继续处理上一次创建',dialog); await until(()=>creations.length===2); await page.unroute('**/api/library/create'); assert.equal(creations.length,2); assert.deepEqual(creations[0],creations[1]);
 
   const rootPath=result.lostCreation.rootNotePath, rootDoc=await api('/api/open',{path:rootPath,root}), original=rootDoc.source; rootPathForSave=rootPath; await expectSource(original); await until(()=>page.locator('.embedded-query').count().then(count=>count===2)); pass('A lost creation reply reuses the exact original operation/options, opens the ordinary root note and creates each Query key once.');
 

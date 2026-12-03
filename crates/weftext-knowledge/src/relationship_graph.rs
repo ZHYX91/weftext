@@ -135,6 +135,7 @@ pub fn relationship_graph(
     node_budget: usize,
     edge_budget: usize,
 ) -> RelationshipGraph {
+    let resolver = LinkResolver::new(inventory);
     let mut result = RelationshipGraph {
         generation: inventory.generation.clone(),
         root: None,
@@ -215,7 +216,7 @@ pub fn relationship_graph(
             if occurrence.target.starts_with('#') {
                 continue;
             }
-            let resolution = resolve_link(&occurrence.target, source, inventory);
+            let resolution = resolver.resolve(&occurrence.target, source);
             let Some(target) = resolution
                 .target
                 .filter(|target| admitted.contains_key(target))
@@ -256,7 +257,8 @@ pub fn relationship_graph(
             let Some(binding) = citations.bindings.iter().find(|b| b.key == citation.key) else {
                 continue;
             };
-            let Some(target) = resolve_link(&binding.work, source, inventory)
+            let Some(target) = resolver
+                .resolve(&binding.work, source)
                 .target
                 .filter(|target| admitted.contains_key(target))
             else {
@@ -286,7 +288,7 @@ pub fn relationship_graph(
         let Some(source) = admitted.get(&property.source) else {
             continue;
         };
-        let resolution = resolve_link(&property.target, source, inventory);
+        let resolution = resolver.resolve(&property.target, source);
         let Some(target) = resolution
             .target
             .filter(|target| admitted.contains_key(target))

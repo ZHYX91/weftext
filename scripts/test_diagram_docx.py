@@ -187,6 +187,7 @@ class DiagramDocx(features.LocalFeatures):
         # occurrence unwritable. Repair uses the same helper as the UI, on the
         # stale basis, and restores the already-rendered confirmed source/PNG.
         node_program = """
+import './src/ui-locale-default.ts';
 import { diagramOccurrences, diagramPatch } from './src/diagram-state.ts';
 let input = ''; for await (const chunk of process.stdin) input += chunk;
 const value = JSON.parse(input), occurrences = diagramOccurrences(value.stale);

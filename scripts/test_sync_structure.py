@@ -14,6 +14,7 @@ unsupported planner refusals cannot count as successful negative cases.
 """
 import uuid
 from _creation_result import created_document
+from _http_test_suite import run_http_suite
 import base64
 import copy
 import hashlib
@@ -21,11 +22,9 @@ import io
 import json
 import os
 from pathlib import Path
-import sys
-import unittest
 import zipfile
 
-from test_hosted import uid
+from _hosted_fixture import uid
 from test_sync_compound import SyncCompound, evidence_directory, physical_identity, png, tree_state
 
 
@@ -375,9 +374,8 @@ class SyncStructure(SyncCompound):
         self.assertEqual(tree_state(self.ra), installed)
         after = self.assert_native_after_enable(case)
         self.assertEqual(after['directoryKey'], imported['directoryKey'])
-        self.assertTrue(after['resource']['readBasis'])
-        self.assertEqual({key: value for key, value in after['resource'].items() if key != 'readBasis'},
-                         {key: value for key, value in imported['resource'].items() if key != 'readBasis'})
+        self.assertNotIn('readBasis', after['resource'])
+        self.assertEqual(after['resource'], imported['resource'])
         self.clone_native_after_enable(case, after)
 
     def test_sync_structure_native_after_enable_late_target_occupied_preserves_every_effect(self):
@@ -1043,12 +1041,4 @@ class SyncStructure(SyncCompound):
 
 
 if __name__ == '__main__':
-    available = {name for name in SyncStructure.__dict__ if name.startswith('test_sync_structure_')}
-    selected = set(sys.argv[2:])
-    unknown = selected - available
-    if unknown:
-        sys.exit('Unknown test selection: ' + ', '.join(sorted(unknown)))
-    if len(sys.argv) < 2 or not Path(sys.argv[1]).is_file():
-        sys.exit('Usage: test_sync_structure.py <candidate.exe> [exact_test_name ...]')
-    suite = unittest.TestSuite(SyncStructure(name) for name in sorted(selected or available))
-    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+    raise SystemExit(run_http_suite(SyncStructure))

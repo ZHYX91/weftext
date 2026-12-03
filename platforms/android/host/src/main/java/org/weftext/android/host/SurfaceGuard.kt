@@ -34,9 +34,12 @@ class SurfaceGuard {
                 uri.port != -1 || uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null)
                 return null
             val path = uri.rawPath ?: return null
-            if (!path.startsWith('/') || path.any { !(it.isLetterOrDigit() || it in "/-._") } ||
-                path.split('/').any { it == "." || it == ".." }) return null
-            path.removePrefix("/").takeIf { it.isNotEmpty() }
+            if (path == "/") return path
+            if (path.length > 1024 || !path.startsWith('/') || path.drop(1).split('/').any { part ->
+                    part.isEmpty() || part == "." || part == ".." ||
+                        part.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' && it !in "-._" }
+                }) return null
+            path
         }.getOrNull()
     }
 }

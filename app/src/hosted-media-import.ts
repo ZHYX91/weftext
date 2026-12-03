@@ -1,10 +1,10 @@
+import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextValue, errorUiText, UiError, disposeUiTree, replaceUiChildren } from "./ui-locale";
 import { descriptionUiText } from "./ui-diagnostics";
 import { action, ui } from "./data-panel";
 import { hostedCachePrefix } from "./hosted-state";
 import { canCommitResourceImport, decodeResourceImportDraft, freezeResourceImport, resourceCollection, resourceImportEnded, resourceImportInput, resourceImportReceipt, type HostedResourceCollection, type ResourceImportDraft, type ResourceImportReceipt } from "./hosted-media-import-state";
-type Request = <T>(path: string, body?: unknown) => Promise<T>;
 const initial = (): ResourceImportDraft => ({ collection: "", name: "", revision: 0 });
 /** Own upload bytes and original operations, without reading any owner source. */
 export class HostedResourceImports {
@@ -25,7 +25,7 @@ export class HostedResourceImports {
     private details = ui("p", "hint");
     private records = ui("section");
     private prepareButton = action(uiMessage("hostedMediaImport.prepareCollectionImport"), () => this.run(() => this.prepare()));
-    constructor(private host: HTMLElement, private request: Request, private changed: () => Promise<void>) { this.clear(false); }
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private changed: () => Promise<void>) { this.clear(false); }
     get hasPending() { return !!this.draft.pending && !resourceImportEnded(this.draft.pending.receipt?.status); }
     clear(removeCache = true) {
         this.epoch++;
@@ -190,7 +190,7 @@ export class HostedResourceImports {
         this.persist(next);
         this.draft = next;
         this.verified = false;
-        const epoch = this.epoch, version = this.catalogVersion, result = await this.request<ResourceImportReceipt>("media/import/prepare", request);
+        const epoch = this.epoch, version = this.catalogVersion, result = await this.request<ResourceImportReceipt>("media/import/prepare", request, { policy: "media" });
         if (epoch === this.epoch && version === this.catalogVersion)
             this.receipt(result);
     }
@@ -206,7 +206,7 @@ export class HostedResourceImports {
     private async lookup() {
         const pending = this.draft.pending;
         if (!pending) return;
-        const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/operation", { collection: pending.request.collection, operationId: pending.request.operationId });
+        const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/operation", { collection: pending.request.collection, operationId: pending.request.operationId }, { policy: "media" });
         if (epoch === this.epoch && version === this.catalogVersion && this.draft.pending === pending) {
             this.receipt(value);
             if (value.status === "committed") await this.changed();
@@ -243,7 +243,7 @@ export class HostedResourceImports {
         recover.disabled = this.busy;
         const retry = action(uiMessage("hostedMediaImport.retryOriginalPreparation"), () => this.run(async () => {
             this.persist();
-            const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/prepare", pending.request);
+            const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/prepare", pending.request, { policy: "media" });
             if (epoch === this.epoch && version === this.catalogVersion && this.draft.pending === pending) {
                 this.receipt(value);
                 if (value.status === "committed")
@@ -255,7 +255,7 @@ export class HostedResourceImports {
             if (!canCommitResourceImport(this.draft, collection, this.verified) || this.reading)
                 throw new UiError(uiMessage("hostedMediaImport.inputOrAuthorityChanged"));
             this.persist();
-            const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/commit", { collection: pending.request.collection, operationId: pending.request.operationId, planId: pending.receipt!.planId });
+            const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/commit", { collection: pending.request.collection, operationId: pending.request.operationId, planId: pending.receipt!.planId }, { policy: "media" });
             if (epoch === this.epoch && version === this.catalogVersion && this.draft.pending === pending) {
                 this.receipt(value);
                 if (value.status === "committed")
@@ -264,7 +264,7 @@ export class HostedResourceImports {
         }));
         commit.disabled = this.busy || this.reading || !canCommitResourceImport(this.draft, collection, this.verified);
         const settle = action(uiMessage("hostedMediaImport.endUninstalledOriginal"), () => this.run(async () => {
-            const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/settle", { collection: pending.request.collection, operationId: pending.request.operationId });
+            const epoch = this.epoch, version = this.catalogVersion, value = await this.request<ResourceImportReceipt>("media/import/settle", { collection: pending.request.collection, operationId: pending.request.operationId }, { policy: "media" });
             if (epoch === this.epoch && version === this.catalogVersion && this.draft.pending === pending)
                 this.receipt(value);
         }));
