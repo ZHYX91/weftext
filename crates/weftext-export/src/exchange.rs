@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 use weftext_messages::{ErrorDescription, UiMessage};
-use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, result::ZipError, write::SimpleFileOptions};
 
 pub const NATIVE_FORMAT: &str = "weftext.native-package";
 pub const NATIVE_VERSION: u32 = 2;
@@ -773,7 +773,7 @@ pub fn read_native_package(bytes: &[u8]) -> Result<NativePackage> {
             weftext_messages::ErrorDescription::new(weftext_messages::UiMessage::error_export_native_package_declared_zip_member_count_exceeded()),
         ));
     }
-    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| {
+    let zip_error = |error: ZipError| {
         NativeError::new(
             "packageZip",
             weftext_messages::ErrorDescription::new(
@@ -781,10 +781,11 @@ pub fn read_native_package(bytes: &[u8]) -> Result<NativePackage> {
             )
             .diagnostic(
                 weftext_messages::DiagnosticOrigin::Dependency,
-                e.to_string(),
+                error.to_string(),
             ),
         )
-    })?;
+    };
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(zip_error)?;
     if zip.len() < 2 || zip.len() > MAX_PACKAGE_FILES + 1 {
         return Err(NativeError::new(
             "packageBudget",
@@ -794,22 +795,12 @@ pub fn read_native_package(bytes: &[u8]) -> Result<NativePackage> {
             ),
         ));
     }
+    zip.validate_header_consistency().map_err(zip_error)?;
     let mut files = BTreeMap::new();
     let mut collision = BTreeSet::new();
     let mut total = 0usize;
     for index in 0..zip.len() {
-        let mut member = zip.by_index(index).map_err(|e| {
-            NativeError::new(
-                "packageZip",
-                weftext_messages::ErrorDescription::new(
-                    weftext_messages::UiMessage::error_export_archive(),
-                )
-                .diagnostic(
-                    weftext_messages::DiagnosticOrigin::Dependency,
-                    e.to_string(),
-                ),
-            )
-        })?;
+        let mut member = zip.by_index(index).map_err(zip_error)?;
         let name = std::str::from_utf8(member.name_raw())
             .map_err(|_| NativeError::new("packagePath", weftext_messages::ErrorDescription::new(weftext_messages::UiMessage::error_export_native_package_zip_member_name_utf_eight_required())))?
             .to_string();

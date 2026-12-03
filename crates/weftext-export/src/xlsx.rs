@@ -889,12 +889,13 @@ fn read_template(bytes: &[u8]) -> Result<Parts> {
             weftext_messages::UiMessage::error_export_xlsx_template_part_count_exceeded(),
         )));
     }
+    zip.validate_header_consistency()?;
     let mut parts = Parts::new();
     let mut part_names = BTreeSet::new();
     let mut total = 0usize;
     for i in 0..zip.len() {
         let file = zip.by_index(i)?;
-        let name = file.name().to_string();
+        let name = file.name()?.into_owned();
         if file.is_dir() {
             continue;
         }
