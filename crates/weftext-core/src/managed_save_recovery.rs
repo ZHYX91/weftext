@@ -147,7 +147,8 @@ impl Core {
                 disposition,
             });
         }
-        let named = guard.open_file(false, false)?;
+        // Recheck the entry with metadata access while the original data handle is held.
+        let named = guard.open_placement_file()?;
         if stamp(&file)? != observed || stamp(&named)?.identity != observed.identity {
             return Err(wrong_owner());
         }

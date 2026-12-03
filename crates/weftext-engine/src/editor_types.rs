@@ -135,6 +135,7 @@ pub enum EditIntent {
     MoveSection {
         range: SourceRange,
         direction: String,
+        neighbor: Option<SourceRange>,
     },
     MoveBodyBlock {
         range: SourceRange,

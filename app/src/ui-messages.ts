@@ -3252,8 +3252,8 @@ export interface MessageParamsMap {
   "writing.moveSection": {  };
   "writing.moveSectionUp": {  };
   "writing.moveSectionDown": {  };
-  "writing.moveSectionHelp": {  };
-  "writing.afterMove": {  };
+  "shell.switchToEditing": {  };
+  "librarySearch.locationNotRendered": {  };
   "writing.section": {  };
   "writing.list": {  };
   "writing.code": {  };
@@ -10582,6 +10582,7 @@ export interface MessageParamsMap {
   "linuxRecovery.editorUnavailable": {  };
   "linuxRecovery.thirdState": {  };
   "linuxRecovery.unavailable": {  };
+  "librarySearch.draftLocationChanged": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -10611,7 +10612,9 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "annotation": 19,
     "noteTitle": 20,
     "link": 21,
-    "quote": 22
+    "quote": 22,
+    "locationNotRendered": 3252,
+    "draftLocationChanged": 10581
   },
   "workspaceViews": {
     "currentDocumentGraph": 23,
@@ -15965,6 +15968,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "currentBodyActions": 2864,
+    "switchToEditing": 3251,
     "originalCommittedReceiptRequired": 10221,
     "committedBodyChanged": 10222,
     "createdDocumentNotDelivered": 10223,
@@ -16582,8 +16586,6 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "moveSection": 3248,
     "moveSectionUp": 3249,
     "moveSectionDown": 3250,
-    "moveSectionHelp": 3251,
-    "afterMove": 3252,
     "section": 3253,
     "list": 3254,
     "code": 3255,

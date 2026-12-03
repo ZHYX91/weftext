@@ -3252,8 +3252,8 @@ export const enUS: readonly string[] = [
   "Move section",
   "Move section up",
   "Move section down",
-  "Review the reordered sections, including their nested headings and body text.",
-  "Order and content after moving",
+  "Edit",
+  "Note opened. The current reading layout cannot locate this match precisely.",
   "Section",
   "List",
   "Code",
@@ -10581,5 +10581,6 @@ export const enUS: readonly string[] = [
   "Open editor",
   "The note could not be reopened. Refresh the original recovery review and check the note.",
   "The current file differs from both retained versions. Check the file, then refresh the original recovery review.",
-  "The original save operation could not be verified. Refresh the recovery review."
+  "The original save operation could not be verified. Refresh the recovery review.",
+  "Note opened and draft kept. Refresh the search to locate the match again."
 ];

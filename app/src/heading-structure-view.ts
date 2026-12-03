@@ -4,6 +4,7 @@ import { graphCanvas, type CanvasState } from "./knowledge-graph-canvas";
 import { defaultCamera, fitCamera, graphLayout } from "./relationship-graph-state";
 import { DOCUMENT_ROOT, headingTree, visibleHeadings, type HeadingSnapshot, type StructureHeading } from "./heading-structure-state";
 import { readingOutlineRow } from "./reading-outline-location";
+import { attachOutlineSectionDrag } from "./outline-section-drag";
 import "./heading-structure.css";
 
 const kindLabels: Record<StructureHeading["kind"], UiText> = {
@@ -14,7 +15,7 @@ const kindLabels: Record<StructureHeading["kind"], UiText> = {
 /** Read-only navigation state. The caller retains the authorized snapshot and jump guard. */
 export class HeadingStructureView {
     extractSection?: (heading: StructureHeading) => void;
-    moveSection?: (heading: StructureHeading, direction: "up" | "down") => void;
+    moveSection?: (heading: StructureHeading, direction: "up" | "down", neighbor?: StructureHeading) => void;
     private collapsed = new Set<string>();
     private selected = DOCUMENT_ROOT;
     private scope = DOCUMENT_ROOT;
@@ -259,6 +260,8 @@ export class HeadingStructureView {
             if (item.kind === "heading") readingRows.set(item.key, { row, button: title });
             row.append(kind, title); list.append(row);
         }
+        if (move && this.mode === "list" && !this.search && snapshot.coverage === "complete" && !snapshot.truncated)
+            attachOutlineSectionDrag(list, tree, shown, move);
         let marked: { row: HTMLElement; button: HTMLButtonElement } | undefined;
         this.updateMarker = () => {
             if (marked) {

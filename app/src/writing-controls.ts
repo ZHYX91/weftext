@@ -209,17 +209,12 @@ export async function insertWritingBlock(controller: WritingController, initial 
         });
     });
 }
-export async function moveWritingSection(controller: WritingController, range: WritingRange, direction: "up" | "down"): Promise<void> {
+export async function moveWritingSection(controller: WritingController, range: WritingRange, direction: "up" | "down", neighbor?: WritingRange): Promise<void> {
     const snapshot = controller.snapshot;
-    const result = await controller.previewIntent({ kind: "moveSection", range, direction });
-    if (!controller.isSnapshotCurrent(snapshot) || result.patches.length !== 1)
-        throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
-    const patch = result.patches[0];
-    await dialog(controller, uiMessage("writing.moveSection"), uiMessage("writing.moveSectionHelp"), (form, done, error) => {
-        form.append(field(uiMessage("writing.afterMove"), element("pre", "section-move-preview", patch.insert)));
-        actions(form, done);
-        submit(form, error, done, () => controller.execute(guard(controller, snapshot, { kind: "moveSection", range, direction }), result.source));
-    });
+    await controller.prepareCommand();
+    const intent: WritingIntent = { kind: "moveSection", range, direction };
+    if (neighbor) intent.neighbor = neighbor;
+    await controller.execute(guard(controller, snapshot, intent));
 }
 export async function editHeading(controller: WritingController, heading?: WritingStructure): Promise<void> {
     const originSnapshot = controller.snapshot;

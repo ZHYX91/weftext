@@ -20,8 +20,9 @@ export interface DocumentOutlineHost {
     revealHeading?(item: StructureHeading): boolean;
     notify(text: UiText, error?: boolean): void;
     canNavigate?(): boolean;
+    canMoveSection?(): boolean;
     extractSection?(item: StructureHeading): void;
-    moveSection?(item: StructureHeading, direction: "up" | "down"): void;
+    moveSection?(item: StructureHeading, direction: "up" | "down", neighbor?: StructureHeading): void;
 
 }
 export function sameOutlineBasis(a: OutlineBasis | null, b: OutlineBasis | null): boolean {
@@ -36,7 +37,7 @@ export class DocumentOutlineView {
     private active: HeadingStructureView | null = null;
     private installed: OutlineSnapshot | null = null;
     private reading?: { snapshot: HeadingSnapshot; key: string };
-    private presentation: { view: HeadingStructureView; basis: OutlineBasis | null; snapshot: HeadingSnapshot | null } | null = null;
+    private presentation: { view: HeadingStructureView; basis: OutlineBasis | null; snapshot: HeadingSnapshot | null; moving: boolean } | null = null;
     private disposed = false;
 
     constructor(private readonly container: HTMLElement, private readonly host: DocumentOutlineHost) { this.refresh(); }
@@ -68,20 +69,25 @@ export class DocumentOutlineView {
         if (!view) { view = new HeadingStructureView(); this.views.set(session, view); }
         if (this.active !== view) { this.active?.detach(); this.active = view; }
         const snapshot = accepted?.snapshot ?? null, previous = this.presentation;
-        if (previous?.view === view && previous.snapshot === snapshot && (current === null && previous.basis === null || sameOutlineBasis(previous.basis, current))) return;
+        const moving = this.canMoveSection();
+        if (previous?.view === view && previous.snapshot === snapshot && previous.moving === moving && (current === null && previous.basis === null || sameOutlineBasis(previous.basis, current))) return;
         const installed = accepted ? { basis: copyBasis(accepted.basis), snapshot: accepted.snapshot } : null;
         // Retire the capability before replacing its DOM, including while a
         // navigation filter is composing and its presentation update is deferred.
         this.installed = installed;
-        this.presentation = { view, basis: installed?.basis ?? (current ? copyBasis(current) : null), snapshot };
+        this.presentation = { view, basis: installed?.basis ?? (current ? copyBasis(current) : null), snapshot, moving };
         view.setReadingHeading(this.reading?.snapshot === snapshot ? this.reading?.key : undefined);
         view.extractSection = this.host.extractSection ? item => this.open(installed, item.key, "extract") : undefined;
-        view.moveSection = this.host.moveSection ? (item, direction) => this.open(installed, item.key, direction) : undefined;
+        view.moveSection = moving ? (item, direction, neighbor) => this.open(installed, item.key, direction, neighbor?.key) : undefined;
         view.render(this.container, installed?.snapshot, item => this.open(installed, item.key),
             message(current ? "heading.waitForCurrentProjection" : "heading.openDocumentForOutline"));
     }
 
-    private open(installed: OutlineSnapshot | null, key: string, move?: "up" | "down" | "extract"): void {
+    private canMoveSection(): boolean {
+        return !!this.host.moveSection && this.host.canMoveSection?.() !== false && !this.host.isReadingOutline?.();
+    }
+
+    private open(installed: OutlineSnapshot | null, key: string, move?: "up" | "down" | "extract", neighborKey?: string): void {
         if (this.disposed || this.host.canNavigate?.() === false) return;
         const current = this.host.getDocument(), accepted = this.host.getOutlineSnapshot();
         if (!installed || this.installed !== installed || !sameOutlineBasis(installed.basis, current) || !accepted || accepted.snapshot !== installed.snapshot || !sameOutlineBasis(accepted.basis, installed.basis)) {
@@ -97,7 +103,16 @@ export class DocumentOutlineView {
         if (move) {
             if (item.kind === "heading" && !item.generated && item.range) {
                 if (move === "extract") this.host.extractSection?.(item);
-                else this.host.moveSection?.(item, move);
+                else if (this.canMoveSection()) {
+                    if (!neighborKey) this.host.moveSection?.(item, move);
+                    else {
+                        const neighbors = installed.snapshot.items.filter(target => target.key === neighborKey);
+                        const neighbor = neighbors[0];
+                        if (neighbors.length === 1 && neighbor.kind === "heading" && !neighbor.generated && neighbor.range)
+                            this.host.moveSection?.(item, move, neighbor);
+                        else this.host.notify(message("heading.outlineBasisChanged"), true);
+                    }
+                }
             }
             return;
         }

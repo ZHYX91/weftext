@@ -12,6 +12,21 @@ pub fn inspect_metadata(source: &str) -> SourceInfo {
 
 pub fn inspect(source: &str) -> SourceInfo {
     let parsed = Source::detached(source);
+    inspect_parsed(source, &parsed)
+}
+
+/// Read the declared identity and a uniquely attributable literal author title
+/// from the same native syntax tree, without building an editor map.
+pub fn inspect_identity_and_title(source: &str) -> (Option<String>, Option<String>) {
+    let parsed = Source::detached(source);
+    let identity = inspect_parsed(source, &parsed).id;
+    let title = identity
+        .as_ref()
+        .and_then(|_| crate::editor::static_document_title(source, &parsed));
+    (identity, title)
+}
+
+fn inspect_parsed(source: &str, parsed: &Source) -> SourceInfo {
     let offsets = Utf16Offsets::new(source);
     let root = LinkedNode::new(parsed.root());
     let valid = parsed.root().errors_and_warnings().0.is_empty();
@@ -65,7 +80,7 @@ pub fn inspect(source: &str) -> SourceInfo {
             let args: Vec<_> = call.args().items().collect();
             if let [ast::Arg::Pos(expr)] = args.as_slice()
                 && let Some(dict) = expr.to_untyped().cast::<ast::Dict>()
-                && let Some(fields) = metadata_fields(dict, &parsed, &offsets)
+                && let Some(fields) = metadata_fields(dict, parsed, &offsets)
             {
                 let id = fields
                     .iter()

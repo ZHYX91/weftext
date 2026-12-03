@@ -228,9 +228,14 @@ export type WritingIntent = {
     target: string;
     level?: number;
 } | {
-    kind: "moveBodyBlock" | "moveSection";
+    kind: "moveBodyBlock";
     range: WritingRange;
     direction: "up" | "down";
+} | {
+    kind: "moveSection";
+    range: WritingRange;
+    direction: "up" | "down";
+    neighbor?: WritingRange;
 } | import("./document-notes").DocumentNotesIntent | {
     kind: "headingNumbering";
     action: import("./numbering-panel").HeadingNumberingIntent;

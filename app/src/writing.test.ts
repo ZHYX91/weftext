@@ -14,6 +14,7 @@ import type { RenderNode } from "./types";
 import { DocumentSession, canRebindSaveAs, sourceConsumerNeedsComparison } from "./session";
 import { DeferredPaint } from "./deferred-paint";
 import type { OpenedDocument } from "./types";
+import { moveWritingSection } from "./writing-controls";
 
 function map(source: string, from = 0, to = source.length, text = source.slice(from, to)): WritingMap {
   const sourceHash = `hash:${source}`, role = () => ({ status: "absent", text: null, range: null, construct: null, encoding: null });
@@ -61,6 +62,69 @@ function harness(source: string, request?: WritingHost["request"]) {
   controller.installMap(map(source), source, serial);
   return { editor, controller, calls, recoveries, serial: () => serial };
 }
+
+test("a whole-section move requests one native edit and can be undone in one step", async () => {
+  const alpha = "= 第一章\n\n原稿😀\n\n== 小节\n\n小节正文";
+  const beta = "= 第二章\n\n保留正文";
+  const source = `${alpha}\n\n${beta}`;
+  const moved = `${beta}\n\n${alpha}`;
+  const headingStart = source.indexOf("= 第二章");
+  const range = writingRange(source, headingStart, headingStart + "= 第二章".length);
+  const { editor, controller, calls } = harness(source, async request => {
+    assert.equal(request.source, source);
+    assert.equal(request.sourceHash, `hash:${source}`);
+    assert.deepEqual(request.intent, { kind: "moveSection", range, direction: "up" });
+    const nextMap = map(moved);
+    return { source: moved, sourceHash: nextMap.sourceHash, map: nextMap,
+      patches: [{ from: 0, to: utf8Offset(source, source.length), utf16From: 0, utf16To: source.length, expected: source, insert: moved }],
+      selection: { from: 0, to: 0 } };
+  });
+  try {
+    editor.select(headingStart, headingStart);
+    await moveWritingSection(controller, range, "up");
+    assert.equal(calls.length, 1);
+    assert.equal(editor.source, moved);
+    assert.deepEqual(editor.selection, { from: 0, to: 0 });
+    assert.equal(undoDepth(editor.state), 1);
+    await controller.undo();
+    assert.equal(editor.source, source);
+    await controller.redo();
+    assert.equal(editor.source, moved);
+  } finally { controller.dispose(); }
+});
+
+test("a refused section move leaves the draft and undo history untouched", async () => {
+  const source = "= 第一章\n\n#let name = \"私有作用域\"\n\n= 第二章\n\n正文";
+  const start = source.indexOf("= 第二章");
+  const { editor, controller, calls } = harness(source, async () => { throw new Error("native section boundary rejected"); });
+  try {
+    await assert.rejects(moveWritingSection(controller, writingRange(source, start, start + "= 第二章".length), "up"), /native section boundary rejected/);
+    assert.equal(calls.length, 1);
+    assert.equal(editor.source, source);
+    assert.equal(undoDepth(editor.state), 0);
+  } finally { controller.dispose(); }
+});
+
+test("a delayed section move cannot replace newer typing", async () => {
+  const source = "= 第一章\n\n甲\n\n= 第二章\n\n乙";
+  const start = source.indexOf("= 第二章");
+  let requestStarted!: () => void;
+  const started = new Promise<void>(resolve => { requestStarted = resolve; });
+  let finish!: (result: WritingResult) => void;
+  const { editor, controller } = harness(source, () => new Promise(resolve => { finish = resolve; requestStarted(); }));
+  try {
+    const pending = moveWritingSection(controller, writingRange(source, start, start + "= 第二章".length), "up");
+    await started;
+    editor.applyPatches(source, [{ from: source.length, to: source.length, expected: "", insert: "新输入" }]);
+    const moved = "= 第二章\n\n乙\n\n= 第一章\n\n甲";
+    const nextMap = map(moved);
+    finish({ source: moved, sourceHash: nextMap.sourceHash, map: nextMap,
+      patches: [{ from: 0, to: utf8Offset(source, source.length), utf16From: 0, utf16To: source.length, expected: source, insert: moved }], selection: { from: 0, to: 0 } });
+    await assert.rejects(pending, /旧提案未应用/);
+    assert.equal(editor.source, `${source}新输入`);
+    assert.equal(undoDepth(editor.state), 1);
+  } finally { controller.dispose(); }
+});
 
 test("native close includes pending table gestures and complete deferred caller delivery", async () => {
   const { controller } = harness("原稿");

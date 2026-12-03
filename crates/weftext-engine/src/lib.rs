@@ -31,7 +31,9 @@ pub use editor::{
     inspect_editor_with_style, source_hash, standard_binding_available,
 };
 pub use editor_types::*;
-pub use inspect::{certify_metadata_declaration, inspect, inspect_metadata};
+pub use inspect::{
+    certify_metadata_declaration, inspect, inspect_identity_and_title, inspect_metadata,
+};
 pub use notes::*;
 pub use numbering::*;
 pub use render::{Engine, native_literal_display};

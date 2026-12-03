@@ -39,6 +39,7 @@ try {
  // Windows Chromium extends a double-click selection over trailing whitespace.
  // A punctuation boundary keeps the trusted gesture on the exact source word.
  const paragraphText='Paragraph 45 before, then the chapter.';
+ const rewrittenParagraph=paragraphText.replace('before','after');
  const filler=Array.from({length:90},(_,i)=>i===44 ? paragraphText : `Paragraph ${i+1} before the chapter.`).join('\n\n');
  const source=`${filler}\n\n= ${title}\n\nThe🙂 end.\n`;
  const sourceHash=createHash('sha256').update(source).digest('hex');
@@ -47,13 +48,13 @@ try {
  const inventory={root:doc.root,status:'ready',workspaceId:doc.workspaceId,entries:[],warnings:[],complete:true};
  const noteBody='Controlled footnote remains readable.';
  const noteLine=`#footnote[${noteBody}]`;
- const text=(currentSource,key,str)=>{
+ const text=(currentSource,key,str,writable=false)=>{
    const start=currentSource.indexOf(str),end=start+str.length;
    assert.ok(start>=0 && currentSource.lastIndexOf(str)===start,'rendered fixture text must have one exact source origin');
-   return {key,kind:'text',tag:null,text:str,children:[],origin:{path:doc.path,from:start,to:end,utf16From:start,utf16To:end,raw:str,syntaxKind:'text',isMain:true},writable:false,attrs:{}};
+   return {key,kind:'text',tag:null,text:str,children:[],origin:{path:doc.path,from:Buffer.byteLength(currentSource.slice(0,start)),to:Buffer.byteLength(currentSource.slice(0,end)),utf16From:start,utf16To:end,raw:str,syntaxKind:'text',isMain:true},writable,attrs:{}};
  };
  const element=(key,tag,children,attrs={})=>({key,tag,kind:'element',text:null,children,attrs,origin:null,writable:false});
- const project = currentSource => {
+ const project = (currentSource, writableText) => {
    const start=currentSource.indexOf(title);
    const heading={key:'test-heading',kind:'heading',text:title,level:1,generated:false,range:{utf16From:start,utf16To:start+title.length}};
    const children=currentSource.trim().split('\n\n').map((str,i)=>{
@@ -61,18 +62,42 @@ try {
      if (str===noteLine) return element('footnote-body','div',[text(currentSource,'note-text',noteBody)],{
        'role':'doc-footnote','data-weftext-role':'footnote-body','data-weftext-note-id':'test-footnote',
      });
-     return element('p'+i,'p',[text(currentSource,'t'+i,str)]);
+     return element('p'+i,'p',[text(currentSource,'t'+i,str,str===writableText)]);
    });
    return {heading,tree:element('doc','div',children)};
  };
  const role={status:'absent',text:null,range:null,construct:null,encoding:null};
  const map={sourceHash,syntaxValid:true,literalRegions:[],structures:[],title:role,subtitle:role,bodyInsertion:null,unavailableReason:null,notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]};
  let holdRender = null;
- async function fixtureReply(currentDocument,path,body) {
+ const sourceRange=(source,raw)=>{
+   const utf16From=source.indexOf(raw), utf16To=utf16From+raw.length;
+   assert.ok(utf16From>=0);
+   return {from:Buffer.byteLength(source.slice(0,utf16From)),to:Buffer.byteLength(source.slice(0,utf16To)),utf16From,utf16To,raw,writable:true};
+ };
+ function visualMap(source, writableText) {
+   const sourceHash=createHash('sha256').update(source).digest('hex');
+   const literalRegions=writableText ? [{range:sourceRange(source,writableText),text:writableText,role:'paragraph',paragraphBreaks:[]}] : [];
+   return {...map,sourceHash,literalRegions};
+ }
+ async function fixtureReply(currentDocument,path,body,visual=false) {
    const currentSource=body.source??currentDocument.source;
    if (path==='/api/render' && currentSource===holdRender?.source) await holdRender.promise;
    const currentHash=createHash('sha256').update(currentSource).digest('hex');
-   const {heading,tree}=project(currentSource);
+   const writableText=visual ? [paragraphText,rewrittenParagraph].find(line=>currentSource.includes(line)) : undefined;
+   const {heading,tree}=project(currentSource,writableText);
+   if (visual && path==='/api/edit') {
+     assert.equal(writableText,paragraphText);
+     const region=sourceRange(currentSource,paragraphText);
+     assert.deepEqual(body.intent,{kind:'replaceLiteral',range:region,text:rewrittenParagraph});
+     const utf16From=region.utf16From+paragraphText.indexOf('before'), utf16To=utf16From+'before'.length;
+     const replacement=currentSource.slice(0,utf16From)+'after'+currentSource.slice(utf16To);
+     const newMap=visualMap(replacement,rewrittenParagraph);
+     const caret=utf16From+'after'.length;
+     return {source:replacement,sourceHash:newMap.sourceHash,map:newMap,selection:{from:caret,to:caret},patches:[{
+       from:Buffer.byteLength(currentSource.slice(0,utf16From)),to:Buffer.byteLength(currentSource.slice(0,utf16To)),
+       utf16From,utf16To,expected:'before',insert:'after',
+     }]};
+   }
    const fixtures={
     '/api/bootstrap':{inventory,initialDocument:currentDocument,recoveries:[]},
     '/api/library/open':inventory,
@@ -80,12 +105,12 @@ try {
     '/api/editor/preview':{ok:true,source:body.proposalSource,serial:body.serial,tree},
     '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
     '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
-    '/api/editor-map':{...map,sourceHash:currentHash,serial:body.serial},
+    '/api/editor-map':{...visualMap(currentSource,writableText),serial:body.serial},
     '/api/query/embedded/discover':{serial:body.serial,source:body.source,sourceHash:currentHash,syntaxValid:true,occurrences:[]},
    };
    return fixtures[path];
  }
- async function installFixture(target, controlled) {
+ async function installFixture(target, controlled, visual=false) {
  const currentDocument=controlled ? {...doc,source:source+'\n'+noteLine+'\n',baseId:createHash('sha256').update(source+'\n'+noteLine+'\n').digest('hex')} : doc;
  const unavailable=[];
  const draftReplies=new Map();
@@ -102,7 +127,7 @@ try {
      const evidence=held ? await held : body.source===currentDocument.source ? 'savedView' : 'authorDraft';
      return route.fulfill({json:{ok:true,inputRevision:body.inputRevision,evidence}});
    }
-   const reply=await fixtureReply(currentDocument,path,body);
+   const reply=await fixtureReply(currentDocument,path,body,visual);
    return route.fulfill(reply ? {json:reply}:{status:404,json:{}});
  });
  return {currentDocument,unavailable, holdDraft(source) {
@@ -433,6 +458,51 @@ try {
  assert.equal(await edit.evaluate(e=>e.getBoundingClientRect().right<=window.innerWidth),true);
  assert.deepEqual(errors,[]);
  console.log('PASS actual workspace: direct edit uses focused heading, selected text, or the paragraph in the viewport; returning retains the same text after edits above it and falls back after deletion');
+
+ const visualPage=await browser.newPage({viewport:{width:1120,height:760},locale:'zh-CN'});
+ const visualErrors=[];
+ visualPage.on('pageerror',error=>visualErrors.push(error.message));
+ const saves=[];
+ visualPage.on('request',request=>{ if (new URL(request.url()).pathname==='/api/save') saves.push(request.url()); });
+ await visualPage.addInitScript(()=>localStorage.setItem('weftext-view','read'));
+ await installFixture(visualPage,false,true);
+ await visualPage.goto(url);
+ const visualReader=visualPage.locator('.mode-read .flow-pane');
+ const readableParagraph=visualReader.getByText(paragraphText,{exact:true});
+ await readableParagraph.scrollIntoViewIfNeeded();
+ const selectionPoint=await readableParagraph.evaluate((element,word)=>{
+   const range=document.createRange();
+   range.setStart(element.firstChild,word);
+   range.setEnd(element.firstChild,word+'before'.length);
+   const rect=range.getBoundingClientRect();
+   return { x:rect.x+rect.width/2,y:rect.y+rect.height/2 };
+ },word);
+ await visualPage.mouse.dblclick(selectionPoint.x,selectionPoint.y);
+ assert.equal(await visualPage.evaluate(()=>window.getSelection().toString()),'before');
+ assert.equal(await visualPage.locator('.mode-write textarea.literal-input').count(),0);
+ await visualReader.locator('.reading-selection-tools').getByRole('button',{name:'编辑此处',exact:true}).click();
+ const visualInput=visualPage.locator('.mode-write textarea.literal-input');
+ await visualInput.waitFor();
+ await visualPage.waitForFunction(()=>{
+   const input=document.querySelector('.mode-write textarea.literal-input');
+   return input===document.activeElement && input.value.slice(input.selectionStart,input.selectionEnd)==='before';
+ });
+ await Promise.all([
+   visualPage.waitForResponse(response=>new URL(response.url()).pathname==='/api/edit' && response.ok()),
+   visualPage.keyboard.insertText('after'),
+ ]);
+ const visualShortcut=visualPage.locator('.view-caption .read-edit-shortcut');
+ await visualShortcut.click();
+ await visualReader.getByText(rewrittenParagraph,{exact:true}).waitFor();
+ await visualShortcut.click();
+ await visualInput.waitFor();
+ await visualInput.press('ControlOrMeta+z');
+ await visualShortcut.click();
+ await visualReader.getByText(paragraphText,{exact:true}).waitFor();
+ assert.deepEqual(saves,[]);
+ assert.deepEqual(visualErrors,[]);
+ await visualPage.close();
+ console.log('PASS visual rewrite: explicit exact selection reuses the literal input, retains V04 on the next edit, and restores the draft in one Undo');
 
  const nativePage=await browser.newPage({viewport:{width:1120,height:760},locale:'zh-CN'});
  const nativeErrors=[];

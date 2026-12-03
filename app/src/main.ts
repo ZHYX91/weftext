@@ -48,7 +48,7 @@ import { HistoryPanel } from "./history-panel";
 import { compareSourceChanges } from "./review-changes-view";
 import { restoreBufferDisposition, type HistoryContext } from "./history-state";
 import { DocumentSession, encodeLiteral, canRebindSaveAs, rebindCommittedSave, sourceConsumerNeedsComparison, sourceMoveComparisonMessage, uniqueRetainedDrafts } from "./session";
-import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingSnapshot, type WritingRange } from "./writing";
+import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, literalTextOffset, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingSnapshot, type WritingRange } from "./writing";
 import { nativeElement } from "./native-node";
 import { installNavigationLayout } from "./navigation-layout";
 import { WorkspaceDock } from "./workspace-dock";
@@ -80,6 +80,7 @@ import { NoteInputRecovery } from "./note-input-recovery";
 import { openLibraryCreation } from "./library-creation";
 import "./document-notes.css";
 import { WorkspaceTools } from "./workspace-tools";
+import type { LibrarySearchRange, LibrarySearchRevealMode } from "./library-search";
 import type { KnowledgeTextMapping, KnowledgeContext } from "./knowledge-panel";
 import { PagedPreview } from "./paged-preview";
 import { absoluteFileTarget, relativeFileTarget, quoteTypstString } from "./links";
@@ -150,6 +151,8 @@ const modes: {
     { id: "read", title: uiMessage("shell.viewReading"), short: "V05", hint: uiMessage("shell.viewReadingDescription") },
 ];
 type DraftEvidence = "authorDraft" | "savedView";
+type EditingViewMode = Exclude<ViewMode, "read">;
+type VisualWritingGroups = ReturnType<typeof groupWritingRenderNodes>;
 interface LiveDocument {
     navigationKey: string;
     adoptedCreationId?: string;
@@ -159,6 +162,7 @@ interface LiveDocument {
     writing: WritingController;
     queries: EmbeddedQueryController;
     mode: ViewMode;
+    lastEditingMode: EditingViewMode;
     renderTimer?: ReturnType<typeof setTimeout>;
     draftTimer?: ReturnType<typeof setTimeout>;
     draftChain: Promise<void>;
@@ -470,6 +474,13 @@ function everydayCommands(): EverydayCommand[] {
     const doc = current, selection = reviewCurrentSelection();
     return [
         { id: "quick-open", label: uiMessage("shell.quickOpen"), detail: uiMessage("shell.quickOpenShortcut"), run: showQuickOpen },
+        { id: "library-search", label: uiMessage("librarySearch.title"), unavailable: !inventory?.workspaceId ? uiMessage("shell.openLibraryFirst") : undefined, run: () => workspaceTools.findInLibrary() },
+        ...([-1, 1] as const).map(direction => ({
+            id: direction === -1 ? "previous-library-hit" : "next-library-hit",
+            label: uiMessage(direction === -1 ? "heading.previousMatch" : "heading.nextMatch"),
+            unavailable: workspaceTools.canStepLibrarySearch(direction) ? undefined : uiMessage("common.unavailable"),
+            run: () => workspaceTools.stepLibrarySearch(direction),
+        })),
         { id: "recent", label: uiMessage("shell.recentVisits"), run: () => showRecent() },
         { id: "comment-selection", label: uiMessage("selectionReview.comment"), unavailable: !selection ? uiMessage("knowledge.currentExactSelection") : undefined, run: () => selection?.open("comment") },
         { id: "suggest-selection", label: uiMessage("selectionReview.suggest"), unavailable: !selection ? uiMessage("knowledge.currentExactSelection") : undefined, run: () => selection?.open("suggestion") },
@@ -705,6 +716,13 @@ const recognitionPanel = new LazyRecognitionPanel({
     }),
 });
 let recognitionSession = "";
+function workspaceDocumentBasis(doc: LiveDocument | null) {
+    if (!doc || doc.sourceTrashed || !sourceConsumersAvailable(doc)) return null;
+    const { session } = doc;
+    const { sessionId, root, nodeId, workspaceId } = session.opened;
+    return { sessionId, source: session.source, serial: session.serial, inputId: session.inputId, baseId: session.baseId,
+        path: session.path, root, nodeId, workspaceId, dirty: session.dirty, inputRevision: session.acknowledgedInputRevision ?? undefined };
+}
 const workspaceTools = new WorkspaceTools({
     extractSection: item => {
         const doc = current;
@@ -712,13 +730,14 @@ const workspaceTools = new WorkspaceTools({
         if (!doc || !heading) return toast(uiMessage("heading.outlineBasisChanged"), true);
         void libraryCloseActivity.run(() => extractNote(doc, heading.range)).catch(showError);
     },
-    moveSection: (item, direction) => {
+    moveSection: (item, direction, neighbor) => {
         const doc = current;
         if (!doc || doc.mode === "read" || readOnlySource(doc) || !sourceConsumersAvailable(doc) || !doc.session.projectionCurrent)
             return toast(uiMessage("everydayWriting.writableSessionRequired"), true);
         const heading = doc.writing.map?.structures.find(s => s.kind === "heading" && s.levelWritable && s.range.utf16From === item.range?.utf16From && s.range.utf16To === item.range.utf16To);
-        if (!heading) return toast(uiMessage("heading.outlineBasisChanged"), true);
-        void libraryCloseActivity.run(() => moveWritingSection(doc.writing, heading.range, direction)).catch(showError);
+        const target = neighbor && doc.writing.map?.structures.find(s => s.kind === "heading" && s.levelWritable && s.range.utf16From === neighbor.range?.utf16From && s.range.utf16To === neighbor.range?.utf16To);
+        if (!heading || (neighbor && !target)) return toast(uiMessage("heading.outlineBasisChanged"), true);
+        void libraryCloseActivity.run(() => moveWritingSection(doc.writing, heading.range, direction, target?.range)).catch(showError);
     },
     getOutlineSnapshot: () => {
         const doc = current;
@@ -744,7 +763,13 @@ const workspaceTools = new WorkspaceTools({
         return true;
     },
     embeddedQueries: () => current && sourceConsumersAvailable(current) ? current.queries.outputSelections() : [],
-    getDocument: () => current && !current.sourceTrashed && sourceConsumersAvailable(current) ? { sessionId: current.session.opened.sessionId, source: current.session.source, serial: current.session.serial, inputId: current.session.inputId, baseId: current.session.baseId, path: current.session.path, root: current.session.opened.root, nodeId: current.session.opened.nodeId, workspaceId: current.session.opened.workspaceId, dirty: current.session.dirty, inputRevision: current.session.acknowledgedInputRevision ?? undefined } : null,
+    getDocument: () => workspaceDocumentBasis(current),
+    getLibrarySearchDraft: opened => {
+        const matches = documents.filter(({ session }) => opened.kind === "managed" && !!opened.nodeId && !!opened.workspaceId &&
+            session.opened.kind === "managed" && session.opened.nodeId === opened.nodeId && session.opened.workspaceId === opened.workspaceId &&
+            normalize(session.opened.root) === normalize(opened.root) && normalize(session.path) === normalize(opened.path));
+        return workspaceDocumentBasis(matches.length === 1 ? matches[0] : null) ?? undefined;
+    },
     selection: () => {
         if (!current)
             return undefined;
@@ -892,6 +917,7 @@ const workspaceTools = new WorkspaceTools({
             current.editor.select(from, to);
         }
     },
+    revealLibrarySearchHit,
     applyPatch: async (patch, basis) => libraryCloseActivity.run(async () => {
 
         const doc = documents.find(item => item.session.opened.sessionId === basis.sessionId);
@@ -1890,7 +1916,7 @@ async function openLocalNumbering(doc: LiveDocument): Promise<void> {
         }));
     } finally { finishNativeActivity(); }
 }
-function renderDocument(): void {
+function renderDocument(visualGroups?: VisualWritingGroups): void {
     if (!current)
         return;
     const doc = current;
@@ -1937,9 +1963,10 @@ function renderDocument(): void {
     const caption = el("div", "view-caption");
     if (!linuxControlledViewer && (doc.mode === "read" || readOnlySource(doc)))
         caption.append(el("span", "readonly-label", readOnlySource(doc) ? uiMessage("shell.recycledReadOnly") : uiMessage("shell.readOnlyCurrentDraft")));
-    if (doc.layout === "continuous" && !readOnlySource(doc) && ["read", "source", "styled"].includes(doc.mode)) {
-        const next = doc.mode === "read" ? "source" : "read";
-        const shortcut = button(uiMessage(next === "source" ? "embeddedQuery.editSource" : "shell.viewReading"), () => changeMode(next, true), "text-button read-edit-shortcut");
+    if (doc.layout === "continuous" && !readOnlySource(doc)) {
+        const next = doc.mode === "read" ? doc.lastEditingMode : "read";
+        const label = next === "read" ? "shell.viewReading" : linuxControlledAuthor ? "embeddedQuery.editSource" : "shell.switchToEditing";
+        const shortcut = button(uiMessage(label), () => changeMode(next, true), "text-button read-edit-shortcut");
         // Preserve a live rendered-text selection until the click can map it.
         if (doc.mode === "read") shortcut.addEventListener("mousedown", event => { if (event.button === 0) event.preventDefault(); });
         caption.append(shortcut);
@@ -2050,7 +2077,7 @@ function renderDocument(): void {
                 if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) cancel();
             }, { capture: true });
         }
-        renderProjection(doc);
+        renderProjection(doc, visualGroups);
         if (doc.mode === "write" && !readOnlySource(doc)) {
             const commands = createWritingCommandGroups(doc.writing, { onError: showError, insertLink, revealSource: range => revealWritingSource(doc, range) });
             setDocumentGroup("home", "document-format", uiMessage("localChrome.text"), [commands.format]);
@@ -2122,7 +2149,7 @@ function stopReadingOutline(): void {
     readingOutlineTracker = null;
     workspaceTools.setReadingHeading(null);
 }
-function renderContent(): void {
+function renderContent(visualGroups?: VisualWritingGroups): void {
     stopReadingOutline();
     const focusDocument = current, focusGeneration = localNavigation.active;
     const focused = document.activeElement as HTMLElement | null, controlKey = focused?.dataset.documentControl;
@@ -2154,7 +2181,7 @@ function renderContent(): void {
     for (const document of documents) { document.notesMount?.dispose(); document.notesMount = undefined; }
     clearDocumentGroups();
     content.replaceChildren();
-    current ? renderDocument() : renderWelcome();
+    current ? renderDocument(visualGroups) : renderWelcome();
     renderTopbar();
     renderTabs();
     renderStatus();
@@ -2234,7 +2261,7 @@ function refreshProjectionNotice(doc: LiveDocument): void {
     }
 }
 function projectionPresentation(doc: LiveDocument): readonly unknown[] { return [doc, doc.session.opened.sessionId, doc.session.source, doc.session.serial, doc.session.projection, doc.writing.map, doc.mode, doc.layout, renderHost, sourceConsumersAvailable(doc), readOnlySource(doc)]; }
-function renderProjection(doc: LiveDocument): void {
+function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups): void {
     if (doc !== current || !renderHost)
         return;
     if (doc.writing.retainInput || doc.editor.composing) {
@@ -2278,7 +2305,7 @@ function renderProjection(doc: LiveDocument): void {
     projectionMappings = [];
     const writingMap = doc.mode === "write" && !readOnlySource(doc) && projectionCurrent ? doc.writing.map : null;
     const structures = writingStructureIndex(writingMap);
-    const groups = writingMap ? groupWritingRenderNodes(projection.tree, writingMap, doc.session.source) : [];
+    const groups = writingMap ? visualGroups ?? groupWritingRenderNodes(projection.tree, writingMap, doc.session.source) : [];
     const grouped = new Map(groups.flatMap(group => group.memberKeys.map(key => [key, group] as const)));
     const emptySlots = new Map((writingMap ? groupWritingEmptySlots(projection.tree, writingMap, doc.session.source) : []).map(slot => [slot.nodeKey, slot.region]));
     doc.queries.beginProjection(projection.tree, { sessionId: doc.session.opened.sessionId, source: projection.source, serial: projection.serial, inputId: doc.session.inputId });
@@ -2512,19 +2539,21 @@ function showReadingActions(doc: LiveDocument): boolean {
     if (from > run.to || !sourceBoundary(doc.session.source, from)) return false;
     const selected = range.collapsed ? { from, to: from } : readingTextSelection(doc);
     if (!selected) return false;
-    const serial = doc.session.serial;
+    const { serial, inputId } = doc.session;
     const location = {from: selected.from, to: selected.to};
-    if (!range.collapsed && doc.session.source.slice(location.from, location.to) !== selection.toString()) location.to = location.from;
+    const exact = range.collapsed || doc.session.source.slice(location.from, location.to) === selection.toString();
+    if (!exact) location.to = location.from;
     const anchorRange = document.createRange();
     anchorRange.selectNodeContents(run.node);
     const rect = anchorRange.getBoundingClientRect();
     if (!rect.height) return false;
     const anchor: ReadingReturnAnchor = { from: run.from, to: run.to, text: run.text, top: rect.top - scroller.getBoundingClientRect().top, editing: true };
-    const valid = () => doc === current && doc.mode === "read" && doc.session.serial === serial && projection === doc.session.projection && doc.session.projectionCurrent;
+    const valid = () => doc === current && doc.mode === "read" && doc.layout === "continuous" && doc.session.serial === serial &&
+        doc.session.inputId === inputId && projection === doc.session.projection && doc.session.projectionCurrent && sourceConsumersAvailable(doc) && !readOnlySource(doc);
     const tools = el("div", "reading-selection-tools");
     tools.setAttribute("role", "toolbar");
     const edit = button(uiMessage("writing.editHere"), async () => {
-        if (valid()) await changeMode(linuxControlledAuthor ? "source" : "styled", true, { anchor, location });
+        if (valid()) await changeMode(linuxControlledAuthor ? "source" : "styled", true, { anchor, location, valid, visual: exact && !linuxControlledAuthor });
     }, "text-button");
     tools.append(edit);
     if (!linuxControlledAuthor && location.to > location.from) {
@@ -2599,14 +2628,14 @@ function readingEditLocation(doc: LiveDocument, anchor: ReadingReturnAnchor | nu
 }
 /** Only map exact, unique rendered main-source text, never generated or included text. */
 function readingTextRuns(doc: LiveDocument, host: HTMLElement) {
-    const runs = new Map<string, { node: Node; text: string; from: number; to: number } | null>();
+    const runs = new Map<string, { node: Node; text: string; from: number; to: number; origin: Origin } | null>();
     const source = doc.session.source;
     for (const { node, text, origin } of projectionMappings) {
         if (!origin?.isMain) continue;
         const from = origin.utf16From, to = origin.utf16To;
         const key = `${from}:${to}`;
         const exact = Number.isSafeInteger(from) && Number.isSafeInteger(to) && to > from && text.trim() && origin.raw === text && sourceBoundary(source, from) && sourceBoundary(source, to) && source.slice(from, to) === text && host.contains(node);
-        runs.set(key, !runs.has(key) && exact ? { node, text, from, to } : null);
+        runs.set(key, !runs.has(key) && exact ? { node, text, from, to, origin } : null);
     }
     return runs;
 }
@@ -2670,48 +2699,118 @@ function renderDiagnostics(doc: LiveDocument): void {
         } }],
     })));
 }
-async function changeMode(mode: ViewMode, shortcut = false, editHere?: { anchor: ReadingReturnAnchor; location: SourceSelection }): Promise<void> {
+async function changeMode(mode: ViewMode, shortcut = false, editHere?: { anchor: ReadingReturnAnchor; location: SourceSelection; valid(): boolean; visual: boolean }, rememberView = true): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         const doc = current;
-        if (!doc || doc.editor.composing)
+        if (!doc || doc.editor.composing || editHere && !editHere.valid())
             return;
         const previous = doc.mode, generation = localNavigation.active;
         if (doc.writing.state.composing) {
             await doc.writing.deferUntilCompositionEnds(() => {
                 if (current === doc && localNavigation.active === generation && doc.mode === previous)
-                    return changeMode(mode, shortcut, editHere);
+                    return changeMode(mode, shortcut, editHere, rememberView);
             });
             return;
         }
         const projection = doc.session.projection, inputId = doc.session.inputId;
-        const entersSource = previous === "read" && (mode === "source" || mode === "styled");
-        const anchor = entersSource ? editHere?.anchor ?? captureReadingReturn(doc) : null;
-        const location = entersSource ? editHere?.location ?? readingEditLocation(doc, anchor) : null;
-        if (mode === "source" || mode === "styled")
+        const entersEditing = previous === "read" && mode !== "read";
+        const anchor = entersEditing ? editHere?.anchor ?? captureReadingReturn(doc) : null;
+        const location = entersEditing ? editHere?.location ?? readingEditLocation(doc, anchor) : null;
+        if (mode !== "read")
             await doc.writing.settleForSessionChange();
         else
             await doc.writing.flush();
-        if (current !== doc || localNavigation.active !== generation || doc.mode !== previous || doc.editor.composing)
+        if (current !== doc || localNavigation.active !== generation || doc.mode !== previous || doc.editor.composing || editHere && !editHere.valid())
             return;
-        if (entersSource) {
-            doc.readingReturn = anchor && doc.session.projection === projection && doc.session.inputId === inputId && doc.session.projectionCurrent
+        const contextCurrent = doc.session.projection === projection && doc.session.inputId === inputId && doc.session.projectionCurrent && sourceConsumersAvailable(doc);
+        const target = contextCurrent && doc.editor.source === doc.session.source ? location : null;
+        let visualGroups: VisualWritingGroups | undefined;
+        let visualSelection = false;
+        if (target && projection?.tree && (editHere?.visual || mode === "write")) {
+            const map = doc.writing.map;
+            if (map) {
+                visualGroups = groupWritingRenderNodes(projection.tree, map, doc.session.source);
+                const eligible = visualGroups.filter(({ region }) => {
+                    const from = region.range.utf16From, to = region.range.utf16To;
+                    return target.from >= from && target.to <= to &&
+                        literalTextOffset(region.range.raw, region.text, target.from - from) !== null &&
+                        literalTextOffset(region.range.raw, region.text, target.to - from) !== null;
+                });
+                visualSelection = eligible.length === 1;
+                if (editHere?.visual && visualSelection)
+                    mode = "write";
+            }
+        }
+        if (entersEditing) {
+            doc.readingReturn = anchor && contextCurrent
                 ? { anchor, sessionId: doc.session.opened.sessionId, source: doc.session.source, edited: false } : undefined;
-        } else if (!["read", "source", "styled"].includes(mode))
-            doc.readingReturn = undefined;
+            if ((mode === "focus" || mode === "write") && flowScroll)
+                doc.scroll[mode] = flowScroll.scrollTop;
+        }
+        if (mode === "read" && previous !== "read")
+            doc.lastEditingMode = previous;
         doc.editor.clearReveal();
         doc.mode = mode;
         doc.queries.modeChanged();
         activeSourceOrigin = null;
-        localStorage.setItem("weftext-view", mode);
-        renderContent();
-        if (location && doc.session.projection === projection && doc.session.inputId === inputId && doc.session.projectionCurrent && sourceConsumersAvailable(doc) && doc.editor.source === doc.session.source)
-            doc.editor.select(location.from, location.to);
+        if (target && mode === "focus" && renderHost) {
+            const runs = [...readingTextRuns(doc, renderHost).values()].filter(run => run && run.from <= target.from && target.to <= run.to);
+            const run = runs.length === 1 ? runs[0] : null;
+            if (run && doc.editor.reveal({ from: run.from, to: run.to, raw: run.text }, doc.session.source))
+                activeSourceOrigin = run.origin;
+        }
+        if (target && mode === "write") {
+            doc.editor.select(target.from, target.to, false);
+            if (visualSelection)
+                doc.writing.restoreNavigationFocus();
+        }
+        if (rememberView) localStorage.setItem("weftext-view", mode);
+        renderContent(mode === "write" ? visualGroups : undefined);
+        if (target && (mode === "focus" || mode === "source" || mode === "styled"))
+            doc.editor.select(target.from, target.to, doc.editor.view.dom.isConnected);
         else if (shortcut && mode !== "read" && doc.editor.view.dom.isConnected)
             doc.editor.view.focus();
         else if (shortcut && mode === "read")
             content.querySelector<HTMLElement>(".read-edit-shortcut")?.focus({ preventScroll: true });
     } finally { finishNativeActivity(); }
+}
+async function revealLibrarySearchHit(range: LibrarySearchRange | undefined, mode: LibrarySearchRevealMode): Promise<void> {
+    const doc = current;
+    if (!doc) return;
+    const { source, inputId } = doc.session, navigation = localNavigation.active;
+    const stillCurrent = () => current === doc && localNavigation.active === navigation &&
+        doc.session.inputId === inputId && doc.session.source === source && sourceConsumersAvailable(doc);
+    const reading = mode === "read" || readOnlySource(doc) || (mode === "current" && doc.mode === "read");
+    if (!reading) {
+        if (!range) return;
+        const editingMode = doc.mode === "styled" ? "styled" : "source";
+        if (doc.mode !== editingMode) await changeMode(editingMode, false, undefined, mode === "edit");
+        if (!stillCurrent() || doc.mode !== editingMode) throw new UiError(uiMessage("queryHit.changed"));
+        doc.sourceScroll = undefined;
+        doc.editor.select(range.from, range.to);
+        return;
+    }
+    if (doc.mode !== "read") await changeMode("read", false, undefined, false);
+    if (!range) return;
+    if (stillCurrent() && doc.layout === "continuous" && !doc.session.projectionCurrent) await compile(doc);
+    if (!stillCurrent() || doc.mode !== "read") throw new UiError(uiMessage("queryHit.changed"));
+    const host = renderHost, scroller = flowScroll;
+    const matches = doc.layout === "continuous" && doc.session.projectionCurrent && host?.isConnected && scroller
+        ? [...readingTextRuns(doc, host).values()].filter(run => run && run.from <= range.from && range.to <= run.to)
+        : [];
+    const run = matches.length === 1 ? matches[0] : null;
+    if (!run || !scroller) {
+        toast(uiMessage("librarySearch.locationNotRendered"));
+        return;
+    }
+    const selection = document.createRange();
+    selection.setStart(run.node, range.from - run.from);
+    selection.setEnd(run.node, range.to - run.from);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(selection);
+    scroller.scrollTop += selection.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3;
+    doc.scroll.read = scroller.scrollTop;
 }
 function revealSource(origin: Origin): void {
     if (!current || !origin.isMain || !current.session.projectionCurrent)
@@ -3085,10 +3184,11 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     const editor = new SourceEditor(session.source, (source, inputId, changes, previous) => {
         const pending = doc.readingReturn;
         if (pending) {
-            const anchor = pending.sessionId === session.opened.sessionId && pending.source === session.source && pending.source === previous.toString() && (doc.mode === "source" || doc.mode === "styled")
+            const anchor = pending.sessionId === session.opened.sessionId && pending.source === session.source && pending.source === previous.toString() && doc.mode !== "read"
                 ? mapReadingReturnAnchor(pending.anchor, changes, source) : null;
             doc.readingReturn = anchor ? { ...pending, anchor, source, edited: true } : undefined;
         }
+        workspaceTools.observeLibrarySearchDraft(session.opened.sessionId, session.inputId, inputId, changes, source);
         session.edit(source, inputId);
         doc.queries.invalidate();
         readingSelection = null;
@@ -3246,7 +3346,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         }, changed: async () => libraryCloseActivity.run(async () => {
             doc.session.projection = null; doc.renderGeneration++; doc.queries.invalidate(); await compile(doc);
         }) });
-    doc = { navigationKey: opened.sessionId, session, editor, writing, queries, mode, authoringAssets, draftChain: Promise.resolve(), draftFailure: null, rendering: 0, renderGeneration: 0, scroll: {}, layout: "continuous", deferredProjection: new DeferredPaint() };
+    doc = { navigationKey: opened.sessionId, session, editor, writing, queries, mode, lastEditingMode: mode === "read" ? "source" : mode, authoringAssets, draftChain: Promise.resolve(), draftFailure: null, rendering: 0, renderGeneration: 0, scroll: {}, layout: "continuous", deferredProjection: new DeferredPaint() };
     if (!linuxControlledAuthor)
         installWritingContext(editor, writing, () => current === doc && !bodyCloseParticipant.frozen && !readOnlySource(doc) && sourceConsumersAvailable(doc) && doc.mode !== "read",
             text => toast(text, true), insertEverydayQuery, async () => workspaceTools.annotateSelection(), () => libraryCloseActivity.run(() => extractNote(doc)));
@@ -3393,7 +3493,11 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
                 toast(uiMessage("shell.savedRecoveryUpdateUnavailable"), true);
             if (linuxControlledAuthor) {
                 if (receipt.documentError) throw new UiError(apiErrorUiText(receipt.documentError));
-            } else workspaceTools.invalidateLibraryEnvironment(doc.session.opened.root);
+            } else if (request.path) {
+                workspaceTools.invalidateLibraryEnvironment(doc.session.opened.root);
+            } else {
+                workspaceTools.noteSaved(doc.session.opened.root, { sessionId: request.sessionId, source: request.source });
+            }
             let delivered = receipt.document;
             // Status can supply an independent comparison. A known adopted
             // writer must be freshly qualified under its original Session.
@@ -3958,6 +4062,22 @@ content.addEventListener("contextmenu", event => {
     event.preventDefault();
     openEverydayMenu(uiMessage("shell.currentBodyActions"), everydayWritingCommands(current?.writing, !!current && sourceConsumersAvailable(current) && !readOnlySource(current) && !current.editor.composing, insertEverydayQuery), toast, false);
 });
+document.addEventListener("keydown", event => {
+    if (linuxControlledAuthor || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        current?.editor.composing || current?.writing.state.composing || (event.target instanceof Element && event.target.closest("dialog")))
+        return;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || !event.shiftKey || event.key.toLowerCase() !== "f")
+        return;
+    // Reserve the library command before CodeMirror can consume its local search shortcut.
+    event.preventDefault();
+    event.stopPropagation();
+    if (!inventory?.workspaceId) {
+        toast(uiMessage("shell.openLibraryFirst"));
+        return;
+    }
+    try { workspaceTools.findInLibrary(); }
+    catch (error) { showError(error); }
+}, { capture: true });
 document.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229 || current?.editor.composing || current?.writing.state.composing)
         return;

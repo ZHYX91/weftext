@@ -1,4 +1,6 @@
-import { openLibrarySearch, type SearchPage } from "./library-search";
+import { LibrarySearchResults, librarySearchRange, openLibrarySearch, type LibraryHit, type LibrarySearchRange, type LibrarySearchRevealMode, type SearchPage } from "./library-search";
+import type { ChangeDesc } from "@codemirror/state";
+import { sourceBoundary } from "./editor";
 import { sourceDigest } from "./data-projection-read";
 import { type WorkspaceRibbon, type RibbonTab } from "./workspace-chrome";
 import { ProposalCloseGuard } from "./proposal-close-guard";
@@ -34,6 +36,7 @@ import type { OpenedDocument } from "./types";
 import type { FrozenQuery, EmbeddedQuerySelection } from "./export-state";
 import type { StructureHeading } from "./heading-structure-state";
 import { DocumentOutlineView, type OutlineSnapshot } from "./document-outline";
+type LibrarySearchDraftBasis = Pick<DocumentBasis, "sessionId" | "source" | "inputId" | "nodeId"> & { workspaceId?: string };
 export interface WorkspaceToolsHost {
     embeddedQueries?(): EmbeddedQuerySelection[];
     getDocument(): (DocumentBasis & {
@@ -52,10 +55,12 @@ export interface WorkspaceToolsHost {
     savedDefinition(result: unknown, basis: DocumentBasis): Promise<void>;
     navigate(target: string | KnowledgeNodeRef): Promise<void>;
     selectSource(from: number, to: number): void;
+    revealLibrarySearchHit(range: LibrarySearchRange | undefined, mode: LibrarySearchRevealMode): void | Promise<void>;
+    getLibrarySearchDraft?(opened: OpenedDocument): LibrarySearchDraftBasis | undefined;
     isReadingOutline?(): boolean;
     revealHeading?(heading: StructureHeading): boolean;
     extractSection?(item: StructureHeading): void;
-    moveSection?(item: StructureHeading, direction: "up" | "down"): void;
+    moveSection?(item: StructureHeading, direction: "up" | "down", neighbor?: StructureHeading): void;
     beforeAction(): Promise<void>;
     canEditSource(): boolean;
     notify(message: UiText, error?: boolean): void;
@@ -114,6 +119,11 @@ export class WorkspaceTools {
         root: string;
         workspaceId?: string;
     } | null = null;
+    private librarySearch = new LibrarySearchResults("");
+    private closeLibrarySearchDialog?: () => void;
+    private librarySearchScope = 0;
+    private librarySearchStepping = false;
+    private readonly librarySearchDrafts = new Map<string, {entityKey: string; sourceHash: string; inputId: string; source: string; changes?: ChangeDesc; invalid?: boolean}>();
     private presentation: WorkspaceToolsPresentation | null = null;
     private readonly styles = new Map<string, NativeStyleController>();
     private refreshTimer?: ReturnType<typeof setTimeout>;
@@ -201,7 +211,7 @@ export class WorkspaceTools {
         this.outlinePanel = new DocumentOutlineView(outline, {
             getDocument: host.getDocument, getOutlineSnapshot: host.getOutlineSnapshot,
             selectSource: host.selectSource, moveSection: host.moveSection, extractSection: host.extractSection, isReadingOutline: host.isReadingOutline, revealHeading: host.revealHeading, notify: host.notify,
-            canNavigate: () => !this.closeGuard.frozen,
+            canNavigate: () => !this.closeGuard.frozen, canMoveSection: host.canEditSource,
         });
         this.views = Object.freeze({ data: this.propertyPanel.element, knowledge: this.knowledgeContainer, query: this.queryPanel.element, outline });
         for (const [kind, view] of Object.entries(this.views)) {
@@ -288,76 +298,171 @@ export class WorkspaceTools {
         workspaceId?: string;
     } | null, scope: string | null = null): void {
         this.assertLibraryChange(library);
+        if (library?.root !== this.library?.root || library?.workspaceId !== this.library?.workspaceId) this.resetLibrarySearch();
         this.queryPanel.setLibrary(library);
         this.queryPanel.setScope(scope);
         this.library = library;
     }
-    invalidateLibraryEnvironment(root = this.library?.root): void { if (this.closeGuard.frozen) return;
+    invalidateLibraryEnvironment(root = this.library?.root, nextLibrarySearch?: LibrarySearchResults): void { if (this.closeGuard.frozen) return;
         if (root) {
+            if (root === this.library?.root) this.resetLibrarySearch(nextLibrarySearch);
             this.knowledgePanel.environmentChanged(root);
             this.queryPanel.environmentChanged(root);
         }
     }
-    private lastLibrarySearch?: {root: string; needle: string};
-    findInLibrary(text: string): void {
+    noteSaved(root: string, committed?: { sessionId: string; source: string }): void {
+        if (root !== this.library?.root) { this.invalidateLibraryEnvironment(root); return; }
+        const hit = this.librarySearch.hits[this.librarySearch.selected];
+        const basis = committed ? this.librarySearchDrafts.get(committed.sessionId) : undefined;
+        const changes = basis && !basis.invalid && hit?.entityKey === basis.entityKey && hit.sourceHash === basis.sourceHash &&
+            basis.source === committed?.source ? basis.changes : undefined;
+        this.invalidateLibraryEnvironment(root, this.librarySearch.afterSave(changes));
+    }
+    private resetLibrarySearch(next = new LibrarySearchResults("")): void {
+        this.librarySearchScope++;
+        this.closeLibrarySearchDialog?.();
+        this.librarySearch = next;
+        this.librarySearchDrafts.clear();
+    }
+    observeLibrarySearchDraft(sessionId: string, previousInputId: string, inputId: string, changes: ChangeDesc, source: string): void {
+        const basis = this.librarySearchDrafts.get(sessionId);
+        if (!basis || basis.invalid) return;
+        if (basis.inputId !== previousInputId || basis.source.length !== changes.length || source.length !== changes.newLength) {
+            basis.invalid = true;
+            return;
+        }
+        basis.changes = basis.changes ? basis.changes.composeDesc(changes) : changes;
+        basis.inputId = inputId; basis.source = source;
+    }
+    private librarySearchContext() {
         const library = this.library;
         if (!library?.workspaceId) throw new UiError(uiMessage("workspaceTools.openLibraryFirst"));
-        const root = library.root;
-        const currentLibrary = () => this.library?.root === root && this.library.workspaceId === library.workspaceId;
+        const root = library.root, scope = this.librarySearchScope;
+        const currentLibrary = () => this.librarySearchScope === scope && this.library?.root === root && this.library.workspaceId === library.workspaceId;
+        return { root, workspaceId: library.workspaceId, currentLibrary };
+    }
+    private async loadLibrarySearch(context: ReturnType<WorkspaceTools["librarySearchContext"]>, needle: string, after?: string): Promise<SearchPage> {
+        const page = await api<SearchPage>("/api/knowledge/search", {root:context.root, needle, after});
+        if (!context.currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+        return page;
+    }
+    findInLibrary(text = ""): void {
+        if (this.closeLibrarySearchDialog || this.librarySearchStepping) return;
+        const context = this.librarySearchContext();
         const writing = this.host.getDocument(), selection = this.host.sourceInsertionRange();
         const end = this.closeGuard.begin();
-        openLibrarySearch(text || (this.lastLibrarySearch?.root === root ? this.lastLibrarySearch.needle : ""), {
-            end,
-            remember: needle => { this.lastLibrarySearch = {root, needle}; },
-            load: async (needle,after) => {
-                const page = await api<SearchPage>("/api/knowledge/search", {root, needle, after});
-                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
-                return page;
-            },
-            insert: writing && selection && this.host.canEditSource() ? async source => {
-                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
-                await this.host.applyPatch({from:selection.to,to:selection.to,text:source},writing);
-            } : undefined,
-            notifyFailure: error => this.host.notify(error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"), true),
-            open: async (hit, needle, dismiss) => {
-                const origin = this.host.getDocument();
-                if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
-                const receipt = await this.host.openResolved(() => api<OpenedDocument>("/api/data/open", {root,entityKey:hit.entityKey}), {
-                    current: currentLibrary,
-                    validate: async opened => {
-                        const digest = await sourceDigest(opened.source);
-                        const current = this.host.getDocument();
-                        if (current?.sessionId !== origin?.sessionId || current?.inputId !== origin?.inputId ||
-                            digest !== hit.sourceHash || opened.workspaceId !== library.workspaceId ||
-                            hit.entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`)
-                            throw new UiError(uiMessage("queryHit.changed"));
-                    },
-                });
-                if (!receipt?.isCurrent()) return;
-                const { opened } = receipt;
-                if (hit.annotation) await this.show("knowledge");
-                const active = this.host.getDocument();
-                if (!receipt.isCurrent() || !currentLibrary() || !active || active.source !== opened.source ||
-                    active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId)
-                    throw new UiError(uiMessage("queryHit.changed"));
-                let range = hit.from === null || hit.to === null ? undefined : {from:hit.from, to:hit.to};
-                if (hit.annotation) {
-                    // The annotation ledger can change while the note's source digest stays the same.
-                    const annotation = this.knowledgePanel.currentAnnotation(hit.annotation);
-                    if (!annotation?.body.includes(needle)) throw new UiError(uiMessage("queryHit.changed"));
-                    range = annotation.thread.targetResolution === "exact" || annotation.thread.targetResolution === "mapped"
-                        ? annotation.thread.sourceLocation : undefined;
+        const initial = text.trim();
+        const changedNeedle = initial && initial !== this.librarySearch.needle;
+        const state = changedNeedle ? new LibrarySearchResults(initial) : this.librarySearch.afterReopen();
+        if (!changedNeedle) this.librarySearch = state;
+        const finish = () => { this.closeLibrarySearchDialog = undefined; end(); };
+        try {
+            this.closeLibrarySearchDialog = openLibrarySearch(state, {
+                end: finish,
+                remember: next => {
+                    if (this.librarySearch !== next) this.librarySearchDrafts.clear();
+                    this.librarySearch = next;
+                },
+                load: (needle, after) => this.loadLibrarySearch(context, needle, after),
+                insert: writing && selection && this.host.canEditSource() ? async source => {
+                    if (!context.currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+                    await this.host.applyPatch({from:selection.to,to:selection.to,text:source},writing);
+                } : undefined,
+                notifyFailure: error => this.host.notify(error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"), true),
+                open: (hit, needle, edit, dismiss) => this.closeGuard.run(() => this.openLibrarySearchHit(context, hit, needle, edit, dismiss)),
+            });
+        } catch (error) { finish(); throw error; }
+    }
+    canStepLibrarySearch(direction: -1 | 1): boolean { return this.librarySearch.canStep(direction); }
+    async stepLibrarySearch(direction: -1 | 1): Promise<void> {
+        if (this.closeLibrarySearchDialog || this.librarySearchStepping || !this.canStepLibrarySearch(direction)) return;
+        const context = this.librarySearchContext(), state = this.librarySearch;
+        await this.closeGuard.run(async () => {
+            this.librarySearchStepping = true;
+            try {
+                while (!state.loaded || state.awaitingAnchor && state.next) {
+                    const after = state.next ?? undefined;
+                    state.addPage(await this.loadLibrarySearch(context, state.needle, after), after);
                 }
-                if (range && (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 0 ||
-                    range.to < range.from || range.to > active.source.length || (!hit.annotation && active.source.slice(range.from,range.to) !== needle)))
+                const index = state.stepIndex(direction);
+                while (index === state.hits.length && state.next) {
+                    const after = state.next;
+                    state.addPage(await this.loadLibrarySearch(context, state.needle, after), after);
+                }
+                const hit = state.hits[index];
+                if (!hit) return;
+                if (await this.openLibrarySearchHit(context, hit, state.needle, false)) state.select(index);
+            } finally { this.librarySearchStepping = false; }
+        });
+    }
+    private rangeInLibrarySearchDraft(hit: LibraryHit, needle: string, saved: string, active: LibrarySearchDraftBasis): LibrarySearchRange | undefined {
+        const basis = this.librarySearchDrafts.get(active.sessionId);
+        const same = basis?.entityKey === hit.entityKey && basis.sourceHash === hit.sourceHash ? basis : undefined;
+        if (same && (same.invalid || same.inputId !== active.inputId || same.source !== active.source))
+            throw new UiError(uiMessage("queryHit.changed"));
+        return librarySearchRange(hit, needle, saved, active.source, same?.changes);
+    }
+    private async openLibrarySearchHit(context: ReturnType<WorkspaceTools["librarySearchContext"]>, hit: LibraryHit, needle: string, edit: boolean, dismiss?: () => void): Promise<boolean> {
+        const {root, workspaceId, currentLibrary} = context, origin = this.host.getDocument();
+        const wasReading = this.host.isReadingOutline?.() === true;
+        let checkedDraftBeforeOpen = false;
+        if (!currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
+        const receipt = await this.host.openResolved(() => api<OpenedDocument>("/api/data/open", {root,entityKey:hit.entityKey}), {
+            current: currentLibrary,
+            validate: async opened => {
+                const digest = await sourceDigest(opened.source), current = this.host.getDocument();
+                if (current?.sessionId !== origin?.sessionId || current?.inputId !== origin?.inputId ||
+                    digest !== hit.sourceHash || opened.workspaceId !== workspaceId || hit.entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`)
                     throw new UiError(uiMessage("queryHit.changed"));
-                // The modal owns focus until it closes. Hand the verified range
-                // to the visible editor only after it can acquire keyboard focus.
-                dismiss();
-                if (range) this.host.selectSource(range.from,range.to);
-                if (hit.annotation) this.knowledgePanel.revealAnnotation(hit.annotation);
+                if (edit && (opened.readOnly === true || hit.kind !== "body" || hit.from === null))
+                    throw new UiError(uiMessage("everydayWriting.writableSessionRequired"));
+                if (!hit.annotation) {
+                    const knownDraft = this.host.getLibrarySearchDraft?.(opened) ??
+                        (origin?.nodeId === opened.nodeId && origin?.workspaceId === opened.workspaceId ? origin : undefined);
+                    if (knownDraft) {
+                        this.rangeInLibrarySearchDraft(hit, needle, opened.source, knownDraft);
+                        checkedDraftBeforeOpen = true;
+                    } else {
+                        if (edit && opened.recoveredDraft != null && opened.recoveredDraft !== opened.source)
+                            throw new UiError(uiMessage("queryHit.changed"));
+                        librarySearchRange(hit, needle, opened.source);
+                    }
+                }
             },
         });
+        if (!receipt?.isCurrent()) return false;
+        const { opened } = receipt;
+        if (hit.annotation) await this.show("knowledge");
+        const active = this.host.getDocument();
+        if (!receipt.isCurrent() || !currentLibrary() || !active || active.nodeId !== opened.nodeId || active.workspaceId !== opened.workspaceId)
+            throw new UiError(uiMessage("queryHit.changed"));
+        const basis = this.librarySearchDrafts.get(active.sessionId);
+        const sameBasis = basis?.entityKey === hit.entityKey && basis.sourceHash === hit.sourceHash ? basis : undefined;
+        let range: LibrarySearchRange | undefined;
+        if (hit.annotation) {
+            // The annotation ledger can change while the note's source digest stays the same.
+            const annotation = this.knowledgePanel.currentAnnotation(hit.annotation);
+            if (!annotation?.body.includes(needle)) throw new UiError(uiMessage("queryHit.changed"));
+            range = annotation.thread.targetResolution === "exact" || annotation.thread.targetResolution === "mapped"
+                ? annotation.thread.sourceLocation : undefined;
+            if (range && (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 0 || range.to < range.from ||
+                range.to > active.source.length || !sourceBoundary(active.source, range.from) || !sourceBoundary(active.source, range.to)))
+                throw new UiError(uiMessage("queryHit.changed"));
+        } else {
+            try { range = this.rangeInLibrarySearchDraft(hit, needle, opened.source, active); }
+            catch (error) {
+                if (!edit && !checkedDraftBeforeOpen && opened.recoveredDraft != null && active.source !== opened.source)
+                    throw new UiError(uiMessage("librarySearch.draftLocationChanged"));
+                throw error;
+            }
+        }
+        if (!sameBasis && active.inputId !== undefined && active.source === opened.source)
+            this.librarySearchDrafts.set(active.sessionId, {entityKey: hit.entityKey, sourceHash: hit.sourceHash, inputId: active.inputId, source: active.source});
+        // A modal must release focus before the verified hit can be selected.
+        dismiss?.();
+        await this.host.revealLibrarySearchHit(range, edit ? "edit" : wasReading || opened.readOnly ? "read" : "current");
+        if (hit.annotation) this.knowledgePanel.revealAnnotation(hit.annotation);
+        return true;
     }
     async search(text: string, includeBody: boolean): Promise<void> {
         return this.closeGuard.run(async () => {

@@ -96,7 +96,13 @@ pub fn inspect_editor(source: &str) -> EditorMap {
             });
         }
     }
-    roles(&root, source, &parsed, &mut map);
+    roles(
+        &root,
+        source,
+        &parsed,
+        &mut map.title,
+        Some(&mut map.subtitle),
+    );
     let children: Vec<_> = root.children().collect();
     if children
         .last()
@@ -580,11 +586,27 @@ fn collect_complex_cells(
     }
 }
 
-fn roles(root: &LinkedNode<'_>, source: &str, parsed: &Source, map: &mut EditorMap) {
-    if !standard_binding_available(source, "title")
-        || !standard_binding_available(source, "document")
+pub(crate) fn static_document_title(source: &str, parsed: &Source) -> Option<String> {
+    let root = LinkedNode::new(parsed.root());
+    if has_unknown_show(&root, source) {
+        return None;
+    }
+    let mut title = absent();
+    roles(&root, source, parsed, &mut title, None);
+    title.text
+}
+
+fn roles(
+    root: &LinkedNode<'_>,
+    source: &str,
+    parsed: &Source,
+    title: &mut DocumentRole,
+    subtitle: Option<&mut DocumentRole>,
+) {
+    if !standard_binding_in_syntax(parsed.root(), "title")
+        || !standard_binding_in_syntax(parsed.root(), "document")
     {
-        map.title.status = "unverified-binding".into();
+        title.status = "unverified-binding".into();
         return;
     }
     let mut metadata = vec![];
@@ -619,7 +641,8 @@ fn roles(root: &LinkedNode<'_>, source: &str, parsed: &Source, map: &mut EditorM
                     }
                 }
             }
-            if id.get() == "block"
+            if subtitle.is_some()
+                && id.get() == "block"
                 && let Some(label) = children
                     .iter()
                     .skip(index + 1)
@@ -642,12 +665,12 @@ fn roles(root: &LinkedNode<'_>, source: &str, parsed: &Source, map: &mut EditorM
         ([], [(node, value)]) if render_calls.len() == 1 => Some((*node, *value)),
         ([], []) if render_calls.len() <= 1 => {
             if let Some(call) = render_calls.first() {
-                map.title.construct = Some(source_range(source, including_hash(call, source)));
+                title.construct = Some(source_range(source, including_hash(call, source)));
             }
             None
         }
         _ => {
-            map.title.status = "ambiguous".into();
+            title.status = "ambiguous".into();
             None
         }
     };
@@ -658,7 +681,7 @@ fn roles(root: &LinkedNode<'_>, source: &str, parsed: &Source, map: &mut EditorM
                 .map(|s| s.get().to_string())
                 .or_else(|| decode_literal(&range.raw))
         {
-            map.title = DocumentRole {
+            *title = DocumentRole {
                 status: "writable".into(),
                 text: Some(text),
                 range: Some(range),
@@ -673,17 +696,20 @@ fn roles(root: &LinkedNode<'_>, source: &str, parsed: &Source, map: &mut EditorM
                 ),
             };
         } else {
-            map.title.status = "computed-or-complex".into();
+            title.status = "computed-or-complex".into();
         }
     }
+    let Some(subtitle) = subtitle else {
+        return;
+    };
     match subtitles.as_slice() {
         [(node, value, label)]
-            if map.title.status == "writable" && standard_binding_available(source, "block") =>
+            if title.status == "writable" && standard_binding_in_syntax(parsed.root(), "block") =>
         {
             if let Some(range) = value_body(value, parsed, source)
                 && let Some(text) = decode_literal(&range.raw)
             {
-                map.subtitle = DocumentRole {
+                *subtitle = DocumentRole {
                     status: "writable".into(),
                     text: Some(text),
                     range: Some(range),
@@ -694,12 +720,12 @@ fn roles(root: &LinkedNode<'_>, source: &str, parsed: &Source, map: &mut EditorM
                     encoding: Some("markup".into()),
                 };
             } else {
-                map.subtitle.status = "computed-or-complex".into();
+                subtitle.status = "computed-or-complex".into();
             }
         }
         [] => {}
-        [_] => map.subtitle.status = "missing-unique-title".into(),
-        _ => map.subtitle.status = "ambiguous".into(),
+        [_] => subtitle.status = "missing-unique-title".into(),
+        _ => subtitle.status = "ambiguous".into(),
     }
     fn count_label(node: &SyntaxNode) -> usize {
         usize::from(
@@ -709,12 +735,12 @@ fn roles(root: &LinkedNode<'_>, source: &str, parsed: &Source, map: &mut EditorM
     }
     let labels = count_label(root.get());
     if labels != subtitles.len() {
-        map.subtitle = absent();
-        map.subtitle.status = "unsupported-role-label".into();
+        *subtitle = absent();
+        subtitle.status = "unsupported-role-label".into();
     }
     if labels > 1 {
-        map.subtitle = absent();
-        map.subtitle.status = "ambiguous".into();
+        *subtitle = absent();
+        subtitle.status = "ambiguous".into();
     }
 }
 
@@ -746,6 +772,10 @@ pub fn standard_binding_available(source: &str, name: &str) -> bool {
     if !parsed.root().errors_and_warnings().0.is_empty() {
         return false;
     }
+    standard_binding_in_syntax(parsed.root(), name)
+}
+
+fn standard_binding_in_syntax(root: &SyntaxNode, name: &str) -> bool {
     fn safe(node: &SyntaxNode, name: &str) -> bool {
         if matches!(
             node.kind(),
@@ -787,7 +817,7 @@ pub fn standard_binding_available(source: &str, name: &str) -> bool {
         node.cast::<ast::Ident>().is_some_and(|i| i.get() == name)
             || node.children().any(|n| mentions(n, name))
     }
-    safe(parsed.root(), name)
+    safe(root, name)
 }
 
 fn decode_literal(raw: &str) -> Option<String> {
@@ -913,12 +943,17 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             target,
             level,
         } => everyday::convert(source, &map, range, target, *level, &mut patches)?,
-        EditIntent::MoveSection { range, direction } => {
+        EditIntent::MoveSection {
+            range,
+            direction,
+            neighbor,
+        } => {
             selection_override = Some(everyday::move_section(
                 source,
                 &map,
                 range,
                 direction,
+                neighbor.as_ref(),
                 &mut patches,
             )?);
         }

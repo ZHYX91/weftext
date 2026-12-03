@@ -1608,7 +1608,8 @@ impl Core {
         {
             return Err(changed());
         }
-        let named = guard.open_file(false, false)?;
+        // Recheck the entry without requesting a second exclusive data handle.
+        let named = guard.open_placement_file()?;
         if stamp(&named)? != observed || self.committed(id)? || self.resolved(id)? {
             return Err(changed());
         }

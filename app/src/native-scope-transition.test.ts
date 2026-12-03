@@ -16,6 +16,7 @@ import { DocumentSession, rebindCommittedSave, canRebindSaveAs, uniqueRetainedDr
 import { restoreBufferDisposition } from "./history-state";
 import { fileSaveReceipt, fileSaveFailure, type FileSaveReceipt } from "./file-save-result";
 import { originalCommitted, submitOriginal, TerminatedAttempt } from "./original-operation";
+import { LibrarySearchResults } from "./library-search";
 
 // Exercise the actual main consumers and WorkspaceTools methods. Substitute
 // transport, rendered DOM and editor construction, not transition decisions.
@@ -26,8 +27,8 @@ assert.equal(functions.length, names.length);
 const workspaceSource = ts.createSourceFile("workspace-tools.ts", readFileSync(new URL("./workspace-tools.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const workspaceClass = workspaceSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "WorkspaceTools") as ts.ClassDeclaration;
 assert.ok(workspaceClass);
-const methods = workspaceClass.members.filter(node => ts.isMethodDeclaration(node) && ["assertLibraryChange", "assertLibraryDeparture", "setLibrary"].includes(node.name.getText(workspaceSource)));
-assert.equal(methods.length, 3);
+const methods = workspaceClass.members.filter(node => ts.isMethodDeclaration(node) && ["assertLibraryChange", "assertLibraryDeparture", "setLibrary", "resetLibrarySearch", "observeLibrarySearchDraft", "noteSaved"].includes(node.name.getText(workspaceSource)));
+assert.equal(methods.length, 6);
 const compiled = ts.transpileModule(`${functions.map(node => node.getText(main)).join("\n")}\nclass WorkspaceScopePort { ${methods.map(node => node.getText(workspaceSource)).join("\n")} }\nglobalThis.WorkspaceScopePort = WorkspaceScopePort;`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
@@ -86,7 +87,7 @@ function fixture() {
       setContext() { effects.push("set-layout"); },
     },
     DocumentSession: class { constructor() { effects.push("construct-session"); throw new Error("Unexpected editor allocation"); } },
-    structuredClone,
+    structuredClone, LibrarySearchResults,
   };
   const openedSessions = new LocalOpenedSessions({
     documents: () => context.documents,
@@ -103,6 +104,7 @@ function fixture() {
   const workspace: any = new context.WorkspaceScopePort();
   Object.assign(workspace, {
     closeGuard: new ProposalCloseGuard(), queryPanel: query, library: original,
+    librarySearch: new LibrarySearchResults("original search"), librarySearchScope: 0, librarySearchDrafts: new Map(),
     invalidateLibraryEnvironment() { effects.push("invalidate-environment"); },
     selectedDocumentChanged: async () => {},
   });
@@ -119,6 +121,7 @@ function fixture() {
     assert.deepEqual([...context.collapsed], before.collapsed); assert.deepEqual([...context.contentSelections], before.selection);
     assert.equal(context.activeSourceOrigin, before.origin);
     assert.equal(workspace.library, original); assert.equal(query.root, original.root);
+    assert.equal(workspace.librarySearch.needle, "original search"); assert.equal(workspace.librarySearchScope, 0);
   };
   const target = () => {
     const prior = { sessionId: "target-original", root: next.root, workspaceId: next.workspaceId, nodeId: "node", source: "base", path: "C:/next/note.typ" };
@@ -154,6 +157,7 @@ test("an admitted library change publishes the same library to main, WorkspaceTo
   const f = fixture(); await f.context.chooseLibrary();
   assert.equal(f.context.inventory, f.next); assert.equal(f.workspace.library, f.next);
   assert.equal(f.query.root, f.next.root); assert.equal(f.query.workspaceId, f.next.workspaceId);
+  assert.equal(f.workspace.librarySearch.needle, ""); assert.equal(f.workspace.librarySearchScope, 1);
   assert.equal(f.context.selectedFolder, null); assert.equal(f.context.query, ""); assert.equal(f.context.collapsed.size, 0);
   assert.equal(f.effects.filter(effect => effect === "sidebar").length, 1);
 });

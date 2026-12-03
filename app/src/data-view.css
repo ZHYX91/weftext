@@ -152,4 +152,5 @@ textarea.data-input { resize: vertical; }
 .library-search form input { flex: 1; min-width: 0; }
 .library-search-results { max-height: 55vh; overflow: auto; display: grid; gap: .6rem; }
 .library-search-results article { overflow-wrap: anywhere; }
+.library-search-results article[aria-current="true"] { border-color: var(--accent,#526b4d); }
 .library-search-results article button { margin-inline-end: .4rem; }

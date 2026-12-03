@@ -92,7 +92,7 @@ impl Core {
             candidates.next();
             last = Some(node.to_owned());
             let source = read_search_source(&self.backend, &pending, node, entry, observed);
-            let (leaf, file) = match source {
+            let (leaf, file, title) = match source {
                 Ok(Some(source)) => source,
                 Ok(None) => {
                     complete = false;
@@ -139,7 +139,7 @@ impl Core {
                 }
             };
             source_leaves.push(leaf);
-            bodies.push((node.to_owned(), entry, file, annotations));
+            bodies.push((node.to_owned(), title, file, annotations));
         }
         let revisions = facts.revisions(
             &bodies
@@ -171,9 +171,9 @@ impl Core {
             .into_iter()
             .zip(revisions)
             .map(
-                |((node_id, entry, file, annotations), revision)| LibrarySearchNote {
+                |((node_id, title, file, annotations), revision)| LibrarySearchNote {
                     node_id,
-                    title: entry.title.clone().unwrap_or_else(|| entry.name.clone()),
+                    title,
                     source: file.bytes,
                     revision,
                     annotations,
@@ -322,7 +322,7 @@ fn read_search_source(
     node: &str,
     entry: &InventoryEntry,
     observed: &SearchSourceObservation,
-) -> Result<Option<(SearchLeaf, CapturedFile)>> {
+) -> Result<Option<(SearchLeaf, CapturedFile, String)>> {
     let mut leaf = SearchLeaf::open(backend, pending, PathBuf::from(&entry.path))?;
     if leaf.stamp.as_ref() != Some(&observed.stamp) || leaf.parent()? != observed.parent {
         return Ok(None);
@@ -332,10 +332,14 @@ fn read_search_source(
     };
     let source = std::str::from_utf8(&file.bytes)
         .map_err(|_| CoreError::new("encoding", UiMessage::error_source_not_utf8()))?;
-    Ok(
-        (weftext_engine::inspect_metadata(source).id.as_deref() == Some(node))
-            .then_some((leaf, file)),
-    )
+    let (declared_id, author_title) = weftext_engine::inspect_identity_and_title(source);
+    Ok((declared_id.as_deref() == Some(node)).then(|| {
+        (
+            leaf,
+            file,
+            author_title.unwrap_or_else(|| entry.name.clone()),
+        )
+    }))
 }
 
 struct SearchLeaf {
@@ -497,6 +501,32 @@ mod tests {
         assert_eq!(actual, expected);
         assert!(core.snapshots.is_empty());
         assert!(core.admitted_cuts.is_empty());
+    }
+
+    #[test]
+    fn library_search_uses_the_current_author_title_with_filename_fallback() {
+        let (_temp, mut core, root) = library();
+        let opened = core.create_note_fixture(&root, &root, "File name").unwrap();
+        let source = Path::new(&opened.path);
+        let node_id = opened.node_id.as_deref().unwrap();
+        let declaration = format!("#metadata((id: \"{node_id}\", types: ())) <weftext>\n");
+
+        for (body, expected_title) in [
+            (
+                "#set document(title: [当前文档标题])\n#title()\n正文\n",
+                "当前文档标题",
+            ),
+            ("#title[Direct title]\nBody\n", "Direct title"),
+            ("Body without an author title\n", "File name.typ"),
+            ("#title[First]\n#title[Second]\nBody\n", "File name.typ"),
+        ] {
+            fs::write(source, format!("{declaration}{body}")).unwrap();
+            let page = core.library_search_page(&root, None).unwrap();
+            assert!(page.complete);
+            assert_eq!(page.notes.len(), 1);
+            assert_eq!(page.notes[0].node_id, node_id);
+            assert_eq!(page.notes[0].title, expected_title);
+        }
     }
 
     #[test]

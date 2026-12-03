@@ -16421,14 +16421,14 @@
       "en-US": "Move section down",
       "params": {}
     },
-    "writing.moveSectionHelp": {
-      "zh-CN": "核对两个章节互换后的内容。子标题及其正文会一起移动。",
-      "en-US": "Review the reordered sections, including their nested headings and body text.",
+    "shell.switchToEditing": {
+      "zh-CN": "编辑",
+      "en-US": "Edit",
       "params": {}
     },
-    "writing.afterMove": {
-      "zh-CN": "移动后的顺序和内容",
-      "en-US": "Order and content after moving",
+    "librarySearch.locationNotRendered": {
+      "zh-CN": "笔记已打开。当前阅读版面无法精确定位此命中。",
+      "en-US": "Note opened. The current reading layout cannot locate this match precisely.",
       "params": {}
     },
     "writing.section": {
@@ -54022,6 +54022,11 @@
     "linuxRecovery.unavailable": {
       "zh-CN": "当前无法核实原保存操作。请刷新恢复记录。",
       "en-US": "The original save operation could not be verified. Refresh the recovery review.",
+      "params": {}
+    },
+    "librarySearch.draftLocationChanged": {
+      "zh-CN": "笔记已打开，草稿已保留。请重新核对搜索命中位置。",
+      "en-US": "Note opened and draft kept. Refresh the search to locate the match again.",
       "params": {}
     }
   }

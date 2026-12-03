@@ -245,6 +245,7 @@ fn moving_a_section_preserves_its_labels_text_math_table_and_nested_headings() {
         EditIntent::MoveSection {
             range: heading.range,
             direction: "down".into(),
+            neighbor: None,
         },
     )
     .unwrap();
@@ -267,12 +268,42 @@ fn moving_a_section_refuses_scope_changes_and_cannot_cross_a_parent() {
                 source,
                 EditIntent::MoveSection {
                     range: h.range,
-                    direction: direction.into()
+                    direction: direction.into(),
+                    neighbor: None,
                 }
             )
             .is_err()
         );
     }
+}
+
+#[test]
+fn a_section_drop_requires_the_exact_adjacent_native_heading() {
+    let source = "= 一\n\n甲\n\n= 二\n\n乙\n\n= 三\n\n丙";
+    let headings: Vec<_> = inspect_editor(source)
+        .structures
+        .into_iter()
+        .filter(|item| item.kind == "heading")
+        .map(|item| item.range)
+        .collect();
+    let drop_on = |neighbor: SourceRange| {
+        run(
+            source,
+            EditIntent::MoveSection {
+                range: headings[0].clone(),
+                direction: "down".into(),
+                neighbor: Some(neighbor),
+            },
+        )
+    };
+    assert_eq!(
+        drop_on(headings[1].clone()).unwrap().source,
+        "= 二\n\n乙\n\n= 一\n\n甲\n\n= 三\n\n丙"
+    );
+    assert!(drop_on(headings[2].clone()).is_err());
+    let mut stale = headings[1].clone();
+    stale.raw = "= 旧".into();
+    assert!(drop_on(stale).is_err());
 }
 
 #[test]

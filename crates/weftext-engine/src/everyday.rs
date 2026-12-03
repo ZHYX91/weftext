@@ -256,6 +256,7 @@ pub(super) fn move_section(
     map: &EditorMap,
     range: &SourceRange,
     direction: &str,
+    neighbor: Option<&SourceRange>,
     patches: &mut Vec<SourcePatch>,
 ) -> Result<usize, EngineError> {
     let barrier = || {
@@ -307,6 +308,17 @@ pub(super) fn move_section(
     };
     if headings[first].1 != level || headings[second].1 != level {
         return Err(adjacent());
+    }
+    if let Some(neighbor) = neighbor {
+        let other = if index == first { second } else { first };
+        if !map.structures.iter().any(|heading| {
+            heading.kind == "heading"
+                && heading.level_writable
+                && heading.range.from == headings[other].0
+                && same_range(&heading.range, neighbor)
+        }) {
+            return Err(adjacent());
+        }
     }
     let start = headings[first].0;
     let middle = headings[second].0;
