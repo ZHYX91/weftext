@@ -34,8 +34,8 @@ import "./writing.css";
 import "./hosted-editor.css";
 import "./embedded-query.css";
 import type { HostedQueryDependencies } from "./hosted-query-state";
-import type { PersonalInputRecord } from "./personal-input-recovery";
-import { personalInputId, type InputOrigin } from "./source-input-origin";
+import { HostedEditorPersonalInput } from "./hosted-editor-personal-input";
+import type { InputOrigin } from "./source-input-origin";
 interface Projection {
     ok: boolean;
     tree: RenderNode | null;
@@ -119,19 +119,7 @@ export class HostedEditor {
         sourceScroll: number;
         surfaceScrollTop: number;
     };
-    private personalReferences = new Map<string, string>();
-    private editorIdentities = new WeakMap<SourceEditor, {
-        resource: string;
-        personalOwner: { kind: "body"; resource: string; reference: string };
-        saveRoute?: { operationId: string; resource: string };
-    }>();
-    private literalPersonal = new Map<string, {
-        recordId: string;
-        inputId: string;
-        resource: string;
-        text: string;
-        revision: number;
-    }>();
+    private readonly personalInput = new HostedEditorPersonalInput(() => this.queryHost?.personalInputChanged?.(), error => this.error(error));
     constructor(private container: HTMLElement, private requests: HostedRequests, private changed: () => void, private save: () => void, private error: (e: Error) => void, private queryHost?: HostedEditorQueryHost) {
         this.scrollHost = container;
         this.fonts = new OfflineFontLoader({ fonts: document.fonts, readManifest: () => requests.request("fonts", undefined, { policy: "identity" }) });
@@ -179,66 +167,28 @@ export class HostedEditor {
     } | undefined { return this.editor?.selection; }
     get pausedSession(): boolean { return this.paused; }
     get composing(): boolean { return !!this.editor?.composing || !!this.writing?.state.composing; }
-    personalInputRecords(): Omit<PersonalInputRecord, "sequence" | "kind">[] {
-        const editors = [...this.retained].map(([resource, saved]) => ({ resource, editor: saved.editor }));
+    personalInputRecords() {
+        const editors = [...this.retained.values()].map(saved => saved.editor);
         if (this.editor)
-            editors.push({ resource: this.resource, editor: this.editor });
-        return [
-            ...editors.map(({ editor }) => {
-                const input = editor.personalInput(), identity = this.editorIdentities.get(editor);
-                if (!identity)
-                    throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-                const saveResource = input.candidate?.operationId === identity.saveRoute?.operationId ? identity.saveRoute?.resource : undefined;
-                if (input.candidate && !saveResource)
-                    throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
-                return { ...input, owner: identity.personalOwner, ...(input.candidate ? { pending: { operationId: input.candidate.operationId, route: "known" as const, resource: saveResource!, status: "unresolved" as const } } : {}) };
-            }),
-            ...[...this.literalPersonal.values()].map(value => ({ id: value.recordId, owner: { kind: "body" as const, resource: value.resource, reference: this.personalReferences.get(value.resource) }, slot: "literal-pending", origin: { baseLength: 0, pieces: [], detached: value.text ? [{ id: value.inputId, revision: value.revision, text: value.text }] : [], revision: value.revision } })),
-        ];
+            editors.push(this.editor);
+        return this.personalInput.records(editors);
     }
     /** Bind a staged session's verified identity before its first author input.
      * A retained producer never changes the owner of already collected text. */
     personalInputReference(resource: string, reference: string): void {
-        const prior = this.personalReferences.get(resource);
-        if (!/^weftext-node:\/\//.test(reference) || prior && prior !== reference)
-            throw new UiError(uiMessage("hostedDraftState.authorizedIdentityMismatch"));
-        this.personalReferences.set(resource, reference);
+        this.personalInput.bindReference(resource, reference);
     }
-    async beginPersonalSave(operationId: string, submitted: string): Promise<void> {
-        const editor = this.editor, resource = this.resource, sessionId = this.sessionId;
-        if (!editor || this.paused || this.composing)
-            throw new UiError(uiMessage("hostedEditor.saveInputUnsettled"));
-        const identity = this.editorIdentities.get(editor), previous = identity?.saveRoute;
-        if (!identity || previous && (previous.operationId !== operationId || previous.resource !== resource))
-            throw new UiError(uiMessage("hostedEditor.saveEditorChanged"));
-        // The operation route is captured independently of the input's immutable
-        // original owner. A later alias can route a new save, never an old one.
-        identity.saveRoute = { operationId, resource };
-        try {
-            await editor.beginPersonalSave(operationId, submitted);
-        }
-        catch (error) {
-            if (editor.personalInput().candidate?.operationId !== operationId && identity.saveRoute?.operationId === operationId)
-                identity.saveRoute = undefined;
-            throw error;
-        }
-        if (this.editor !== editor || this.resource !== resource || this.sessionId !== sessionId || this.paused) {
-            editor.settlePersonalSave(operationId, false);
-            if (identity.saveRoute?.operationId === operationId) identity.saveRoute = undefined;
-            throw new UiError(uiMessage("hostedEditor.saveEditorChanged"));
-        }
+    beginPersonalSave(operationId: string, submitted: string): Promise<void> {
+        return this.personalInput.beginSave(
+            () => ({ editor: this.editor, resource: this.resource, sessionId: this.sessionId, paused: this.paused }),
+            () => this.composing, operationId, submitted,
+        );
     }
     settlePersonalSave(operationId: string, committed: boolean): void {
-        this.editor?.settlePersonalSave(operationId, committed);
-        if (this.editor) {
-            const identity = this.editorIdentities.get(this.editor);
-            if (identity?.saveRoute?.operationId === operationId) identity.saveRoute = undefined;
-        }
-        for (const saved of this.retained.values()) {
-            saved.editor.settlePersonalSave(operationId, committed);
-            const identity = this.editorIdentities.get(saved.editor);
-            if (identity?.saveRoute?.operationId === operationId) identity.saveRoute = undefined;
-        }
+        const editors = this.editor ? [this.editor] : [];
+        for (const saved of this.retained.values())
+            editors.push(saved.editor);
+        this.personalInput.settleSave(editors, operationId, committed);
     }
     restorePersonalInput(value: string, origin: InputOrigin, baseHash: string, basis: EmbeddedQueryBasis): void {
         if (!this.editor || this.blocked || this.paused || this.composing || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
@@ -284,11 +234,8 @@ export class HostedEditor {
     rebindResourceAlias(resource: string): void {
         if (!this.editor || !this.paused)
             throw new UiError(uiMessage("hostedEditor.aliasRebindRequiresPausedEditor"));
-        const identity = this.editorIdentities.get(this.editor);
-        if (!identity || this.personalReferences.get(resource) !== identity.personalOwner.reference)
-            throw new UiError(uiMessage("hostedDraftState.authorizedIdentityMismatch"));
+        this.personalInput.rebindAlias(this.editor, resource);
         this.resource = resource;
-        identity.resource = resource;
     }
     select(from: number, to: number): void { this.editor?.select(from, to); }
     selectSourceRange(from: number, to: number): void {
@@ -372,7 +319,7 @@ export class HostedEditor {
     }
     open(sessionId: string, resource: string, source: string, inputId?: string): void {
         this.checkNavigationCapacity(resource);
-        if (!this.personalReferences.has(resource))
+        if (this.personalInput.reference(resource) === undefined)
             throw new UiError(uiMessage("hostedShell.noteAuthorizedStableIdentityMissing"));
         this.paused = false;
         // Reopening the same retained draft changes its Base/session, not Undo.
@@ -406,35 +353,18 @@ export class HostedEditor {
                     saved.editor.destroy();
                 }
                 this.editor = new SourceEditor(source, () => { this.queries?.invalidate(); this.changed(); this.schedule(); }, this.save, () => this.queryHost?.personalInputChanged?.(), inputId);
-                const editor = this.editor, identity = {
-                    resource,
-                    personalOwner: Object.freeze({ kind: "body" as const, resource, reference: this.personalReferences.get(resource)! }),
-                };
-                this.editorIdentities.set(editor, identity);
+                const editor = this.editor, identity = this.personalInput.mount(editor, resource);
                 this.writing = new WritingController({ editor,
                     authorInputs: () => {
                         const sessionId = this.sessionId, resource = identity.resource;
-                        return this.queryHost?.authorInputs?.({ kind: "body", resource, reference: this.personalReferences.get(resource) }, () => this.editor === editor && this.sessionId === sessionId && this.resource === resource && identity.resource === resource && !this.paused, undefined, () => editor.generation);
+                        return this.queryHost?.authorInputs?.({ kind: "body", resource, reference: this.personalInput.reference(resource) }, () => this.editor === editor && this.sessionId === sessionId && this.resource === resource && identity.resource === resource && !this.paused, undefined, () => editor.generation);
                     },
                     refreshMap: basis => this.requests.request<unknown>("editor/map", basis, { policy: "currentDocument" }).then(value => decodeEditorMapResponse(value, basis.serial)),
                     basis: () => ({ sessionId: this.sessionId, source: editor.source, serial: editor.generation }),
                     editable: () => this.editor === editor && !this.blocked && this.mode !== "read",
                     request: request => this.requestEdit(request), onError: this.error,
                     onPendingSource: () => { editor.markAuthorInput(); this.queries?.invalidate(); this.changed(); }, onApplied: () => this.schedule(50),
-                    onPersonalInput: (id, text, revision) => {
-                        const resource = identity.resource, key = JSON.stringify([resource, id]);
-                        // A new authorized alias owns new input; earlier records retain their original owner.
-                        const recordId = this.literalPersonal.get(key)?.recordId ?? personalInputId();
-                        this.literalPersonal.set(key, { recordId, inputId: id, resource, text, revision });
-                        try {
-                            this.queryHost?.personalInputChanged?.();
-                        }
-                        catch (error) {
-                            this.error(error instanceof Error ? error : new Error(String(error)));
-                        }
-                        if (!text)
-                            this.literalPersonal.delete(key);
-                    },
+                    onPersonalInput: (id, text, revision) => this.personalInput.publishLiteral(identity.resource, id, text, revision),
                     onState: () => {
                         this.deferredPaint.flush(() => this.editor === editor ? this.paintBasis() : undefined, () => !!this.writing?.retainInput || !!this.editor?.composing, () => this.paint());
                     },
@@ -446,7 +376,7 @@ export class HostedEditor {
                         queryResultScope: "hosted",
                         authorInputs: () => {
                         const sessionId = this.sessionId, resource = identity.resource;
-                        return this.queryHost?.authorInputs?.({ kind: "body", resource, reference: this.personalReferences.get(resource) }, () => this.editor === editor && this.sessionId === sessionId && this.resource === resource && identity.resource === resource && !this.paused, undefined, () => editor.generation);
+                        return this.queryHost?.authorInputs?.({ kind: "body", resource, reference: this.personalInput.reference(resource) }, () => this.editor === editor && this.sessionId === sessionId && this.resource === resource && identity.resource === resource && !this.paused, undefined, () => editor.generation);
                     },
                         catalog: async () => (await this.requests.request<{
                             formSchema?: import("./data-panel").DataSchema;
@@ -519,8 +449,7 @@ export class HostedEditor {
                 saved.editor.destroy();
             }
             this.retained.clear();
-            this.personalReferences.clear();
-            this.literalPersonal.clear();
+            this.personalInput.clear();
         }
         this.restoredView = undefined;
         this.authoringAssets.invalidate();

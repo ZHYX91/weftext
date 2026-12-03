@@ -5,6 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { EmbeddedQueryController, queryBasisWire } from "./embedded-query";
 import { applySourcePatches } from "./editor";
+import { HostedEditorPersonalInput } from "./hosted-editor-personal-input";
 import { UiError, message as uiMessage } from "./ui-locale";
 
 function producer(file: string, name: string): string {
@@ -22,7 +23,7 @@ const hostedNavigation=ts.transpileModule(`class Producer {
  ${producer("./hosted-editor.ts","compile")}
 }`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
 
-function mountedHostedNavigation() {
+function mountedHostedNavigation(qualifiedTarget = true) {
  const frames:(()=>void)[]=[],canvas={scrollTop:0},flow={scrollTop:0},inputId=crypto.randomUUID();
  const editor=(source:string)=>({source,generation:0,syntaxBasis:()=>({}),tokens(){},clearTokens(){},clearReveal(){},readOnly(_value:boolean){},
   view:{scrollDOM:{scrollTop:0},focus(){}}});
@@ -31,7 +32,8 @@ function mountedHostedNavigation() {
   decodeEditorMapResponse:(value:unknown)=>value,retireDocumentNotes(){},requestAnimationFrame:(callback:()=>void)=>frames.push(callback)});
  vm.runInContext(hostedNavigation,context);
  const prototype=vm.runInContext("Producer.prototype",context);
- const owner:any={editor:undefined,resource:"",sessionId:"",generation:0,mode:"styled",authorInputId:inputId,flow,personalReferences:new Map(),
+ const owner:any={editor:undefined,resource:"",sessionId:"",generation:0,mode:"styled",authorInputId:inputId,flow,
+  personalInput:new HostedEditorPersonalInput(()=>{},error=>{throw error;}),
   retained:new Map([["B",{editor:second,writing:secondWriting,mode:"styled",scroll:70,sourceScroll:60,surfaceScrollTop:600}]]),
   fonts:{ensureDefaults:async()=>{}},paint(){},schedule(){},checkNavigationCapacity(){},preparePersonalNumbering:async()=>{},
   clear(clearRetained:boolean){assert.equal(clearRetained,false);this.editor=undefined;this.writing=undefined;this.queries=undefined;this.resource="";this.sessionId="";this.restoredView=undefined;},
@@ -39,7 +41,7 @@ function mountedHostedNavigation() {
   error(error:Error){throw error;}};
  prototype.attachScrollHost.call(owner,canvas);
  prototype.personalInputReference.call(owner,"A","weftext-node://workspace/node-A");
- prototype.personalInputReference.call(owner,"B","weftext-node://workspace/node-B");
+ if(qualifiedTarget)prototype.personalInputReference.call(owner,"B","weftext-node://workspace/node-B");
  Object.assign(owner,{editor:first,writing:firstWriting,resource:"A",sessionId:"session-A"});
  const open=(session:string,resource:string,source:string)=>prototype.open.call(owner,session,resource,source);
  const compile=()=>prototype.compile.call(owner) as Promise<void>;
@@ -47,9 +49,8 @@ function mountedHostedNavigation() {
 }
 
 test("a hosted editor refuses to mount any target whose stable input owner has not been qualified",()=>{
- const {owner,first,open}=mountedHostedNavigation();
- owner.personalReferences.delete("B");
- assert.throws(()=>open("session-B","B","original B draft 😀"));
+ const {owner,first,open}=mountedHostedNavigation(false);
+ assert.throws(()=>open("session-B","B","original B draft 😀"),UiError);
  assert.equal(owner.editor,first);assert.equal(owner.resource,"A");assert.equal(owner.retained.size,1);
 });
 
