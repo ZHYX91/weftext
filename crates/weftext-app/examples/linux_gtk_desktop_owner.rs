@@ -28,6 +28,13 @@ fn viewer_wire(wire: &[u8]) -> bool {
         && serde_json::from_slice::<Intent>(wire).is_ok_and(|call| viewer_call(call.kind))
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn business_not_submitted(error: weftext_app::local_service::native::DispatchError) -> bool {
+    use weftext_app::local_service::native::DispatchError::*;
+    // A duplicate request ID or lost capability cannot attest the original call.
+    matches!(error, RequestBusy | OperationUnavailable | AuthorFrozen)
+}
+
 #[cfg(target_os = "linux")]
 #[path = "linux_gtk_desktop_owner/author.rs"]
 mod author;
@@ -235,8 +242,10 @@ mod desktop {
         if owner.author.is_none() && !super::viewer_wire(wire) {
             return 2;
         }
-        let Ok(call) = owner.host.dispatch(&owner.surface, wire) else {
-            return 0;
+        let call = match owner.host.dispatch(&owner.surface, wire) {
+            Ok(call) => call,
+            Err(error) if super::business_not_submitted(error) => return 3,
+            Err(_) => return 0,
         };
         let context_address = context.expose_provenance();
         owner.runtime.spawn(async move {
@@ -276,7 +285,7 @@ mod desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{viewer_call, viewer_wire};
+    use super::{business_not_submitted, viewer_call, viewer_wire};
     use weftext_app::client_protocol::CallKind::*;
 
     #[test]
@@ -305,5 +314,23 @@ mod tests {
         assert!(!viewer_wire(br#"{"kind":"save","bodyBase64":"e30="}"#));
         assert!(!viewer_wire(br#"{"kind":"render","kind":"save"}"#));
         assert!(!viewer_wire(br#"{"kind":"save","kind":"render"}"#));
+    }
+
+    #[test]
+    fn only_qualified_pre_dispatch_refusals_prove_no_submission() {
+        use weftext_app::local_service::native::DispatchError::*;
+        for refusal in [RequestBusy, OperationUnavailable, AuthorFrozen] {
+            assert!(business_not_submitted(refusal), "{refusal:?}");
+        }
+        for unknown in [
+            HostClosing,
+            OwnerUnavailable,
+            SurfaceUnavailable,
+            EnvelopeInvalid,
+            RequestAlreadyActive,
+            ResultUnknown,
+        ] {
+            assert!(!business_not_submitted(unknown), "{unknown:?}");
+        }
     }
 }

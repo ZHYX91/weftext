@@ -51,8 +51,8 @@ typedef struct {
     WebKitUserMessage *message;
     GBytes *reply;
     GBytes *event;
+    const gchar *refusal;
     gboolean business;
-    gboolean excluded;
     gboolean retired;
 } Pending;
 
@@ -98,9 +98,9 @@ static gboolean exact_frame(Viewer *viewer, GVariant *packet)
            !g_strcmp0(uri, WF_ENTRY) && !g_strcmp0(nonce, viewer->nonce) && g_uuid_string_is_valid(epoch);
 }
 
-static void rejected(WebKitUserMessage *message)
+static void status_reply(WebKitUserMessage *message, const gchar *name)
 {
-    webkit_user_message_send_reply(message, webkit_user_message_new("wf-gtk-rejected", NULL));
+    webkit_user_message_send_reply(message, webkit_user_message_new(name, NULL));
 }
 
 static void deliver(gpointer opaque)
@@ -108,20 +108,19 @@ static void deliver(gpointer opaque)
     Pending *pending = opaque;
     Viewer *viewer = pending->viewer;
     gboolean current = !viewer->failed && (!viewer->closing || viewer->retired) && viewer->committed &&
-        viewer->bound_frame && g_variant_equal(pending->frame, viewer->bound_frame);
+        viewer->bound_frame && g_variant_equal(pending->frame, viewer->bound_frame) &&
+        exact_frame(viewer, pending->frame);
     if (pending->message && current) {
         if (pending->reply) {
             GVariant *bytes = g_variant_new_from_bytes(G_VARIANT_TYPE("ay"), pending->reply, TRUE);
             webkit_user_message_send_reply(pending->message, webkit_user_message_new("wf-gtk-reply", bytes));
             if (pending->business)
                 viewer->business_replied = TRUE;
-        } else if (pending->excluded) {
-            webkit_user_message_send_reply(pending->message, webkit_user_message_new("wf-gtk-read-only", NULL));
         } else {
-            rejected(pending->message);
+            status_reply(pending->message, pending->refusal ? pending->refusal : "wf-gtk-rejected");
         }
     } else if (pending->message) {
-        rejected(pending->message);
+        status_reply(pending->message, "wf-gtk-rejected");
     }
     if (pending->event && current) {
         GVariant *bytes = g_variant_new_from_bytes(G_VARIANT_TYPE("ay"), pending->event, TRUE);
@@ -234,7 +233,7 @@ static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer 
     GVariant *parameters = webkit_user_message_get_parameters(event);
     const gchar *name = webkit_user_message_get_name(event);
     if (viewer->closing || view != viewer->view || !parameters) {
-        rejected(event);
+        status_reply(event, "wf-gtk-rejected");
         return TRUE;
     }
     if (!strcmp(name, "wf-gtk-bound") && g_variant_is_of_type(parameters, G_VARIANT_TYPE(WF_FRAME)) &&
@@ -244,19 +243,23 @@ static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer 
         return TRUE;
     }
     gboolean author = viewer->author && !strcmp(name, "wf-gtk-author");
-    guint pending_for_kind = author ? viewer->pending - viewer->business_pending : viewer->business_pending;
     if ((!author && strcmp(name, "wf-gtk-call")) || !viewer->committed || !viewer->bound_frame ||
-        pending_for_kind >= WF_REQUESTS || !g_variant_is_of_type(parameters, G_VARIANT_TYPE(WF_CALL))) {
-        rejected(event);
+        !g_variant_is_of_type(parameters, G_VARIANT_TYPE(WF_CALL))) {
+        status_reply(event, "wf-gtk-rejected");
         return TRUE;
     }
     g_autoptr(GVariant) frame = g_variant_get_child_value(parameters, 0);
     g_autoptr(GVariant) wire = g_variant_get_child_value(parameters, 1);
     gsize length = 0;
     const void *bytes = g_variant_get_fixed_array(wire, &length, 1);
-    if (!g_variant_equal(viewer->bound_frame, frame) || !bytes || !length ||
+    if (!g_variant_equal(viewer->bound_frame, frame) || !exact_frame(viewer, frame) || !bytes || !length ||
         length > (author ? WF_AUTHOR_BYTES : WF_INPUT_BYTES)) {
-        rejected(event);
+        status_reply(event, "wf-gtk-rejected");
+        return TRUE;
+    }
+    guint pending_for_kind = author ? viewer->pending - viewer->business_pending : viewer->business_pending;
+    if (pending_for_kind >= WF_REQUESTS) {
+        status_reply(event, author ? "wf-gtk-rejected" : "wf-gtk-not-submitted");
         return TRUE;
     }
     Pending *pending = new_pending(viewer, frame, event, !author);
@@ -264,7 +267,10 @@ static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer 
         ? wf_gtk_owner_author_message(viewer->owner, bytes, length, author_on_runtime, pending)
         : wf_gtk_owner_submit(viewer->owner, bytes, length, reply_on_runtime, pending);
     if (submitted != 1) {
-        pending->excluded = submitted == 2;
+        if (!author && submitted == 2)
+            pending->refusal = "wf-gtk-read-only";
+        if (!author && submitted == 3)
+            pending->refusal = "wf-gtk-not-submitted";
         deliver(pending);
     }
     return TRUE;

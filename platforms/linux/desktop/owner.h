@@ -23,7 +23,8 @@ WfGtkOwner *wf_gtk_owner_open_managed(const char *profile, const char *enrollmen
 WfGtkBytes wf_gtk_owner_handshake(const WfGtkOwner *owner);
 WfGtkBytes wf_gtk_owner_csp(void);
 int wf_gtk_owner_asset(const WfGtkOwner *owner, const char *path, WfGtkBytes *bytes, WfGtkBytes *media_type);
-/* Returns 1 for accepted, 2 for excluded viewer calls, or 0 for other rejection.
+/* Returns 1 for accepted, 2 for excluded viewer calls, 3 for a qualified
+ * request refused before dispatch, or 0 for other rejection.
  * Accepted calls complete once on the owner's runtime, with borrowed reply bytes.
  * The adapter retains its original context until completion and drains on the UI thread. */
 int wf_gtk_owner_submit(const WfGtkOwner *owner, const uint8_t *wire, size_t length,

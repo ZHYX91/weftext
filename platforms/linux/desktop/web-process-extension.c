@@ -120,6 +120,8 @@ static void reply_arrived(GObject *source, GAsyncResult *result, gpointer opaque
             }
         } else if (!g_strcmp0(name, "wf-gtk-read-only") && !wire) {
             complete(delivery->reject, "nativeLocalReadOnly");
+        } else if (!delivery->author && !g_strcmp0(name, "wf-gtk-not-submitted") && !wire) {
+            complete(delivery->reject, "nativeLocalNotSubmitted");
         } else {
             complete(delivery->reject, "nativeLocalResultUnknown");
         }
