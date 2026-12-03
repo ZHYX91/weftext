@@ -220,6 +220,23 @@ async fn original_status_media_and_binary_body_are_preserved_with_a_delivery_bud
 }
 
 #[test]
+fn settled_read_makes_only_the_original_source_openable() {
+    let capabilities = NativeSettledReadRequest {
+        original_open: false,
+    };
+    let selected = NativeSettledReadRequest {
+        original_open: true,
+    };
+    for &(kind, _) in NATIVE_CALLS {
+        assert_eq!(capabilities.offers(kind), kind == CallKind::Capabilities);
+        assert_eq!(
+            selected.offers(kind),
+            matches!(kind, CallKind::Capabilities | CallKind::Open)
+        );
+    }
+}
+
+#[test]
 fn author_mode_offers_only_existing_calls_for_its_initial_document() {
     use CallKind::*;
     let calls: Vec<_> = NATIVE_CALLS

@@ -295,6 +295,8 @@ pub enum RecoveryIdentity {
         handle_type: i32,
         handle: Vec<u8>,
     },
+    #[serde(skip)]
+    AndroidPrivate,
 }
 impl From<&FileIdentity> for RecoveryIdentity {
     fn from(identity: &FileIdentity) -> Self {
@@ -317,6 +319,7 @@ impl From<&FileIdentity> for RecoveryIdentity {
                 handle_type: *handle_type,
                 handle: handle.clone(),
             },
+            FileIdentity::AndroidPrivate { .. } => Self::AndroidPrivate,
         }
     }
 }

@@ -6,21 +6,24 @@
 
 use weftext_app::client_protocol::{CallKind, MAX_WIRE_BYTES};
 
-fn read_call(kind: CallKind) -> bool {
-    matches!(kind, CallKind::Capabilities)
+fn read_call(kind: CallKind, original_open: bool) -> bool {
+    kind == CallKind::Capabilities || (kind == CallKind::Open && original_open)
 }
 
-fn read_envelope(bytes: &[u8]) -> bool {
+fn read_envelope(bytes: &[u8]) -> Option<CallKind> {
     #[derive(serde::Deserialize)]
     struct Intent {
         kind: CallKind,
     }
 
-    bytes.len() <= MAX_WIRE_BYTES
-        && serde_json::from_slice::<Intent>(bytes).is_ok_and(|intent| read_call(intent.kind))
+    if bytes.len() > MAX_WIRE_BYTES {
+        return None;
+    }
+    let kind = serde_json::from_slice::<Intent>(bytes).ok()?.kind;
+    read_call(kind, true).then_some(kind)
 }
 
-fn retain_read_calls(contract: &mut serde_json::Value) {
+fn retain_read_calls(contract: &mut serde_json::Value, original_open: bool) {
     if let Some(calls) = contract
         .get_mut("calls")
         .and_then(serde_json::Value::as_array_mut)
@@ -28,14 +31,14 @@ fn retain_read_calls(contract: &mut serde_json::Value) {
         calls.retain(|call| {
             call.get("kind")
                 .and_then(|kind| serde_json::from_value::<CallKind>(kind.clone()).ok())
-                .is_some_and(read_call)
+                .is_some_and(|kind| read_call(kind, original_open))
         });
     }
 }
 
 #[cfg(target_os = "android")]
 mod android {
-    use super::{read_envelope, retain_read_calls};
+    use super::{read_call, read_envelope, retain_read_calls};
     use std::{
         collections::BTreeMap,
         ffi::{c_int, c_void},
@@ -161,7 +164,7 @@ mod android {
         let surface = owner.issue_surface().ok()?;
         let binding = serde_json::to_vec(surface.binding()).ok()?;
         let mut contract = serde_json::to_value(owner.surface_contract(&surface).ok()?).ok()?;
-        retain_read_calls(&mut contract);
+        retain_read_calls(&mut contract, owner.offers_android_original_open());
         let contract = serde_json::to_vec(&contract).ok()?;
         let id = registry.next()?;
         registry.surfaces.insert(
@@ -244,12 +247,15 @@ mod android {
         // SAFETY: the synchronous JNI caller owns this exact read-only
         // allocation for len bytes. Rust does not keep the foreign pointer.
         let original = unsafe { std::slice::from_raw_parts(original, len) };
-        if !read_envelope(original) {
+        let Some(kind) = read_envelope(original) else {
             return Status::IntentRejected as c_int;
-        }
+        };
         let Some(issued) = find(id) else {
             return Status::Unavailable as c_int;
         };
+        if !read_call(kind, issued.owner.offers_android_original_open()) {
+            return Status::IntentRejected as c_int;
+        }
         let accepted = match issued.owner.dispatch(&issued.surface, original) {
             Ok(call) => call,
             Err(error) => return Status::from(error) as c_int,
@@ -314,13 +320,18 @@ mod tests {
             "noteCreate",
             "libraryCreate",
             "libraryInspect",
-            "open",
             "render",
         ] {
-            assert!(!read_envelope(format!(r#"{{"kind":"{kind}"}}"#).as_bytes()));
+            assert!(read_envelope(format!(r#"{{"kind":"{kind}"}}"#).as_bytes()).is_none());
         }
-        assert!(read_envelope(br#"{"kind":"capabilities"}"#));
-        assert!(!read_envelope(br#"{"kind":"capabilities","kind":"save"}"#));
+        assert_eq!(
+            read_envelope(br#"{"kind":"capabilities"}"#),
+            Some(CallKind::Capabilities)
+        );
+        assert_eq!(read_envelope(br#"{"kind":"open"}"#), Some(CallKind::Open));
+        assert!(!read_call(CallKind::Open, false));
+        assert!(read_call(CallKind::Open, true));
+        assert!(read_envelope(br#"{"kind":"capabilities","kind":"save"}"#).is_none());
     }
 
     #[test]
@@ -331,7 +342,13 @@ mod tests {
             "calls": [{"kind": "capabilities"}, {"kind": "draftPersist"}, {"kind": "libraryInspect"},
                       {"kind": "open"}, {"kind": "futureWrite"}]
         });
-        retain_read_calls(&mut contract);
+        let mut original_source = contract.clone();
+        retain_read_calls(&mut original_source, true);
+        assert_eq!(
+            original_source["calls"],
+            serde_json::json!([{"kind": "capabilities"}, {"kind": "open"}])
+        );
+        retain_read_calls(&mut contract, false);
         assert_eq!(contract["binding"]["ownerId"], "original-owner");
         assert_eq!(
             contract["calls"],

@@ -754,6 +754,29 @@ impl Core {
         no_backup_coordinates: PathBuf,
         original: android_storage::AndroidEmptyJournalProfile,
     ) -> Result<(Self, PathBuf)> {
+        Self::open_android_read_profile(
+            no_backup_coordinates,
+            backend::android::settled::OriginalProfile::Empty(original),
+        )
+    }
+
+    /// Admit exactly one previously selected app-private Typst source.
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub fn open_android_original_source(
+        no_backup_coordinates: PathBuf,
+        original: android_storage::AndroidOriginalSource,
+    ) -> Result<(Self, PathBuf)> {
+        Self::open_android_read_profile(
+            no_backup_coordinates,
+            backend::android::settled::OriginalProfile::Source(original),
+        )
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    fn open_android_read_profile(
+        no_backup_coordinates: PathBuf,
+        original: backend::android::settled::OriginalProfile,
+    ) -> Result<(Self, PathBuf)> {
         let backend = BackendContext::android_settled(no_backup_coordinates, original)?;
         let path = backend.android_profile_coordinates().to_path_buf();
         let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
@@ -873,16 +896,24 @@ impl Core {
         drop(original);
         Ok(core)
     }
-    pub fn open(
-        &mut self,
-        path: impl AsRef<Path>,
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    fn read_document_source(
+        &self,
+        path: &Path,
         root: Option<PathBuf>,
-    ) -> Result<OpenedDocument> {
-        let path = absolute_path(path.as_ref())?;
-        check_typ(&path)?;
-        self.check_pending(&path)?;
-        let mut root =
-            absolute_path(&root.unwrap_or_else(|| path.parent().unwrap().to_path_buf()))?;
+    ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
+        self.backend
+            .read_android_original_source(path, root.as_deref())
+    }
+
+    #[cfg(not(all(target_os = "android", feature = "android-settled-read")))]
+    fn read_document_source(
+        &self,
+        path: &Path,
+        root: Option<PathBuf>,
+    ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
+        self.check_pending(path)?;
+        let root = absolute_path(&root.unwrap_or_else(|| path.parent().unwrap().to_path_buf()))?;
         if !path.starts_with(&root) {
             return Err(CoreError::new(
                 "outsideRoot",
@@ -891,10 +922,20 @@ impl Core {
         }
         self.backend.check_path(&root)?;
         self.actor_library_for_root(&root)?;
-        let guard = ParentGuard::acquire(&self.backend, &path)?;
+        let guard = ParentGuard::acquire(&self.backend, path)?;
         let mut file = guard.open_file(false, false)?;
         let bytes = read_source(&mut file)?;
-        let observed = stamp(&file)?;
+        Ok((root, bytes, stamp(&file)?))
+    }
+
+    pub fn open(
+        &mut self,
+        path: impl AsRef<Path>,
+        root: Option<PathBuf>,
+    ) -> Result<OpenedDocument> {
+        let path = absolute_path(path.as_ref())?;
+        check_typ(&path)?;
+        let (mut root, bytes, observed) = self.read_document_source(&path, root)?;
         self.check_pending_identity(&observed.identity)?;
         let bound = self.admitted_binding(&observed.identity)?;
         if let Some(birth) = &bound
@@ -928,7 +969,14 @@ impl Core {
         self.actor_library_for_root(&root)?;
         let source = decode(&bytes)?;
         let info = weftext_engine::inspect(&source);
-        let workspace = self.workspace(&root)?;
+        // Android's exact source admission already proved that the original
+        // library has no managed workspace marker, without following paths.
+        let read_only = cfg!(all(target_os = "android", feature = "android-settled-read"));
+        let workspace = if read_only {
+            None
+        } else {
+            self.workspace(&root)?
+        };
         let candidate = is_canonical(&path);
         let admitted = if let Some(binding) = &bound {
             Some(binding.node_id.clone())
@@ -956,31 +1004,44 @@ impl Core {
         };
         let session_id = fresh();
         let base_id = fresh();
-        let file_scope = self.capture_file_save_scope(&path);
-        let (draft, draft_placement_pending) = if file_scope.is_ok() {
-            self.read_relocated_draft_with_identity(&path, &observed.identity)?
+        let file_scope = if read_only {
+            Err(CoreError::new(
+                "unsupportedPlatform",
+                UiMessage::error_core_backend_descriptor_authority_required(),
+            ))
         } else {
-            (None, true)
+            self.capture_file_save_scope(&path)
         };
-        let original_witness = draft.as_ref().map(Draft::witness).transpose()?;
-        let draft = if let Some(original) = draft {
-            let normalized = self.normalize_inactive_baselines(&original)?;
-            if let Some(next) = &normalized
-                && Some(next.witness()?) != original_witness
-            {
-                self.store_draft(next)?;
-            }
-            normalized
+        let (draft, draft_witness, draft_placement_pending) = if read_only {
+            // The private reader requires the retained Draft namespaces to
+            // be empty. This branch never reads or normalizes stored Drafts.
+            (None, None, false)
+        } else if file_scope.is_ok() {
+            let (draft, placement_pending) =
+                self.read_relocated_draft_with_identity(&path, &observed.identity)?;
+            let original_witness = draft.as_ref().map(Draft::witness).transpose()?;
+            let draft = if let Some(original) = draft {
+                let normalized = self.normalize_inactive_baselines(&original)?;
+                if let Some(next) = &normalized
+                    && Some(next.witness()?) != original_witness
+                {
+                    self.store_draft(next)?;
+                }
+                normalized
+            } else {
+                None
+            };
+            // All-consumed baselines can stay as their durable projection
+            // until a real persist replaces it. Retain the first ACK witness.
+            let witness = draft
+                .as_ref()
+                .map(Draft::witness)
+                .transpose()?
+                .or(original_witness);
+            (draft, witness, placement_pending)
         } else {
-            None
+            (None, None, true)
         };
-        // All-consumed baselines can stay as their durable projection until a
-        // real persist replaces it. Retain its exact witness for that first ACK.
-        let draft_witness = draft
-            .as_ref()
-            .map(Draft::witness)
-            .transpose()?
-            .or(original_witness);
         let draft = draft
             .filter(|d| d.source != source || !d.alternatives.is_empty())
             .filter(|d| {
@@ -2000,7 +2061,7 @@ fn check_size(bytes: &[u8]) -> Result<()> {
         Ok(())
     }
 }
-fn read_source(file: &mut backend::BoundFile) -> Result<Vec<u8>> {
+fn read_source(file: &mut (impl Read + Seek)) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     file.seek(SeekFrom::Start(0))?;
     file.take(MAX_SOURCE_BYTES as u64 + 1)

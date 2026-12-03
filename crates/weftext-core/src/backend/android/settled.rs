@@ -2,19 +2,34 @@
 use super::*;
 use crate::{
     CoreError, Result,
-    backend::{BoundFile, EntryMetadata, FileIdentity, SizedDirectoryEntries},
+    backend::{BoundFile, EntryMetadata, FileIdentity, FileStamp, SizedDirectoryEntries},
 };
-use std::{path::PathBuf, sync::Arc};
+use std::{os::unix::fs::MetadataExt, path::PathBuf, sync::Arc};
 use weftext_messages::UiMessage;
+
+pub(crate) enum OriginalProfile {
+    Empty(AndroidEmptyJournalProfile),
+    Source(AndroidOriginalSource),
+}
+
+impl OriginalProfile {
+    fn profile(&self) -> &AndroidEmptyJournalProfile {
+        match self {
+            Self::Empty(profile) => profile,
+            Self::Source(source) => source.profile(),
+        }
+    }
+}
 
 pub(crate) struct SettledRead {
     root: PathBuf,
-    original: AndroidEmptyJournalProfile,
+    original: OriginalProfile,
 }
 
 impl SettledRead {
-    pub(crate) fn admit(no_backup: PathBuf, original: AndroidEmptyJournalProfile) -> Result<Self> {
+    pub(crate) fn admit(no_backup: PathBuf, original: OriginalProfile) -> Result<Self> {
         if !no_backup.is_absolute()
+            || no_backup.to_str().is_none()
             || no_backup.as_os_str().as_bytes()[1..]
                 .split(|byte| *byte == b'/')
                 .any(|part| name_component(part).is_err())
@@ -24,13 +39,52 @@ impl SettledRead {
                 UiMessage::error_absolute_path_required(),
             ));
         }
-        original.verify()?;
+        match &original {
+            OriginalProfile::Empty(profile) => profile.verify()?,
+            OriginalProfile::Source(source) => drop(source.open_fd()?),
+        }
         let root = no_backup.join(OsStr::from_bytes(PROFILE_LEAF.to_bytes()));
         Ok(Self { root, original })
     }
 
     pub(crate) fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub(crate) fn read_original_source(
+        &self,
+        path: &Path,
+        root: Option<&Path>,
+    ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
+        let OriginalProfile::Source(source) = &self.original else {
+            return Err(read_scope());
+        };
+        let library = self
+            .root
+            .join(OsStr::from_bytes(source::LIBRARY.to_bytes()));
+        if path.as_os_str() != library.join(source.leaf()).as_os_str()
+            || root.map(Path::as_os_str) != Some(library.as_os_str())
+        {
+            return Err(CoreError::new(
+                "outsideRoot",
+                UiMessage::error_source_outside_selected_root(),
+            ));
+        }
+
+        let mut file = source.open_fd()?;
+        let before = source_stamp(&file, source)?;
+        let bytes = crate::read_source(&mut file)?;
+        let reopened = source.open_fd()?;
+        if source_stamp(&file, source)? != before
+            || source_stamp(&reopened, source)? != before
+            || before.size != bytes.len() as u64
+        {
+            return Err(CoreError::new(
+                "sourceIdentityChanged",
+                UiMessage::error_core_original_delivery_original_open_file_unavailable(),
+            ));
+        }
+        Ok((library, bytes, before))
     }
 
     pub(crate) fn check_path(&self, path: &Path) -> Result<()> {
@@ -47,7 +101,7 @@ impl SettledRead {
                 .split(|byte| *byte == b'/')
                 .try_for_each(|part| name_component(part).map(|_| ()))?;
         }
-        self.original.verify()?;
+        self.original.profile().verify()?;
         Ok(())
     }
 
@@ -56,7 +110,7 @@ impl SettledRead {
         let relative = path
             .strip_prefix(&self.root)
             .expect("checked profile coordinate");
-        let original = &self.original.profile;
+        let original = &self.original.profile().profile;
         let mut fd = original.directory.try_clone()?;
         if !relative.as_os_str().is_empty() {
             for part in relative.as_os_str().as_bytes().split(|byte| *byte == b'/') {
@@ -67,6 +121,28 @@ impl SettledRead {
         }
         Ok(fd)
     }
+}
+
+fn source_stamp(file: &File, source: &AndroidOriginalSource) -> Result<FileStamp> {
+    let metadata = file.metadata()?;
+    let modified = u64::try_from(metadata.mtime())
+        .ok()
+        .and_then(|seconds| seconds.checked_mul(1_000_000_000))
+        .and_then(|base| {
+            let nanos = u64::try_from(metadata.mtime_nsec()).ok()?;
+            (nanos < 1_000_000_000).then_some(())?;
+            base.checked_add(nanos)
+        })
+        .ok_or_else(read_scope)?;
+    let (profile_token, source_token) = source.enrollment_tokens();
+    Ok(FileStamp {
+        identity: FileIdentity::AndroidPrivate {
+            profile_token,
+            source_token,
+        },
+        modified,
+        size: metadata.len(),
+    })
 }
 
 pub(crate) struct ParentGuard {
@@ -112,7 +188,7 @@ impl ParentGuard {
             return Err(read_scope());
         }
         self.original_directory()?;
-        require_same_file(&self.directory, &self.owner.original.journal)?;
+        require_same_file(&self.directory, &self.owner.original.profile().journal)?;
         require_empty_directory(&self.directory)?;
         Ok((Vec::new(), true))
     }
@@ -131,7 +207,7 @@ impl ParentGuard {
             return Err(read_scope());
         }
         self.original_directory()?;
-        let file = self.owner.original.instance.try_clone()?;
+        let file = self.owner.original.profile().instance.try_clone()?;
         BoundFile::bind(file, None, OsStr::from_bytes(self.leaf.to_bytes()))
     }
 

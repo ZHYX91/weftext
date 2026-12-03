@@ -802,10 +802,18 @@ fn bootstrap_reply(
 }
 async fn open(
     State(state): State<AppState>,
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))] settled: Option<
+        axum::Extension<local_service::native::NativeSettledReadRequest>,
+    >,
     RequestJson(req): RequestJson<OpenRequest>,
 ) -> ApiResult {
     let doc = value(
         core_call(&state, move |c| match req {
+            #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+            OpenRequest::Session(_) if settled.is_some() => Err(CoreError::new(
+                "outsideRoot",
+                UiMessage::error_source_outside_selected_root(),
+            )),
             OpenRequest::Session(req) => c.reopen_local_session(&req.session_id),
             OpenRequest::Path(req) => c.open(req.path, req.root),
         })

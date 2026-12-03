@@ -16,6 +16,10 @@ use std::path::Path;
 
 #[cfg(feature = "android-settled-read")]
 pub(crate) mod settled;
+#[cfg(feature = "android-settled-read")]
+mod source;
+#[cfg(feature = "android-settled-read")]
+pub use source::{AndroidOriginalSource, AndroidOriginalSourceSelection};
 
 // Android filesystem app IDs, including secondary users and work profiles.
 const APP_ID_OFFSET: u32 = 100_000;
@@ -353,7 +357,7 @@ fn require_same_file(current: &File, original: &File) -> io::Result<()> {
     let current = current.metadata()?;
     let original = original.metadata()?;
     if current.dev() != original.dev() || current.ino() != original.ino() {
-        return Err(denied("The enrolled Android directory changed"));
+        return Err(denied("The enrolled Android storage object changed"));
     }
     Ok(())
 }
@@ -399,7 +403,7 @@ fn require_empty_directory(directory: &File) -> io::Result<()> {
         if name != c"." && name != c".." {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "The original Android journal requires reconciliation",
+                "An original Android storage directory requires reconciliation",
             ));
         }
     }

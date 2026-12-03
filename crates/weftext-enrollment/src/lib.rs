@@ -17,6 +17,12 @@ pub enum PhysicalIdentity {
         handle_type: i32,
         handle: Vec<u8>,
     },
+    /// Transient identity inside an app-private Android read lease only.
+    #[serde(skip)]
+    AndroidPrivate {
+        profile_token: [u8; 16],
+        source_token: [u8; 16],
+    },
 }
 impl PhysicalIdentity {
     #[cfg(windows)]

@@ -13,6 +13,8 @@ translation_status: source
 
 在独占的 API 35 x86_64 模拟器上，`24d99a0` 收到原 App/Core 的实际 Capabilities 回包。夹具核验了原实例锁被持有时拒绝、关闭后重取、原 profile 重开，以及对过期绑定、错误令牌、非空日志和 Save 的拒绝。两个 ABI 均已构建。原 App 和模拟器已退出，夹具已卸载。[设备验收](https://github.com/ZHYX91/weftext/actions/runs/46998377908/job/143896960102)
 
+单独接纳的原件读取范围为一份 App 私有 Typst 稿件提供只读 Open。Core 要求先前已选择的准确路径和明确的根目录、原描述符所绑定的文件，以及原 Draft 目录为空。会话只在内存中使用 Android 身份。持久 journal 和 Draft 身份格式拒绝序列化它。`b2fad3b` 在独占 API 35 x86_64 模拟器上通过了实际 Kotlin/JNI/App/Core Open，回包包含准确原稿和新会话。其他路径、其他根目录以及会话重开均被拒绝。Save 和 Draft 持久化均拒绝，原稿和 Draft 证据保留，包及原进程均完成清退。两个 ABI 均已构建。[原件 Open 设备验收](https://github.com/ZHYX91/weftext/actions/runs/47005587224/job/143921162438)
+
 ## WebView 与生命周期
 
 `NativeHostActivity` 要求 Application 的实际 composition root 提供 `NativeSurfaceHost`。每次创建或进程恢复都产生新 surface generation 和新的消息对象，旧 WebView 历史、Core Session、授权、作者字节和结果回执不会塞入 Android Bundle。Bundle 仅保存滚动位置；草稿恢复必须来自原 Core 的持久记录。返回操作等待实际 owner 的草稿保留/关闭资格；Activity 退役只撤 UI 回包能力，不能取消 Core 已接受的作者提交。`onStop` 通知 owner，系统栏与真实 IME insets 由系统回调调整。

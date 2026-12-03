@@ -205,7 +205,7 @@ pub struct NativeLocalHost {
     state: AppState,
     router: Router,
     controlled_workers: Option<Transport>,
-    settled_read: bool,
+    settled_read: Option<NativeSettledReadRequest>,
     managed_save_ready: bool,
     admission: Arc<Mutex<Admission>>,
     native_work: work::Registry,
@@ -249,10 +249,37 @@ impl NativeLocalHost {
         no_backup_coordinates: PathBuf,
         original: weftext_core::android_storage::AndroidEmptyJournalProfile,
     ) -> io::Result<Self> {
-        Self::open_settled(move || {
-            weftext_core::Core::open_android_settled(no_backup_coordinates, original)
-        })
+        Self::open_settled(
+            NativeSettledReadRequest {
+                original_open: false,
+            },
+            move || weftext_core::Core::open_android_settled(no_backup_coordinates, original),
+        )
         .await
+    }
+
+    /// Start the same App and Core with one previously selected original
+    /// Android private source. Its surface may only open and read that source.
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub async fn open_android_original_source(
+        no_backup_coordinates: PathBuf,
+        original: weftext_core::android_storage::AndroidOriginalSource,
+    ) -> io::Result<Self> {
+        Self::open_settled(
+            NativeSettledReadRequest {
+                original_open: true,
+            },
+            move || {
+                weftext_core::Core::open_android_original_source(no_backup_coordinates, original)
+            },
+        )
+        .await
+    }
+
+    /// Whether the already admitted Android App owns the original Open scope.
+    #[cfg(target_os = "android")]
+    pub fn offers_android_original_open(&self) -> bool {
+        self.settled_read.is_some_and(|scope| scope.original_open)
     }
 
     /// Start the same Capabilities-only App service over the original leased
@@ -261,7 +288,13 @@ impl NativeLocalHost {
     pub async fn open_apple_settled(
         original: weftext_core::DarwinApfsReadLease,
     ) -> io::Result<Self> {
-        Self::open_settled(move || weftext_core::Core::open_apple_settled(original)).await
+        Self::open_settled(
+            NativeSettledReadRequest {
+                original_open: false,
+            },
+            move || weftext_core::Core::open_apple_settled(original),
+        )
+        .await
     }
 
     #[cfg(any(
@@ -269,6 +302,7 @@ impl NativeLocalHost {
         all(target_os = "macos", feature = "apple-settled-read")
     ))]
     async fn open_settled(
+        scope: NativeSettledReadRequest,
         open: impl FnOnce() -> weftext_core::Result<(weftext_core::Core, PathBuf)> + Send + 'static,
     ) -> io::Result<Self> {
         let mut owner = Self::open_with(None, move || {
@@ -276,7 +310,7 @@ impl NativeLocalHost {
             Ok((core, data, None))
         })
         .await?;
-        owner.settled_read = true;
+        owner.settled_read = Some(scope);
         Ok(owner)
     }
 
@@ -336,7 +370,7 @@ impl NativeLocalHost {
             state,
             router,
             controlled_workers,
-            settled_read: false,
+            settled_read: None,
             managed_save_ready: false,
             admission: Arc::new(Mutex::new(Admission {
                 open: true,
@@ -462,8 +496,8 @@ impl NativeLocalHost {
         if let Some(workers) = &self.controlled_workers {
             request.extensions_mut().insert(workers.clone());
         }
-        if self.settled_read {
-            request.extensions_mut().insert(NativeSettledReadRequest);
+        if let Some(scope) = self.settled_read {
+            request.extensions_mut().insert(scope);
         }
 
         // Register under the same lock that closes admission. A request still
@@ -515,7 +549,7 @@ impl NativeLocalHost {
         controlled: bool,
         author: bool,
     ) -> Result<SurfaceCall, DispatchError> {
-        if self.settled_read && kind != CallKind::Capabilities {
+        if self.settled_read.is_some_and(|scope| !scope.offers(kind)) {
             return Err(DispatchError::OperationUnavailable);
         }
         let profile = author.then_some(if self.managed_save_ready {
@@ -597,9 +631,17 @@ pub(crate) struct NativeBusinessRequest {
     pub(crate) controlled: bool,
 }
 
-/// The original App owner admitted only the settled Android read surface.
+/// The original App owner admitted a settled read surface.
 #[derive(Clone, Copy)]
-pub(crate) struct NativeSettledReadRequest;
+pub(crate) struct NativeSettledReadRequest {
+    original_open: bool,
+}
+
+impl NativeSettledReadRequest {
+    fn offers(self, kind: CallKind) -> bool {
+        kind == CallKind::Capabilities || self.original_open && kind == CallKind::Open
+    }
+}
 
 impl NativeBusinessRequest {
     pub(crate) fn permits_settlement(self, request_kind: &str) -> bool {

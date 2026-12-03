@@ -316,7 +316,7 @@ impl BackendContext {
     #[cfg(all(target_os = "android", feature = "android-settled-read"))]
     pub(crate) fn android_settled(
         no_backup_coordinates: PathBuf,
-        original: android::AndroidEmptyJournalProfile,
+        original: android::settled::OriginalProfile,
     ) -> Result<Self> {
         Ok(Self {
             android: std::sync::Arc::new(android::settled::SettledRead::admit(
@@ -329,6 +329,15 @@ impl BackendContext {
     #[cfg(all(target_os = "android", feature = "android-settled-read"))]
     pub(crate) fn android_profile_coordinates(&self) -> &Path {
         self.android.root()
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-settled-read"))]
+    pub(crate) fn read_android_original_source(
+        &self,
+        path: &Path,
+        root: Option<&Path>,
+    ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
+        self.android.read_original_source(path, root)
     }
 
     #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
