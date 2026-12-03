@@ -277,6 +277,7 @@ impl NativeManagedSaveRecovery {
         .await
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn drain(&self) -> io::Result<()> {
         self.host.stop_admission_and_drain().await
     }

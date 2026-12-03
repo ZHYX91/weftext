@@ -519,6 +519,8 @@ def qualify_gtk_author(stage, group, user, value, source):
     require([item["sourceSha256"] for item in cases] == [original, installed, installed]
             and digest(source) == installed, "The supervisor's author-file readback differs")
     if managed:
+        from linux_service_enrollment import inspect_identity
+
         descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
             require(inspect_identity(descriptor) == managed["sourceIdentity"], "Save changed the original source object")
