@@ -12,6 +12,8 @@ translation_status: synced
 
 The opt-in `android-settled-read` admission opens the same Core over a fixed private profile held by original Android descriptors. It requires the existing profile, empty journal, private directories and exact instance lock. It checks them without creating or converting a profile, then exposes only the reduced Capabilities response. Document opening, recovery and authored changes require separate qualified lifecycle support.
 
+On the owned API 35 x86_64 emulator, candidate `24d99a0` received a real Capabilities reply from the original App/Core. The fixture verified refusal while the original instance lock was held, reacquisition after shutdown, reopen of the same profile, and refusal of stale bindings, a wrong token, a nonempty journal, and Save. Both ABIs were built. The original application and emulator exited and the fixture was uninstalled. [Device acceptance](https://github.com/ZHYX91/weftext/actions/runs/46998377908/job/143896960102)
+
 ## WebView and lifecycle
 
 `NativeHostActivity` requires the Application's real composition root to supply `NativeSurfaceHost`. Creation and process restoration each create a fresh surface generation and message object. Android Bundles never retain WebView history, Core Sessions, authorization, authored bytes or result receipts. Only scroll position is saved; draft recovery must use the original Core's durable records. Back waits for the real owner's draft-retention/close qualification. Retiring an Activity revokes UI reply delivery, without cancelling author submissions already accepted by Core. `onStop` notifies the owner; system callbacks provide system-bar and actual IME insets.

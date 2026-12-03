@@ -11,6 +11,8 @@ translation_status: source
 
 可选的 `android-settled-read` 准入使用 Android 原描述符持有固定私有 profile，并打开同一个 Core。它要求已有 profile、空日志、私有目录和准确实例锁，核验时不创建或转换 profile，随后只提供缩减的 Capabilities 返回。打开文档、恢复和作者变更仍须各自接通已核验的生命周期。
 
+在独占的 API 35 x86_64 模拟器上，`24d99a0` 收到原 App/Core 的实际 Capabilities 回包。夹具核验了原实例锁被持有时拒绝、关闭后重取、原 profile 重开，以及对过期绑定、错误令牌、非空日志和 Save 的拒绝。两个 ABI 均已构建。原 App 和模拟器已退出，夹具已卸载。[设备验收](https://github.com/ZHYX91/weftext/actions/runs/46998377908/job/143896960102)
+
 ## WebView 与生命周期
 
 `NativeHostActivity` 要求 Application 的实际 composition root 提供 `NativeSurfaceHost`。每次创建或进程恢复都产生新 surface generation 和新的消息对象，旧 WebView 历史、Core Session、授权、作者字节和结果回执不会塞入 Android Bundle。Bundle 仅保存滚动位置；草稿恢复必须来自原 Core 的持久记录。返回操作等待实际 owner 的草稿保留/关闭资格；Activity 退役只撤 UI 回包能力，不能取消 Core 已接受的作者提交。`onStop` 通知 owner，系统栏与真实 IME insets 由系统回调调整。
