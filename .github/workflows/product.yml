@@ -91,6 +91,8 @@ jobs:
           npm --prefix app run build
       - name: Check native Linux app and CLI targets
         run: cargo check --locked -p weftext-app --bins
+      - name: Test shared Office and native exchange formats
+        run: cargo test --locked -p weftext-export --lib
       - name: Test Linux enrollment, backend and compiler workers
         run: |
           cargo test --locked -p weftext-enrollment -p weftext-worker-broker
