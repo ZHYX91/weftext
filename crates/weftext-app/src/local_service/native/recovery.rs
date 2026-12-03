@@ -341,12 +341,21 @@ mod tests {
         let before = note.source.clone();
         let after = format!("{before}\nOriginal retained recovery input 甲\r\n");
         let id = uuid::Uuid::new_v4().to_string();
-        core.save(SaveRequest {
-            session_id: note.session_id.clone(),
-            base_id: note.base_id.clone(),
-            source: after.clone(),
-            operation_id: id.clone(),
-        })
+        core.persist_draft_fixture(&note.session_id, &note.base_id, &after)
+            .unwrap();
+        let mut drafts = fs::read_dir(profile.join("drafts")).unwrap();
+        let draft = drafts.next().unwrap().unwrap().path();
+        assert!(drafts.next().is_none());
+        let original_proposal = fs::read(&draft).unwrap();
+        core.save_ordered(
+            SaveRequest {
+                session_id: note.session_id.clone(),
+                base_id: note.base_id.clone(),
+                source: after.clone(),
+                operation_id: id.clone(),
+            },
+            1,
+        )
         .unwrap();
         drop(core);
         let host = NativeLocalHost::open(profile.clone(), None).await.unwrap();
@@ -370,8 +379,9 @@ mod tests {
                 .is_err()
         );
 
-        // Keep the actual Core-produced Plan and author file. Move the test
-        // fixture's terminal fact aside to present the same pre-commit cut.
+        // Present the after-write, pre-commit cut using the actual Plan,
+        // source and pre-Save proposal. Retain the later commit and baseline
+        // together outside the profile: a baseline without its commit is invalid.
         // Core's guarded resolution test independently uses its after-write failpoint.
         let bucket = profile.join("journal").join(&id[..2]);
         let resolution = bucket.join(format!("{id}.resolution.json"));
@@ -380,6 +390,8 @@ mod tests {
             directory.path().join("retained-test-commit.json"),
         )
         .unwrap();
+        fs::rename(&draft, directory.path().join("retained-test-draft.json")).unwrap();
+        fs::write(&draft, original_proposal).unwrap();
         let host = NativeLocalHost::open(profile.clone(), None).await.unwrap();
         let ManagedNoteLaunch::Editor(other_editor) =
             ManagedNoteLaunch::from_host(host, target(&other))

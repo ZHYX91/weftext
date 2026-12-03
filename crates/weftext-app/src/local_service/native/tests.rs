@@ -582,7 +582,7 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
         future::{Future, poll_fn},
         task::Poll,
     };
-    use weftext_core::{Core, DocumentDraftEvidence, DocumentDraftFlush};
+    use weftext_core::{Core, DocumentDraftEvidence, DocumentDraftFlush, DraftInputRequest};
 
     let directory = tempfile::tempdir().unwrap();
     let data = directory.path().join("private");
@@ -644,21 +644,29 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
             .await
             .is_err()
     );
-    let saved_view = || {
-        request(
-            &original_source,
-            bootstrap["initialDocument"]["viewInputId"]
-                .as_str()
-                .unwrap(),
-        )
-    };
-    let core_view = host
-        .state
-        .core
-        .lock()
-        .unwrap()
-        .flush_document_draft(saved_view())
+    let view_input = bootstrap["initialDocument"]["viewInputId"]
+        .as_str()
         .unwrap();
+    let saved_view = || request(&original_source, view_input);
+    let core_view = {
+        let mut core = host.state.core.lock().unwrap();
+        assert_eq!(
+            core.flush_document_draft(saved_view()).unwrap_err().code,
+            "draftChanged"
+        );
+        // Establish an actual saved-view cut in Core without a native surface
+        // acknowledgement. That distinction is what the next assertion tests.
+        core.persist_draft_ordered(DraftInputRequest {
+            session_id: session.into(),
+            base_id: Some(base.into()),
+            source: original_source.clone(),
+            input_revision: 1,
+            input_id: view_input.into(),
+            retained_base_source: None,
+        })
+        .unwrap();
+        core.flush_document_draft(saved_view()).unwrap()
+    };
     assert_eq!(core_view.evidence, DocumentDraftEvidence::SavedView);
     assert!(
         host.prepare_author_close(&surface, saved_view())
@@ -671,14 +679,14 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
     let foreign_draft = envelope(
         surface.binding(),
         CallKind::DraftPersist,
-        &STANDARD.encode(body(&other.session_id, &first_source, &first_input, 1)),
+        &STANDARD.encode(body(&other.session_id, &first_source, &first_input, 2)),
     )
     .to_string();
     assert_eq!(
         host.dispatch(&surface, foreign_draft.as_bytes()).err(),
         Some(DispatchError::OperationUnavailable)
     );
-    let first = body(session, &first_source, &first_input, 1);
+    let first = body(session, &first_source, &first_input, 2);
     let (status, ack) = json_reply(call(
         &host,
         &surface,
@@ -689,7 +697,7 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
     assert_eq!(status, 200, "{ack}");
     assert_eq!(
         ack,
-        json!({"ok":true,"inputRevision":1,"evidence":"authorDraft"})
+        json!({"ok":true,"inputRevision":2,"evidence":"authorDraft"})
     );
     let first_proof = host
         .prepare_author_close(&surface, first_request())
@@ -705,7 +713,7 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
             .is_err()
     );
 
-    let latest = body(session, &latest_source, &latest_input, 2);
+    let latest = body(session, &latest_source, &latest_input, 3);
     let next = call(&host, &surface, CallKind::DraftPersist, latest.as_bytes());
     let nested = host.jobs.enter();
     let mut cancelled = Box::pin(host.retire_author_surface(&surface, first_proof.clone()));
@@ -746,7 +754,7 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
     assert_eq!(status, 200, "{ack}");
     assert_eq!(
         ack,
-        json!({"ok":true,"inputRevision":2,"evidence":"authorDraft"})
+        json!({"ok":true,"inputRevision":3,"evidence":"authorDraft"})
     );
     // The Core may acknowledge an exact retry without adopting it as the
     // current input. This older reply must never replace the newest proof.
@@ -770,7 +778,7 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
         .await
         .unwrap();
     assert_eq!(stale.receipt().evidence, DocumentDraftEvidence::AuthorDraft);
-    let generation = body(session, &latest_source, &latest_input, 3);
+    let generation = body(session, &latest_source, &latest_input, 4);
     let (status, ack) = json_reply(call(
         &host,
         &surface,
@@ -779,7 +787,7 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
     ))
     .await;
     assert_eq!(status, 200, "{ack}");
-    assert_eq!(ack["inputRevision"], 3);
+    assert_eq!(ack["inputRevision"], 4);
     assert!(host.retire_author_surface(&surface, stale).await.is_err());
     let proof = host
         .prepare_author_close(&surface, latest_request())
