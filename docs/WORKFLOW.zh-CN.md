@@ -60,6 +60,8 @@ Frontend CI 执行 `python scripts/mvp.py check --group frontend --group browser
 
 GTK 受管启动先核验指定资料库和笔记，再提供有序保存、Query 定义检查，以及已接纳原保存的状态查询和结清。确认交付沿用原写入会话。Ubuntu 的 `c3cdc0c` 候选通过无改动关闭、实际 Ctrl+S 保存和重开。写入及重开的字节一致，原物理文件身份一致，三个应用进程均正常退出。仅草稿模式继续持久化当前输入。[GTK 保存验收](https://github.com/ZHYX91/weftext/actions/runs/47005164066)
 
+Ubuntu 24.04 amd64 的 `0d94581` 另在独立托管 VM 上复用了已通过默认查看验收的同一份 Debian 包。该包由 `077c8e3` 构建，产品文件与 `83cf4c6` 一致，包的 SHA-256 为 `7acfab93eb39e07a2827a6b18f0407b26e3097462517c67f0dfd311225444bb5`。核对原包后，作业通过 apt 安装，由合成资料库的受控服务身份从 `/usr/bin/weftext-gtk-viewer` 打开受管作者窗口。真实 Ctrl+S 写入准确字节并保持原物理文件身份，重开后内容一致，三个应用进程均正常退出。库外对照文件保持不变，原显示与 broker／worker 进程均已清退，测试包已卸载。[默认查看验收](https://github.com/ZHYX91/weftext/actions/runs/47005984746) · [原始 Debian 包归档](https://github.com/ZHYX91/weftext/actions/runs/47005984746/artifacts/15673327868) · [安装版受管保存验收](https://github.com/ZHYX91/weftext/actions/runs/47010109572)
+
 Ubuntu 的 `7b49cbb` 候选对真实中断的原保存打开 GTK 原生恢复窗口，提供两份只读原内容。明确选择保留当前文件后，窗口才允许打开编辑器。同一进程渲染并显示准确源码，回读保留原换行，随后正常关闭。另一进程核对了原操作终态和同一物理文件。[GTK 原生恢复验收](https://github.com/ZHYX91/weftext/actions/runs/47006697455)
 
 Ubuntu 受控运行 `4e48724` 在文件已写、原提交事实尚未落盘时中断了本次有主保存。Core 通过同一原操作识别写入前和写入后状态，并拒绝第三状态、过期复核以及文件被替换后的决策。原 Plan 保留，明确选择保留当前文件后记录了原操作终态。新进程重开同一物理文件，核对了字节和原终态。[原生 Core 恢复](https://github.com/ZHYX91/weftext/actions/runs/47002990565)
