@@ -23,7 +23,7 @@ try {
     window.graphFixture = { generation: 'same-cut', scope: 'authorizedNativeSourcesAndTypedReferences', coverage: 'partial', truncated: false, tagTree: [{ reference: 'weftext-tag://w/root', tagId: 'root', displayName: '父标签', parentTagId: null }, { reference: 'weftext-tag://w/child', tagId: 'child', displayName: '直接标签', parentTagId: 'root' }], nodes: ['A', 'B', 'C'].map(node), edges: [edge('body1', 'A', 'B', '正文链接'), edge('body2', 'A', 'B', '正文链接'), edge('typed', 'A', 'B', 'tasks/dependency'), edge('inverse', 'B', 'A', 'dependent', 'directed', true), edge('sym', 'B', 'C', 'sibling', 'symmetric')] };
     window.originalGraph = JSON.stringify(window.graphFixture);
     window.graphView = new RelationshipGraphView(); window.graphView.render(document.querySelector('#graph'), window.graphFixture, 'A', { open: node => window.graphEvents.push(['open', node.key]), source: (edge, node) => window.graphEvents.push(['source', node.key, edge.derived]), error: error => { throw error; } });
-    const headings = ['文档根', '深层', '命中', '命中', '生成标题'].map((text, index) => ({ key: `h${index}`, text, level: [1, 4, 5, 2, 1][index], generated: index === 4, range: index === 4 ? null : { utf16From: index * 10, utf16To: index * 10 + 4 } }));
+    const headings = ['文档根', '深层', '命中', '命中', '生成标题'].map((text, index) => ({ kind: 'heading', key: `h${index}`, text, level: [1, 4, 5, 2, 1][index], generated: index === 4, range: index === 4 ? null : { utf16From: index * 10, utf16To: index * 10 + 4 } }));
     window.headingView = new HeadingStructureView(); window.headingView.render(document.querySelector('#headings'), { coverage: 'complete', truncated: false, items: headings }, heading => window.graphEvents.push(['heading', heading.key, heading.generated]));
   });
   const graph = page.locator('#graph'), headings = page.locator('#headings');
@@ -37,9 +37,24 @@ try {
   await page.setViewportSize({ width: 480, height: 900 });
   const beforeDrag = await nodeB.getAttribute('transform'), box = await nodeB.boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 35, box.y + box.height / 2 + 24, { steps: 4 }); await page.mouse.up(); assert.notEqual(await nodeB.getAttribute('transform'), beforeDrag); const moved = await nodeB.boundingBox(); assert.ok(Math.abs(moved.x - box.x - 35) < 2 && Math.abs(moved.y - box.y - 24) < 2, 'SVG viewBox/letterbox drag stays under pointer'); assert.equal(await page.evaluate(() => JSON.stringify(window.graphFixture) === window.originalGraph), true); await page.setViewportSize({ width: 1440, height: 1100 }); result.cases.push('mouse double-open and keyboard selection/open preserve live canvas; narrow viewBox dragging follows pointer and changes only personal layout');
   assert.equal(await graph.getByLabel('标签匹配模式', { exact: true }).inputValue(), 'subtree'); await graph.getByLabel('图谱标签条件', { exact: true }).selectOption('weftext-tag://w/root'); await graph.getByText(/已展示 1 个节点、0 条关系/).waitFor(); await graph.getByLabel('标签匹配模式', { exact: true }).selectOption('exact'); await graph.getByText(/已展示 0 个节点、0 条关系/).waitFor(); await graph.getByRole('button', { name: '清除标签条件', exact: true }).click(); await graph.getByText(/已展示 3 个节点、5 条关系/).waitFor(); assert.equal(await page.evaluate(() => JSON.stringify(window.graphFixture) === window.originalGraph), true); result.cases.push('shared complete TagTree picker defaults to subtree; exact switch and clearing only change personal graph conditions');
-  const rootRow = headings.locator('li[data-heading-key="@weftext-document-root"]'); await rootRow.getByRole('button', { name: '折叠分支', exact: true }).click(); assert.equal(await headings.locator('li').count(), 1);
-  await headings.getByLabel('搜索真实标题', { exact: true }).fill('命中'); await headings.getByRole('button', { name: '查找', exact: true }).click(); assert.equal(await headings.locator('li').count(), 5); await headings.getByText('2 个标题命中', { exact: true }).waitFor(); await headings.getByLabel('搜索真实标题', { exact: true }).fill(''); await headings.getByRole('button', { name: '查找', exact: true }).click(); assert.equal(await headings.locator('li').count(), 1);
-  await headings.getByRole('button', { name: '全部展开', exact: true }).click(); const generated = headings.locator('li[data-heading-key="h4"]'); await generated.getByRole('button', { name: '跳转', exact: true }).click(); assert.deepEqual(await page.evaluate(() => window.graphEvents.pop()), ['heading', 'h4', true]); result.cases.push('independent document root, native skipped levels, search reveal/clear restores folding and generated heading navigation');
+  const headingKeys = () => headings.locator('li[data-heading-key]').evaluateAll(rows => rows.map(row => row.dataset.headingKey));
+  const branch = headings.locator('li[data-heading-key="h0"]');
+  assert.deepEqual(await headingKeys(), ['h0', 'h1', 'h2', 'h3', 'h4']);
+  await branch.getByRole('button', { name: '折叠分支', exact: true }).click();
+  assert.equal(await branch.getByRole('button', { name: '展开分支', exact: true }).getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(await headingKeys(), ['h0', 'h4']);
+  const outlineSearch = headings.getByLabel('搜索标题与题注', { exact: true });
+  await outlineSearch.fill('命中');
+  await headings.getByText('2 个大纲项命中', { exact: true }).waitFor();
+  assert.deepEqual(await headingKeys(), ['h0', 'h1', 'h2', 'h3']);
+  await outlineSearch.fill('');
+  assert.deepEqual(await headingKeys(), ['h0', 'h4']);
+  await headings.getByText('显示几级标题', { exact: true }).click();
+  await headings.getByRole('button', { name: '全部展开', exact: true }).click();
+  assert.deepEqual(await headingKeys(), ['h0', 'h1', 'h2', 'h3', 'h4']);
+  const generated = headings.locator('li[data-heading-key="h4"]');
+  await generated.getByRole('button', { name: /^生成标题/ }).click();
+  assert.deepEqual(await page.evaluate(() => window.graphEvents.pop()), ['heading', 'h4', true]); result.cases.push('native skipped heading levels, search reveal/clear restores folding and generated heading navigation');
   await page.screenshot({ path: path.join(out, 'knowledge-structure.png'), fullPage: true }); assert.deepEqual(result.pageErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); await page?.screenshot({ path: path.join(out, 'failure.png'), fullPage: true }).catch(() => {}); throw error; }
 finally { await browser?.close(); await vite.close(); await writeFile(path.join(out, 'results.json'), JSON.stringify(result, null, 2)); console.log(JSON.stringify(result)); }
