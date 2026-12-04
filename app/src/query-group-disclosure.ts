@@ -20,11 +20,15 @@ export class QueryGroupDisclosure {
         summary.dataset.controlKey = key;
         const lane = ui("details", className), collapsed = this.collapsed;
         lane.open = !collapsed.has(key);
-        lane.ontoggle = () => {
-            if (!lane.isConnected || this.collapsed !== collapsed) return;
+        summary.addEventListener("click", event => {
+            if (event.defaultPrevented || this.collapsed !== collapsed) return;
+            // Native keyboard activation also clicks the summary. Record the
+            // change before a display switch can replace this details element.
+            event.preventDefault();
+            lane.open = !lane.open;
             if (lane.open) collapsed.delete(key);
             else collapsed.add(key);
-        };
+        });
         lane.append(summary);
         return lane;
     }

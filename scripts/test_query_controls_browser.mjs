@@ -92,7 +92,16 @@ try {
       assert.deepEqual(await page.evaluate(() => window.fixture.panel.result), initial);
     }
     await view.selectOption('board');
-    assert.equal(await panel.locator('details.query-board-lane').evaluate(lane => lane.open), false);
+    const savedLane = panel.locator('details.query-board-lane');
+    assert.equal(await savedLane.evaluate(lane => lane.open), false);
+    await savedLane.locator('summary').evaluate(summary => {
+      summary.click();
+      const display = summary.closest('.query-panel').querySelector('.query-presentation select');
+      display.value = 'calendar';
+      display.dispatchEvent(new Event('change'));
+    });
+    await view.selectOption('board');
+    assert.equal(await savedLane.evaluate(lane => lane.open), true);
     assert.equal(await queryCount(), 1);
     await view.selectOption('list');
   });
