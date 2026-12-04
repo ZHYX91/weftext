@@ -3,6 +3,7 @@ import { hasPersonalInput, inputTexts, personalInputId, type InputOrigin, type I
 import type { AuthorInputOwner, AuthorProducerCheckpoint, ValuePath } from "./author-input";
 import { IndexedDBPersonalInputBackend, PersonalInputStoreConflict, type PersonalInputBackend, type PersonalInputBundle } from "./personal-input-storage";
 import type { CaptureRawProvenance, CaptureTextSlot } from "./capture-draft-state";
+import { message, UiError } from "./ui-locale";
 
 export const PERSONAL_COPY_ONLY_SLOT = "personal-copy-only";
 declare const PERSONAL_COPY_SEED: unique symbol;
@@ -334,7 +335,12 @@ export class PersonalInputRecovery {
   }
   list(audience: string): PersonalInputRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is PersonalInputRecord => record.kind === "text")); }
   captureTransports(audience: string, draftId?: string): CaptureTransportRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is CaptureTransportRecord => record.kind === "captureTransport" && (!draftId || record.owner.draftId === draftId))); }
-  notice(audience: string): string | undefined { const state = this.state(audience); return state.readFailure?.message ?? state.failure?.message; }
+  notice(audience: string): { kind: "read" | "write"; error: Error } | undefined {
+    const state = this.state(audience);
+    if (state.readFailure) return { kind: "read", error: state.readFailure };
+    if (state.failure) return { kind: "write", error: state.failure };
+    return undefined;
+  }
   pending(audience?: string): boolean {
     const pending=(state:AudienceState)=>!!state.readFailure || !!state.failure || !!state.loading && !state.loaded || state.version>state.durableVersion || state.records.records.some(record => record.kind === "text" && record.pending?.route === "unknownOriginalRoute" && record.pending.status === "unresolved");
     return audience===undefined?[...this.audiences.values()].some(pending):pending(this.state(audience));
@@ -406,7 +412,7 @@ export class PersonalInputRecovery {
   }
   current(audience: string, record: PersonalInputRecord): PersonalInputRecord {
     const current = this.state(audience).records.records.find(entry => entry.id === record.id);
-    if (current?.kind !== "text" || current.sequence !== record.sequence) throw new Error("恢复期间输入又发生变化，未采用较早的记录。");
+    if (current?.kind !== "text" || current.sequence !== record.sequence) throw new UiError(message("personalInput.inputChanged"));
     return structuredClone(current);
   }
   settle(audience: string, record: PersonalInputRecord, status: "committed" | "cancelled" | "resolved"): Promise<BrowserProposalAck> {
@@ -436,7 +442,7 @@ export class PersonalInputRecovery {
     state.version++; return this.flush(audience);
   }
   remove(audience: string, record: PersonalInputRecord): Promise<BrowserProposalAck> {
-    const current = this.current(audience, record); if (current.pending?.status === "unresolved") throw new Error("原保存操作尚未核定，未移除其原编号。");
+    const current = this.current(audience, record); if (current.pending?.status === "unresolved") throw new UiError(message("personalInput.checkSaveFirst"));
     return this.removeRecord(audience, current.id);
   }
   acknowledgeCapture(audience: string, proposal: CaptureTransportRecord, proof: { draftId: string; mutationId: string; fingerprint: string; recordRevision: number }): Promise<BrowserProposalAck> {

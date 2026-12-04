@@ -211,8 +211,13 @@ export class DataPanel {
         heading.append(ui("h2", "", uiMessage("dataPanel.title")), action(uiMessage("common.refresh"), () => this.refresh(), "data-button compact"));
         heading.append(this.discardAllButton());
         this.element.append(heading);
-        const status = ui("p", projection.qualification === "qualified" || projection.qualification === "certified" ? "data-help" : "data-warning", displayMessage("dataPanel.qualification", { p0: uiDisplayParameter(projection.qualification) }));
-        this.element.append(status);
+        const readable = projection.qualification === "qualified" || projection.qualification === "certified";
+        this.element.append(ui("p", readable ? "data-help" : "data-warning", uiMessage(readable ? "dataPanel.propertiesRead" : projection.qualification === "invalid-control" ? "dataPanel.propertySettingsUnreadable" : "dataPanel.propertiesUnreadable")));
+        if (!readable) {
+            const details = ui("details", "data-help");
+            details.append(ui("summary", "", uiMessage("common.originalDiagnostic")), ui("p", "", displayMessage("dataPanel.qualification", { p0: uiDisplayParameter(projection.qualification) })));
+            this.element.append(details);
+        }
         this.renderTypes(schema, projection.types);
         this.renderSchemaSettings();
         const filter = ui("input", "data-input");

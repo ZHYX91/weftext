@@ -67,9 +67,9 @@ test("an explicit dynamic message keeps current state while a disposed binding c
   const unbind = scope.bindText(target, () => message("reminder.missed", { count }));
   count = 2;
   locale.set("en-US");
-  assert.equal(target.textContent, "Valid missed reminders: 2.");
+  assert.equal(target.textContent, "2 reminders were missed.");
   unbind(); count = 3; scope.refresh();
-  assert.equal(target.textContent, "Valid missed reminders: 2.");
+  assert.equal(target.textContent, "2 reminders were missed.");
   scope.dispose();
   assert.throws(() => scope.bindText(target, message("common.close")), /disposed/);
   assert.throws(() => locale.set("ar" as UiLocale), /Unsupported/);

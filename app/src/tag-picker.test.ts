@@ -9,7 +9,7 @@ test("tag picker pages 5,000 choices, searches the real identity and writes only
   const tree = new TagTree(Array.from({ length: 5000 }, (_, i) => item(i)), true), assigned: (string | null)[] = [], host = tagPicker(tree, { label: "直接标签", changed: reference => assigned.push(reference) }) as unknown as PickerElement;
   document.body.append(host);
   const select = host.find("select"), search = host.find("input"); assert.equal(select.children.length, 101); assert.deepEqual(assigned, []);
-  host.find("button", "下一段").onclick!(); assert.equal(select.children[1].value, item(100).reference); assert.deepEqual(assigned, []);
+  host.find("button", "下一页标签").onclick!(); assert.equal(select.children[1].value, item(100).reference); assert.deepEqual(assigned, []);
   search.value = item(4999).reference; search.oninput!(); assert.equal(select.children.length, 2); select.value = item(4999).reference; select.onchange!(); assert.deepEqual(assigned, [item(4999).reference]);
   search.value = "不存在"; search.oninput!(); assert.equal(select.value, item(4999).reference); assert.equal(select.children.length, 2); assert.deepEqual(assigned, [item(4999).reference], "filtering display never edits the field or assigns ancestors");
 }));

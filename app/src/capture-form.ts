@@ -1,7 +1,8 @@
 import type { AuthorInputFactory, AuthorInputSession, AuthorInputSnapshot } from "./author-input";
 import { CaptureController, type CaptureControllerState, type CaptureMutableRecord } from "./capture-controller";
 import { captureString, captureText, observeCaptureText, type CaptureInput } from "./capture-draft-state";
-import { LocaleScope, message, errorUiText, setUiText, UiError, type UiMessage } from "./ui-locale";
+import { LocaleScope, message, setUiText, UiError, type UiMessage, replaceUiChildren } from "./ui-locale";
+import { showCaptureError } from "./capture-recovery-view";
 
 type TextSlot = "name" | "title" | "body" | "rootInput" | "parentInput" | "parametersText";
 export interface CaptureFormLabels {
@@ -38,7 +39,8 @@ export class CaptureForm<R extends CaptureMutableRecord> {
   private readonly labels = new LocaleScope();
   private readonly controls = new Map<TextSlot, HTMLInputElement | HTMLTextAreaElement>();
   private readonly status = document.createElement("p");
-  private readonly diagnostic = document.createElement("pre");
+  private readonly diagnostic = document.createElement("p");
+  private readonly diagnosticDetails = document.createElement("div");
   private readonly buttons: HTMLButtonElement[] = [];
   private openButton?:HTMLButtonElement;
   private nextButton?:HTMLButtonElement;
@@ -54,7 +56,7 @@ export class CaptureForm<R extends CaptureMutableRecord> {
     const state = host.controller.state;
     this.renderedInputRevision = state.draft.inputRevision;
     const session = host.authorInputs({ kind: "capture", draftId: state.draft.draftId }, () => this.active, snapshot => this.accept(snapshot), () => host.controller.editRevision);
-    if (!session) throw new Error("捕获表单没有真实作者输入所有者，未挂载。 ");
+    if (!session) throw new UiError(message("capture.draftUnavailable"));
     this.session = session;
     const title = document.createElement("h1"); this.labels.bindText(title, message("capture.title"));
     this.element.append(title, host.target);
@@ -78,11 +80,12 @@ export class CaptureForm<R extends CaptureMutableRecord> {
     this.nextButton=this.button(message("capture.saveNext"),async()=>{if(host.canSaveNext?.()===false)throw new UiError(message("capture.targetRequired"));await host.submit("next");});
     actions.append(this.button(message("capture.saveClose"), () => host.submit("close")), this.nextButton, this.openButton, this.button(host.labels.confirmOriginal, () => host.confirmOriginal()), this.button(host.labels.keepClose, () => host.requestClose()), this.button(message("common.retry"), () => host.controller.retryPersistence()));
     this.status.setAttribute("aria-live", "polite"); this.diagnostic.className = "capture-diagnostic";
+    this.diagnostic.setAttribute("role", "status");
     this.labels.bindText(this.status, () => {
       const current = this.host.controller.state;
-      return current.blocked ? message("desktop.unsavedClose") : current.persisting ? message("capture.persisting") : current.draft.pending ? message("capture.pending") : current.formReady ? host.labels.draftSaved : message("capture.rawRetained");
+      return current.blocked ? message("desktop.unsavedClose") : current.persisting ? message("capture.persisting") : current.draft.pending ? message("capture.pending") : current.formReady ? host.labels.draftSaved : message("capture.recoveryOnly");
     });
-    this.element.append(actions, this.status, this.diagnostic);
+    this.element.append(actions, this.status, this.diagnostic, this.diagnosticDetails);
     this.element.addEventListener("compositionstart", () => { if (this.active) host.controller.beginComposition(); });
     this.element.addEventListener("compositionend", () => { host.controller.endComposition(); });
     this.update(state);
@@ -110,7 +113,7 @@ export class CaptureForm<R extends CaptureMutableRecord> {
   }
   private button(label: UiMessage, run: () => Promise<unknown>): HTMLButtonElement {
     const button = document.createElement("button"); button.type = "button"; button.className = "data-button"; this.labels.bindText(button, label); this.buttons.push(button);
-    button.onclick = () => { if (!this.active || this.busy) return;try {this.collectOwnedRaw(); this.busy = true; this.updateButtons(); void run().catch(error => this.showError(error)).finally(() => { this.busy = false; this.update(this.host.controller.state); });}catch(error){this.busy=false;this.updateButtons();this.showError(error);} };
+    button.onclick = () => { if (!this.active || this.busy) return;try {this.clearError();this.collectOwnedRaw(); this.busy = true; this.updateButtons(); void run().catch(error => this.showError(error)).finally(() => { this.busy = false; this.update(this.host.controller.state); });}catch(error){this.busy=false;this.updateButtons();this.showError(error);} };
     return button;
   }
   collectOwnedRaw(): void {
@@ -139,7 +142,13 @@ export class CaptureForm<R extends CaptureMutableRecord> {
     this.updateButtons();
   }
   private updateButtons(): void { for (const button of this.buttons) button.disabled = !this.active || this.busy; if(this.openButton)this.openButton.disabled ||= !this.host.canOpen?.();if(this.nextButton)this.nextButton.disabled ||= this.host.canSaveNext?.()===false; }
-  showError(error: unknown): void { setUiText(this.diagnostic,errorUiText(error)); }
+  clearError(): void {
+    setUiText(this.diagnostic, "");
+    replaceUiChildren(this.diagnosticDetails);
+  }
+  showError(error: unknown): void {
+    showCaptureError(this.diagnostic, this.diagnosticDetails, error);
+  }
   /** Same-actor recovery remains raw/read-only; protected advanced controls are
    * retired after the synchronous final sample, before their source is hidden. */
   retireAuthorization(): void {

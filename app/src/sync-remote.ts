@@ -1,14 +1,16 @@
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
+import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextNode, UiError, type UiText } from "./ui-locale";
 import { api, operationId } from "./api";
 import type { ObjectKey, SyncIdentity, SyncStatus } from "./sync-state";
 import { decodeRemoteSyncProgress, decodeSyncStatus, objectKey, sameSyncIdentity, type RemoteSyncProgress } from "./sync-state";
 export { decodeRemoteSyncProgress } from "./sync-state";
 export type { RemoteSyncProgress } from "./sync-state";
 import { descriptionUiText } from "./ui-diagnostics";
-import { apiErrorUiText } from "./api-error";
-import { disposeUiTree, joinUiText } from "./ui-locale";
+import { apiErrorUiText, userErrorPresentation } from "./api-error";
+import { disposeUiTree, joinUiText, replaceUiChildren } from "./ui-locale";
+import { remoteTransferStatus, syncObjectKind } from "./sync-presentation";
+import { showTransferErrorDetails, transferDetails } from "./transfer-feedback";
 interface PendingProgress { requestId: string; status: "running"; pendingLabel: UiText; identity?: SyncIdentity }
 interface Host {
     identity(): SyncIdentity;
@@ -44,21 +46,28 @@ export function mountRemoteSync(container: HTMLElement, host: Host): {
     }
     container.append(title, help);
     const endpoint = field(uiMessage("remoteSync.serviceAddress")), credential = field(uiMessage("remoteSync.fullSyncCredential"), true);
-    const list = document.createElement("section"), progress = document.createElement("p"), actions = document.createElement("div");
+    const list = document.createElement("section"), progress = document.createElement("p"), actions = document.createElement("div"), progressDetails = document.createElement("div");
     progress.setAttribute("role", "status");
     setUiAttr(progress, "aria-label", uiMessage("remoteSync.transferProgress"));
-    container.append(actions, progress, list);
+    container.append(actions, progress, progressDetails, list);
     let busy = false, disposed = false, job: RemoteSyncProgress | PendingProgress | null = null, timer: ReturnType<typeof setTimeout> | undefined, selected = new Set<string>(), remote: SyncStatus | null = null;
     let lastDelivered = "";
     const unresolved = (): boolean => busy || job?.status === "running" || job?.status === "complete" && lastDelivered !== job.requestId;
     const assertCloseReady = (): void => { closeGuard.assertReady(unresolved()); };
     const connection = () => ({ endpoint: endpoint.value, token: credential.value, identity: host.identity() });
-    const showError = (e: unknown) => { if (!disposed) setUiText(progress, errorUiText(e)); };
+    const showError = (error: unknown) => {
+        if (disposed) return;
+        const { summary, details } = userErrorPresentation(error);
+        setUiText(progress, joinUiText([summary, job?.status === "running" ? uiMessage("syncPresentation.transferCheckOriginal") : ""]));
+        delete progressDetails.dataset.state;
+        showTransferErrorDetails(progressDetails, details);
+    };
     async function run(f: () => Promise<void>): Promise<void> {
         return closeGuard.run(async () => {
             if (busy || disposed)
                 return;
             busy = true;
+            replaceUiChildren(progressDetails);
             render();
             try {
                 await f();
@@ -86,7 +95,13 @@ export function mountRemoteSync(container: HTMLElement, host: Host): {
         if (job && (value.requestId !== job.requestId || job.identity && !sameSyncIdentity(job.identity, value.identity))) throw new UiError(uiMessage("error.invalidResponse"));
         clearTimeout(timer);
         job = value;
-        setUiText(progress, joinUiText([descriptionUiText(value), displayMessage("remoteSync.progressCounts", { p0: uiDisplayParameter(String(value.recordsDone)), p1: uiDisplayParameter(String(value.recordsTotal)), p2: uiDisplayParameter(String(value.bytesDone)), p3: uiDisplayParameter(String(value.bytesTotal)) }), value.error ? apiErrorUiText(value.error) : ""]));
+        const counts = displayMessage("remoteSync.progressCounts", { p0: uiDisplayParameter(String(value.recordsDone)), p1: uiDisplayParameter(String(value.recordsTotal)), p2: uiDisplayParameter(String(value.bytesDone)), p3: uiDisplayParameter(String(value.bytesTotal)) });
+        setUiText(progress, joinUiText([remoteTransferStatus[value.status], ...(value.error ? [value.error.explanation] : []), counts], " "));
+        if (value.status !== "running" || progressDetails.dataset.state !== "running" || progressDetails.childElementCount === 0) {
+            const details = transferDetails(joinUiText([value.requestId, "\n", value.status, "\n", descriptionUiText(value), value.error ? apiErrorUiText(value.error) : ""]));
+            replaceUiChildren(progressDetails, details);
+            progressDetails.dataset.state = value.status;
+        }
         if (value.status === "complete" && value.identity && lastDelivered !== value.requestId) {
             await host.received(value.identity);
             if (disposed || job?.requestId !== value.requestId) return;
@@ -160,9 +175,11 @@ export function mountRemoteSync(container: HTMLElement, host: Host): {
                 else
                     selected.delete(objectKey(item.object));
             };
-            label.append(check, uiTextNode(displayMessage("remoteSync.remoteObject", { p0: uiDisplayParameter(item.view.versions.map(v => v.state.name).join(" / ") || item.object.kind), p1: uiDisplayParameter(objectKey(item.object)) })));
+            label.append(check, uiTextNode(item.view.versions.map(v => v.state.name).filter(Boolean).join(" / ") || syncObjectKind[item.object.kind]));
             list.append(label);
         }
+        if (remote.objects.length)
+            list.append(transferDetails(remote.objects.map(item => objectKey(item.object)).join("\n")));
         setUiText(progress, displayMessage("remoteSync.remoteObjectCount", { p0: remote.objects.length }));
     });
     const push = button(uiMessage("remoteSync.uploadSelectedLocal"), () => start("push")), pull = button(uiMessage("remoteSync.receiveSelectedRemote"), () => start("pull"));

@@ -305,6 +305,16 @@ function select(options: [
 }
 function nodeLabel(ref: KnowledgeNodeRef): UiText { return ref.title || ref.path?.replaceAll("\\", "/").split("/").at(-1) || uiMessage("knowledge.untitledNoteFallback"); }
 function excerpt(annotation: KnowledgeAnnotation): string { return typeof annotation.visibleExcerpt === "string" ? annotation.visibleExcerpt : annotation.visibleExcerpt?.text ?? ""; }
+function knowledgeOperationStatus(status: string): UiText {
+    switch (status) {
+        case "prepared": return uiMessage("knowledge.originalOperationWaitingForConfirmation");
+        case "committed":
+        case "saved": return uiMessage("knowledge.originalOperationSaved");
+        case "resolved": return uiMessage("knowledge.originalOperationFinished");
+        case "cancelled": return uiMessage("knowledge.originalOperationCanceled");
+        default: return uiMessage("knowledge.originalOperationStillUnknown");
+    }
+}
 function nativeTree(node: RenderNode): Node {
     if (node.kind === "text")
         return uiTextNode(node.text ?? "");
@@ -593,7 +603,17 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         else if (detail && typeof detail === "object") {
             const previewRecord = detail as Record<string, unknown>;
             const asRecord = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-            const stateName = (value: unknown): UiText => typeof value === "string" ? ({ open: uiMessage("hostedReview.discussionUnresolved"), resolved: uiMessage("hostedReview.discussionResolved"), pending: uiMessage("hostedReview.suggestionPending"), accepted: uiMessage("hostedReview.suggestionAccepted"), rejected: uiMessage("hostedReview.suggestionRejected") } as Record<string, UiText>)[value] ?? value : "";
+            const stateNames = {
+                open: uiMessage("hostedReview.discussionUnresolved"),
+                resolved: uiMessage("hostedReview.discussionResolved"),
+                pending: uiMessage("hostedReview.suggestionPending"),
+                accepted: uiMessage("hostedReview.suggestionAccepted"),
+                rejected: uiMessage("hostedReview.suggestionRejected"),
+            };
+            const stateName = (value: unknown): UiText => {
+                if (typeof value !== "string" || !value) return "";
+                return Object.hasOwn(stateNames, value) ? stateNames[value as keyof typeof stateNames] : uiMessage("common.unknown");
+            };
             const targetSummary = (value: unknown): UiText => {
                 const target = asRecord(value), anchor = asRecord(target.anchor), range = asRecord(anchor.sourceRange);
                 const kind = String(target.kind ?? "");
@@ -844,7 +864,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             if (receipt.operationId !== original.operationId) throw new UiError(uiMessage("error.invalidResponse"));
             if (receipt.status === "prepared") original.prepared = true;
             else if (receipt.status === "resolved" || committedDeliveryComplete(receipt)) pendingPreparation = null;
-            setUiText(status, displayMessage("knowledge.originalOperationStatus", { p0: receipt.status }));
+            setUiText(status, displayMessage("knowledge.originalOperationStatus", { p0: uiDisplayParameter(knowledgeOperationStatus(receipt.status)) }));
         } catch (error) { report(error); }
         finally { busy = false; render(); }
     }
@@ -871,7 +891,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             else if (receipt.status === "resolved") pendingPlan = null;
             else if (receipt.deliveryError || receipt.documentError)
                 throw new UiError(joinUiText([uiMessage("knowledge.committedDeliveryPending"), ...knowledgeDeliveryErrors(receipt)], "\n"));
-            setUiText(status, joinUiText([displayMessage("knowledge.originalOperationStatus", { p0: receipt.status }), ...knowledgeDeliveryErrors(receipt)], "\n"));
+            setUiText(status, joinUiText([displayMessage("knowledge.originalOperationStatus", { p0: uiDisplayParameter(knowledgeOperationStatus(receipt.status)) }), ...knowledgeDeliveryErrors(receipt)], "\n"));
         }
         catch (error) {
             report(error);
@@ -1272,10 +1292,17 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
     }
     function renderAnnotations(body: HTMLElement): void {
         const diagnostics = snapshot?.annotationDiagnostics ?? [];
-        if (snapshot?.annotationStatus && !["ready", "valid", "available", "missing"].includes(snapshot.annotationStatus))
-            body.append(element("p", "knowledge-warning", displayMessage("knowledge.annotationFileStatus", { p0: uiDisplayParameter(snapshot.annotationStatus) })));
-        for (const diagnostic of diagnostics)
-            body.append(element("p", "knowledge-warning", apiErrorUiText(diagnostic)));
+        const annotationStatus = snapshot?.annotationStatus;
+        if ((annotationStatus && !["ready", "valid", "available", "missing"].includes(annotationStatus)) || diagnostics.length) {
+            body.append(element("p", "knowledge-warning", uiMessage("knowledge.annotationFileReadUnavailable")));
+            const details = element("details", "knowledge-warning");
+            details.append(element("summary", "", uiMessage("common.originalDiagnostic")));
+            if (annotationStatus)
+                details.append(element("p", "", displayMessage("knowledge.annotationFileStatus", { p0: uiDisplayParameter(annotationStatus) })));
+            for (const diagnostic of diagnostics)
+                details.append(element("p", "", apiErrorUiText(diagnostic)));
+            body.append(details);
+        }
         const create = section(uiMessage("knowledge.addIndependentAnnotation"));
         body.append(create);
         const target = select([["whole_document", uiMessage("hostedReview.wholeNoteTarget")], ["source_range", uiMessage("knowledge.currentExactSelection")], ["source_element", uiMessage("knowledge.currentSelectedElement")], ["media", uiMessage("knowledge.mediaRegionTarget")]] as const);

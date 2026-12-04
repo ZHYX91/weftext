@@ -50,7 +50,7 @@ export class LocalCaptureSession {
   }
   private static async install(request: CaptureTransport, record: CaptureDraftRecord, options: LocalCaptureOptions): Promise<LocalCaptureSession> {
     const device = await request<{ id: string; isCurrent: boolean }>("/api/capture/identity", {});
-    if (!device?.isCurrent || !/^[a-f0-9-]{36}$/.test(device.id)) throw new Error("Core 设备身份尚未可靠限定，未借用另一份本人恢复域。");
+    if (!device?.isCurrent || !/^[a-f0-9-]{36}$/.test(device.id)) throw new UiError(message("capture.identityUnavailable"));
     const audience = JSON.stringify(["local-device", device.id]), recovery = options.recovery ?? new PersonalInputRecovery();
     try { await recovery.open(audience); } catch (error) { options.transportFailure?.(error); }
     const producerId = crypto.randomUUID(), persistence = new LocalCapturePersistence(request, recovery, audience, producerId, options.transportFailure);
@@ -75,21 +75,23 @@ export class LocalCaptureSession {
     await this.recovery.discardCapture(this.audience, proposal);
     this.retained = this.retained.filter(entry => entry.id !== proposal.id || entry.sequence !== proposal.sequence);
   }
-  assertRecovered(): void { if (this.retained.length) throw new Error("另一个捕获 producer 的本人原输入尚未核定；先取回或明确处置，未覆盖它。"); }
+  assertRecovered(): void { if (this.retained.length) throw new UiError(message("capture.otherDraftRecovery")); }
   /** A handoff may retire this producer only after its queued full mutations,
    * pure-input staging and original outbox proofs have all settled. */
   async settleForHandoff(): Promise<void> {
-    if (this.controller.state.draft.pending || this.controller.composing) throw new UiError(message("capture.pending"));
+    if (this.controller.composing) throw new UiError(message("capture.finishComposition"));
+    if (this.controller.state.draft.pending) throw new UiError(message("capture.pending"));
     await this.controller.drain();
     await this.persistence.settleStaging();
     this.retained = await this.persistence.recover(this.controller.state.draft.draftId);
     this.assertRecovered();
-    if (this.controller.state.draft.pending || this.controller.composing) throw new UiError(message("capture.pending"));
+    if (this.controller.composing) throw new UiError(message("capture.finishComposition"));
+    if (this.controller.state.draft.pending) throw new UiError(message("capture.pending"));
   }
   async selectTarget(target: CaptureTargetSelection): Promise<void> {
     const current = this.controller.state.draft;
-    if (current.pending) throw new Error("原操作仍保留；先按原编号确认后再更换目标。");
-    if (current.target && current.target.rootHint !== target.root) throw new Error("另一资料库需要独立捕获稿，当前恢复稿保留。");
+    if (current.pending) throw new UiError(message("capture.checkBeforeChangingTarget"));
+    if (current.target && current.target.rootHint !== target.root) throw new UiError(message("capture.useAnotherDraft"));
     await this.controller.selectTarget(target);
   }
   /** Returns the original fact. No open/render failure releases its operationId. */
@@ -105,21 +107,21 @@ export class LocalCaptureSession {
     return fact;
   }
   private exact(fact: CaptureCreationFact, operationId: string): void {
-    if (!fact || fact.operationId !== operationId || typeof fact.status !== "string") throw new Error("回执不对应原捕获操作，原文与原编号保留。");
+    if (!fact || fact.operationId !== operationId || typeof fact.status !== "string") throw new UiError(message("capture.pending"));
   }
   /** Freeze author input and JSON synchronously before the first await. */
   submit(): Promise<CaptureCreationFact> {
     this.assertRecovered();
     const state = this.controller.state;
     if (state.draft.pending) return this.resumeOriginal();
-    if(state.draft.inputCut!=="full")throw new Error("当前只有本人恢复检查点，尚未形成完整获权表单。 ");
+    if (state.draft.inputCut !== "full") throw new UiError(message("capture.recoveryOnly"));
     const target = state.draft.target;
-    if (!target) throw new Error("先选择现有资料库；捕获输入保留。 ");
+    if (!target) throw new UiError(message("capture.targetRequired"));
     const cut = state.input;
-    if (cut.rawInputs.some(raw => raw.binding !== "exact")) throw new Error("取回的字段文字尚未核对原基线；未把本人片段当作完整字段自动提交。");
+    if (cut.rawInputs.some(raw => raw.binding !== "exact")) throw new UiError(message("capture.fieldsNeedReview"));
     const ready = captureInputForPersistence(cut);
     for (const raw of ready.rawInputs) captureUtf8Ready(raw.text);
-    if (ready.fields.some(field => field.valueState.kind !== "valid")) throw new Error("字段仍有未完成原文，恢复稿保留，请完成后再创建。");
+    if (ready.fields.some(field => field.valueState.kind !== "valid")) throw new UiError(message("capture.unfinishedFields"));
     const payload = {
       operationId: crypto.randomUUID(), root: target.rootHint,
       parent: target.parent.kind === "libraryRoot" ? target.rootHint : target.parent.pathHint,
@@ -144,10 +146,10 @@ export class LocalCaptureSession {
   private async resumeOriginal(): Promise<CaptureCreationFact> {
     const pending = this.controller.state.draft.pending!;
     const fact = await this.confirmOriginal();
-    if (!fact) throw new Error("原操作无法确认，捕获输入保留。");
+    if (!fact) throw new UiError(message("capture.pending"));
     if (fact.status === "resolved") {
       await this.controller.advance(pending.operationId, false);
-      throw new Error("原操作已可靠终结，未产生新的记录；当前输入保留，可再次保存。");
+      throw new UiError(message("capture.saveEnded"));
     }
     if (fact.status === "prepared") {
       const retried = await this.request<CaptureCreationFact>("/api/capture/draft/submit", { draftId: this.controller.state.draft.draftId });
@@ -158,12 +160,12 @@ export class LocalCaptureSession {
   }
   async save(mode: "next" | "close" | "open", deliver: (original: CaptureResultIdentity) => Promise<void>, close: () => Promise<void>): Promise<CaptureCreationFact> {
     const fact = await this.submit();
-    if (!committed(fact)) throw new Error(`原捕获操作尚未提交：${fact.status}`);
+    if (!committed(fact)) throw new UiError(message("capture.saveUnavailable"));
     if (mode === "open") {
       // Delivery reads only an already-committed original. It cannot prepare or
       // execute a creation, and the draft retains pending until UI acceptance.
       const original = this.controller.state.draft.pending;
-      if (!original || original.operationId !== fact.operationId) throw new Error("原捕获结果与待交付编号不一致，未创建替代操作。");
+      if (!original || original.operationId !== fact.operationId) throw new UiError(message("capture.deliveryUnavailable"));
       await deliver(Object.freeze({draftId:this.controller.state.draft.draftId,operationId:original.operationId}));
       await this.controller.advance(fact.operationId!, true);
     } else if (mode === "next") await this.controller.advance(fact.operationId!, true);

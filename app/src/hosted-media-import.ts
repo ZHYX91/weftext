@@ -1,11 +1,18 @@
 import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextValue, errorUiText, UiError, disposeUiTree, replaceUiChildren } from "./ui-locale";
+import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextValue, UiError, disposeUiTree, replaceUiChildren, type UiText } from "./ui-locale";
 import { descriptionUiText } from "./ui-diagnostics";
 import { action, ui } from "./data-panel";
 import { hostedCachePrefix } from "./hosted-state";
 import { canCommitResourceImport, decodeResourceImportDraft, freezeResourceImport, resourceCollection, resourceImportEnded, resourceImportInput, resourceImportReceipt, type HostedResourceCollection, type ResourceImportDraft, type ResourceImportReceipt } from "./hosted-media-import-state";
+import { setTransferError, setTransferPrompt, transferDetails, unconfirmedImportStatus } from "./transfer-feedback";
 const initial = (): ResourceImportDraft => ({ collection: "", name: "", revision: 0 });
+function mediaImportStatus(status?: string): UiText {
+    if (status === "committed") return uiMessage("hostedMediaImport.committedLocatorNotAuthority");
+    if (status === "prepared") return uiMessage("hostedMediaImport.planPrepared");
+    if (resourceImportEnded(status)) return uiMessage("transfer.importEnded");
+    return unconfirmedImportStatus(status);
+}
 /** Own upload bytes and original operations, without reading any owner source. */
 export class HostedResourceImports {
     private epoch = 0;
@@ -45,7 +52,7 @@ export class HostedResourceImports {
         this.name = ui("input");
         this.file = ui("input");
         this.picker.disabled = this.name.disabled = this.file.disabled = false;
-        setUiText(this.message, "");
+        setTransferPrompt(this.message, "");
         setUiText(this.details, "");
         this.records.replaceChildren();
         if (removeCache)
@@ -87,7 +94,7 @@ export class HostedResourceImports {
         if (JSON.stringify(decoded) !== JSON.stringify(this.collections)) {
             this.catalogVersion++;
             this.verified = false;
-            setUiText(this.message, this.draft.pending ? uiMessage("hostedMediaImport.originalNeedsVerification") : "");
+            setTransferPrompt(this.message, this.draft.pending ? uiMessage("hostedMediaImport.originalNeedsVerification") : "");
         }
         this.collections = decoded;
         if (!this.draft.collection && !this.draft.pending)
@@ -117,7 +124,7 @@ export class HostedResourceImports {
             this.persist();
         }
         catch (error) {
-            setUiText(this.message, error instanceof Error ? errorUiText(error) : uiMessage("hostedMediaImport.resultUnconfirmed"));
+            setTransferError(this.message, error);
         }
     }
     private inputChanged() { this.draft.revision++; this.keep(); this.render(); }
@@ -147,11 +154,11 @@ export class HostedResourceImports {
             this.draft.bytes = bytes.length;
             this.draft.revision++;
             this.keep();
-            setUiText(this.message, revision !== this.draft.revision - 1 ? uiMessage("hostedMediaImport.inputChangedDuringRead") : uiMessage("hostedMediaImport.originalReadRequestPersistenceRequired"));
+            setTransferPrompt(this.message, revision !== this.draft.revision - 1 ? uiMessage("hostedMediaImport.inputChangedDuringRead") : uiMessage("hostedMediaImport.originalReadRequestPersistenceRequired"));
         }
         catch (error) {
             if (epoch === this.epoch && this.original === file)
-                setUiText(this.message, error instanceof Error ? errorUiText(error) : uiMessage("hostedMediaImport.resultUnconfirmed"));
+                setTransferError(this.message, error);
         }
         finally {
             if (epoch === this.epoch && this.original === file) {
@@ -172,7 +179,7 @@ export class HostedResourceImports {
         catch (error) {
             if (epoch === this.epoch && version === this.catalogVersion) {
                 this.verified = false;
-                setUiText(this.message, error instanceof Error ? errorUiText(error) : uiMessage("hostedMediaImport.resultUnconfirmed"));
+                setTransferError(this.message, error);
             }
         }
         finally {
@@ -201,7 +208,7 @@ export class HostedResourceImports {
         pending.receipt = resourceImportReceipt(pending.request, value, pending.receipt);
         this.verified = true;
         this.keep();
-        setUiText(this.message, value.status === "committed" ? uiMessage("hostedMediaImport.committedLocatorNotAuthority") : value.status === "prepared" ? uiMessage("hostedMediaImport.planPrepared") : resourceImportEnded(value.status) ? uiMessage("hostedMediaImport.originalEndedNotSaved") : uiMessage("hostedMediaImport.originalNeedsVerification"));
+        setTransferPrompt(this.message, mediaImportStatus(value.status));
     }
     private async lookup() {
         const pending = this.draft.pending;
@@ -230,7 +237,9 @@ export class HostedResourceImports {
         if (!pending)
             return;
         const receipt = this.verified ? pending.receipt : undefined, card = ui("section", "resource-import-pending");
-        card.append(ui("h4", "", uiMessage("hostedMediaImport.originalOperation")), ui("p", "", displayMessage("hostedMediaImport.originalOwnershipSummary", { p0: uiDisplayParameter(pending.request.collection), p1: uiDisplayParameter(pending.owner), p2: uiDisplayParameter(pending.request.operationId) })), ui("p", "", displayMessage("hostedStructure.operationStatus", { p0: uiDisplayParameter(receipt?.status ?? "unknown") })));
+        const originalFile = this.draft.fileName && pending.revision === this.draft.revision ? this.draft.fileName : pending.request.name;
+        card.append(ui("h4", "", uiMessage("hostedMediaImport.originalOperation")), ui("p", "", originalFile), ui("p", "", mediaImportStatus(receipt?.status)),
+            transferDetails(displayMessage("hostedMediaImport.originalOwnershipSummary", { p0: uiDisplayParameter(pending.request.collection), p1: uiDisplayParameter(pending.owner), p2: uiDisplayParameter(receipt ? `${pending.request.operationId}\n${receipt.status}` : pending.request.operationId) })));
         if (receipt?.preview) {
             const summary = receipt.preview.summary;
             if (summary) card.append(ui("p", "", summary));

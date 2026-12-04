@@ -75,7 +75,7 @@ try {
   {
     const { page, context } = await freshPage(), marker = 'OWN_UNUPLOADED_中文😀'; await append(page, marker); await pause(900); await assertOnlyOwn(page, marker, secret);
     await revoke(page); await assertOnlyOwn(page, marker, secret); await reauthorize(page); assert.equal(await source(page), initial);
-    const row = await recoveryRow(page, marker); await row.getByRole('button', { name: '核对原基线并恢复为草稿', exact: true }).click();
+    const row = await recoveryRow(page, marker); await row.getByRole('button', { name: '尝试恢复为草稿', exact: true }).click();
     await page.waitForFunction(marker => document.querySelector('#source')?.textContent.includes(marker), marker); assert.equal(await source(page), initial + marker);
     await page.locator('#source .cm-content').click(); await page.locator('#source .cm-content').press('ControlOrMeta+z'); assert.equal(await source(page), initial);
     await page.locator('#source .cm-content').press('ControlOrMeta+Shift+KeyZ'); assert.equal(await source(page), initial + marker);
@@ -94,7 +94,7 @@ try {
     await page.route('**/api/hosted/editor/edit', async route => { try { const response = await route.fetch(); observed({ status: response.status() }); await held; await route.fulfill({ response }).catch(() => {}); } catch (error) { observed({ error: String(error) }); await route.abort('failed').catch(() => {}); } });
     const literal = page.getByRole('textbox', { name: '编辑段落文字', exact: true }).last(); await literal.click(); await literal.press('End'); await page.keyboard.insertText(marker); assert.deepEqual(await bounded(pending, 'held native edit'), { status: 200 }); await assertOnlyOwn(page, marker, secret);
     await revoke(page); await assertOnlyOwn(page, marker, secret); release(); await reauthorize(page); await assertOnlyOwn(page, marker, secret); const row = await recoveryRow(page, marker); const pure = await row.locator('textarea').inputValue(); assert.ok(pure.includes(marker)); assert.ok(!pure.includes(secret));
-    await row.getByRole('button', { name: '核对原基线并恢复为草稿', exact: true }).click(); await row.getByRole('status').filter({ hasText: /未能准确映射|原目标或准确基线不同/ }).waitFor(); assert.equal(await source(page), initial);
+    await row.getByRole('button', { name: '尝试恢复为草稿', exact: true }).click(); await row.getByRole('status').filter({ hasText: /未能准确映射|原目标或准确基线不同/ }).waitFor(); assert.equal(await source(page), initial);
     result.cases.push('held native rich result preserves only actual input and cannot reinstall old protected source or pretend automatic mapping'); await context.close();
   }
   {
@@ -109,7 +109,7 @@ try {
     assert.ok(!Object.values(await ownStorage(page)).join().includes('IME_PROGRAMMATIC_SECRET'));
     await titleInput.fill(marker); await dialog.getByRole('button', { name: '应用', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
     await revoke(page); await reauthorize(page); const row = await recoveryRow(page, marker); assert.ok(!(await row.locator('textarea').inputValue()).includes(secret));
-    await row.getByRole('button', { name: '核对原基线并恢复为草稿', exact: true }).click(); await row.getByRole('status').filter({ hasText: /未能准确映射|原目标或准确基线不同/ }).waitFor();
+    await row.getByRole('button', { name: '尝试恢复为草稿', exact: true }).click(); await row.getByRole('status').filter({ hasText: /未能准确映射|原目标或准确基线不同/ }).waitFor();
     result.cases.push('applied native title proposal remains independently recoverable without retaining its initial field, native source or assuming a replay map'); await context.close();
   }
   {
@@ -126,7 +126,7 @@ try {
     let originalOperation, writes = 0; await page.route('**/api/hosted/save', async route => { writes++; originalOperation = route.request().postDataJSON().operationId; const response = await route.fetch(); assert.equal(response.status(), 200); await route.abort('failed'); });
     await page.locator('#save').click(); await page.locator('#save').waitFor({ state: 'visible' }); await page.waitForFunction(() => document.querySelector('#status').textContent.length > 0); await pause(200);
     await revoke(page); await reauthorize(page); await workspaceCommand(page, 'home', '取回本人未上传输入');
-    const row = page.locator('#personal-inputs > section').filter({ hasText: originalOperation }); await row.getByRole('button', { name: '查询并核定原保存操作', exact: true }).click();
+    const row = page.locator('#personal-inputs > section').filter({ hasText: originalOperation }); await row.getByRole('button', { name: '检查上一次保存', exact: true }).click();
     await page.locator('#personal-inputs > section').filter({ hasText: originalOperation }).filter({ hasText: 'committed' }).waitFor(); assert.equal(writes, 1); assert.ok((await source(page)).includes(marker));
     result.originalOperation = originalOperation; result.cases.push('lost committed save response retains and queries the same operation ID after revocation; no replacement save request is sent'); await context.close();
   }

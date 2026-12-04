@@ -2,12 +2,14 @@ import { registerNativeProposalOwner } from "./native-proposal-owners";
 import { workActivity } from "./work-activity";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { disposeUiTree, joinUiText, replaceUiChildren, uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
+import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextNode, uiTextValue, UiError, type UiText } from "./ui-locale";
 import { api, operationId } from "./api";
 import { SyncFlow, decodeReceivedSyncVersions, decodeSyncBinding, decodeSyncIdentity, decodeSyncPending, decodeSyncRevalidationCut, decodeSyncStatus, freezeSyncAdoptionRequest, objectKey, sameSyncIdentity, type ObjectKey, type SyncAdmission, type SyncAdoptionCut, type SyncBinding, type SyncIdentity, type SyncObject, type SyncPending, type SyncStatus, type SyncVersion } from "./sync-state";
 import { coreDescriptionUiText } from "./ui-diagnostics";
 import { knowledgeLossMessage } from "./knowledge-state";
-import { apiErrorUiText } from "./api-error";
+import { apiErrorUiText, userErrorPresentation } from "./api-error";
+import { syncChangeLabel, syncObjectKind, syncOperationKind, syncOperationStatus } from "./sync-presentation";
+import { showTransferErrorDetails, transferDetails } from "./transfer-feedback";
 import "./sync-panel.css";
 import { mountRemoteSync } from "./sync-remote";
 import { appendSyncRevalidationSummary, mountSyncRevalidation } from "./sync-revalidation-panel";
@@ -50,7 +52,7 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
         pair.value = JSON.stringify(restored.request.intent.identity);
     const transport = field(uiMessage("syncPanel.transportLabel"));
     const original = field(uiMessage("syncPanel.originalOperationLabel"));
-    const statusLine = el("p");
+    const statusLine = el("p"), statusDetails = el("div");
     statusLine.setAttribute("role", "status");
     const info = el("p"), objectsHost = el("section"), pendingHost = el("section"), controls = el("div"), historyHost = el("section"), inspectHost = el("section"), revalidationHost = el("section");
     setUiAttr(historyHost, "aria-label", uiMessage("syncPanel.receivedHistoryLabel"));
@@ -69,13 +71,13 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
     function publishPending(p: SyncPending): void {
         const id = p.request.operationId;
         workActivity.task({ id, title: uiMessage("syncPanel.title"),
-            detail: activityError ?? displayMessage("syncPanel.originalOperationTitle", { p0: uiDisplayParameter(p.status) }),
+            detail: activityError ?? syncOperationStatus[p.status],
             status: activityError ? "waiting" : cancelledSync.has(id) ? "cancelled" : p.status === "committed" ? deliveredSync.has(id) ? "succeeded" : "waiting"
                 : p.status === "resolved" ? "succeeded" : busy ? "running" : "waiting",
             actions: [{ id: "details", label: uiMessage("workActivity.details"), run: () => showOriginal(id) }] });
         if (p.status === "committed" && p.receipt?.path)
             workActivity.result({ id, title: p.receipt.path,
-                detail: displayMessage("syncPanel.targetSummary", { p0: uiDisplayParameter(p.request.root), p1: uiDisplayParameter(p.request.intent.kind) }),
+                detail: displayMessage("syncPanel.targetSummary", { p0: uiDisplayParameter(p.request.root), p1: uiDisplayParameter(syncOperationKind[p.request.intent.kind]) }),
                 actions: [{ id: "details", label: uiMessage("workActivity.details"), run: () => showOriginal(id) }] });
     }
     function publishEnable(): void {
@@ -102,7 +104,12 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
     });
     function clearReview(): void { reviewGeneration++; revalidation?.dispose(); revalidation = undefined; replaceUiChildren(revalidationHost); }
     const identity = (): SyncIdentity => {
-        return decodeSyncIdentity(JSON.parse(pair.value));
+        try {
+            return decodeSyncIdentity(JSON.parse(pair.value));
+        }
+        catch {
+            throw new UiError(uiMessage("syncValidation.pairIdentityRequired"));
+        }
     };
     const targetRoot = (): string => {
         if (!rootField.input.value.trim())
@@ -117,17 +124,20 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
             busy = true;
             activityError = undefined;
             lock();
+            showTransferErrorDetails(statusDetails);
             setUiText(statusLine, uiMessage("syncPanel.working"));
             try {
                 const promise = action();
                 if (flow.pending) publishPending(flow.pending);
                 publishEnable();
                 await promise;
-                setUiText(statusLine, uiMessage("syncPanel.actionComplete"));
+                setUiText(statusLine, flow.pending ? syncOperationStatus[flow.pending.status] : uiMessage("syncPanel.actionComplete"));
             }
             catch (error) {
-                activityError = errorUiText(error);
-                setUiText(statusLine, joinUiText([errorUiText(error), flow.pending ? uiMessage("syncPanel.originalRetainedSuffix") : ""]));
+                const { summary, details } = userErrorPresentation(error);
+                activityError = summary;
+                setUiText(statusLine, joinUiText([activityError, flow.pending ? uiMessage("syncPanel.originalRetainedSuffix") : ""]));
+                showTransferErrorDetails(statusDetails, details);
             }
             finally {
                 busy = false;
@@ -314,7 +324,8 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
                     else
                         selected.delete(objectKey(o.object));
                 };
-                label.append(check, uiTextNode(`${o.view.versions.map(v => v.state.name).filter((n, i, a) => a.indexOf(n) === i).join(" / ") || o.object.kind} (${objectKey(o.object)})`));
+                const names = [...new Set(o.view.versions.map(v => v.state.name).filter(Boolean))].join(" / ");
+                label.append(check, uiTextNode(names || syncObjectKind[o.object.kind]));
                 row.append(label);
                 row.append(el("p", displayMessage("syncPanel.installedVersionSummary", { p0: uiDisplayParameter(installed.get(objectKey(o.object)) ?? uiMessage("syncPanel.notInstalled")), p1: uiDisplayParameter(o.view.versions.length > 1 ? uiMessage("syncPanel.conflictBranchesSuffix") : "") })));
                 for (const v of o.view.versions)
@@ -324,11 +335,15 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
                 row.append(button(uiMessage("syncPanel.viewAllReceivedHistory"), () => inspectHistory(o)));
                 objectsHost.append(row);
             }
+            if (status.objects.length)
+                objectsHost.append(transferDetails(status.objects.map(o => objectKey(o.object)).join("\n")));
         }
         replaceUiChildren(pendingHost);
         const p = flow.pending;
         if (p) {
-            pendingHost.append(el("h3", displayMessage("syncPanel.originalOperationTitle", { p0: uiDisplayParameter(p.status) })), el("code", p.request.operationId), el("p", displayMessage("syncPanel.targetSummary", { p0: uiDisplayParameter(p.request.root), p1: uiDisplayParameter(p.request.intent.kind) })));
+            pendingHost.append(el("h3", displayMessage("syncPanel.originalOperationTitle", { p0: uiDisplayParameter(syncOperationStatus[p.status]) })),
+                el("p", displayMessage("syncPanel.targetSummary", { p0: uiDisplayParameter(p.request.root), p1: uiDisplayParameter(syncOperationKind[p.request.intent.kind]) })),
+                transferDetails(`${p.request.operationId}\n${p.status}\n${p.request.intent.kind}`));
             if (p.request.intent.kind === "adoptSyncExternal") {
                 pendingHost.append(el("p", uiMessage("syncPanel.externalAdoptionHelp")), el("p", uiMessage("syncPanel.checkedInstalledObjects")), el("pre", JSON.stringify(p.request.intent.expectedInstalled, null, 2)));
                 for (const file of p.request.intent.changes) {
@@ -370,12 +385,12 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
             if (p.plan) {
                 const list = el("ul");
                 for (const c of p.plan.changes)
-                    list.append(el("li", displayMessage("syncPanel.planChangeSummary", { p0: uiDisplayParameter(c.action), p1: uiDisplayParameter(c.path), p2: c.bytes })));
-                pendingHost.append(list);
+                    list.append(el("li", displayMessage("syncPanel.planChangeSummary", { p0: uiDisplayParameter(syncChangeLabel(c.action)), p1: uiDisplayParameter(c.path), p2: c.bytes })));
+                pendingHost.append(list, transferDetails(JSON.stringify(p.plan.changes, null, 2)));
                 for (const loss of p.plan.losses)
                     pendingHost.append(el("p", knowledgeLossMessage(loss)));
             }
-            if (p.receipt?.documentError) pendingHost.append(el("p", apiErrorUiText(p.receipt.documentError)));
+            if (p.receipt?.documentError) pendingHost.append(el("p", p.receipt.documentError.explanation), transferDetails(apiErrorUiText(p.receipt.documentError)));
             pendingHost.append(button(uiMessage("syncPanel.inspectOriginal"), async () => { await flow.inspect(); await refreshCommitted(); }));
             if (!p.attempted && !p.plan)
                 pendingHost.append(button(uiMessage("syncPanel.retryOriginalPrepare"), () => flow.retryPrepare()));
@@ -430,7 +445,11 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
             dialog.close();
             dialog.remove();
         }
-        catch (error) { setUiText(statusLine, errorUiText(error)); }
+        catch (error) {
+            const { summary, details } = userErrorPresentation(error);
+            setUiText(statusLine, summary);
+            showTransferErrorDetails(statusDetails, details);
+        }
     }
     close.onclick = dismiss;
     dialog.oncancel = event => { event.preventDefault(); dismiss(); };
@@ -438,7 +457,7 @@ export async function openSyncPanel(root: string, host: SyncHost): Promise<void>
     dialog.addEventListener("change", () => { draftEdited = true; });
     rootField.input.oninput = () => { clearReview(); binding = null; status = null; replaceUiChildren(historyHost); replaceUiChildren(inspectHost); render(); };
     pair.oninput = () => { clearReview(); status = null; replaceUiChildren(historyHost); replaceUiChildren(inspectHost); render(); };
-    dialog.append(el("h2", uiMessage("syncPanel.title")), el("p", uiMessage("syncPanel.replicaIsolationHelp")), rootField.label, pairLabel, transport.label, info, controls, statusLine, pendingHost, objectsHost, historyHost, inspectHost, revalidationHost, original.label, button(uiMessage("syncPanel.readOriginalOperation"), async () => {
+    dialog.append(el("h2", uiMessage("syncPanel.title")), el("p", uiMessage("syncPanel.replicaIsolationHelp")), rootField.label, pairLabel, transport.label, info, controls, statusLine, statusDetails, pendingHost, objectsHost, historyHost, inspectHost, revalidationHost, original.label, button(uiMessage("syncPanel.readOriginalOperation"), async () => {
         await flow.recover(original.input.value.trim());
         const p = flow.pending!;
         rootField.input.value = p.request.root;

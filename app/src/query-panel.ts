@@ -2405,8 +2405,11 @@ export class QueryPanel {
             output.disabled = this.loading || !result.queryId || !!result.superseded;
             this.resultsHost.append(output);
         }
-        if (displayResult.cutId)
-            this.resultsHost.append(ui("p", "data-help query-basis", displayMessage("queryStatus.readRevision", { p0: uiDisplayParameter(displayResult.cutId) })));
+        if (displayResult.cutId) {
+            const details = ui("details", "data-help query-basis");
+            details.append(ui("summary", "", message("common.originalDiagnostic")), ui("p", "", displayMessage("queryStatus.readRevision", { p0: uiDisplayParameter(displayResult.cutId) })));
+            this.resultsHost.append(details);
+        }
         if (displayResult.snapshotMode === "perFileObserved")
             this.resultsHost.append(ui("p", "data-help query-basis", message("queryStatus.perFileSnapshotHelp")));
         if (displayResult.snapshotMode === "admittedFrozen")

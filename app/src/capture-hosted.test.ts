@@ -6,6 +6,7 @@ import { captureText, captureString, emptyCaptureAuthorTexts } from "./capture-d
 import { PersonalInputRecovery } from "./personal-input-recovery";
 import type { PersonalInputBundle } from "./personal-input-storage";
 import type { StructureCatalog } from "./hosted-structure-state";
+import { message, UiError } from "./ui-locale";
 function storage() {
   let bundle: PersonalInputBundle | undefined;
   return { store: new PersonalInputRecovery({ async read() { return structuredClone(bundle); }, async compareAndWrite(_audience, expected, metadata, texts) { bundle = { commitId: expected + 1, metadata, texts: new Map(texts) }; return expected + 1; } }), bytes: () => bundle ? bundle.metadata + [...bundle.texts.values()].join("") : "" };
@@ -28,7 +29,7 @@ test("retired hosted producer stages only proved text; a fresh pure projection c
   const pure: HostedCaptureView = { recovery: initial.recovery, active: null }; current = true;
   const second = await HostedCaptureSession.open(async <T>() => structuredClone(pure) as T, options);
   assert.equal(second.controller.state.formReady,false); assert.deepEqual(second.controller.state.input.fields, []); assert.equal(second.controller.state.input.rawInputs[0].binding, "copyOnly"); assert.equal(captureString(second.controller.state.input.rawInputs[0].text), "OWN\ud800\0");
-  assert.throws(() => second.prepare(catalog), /原 producer|恢复投影/);
+  assert.throws(() => second.prepare(catalog), new UiError(message("capture.otherDraftRecovery")));
   await assert.rejects(first.controller.retryPersistence()); assert.equal(privateReads, 2); // Equal actor/current ABA cannot revive the retired transport.
 });
 test("committed creation delivery failure keeps its original pending identity and retries only that original fact", async () => {
@@ -50,5 +51,5 @@ test("author-only restart ignores former authorized private form and keeps prove
  assert.equal(session.controller.state.formReady,false);assert.equal(session.controller.state.draft.active,null);
  assert.equal(captureString(session.controller.state.input.body),"");assert.deepEqual(session.controller.state.input.fields,[]);
  assert.equal(session.controller.state.input.rawInputs[0].binding,"copyOnly");assert.equal(captureString(session.controller.state.input.rawInputs[0].text),"OWN\ud800\0");
- assert.throws(()=>session.prepare(catalog),/恢复投影/);
+ assert.throws(()=>session.prepare(catalog),new UiError(message("capture.recoveryOnly")));
 });

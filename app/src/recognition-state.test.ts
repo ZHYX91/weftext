@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { decodeRecognitionCapabilities, decodeRecognitionJob, decodeRecognitionReceipt } from "./recognition-state";
-import { locale, message, uiTextValue } from "./ui-locale";
+import { locale, message, uiTextValue, UiError } from "./ui-locale";
 import { officeLossUiText } from "./office-wire";
 import { RecognitionController, decodeRecognitionLocator, type RecognitionOptions, type RecognitionReceipt, type RecognitionJob, type RecognitionTransport } from "./recognition-state";
 const options: RecognitionOptions = { purpose: "note", languages: ["eng"], pages: [{ page: 1 }], dpi: 300, scheme: "none", numbering: "keep" };
@@ -64,7 +64,11 @@ test("only the original recognition operation and plan can notify a committed en
     const s = setup(), changed: string[] = []; s.transport.committed = identity => { changed.push(identity); };
     s.controller.restore({ version: 1, identity: "TEST-alice-epoch1", target, operationId: receipt.operationId, planId: receipt.planId ?? undefined });
     s.transport.request = async () => ({ ...changedReceipt, status: "committed", commitAllowed: false }) as never;
-    await assert.rejects(s.controller.lookup(), /回执无法对应原导入计划/);
+    await assert.rejects(s.controller.lookup(), error => {
+      assert.ok(error instanceof UiError);
+      assert.deepEqual(error.spec, message("recognitionState.receiptPlanMismatch"));
+      return true;
+    });
     assert.deepEqual(changed, []); assert.equal(s.controller.uncertain, true); assert.equal(s.controller.locator?.planId, receipt.planId);
   }
 });

@@ -171,13 +171,13 @@ test("civil calendar grouping never coerces instant or partial dates", () => {
 
 test("partial, stale, complete empty and limited output have distinct states", () => {
   const complete: QueryResult = { rows: [], coverage: "complete", freshness: "current", diagnostics: [], totalKnown: 0, limited: false };
-  assert.equal(uiTextValue(queryResultState(complete)), "完整空结果");
+  assert.equal(uiTextValue(queryResultState(complete)), "没有找到匹配结果");
   assert.match(uiTextValue(queryResultState({ ...complete, coverage: "partial" })), /部分/);
   assert.match(uiTextValue(queryResultState({ ...complete, freshness: "stale" })), /过期/);
   assert.match(uiTextValue(queryResultState({ ...complete, limited: true, totalKnown: 22 })), /显示 0/);
-  assert.match(uiTextValue(queryResultState({ ...complete, snapshotMode: "admittedFrozen", freshness: "stale" })), /快照内完整空结果/);
-  assert.match(uiTextValue(queryResultState({ ...complete, snapshotMode: "admittedFrozen", freshness: "stale" })), /当前性未持续确认/);
-  assert.match(uiTextValue(queryResultState({ ...complete, snapshotMode: "admittedFrozen", superseded: true })), /先前读取/);
+  assert.match(uiTextValue(queryResultState({ ...complete, snapshotMode: "admittedFrozen", freshness: "stale" })), /在本次读取范围内没有匹配结果/);
+  assert.match(uiTextValue(queryResultState({ ...complete, snapshotMode: "admittedFrozen", freshness: "stale" })), /内容可能已有变化/);
+  assert.match(uiTextValue(queryResultState({ ...complete, snapshotMode: "admittedFrozen", superseded: true })), /上一次读取/);
 });
 
 test("search and visual filters compose safely without altering typed date conditions", () => {

@@ -601,7 +601,7 @@ try {
  await managedSource.press('ControlOrMeta+End');
  await managedPage.keyboard.insertText(query);
  await managedSource.press('ControlOrMeta+s');
- const checkOperation=saveButton('检查原操作');
+ const checkOperation=saveButton('核对上次操作结果');
  await checkOperation.waitFor();
  const managedStatus=managedPage.locator('.save-state[role="status"]');
  assert.equal(await managedStatus.innerText(),'保存结果待确认');

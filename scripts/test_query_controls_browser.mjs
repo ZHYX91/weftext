@@ -56,7 +56,14 @@ try {
   await page.waitForFunction(() => window.fixtureReady);
   const panel = page.locator('.query-panel'), chips = panel.locator('.query-chips'), search = panel.locator('.query-search-form input');
   const queryCount = () => page.evaluate(() => window.fixture.calls.filter(call => call.route === '/api/query/run').length);
-  const ready = async n => { await page.waitForFunction(n => window.fixture.calls.filter(call => call.route === '/api/query/run').length === n && document.querySelector('.query-results')?.getAttribute('aria-busy') === 'false', n); assert.match(await panel.locator('.query-basis').first().innerText(), new RegExp('component-cut-' + n)); assert.equal(await panel.locator('.query-card').count(), 1); };
+  const ready = async n => {
+    await page.waitForFunction(n => window.fixture.calls.filter(call => call.route === '/api/query/run').length === n && document.querySelector('.query-results')?.getAttribute('aria-busy') === 'false', n);
+    const basis = panel.locator('details.query-basis');
+    const receipt = new RegExp('component-cut-' + n);
+    assert.doesNotMatch(await basis.innerText(), receipt);
+    assert.match(await basis.locator('p').textContent(), receipt);
+    assert.equal(await panel.locator('.query-card').count(), 1);
+  };
   const lastPlan = () => page.evaluate(() => window.fixture.calls.filter(call => call.route === '/api/query/run').at(-1).body.plan);
   const tagRow = panel.locator('.registered-tag-row').first();
   await ready(1);

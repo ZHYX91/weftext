@@ -1,3 +1,4 @@
+import { syncActionResult, syncOriginalRetained, syncObjectRow } from './_sync_browser.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
 import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
 import { createdDocument } from './_creation_result.mjs';
@@ -33,11 +34,11 @@ async function api(server, route, data) {
 async function sync(page) {
   await workspaceCommand(page, 'knowledge', '同步');
   const panel = page.getByRole('dialog', { name: '资料库同步' }); await panel.waitFor();
-  await panel.getByRole('status').filter({ hasText: '操作已完成' }).waitFor(); return panel;
+  await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); return panel;
 }
 async function click(panel, name) {
   await panel.getByRole('button', { name, exact: true }).click();
-  await panel.getByRole('status').filter({ hasText: '操作已完成' }).waitFor();
+  await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor();
 }
 async function close(panel) { await panel.getByRole('button', { name: '关闭同步', exact: true }).click(); }
 async function sourceEditor(page) {
@@ -90,9 +91,9 @@ try {
   let writesDuringHistory = 0;
   const count = request => { if (/\/api\/operations\/(prepare|commit)$/.test(new URL(request.url()).pathname)) writesDuringHistory++; };
   pageB.on('request', count);
-  const pb = await sync(pageB), row = pb.locator('.sync-object').filter({ hasText: key.id });
+  const pb = await sync(pageB), row = await syncObjectRow(pb, key);
   await row.getByRole('button', { name: '查看收到的全部历史', exact: true }).click();
-  await pb.getByRole('status').filter({ hasText: '操作已完成' }).waitFor();
+  await pb.getByRole('status').filter({ hasText: syncActionResult }).waitFor();
   const historyPanel = pb.getByRole('region', { name: '收到的对象历史' });
   const entry = historyPanel.locator('details').filter({ has: pageB.locator('summary', { hasText: original.revision }) });
   await entry.locator('summary').click();
@@ -119,9 +120,9 @@ try {
   assert.equal(await readFile(note.path, 'utf8'), external1);
   const external2 = beforeExternal + '\n外部第三状态'; await writeFile(note.path, external2, 'utf8');
   await pa.getByRole('button', { name: '确认应用此预览', exact: true }).click();
-  await pa.getByRole('status').filter({ hasText: '原操作记录保留' }).waitFor();
+  await pa.getByRole('status').filter({ hasText: syncOriginalRetained }).waitFor();
   assert.equal(await readFile(note.path, 'utf8'), external2);
-  await click(pa, '检查原操作结果'); assert.match(await pa.innerText(), /原同步操作：prepared/);
+  await click(pa, '检查原操作结果'); assert.match(await pa.innerText(), /原同步操作：预览已就绪/);
   await click(pa, '取消尚未开始写入的原提案'); await click(pa, '结束已确认操作');
   await click(pa, '预览采纳当前外部修改');
   let committed; const commitDone = new Promise(r => committed = r);
@@ -130,10 +131,10 @@ try {
     catch (error) { result.routeErrors.push(String(error)); committed(); await route.abort('failed').catch(() => {}); }
   });
   await pa.getByRole('button', { name: '确认应用此预览', exact: true }).click(); await commitDone;
-  await pa.getByRole('status').filter({ hasText: '原操作记录保留' }).waitFor();
+  await pa.getByRole('status').filter({ hasText: syncOriginalRetained }).waitFor();
   await pageA.unroute('**/api/operations/commit'); await close(pa); await pageA.reload();
   pa = await sync(pageA); assert.match(await pa.innerText(), /adoptSyncExternal/);
-  await click(pa, '检查原操作结果'); assert.match(await pa.innerText(), /原同步操作：committed/);
+  await click(pa, '检查原操作结果'); assert.match(await pa.innerText(), /原同步操作：已提交/);
   assert.equal(await readFile(note.path, 'utf8'), external2);
   await pa.screenshot({ path: path.join(out, 'adopt-original-recovery.png') });
   await click(pa, '结束已确认操作'); await close(pa);

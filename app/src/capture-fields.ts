@@ -1,12 +1,12 @@
 import type { AuthorInputFactory, AuthorInputSession, AuthorInputSnapshot } from "./author-input";
-import { appendRecoveryText, recoveryFieldLabel } from "./capture-recovery-view";
+import { appendCaptureWarning, appendRecoveryField, appendRecoveryText } from "./capture-recovery-view";
 import { CaptureController, type CaptureMutableRecord } from "./capture-controller";
 import type { CaptureAdvancedControls } from "./capture-form";
 import { captureString, captureText, restoreCaptureField, type CaptureInput, type CaptureRawInput } from "./capture-draft-state";
 import { action, emptyNativeValue, fieldNames, fieldsForTypes, nativeControlAddress, nativeFormControls, typeNames, ui, valueEditor, type DataSchema, type FormReferences, type NativeValue } from "./native-value-form";
 import { reminderForm, type ReminderForm } from "./reminder-form";
 import { newReminder } from "./reminder-values";
-import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiValidity, t, UiError, type UiText } from "./ui-locale";
+import { disposeUiTree, message, replaceUiChildren, setUiValidity, t, UiError, type UiText } from "./ui-locale";
 
 export interface CaptureSchemaView { schema:DataSchema; schemaRef:string; semanticDigest:string; allowedTypes?:readonly string[]; allowedFields?:readonly string[]; references?:FormReferences }
 interface FieldView { element:HTMLElement; session:AuthorInputSession; reminder?:ReminderForm }
@@ -32,7 +32,7 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
     const allowed=view.allowedTypes??view.schema.types.map(type=>type.id);
     for(const type of view.schema.types.filter(type=>allowed.includes(type.id))){const alias=Object.entries(view.schema.aliases).find(([,id])=>id===type.id)?.[0]??type.id;const option=ui("option","",typeNames[alias]??alias);option.value=type.id;this.types.append(option);}
     session.bindChoice(this.types,"types");
-    this.types.onchange=()=>{if(!this.active)return;try{this.collectOwnedRaw();const next=this.controller.state.input;this.assertBasisChange(next);next.typeIds=[...this.types.selectedOptions].map(option=>option.value);next.formBasis={schemaRef:view.schemaRef,semanticDigest:view.semanticDigest};this.controller.edit(next);if(this.typeChoice){this.controller.observeAuthorCut(this.typeChoice);this.typeChoice=undefined;}this.render(true);}catch(error){this.recovery.append(ui("p","data-warning",errorUiText(error)));}};
+    this.types.onchange=()=>{if(!this.active)return;try{this.collectOwnedRaw();const next=this.controller.state.input;this.assertBasisChange(next);next.typeIds=[...this.types.selectedOptions].map(option=>option.value);next.formBasis={schemaRef:view.schemaRef,semanticDigest:view.semanticDigest};this.controller.edit(next);if(this.typeChoice){this.controller.observeAuthorCut(this.typeChoice);this.typeChoice=undefined;}this.render(true);}catch(error){appendCaptureWarning(this.recovery,error);}};
     host.append(ui("h3","",message("queryPlan.noteTypes")),this.types,this.fields,this.recovery);this.render(true);
   }
   private assertBasisChange(input:CaptureInput):void {if(input.fields.length && !this.currentBasis(input))throw new UiError(message("capture.rawRetained"));}
@@ -86,12 +86,15 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
       }
       if(!this.currentBasis(input)){
         row.append(ui("p","data-warning",message("capture.rawRetained")));
-        appendRecoveryText(row,field.id,JSON.stringify(stored.valueState));
+        const details = ui("details", "capture-recovery-details");
+        details.append(ui("summary", "", message("common.originalDiagnostic")));
+        appendRecoveryText(details,field.id,JSON.stringify(stored.valueState));
+        row.append(details);
         row.append(action(message("nativeEditor.removeMember"),()=>{this.collectOwnedRaw();this.controller.retireRaw(field.id,[],"schema");const next=this.controller.state.input;next.fields=next.fields.filter(value=>value.fieldId!==field.id);this.controller.edit(next);this.render(true);}));continue;
       }
       let initial:NativeValue;
       try{initial=restoreCaptureField(stored,input,{fieldId:field.id,schemaRef:this.view.schemaRef,semanticDigest:this.view.semanticDigest});}
-      catch(error){row.append(ui("p","data-warning",errorUiText(error)));continue;}
+      catch(error){appendCaptureWarning(row,error);continue;}
       const session=this.fieldSession(field.id);
       // Publish the real proposal owner before shared controls bind. Binding
       // checks current() immediately, before their DOM is appended.
@@ -107,7 +110,11 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
     const renderedIds=new Set(selected.map(item=>item.field.id));
     for(const stored of input.fields.filter(field=>!renderedIds.has(field.fieldId)||this.view.allowedFields&&!this.view.allowedFields.includes(field.fieldId))){
       const row=ui("section","capture-field");
-      row.append(ui("p","data-warning",message("capture.rawRetained")));appendRecoveryText(row,stored.fieldId,JSON.stringify(stored.valueState));
+      row.append(ui("p","data-warning",message("capture.rawRetained")));
+      const details = ui("details", "capture-recovery-details");
+      details.append(ui("summary", "", message("common.originalDiagnostic")));
+      appendRecoveryText(details,stored.fieldId,JSON.stringify(stored.valueState));
+      row.append(details);
       row.append(action(message("nativeEditor.removeMember"),()=>{this.controller.retireRaw(stored.fieldId,[],"schema");const next=this.controller.state.input;next.fields=next.fields.filter(field=>field.fieldId!==stored.fieldId);this.controller.edit(next);this.render(true);}));this.fields.append(row);
     }
     this.renderRecovery();
@@ -139,7 +146,7 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
     const input=this.controller.state.input,retained=[...input.detachedRawInputs.map(entry=>entry.input),...input.rawInputs.filter(raw=>raw.binding==="copyOnly" || !this.views.has(raw.fieldId) || this.unrestored.has(this.rawKey(raw)))];
     if(retained.length)this.recovery.append(ui("p","data-help",message("capture.rawRetained")));
     for(const raw of retained) {
-      appendRecoveryText(this.recovery,recoveryFieldLabel(raw),captureString(raw.text));
+      appendRecoveryField(this.recovery,raw,captureString(raw.text));
     }
   }
   collectOwnedRaw():void {
@@ -159,10 +166,10 @@ export class CaptureFields<R extends CaptureMutableRecord> implements CaptureAdv
   assertSubmittable():void {
     if(!this.active)throw new UiError(message("capture.rawRetained"));
     const input=this.controller.state.input;
-    if(this.unrestored.size)throw new UiError(message("capture.rawRetained"));
-    if((input.fields.length||input.typeIds.length)&&!this.currentBasis(input))throw new UiError(message("capture.rawRetained"));
+    if(this.unrestored.size)throw new UiError(message("capture.fieldsNeedReview"));
+    if((input.fields.length||input.typeIds.length)&&!this.currentBasis(input))throw new UiError(message("capture.fieldsNeedReview"));
     for(const view of this.views.values())for(const [,control]of nativeFormControls(view.element))if(!control.reportValidity())throw new UiError(message("reminder.invalidInput"));
-    if(input.fields.some(field=>!this.views.has(field.fieldId)))throw new UiError(message("capture.rawRetained"));
+    if(input.fields.some(field=>!this.views.has(field.fieldId)))throw new UiError(message("capture.fieldsNeedReview"));
   }
   update(input:CaptureInput,consumedCut=false):void {if(consumedCut)this.render(true,false);this.renderRecovery();}
   retireAuthorization():void {this.collectOwnedRaw();this.active=false;this.typeSession.retire();this.types.disabled=true;for(const view of this.views.values()){view.session.retire();for(const [,control]of nativeFormControls(view.element))control.disabled=true;}}

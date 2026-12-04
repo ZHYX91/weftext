@@ -4,7 +4,7 @@ import { PersonalInputRecovery, personalInputText, type CaptureTransportRecord, 
 import { PersonalInputStoreConflict, type PersonalInputBackend, type PersonalInputBundle } from "./personal-input-storage";
 import { renderPersonalInputs } from "./personal-input-panel";
 import { TestDocument } from "./dom.test-support";
-import { message, uiTextValue } from "./ui-locale";
+import { message, UiError, uiTextValue } from "./ui-locale";
 class Backend implements PersonalInputBackend {
   data = new Map<string, PersonalInputBundle>(); fail = false; newLargeTexts = 0;
   async read(audience: string) { return this.data.has(audience) ? structuredClone(this.data.get(audience)!) : undefined; }
@@ -42,7 +42,7 @@ test("corrupt/old format remains unchanged and newer live text is retained only 
 });
 test("same-text ABA invalidates recovery actions and keeps the original operation ID", async () => {
   const recovery = await open(new Backend()); await recovery.update(audience, [{ ...record(), pending: { operationId: "original-op", route: "known" as const, resource: "Shared", status: "unresolved" } }]); const first = recovery.list(audience)[0];
-  await recovery.update(audience, [record("changed")]); await recovery.update(audience, [record()]); assert.throws(() => recovery.current(audience, first), /变化/);
+  await recovery.update(audience, [record("changed")]); await recovery.update(audience, [record()]); assert.throws(() => recovery.current(audience, first), new UiError(message("personalInput.inputChanged")));
   assert.equal(recovery.list(audience)[0].pending?.operationId, "original-op"); await recovery.settle(audience, recovery.list(audience)[0], "committed"); assert.equal(recovery.list(audience)[0].pending?.status, "committed");
 });
 

@@ -1,3 +1,4 @@
+import { syncActionResult, syncOriginalRetained, syncObjectRow } from './_sync_browser.mjs';
 import { workspaceCommand, workspaceTab } from './_workspace_browser.mjs';
 import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
 import { createdDocument } from './_creation_result.mjs';
@@ -90,17 +91,17 @@ async function enterDraft(page, editor, source) {
 async function sync(page) {
   await workspaceCommand(page, 'knowledge', '同步');
   const panel = page.getByRole('dialog', { name: '资料库同步' }); await panel.waitFor();
-  await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); return panel;
+  await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); return panel;
 }
 async function clickDone(panel, name) {
   await panel.getByRole('button', { name, exact: true }).click();
-  await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor();
+  await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor();
 }
 async function closePanel(panel) { await panel.getByRole('button', { name: '关闭同步', exact: true }).click(); }
 async function onlyNodes(panel, nodes) {
   const rows = panel.locator('.sync-object');
   for (let index = 0; index < await rows.count(); index++) await rows.nth(index).locator('input[type=checkbox]').uncheck();
-  for (const node of nodes) await rows.filter({ hasText: node.nodeId }).locator('input[type=checkbox]').check();
+  for (const node of nodes) await (await syncObjectRow(panel, node.key)).locator('input[type=checkbox]').check();
   assert.equal(await rows.locator('input:checked').count(), nodes.length);
 }
 const objectKey = key => `${key.kind}:${key.id ?? ''}`;
@@ -109,7 +110,7 @@ async function selectedObjects(panel, objects) {
   const rows = panel.locator('.sync-object');
   for (let index = 0; index < await rows.count(); index++) await rows.nth(index).locator('input[type=checkbox]').uncheck();
   for (const key of objects) {
-    const row = rows.filter({ hasText: `(${objectKey(key)})` }); assert.equal(await row.count(), 1);
+    const row = await syncObjectRow(panel, key); assert.equal(await row.count(), 1);
     await row.locator('input[type=checkbox]').check();
   }
   assert.equal(await rows.locator('input:checked').count(), objects.length);
@@ -307,19 +308,19 @@ async function prepare(s, panel, options) {
   assert.deepEqual(new Set(observed.request.intent.objects.map(objectKey)), new Set((s.selectionObjects ?? s.nodes.map(node => node.key)).map(objectKey)));
   s.originalRequest = observed.request;
   if (!options?.drop && observed.status === 200) {
-    await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor();
+    await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor();
     assert.equal(observed.response.operationId, observed.request.operationId); assert.equal(observed.response.status, 'prepared');
     assert.ok(observed.response.planId);
     for (const node of s.nodes) assert.ok(observed.response.changes.some(change => change.path.includes(node.nextName)), `original Plan must include ${node.nextName}`);
-  } else await panel.getByRole('status').filter({ hasText: '原操作记录保留' }).waitFor();
+  } else await panel.getByRole('status').filter({ hasText: syncOriginalRetained }).waitFor();
   return observed;
 }
 async function apply(s, panel, options) {
   const tap = await responseOnce(s.page, '/api/operations/commit', options);
   await panel.getByRole('button', { name: '确认应用此预览', exact: true }).click();
   const observed = await tap.wait(); await tap.dispose();
-  if (options?.drop || observed.status !== 200) await panel.getByRole('status').filter({ hasText: '原操作记录保留' }).waitFor();
-  else await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor();
+  if (options?.drop || observed.status !== 200) await panel.getByRole('status').filter({ hasText: syncOriginalRetained }).waitFor();
+  else await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor();
   return observed;
 }
 async function restartB(s, committed) {
@@ -469,7 +470,7 @@ const cases = [
     const tap = await responseOnce(s.page, '/api/operations/prepare');
     await panel.getByRole('button', { name: '重试原准备请求', exact: true }).click();
     const retried = await tap.wait(); await tap.dispose();
-    await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor();
+    await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor();
     assert.deepEqual(retried.request, prepared.request); assert.deepEqual(retried.response, prepared.response);
     assert.equal((await pending(s.page)).plan.planId, prepared.response.planId);
     await apply(s, panel); await verifyApplied(s);

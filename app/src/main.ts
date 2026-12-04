@@ -22,7 +22,7 @@ import { isLinuxControlledViewer, nativeLocalTransport } from "./native-local-tr
 import { nativeApiIdle, freezeNativeApi, thawNativeApi } from "./api";
 import { assertNativeProposalOwnersCloseReady, freezeNativeProposalOwnersForClose, thawNativeProposalOwnersAfterClose } from "./native-proposal-owners";
 import { joinUiText } from "./ui-locale";
-import {apiErrorUiText,type ApiErrorBody} from "./api-error";
+import {apiErrorUiText,userErrorPresentation,type ApiErrorBody} from "./api-error";
 import { InterfaceLocaleControl, localLocalePreferences } from "./ui-locale-settings";
 import { locale } from "./ui-locale";
 import "./ui-locale.css";
@@ -1274,7 +1274,31 @@ function toast(message: UiText, error = false): void {
     toastHost.append(item);
     setTimeout(() => item.remove(), error ? 7000 : 3500);
 }
-function showError(error: unknown): void { toast(error instanceof Error ? errorUiText(error) : String(error), true); }
+function showError(error: unknown): void {
+    const { summary, details } = userErrorPresentation(error);
+    if (!details) { toast(summary, true); return; }
+    const modal = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog:modal")).at(-1);
+    let host = modal?.querySelector<HTMLElement>(":scope > .toast-host");
+    if (modal && !host) {
+        host = el("div", "toast-host");
+        host.setAttribute("aria-live", "polite");
+        modal.append(host);
+    }
+    const item = el("div", "toast error");
+    const disclosure = el("details", "toast-error-details");
+    const diagnostic = el("pre", "", details);
+    diagnostic.tabIndex = 0;
+    diagnostic.setAttribute("role", "region");
+    setUiAttr(diagnostic, "aria-label", uiMessage("shell.viewErrorDetails"));
+    disclosure.append(el("summary", "", uiMessage("shell.viewErrorDetails")), diagnostic);
+    const dismiss = el("button", "icon-button");
+    dismiss.type = "button";
+    dismiss.append(icon("close"));
+    setUiAttr(dismiss, "aria-label", uiMessage("common.close"));
+    dismiss.onclick = () => { disposeUiTree(item); item.remove(); };
+    item.append(el("span", "", summary), dismiss, disclosure);
+    (host ?? toastHost).append(item);
+}
 function setBusy(target: HTMLButtonElement, busy: boolean): void { target.disabled = busy; target.classList.toggle("busy", busy); }
 async function pathDialog(kind: "openLibrary" | "createLibrary" | "file" | "saveAs"): Promise<string | null> {
     const finishNativeActivity = libraryCloseActivity.begin();

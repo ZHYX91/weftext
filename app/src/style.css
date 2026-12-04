@@ -289,8 +289,11 @@ strong > .literal-input, em > .literal-input, a > .literal-input { width: auto; 
 .recovery-item span { display: block; margin-bottom: 12px; }
 .toast-host { position: fixed; right: 25px; bottom: 44px; z-index: 20; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, 90vw); pointer-events: none; }
 .toast { border: 1px solid #cfdfc0; background: #f4faed; border-radius: 7px; padding: 11px 16px; box-shadow: 0 5px 25px #4c64321a; color: #618a43; font-size: 12px; line-height: 1.7; }
-.toast.error { border-color: #ebcfb5; background: #fff6ec; color: #a77848; }
+.toast.error { border-color: #ebcfb5; background: #fff6ec; color: #79512e; }
 .toast > button { pointer-events: auto; }
+.toast-error-details { pointer-events: auto; }
+.toast-error-details summary { cursor: pointer; }
+.toast-error-details pre { max-height: 11rem; margin: 4px 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mobile-menu { display: inline-flex; }
 @media (max-width: 1050px) {
   .welcome { padding: 35px 30px; }

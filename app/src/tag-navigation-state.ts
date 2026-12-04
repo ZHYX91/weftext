@@ -1,5 +1,4 @@
-import { uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
+import { message as uiMessage, UiError } from "./ui-locale";
 /** Recovery inspects the original operation; it never substitutes a fresh plan. */
 export function tagOperationStatus(expected: {
     operationId: string;
@@ -16,7 +15,7 @@ export function tagOperationStatus(expected: {
         throw new UiError(uiMessage("tagNavigationState.recoveryMismatch"));
     const status = incoming.receipt?.status ?? incoming.status;
     if (status !== "prepared" && status !== "committed")
-        throw new UiError(displayMessage("tagNavigationState.originalUnconfirmed", { p0: uiDisplayParameter(status ?? uiMessage("common.unknown")) }));
+        throw new TagStatusError("tagNavigationState.originalUnconfirmedPlain", status);
     return status;
 }
 export function tagCancellationStatus(expected: {
@@ -35,5 +34,12 @@ export function tagCancellationStatus(expected: {
         return "resolved";
     if (incoming.status === "committed" && typeof incoming.planId === "string")
         return "committed";
-    throw new UiError(displayMessage("tagNavigationState.cancellationUnconfirmed", { p0: uiDisplayParameter(incoming.status) }));
+    throw new TagStatusError("tagNavigationState.cancellationUnconfirmedPlain", incoming.status);
+}
+
+class TagStatusError extends UiError {
+    constructor(key: "tagNavigationState.originalUnconfirmedPlain" | "tagNavigationState.cancellationUnconfirmedPlain", status: string | undefined) {
+        super(uiMessage(key));
+        if (status !== undefined) Object.defineProperty(this, "cause", { value: status });
+    }
 }

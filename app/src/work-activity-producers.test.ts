@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { userErrorPresentation } from "./api-error";
 import { OutputController } from "./export-state";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { TestDocument, TestElement } from "./dom.test-support";
-import { displayMessage, errorUiText, message as uiMessage, setUiText, uiDisplayParameter, UiError, type UiText } from "./ui-locale";
+import { displayMessage, errorUiText, message as uiMessage, setUiText, uiDisplayParameter, uiTextValue, UiError, type UiText } from "./ui-locale";
 import { workActivity, type WorkActivityEvent } from "./work-activity";
 
 // Execute the production composition methods around the real original-request
@@ -29,8 +30,8 @@ test("export activity follows the real frozen request through unknown prepare an
     const document = new TestDocument();
     const node = () => Object.assign(document.createElement("div"), { classList: { remove() {} } });
     const ui = (tag: string, className = "", text?: UiText) => { const value = document.createElement(tag); value.className = className; if (text !== undefined) setUiText(value as unknown as HTMLElement, text); return value; };
-    const Composition = methods("./export-panel.ts", "OutputDialog", ["prepare", "outputActivity", "outputResult", "showActivityOriginal"], {
-        ui, lossList: () => node(), productPreview: () => node(),
+    const Composition = methods("./export-panel.ts", "OutputDialog", ["prepare", "setPrompt", "outputActivity", "outputResult", "showActivityOriginal"], {
+        ui, userErrorPresentation, lossList: () => node(), productPreview: () => node(),
     });
     const requests: unknown[] = [], events: WorkActivityEvent[] = [];
     let fail = true, ids = 0;
@@ -57,12 +58,14 @@ test("export activity follows the real frozen request through unknown prepare an
     assert.equal(controller.uncertain, "prepare");
     const tasks = () => events.filter((event): event is Extract<WorkActivityEvent, { kind: "task" }> => event.kind === "task" && event.task.id === "activity-output-1");
     assert.deepEqual(tasks().map(event => event.task.status), ["running", "waiting"]);
+    assert.equal(uiTextValue(tasks()[1].task.detail), uiTextValue(uiMessage("error.unconfirmedAction")));
     fail = false;
     await f.prepare();
     assert.equal(ids, 1);
     assert.deepEqual(requests[0], requests[1]);
     assert.equal(reports.length, 1);
     assert.equal(controller.confirmed, false);
+    assert.equal(f.outputStatus.textContent, uiTextValue(uiMessage("export.exactFileGeneratedAwaitingConfirmation")));
     const result = events.find(event => event.kind === "result" && event.result.id === "activity-file");
     assert.ok(result && result.kind === "result");
     assert.equal(result.result.actions?.length, 1, "unconfirmed output exposes details, never download");

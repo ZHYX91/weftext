@@ -178,16 +178,21 @@ export class ReminderOverview {
     if (status.handled) host.append(this.text(scope, "reminder.handled"));
     host.append(this.text(scope, status.delivery.state === "submittedToSystem" ? "reminder.submitted" : status.delivery.state === "unknown" ? "reminder.unknown" : status.delivery.state === "inAppOnly" ? "reminder.inAppOnly" : "reminder.failedBeforeCall"));
     if (status.delivery.state !== "inAppOnly") {
+      const details = document.createElement("details"), summary = document.createElement("summary");
+      scope.bindText(summary, message("reminder.deliveryDetails"));
+      details.append(summary);
       const observation = status.submissionObservation;
       if (observation) {
-        this.detail(host, scope, message("reminder.submissionStartedAt", { at: observation.startedAt }));
-        this.detail(host, scope, message("reminder.submissionReturnedAt", { at: observation.returnedAt }));
-        this.detail(host, scope, message("reminder.submissionElapsed", { nanoseconds: observation.elapsedNanoseconds }));
-        if (observation.result.kind === "returnedSuccess") host.append(this.text(scope, "reminder.submissionReturnedSuccess"));
-        else this.detail(host, scope, message("reminder.submissionReturnedFailure", { hresult: observation.result.hresult }));
-      } else host.append(this.text(scope, "reminder.submissionObservationMissing"));
+        this.detail(details, scope, message("reminder.submissionStartedAt", { at: observation.startedAt }));
+        this.detail(details, scope, message("reminder.submissionReturnedAt", { at: observation.returnedAt }));
+        this.detail(details, scope, message("reminder.submissionElapsed", { nanoseconds: observation.elapsedNanoseconds }));
+        if (observation.result.kind === "returnedSuccess") details.append(this.text(scope, "reminder.submissionReturnedSuccess"));
+        else this.detail(details, scope, message("reminder.submissionReturnedFailure", { hresult: observation.result.hresult }));
+      } else details.append(this.text(scope, "reminder.submissionObservationMissing"));
+      if (status.delivery.state === "submittedToSystem" && status.delivery.at)
+        this.detail(details, scope, message("reminder.ledgerConfirmedAt", { at: status.delivery.at }));
+      host.append(details);
     }
-    if (status.delivery.state === "submittedToSystem" && status.delivery.at) this.detail(host, scope, message("reminder.ledgerConfirmedAt", { at: status.delivery.at }));
     if (status.delivery.state === "unknown" || status.delivery.state === "failedBeforeCall") this.detail(host, scope, coreDescriptionUiText(status.delivery.description));
     if (!status.handled) host.append(this.button(host, scope, "reminder.handle", async current => {
       await this.host.request("/api/reminders/handle", { executionKey: status.executionKey }); if (current()) await this.refresh();

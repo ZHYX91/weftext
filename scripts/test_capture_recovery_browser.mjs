@@ -39,15 +39,20 @@ try {
  const recoveryControls=page.locator("#capture textarea");assert.equal(await recoveryControls.count(),4);
  assert.deepEqual(await recoveryControls.evaluateAll(controls=>controls.map(control=>({value:control.value,label:control.labels?.[0]?.textContent,readonly:control.readOnly}))),[
   {value:"pending title",label:"作者标题（可选）",readonly:true},
-  {value:"first",label:'字段 fixture/list，路径 [{"kind":"index","index":0}]，控件 value:int',readonly:true},
+  {value:"first",label:"找回的字段文字",readonly:true},
   {value:"current\ud800\0",label:"正文",readonly:true},
-  {value:"second",label:'字段 fixture/list，路径 [{"kind":"index","index":1}]，控件 value:text',readonly:true},
+  {value:"second",label:"找回的字段文字",readonly:true},
  ]);
- assert.equal(await page.locator("#capture code").textContent(),"original-operation");
+ const addresses=page.locator("#capture details pre");
+ assert.deepEqual(await addresses.allTextContents(),["original-operation",'字段 fixture/list，路径 [{"kind":"index","index":0}]，控件 value:int','字段 fixture/list，路径 [{"kind":"index","index":1}]，控件 value:text']);
+ assert.equal(await addresses.first().isVisible(),false);
+ await page.locator("#capture details summary").first().click();
+ assert.equal(await addresses.first().isVisible(),true);
  await page.evaluate(()=>window.recoveryFixture.english());
  assert.equal(await page.getByRole("textbox",{name:"Body",exact:true}).inputValue(),"current\ud800\0");
- assert.equal(await page.getByRole("textbox",{name:/Field fixture\/list.*index.*1.*value:text/}).inputValue(),"second");
- result.checks.push("shared recovery renderer exposes pending and current exact UTF16 with distinct visible associated labels, source addresses and live language switch");
+ assert.equal(await page.getByRole("textbox",{name:"Recovered field text",exact:true}).last().inputValue(),"second");
+ assert.match((await addresses.last().textContent())??"",/Field fixture\/list.*index.*1.*value:text/);
+ result.checks.push("shared recovery renderer exposes exact UTF16 text under ordinary labels, with original addresses accessible in localized details");
  if(result.errors.length)throw new Error("Browser page errors");result.ok=true;
 } catch(error) {result.ok=false;result.errors.push(String(error.stack||error));process.exitCode=1;}
 finally {if(browser){await browser.close();result.ownership.browserClosed=true;}if(vite){await vite.close();result.ownership.viteClosed=true;}await writeFile(path.join(out,"result.json"),JSON.stringify(result,null,2)+"\n");}

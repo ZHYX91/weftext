@@ -1,3 +1,4 @@
+import { syncActionResult } from './_sync_browser.mjs';
 import { workspaceCommand } from './_workspace_browser.mjs';
 import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
 import { createdDocument } from './_creation_result.mjs';
@@ -31,8 +32,8 @@ async function api(server, route, data, token) {
   const body = await response.json(); assert.ok(response.ok, JSON.stringify(body)); return body;
 }
 async function sync(page) { await workspaceCommand(page, 'knowledge', '同步'); const panel = page.getByRole('dialog', { name: '资料库同步' }); await panel.waitFor(); return panel; }
-async function click(panel, name) { await panel.getByRole('button', { name, exact: true }).click(); await panel.getByRole('status').filter({ hasText: '操作已完成' }).waitFor(); }
-async function transfer(panel, name) { await panel.getByRole('button', { name, exact: true }).click(); await panel.getByRole('status', { name: '远程传输进度' }).filter({ hasText: '传输完成' }).waitFor({ timeout: 60000 }); }
+async function click(panel, name) { await panel.getByRole('button', { name, exact: true }).click(); await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); }
+async function transfer(panel, name) { await panel.getByRole('button', { name, exact: true }).click(); await panel.getByRole('status', { name: '远程传输进度' }).filter({ hasText: '传输已完成' }).waitFor({ timeout: 60000 }); }
 try {
   const ra = path.join(out, 'a'), rb = path.join(out, 'b'), relayRoot = path.join(out, 'relay-files'); await mkdir(relayRoot);
   const da = path.join(out, 'state-a'), db = path.join(out, 'state-b');
@@ -62,11 +63,13 @@ try {
   const pb = await sync(bPage);
   await pb.getByLabel('本机资料库路径', { exact: true }).fill(rb); await pb.getByLabel('配对身份（从原副本复制）', { exact: true }).fill(JSON.stringify(identity));
   await pb.getByLabel('远端服务地址', { exact: true }).fill(relay.base); await pb.getByLabel('完整同步凭据', { exact: true }).fill(ownerToken);
-  await pb.getByRole('button', { name: '读取远端目录', exact: true }).click(); await pb.getByLabel(/^远端：Other /).waitFor(); await pb.getByLabel(/^远端：Other /).uncheck();
+  const remotePanel = pb.locator('section').filter({ has: bPage.getByRole('status', { name: '远程传输进度' }) });
+  await pb.getByRole('button', { name: '读取远端目录', exact: true }).click();
+  await remotePanel.getByRole('checkbox', { name: 'Other', exact: true }).uncheck();
   await transfer(pb, '接收所选远端对象');
   await assert.rejects(readFile(path.join(rb, 'Note', 'Note.typ')));
-  await pb.locator('.sync-object').filter({ hasText: 'Note (' }).waitFor();
-  assert.equal(await pb.locator('.sync-object').filter({ hasText: 'Other (' }).count(), 0);
+  await pb.locator('.sync-object').getByRole('checkbox', { name: 'Note', exact: true }).waitFor();
+  assert.equal(await pb.locator('.sync-object').getByRole('checkbox', { name: 'Other', exact: true }).count(), 0);
   await click(pb, '预览创建独立副本'); await pb.screenshot({ path: path.join(out, 'remote-clone-preview.png') }); await click(pb, '确认应用此预览'); await click(pb, '结束已确认操作');
   assert.equal((await readFile(path.join(rb, 'Note', 'Note.typ'))).toString(), note.source); await assert.rejects(readFile(path.join(rb, 'Other', 'Other.typ')));
   result.cases.push('actual UI upload with lost start response recovered by original job ID, remote selection, receive without author writes, and reviewed partial clone');
@@ -78,9 +81,9 @@ try {
   await click(pa, '刷新已保存版本'); await transfer(pa, '上传所选本机对象');
   await click(pb, '刷新已保存版本');
   // Only Note was received and installed; the partial replica publishes that object.
-  assert.equal(await pb.locator('.sync-object').filter({ hasText: 'Other (' }).count(), 0);
+  assert.equal(await pb.locator('.sync-object').getByRole('checkbox', { name: 'Other', exact: true }).count(), 0);
   await transfer(pb, '上传所选本机对象');
-  await pb.getByRole('button', { name: '读取远端目录', exact: true }).click(); await pb.getByLabel(/^远端：Note /).waitFor(); await transfer(pb, '接收所选远端对象');
+  await pb.getByRole('button', { name: '读取远端目录', exact: true }).click(); await remotePanel.getByRole('checkbox', { name: 'Note', exact: true }).waitFor(); await transfer(pb, '接收所选远端对象');
   await pb.locator('.sync-object').filter({ hasText: '冲突：保留全部分支' }).waitFor();
   await pb.screenshot({ path: path.join(out, 'remote-conflict.png') }); result.cases.push('offline saves exchanged through relay preserve both conflict branches in the actual UI');
   for (const p of [aPage, bPage]) {
@@ -89,7 +92,7 @@ try {
   const policy = await api(relay, '/api/hosted/admin/policy', undefined, adminToken); policy.users.owner.syncOwner = false;
   await api(relay, '/api/hosted/admin/policy', { expectedGeneration: policy.generation, users: policy.users }, adminToken);
   await pb.getByRole('button', { name: '读取远端目录', exact: true }).click(); await pb.getByRole('status', { name: '远程传输进度' }).filter({ hasText: '远端拒绝' }).waitFor();
-  assert.equal(await pb.getByLabel(/^远端：/).count(), 0);
+  assert.equal(await remotePanel.getByRole('checkbox').count(), 0);
   await pb.screenshot({ path: path.join(out, 'remote-revoked.png') });
   await pa.getByRole('button', { name: '关闭同步', exact: true }).click(); pa = await sync(aPage); assert.equal(await pa.getByLabel('完整同步凭据', { exact: true }).inputValue(), '');
   result.cases.push('remote credentials absent from browser storage and cleared on close; revocation rejects fresh remote reads and clears the remote directory');

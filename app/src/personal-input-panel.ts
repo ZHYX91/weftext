@@ -1,7 +1,25 @@
-import { uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
+import { message as uiMessage, displayMessage, replaceUiChildren, setUiText, setUiAttr, type UiText } from "./ui-locale";
+import { userErrorPresentation } from "./api-error";
 import { PersonalInputRecovery, isPersonalCopy, personalInputText, type PersonalInputRecord } from "./personal-input-recovery";
 import type { AuthorProducerState } from "./author-input";
+
+function appendDetails(host: HTMLElement, content: UiText): void {
+    const details = document.createElement("details"), label = document.createElement("summary"), body = document.createElement("pre");
+    setUiText(label, uiMessage("common.originalDiagnostic"));
+    setUiText(body, content);
+    details.append(label, body);
+    host.append(details);
+}
+
+function showActionError(status: HTMLElement, details: HTMLElement, error: unknown): void {
+    const presentation = userErrorPresentation(error);
+    const summary = typeof presentation.summary === "object" && presentation.summary.key === "error.unconfirmedAction"
+        ? uiMessage("personalInput.actionFailed") : presentation.summary;
+    setUiText(status, summary);
+    replaceUiChildren(details);
+    if (presentation.details) appendDetails(details, presentation.details);
+}
+
 export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputRecovery, audience: string, actions: {
     restore(record: PersonalInputRecord): Promise<void>;
     editCopy(record: PersonalInputRecord): Promise<void>;
@@ -11,7 +29,7 @@ export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputR
     discardProducer(producer: AuthorProducerState): Promise<void>;
     changed(): void;
 }): void {
-    host.replaceChildren();
+    replaceUiChildren(host);
     const title = document.createElement("h2");
     setUiText(title, uiMessage("personalInput.title"));
     host.append(title);
@@ -21,12 +39,13 @@ export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputR
     const notice = recovery.notice(audience);
     if (notice) {
         const warning = document.createElement("p");
-        setUiText(warning, notice);
+        setUiText(warning, uiMessage(notice.kind === "read" ? "personalInput.readFailed" : "personalInput.keepFailed"));
         warning.setAttribute("role", "alert");
         host.append(warning);
+        appendDetails(host, () => notice.error.message);
     }
     for (const record of recovery.list(audience)) {
-        const row = document.createElement("section"), input = document.createElement("textarea"), status = document.createElement("p");
+        const row = document.createElement("section"), input = document.createElement("textarea"), status = document.createElement("p"), details = document.createElement("div");
         const unknownOriginalRoute = record.pending?.route === "unknownOriginalRoute";
         const unresolvedOriginalRoute = unknownOriginalRoute && record.pending?.status === "unresolved";
         input.value = personalInputText(record);
@@ -34,25 +53,37 @@ export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputR
         input.rows = 5;
         setUiAttr(input, "aria-label", uiMessage("personalInput.textLabel"));
         status.setAttribute("role", "status");
-        const action = (label: UiText, work: () => void | Promise<void>) => {
+        const action = (label: UiText, work: () => void | Promise<void>, refresh = true) => {
             const button = document.createElement("button");
             button.type = "button";
             setUiText(button, label);
-            button.onclick = () => { button.disabled = true; Promise.resolve().then(work).then(() => { actions.changed(); }).catch(error => { setUiText(status, error instanceof Error ? errorUiText(error) : String(error)); }).finally(() => { button.disabled = false; }); };
+            button.onclick = () => {
+                button.disabled = true;
+                replaceUiChildren(details);
+                Promise.resolve().then(work).then(() => { if (refresh) actions.changed(); })
+                    .catch(error => showActionError(status, details, error)).finally(() => { button.disabled = false; });
+            };
             return button;
         };
         row.append(input, action(uiMessage("personalInput.copyText"), async () => {
             input.focus();
             input.select();
-            if (navigator.clipboard?.writeText)
-                await navigator.clipboard.writeText(input.value);
-            setUiText(status, uiMessage("personalInput.textRetrieved"));
-        }));
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(input.value);
+                    setUiText(status, uiMessage("personalInput.textRetrieved"));
+                    return;
+                }
+            } catch { /* Keep the text selected when the platform denies direct copying. */ }
+            setUiText(status, uiMessage("personalInput.textSelected"));
+        }, false));
         row.append(action(uiMessage("personalInput.editCopy"), () => actions.editCopy(record)));
         if (record.pending) {
             const operation = document.createElement("p");
-            setUiText(operation, displayMessage("personalInput.originalSaveSummary", { p0: uiDisplayParameter(record.pending.operationId), p1: uiDisplayParameter(record.pending.status) }));
+            const { operationId, status: saveStatus } = record.pending;
+            setUiText(operation, uiMessage(saveStatus === "unresolved" ? "personalInput.operationUnconfirmed" : saveStatus === "committed" ? "personalInput.operationCommitted" : "personalInput.operationEnded"));
             row.append(operation);
+            appendDetails(row, displayMessage("personalInput.originalSaveSummary", { p0: operationId, p1: saveStatus }));
         }
         if (unresolvedOriginalRoute) {
             const reason = document.createElement("p");
@@ -71,18 +102,20 @@ export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputR
         }
         const remove = action(uiMessage("personalInput.removeRetrieved"), async () => { await recovery.remove(audience, record); row.remove(); });
         remove.disabled = record.pending?.status === "unresolved" || actions.editingCopy(record);
-        row.append(remove, status);
+        row.append(remove, status, details);
         host.append(row);
     }
     for (const producer of actions.producers().filter(item => item.retired && (item.unapplied || item.nativePending))) {
-        const row = document.createElement("section"), status = document.createElement("p"), description = document.createElement("p"), discard = document.createElement("button");
-        description.textContent = `已退休表单 ${producer.owner.kind} · ${producer.producerId}：其输入尚未应用，仍会阻止关闭。移除单条恢复副本不会放弃整个表单。`;
+        const row = document.createElement("section"), status = document.createElement("p"), description = document.createElement("p"), discard = document.createElement("button"), details = document.createElement("div");
+        setUiText(description, uiMessage("personalInput.previousFormPending"));
         discard.type = "button";
-        discard.textContent = "明确放弃此退休表单的全部未应用输入";
+        setUiText(discard, uiMessage("personalInput.discardPreviousForm"));
         discard.disabled = recovery.list(audience).some(record => record.producer?.producerId === producer.producerId && (record.pending?.status === "unresolved" || actions.editingCopy(record)));
-        discard.onclick = () => { discard.disabled = true; void actions.discardProducer(producer).then(actions.changed).catch(error => { status.textContent = error instanceof Error ? error.message : String(error); discard.disabled = false; }); };
+        discard.onclick = () => { discard.disabled = true; void actions.discardProducer(producer).then(actions.changed).catch(error => { showActionError(status, details, error); discard.disabled = false; }); };
         status.setAttribute("role", "status");
         row.append(description, discard, status);
+        appendDetails(row, `${producer.owner.kind}\n${producer.producerId}`);
+        row.append(details);
         host.append(row);
     }
 }

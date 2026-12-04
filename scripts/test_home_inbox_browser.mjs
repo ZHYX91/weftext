@@ -100,7 +100,7 @@ try {
     const active = page.locator('dialog.home-inbox').last();
     rejectFlush = true;
     await active.getByRole('button',{name:'关闭',exact:true}).click();
-    await active.getByRole('status').getByText(/捕获持久化尚未确认/).waitFor();
+    await active.getByRole('status').getByText(/还不能确认最新的草稿是否保留/).waitFor();
     assert.equal(await active.locator('.capture-surface').isVisible(), true);
     rejectFlush = false;
     await active.getByRole('button',{name:'关闭',exact:true}).click();
