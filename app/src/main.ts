@@ -1284,8 +1284,8 @@ function dismissToast(item: HTMLElement): void {
     disposeUiTree(item);
     item.remove();
 }
-function showError(error: unknown): void {
-    const { summary, details } = userErrorPresentation(error);
+function showError(error: unknown, fallback?: UiText): void {
+    const { summary, details } = userErrorPresentation(error, fallback);
     if (!details) { toast(summary, true); return; }
     const modal = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog:modal")).at(-1);
     let host = modal?.querySelector<HTMLElement>(":scope > .toast-host");
@@ -3025,7 +3025,13 @@ async function chooseLibrary(): Promise<void> {
         const attempt = localNavigation.begin();
         await flushLiteral();
         if (!attempt.isCurrent()) return;
-        const next = await api<Inventory>("/api/library/open", { path });
+        let next: Inventory;
+        try {
+            next = await api<Inventory>("/api/library/open", { path });
+        } catch (error) {
+            if (attempt.isCurrent()) showError(error, uiMessage("shell.openLibraryFailed"));
+            return;
+        }
         if (!attempt.isCurrent()) return;
         workspaceTools.assertLibraryChange(next);
         setInventory(next);

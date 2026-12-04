@@ -10684,5 +10684,6 @@ export const enUS: readonly string[] = [
   "Clear link filter",
   "{p0} of the {p1} links in this view match.",
   "None of the links in this view match. Try a different search term.",
-  "Choose a library to see the properties you can fill in here."
+  "Choose a library to see the properties you can fill in here.",
+  "Couldn’t open the library. Check that you selected the right folder, then try again."
 ];

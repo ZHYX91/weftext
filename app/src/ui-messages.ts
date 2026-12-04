@@ -10685,6 +10685,7 @@ export interface MessageParamsMap {
   "knowledge.filteredOrdinaryLinkCount": { p0: number; p1: number };
   "knowledge.noMatchingOrdinaryLinks": {  };
   "capture.selectLibraryForProperties": {  };
+  "shell.openLibraryFailed": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -16223,7 +16224,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "recoveryStatusCommitted": 10585,
     "recoveryStatusResolved": 10586,
     "recoveryStatusReview": 10587,
-    "viewErrorDetails": 10589
+    "viewErrorDetails": 10589,
+    "openLibraryFailed": 10684
   },
   "hostedShell": {
     "bodyCannotSave": 2865,

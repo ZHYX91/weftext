@@ -54538,6 +54538,11 @@
       "zh-CN": "选择资料库后，这里会显示可填写的属性。",
       "en-US": "Choose a library to see the properties you can fill in here.",
       "params": {}
+    },
+    "shell.openLibraryFailed": {
+      "zh-CN": "没能打开资料库。请检查所选文件夹是否正确，然后重试。",
+      "en-US": "Couldn’t open the library. Check that you selected the right folder, then try again.",
+      "params": {}
     }
   }
 }

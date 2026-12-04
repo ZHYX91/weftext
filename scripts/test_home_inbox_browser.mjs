@@ -297,6 +297,7 @@ try {
         const latest = diagnostics.filter({hasText:code});
         await latest.waitFor();
         assert.equal(await diagnostics.count(),1);
+        assert.equal(await latest.getByText('没能打开资料库。请检查所选文件夹是否正确，然后重试。',{exact:true}).isVisible(),true);
         assert.equal(await latest.locator('pre').isVisible(),false);
         await latest.locator('summary').click();
         assert.match(await latest.locator('pre').innerText(),new RegExp(code));

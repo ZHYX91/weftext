@@ -77,18 +77,18 @@ export class ApiError extends UiError {
         this.currentSource = currentSource(details);
     }
 }
-export function userErrorPresentation(error: unknown): { summary: UiText; details?: UiText } {
+export function userErrorPresentation(error: unknown, fallback: UiText = message("error.unconfirmedAction")): { summary: UiText; details?: UiText } {
     if (error instanceof ApiError) {
         const requestFailure = error.explanation.key === "error.request";
         const params = error.explanation.params;
         const requestStatus = requestFailure && "status" in params && typeof params.status === "number" ? params.status : undefined;
-        const summary = requestFailure ? message("error.unconfirmedAction") : error.explanation;
+        const summary = requestFailure || error.explanation.key === "error.unconfirmedAction" ? fallback : error.explanation;
         const status = error.httpStatus ?? requestStatus;
         return { summary, details: () => `[${error.code}]${status === undefined ? "" : ` HTTP ${status}`}${errorDescriptionTechnicalText(error)}${detailsText(error.details)}` };
     }
     if (error instanceof UiError) return { summary: error.spec };
     const details = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
-    return { summary: message("error.unconfirmedAction"), ...(details ? { details } : {}) };
+    return { summary: fallback, ...(details ? { details } : {}) };
 }
 /** Strictly decode the delivered schema; old message strings and extra fields are not a second protocol. */
 export function decodeApiError(value: unknown, httpStatus?: number): ApiError | undefined {
