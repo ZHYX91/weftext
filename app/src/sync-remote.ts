@@ -1,6 +1,6 @@
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextNode, UiError, type UiText } from "./ui-locale";
+import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextNode, uiTextValue, UiError, type UiText } from "./ui-locale";
 import { api, operationId } from "./api";
 import type { ObjectKey, SyncIdentity, SyncStatus } from "./sync-state";
 import { decodeRemoteSyncProgress, decodeSyncStatus, objectKey, sameSyncIdentity, type RemoteSyncProgress } from "./sync-state";
@@ -165,21 +165,46 @@ export function mountRemoteSync(container: HTMLElement, host: Host): {
         remote = decoded;
         selected = new Set(remote.objects.map(o => objectKey(o.object)));
         list.replaceChildren();
-        for (const item of remote.objects) {
+        const objectsByKey = new Map(remote.objects.map(item => [objectKey(item.object), item]));
+        const rows = remote.objects.map(item => ({
+            item,
+            name: [...new Set(item.view.versions.map(({ state }) => state.name).filter(Boolean))].join(" / ") || syncObjectKind[item.object.kind],
+        }));
+        const nameCounts = new Map<string, number>();
+        for (const { name } of rows) {
+            const text = uiTextValue(name);
+            nameCounts.set(text, (nameCounts.get(text) ?? 0) + 1);
+        }
+        for (const { item, name } of rows) {
+            const key = objectKey(item.object);
+            const ambiguous = (nameCounts.get(uiTextValue(name)) ?? 0) > 1;
             const label = document.createElement("label"), check = document.createElement("input");
             check.type = "checkbox";
             check.checked = true;
             check.onchange = () => {
                 if (check.checked)
-                    selected.add(objectKey(item.object));
+                    selected.add(key);
                 else
-                    selected.delete(objectKey(item.object));
+                    selected.delete(key);
             };
-            label.append(check, uiTextNode(item.view.versions.map(v => v.state.name).filter(Boolean).join(" / ") || syncObjectKind[item.object.kind]));
-            list.append(label);
+            if (!ambiguous) {
+                label.append(check, uiTextNode(name));
+                list.append(label);
+                continue;
+            }
+            const parents = new Set(item.view.versions.map(({ state }) => state.parent && objectKey(state.parent)));
+            const [parentKey] = parents;
+            const parent = parents.size === 1 && parentKey ? objectsByKey.get(parentKey) : undefined;
+            const parentNames = new Set(parent?.view.versions.map(({ state }) => state.name));
+            const [parentName] = parentNames;
+            const displayName = parentNames.size === 1 && parentName
+                ? displayMessage("remoteSync.remoteObject", { p0: uiDisplayParameter(name), p1: parentName })
+                : name;
+            label.append(check, uiTextNode(displayName));
+            const row = document.createElement("div");
+            row.append(label, transferDetails(displayMessage("remoteSync.remoteObject", { p0: uiDisplayParameter(name), p1: key })));
+            list.append(row);
         }
-        if (remote.objects.length)
-            list.append(transferDetails(remote.objects.map(item => objectKey(item.object)).join("\n")));
         setUiText(progress, displayMessage("remoteSync.remoteObjectCount", { p0: remote.objects.length }));
     });
     const push = button(uiMessage("remoteSync.uploadSelectedLocal"), () => start("push")), pull = button(uiMessage("remoteSync.receiveSelectedRemote"), () => start("pull"));

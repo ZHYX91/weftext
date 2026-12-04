@@ -40,7 +40,9 @@ try {
   let a = await start(['--data-dir', da]);
   await api(a, '/api/library/create', { path: ra, operationId: randomUUID() });
   const note = createdDocument(await api(a, '/api/note/create', { root: ra, parent: ra, name: 'Note', operationId: randomUUID() }));
-  createdDocument(await api(a, '/api/note/create', { root: ra, parent: ra, name: 'Other', operationId: randomUUID() }));
+  const other = createdDocument(await api(a, '/api/note/create', { root: ra, parent: ra, name: 'Other', operationId: randomUUID() }));
+  const sharedInNote = createdDocument(await api(a, '/api/note/create', { root: ra, parent: path.dirname(note.path), name: 'Shared', operationId: randomUUID() }));
+  const sharedInOther = createdDocument(await api(a, '/api/note/create', { root: ra, parent: path.dirname(other.path), name: 'Shared', operationId: randomUUID() }));
   await stop(a.child); a = await start(['--data-dir', da, '--open', note.path, '--root', ra]);
   const b = await start(['--data-dir', db]);
   browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
@@ -60,19 +62,28 @@ try {
   }, { times: 1 });
   await transfer(pa, '上传所选本机对象');
   assert.equal(lostStart, true);
+  await pa.getByRole('button', { name: '关闭同步', exact: true }).click();
+  await pa.waitFor({ state: 'hidden' });
+  pa = await sync(aPage);
+  assert.equal(await pa.getByLabel('完整同步凭据', { exact: true }).inputValue(), '');
+  await pa.getByLabel('远端服务地址', { exact: true }).fill(relay.base); await pa.getByLabel('完整同步凭据', { exact: true }).fill(ownerToken);
   const pb = await sync(bPage);
   await pb.getByLabel('本机资料库路径', { exact: true }).fill(rb); await pb.getByLabel('配对身份（从原副本复制）', { exact: true }).fill(JSON.stringify(identity));
   await pb.getByLabel('远端服务地址', { exact: true }).fill(relay.base); await pb.getByLabel('完整同步凭据', { exact: true }).fill(ownerToken);
   const remotePanel = pb.locator('section').filter({ has: bPage.getByRole('status', { name: '远程传输进度' }) });
   await pb.getByRole('button', { name: '读取远端目录', exact: true }).click();
   await remotePanel.getByRole('checkbox', { name: 'Other', exact: true }).uncheck();
+  await remotePanel.getByRole('checkbox', { name: '远端：Shared (Note)', exact: true }).waitFor();
+  await remotePanel.getByRole('checkbox', { name: '远端：Shared (Other)', exact: true }).uncheck();
   await transfer(pb, '接收所选远端对象');
   await assert.rejects(readFile(path.join(rb, 'Note', 'Note.typ')));
   await pb.locator('.sync-object').getByRole('checkbox', { name: 'Note', exact: true }).waitFor();
   assert.equal(await pb.locator('.sync-object').getByRole('checkbox', { name: 'Other', exact: true }).count(), 0);
   await click(pb, '预览创建独立副本'); await pb.screenshot({ path: path.join(out, 'remote-clone-preview.png') }); await click(pb, '确认应用此预览'); await click(pb, '结束已确认操作');
   assert.equal((await readFile(path.join(rb, 'Note', 'Note.typ'))).toString(), note.source); await assert.rejects(readFile(path.join(rb, 'Other', 'Other.typ')));
-  result.cases.push('actual UI upload with lost start response recovered by original job ID, remote selection, receive without author writes, and reviewed partial clone');
+  assert.equal((await readFile(path.join(rb, path.relative(ra, sharedInNote.path)))).toString(), sharedInNote.source);
+  await assert.rejects(readFile(path.join(rb, path.relative(ra, sharedInOther.path))));
+  result.cases.push('actual UI upload with lost start response recovered by original job ID, remote selection distinguishes same-named notes, receive without author writes, and reviewed partial clone');
   async function save(server, root, suffix) {
     const doc = await api(server, '/api/open', { path: path.join(root, 'Note', 'Note.typ'), root }); const source = doc.source + '\n' + suffix;
     await api(server, '/api/save', { sessionId: doc.sessionId, baseId: doc.baseId, source, operationId: randomUUID() }); return source;
@@ -94,7 +105,6 @@ try {
   await pb.getByRole('button', { name: '读取远端目录', exact: true }).click(); await pb.getByRole('status', { name: '远程传输进度' }).filter({ hasText: '远端拒绝' }).waitFor();
   assert.equal(await remotePanel.getByRole('checkbox').count(), 0);
   await pb.screenshot({ path: path.join(out, 'remote-revoked.png') });
-  await pa.getByRole('button', { name: '关闭同步', exact: true }).click(); pa = await sync(aPage); assert.equal(await pa.getByLabel('完整同步凭据', { exact: true }).inputValue(), '');
   result.cases.push('remote credentials absent from browser storage and cleared on close; revocation rejects fresh remote reads and clears the remote directory');
   assert.deepEqual(result.pageErrors, []); result.completed = true;
 } catch (error) {

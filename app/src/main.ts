@@ -246,6 +246,12 @@ workspace.append(topbar, ribbon.element, workspaceBody, workPanel.element, statu
 workspaceBody.append(content, dock.right);
 app.append(shell, toastHost);
 let inventory: Inventory | null = null;
+function setInventory(next: Inventory | null): void {
+    if (inventory?.root !== next?.root || inventory?.workspaceId !== next?.workspaceId) {
+        for (const item of document.querySelectorAll<HTMLElement>(".toast-with-details")) dismissToast(item);
+    }
+    inventory = next;
+}
 let documents: LiveDocument[] = [];
 const libraryCloseActivity = new LibraryCloseActivity();
 const modal = createLibraryModal({
@@ -342,7 +348,7 @@ function restoreNavigation(doc: LiveDocument): void {
     if (!saved)
         return;
     workspaceTools.assertLibraryChange(saved.inventory);
-    inventory = saved.inventory;
+    setInventory(saved.inventory);
     query = saved.query;
     collapsed.clear();
     saved.collapsed.forEach(path => collapsed.add(path));
@@ -1188,7 +1194,7 @@ async function refreshInventory(): Promise<void> {
         if (inventory) {
             const next = await api<Inventory>("/api/library/open", { path: inventory.root });
             workspaceTools.assertLibraryChange(next);
-            inventory = next;
+            setInventory(next);
         }
         renderSidebar();
     } finally { finishNativeActivity(); }
@@ -1274,6 +1280,10 @@ function toast(message: UiText, error = false): void {
     toastHost.append(item);
     setTimeout(() => item.remove(), error ? 7000 : 3500);
 }
+function dismissToast(item: HTMLElement): void {
+    disposeUiTree(item);
+    item.remove();
+}
 function showError(error: unknown): void {
     const { summary, details } = userErrorPresentation(error);
     if (!details) { toast(summary, true); return; }
@@ -1284,7 +1294,7 @@ function showError(error: unknown): void {
         host.setAttribute("aria-live", "polite");
         modal.append(host);
     }
-    const item = el("div", "toast error");
+    const item = el("div", "toast error toast-with-details");
     const disclosure = el("details", "toast-error-details");
     const diagnostic = el("pre", "", details);
     diagnostic.tabIndex = 0;
@@ -1295,9 +1305,14 @@ function showError(error: unknown): void {
     dismiss.type = "button";
     dismiss.append(icon("close"));
     setUiAttr(dismiss, "aria-label", uiMessage("common.close"));
-    dismiss.onclick = () => { disposeUiTree(item); item.remove(); };
+    dismiss.onclick = () => dismissToast(item);
     item.append(el("span", "", summary), dismiss, disclosure);
-    (host ?? toastHost).append(item);
+    const container = host ?? toastHost;
+    const previous = container.querySelector<HTMLElement>(":scope > .toast-with-details");
+    const hadFocus = previous?.contains(document.activeElement);
+    if (previous) dismissToast(previous);
+    container.append(item);
+    if (hadFocus) dismiss.focus({ preventScroll: true });
 }
 function setBusy(target: HTMLButtonElement, busy: boolean): void { target.disabled = busy; target.classList.toggle("busy", busy); }
 async function pathDialog(kind: "openLibrary" | "createLibrary" | "file" | "saveAs"): Promise<string | null> {
@@ -1664,7 +1679,7 @@ function renderNodeContents(host: HTMLElement, folder: string): void {
             if (inventory === selected) {
                 const next = await api<Inventory>("/api/library/open", { path: selected.root });
                 workspaceTools.assertLibraryChange(next);
-                inventory = next;
+                setInventory(next);
                 renderSidebar();
             }
 
@@ -3013,7 +3028,7 @@ async function chooseLibrary(): Promise<void> {
         const next = await api<Inventory>("/api/library/open", { path });
         if (!attempt.isCurrent()) return;
         workspaceTools.assertLibraryChange(next);
-        inventory = next;
+        setInventory(next);
         selectedFolder = null;
         collapsed.clear();
         query = "";
@@ -3043,7 +3058,7 @@ async function createLibrary(): Promise<void> {
                 if (!receipt.library || receipt.library.workspaceId !== receipt.workspaceId || normalize(receipt.library.root) !== normalize(receipt.root) || receipt.rootNotePath && !receipt.rootDocument) throw new UiError(uiMessage("shell.libraryExactDeliveryPending"));
                 workspaceTools.assertLibraryChange(receipt.library);
                 workspaceTools.invalidateLibraryEnvironment(receipt.root);
-                inventory = receipt.library; query = ""; selectedFolder = null; renderSidebar(); renderContent();
+                setInventory(receipt.library); query = ""; selectedFolder = null; renderSidebar(); renderContent();
                 if (receipt.rootDocument) await acceptCreatedDocument(receipt.rootDocument, receipt.operationId);
                 else await refreshInventory();
                 toast(uiMessage("shell.libraryCreated"));
@@ -3579,7 +3594,7 @@ async function saveDocument(doc: LiveDocument, path?: string): Promise<void> {
             if (!linuxControlledAuthor && inventory) {
                 const next = await api<Inventory>("/api/library/open", { path: inventory.root });
                 workspaceTools.assertLibraryChange(next);
-                inventory = next;
+                setInventory(next);
                 renderSidebar();
             }
             if (doc.lastSave !== request || doc.session.opened.sessionId !== (request.deliverySessionId ?? request.sessionId)) {
@@ -4062,7 +4077,7 @@ async function bootstrap(): Promise<void> {
             }>("/api/bootstrap");
             const next = result.inventory ?? result.library ?? inventory;
             workspaceTools.assertLibraryChange(next);
-            inventory = next;
+            setInventory(next);
             recoveries = result.recoveries ?? [];
             startupError = result.initialDocumentError ? apiErrorUiText(result.initialDocumentError) : null;
             if (result.initialDocument && !documents.length) {
@@ -4082,7 +4097,7 @@ async function bootstrap(): Promise<void> {
                 if (!linuxControlledAuthor) try {
                     const initialInventory = await api<Inventory>("/api/library/open", { path: result.initialDocument.root });
                     workspaceTools.assertLibraryChange(initialInventory);
-                    inventory = initialInventory;
+                    setInventory(initialInventory);
                 }
                 catch { /* The file session remains usable without an inventory. */ }
             }
