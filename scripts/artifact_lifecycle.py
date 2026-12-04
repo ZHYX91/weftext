@@ -25,6 +25,8 @@ CONTAINERS = {'frozen-artifacts': 'weftext-build-artifacts',
 MAX_RECORD_BYTES = 1024 * 1024
 MAX_RECEIPT_BYTES = 32 * 1024 * 1024  # Same bound as the build-input receipt reader.
 MAX_RECORDS = 4096
+RUN_FIELDS = {'schema', 'invocationId', 'sourceRoot', 'sourceIdentity', 'targetRoot', 'targetIdentity',
+              'operation', 'state', 'startedAt', 'endedAt', 'members'}
 
 
 def _path(value):
@@ -97,14 +99,21 @@ def _verify_receipt(receipt, owner):
         raise ValueError(f'Artifact receipt changed: {path}')
 
 
-def _read_run(path, target, *, check_members=True):
+def _directory_identity(value):
+    return (isinstance(value, dict) and set(value) == {'device', 'inode'}
+            and all(type(item) is int and item >= 0 for item in value.values()))
+
+
+def _read_run(path, target, *, check_members=True, verify_archived_run=None):
     path, target = _path(path), _path(target)
     _guard(path)
     encoded = read_checked(path, target / REGISTRY, max_bytes=MAX_RECORD_BYTES)
     data = parse_json(encoded)
-    if (data.get('schema') != SCHEMA or data.get('invocationId') != path.stem
+    if (not isinstance(data, dict) or set(data) != RUN_FIELDS
+            or data.get('schema') != SCHEMA or data.get('invocationId') != path.stem
             or str(uuid.UUID(path.stem)) != path.stem
             or path.parent != target / REGISTRY or data.get('targetRoot') != str(target)
+            or not isinstance(data['operation'], str) or not data['operation'].strip()
             or data.get('state') not in {'started', 'finished', 'failed'}):
         raise ValueError('Invocation schema, identity, root or state does not match')
     if (not isinstance(data.get('startedAt'), str) or not data['startedAt']
@@ -115,9 +124,18 @@ def _read_run(path, target, *, check_members=True):
     source = _path(data['sourceRoot'])
     if str(source) != data['sourceRoot']:
         raise ValueError('Invocation source root is not absolute')
-    if (_identity(source) != data['sourceIdentity']
-            or _identity(target) != data['targetIdentity']):
+    if not _directory_identity(data['sourceIdentity']) or _identity(target) != data['targetIdentity']:
         raise ValueError('Invocation root identity changed')
+    try:
+        observed_source = _identity(source)
+    except FileNotFoundError:
+        if verify_archived_run is None:
+            raise
+        source_missing = True
+    else:
+        if observed_source != data['sourceIdentity']:
+            raise ValueError('Invocation root identity changed')
+        source_missing = False
     members = data['members']
     if not isinstance(members, list):
         raise ValueError('Invocation members must be a list')
@@ -128,8 +146,7 @@ def _read_run(path, target, *, check_members=True):
                 or owned.parent != _container(source, target, member['kind'])):
             raise ValueError('Invocation member is not an exact, unique owned child')
         seen.add(owned)
-        if (set(member['identity']) != {'device', 'inode'}
-                or any(type(value) is not int or value < 0 for value in member['identity'].values())):
+        if not _directory_identity(member['identity']):
             raise ValueError('Invalid artifact directory identity')
         if check_members and _identity(owned) != member['identity']:
             raise ValueError(f'Artifact directory identity changed: {owned}')
@@ -151,6 +168,17 @@ def _read_run(path, target, *, check_members=True):
             if check_members:
                 _verify_receipt(receipt, owned)
     data['_runSha256'] = hashlib.sha256(encoded).hexdigest()
+    if source_missing:
+        # A native owner can substantiate only this exact missing checkout and
+        # invocation. Its outputs remain protected; recorded refs remain live.
+        if verify_archived_run(path, data) is not True:
+            raise ValueError(f'Invocation source is absent without native closure proof: {source}')
+        try:
+            _identity(source)
+        except FileNotFoundError:
+            data['_archivedSource'] = True
+        else:
+            raise ValueError(f'Invocation source reappeared during closure verification: {source}')
     return data
 
 
@@ -258,7 +286,7 @@ def _events(target, records):
     return decisions, latest, unknown
 
 
-def _registry(target, *, pending=None):
+def _registry(target, *, pending=None, verify_archived_run=None):
     """Read only bounded invocation metadata, never inventory artifact payloads."""
     directory = _guard(target / REGISTRY)
     paths = []
@@ -270,7 +298,8 @@ def _registry(target, *, pending=None):
     records, unknown = {}, []
     for path in sorted(paths):
         try:
-            records[str(path)] = _read_run(path, target, check_members=False)
+            records[str(path)] = _read_run(path, target, check_members=False,
+                                           verify_archived_run=verify_archived_run)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             unknown.append({'run': str(path), 'reason': str(error)})
     decisions, latest, failures = _events(target, records)
@@ -328,10 +357,12 @@ def _exact_member(records, run_path, member_path):
     if (len(matches) != 1 or matches[0][0] != run_path
             or matches[0][2]['path'] != member_path):
         raise ValueError('Artifact selection has no single exact invocation owner')
+    if matches[0][1].get('_archivedSource'):
+        raise ValueError('Artifact mutation requires its original live source owner')
     return matches[0][1:]
 
 
-def validate_selection(selection, *, state='live'):
+def validate_selection(selection, *, state='live', verify_archived_run=None):
     """Check identity and event state, not retirement eligibility or inactivity.
 
     The native adapter must also re-plan the same pins/holds and check activity,
@@ -341,7 +372,7 @@ def validate_selection(selection, *, state='live'):
         raise ValueError('Selection state must be live or retired')
     run_path, member_path = str(_path(selection['run'])), str(_path(selection['path']))
     target = _path(run_path).parent.parent
-    records, unknown = _registry(target)
+    records, unknown = _registry(target, verify_archived_run=verify_archived_run)
     if unknown:
         raise ValueError('Artifact registry has unknown records; preserve all members')
     run, member = _exact_member(records, run_path, member_path)
@@ -371,7 +402,7 @@ def _write_event(target, artifact, **fields):
     return path
 
 
-def record_retention_decision(run_path, member_path, *, decision, reason, evidence):
+def record_retention_decision(run_path, member_path, *, decision, reason, evidence, verify_archived_run=None):
     """Append an owner's narrow release decision; never overwrite a run or PASS.
 
     Evidence is an explicit list of explanatory references, not a claim that
@@ -380,7 +411,7 @@ def record_retention_decision(run_path, member_path, *, decision, reason, eviden
     """
     run_path, member_path = str(_path(run_path)), str(_path(member_path))
     target = _path(run_path).parent.parent
-    records, unknown = _registry(target)
+    records, unknown = _registry(target, verify_archived_run=verify_archived_run)
     if unknown:
         raise ValueError('Unknown lifecycle records prevent a retention release')
     run, member = _exact_member(records, run_path, member_path)
@@ -392,7 +423,7 @@ def record_retention_decision(run_path, member_path, *, decision, reason, eviden
                         decision=decision, releases=releases, reason=reason, evidence=evidence)
 
 
-def record_disposition(selection, native_result, *, previous=None):
+def record_disposition(selection, native_result, *, previous=None, verify_archived_run=None):
     """Append one adapter-verified terminal native result; never move anything.
 
     The adapter must validate its native owner's receipt before supplying this
@@ -402,7 +433,8 @@ def record_disposition(selection, native_result, *, previous=None):
     """
     run_path, member_path = str(_path(selection['run'])), str(_path(selection['path']))
     target = _path(run_path).parent.parent
-    records, unknown = _registry(target, pending=(run_path, member_path))
+    records, unknown = _registry(target, pending=(run_path, member_path),
+                                 verify_archived_run=verify_archived_run)
     if unknown:
         raise ValueError('Unknown lifecycle records prevent a disposition')
     run, member = _exact_member(records, run_path, member_path)
@@ -600,7 +632,8 @@ class ArtifactInvocation:
         return False
 
 
-def plan_retirement(run_paths, *, keep_receipts=None, keep_runs=None, verified_current=None):
+def plan_retirement(run_paths, *, keep_receipts=None, keep_runs=None, verified_current=None,
+                    verify_archived_run=None):
     """Plan exact selected runs; explicit pin mappings are {path: reason}.
 
     A current AND distinct previous-verified frozen candidate must be explicitly
@@ -610,6 +643,8 @@ def plan_retirement(run_paths, *, keep_receipts=None, keep_runs=None, verified_c
     started calls and explicit holds retain their cross-run reference closure.
     A native caller may verify an older frozen candidate that predates invocation
     records. Its exact path can serve only as the distinct current pin.
+    A native caller may also substantiate a missing, closed source for an exact
+    invocation. Its output and reference closure remain protected.
     """
     requested = {str(_path(path)) for path in run_paths}
     if not requested:
@@ -623,7 +658,7 @@ def plan_retirement(run_paths, *, keep_receipts=None, keep_runs=None, verified_c
     records, unknown, blocked_targets = {}, [], set()
     for target in targets:
         try:
-            found, failures = _registry(target)
+            found, failures = _registry(target, verify_archived_run=verify_archived_run)
         except (OSError, ValueError) as error:
             found, failures = {}, [{'run': str(target / REGISTRY), 'reason': str(error)}]
         records.update(found)
@@ -650,10 +685,14 @@ def plan_retirement(run_paths, *, keep_receipts=None, keep_runs=None, verified_c
             members[path] = {**member, 'run': run_path, 'targetRoot': target, 'group': group}
             released = member['releasedRetentionReasons']
             holds = [reason for reason in member['retentionReasons'] if reason not in released]
+            archived = run.get('_archivedSource', False)
+            if archived:
+                holds.append('archived-source-custody')
             receipt = member['receipt']
             if receipt is not None and 'sha256' not in receipt:
                 holds.append('legacy-receipt-no-content-proof')
-            can_pin = run['state'] == 'finished' and member['kind'] == 'frozen-artifacts' and receipt and 'sha256' in receipt
+            can_pin = (not archived and run['state'] == 'finished' and member['kind'] == 'frozen-artifacts'
+                       and receipt and 'sha256' in receipt)
             if run_path not in requested:
                 holds.append('outside-requested-runs')
             if run['state'] != 'finished' and 'invocation-' + run['state'] not in released:

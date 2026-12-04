@@ -86,6 +86,8 @@ Windows 构建在固定双角色批次旁生成 `build-input-receipt.json`。`ch
 
 构建、检查和 Windows 打包入口在所选 Cargo target 的 `weftext-lifecycle` 下各自登记精确的输出、生成回执和依赖。失败和中断也会留下记录，产物资格仍由原检查确认。`python scripts/mvp.py retirement-plan --run ABSOLUTE_INVOCATION` 预览精确的候选对象。退役冻结构建、打包输入或交付目录时，须为同一源码根与 target 指定两个不同的当前及上一已验证候选。规划不会移除文件，执行前由原生清理入口再次核对活动和精确对象身份。
 
+构建记录无法核实时，保留受影响 target 内的产物。原生清理入口可以核实某个已移除的源码检出确已归档，且对应运行已结束。该次运行的产物及记录的依赖继续保留，同一 target 内无关的产物可以独立评估。
+
 规范 `package` 在真实构建返回后、完整检查之前，用现有 `dependency_licenses` 收集器，依据实际固定源码根、完整 metadata 和实际 built package IDs，核 Cargo 依赖与已安装 npm 包的许可原文。缺少原文立即停止打包并保留原物。随后 `package_windows` 从同批固定输入重新收集许可，只运行一次真实 SDK 资源／MSIX 生成，并生成完整 ZIP；原完整容器与 blockmap 校验通过后，才调用原全部检查。创建产物目录即写入 `INCOMPLETE.json`；此时只有未核定载荷，尚无 `PACKAGE.json` 或 `Unsigned local candidate` 成功标记。全部检查成功后，再核源码／前端／双 PE／catalog、许可原文与声明、SDK 工具、载荷／清单及容器完整字节和原摘要；只有仍相同才新建 `PACKAGE.json`、移除未完成标记并打印成功。SDK、容器、完整检查或最终复核失败都保留本次原物与未完成状态，不重建、不重试、不沿用旧 PASS。
 
 Windows CI 初始化证据目录后，通过 `package --release` 构建一批固定的 release 产物。容器准备完成后，规范 CLI 阶段使用已选定的 Python 在固定源码根启动独立进程，继承本批的 target、linker 和 SDK，运行 `mvp.py check --release --group cli --artifacts ABSOLUTE_RECEIPT`。该阶段仅执行这一次完整 CLI 套件。CI 将原始报告绑定到两个程序的路径、大小、摘要和构建回执。用例缺失、失败或二进制不符都会中止打包。其余源码、脚本、前端、Rust 和 HTTP 检查沿用同批产物及原断言。完整打包成功后才能提供匹配的 ZIP/MSIX、PACKAGE 和 BUILD。CI 保留命令、标准输出、错误输出、退出码、诊断和未签名复核材料。获取方式及七天保留期见 [PACKAGING](PACKAGING.zh-CN.md)。 失败时保留原始控制记录、部分输出、SDK 日志及未入包材料。真实容量用例保留原五秒期限。复核包保持未签名、未安装和未发布状态。下载的回执继续指向原始源码根。

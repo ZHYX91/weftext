@@ -85,6 +85,56 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('invocation-failed', result['retained'][0]['reasons'] + result['retained'][1]['reasons'])
         self.assertEqual(json.loads(failed.path.read_text())['state'], 'failed')
 
+    def test_proven_missing_source_remains_a_protected_consumer(self):
+        with self.invocation() as live:
+            dependency = live.create_directory('checks')
+            unrelated = live.create_directory('checks')
+        historical = self.root.with_name('historical')
+        historical.mkdir()
+        with lifecycle.ArtifactInvocation(historical, self.target) as archived:
+            member = archived.create_directory('checks')
+            archived.add_reference(member, dependency)
+        replacement = historical.with_name('replacement')
+        replacement.mkdir()
+        historical.rmdir()
+        digest = hashlib.sha256(archived.path.read_bytes()).hexdigest()
+        verifier = lambda path, run: path == archived.path and run['_runSha256'] == digest
+        runs = [live.path, archived.path]
+
+        without_proof = lifecycle.plan_retirement(runs)
+        self.assertTrue(without_proof['unknown'])
+        self.assertEqual(without_proof['candidates'], [])
+        plan = lifecycle.plan_retirement(runs, verify_archived_run=verifier)
+        self.assertEqual(plan['unknown'], [])
+        self.assertEqual([row['path'] for row in plan['candidates']], [str(unrelated)])
+        retained = {row['path']: row for row in plan['retained']}
+        self.assertIn('archived-source-custody', retained[str(member)]['reasons'])
+        self.assertIn('referenced-by-retained-member:' + str(member), retained[str(dependency)]['reasons'])
+        lifecycle.validate_selection(plan['candidates'][0], verify_archived_run=verifier)
+        with self.assertRaisesRegex(ValueError, 'original live source owner'):
+            lifecycle.validate_selection(retained[str(member)], verify_archived_run=verifier)
+
+        # Neither altered metadata nor a replacement checkout inherits proof.
+        original = archived.path.read_bytes()
+        archived.path.write_bytes(original + b' ')
+        self.assertFalse(lifecycle.plan_retirement(runs, verify_archived_run=verifier)['candidates'])
+        archived.path.write_bytes(original)
+        replacement.rename(historical)
+        self.assertFalse(lifecycle.plan_retirement(runs, verify_archived_run=verifier)['candidates'])
+
+    def test_undocumented_started_invocation_blocks_unrelated_candidates(self):
+        with self.invocation() as live:
+            live.create_directory('checks')
+        historical = self.root.with_name('interrupted')
+        historical.mkdir()
+        interrupted = lifecycle.ArtifactInvocation(historical, self.target).__enter__()
+        interrupted.create_directory('package-inputs')
+        historical.rmdir()
+        plan = lifecycle.plan_retirement([live.path], verify_archived_run=lambda *_: False)
+        self.assertEqual(plan['candidates'], [])
+        self.assertEqual([row['run'] for row in plan['unknown']], [str(interrupted.path)])
+        self.assertIn('unknown-invocation-records', plan['retained'][0]['reasons'])
+
     def test_no_default_frozen_retirement_and_finished_checks_are_only_candidates(self):
         with self.invocation() as invocation:
             paths = {kind: invocation.create_directory(kind) for kind in
