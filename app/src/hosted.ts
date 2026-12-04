@@ -236,7 +236,7 @@ documentTabs.addEventListener("keydown", event => {
 function everydayEntries() { return structureDocuments.map(item => ({ key: item.resource, title: item.title, detail: item.resource, open: () => run(() => open(item.resource)) })); }
 function everydayCommands(): EverydayCommand[] {
     return [
-        { id: "quick-open", label: uiMessage("shell.quickOpen"), run: () => openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), status) },
+        { id: "quick-open", label: uiMessage("shell.quickOpen"), run: () => openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), status, everydayNavigation.recent) },
         { id: "relationship-graph", label: uiMessage("shell.openRelationshipGraph"), run: async () => { await knowledgeLinks.showStructure("graph"); selectHostedPanel("knowledge-links"); } },
         { id: "heading-structure", label: uiMessage("shell.openHeadingStructure"), run: async () => { await knowledgeLinks.showStructure("headings"); selectHostedPanel("knowledge-links"); } },
         { id: "recent", label: uiMessage("shell.recentVisits"), run: showRecent },
@@ -299,7 +299,7 @@ function renderEverydayBar() {
     };
     add("back", uiMessage("shell.back"), () => run(() => stepNavigation(-1)), !everydayNavigation.target(-1) || busy);
     add("forward", uiMessage("shell.forward"), () => run(() => stepNavigation(1)), !everydayNavigation.target(1) || busy);
-    add("quick-open", uiMessage("shell.quickOpen"), () => openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), status), busy);
+    add("quick-open", uiMessage("shell.quickOpen"), () => openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), status, everydayNavigation.recent), busy);
     add("recent", uiMessage("shell.recentVisits"), showRecent, busy);
     add("commands", uiMessage("cli.commandsHeading"), () => openEverydayMenu(uiMessage("cli.commandsHeading"), everydayCommands(), status), busy);
     add("insert", uiMessage("shell.insertBlockActions"), () => openEverydayMenu(uiMessage("shell.insertBlockActions"), source.commands(), status), busy || !doc);
@@ -1450,7 +1450,7 @@ document.addEventListener("keydown", event => {
         if (event.shiftKey)
             openEverydayMenu(uiMessage("cli.commandsHeading"), everydayCommands(), status);
         else
-            openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), status);
+            openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), status, everydayNavigation.recent);
     }
     else if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
         event.preventDefault();

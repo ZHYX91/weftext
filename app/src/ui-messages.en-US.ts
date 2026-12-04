@@ -456,7 +456,7 @@ export const enUS: readonly string[] = [
   "Period key",
   "Previous period",
   "Next period",
-  "Enter the date and period. The app won’t fill in a missing date, time zone, or part of the date. This series’ settings determine where it looks.",
+  "Find today’s notes uses this device’s date. Enter other dates and periods yourself. The series settings determine where it looks.",
   "Explicitly create a new period note",
   "Period note save location",
   "Note folder name",
@@ -10675,5 +10675,14 @@ export const enUS: readonly string[] = [
   "{p0}. Confirm the results one by one. Results without a matching note property appear only in the note body.",
   "Recognition reference {p0}",
   "Import reference {p0}",
-  "Notification delivery details"
+  "Notification delivery details",
+  "Find today’s notes",
+  "Enter the note series you want to search.",
+  "Filling in today’s date is available for registered Gregorian daily notes. Enter a date in the format this series uses.",
+  "{p0} · {p1} in this group",
+  "Filter links by note name or address",
+  "Clear link filter",
+  "{p0} of the {p1} links in this view match.",
+  "None of the links in this view match. Try a different search term.",
+  "Choose a library to see the properties you can fill in here."
 ];

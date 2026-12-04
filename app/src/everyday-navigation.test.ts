@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EverydayNavigation, matchEveryday, rankQuickOpen } from "./everyday-navigation";
+import { EverydayNavigation, matchEveryday, prepareQuickOpen, rankQuickOpen } from "./everyday-navigation";
 
 test("successful back/forward, failed target and new branch preserve actual visits",()=>{
   const nav=new EverydayNavigation();nav.visit("a");nav.visit("b");nav.visit("c");
@@ -36,4 +36,47 @@ test("Quick Open prioritizes known recent visits when empty, but keeps duplicate
   assert.deepEqual(rankQuickOpen(items, "同名 乙", []), [b]);
   assert.deepEqual(rankQuickOpen(items, "不存在", []), []);
   assert.deepEqual(items, [a, b, c]);
+});
+
+test("Quick Open ignores Latin accents and separators only when ranking a match", () => {
+  const path = { key: "path", title: "Appendix", detail: "Café/Files/Appendix.typ" };
+  const inner = { key: "inner", title: "Archived café reference files", detail: "Archive.typ" };
+  const folded = { key: "folded", title: "Cafe\u0301—Files", fileName: "Café—Files.typ", detail: "Café—Files.typ" };
+  const exact = { key: "exact", title: "Cafe Files", detail: "Cafe Files" };
+  const items = [path, inner, folded, exact];
+  assert.deepEqual(rankQuickOpen(items, "cafe files", []), [exact, folded, inner, path]);
+  assert.deepEqual(rankQuickOpen(items, "CAFÉ—FILES", []), [folded, exact, inner, path]);
+  assert.deepEqual(rankQuickOpen([exact, folded], "CAFÉ—FILES", []), [folded, exact]);
+  assert.deepEqual(rankQuickOpen(items, "cafe files.TYP", []), [folded]);
+  assert.deepEqual(matchEveryday([{ title: "Café—Files", detail: "Notes" }], "cafe"), []);
+  assert.equal(folded.title, "Cafe\u0301—Files");
+});
+
+test("Quick Open prioritizes successive word starts and accepts Unicode compatibility ligatures", () => {
+  const incidental = { key: "incidental", title: "Staging", detail: "Archive/Staging" };
+  const spaced = { key: "spaced", title: "Tag—Index", detail: "Tag—Index" };
+  const ligature = { key: "ligature", title: "Oﬃce notes", detail: "Oﬃce notes" };
+  const indic = { key: "indic", title: "किताब", detail: "किताब" };
+  const items = [incidental, spaced, ligature, indic];
+  assert.deepEqual(rankQuickOpen(items, "tag in", []), [spaced, incidental]);
+  assert.deepEqual(rankQuickOpen(items, "office", []), [ligature]);
+  assert.deepEqual(rankQuickOpen(items, "कताब", []), []);
+  assert.deepEqual(rankQuickOpen(items, "?", []), []);
+  assert.deepEqual(rankQuickOpen(items, "  ", [ligature.key]), [ligature, incidental, spaced, indic]);
+});
+
+test("Quick Open reuses the dialog index and rereads changing details only for fallback", () => {
+  let detail = "Archive/Old scope.typ";
+  let reads = 0;
+  const note = { key: "note", title: "Réunion", detail: () => { reads++; return detail; } };
+  const preferred = { key: "preferred", title: "Preferred", detail: "" };
+  const rank = prepareQuickOpen([note, preferred], [preferred.key]);
+  assert.deepEqual(rank(""), [preferred, note]);
+  assert.deepEqual(rank("reunion"), [note]);
+  assert.equal(reads, 0);
+  assert.deepEqual(rank("old scope"), [note]);
+  detail = "Archive/New scope.typ";
+  assert.deepEqual(rank("old scope"), []);
+  assert.deepEqual(rank("new scope"), [note]);
+  assert.equal(reads, 3);
 });

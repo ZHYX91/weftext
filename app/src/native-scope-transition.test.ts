@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { QueryPanel } from "./query-panel";
+import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { LocalNavigation, selectLocalDocument } from "./local-navigation";
 import { LibraryCloseActivity } from "./library-native-close";
@@ -55,7 +56,7 @@ function fixture() {
   const effects: string[] = [], released: string[] = [];
   const query: any = Object.create(QueryPanel.prototype);
   Object.assign(query, {
-    closeGuard: new ProposalCloseGuard(), draftFlags: new Set<string>(), definitionName: "",
+    closeGuard: new ProposalCloseGuard(), draftFlags: new Set<string>(), definitionName: "", resultGroups: new QueryGroupDisclosure(),
     root: original.root, workspaceId: original.workspaceId,
     directory: null, scopeIdentity: null, navigationDirectory: null, navigationScopeIdentity: null,
     environmentEpoch: 0, generation: 0, captureDialog: null, captureDialogs: new Map(),

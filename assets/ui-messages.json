@@ -2244,8 +2244,8 @@
       "params": {}
     },
     "periodNavigation.explicitPeriodHelp": {
-      "zh-CN": "请填写日期和周期。系统不会替你补上日期、时区或缺少的年月日。查找范围按这组笔记的设置决定。",
-      "en-US": "Enter the date and period. The app won’t fill in a missing date, time zone, or part of the date. This series’ settings determine where it looks.",
+      "zh-CN": "「查找今天的笔记」使用这台设备的日期。其他日期和周期请手动填写。查找范围由这组笔记的设置决定。",
+      "en-US": "Find today’s notes uses this device’s date. Enter other dates and periods yourself. The series settings determine where it looks.",
       "params": {}
     },
     "periodNavigation.createDisclosure": {
@@ -54492,6 +54492,51 @@
     "reminder.deliveryDetails": {
       "zh-CN": "通知发送详情",
       "en-US": "Notification delivery details",
+      "params": {}
+    },
+    "periodNavigation.findToday": {
+      "zh-CN": "查找今天的笔记",
+      "en-US": "Find today’s notes",
+      "params": {}
+    },
+    "periodNavigation.todaySeriesRequired": {
+      "zh-CN": "请先填写要查找的笔记系列。",
+      "en-US": "Enter the note series you want to search.",
+      "params": {}
+    },
+    "periodNavigation.todaySeriesUnavailable": {
+      "zh-CN": "自动填日期只支持已登记的公历每日笔记。请按这组笔记的格式填写日期。",
+      "en-US": "Filling in today’s date is available for registered Gregorian daily notes. Enter a date in the format this series uses.",
+      "params": {}
+    },
+    "queryView.groupResultCount": {
+      "zh-CN": "{p0}，{p1} 条结果",
+      "en-US": "{p0} · {p1} in this group",
+      "params": {"p0": "text", "p1": "integer"}
+    },
+    "knowledge.filterOrdinaryLinks": {
+      "zh-CN": "按笔记名或地址筛选链接",
+      "en-US": "Filter links by note name or address",
+      "params": {}
+    },
+    "knowledge.clearLinkFilter": {
+      "zh-CN": "清除链接筛选",
+      "en-US": "Clear link filter",
+      "params": {}
+    },
+    "knowledge.filteredOrdinaryLinkCount": {
+      "zh-CN": "本次显示的 {p1} 条链接中，有 {p0} 条符合条件。",
+      "en-US": "{p0} of the {p1} links in this view match.",
+      "params": {"p0": "integer", "p1": "integer"}
+    },
+    "knowledge.noMatchingOrdinaryLinks": {
+      "zh-CN": "已显示的链接里没有符合条件的结果。可以换个关键词。",
+      "en-US": "None of the links in this view match. Try a different search term.",
+      "params": {}
+    },
+    "capture.selectLibraryForProperties": {
+      "zh-CN": "选择资料库后，这里会显示可填写的属性。",
+      "en-US": "Choose a library to see the properties you can fill in here.",
       "params": {}
     }
   }

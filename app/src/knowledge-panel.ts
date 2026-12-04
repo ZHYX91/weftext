@@ -19,6 +19,7 @@ import { RelationshipGraphView } from "./relationship-graph-view";
 import type { GraphSnapshot, GraphEdge, GraphNode } from "./relationship-graph-state";
 import type { HeadingSnapshot } from "./heading-structure-state";
 import { KnowledgeReadQueue, type KnowledgeReadOutcome } from "./knowledge-read-queue";
+import { linkResultFilter, type VisibleLinkRow } from "./link-result-filter";
 export interface KnowledgeContext extends KnowledgeBasis {
     inputId: string;
     inputRevision?: number;
@@ -430,6 +431,15 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
     const replies = new Map<string, string>();
     const citationInputs = new Map<string, ReturnType<typeof newNativeCitationInputs>>();
     let relationFilter = "all";
+    let linkQuery = "";
+    function retireLinkFilter(): void {
+        linkQuery = "";
+        const previous = container.querySelector(".knowledge-normal-links");
+        if (previous) {
+            disposeUiTree(previous);
+            previous.remove();
+        }
+    }
     const reconfirmations = new Map<string, {
         replacement: string;
         basis: KnowledgeContext | null;
@@ -1116,9 +1126,11 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             }
             body.append(group);
         }
-        for (const [title, entries] of (relationFilter === "all" || relationFilter === "links" ? [[uiMessage("knowledge.outgoingLinks"), data.outgoing], [uiMessage("knowledge.idBacklinks"), data.incomingId], [uiMessage("knowledge.currentPathResolvedIncoming"), data.incomingPath]] as const : [])) {
+        const ordinaryLinks = element("div", "knowledge-normal-links");
+        const ordinaryRows: VisibleLinkRow[] = [];
+        for (const [title, entries, outgoing] of (relationFilter === "all" || relationFilter === "links" ? [[uiMessage("knowledge.outgoingLinks"), data.outgoing, true], [uiMessage("knowledge.idBacklinks"), data.incomingId, false], [uiMessage("knowledge.currentPathResolvedIncoming"), data.incomingPath, false]] as const : [])) {
             const group = section(title);
-            body.append(group);
+            ordinaryLinks.append(group);
             if (!entries.length) {
                 group.append(element("p", "knowledge-empty", data.coverage === "complete" ? uiMessage("knowledge.scopeHasNoLinks") : uiMessage("knowledge.noneFoundScanIncomplete")));
                 continue;
@@ -1128,14 +1140,16 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 const target = entry.resolution.target;
                 if (target)
                     setUiAttr(row, "title", displayMessage("knowledge.authorizedTitleOriginalBodyText", { p0: uiDisplayParameter(nodeLabel(target)) }));
-                row.append(action(title === uiMessage("knowledge.outgoingLinks") ? target ? nodeLabel(target) : entry.occurrence.target : nodeLabel(entry.source), () => navigate(title === uiMessage("knowledge.outgoingLinks") ? entry.occurrence.target : entry.source), "knowledge-link-title"));
+                const titleText = outgoing ? target ? nodeLabel(target) : entry.occurrence.target : nodeLabel(entry.source);
+                row.append(action(titleText, () => navigate(outgoing ? entry.occurrence.target : entry.source), "knowledge-link-title"));
+                ordinaryRows.push({ element: row, values: [uiTextValue(titleText), entry.occurrence.target] });
                 row.append(element("span", "knowledge-badge", resolutionLabels[entry.resolution.status] ?? entry.resolution.status), element("p", "knowledge-address", entry.occurrence.target));
                 const controls = element("div", "knowledge-actions");
                 controls.append(action(uiMessage("knowledge.copyAddress"), () => copy(entry.occurrence.target)));
                 const raw = entry.occurrence.raw ?? (snapshotBasis && entry.source.nodeId === snapshotBasis.nodeId ? snapshotBasis.source.slice(entry.occurrence.utf16From, entry.occurrence.utf16To) : undefined);
                 if (raw !== undefined)
                     controls.append(action(uiMessage("knowledge.copyCompleteLink"), () => copy(raw)));
-                if (title === uiMessage("knowledge.outgoingLinks")) {
+                if (outgoing) {
                     const format = select(Object.entries(formLabels));
                     setUiAttr(format, "aria-label", uiMessage("knowledge.linkConversionForm"));
                     if (entry.resolution.form)
@@ -1186,6 +1200,11 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 row.append(controls);
                 group.append(row);
             }
+        }
+        if (ordinaryLinks.firstChild) {
+            if (ordinaryRows.length)
+                ordinaryLinks.prepend(linkResultFilter(ordinaryRows, linkQuery, value => { linkQuery = value; }));
+            body.append(ordinaryLinks);
         }
         const displayed = section(uiMessage("knowledge.linksInReadingPreview"), uiMessage("knowledge.compiledDisplayLinksDescription"));
         if (relationFilter === "all" || relationFilter === "links")
@@ -1910,7 +1929,12 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             return;
         deferredRender = false;
         const focused = document.activeElement instanceof HTMLElement && container.contains(document.activeElement) ? document.activeElement : null;
-        const focusKey = sameKnowledgeBasis(renderedBasis, host.context()) ? focused?.dataset.knowledgeFocus : undefined;
+        const sameSource = sameKnowledgeBasis(renderedBasis, host.context());
+        if (!sameSource)
+            retireLinkFilter();
+        const focusKey = sameSource ? focused?.dataset.knowledgeFocus : undefined;
+        const filterSelection = focusKey === "link-result-filter" && focused instanceof HTMLInputElement
+            ? [focused.selectionStart, focused.selectionEnd] as const : undefined;
         renderedBasis = host.context();
         const scroll = container.querySelector(".knowledge-body")?.scrollTop ?? 0;
         container.replaceChildren();
@@ -1998,8 +2022,12 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         else
             renderTemplates(body);
         body.scrollTop = scroll;
-        if (focusKey)
-            container.querySelector<HTMLElement>(`[data-knowledge-focus="${CSS.escape(focusKey)}"]`)?.focus();
+        if (focusKey) {
+            const replacement = container.querySelector<HTMLElement>(`[data-knowledge-focus="${CSS.escape(focusKey)}"]`);
+            replacement?.focus();
+            if (replacement instanceof HTMLInputElement && filterSelection && filterSelection[0] !== null && filterSelection[1] !== null)
+                replacement.setSelectionRange(filterSelection[0], filterSelection[1]);
+        }
     }
     async function refresh(strict = false): Promise<void> {
         if (closeGuard.frozen || disposed) return;
@@ -2026,6 +2054,8 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             return;
         }
         if (!sameKnowledgeBasis(snapshotBasis, context)) {
+            if (!sameKnowledgeBasis(renderedBasis, context))
+                retireLinkFilter();
             rules.closePreviews();
             snapshot = null;
             snapshotBasis = null;
@@ -2112,6 +2142,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         if (closeGuard.frozen || disposed) return;
         const context = host.context(), previous = reads.current?.context ?? snapshotBasis ?? renderedBasis;
         if (sameKnowledgeBasis(previous, context) || previous === null && context === null) return;
+        retireLinkFilter();
         invalidateRead();
         loading = false;
         snapshot = null;
@@ -2126,6 +2157,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         if (closeGuard.frozen || disposed) return;
         const coordinate = (value: string): string => value.replaceAll("\\", "/").replace(/\/$/, "").toLowerCase();
         if (![host.context()?.root, reads.current?.context.root, snapshotBasis?.root].some(value => value !== undefined && coordinate(value) === coordinate(root))) return;
+        retireLinkFilter();
         invalidateRead();
         loading = false;
         snapshot = null;

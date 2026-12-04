@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { NavigationControls, PeriodNavigator } from "./query-panel";
 import type { PanelHost } from "./data-panel";
 import { TestDocument, TestElement } from "./dom.test-support";
+import { message, uiTextValue } from "./ui-locale";
 
 /** Event dispatch is the boundary under test; no layout, focus or native IME claims. */
 class EventElement extends TestElement {
@@ -77,7 +78,8 @@ function host(request: (path: string, body: unknown) => Promise<unknown>, extra:
 }
 
 type PeriodOwner = {
-  series: EventElement; key: EventElement; name: EventElement; parent: EventElement; body: EventElement;
+  series: EventElement; kind: EventElement; key: EventElement; name: EventElement; parent: EventElement; body: EventElement;
+  todayButton: EventElement; findToday(): Promise<void>;
   createButton: EventElement; pending: Record<string, unknown> | null;
   result: unknown; loading: boolean; schemaAvailable: boolean;
   lookup(steps?: number): Promise<void>; create(): Promise<void>;
@@ -115,6 +117,41 @@ test("period raw creation and lookup input belongs to the owner while detached",
   assert.equal((panel.element as unknown as EventElement).inert, true);
   panel.thawAfterClose();
   assert.equal((panel.element as unknown as EventElement).inert, false);
+});
+
+test("Find today reads the selected Gregorian daily series for the local date and never creates a note", async t => {
+  const doc = environment(t), requests: unknown[] = [];
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2024, 1, 29, 0, 5) });
+  const { panel, owner } = period(doc, host(async (path, body) => {
+    assert.equal(path, "/api/data/period/resolve");
+    requests.push(body);
+    return resolved("2024-02-29");
+  }));
+  panel.setSchemaAvailable(true, [{ key: "journal", kinds: ["day", "week"], rule: "iso8601", scope: { kind: "library" }, multiplicity: "unique" }]);
+  input(owner.series, "journal"); input(owner.body, "unsaved body");
+  owner.todayButton.emit("click");
+  await new Promise<void>(done => setImmediate(done));
+  assert.deepEqual(requests, [{ root: "/library", seriesKey: "journal", kind: "day", key: "2024-02-29" }]);
+  assert.equal(owner.key.value, "2024-02-29");
+  assert.equal(owner.body.value, "unsaved body");
+  assert.equal(owner.createButton.disabled, false);
+  assert.equal(owner.pending, null);
+});
+
+test("Find today leaves a non-Gregorian series and its manually entered date alone", async t => {
+  const doc = environment(t), notices: string[] = [];
+  const { panel, owner } = period(doc, host(async () => assert.fail("unexpected request"), {
+    notify: text => { notices.push(uiTextValue(text)); },
+  }));
+  panel.setSchemaAvailable(true, [{ key: "custom", kinds: ["day"], rule: "table-ordinal-v1", scope: { kind: "library" }, multiplicity: "unique" }]);
+  input(owner.series, "custom"); input(owner.key, "manually-entered-date");
+  await owner.findToday();
+  assert.equal(owner.key.value, "manually-entered-date");
+  assert.deepEqual(notices, [uiTextValue(message("periodNavigation.todaySeriesUnavailable"))]);
+  input(owner.kind, "week");
+  assert.equal(owner.todayButton.hidden, true);
+  await owner.findToday();
+  assert.equal(notices.length, 1);
 });
 
 test("late period lookup cannot erase newer raw input or release close while transport is active", async t => {

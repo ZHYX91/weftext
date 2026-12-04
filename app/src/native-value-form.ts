@@ -73,6 +73,7 @@ export interface DataSchema {
     series_policies?: {
         key: string;
         kinds: string[];
+        rule: string;
         scope: {
             kind: string;
         };

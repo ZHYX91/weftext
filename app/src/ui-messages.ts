@@ -10676,6 +10676,15 @@ export interface MessageParamsMap {
   "recognition.jobReference": { p0: string };
   "recognition.importReference": { p0: string };
   "reminder.deliveryDetails": {  };
+  "periodNavigation.findToday": {  };
+  "periodNavigation.todaySeriesRequired": {  };
+  "periodNavigation.todaySeriesUnavailable": {  };
+  "queryView.groupResultCount": { p0: string; p1: number };
+  "knowledge.filterOrdinaryLinks": {  };
+  "knowledge.clearLinkFilter": {  };
+  "knowledge.filteredOrdinaryLinkCount": { p0: number; p1: number };
+  "knowledge.noMatchingOrdinaryLinks": {  };
+  "capture.selectLibraryForProperties": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -11252,7 +11261,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "templateInputIncomplete": 10606,
     "reviewSaveLoss": 10607,
     "saveUnavailable": 10608,
-    "draftUnavailable": 10609
+    "draftUnavailable": 10609,
+    "selectLibraryForProperties": 10683
   },
   "reminder": {
     "label": 164,
@@ -11878,6 +11888,13 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       {
         "p0": "integer"
       }
+    ],
+    "groupResultCount": [
+      10678,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
     ]
   },
   "queryValue": {
@@ -12022,7 +12039,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "lookupBeforeCreating": 490,
-    "confirmPreviousCreation": 491
+    "confirmPreviousCreation": 491,
+    "findToday": 10675,
+    "todaySeriesRequired": 10676,
+    "todaySeriesUnavailable": 10677
   },
   "tagNavigation": {
     "disclosure": 492,
@@ -17618,7 +17638,17 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "originalOperationFinished": 10657,
     "originalOperationCanceled": 10658,
     "originalOperationStillUnknown": 10659,
-    "annotationFileReadUnavailable": 10660
+    "annotationFileReadUnavailable": 10660,
+    "filterOrdinaryLinks": 10679,
+    "clearLinkFilter": 10680,
+    "filteredOrdinaryLinkCount": [
+      10681,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "noMatchingOrdinaryLinks": 10682
   },
   "export": {
     "formatDoc": 3777,

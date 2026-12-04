@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-group-disclosure.ts', 'app/src/query-result-view.ts', 'app/src/data-view.css', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel component', developmentOnly: true,
   limits: ['Bounded host returns schema, registry and a strict local Query result; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
@@ -72,6 +72,16 @@ try {
     const initial = await page.evaluate(() => window.fixture.panel.result);
     for (const choice of ['table','board','calendar','chart','list']) {
       await view.selectOption(choice);
+      if (choice === 'board') {
+        const lane = panel.locator('details.query-board-lane');
+        const summary = lane.locator('summary');
+        assert.match(await summary.innerText(), /1 条结果/);
+        await lane.locator('.query-card').waitFor();
+        await summary.press('Enter');
+        await lane.locator('.query-card').waitFor({ state: 'hidden' });
+        assert.equal(await summary.evaluate(el => document.activeElement === el), true);
+        assert.equal(await panel.locator('.query-accessible-table tbody tr').count(), 1);
+      }
       if (choice === 'chart') {
         assert.equal(await panel.locator('.query-chart-value').innerText(), '12');
         const output = panel.locator('.query-view-field');
@@ -81,17 +91,46 @@ try {
       assert.equal(await queryCount(), 1);
       assert.deepEqual(await page.evaluate(() => window.fixture.panel.result), initial);
     }
+    await view.selectOption('board');
+    assert.equal(await panel.locator('details.query-board-lane').evaluate(lane => lane.open), false);
+    assert.equal(await queryCount(), 1);
+    await view.selectOption('list');
   });
   await check('registered exact tag creates a real local display chip and sends only native Query state', async () => {
     await panel.getByText('登记标签与目录入口', { exact: true }).click();
     await panel.getByRole('button', { name: '读取登记标签', exact: true }).click();
     await tagRow.getByRole('button', { name: '仅此标签', exact: true }).click(); await ready(2);
+    const view = panel.locator('.query-presentation select').first();
+    await view.selectOption('board');
+    assert.equal(await panel.locator('details.query-board-lane').evaluate(lane => lane.open), true);
+    await view.selectOption('list');
     assert.match(await chips.innerText(), /标签：.*研究 😀.*仅此标签/);
     const plan = await lastPlan();
     assert.match(plan.where, /t\.ref == tagRef\("weftext-tag:\/\/query-fixture\/root"\)/);
     assert.doesNotMatch(plan.where, /tagInSubtree/);
     assert.doesNotMatch(JSON.stringify(await page.evaluate(() => window.fixture.calls.filter(call => call.route === '/api/query/run').at(-1).body)), /queryFilter\.tagChip|tagNavigation|研究/);
     assert.match(await page.evaluate(() => { try { JSON.stringify(window.fixture.panel.conditions[0].label); return 'guard missing'; } catch (error) { return error.message; } }), /local display message cannot be sent/);
+  });
+  await check('embedded board disclosures are independent per result view and leave calendar groups unchanged', async () => {
+    await page.evaluate(async () => {
+      const [{ renderOccurrenceCards, initialOccurrenceView }, { QueryGroupDisclosure }] = await Promise.all([import('/src/query-result-view.ts'), import('/src/query-group-disclosure.ts')]);
+      const primary = document.createElement('section'), secondary = document.createElement('section');
+      primary.id = 'primary-occurrence'; secondary.id = 'secondary-occurrence'; document.body.append(primary, secondary);
+      const firstGroups = new QueryGroupDisclosure(), secondGroups = new QueryGroupDisclosure(), result = window.fixture.panel.result;
+      firstGroups.bind('initial'); secondGroups.bind('initial');
+      const draw = (host, groups, kind) => renderOccurrenceCards(host, result, { ...initialOccurrenceView(), kind, group: 'count' }, groups, row => document.createTextNode(row.key));
+      draw(primary, firstGroups, 'board'); draw(secondary, secondGroups, 'board');
+      window.redrawOccurrenceCalendar = () => { secondary.replaceChildren(); draw(secondary, secondGroups, 'calendar'); };
+    });
+    const primary = page.locator('#primary-occurrence'), secondary = page.locator('#secondary-occurrence');
+    await primary.locator('summary').press('Space');
+    await primary.locator('.embedded-query-card').waitFor({ state: 'hidden' });
+    await secondary.locator('.embedded-query-card').waitFor();
+    await page.evaluate(() => window.redrawOccurrenceCalendar());
+    assert.equal(await secondary.locator('details.embedded-query-lane').count(), 0);
+    await secondary.locator('.embedded-query-card').waitFor();
+    assert.equal(await queryCount(), 2);
+    await page.evaluate(() => { document.querySelector('#primary-occurrence').remove(); document.querySelector('#secondary-occurrence').remove(); });
   });
   await check('exact/subtree toggle reaches the original Query host and updates its native predicate', async () => {
     await chips.getByRole('button', { name: '改为此标签及子级', exact: true }).click(); await ready(3);

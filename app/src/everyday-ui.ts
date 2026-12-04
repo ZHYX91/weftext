@@ -1,7 +1,7 @@
 import { uiDisplayParameter } from "./ui-locale";
 import { displayMessage } from "./ui-locale";
 import { disposeUiTree, message, setUiText, setUiAttr, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
-import { matchEveryday, rankQuickOpen, type EverydayEntry, type EverydayCommand } from "./everyday-navigation";
+import { matchEveryday, prepareQuickOpen, type EverydayEntry, type EverydayCommand } from "./everyday-navigation";
 import "./everyday.css";
 /** Menus and command search share exact action objects and restore their trigger. */
 export function openEverydayMenu(
@@ -122,6 +122,7 @@ export function openEverydayPicker(title: UiText, entries: readonly EverydayEntr
     const command = (entry: EverydayEntry): EverydayCommand => ({
         id: entry.key, label: entry.title, detail: entry.detail, unavailable: entry.unavailable, run: entry.open,
     });
+    const rank = recent ? prepareQuickOpen(entries, recent) : undefined;
     openEverydayMenu(title, entries.map(command), notify, true,
-        recent ? text => rankQuickOpen(entries, text, recent).map(command) : undefined);
+        rank ? text => rank(text).map(command) : undefined);
 }

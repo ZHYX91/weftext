@@ -75,7 +75,7 @@ export async function mountLocalCapture(host:HTMLElement,ports:CaptureMountPorts
   let schemaVersion=0;
   async function loadFields(container:HTMLElement):Promise<void> {return activity(async()=>{
     const version=++schemaVersion;fields?.collectOwnedRaw();fields?.dispose();fields=undefined;replaceUiChildren(container);
-    const target=session.controller.state.draft.target;if(!target){container.append(ui("p","data-help",message("capture.targetRequired")));return;}
+    const target=session.controller.state.draft.target;if(!target){container.append(ui("p","data-help",message("capture.selectLibraryForProperties")));return;}
     try {
       const result=await ports.request<{schema:DataSchema;roleRef:string|null;semanticDigest:string}>("/api/data/schema",{root:target.rootHint});
       if(!live||version!==schemaVersion)return;

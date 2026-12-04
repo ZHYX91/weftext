@@ -24,6 +24,7 @@ import { QueryRefreshQueue, queryRefreshKey } from "./query-refresh";
 import { updateQueryChoices, type QueryChoice } from "./query-control-state";
 import { andPredicates, parseQueryPlan, parseQueryParameters, type QueryPlan } from "./query-plan";
 import { extendQueryGroup, supportsAggregate, type AggregateOp } from "./query-grouping";
+import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { queryExpressionFields } from "./query-expression-fields";
 import { queryPlanControls, queryPlanFields } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
@@ -66,6 +67,7 @@ export class PeriodNavigator {
     private readonly series = ui("input", "data-input");
     private readonly kind = selectControl([["day", message("periodNavigation.day")], ["week", message("periodNavigation.week")], ["month", message("periodNavigation.month")], ["quarter", message("periodNavigation.quarter")], ["year", message("periodNavigation.year")]], "day");
     private readonly key = ui("input", "data-input");
+    private readonly todayButton = action(message("periodNavigation.findToday"), () => this.findToday(), "data-button compact");
     private readonly resultHost = ui("div", "period-lookup-result");
     private readonly parent = ui("input", "data-input");
     private readonly name = ui("input", "data-input");
@@ -77,6 +79,7 @@ export class PeriodNavigator {
     private loading = false;
     private lookupGeneration = 0;
     private schemaAvailable = true;
+    private seriesPolicies: DataSchema["series_policies"];
     private readonly schemaMessage = ui("p", "data-warning");
     constructor(private readonly host: PanelHost, private root: string, scope: () => string) {
         this.closeGuard.bind(this.element);
@@ -88,7 +91,7 @@ export class PeriodNavigator {
         const lookup = ui("form", "period-lookup-form");
         const submit = ui("button", "data-button", message("periodNavigation.lookup"));
         submit.type = "submit";
-        lookup.append(labeled(message("periodNavigation.series"), this.series), labeled(message("periodNavigation.kind"), this.kind), labeled(message("periodNavigation.key"), this.key), submit, action(message("periodNavigation.previous"), () => this.lookup(-1), "data-button compact"), action(message("periodNavigation.next"), () => this.lookup(1), "data-button compact"));
+        lookup.append(labeled(message("periodNavigation.series"), this.series), labeled(message("periodNavigation.kind"), this.kind), labeled(message("periodNavigation.key"), this.key), submit, this.todayButton, action(message("periodNavigation.previous"), () => this.lookup(-1), "data-button compact"), action(message("periodNavigation.next"), () => this.lookup(1), "data-button compact"));
         lookup.onsubmit = event => { event.preventDefault(); void this.lookup(); };
         this.element.append(lookup, ui("p", "data-help", message("periodNavigation.explicitPeriodHelp")), this.schemaMessage, this.resultHost);
         const creation = ui("details", "period-create-form");
@@ -107,27 +110,58 @@ export class PeriodNavigator {
         // Authored raw values live in this owner even when validation rejects them.
         this.lookupBaseline = this.lookupDraft = this.lookupInput();
         this.creationBaseline = this.creationDraft = this.creationInput();
-        const retainLookup = (): void => {
-            if (this.closeGuard.frozen) return;
-            this.lookupDraft = this.lookupInput();
-            this.lookupGeneration++;
-            this.result = null;
-            this.createButton.disabled = this.loading || !this.pending;
-            this.resultHost.replaceChildren(ui("p", "data-help", message("periodNavigation.changedLookup")));
-        };
         const retainCreation = (): void => {
             if (!this.closeGuard.frozen) this.creationDraft = this.creationInput();
         };
         for (const input of [this.series, this.key, this.kind]) {
-            input.addEventListener("input", retainLookup);
-            input.addEventListener("change", retainLookup);
+            input.addEventListener("input", () => this.retainLookup());
+            input.addEventListener("change", () => this.retainLookup());
         }
         for (const input of [this.parent, this.name, this.title, this.body]) {
             input.addEventListener("input", retainCreation);
             input.addEventListener("change", retainCreation);
         }
     }
-    setSchemaAvailable(available: boolean): void { if (this.closeGuard.frozen) return; this.schemaAvailable = available; this.schemaMessage.hidden = available; setUiText(this.schemaMessage, available ? "" : message("periodNavigation.schemaUnavailable")); }
+    setSchemaAvailable(available: boolean, seriesPolicies?: DataSchema["series_policies"]): void {
+        if (this.closeGuard.frozen) return;
+        this.schemaAvailable = available;
+        this.seriesPolicies = available ? seriesPolicies : undefined;
+        this.schemaMessage.hidden = available;
+        setUiText(this.schemaMessage, available ? "" : message("periodNavigation.schemaUnavailable"));
+    }
+    private retainLookup(): void {
+        if (this.closeGuard.frozen) return;
+        this.todayButton.hidden = this.kind.value !== "day";
+        this.lookupDraft = this.lookupInput();
+        this.lookupGeneration++;
+        this.result = null;
+        this.createButton.disabled = this.loading || !this.pending;
+        this.resultHost.replaceChildren(ui("p", "data-help", message("periodNavigation.changedLookup")));
+    }
+    private async findToday(): Promise<void> {
+        if (this.closeGuard.frozen || this.loading || this.kind.value !== "day") return;
+        if (!this.schemaAvailable) {
+            this.host.notify(message("periodNavigation.definitionUnavailable"), true);
+            return;
+        }
+        if (!this.series.value) {
+            this.host.notify(message("periodNavigation.todaySeriesRequired"), true);
+            this.series.focus();
+            return;
+        }
+        const series = this.seriesPolicies?.find(policy => policy.key === this.series.value);
+        if (series?.rule !== "iso8601" || !series.kinds.includes("day")) {
+            this.host.notify(message("periodNavigation.todaySeriesUnavailable"), true);
+            return;
+        }
+        const now = new Date();
+        const year = String(now.getFullYear()).padStart(4, "0");
+        const month = String(now.getMonth() + 1).padStart(2, "0");
+        const day = String(now.getDate()).padStart(2, "0");
+        this.key.value = `${year}-${month}-${day}`;
+        this.retainLookup();
+        await this.lookup();
+    }
     private async lookup(steps = 0): Promise<void> {
         if (this.closeGuard.frozen) return;
         const endClose = this.closeGuard.begin();
@@ -1152,6 +1186,7 @@ export class QueryPanel {
     private readonly savedHost = ui("div");
     private readonly shortcutsHost = ui("div");
     private readonly resultsHost = ui("div", "query-results");
+    private readonly resultGroups = new QueryGroupDisclosure();
     private readonly controlsHost = ui("div", "query-controls");
     private readonly navigationHost = ui("nav", "query-facets");
     constructor(private readonly host: QueryPanelHost, private readonly exportResult?: (query: FrozenQuery) => void | Promise<void>) { this.closeGuard.bind(this.element); setUiAttr(this.element, "aria-label", message("queryPanel.title")); setUiAttr(this.navigationHost, "aria-label", message("queryPanel.valueNavigationTitle")); this.element.append(this.controlsHost, this.navigationHost, this.resultsHost); this.renderControls(); this.renderResults(); }
@@ -1177,6 +1212,7 @@ export class QueryPanel {
         this.runController?.abort();
         this.refreshQueue.invalidate();
         this.environmentEpoch++;
+        this.resultGroups.clear();
         this.loading = false;
         this.generation++;
         this.captureDialog?.close();
@@ -1216,6 +1252,7 @@ export class QueryPanel {
     }
     private applyScope(directory: string | null, identity?: string): void {
         if (this.closeGuard.frozen) return;
+        this.resultGroups.clear();
         this.savedSelection = null;
         this.savedPlan = null;
         this.definitionRevision = null;
@@ -1344,6 +1381,7 @@ export class QueryPanel {
             return;
         const pending = this.refreshQueue.invalidate();
         this.environmentEpoch++;
+        this.resultGroups.clear();
         this.generation++;
         this.loading = false;
         this.tagReferences = { nodes: [], state: "unavailable", messages: [] };
@@ -1366,14 +1404,15 @@ export class QueryPanel {
                 return;
             }
             try {
-                const intent = this.refreshIntent();
+                const intent = this.refreshIntent(), key = this.intentKey(intent);
+                this.resultGroups.bind(key);
                 this.generation++;
                 this.loading = true;
                 this.error = null;
                 if (this.result)
                     this.result = { ...this.result, freshness: "stale", superseded: true };
                 this.renderResults();
-                await this.refreshQueue.request(this.intentKey(intent), intent);
+                await this.refreshQueue.request(key, intent);
             }
             catch (error) {
                 this.refreshQueue.invalidate();
@@ -1451,6 +1490,8 @@ export class QueryPanel {
                         return;
                     const previous = this.definitionRevision;
                     this.definitionRevision = response.definitionRevision ?? selection.revision ?? null;
+                    if (this.definitionRevision !== previous || response.definitionChanged)
+                        this.resultGroups.clear();
                     this.result = decodeLocalQueryResult(response.result);
                     this.savedPlan = savedPlan;
                     this.resultPlan = savedPlan;
@@ -2278,7 +2319,7 @@ export class QueryPanel {
         if (navigator) {
             if (this.periodHost.firstChild !== navigator.element)
                 this.periodHost.replaceChildren(navigator.element);
-            navigator.setSchemaAvailable(available);
+            navigator.setSchemaAvailable(available, this.schema?.series_policies);
         }
         else if (this.periodHost.firstChild)
             this.periodHost.replaceChildren();
@@ -2658,9 +2699,8 @@ export class QueryPanel {
         }
         this.resultsHost.append(ui("p", "data-help", displayMessage("queryView.boardHelp", { p0: uiDisplayParameter(fieldNames[column] ?? column) })));
         const board = ui("div", "query-board");
-        for (const group of groups.values()) {
-            const lane = ui("section", "query-board-lane");
-            lane.append(ui("h3", "", () => `${uiTextValue(group.label)} · ${uiTextValue(group.rows.length)}`));
+        for (const [key, group] of groups) {
+            const lane = this.resultGroups.render("query-board-lane", column, key, group.label, group.rows.length);
             this.renderList(group.rows, lane);
             board.append(lane);
         }

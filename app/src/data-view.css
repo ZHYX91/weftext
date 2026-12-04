@@ -121,7 +121,8 @@ textarea.data-input { resize: vertical; }
 .query-table .query-row-actions { min-width: 115px; }
 .query-board { display: flex; gap: 10px; overflow-x: auto; align-items: flex-start; padding-bottom: 7px; }
 .query-board-lane { min-width: 210px; max-width: 280px; background: #f1f4ec; border-radius: 6px; padding: 9px; flex: 1; }
-.query-board-lane h3 { margin: 0 0 9px; font-size: 12px; overflow-wrap: anywhere; }
+.query-board-lane > summary { cursor: pointer; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.query-board-lane[open] > summary { margin-bottom: 9px; }
 .query-calendar { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 8px; }
 .query-calendar-day { border: 1px solid var(--border,#dce1d5); border-radius: 5px; padding: 8px; min-height: 100px; }
 .query-calendar-day h3 { font-size: 11px; margin: 0 0 7px; color: #7b846f; }

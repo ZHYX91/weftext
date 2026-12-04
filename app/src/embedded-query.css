@@ -40,6 +40,7 @@
 .embedded-query-card { border: 1px solid #dfe7de; border-radius: 6px; padding: 10px; margin: 8px 0; overflow-wrap: anywhere; }
 .embedded-query-card p { margin: 5px 0; font-size: 13px; }
 .embedded-query-lane { border-left: 3px solid #b5ccbc; padding-left: 12px; margin: 12px 0; }
+.embedded-query-lane > summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
 .query-inline-fields section { border-top: 1px solid #dfe7de; padding: 8px 0; }
 .paged-query-flow { flex: 1; min-width: 300px; overflow: auto; border-left: 1px solid #e3e9df; }
 @media (max-width: 760px) { .embedded-query { padding: 12px; } .embedded-query-heading { align-items: stretch; } .embedded-query-heading strong { flex-basis: 100%; } .mode-styled .preview-pane, .mode-source.with-preview .preview-pane { display: block; } .preview-toggle { display: inline-flex; } }
