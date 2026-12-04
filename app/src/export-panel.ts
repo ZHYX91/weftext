@@ -5,13 +5,15 @@ import { ProposalCloseGuard } from "./proposal-close-guard";
 import { registerNativeProposalOwner } from "./native-proposal-owners";
 import { joinUiText } from "./ui-locale";
 import { uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
+import { message as uiMessage, displayMessage, disposeUiTree, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, UiError, type UiText } from "./ui-locale";
+import { userErrorPresentation } from "./api-error";
 import { action, diagnosticText, fieldNames, formatNativeValue, ui, type PanelHost } from "./data-panel";
 import { readNoteProjection } from "./data-projection-read";
 import { bibliographyConflictCount, decodeBibliographyInspection, ExchangeController, OutputController, OutputReadGate, uncertainOutput, type BibliographyInspection, type DocxImportAnalysis, type ExchangeFormat, type ExchangeReceipt, type ExportFormat, type EmbeddedQuerySelection, type ExportStylePolicy, type FrozenQuery, type LegacyCapabilities, type OutputBinding, type OutputFile, type TemplateInspection } from "./export-state";
 import { descriptionUiText } from "./ui-diagnostics";
 import { decodeLegacyCapabilities, decodeTemplateInspection, exportErrorUiText, legacyMetadataUiText, officeLossUiText, officePreviewFacts, officePreviewNotices, type LegacyMetadata, type OfficeLoss, type OfficePreview } from "./office-wire";
 import { backendLabel, captionKinds, kindLabel, legacyBackendChoices, selectedCaptionOptions, templateInspectionFormat, type CaptionChoice } from "./office-import-options";
+import { transferDetails } from "./transfer-feedback";
 const formats: [
     ExportFormat,
     UiText
@@ -245,7 +247,7 @@ class OutputDialog {
                                 this.deliverOutput(await download.fetch(), download.filename);
                                 this.outputActivity("succeeded", uiMessage("export.confirmedBytesHandedToBrowser"), file.requestId);
                             } catch (error) {
-                                this.outputActivity(uncertainOutput(error) ? "waiting" : "failed", errorUiText(error), file.requestId);
+                                this.outputActivity(uncertainOutput(error) ? "waiting" : "failed", userErrorPresentation(error).summary, file.requestId);
                                 throw error;
                             }
                         });
@@ -360,7 +362,7 @@ class OutputDialog {
         this.outputEdited = true;
         try {
             run();
-            setUiText(this.outputStatus, uiMessage("export.selectionChangedGenerateNewFrozenFile"));
+            this.setPrompt(this.outputStatus, uiMessage("export.selectionChangedGenerateNewFrozenFile"));
             this.outputPreview.replaceChildren();
             this.acceptOutput.checked = false;
         }
@@ -370,8 +372,22 @@ class OutputDialog {
         this.drawState();
     }
     private report(error: unknown, target: HTMLElement): void {
+        const { summary, details } = userErrorPresentation(error);
         target.classList.add("data-warning");
-        setUiText(target, displayMessage("export.failureInputOriginalRetained", { p0: uiDisplayParameter(error instanceof Error ? errorUiText(error) : String(error)) }));
+        this.setPrompt(target, displayMessage("export.failureInputOriginalRetained", { p0: uiDisplayParameter(summary) }), details);
+    }
+    private setPrompt(target: HTMLElement, prompt: UiText, details?: UiText): void {
+        const previous = target.nextElementSibling;
+        if (previous?.matches("details.output-technical-details")) {
+            disposeUiTree(previous);
+            previous.remove();
+        }
+        setUiText(target, prompt);
+        if (details) {
+            const disclosure = transferDetails(details);
+            disclosure.classList.add("output-technical-details");
+            target.after(disclosure);
+        }
     }
     private fillBackends(control: HTMLSelectElement, format: string, importing: boolean, retained = control.value): void {
         const choices = legacyBackendChoices(this.capabilities, format, importing);
@@ -428,7 +444,7 @@ class OutputDialog {
             catch (error) {
                 if (this.capabilityGate.accepts(generation)) {
                     this.capabilities = null;
-                    this.capabilityError = error instanceof Error ? errorUiText(error) : String(error);
+                    this.capabilityError = userErrorPresentation(error).summary;
                 }
             }
             finally {
@@ -455,7 +471,7 @@ class OutputDialog {
                 await controller.cancel();
                 if (controller.busy || controller.uncertain === "prepare") {
                     status.classList.remove("data-warning");
-                    setUiText(status, uiMessage("export.externalCancellationRequested"));
+                    this.setPrompt(status, uiMessage("export.externalCancellationRequested"));
                 }
             }
             catch (error) {
@@ -483,7 +499,7 @@ class OutputDialog {
                 this.drawBindings();
             }
             catch {
-                if (current()) setUiText(this.templateNote, uiMessage("export.notePropertiesUnreadable"));
+                if (current()) this.setPrompt(this.templateNote, uiMessage("export.notePropertiesUnreadable"));
             }
         } finally { endCloseWork(); }
     }
@@ -506,10 +522,10 @@ class OutputDialog {
             this.outputPreview.replaceChildren();
             this.acceptOutput.checked = false;
             this.outputStatus.classList.remove("data-warning");
-            setUiText(this.outputStatus, uiMessage("export.checkingTemplateNoNewOutput"));
+            this.setPrompt(this.outputStatus, uiMessage("export.checkingTemplateNoNewOutput"));
             this.readingTemplate = true;
             this.templateNote.classList.remove("data-warning");
-            setUiText(this.templateNote, uiMessage("export.readingTemplateSlots"));
+            this.setPrompt(this.templateNote, uiMessage("export.readingTemplateSlots"));
             this.drawState();
             try {
                 const uploaded = file ? await fileBytes(file) : retained!;
@@ -525,15 +541,15 @@ class OutputDialog {
                 const result = decodeTemplateInspection(incoming, format);
                 this.inspection = result;
                 this.templateError = false;
-                setUiText(this.templateNote, uiMessage("export.templateStandardSlotsChecked"));
-                setUiText(this.outputStatus, uiMessage("export.templateCheckedChooseContent"));
+                this.setPrompt(this.templateNote, uiMessage("export.templateStandardSlotsChecked"));
+                this.setPrompt(this.outputStatus, uiMessage("export.templateCheckedChooseContent"));
             }
             catch (error) {
                 if (this.gate.accepts(generation)) {
                     this.templateError = true;
                     this.report(error, this.templateNote);
                     this.outputStatus.classList.add("data-warning");
-                    setUiText(this.outputStatus, uiMessage("export.templateCheckFailedNoOutput"));
+                    this.setPrompt(this.outputStatus, uiMessage("export.templateCheckFailedNoOutput"));
                 }
             }
             finally {
@@ -621,7 +637,7 @@ class OutputDialog {
                 return;
             }
             this.outputStatus.classList.remove("data-warning");
-            setUiText(this.outputStatus, this.output.uncertain ? uiMessage("export.checkingOriginalOutput") : uiMessage("export.generatingVerifyingFrozenFile"));
+            this.setPrompt(this.outputStatus, this.output.uncertain ? uiMessage("export.checkingOriginalOutput") : uiMessage("export.generatingVerifyingFrozenFile"));
             const promise = this.output.prepare();
             const workId = this.output.requestId ?? this.output.prepared?.requestId;
             this.outputActivity("running", uiMessage("export.generatingVerifyingFrozenFile"), workId);
@@ -635,12 +651,12 @@ class OutputDialog {
                 identity.append(ui("summary", "", uiMessage("export.fileInformation")), ui("p", "data-help", displayMessage("export.fileId", { p0: uiDisplayParameter(result.id) })), ui("p", "data-help", `SHA-256 ${result.digest}`));
                 this.outputPreview.append(identity);
                 this.acceptOutput.checked = false;
-                setUiText(this.outputStatus, this.output.confirmed ? uiMessage("export.fileConfirmedSameBytes") : uiMessage("export.exactFileGeneratedAwaitingConfirmation"));
+                this.setPrompt(this.outputStatus, this.output.confirmed ? uiMessage("export.fileConfirmedSameBytes") : uiMessage("export.exactFileGeneratedAwaitingConfirmation"));
                 this.outputActivity("waiting", this.output.confirmed ? uiMessage("export.fileConfirmedDownloadable") : uiMessage("export.exactFileGeneratedAwaitingConfirmation"), result.requestId);
                 this.outputResult();
             }
             catch (error) {
-                this.outputActivity(this.output.uncertain ? "waiting" : "failed", errorUiText(error), workId);
+                this.outputActivity(this.output.uncertain ? "waiting" : "failed", userErrorPresentation(error).summary, workId);
                 this.report(error, this.outputStatus);
             }
             finally {
@@ -654,17 +670,17 @@ class OutputDialog {
             const promise = this.output.confirm(this.acceptOutput.checked);
             const workId = this.output.prepared?.requestId;
             this.outputActivity("running", uiMessage("export.confirmingSamePreviewedFile"), workId);
-            setUiText(this.outputStatus, uiMessage("export.confirmingSamePreviewedFile"));
+            this.setPrompt(this.outputStatus, uiMessage("export.confirmingSamePreviewedFile"));
             this.drawState();
             try {
                 await promise;
                 this.outputStatus.classList.remove("data-warning");
-                setUiText(this.outputStatus, uiMessage("export.fileConfirmedDownloadable"));
+                this.setPrompt(this.outputStatus, uiMessage("export.fileConfirmedDownloadable"));
                 this.outputActivity("waiting", uiMessage("export.fileConfirmedDownloadable"), workId);
                 this.outputResult();
             }
             catch (error) {
-                this.outputActivity(this.output.uncertain ? "waiting" : "failed", errorUiText(error), workId);
+                this.outputActivity(this.output.uncertain ? "waiting" : "failed", userErrorPresentation(error).summary, workId);
                 this.report(error, this.outputStatus);
             }
             finally {
@@ -688,17 +704,17 @@ class OutputDialog {
             const promise = this.output.download();
             const workId = this.output.prepared?.requestId;
             this.outputActivity("running", uiMessage("export.receivingVerifyingConfirmedFile"), workId);
-            setUiText(this.outputStatus, uiMessage("export.receivingVerifyingConfirmedFile"));
+            this.setPrompt(this.outputStatus, uiMessage("export.receivingVerifyingConfirmedFile"));
             this.drawState();
             try {
                 const blob = await promise;
                 this.deliverOutput(blob, this.output.prepared!.filename);
                 this.outputStatus.classList.remove("data-warning");
-                setUiText(this.outputStatus, uiMessage("export.confirmedBytesHandedToBrowser"));
+                this.setPrompt(this.outputStatus, uiMessage("export.confirmedBytesHandedToBrowser"));
                 this.outputActivity("succeeded", uiMessage("export.confirmedBytesHandedToBrowser"), workId);
             }
             catch (error) {
-                this.outputActivity(this.output.uncertain ? "waiting" : "failed", errorUiText(error), workId);
+                this.outputActivity(this.output.uncertain ? "waiting" : "failed", userErrorPresentation(error).summary, workId);
                 this.report(error, this.outputStatus);
             }
             finally {
@@ -764,7 +780,7 @@ class OutputDialog {
                 return;
             }
             this.readingMapping = true;
-            setUiText(this.importStatus, format === "docx" ? uiMessage("export.checkingWordCaptionsObjects") : uiMessage("export.checkingBibliographyRecordsMapping"));
+            this.setPrompt(this.importStatus, format === "docx" ? uiMessage("export.checkingWordCaptionsObjects") : uiMessage("export.checkingBibliographyRecordsMapping"));
             this.drawState();
             try {
                 if (format === "docx") {
@@ -778,7 +794,7 @@ class OutputDialog {
                     this.drawCaptionPairings();
                     this.refreshImportInput();
                     this.importStatus.classList.remove("data-warning");
-                    setUiText(this.importStatus, uiMessage("export.wordOriginalCheckedCaptionDescription"));
+                    this.setPrompt(this.importStatus, uiMessage("export.wordOriginalCheckedCaptionDescription"));
                     return;
                 }
                 const incoming = await this.host.request<unknown>("/api/exchange/inspect", { format, bytesBase64: uploaded.bytesBase64 });
@@ -790,11 +806,11 @@ class OutputDialog {
                 this.importMapping.replaceChildren(ui("p", "output-summary", displayMessage("export.bibliographyRecordCount", { p0: result.records.length })), lossList(result.losses), previewContent(result.records, uiMessage("export.viewBibliographyRecordsProvenanceConflicts")));
                 if (conflicts) {
                     this.importMapping.prepend(ui("p", "data-warning", displayMessage("export.bibliographyConflictCount", { p0: conflicts })));
-                    setUiText(this.importStatus, uiMessage("export.bibliographyConflictsRetained"));
+                    this.setPrompt(this.importStatus, uiMessage("export.bibliographyConflictsRetained"));
                 }
                 else {
                     this.importStatus.classList.remove("data-warning");
-                    setUiText(this.importStatus, uiMessage("export.bibliographyMappingChecked"));
+                    this.setPrompt(this.importStatus, uiMessage("export.bibliographyMappingChecked"));
                 }
             }
             catch (error) {
@@ -870,7 +886,7 @@ class OutputDialog {
             this.importPreview.replaceChildren();
             this.acceptImport.checked = false;
             this.importStatus.classList.remove("data-warning");
-            setUiText(this.importStatus, uiMessage("export.originalLocationRetainedAwaitingPreview"));
+            this.setPrompt(this.importStatus, uiMessage("export.originalLocationRetainedAwaitingPreview"));
         }
         catch (error) {
             this.captionError = true;
@@ -903,7 +919,7 @@ class OutputDialog {
             const promise = this.exchange.prepare();
             const workId = this.exchange.requestId ?? this.exchange.plan?.operationId;
             this.importActivity("running", uiMessage("export.checkingOriginalPreparingImport"), workId);
-            setUiText(this.importStatus, uiMessage("export.checkingOriginalPreparingImport"));
+            this.setPrompt(this.importStatus, uiMessage("export.checkingOriginalPreparingImport"));
             this.drawState();
             try {
                 const plan = await promise;
@@ -922,11 +938,11 @@ class OutputDialog {
                     this.importPreview.append(conversionPreview(plan.legacyConversion));
                 this.acceptImport.checked = false;
                 this.importStatus.classList.remove("data-warning");
-                setUiText(this.importStatus, uiMessage("export.importPlanPrepared"));
+                this.setPrompt(this.importStatus, uiMessage("export.importPlanPrepared"));
                 this.importActivity("waiting", uiMessage("export.importPlanPrepared"), plan.operationId);
             }
             catch (error) {
-                this.importActivity(this.exchange.uncertain ? "waiting" : "failed", errorUiText(error), workId);
+                this.importActivity(this.exchange.uncertain ? "waiting" : "failed", userErrorPresentation(error).summary, workId);
                 this.report(error, this.importStatus);
             }
             finally {
@@ -940,7 +956,7 @@ class OutputDialog {
             const promise = this.exchange.commit(this.acceptImport.checked);
             const workId = this.exchange.plan?.operationId;
             this.importActivity("running", uiMessage("export.committingSameImportPlan"), workId);
-            setUiText(this.importStatus, uiMessage("export.committingSameImportPlan"));
+            this.setPrompt(this.importStatus, uiMessage("export.committingSameImportPlan"));
             this.drawState();
             try {
                 const receipt = await promise;
@@ -949,11 +965,11 @@ class OutputDialog {
                     actions: [{ id: "details", label: uiMessage("workActivity.details"), run: () => this.showActivityOriginal(receipt.operationId, "import") }] });
                 const opened = await this.deliverReceipt(receipt);
                 this.importStatus.classList.remove("data-warning");
-                setUiText(this.importStatus, opened ? uiMessage("export.importCommittedOpenedActualNote") : displayMessage("export.importCommittedActualCopyDirectory", { p0: uiDisplayParameter(receipt.path) }));
+                this.setPrompt(this.importStatus, opened ? uiMessage("export.importCommittedOpenedActualNote") : displayMessage("export.importCommittedActualCopyDirectory", { p0: uiDisplayParameter(receipt.path) }));
                 this.importActivity("succeeded", opened ? uiMessage("export.importCommittedOpenedActualNote") : displayMessage("export.importCommittedActualCopyDirectory", { p0: uiDisplayParameter(receipt.path) }), receipt.operationId);
             }
             catch (error) {
-                this.importActivity(this.exchange.uncertain || this.exchange.receipt && !this.deliveredImport ? "waiting" : "failed", errorUiText(error), workId);
+                this.importActivity(this.exchange.uncertain || this.exchange.receipt && !this.deliveredImport ? "waiting" : "failed", userErrorPresentation(error).summary, workId);
                 this.report(error, this.importStatus);
             }
             finally {
@@ -1004,7 +1020,7 @@ class OutputDialog {
         this.outputProbe.disabled = this.output.locked || this.exchange.locked || this.checkingCapabilities;
         this.importProbe.disabled = this.outputProbe.disabled;
         if (!this.readingTemplate && !this.output.draft.template && !this.templateNote.classList.contains("data-warning"))
-            setUiText(this.templateNote, office ? this.output.draft.format === "xlsx" && !this.output.draft.query ? uiMessage("export.xlsxTemplateDescription") : uiMessage("export.officeTemplateDescription") : this.output.draft.format === "native" ? uiMessage("export.nativePackageDescription") : uiMessage("export.formatNoOfficeTemplate"));
+            this.setPrompt(this.templateNote, office ? this.output.draft.format === "xlsx" && !this.output.draft.query ? uiMessage("export.xlsxTemplateDescription") : uiMessage("export.officeTemplateDescription") : this.output.draft.format === "native" ? uiMessage("export.nativePackageDescription") : uiMessage("export.formatNoOfficeTemplate"));
         this.bindingHost.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>("input,textarea,select,button").forEach(input => { input.disabled = outputLocked; });
         this.prepareButton.disabled = this.output.busy || this.readingTemplate || this.templateError || !!this.output.draft.template && !this.inspection || this.output.uncertain === "confirm" || this.output.uncertain === "download" || !this.output.uncertain && !this.output.prepared && !this.legacyAvailable(outputFormat, this.output.draft.legacyBackend, false);
         setUiText(this.prepareButton, this.output.uncertain === "prepare" ? uiMessage("export.checkOriginalOutput") : this.output.prepared ? uiMessage("export.viewGeneratedFile") : uiMessage("export.generateViewPreview"));

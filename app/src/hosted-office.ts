@@ -13,6 +13,7 @@ import type { CitationWork } from "./hosted-citations-state";
 import type { EmbeddedQueryBasis } from "./embedded-query";
 import { descriptionUiText } from "./ui-diagnostics";
 import { decodeFrozenOfficeArtifact, decodeLegacyCapabilities, decodeTemplateInspection, exportErrorUiText, legacyMetadataUiText, officeLossUiText, officeOutputUiText, officePreviewFacts, officePreviewNotices, type FrozenOfficeArtifact, type LegacyMetadata, type OfficeLoss, type OfficePreview } from "./office-wire";
+import { transferDetails, unconfirmedImportStatus } from "./transfer-feedback";
 export type HostedOfficeContext = {
     resource: string;
     source: string;
@@ -109,6 +110,23 @@ type Cache = {
 };
 const initial = (): Cache => ({ draft: { outputLocale: DEFAULT_CONTENT_LOCALE, resource: "", format: "docx", reviewMode: "none", includeResolved: false, queryId: "", stylePolicy: "template", bindings: {} }, importDraft: { resource: "" } });
 const terminalImport = (status?: string) => ["committed", "cancelled", "resolved"].includes(status ?? "");
+const outputStatusText: Record<OfficeOutputReceipt["status"], UiText> = {
+    pending: uiMessage("office.outputStillGenerating"),
+    unknown: uiMessage("office.outputUnconfirmed"),
+    cancelled: uiMessage("office.outputCancelled"),
+    prepared: uiMessage("office.outputPrepared"),
+    confirmed: uiMessage("office.outputConfirmed"),
+    failed: uiMessage("office.outputFailed"),
+    expired: uiMessage("office.outputInvalidated"),
+    notRegistered: uiMessage("office.outputNotRegistered"),
+};
+function importStatusText(status?: string): UiText {
+    if (status === "committed") return uiMessage("office.wordImportCommitted");
+    if (status === "prepared") return uiMessage("office.wordImportPrepared");
+    if (terminalImport(status)) return uiMessage("office.wordImportEnded");
+    if (status === "failed" || status === "expired") return uiMessage("office.wordImportUnconfirmed");
+    return unconfirmedImportStatus(status);
+}
 const outputDone = (status?: string) => ["cancelled", "failed", "expired", "notRegistered"].includes(status ?? "");
 const isLegacy = (format: string): boolean => ["doc", "wps"].includes(format);
 const isWord = (format: string): boolean => ["docx", "doc", "wps"].includes(format);
@@ -528,7 +546,7 @@ export class HostedOffice {
         if (receipt.status === "confirmed")
             delete job.confirm;
         if (this.keep())
-            setUiText(this.message, ({ pending: uiMessage("office.outputStillGenerating"), unknown: uiMessage("office.outputUnconfirmed"), cancelled: uiMessage("office.outputCancelled"), prepared: uiMessage("office.outputPrepared"), confirmed: uiMessage("office.outputConfirmed"), failed: uiMessage("office.outputFailed"), expired: uiMessage("office.outputInvalidated"), notRegistered: uiMessage("office.outputNotRegistered") })[receipt.status]);
+            setUiText(this.message, outputStatusText[receipt.status]);
     }
     private async prepareOutput() {
         if (this.cache.output)
@@ -725,7 +743,7 @@ export class HostedOffice {
             }
         }
         else if (retained)
-            setUiText(this.message, receipt.status === "prepared" ? uiMessage("office.wordImportPrepared") : terminalImport(receipt.status) ? uiMessage("office.wordImportEnded") : uiMessage("office.wordImportUnconfirmed"));
+            setUiText(this.message, importStatusText(receipt.status));
     }
     private async prepareImport() {
         if (this.cache.importJob)
@@ -1015,7 +1033,10 @@ export class HostedOffice {
         if (!job)
             return;
         const card = ui("section", "output-status"), receipt = officeOutputPresentation(job.request.requestId, job.receipt, this.outputVerified, this.epoch);
-        card.append(ui("h3", "", uiMessage("office.originalOutputTitle")), ui("p", "", job.request.requestId), ui("p", "", receipt ? officeOutputUiText(receipt) ?? uiMessage("office.cachedOutputHelp") : uiMessage("office.cachedOutputHelp")));
+        card.append(ui("h3", "", uiMessage("office.originalOutputTitle")), ui("p", "", receipt ? outputStatusText[receipt.status] : uiMessage("office.cachedOutputHelp")));
+        const explanation = receipt?.explanation ?? receipt?.summary;
+        if (explanation) card.append(ui("p", "", explanation));
+        card.append(transferDetails(joinUiText([job.request.requestId, receipt?.status ?? "", receipt?.code ?? "", receipt?.explanation ? officeOutputUiText(receipt) ?? "" : ""], "\n")));
         if (receipt?.filename)
             card.append(ui("p", "", displayMessage("office.outputFileSummary", { p0: uiDisplayParameter(receipt.filename), p1: uiDisplayParameter(receipt.length) })));
         if (receipt?.losses)
@@ -1136,11 +1157,11 @@ export class HostedOffice {
         card.append(ui("h3", "", uiMessage("office.originalWordImportTitle")), ui("p", "", displayMessage("office.wordOriginalName", { p0: uiDisplayParameter(job.name) })));
         const verified = this.importVerified?.operationId === job.request.operationId && this.importVerified.epoch === this.epoch;
         const receipt = verified ? job.receipt : undefined;
+        card.append(ui("p", "hint", receipt ? importStatusText(receipt.status) : uiMessage("office.cachedImportHelp")),
+            transferDetails(receipt ? `${job.request.operationId}\n${receipt.status}` : job.request.operationId));
         const summary = receipt?.preview?.summary;
         if (summary)
             card.append(ui("p", "", summary));
-        if (!verified)
-            card.append(ui("p", "hint", uiMessage("office.cachedImportHelp")));
         if (receipt?.preview?.losses)
             card.append(losses(receipt.preview.losses));
         if (receipt?.preview?.legacyConversion !== undefined)

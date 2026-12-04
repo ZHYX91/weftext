@@ -17,7 +17,7 @@ try {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route(url + '/picker-fixture', route => route.fulfill({
-    contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta charset=utf-8><button id="open">打开</button>',
+    contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta charset=utf-8><button id="open">打开</button><button id="ranked">查看匹配</button>',
   }))
   await page.goto(url + '/picker-fixture')
   await page.evaluate(async () => {
@@ -29,6 +29,10 @@ try {
       key: String(i), title, detail: '合成条目', async open() { opened.push(title) },
     }))
     document.getElementById('open').onclick = () => openEverydayPicker('快捷打开验收', items, () => {})
+    const ranked = ['Staging', 'Tag—Index', 'Café Files'].map((title, i) => ({
+      key: String(i), title, detail: '合成条目', async open() { opened.push(title) },
+    }))
+    document.getElementById('ranked').onclick = () => openEverydayPicker('快捷匹配验收', ranked, () => {}, ['2'])
     window.pickerOpened = opened
   })
   const trigger = page.locator('#open')
@@ -81,7 +85,18 @@ try {
     await page.keyboard.press('Escape')
     assert.equal(await dialog.count(), 0)
     assert.deepEqual(await opened(), ['南岸记录'])
-    console.log('Composition keeps text/focus; commit refreshes results; distinct Enter opens the correct item.')
+    await page.locator('#ranked').click()
+    const ranked = page.getByRole('dialog', { name: '快捷匹配验收', exact: true })
+    const rankedSearch = ranked.getByRole('searchbox')
+    const rankedTitles = () => ranked.locator('.everyday-results strong').allTextContents()
+    assert.deepEqual(await rankedTitles(), ['Café Files', 'Staging', 'Tag—Index'])
+    await rankedSearch.fill('cafe')
+    assert.deepEqual(await rankedTitles(), ['Café Files'])
+    await rankedSearch.fill('tag in')
+    assert.deepEqual(await rankedTitles(), ['Tag—Index', 'Staging'])
+    await rankedSearch.press('Enter')
+    assert.deepEqual(await opened(), ['南岸记录', 'Tag—Index'])
+    console.log('Composition keeps text and focus. Quick Open ranks matching word starts and preserves original titles and recent order.')
   }
   assert.deepEqual(errors, [])
 } finally {

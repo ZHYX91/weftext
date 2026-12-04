@@ -15,11 +15,12 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route(url + "/diagnostic-fixture", route => route.fulfill({
-    contentType: "text/html", body: '<!doctype html><button id="other">Other note</button><main id="knowledge"></main>',
+    contentType: "text/html", body: '<!doctype html><button id="other">Other note</button><main id="knowledge"></main><aside id="hosted"></aside>',
   }));
   await page.goto(url + "/diagnostic-fixture");
   await page.evaluate(async () => {
     const { mountKnowledgePanel } = await import("/src/knowledge-panel.ts");
+    const { HostedKnowledgeLinks } = await import("/src/hosted-knowledge-links.ts");
     const { locale } = await import("/src/ui-locale.ts");
     await import('/src/ui-locale-default.ts');
     locale.set("zh-CN");
@@ -31,6 +32,11 @@ try {
     const item = { source: { workspaceId: "w", nodeId: "a", title: "Note A", path: "A.typ" },
       resolution: { status: "missing" }, sourceHash: digest,
       occurrence: { target: address, utf16From: from, utf16To: from + address.length } };
+    const named = { workspaceId: "w", nodeId: "c", title: "Café Étoile", path: "Café.typ" };
+    const ordinary = { generation: 1, coverage: "partial",
+      outgoing: [{ ...item, occurrence: { ...item.occurrence, target: "Folder/Agenda.typ", raw: "PROOF_HIDDEN_SOURCE_TEXT" },
+        resolution: { status: "resolved", target: { workspaceId: "w", nodeId: "d", title: "Study notes", path: "Agenda.typ" } } }],
+      incomingId: [{ ...item, source: named }], incomingPath: [] };
     const snapshot = {
       graph: null, headingStructure: null, links: null, renderedLinks: [], citations: null, mentions: null,
       annotations: [], annotationStatus: "valid", templates: [], trash: [], warnings: [], errors: [],
@@ -40,7 +46,8 @@ try {
       ] },
     };
     let context = { ...owner }, held, next = null;
-    const selected = [], notices = [];
+    const selected = [], notices = [], navigated = [];
+    let localReads = 0;
     const naturalDigest = crypto.subtle.digest.bind(crypto.subtle);
     crypto.subtle.digest = (algorithm, bytes) => {
       if (!next) return naturalDigest(algorithm, bytes);
@@ -48,18 +55,49 @@ try {
       return new Promise((resolve, reject) => { held = () => naturalDigest(algorithm, bytes).then(resolve, reject); pending(); });
     };
     const panel = mountKnowledgePanel(document.querySelector("#knowledge"), {
-      context: () => context, sourceInsertionRange: () => undefined, load: async () => snapshot, navigate: () => {},
+      context: () => context, sourceInsertionRange: () => undefined,
+      load: async () => { localReads++; return { ...snapshot, links: context.sessionId === "A" ? ordinary : null }; },
+      navigate: value => navigated.push(value),
       notify: () => notices.push(context.sessionId), selectSource: (from, to) => selected.push({ session: context.sessionId, from, to }),
       prepare: async () => { throw Error("Unexpected write"); }, commit: async () => { throw Error("Unexpected write"); },
     });
     const outside = document.querySelector("#other");
     outside.onclick = () => { context = { ...owner, sessionId: "B", nodeId: "b", path: "B.typ", inputId: "input-B" }; };
+    let hostedContext = { ...owner, actor: "alice", credential: "scope", deployment: "local", generation: 1,
+      epoch: 0, authorization: 1, resource: "w/a", writable: false, pending: false, compare: false };
+    const hostedRequests = [];
+    const hosted = new HostedKnowledgeLinks(document.querySelector("#hosted"), async route => {
+      hostedRequests.push(route);
+      if (route === "me") return { actor: "alice", deployment: "local", generation: 1 };
+      if (route !== "knowledge-links/read") throw Error("Unexpected Hosted link action");
+      const edge = (title, nodeId, target) => ({
+        source: { nodeRef: { workspaceId: "w", nodeId }, title, canOpen: true, reference: nodeId },
+        occurrence: { target, from: 0, to: 1, utf16From: 0, utf16To: 1 },
+        resolution: { status: "unavailable", canOpen: false, target: { title: "PROOF_UNDISPLAYED_TARGET" } },
+        raw: "PROOF_HIDDEN_SOURCE_TEXT", editable: false,
+      });
+      return { basis: { actor: "alice", actorEpoch: 1, deployment: "local", resource: "w/a", sessionId: "A", serial: 0,
+        sourceHash: digest, snapshot: "b".repeat(64) }, scope: "configuredAuthorizedManagedSources", writable: false,
+        fileConversion: false, links: { coverage: "partial", outgoing: [edge("Note A", "a", "Folder/Agenda.typ")],
+          incomingId: [edge("Café Étoile", "c", address)], incomingPath: [] },
+        renderedLinks: [], propertyReferences: { scope: "explicitAuthorizedFields", coverage: "complete", items: [] },
+        mentions: { scope: "nativeTitlesAndAuthorizedNameFields", coverage: "complete", fragments: [] },
+      };
+    }, {
+      context: () => hostedContext, identity: () => hostedContext, flush: async () => {}, navigate: async () => {},
+      apply: async () => { throw Error("Unexpected Hosted write"); }, select: () => {}, authorizationChanged: () => {},
+    });
+    hosted.connect();
     window.fixture = {
       reset() { context = { ...owner }; selected.length = notices.length = 0; held = undefined; },
       arm() { window.fixture.claimed = false; next = () => { window.fixture.claimed = true; }; },
       release() { return held(); },
       edit() { context = { ...context, serial: 1, inputId: "edited", source: "前缀。" + source }; },
       check() { return { selected, notices, from, to: from + address.length }; },
+      requestCounts() { return { localReads, hostedRequests: hostedRequests.length, navigated }; },
+      invalidateLocal() { panel.environmentChanged(context.root); },
+      reopenLocal() { context = { ...owner }; return panel.refresh(); },
+      revokeHosted() { hostedContext = null; hosted.clear(); },
     };
     await panel.refresh();
   });
@@ -105,6 +143,55 @@ try {
     assert.deepEqual(overlap.selected, [newest], "only the latest activation may select the source");
     assert.deepEqual(overlap.notices, [], "superseded successful verification is not an error");
   }
+  await page.locator("#hosted").getByRole("button", { name: "读取链接与潜在提及", exact: true }).click();
+  await page.locator("#hosted").getByRole("searchbox", { name: "按笔记名或地址筛选链接", exact: true }).waitFor();
+  const before = await page.evaluate(() => window.fixture.requestCounts());
+  for (const id of ["knowledge", "hosted"]) {
+    const panel = page.locator("#" + id);
+    const input = panel.getByRole("searchbox", { name: "按笔记名或地址筛选链接", exact: true });
+    const rows = panel.locator(".knowledge-filterable-link:visible");
+    await input.waitFor();
+    assert.equal(await rows.count(), 2);
+    await input.fill("CAFE\u0301");
+    assert.equal(await rows.count(), 1);
+    assert.match(await rows.first().innerText(), /Café Étoile/);
+    assert.match(await panel.locator(".knowledge-link-filter [role=status]").innerText(), /2 条链接中，有 1 条/);
+    assert.equal(await input.evaluate(element => element === document.activeElement), true);
+    await input.evaluate(element => {
+      element.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      element.value = "目标";
+      element.dispatchEvent(new InputEvent("input", { bubbles: true, data: "目标", isComposing: true }));
+    });
+    assert.match(await rows.first().innerText(), /Café Étoile/);
+    await input.evaluate(element => element.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })));
+    assert.match(await rows.first().innerText(), /目标/);
+    await input.fill("folder\\agenda.typ");
+    assert.equal(await rows.count(), 1);
+    assert.match(await rows.first().innerText(), /Folder\/Agenda.typ/);
+    await input.fill("PROOF_HIDDEN_SOURCE_TEXT");
+    assert.equal(await rows.count(), 0);
+    assert.match(await panel.locator(".knowledge-link-filter [role=status]").innerText(), /已显示的链接里没有符合条件/);
+    await input.fill("PROOF_UNDISPLAYED_TARGET");
+    assert.equal(await rows.count(), 0);
+    await panel.getByRole("button", { name: "清除链接筛选", exact: true }).click();
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await input.evaluate(element => element === document.activeElement), true);
+    assert.equal(await rows.count(), 2);
+  }
+  assert.deepEqual(await page.evaluate(() => window.fixture.requestCounts()), before, "filtering issues no reads or writes");
+  const nativeInput = page.locator("#knowledge").getByRole("searchbox", { name: "按笔记名或地址筛选链接", exact: true });
+  await nativeInput.fill("Study notes");
+  await page.locator("#knowledge").getByRole("button", { name: "Study notes", exact: true }).click();
+  assert.deepEqual((await page.evaluate(() => window.fixture.requestCounts())).navigated, ["Folder/Agenda.typ"], "outgoing rows navigate to the destination");
+  await page.evaluate(() => window.fixture.invalidateLocal());
+  assert.equal(await nativeInput.count(), 0);
+  await page.evaluate(() => window.fixture.reopenLocal());
+  assert.equal(await nativeInput.inputValue(), "");
+  const hostedInput = page.locator("#hosted").getByRole("searchbox", { name: "按笔记名或地址筛选链接", exact: true });
+  await hostedInput.fill("café");
+  await page.evaluate(() => window.fixture.revokeHosted());
+  assert.equal(await hostedInput.count(), 0);
+  assert.equal(await page.locator("#hosted .knowledge-filterable-link").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("Repeated source ranges, switch/edit and reverse delivery of two diagnostic selections checked");
+  console.log("Repeated source ranges and diagnostic delivery checked; Local and Hosted link filters checked scope, focus, no requests, and retirement");
 } finally { await browser.close(); await vite.close(); }

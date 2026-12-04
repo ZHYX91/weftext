@@ -4,7 +4,8 @@ import { captureDraftPointerKey } from "./capture-local";
 import { NativeCapture } from "./native-capture";
 import type { NativeSurface, CloseParticipant } from "./native-host";
 import { action, ui } from "./native-value-form";
-import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, uiTextValue, UiError } from "./ui-locale";
+import { disposeUiTree, message, replaceUiChildren, setUiAttr, setUiText, uiTextValue, UiError } from "./ui-locale";
+import { showCaptureError } from "./capture-recovery-view";
 
 // These IDs locate one empty Core create command; no author input, capability,
 // target or result is stored here. Only Core decides whether it was applied.
@@ -27,6 +28,7 @@ export class LocalCaptureWorkspace {
   private readonly navigation = ui("section", "capture-drafts");
   private readonly drafts = ui("select", "data-input");
   private readonly diagnostic = ui("p", "data-warning");
+  private readonly diagnosticDetails = ui("div");
   readonly participant: CloseParticipant;
 
   // The optional mount seam substitutes rendering in joint lifecycle tests;
@@ -54,21 +56,26 @@ export class LocalCaptureWorkspace {
       },
     };
     setUiAttr(this.drafts, "aria-label", message("capture.savedDrafts"));
+    this.diagnostic.setAttribute("role", "status");
     this.navigation.append(ui("p", "data-help", message("capture.newDraftHelp")), this.drafts,
       action(message("capture.restoreDraft"), () => this.run(() => this.restore(this.drafts.value))),
       action(message("capture.refreshDrafts"), () => this.run(() => this.refreshDrafts())),
-      action(message("capture.startOtherDraft"), () => this.run(() => this.startOtherDraft())), this.diagnostic);
+      action(message("capture.startOtherDraft"), () => this.run(() => this.startOtherDraft())), this.diagnostic, this.diagnosticDetails);
     host.before(this.navigation);
   }
   private async run(action: () => Promise<void>): Promise<void> {
-    try { await action(); if(this.live)setUiText(this.diagnostic, ""); }
-    catch(error) { if(this.live)setUiText(this.diagnostic, errorUiText(error)); }
+    if (this.live) {
+      setUiText(this.diagnostic, "");
+      replaceUiChildren(this.diagnosticDetails);
+    }
+    try { await action(); }
+    catch(error) { if (this.live) showCaptureError(this.diagnostic, this.diagnosticDetails, error); }
   }
   async open(): Promise<void> {
     this.deviceId = await this.currentDevice();
     await this.publish(undefined);
     try { await this.refreshDrafts(); }
-    catch(error) { if(this.live)setUiText(this.diagnostic, errorUiText(error)); }
+    catch(error) { if (this.live) showCaptureError(this.diagnostic, this.diagnosticDetails, error); }
     if(this.live && this.surface) { this.releaseParticipant = this.surface.register("capture", this.participant); this.surface.markReady(); }
   }
   async refreshDrafts(): Promise<void> {
@@ -88,7 +95,7 @@ export class LocalCaptureWorkspace {
   }
   private async currentDevice(): Promise<string> {
     const device = await this.ports.request<{ id: string; isCurrent: boolean }>("/api/capture/identity", {});
-    if(!device || typeof device !== "object" || Array.isArray(device) || Object.keys(device).sort().join(",") !== "id,isCurrent" || device.isCurrent !== true || typeof device.id !== "string" || !uuid.test(device.id) || this.deviceId && this.deviceId !== device.id)throw new UiError(message("capture.rawRetained"));
+    if(!device || typeof device !== "object" || Array.isArray(device) || Object.keys(device).sort().join(",") !== "id,isCurrent" || device.isCurrent !== true || typeof device.id !== "string" || !uuid.test(device.id) || this.deviceId && this.deviceId !== device.id)throw new UiError(message("capture.identityUnavailable"));
     return device.id;
   }
   private emptyCreate(value: Pick<NewDraftPointer, "draftId" | "mutationId">) {
@@ -153,7 +160,7 @@ export class LocalCaptureWorkspace {
     });
   }
   async restore(draftId: string): Promise<void> {
-    if(typeof draftId !== "string" || !uuid.test(draftId))throw new UiError(message("capture.targetRequired"));
+    if(typeof draftId !== "string" || !uuid.test(draftId))throw new UiError(message("capture.surfaceAddressInvalid"));
     if(this.mounted?.session.controller.state.draft.draftId === draftId)return;
     return this.handoff(async () => { await this.core.read(draftId); await this.publish(draftId); });
   }

@@ -295,7 +295,10 @@ export function decodeErrorCauses(value: unknown): readonly ErrorCause[] | undef
 export function descriptionUiText(description: ErrorDescription): UiText {
     const parsed = decodeDescriptionFields(description as unknown as Record<string, unknown>);
     if (!parsed) throw new UiError(message("error.invalidResponse"));
-    return () => uiTextValue(parsed.explanation) + rawDiagnosticsText(parsed.diagnostics) + parsed.causes.map(cause => `\n[${cause.code}] ${uiTextValue(cause.explanation)}${rawDiagnosticsText(cause.diagnostics)}`).join("");
+    return () => uiTextValue(parsed.explanation) + errorDescriptionTechnicalText(parsed);
+}
+export function errorDescriptionTechnicalText(description: Pick<ErrorDescription, "diagnostics" | "causes">): string {
+    return rawDiagnosticsText(description.diagnostics) + description.causes.map(cause => `\n[${cause.code}] ${uiTextValue(cause.explanation)}${rawDiagnosticsText(cause.diagnostics)}`).join("");
 }
 export function rawDiagnosticsText(diagnostics: readonly RawDiagnostic[]): string {
     return diagnostics.length ? `\n${uiTextValue(message("common.originalDiagnostic"))}\n${diagnostics.map(item => `[${uiTextValue(originLabels[item.origin]())}] ${item.text}`).join("\n")}` : "";

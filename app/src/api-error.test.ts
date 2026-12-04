@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ApiError, decodeApiError } from "./api-error";
+import { ApiError, decodeApiError, userErrorPresentation } from "./api-error";
 import { errorUiText, locale, message, uiTextValue } from "./ui-locale";
 
 test("typed errors preserve code, raw diagnostics, conflict content and details while changing only product explanation", () => {
@@ -28,4 +28,26 @@ test("causes are required, bounded, flat and retain their exact typed explanatio
 test("the same machine code can carry distinct actual product explanations without text matching", () => {
   const first = new ApiError("sharedEvidenceCode", message("common.unavailable")), second = new ApiError("sharedEvidenceCode", message("error.invalidResponse"));
   assert.equal(first.code, second.code); assert.notEqual(first.message, second.message); assert.notEqual(first.explanation.key, second.explanation.key);
+});
+
+test("action notices show the explanation and keep technical output available separately", () => {
+  const error = decodeApiError({
+    code: "unknownTransport", explanation: message("error.request", { status: 503 }),
+    diagnostics: [{ origin: "os", text: "native diagnostic" }], causes: [],
+    details: { kind: "currentSource", currentSource: "private draft" },
+  });
+  assert.ok(error);
+  const notice = userErrorPresentation(error);
+  assert.deepEqual(notice.summary, message("error.unconfirmedAction"));
+  assert.match(uiTextValue(notice.details!), /^\[unknownTransport\] HTTP 503/);
+  assert.match(uiTextValue(notice.details!), /native diagnostic/);
+  assert.doesNotMatch(uiTextValue(notice.details!), /private draft/);
+  assert.deepEqual(userErrorPresentation(new Error("raw transport output")), {
+    summary: message("error.unconfirmedAction"), details: "raw transport output",
+  });
+  const known = new ApiError("busy", message("error.nativeLocalBusy"));
+  assert.deepEqual(userErrorPresentation(known).summary, known.explanation);
+  const unrouted = decodeApiError({ code: "busy", explanation: known.explanation, diagnostics: [], causes: [] }, 409);
+  assert.ok(unrouted);
+  assert.match(uiTextValue(userErrorPresentation(unrouted).details!), /^\[busy\] HTTP 409/);
 });

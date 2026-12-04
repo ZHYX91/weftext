@@ -3,6 +3,7 @@ import { displayMessage } from "./ui-locale";
 import { message, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { fieldNames, formatNativeValue, ui, type Cell } from "./data-panel";
 import { calendarDay, type QueryResult, type QueryRow } from "./query-panel";
+import type { QueryGroupDisclosure } from "./query-group-disclosure";
 import { type QueryPlan } from "./query-plan";
 export interface OccurrenceView {
     kind: "list" | "table" | "board" | "calendar";
@@ -102,7 +103,7 @@ export function occurrenceViewControls(view: OccurrenceView, columns: string[], 
     host.append(reset);
     return host;
 }
-export function renderOccurrenceCards(host: HTMLElement, result: QueryResult, view: OccurrenceView, open: (row: QueryRow) => HTMLElement, laneAction?: (field: string, sample: QueryRow) => HTMLElement | undefined): void {
+export function renderOccurrenceCards(host: HTMLElement, result: QueryResult, view: OccurrenceView, groups: QueryGroupDisclosure, open: (row: QueryRow) => HTMLElement, laneAction?: (field: string, sample: QueryRow) => HTMLElement | undefined): void {
     const columns = result.columns ?? [...new Set(result.rows.flatMap(row => Object.keys(row.cells)))];
     const show = (container: HTMLElement, rows: QueryRow[]) => {
         for (const row of rows) {
@@ -121,12 +122,13 @@ export function renderOccurrenceCards(host: HTMLElement, result: QueryResult, vi
     if (!columns.includes(field))
         host.append(ui("p", "embedded-query-warning", displayMessage("queryView.missingProjectionColumn", { p0: uiDisplayParameter(fieldNames[field] ?? field) })));
     for (const group of occurrenceBuckets(result.rows, field, view.kind === "calendar")) {
-        const lane = ui("section", "embedded-query-lane");
-        lane.append(ui("h4", "", () => `${uiTextValue(group.label)} · ${uiTextValue(group.rows.length)}`));
-        if (view.kind === "board" && group.rows.length) {
-            const add = laneAction?.(field, group.rows[0]);
-            if (add) lane.append(add);
-        }
+        const lane = view.kind === "board"
+            ? groups.render("embedded-query-lane", field, group.key, group.label, group.rows.length)
+            : ui("section", "embedded-query-lane");
+        if (view.kind === "calendar")
+            lane.append(ui("h4", "", () => `${uiTextValue(group.label)} · ${uiTextValue(group.rows.length)}`));
+        const add = view.kind === "board" ? laneAction?.(field, group.rows[0]) : undefined;
+        if (add) lane.append(add);
         show(lane, group.rows);
         host.append(lane);
     }

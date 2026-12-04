@@ -7,6 +7,7 @@ import { queryPlanControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 import { queryRelationControls } from "./query-relation-controls";
 import { initialOccurrenceView, occurrenceViewControls, renderOccurrenceCards } from "./query-result-view";
+import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { directQueryField, queryResultState } from "./query-panel";
 import { andPredicates, parseQueryParameters, parseQueryPlan, type QueryPlan } from "./query-plan";
 import { applyHostedScope, decodeHostedQuery, exactHostedDependencies, exactHostedScope, hostedDependencyMap, hostedScopeDraft, HostedQueryGate, type HostedProviderDescriptor, type HostedQueryDependencies, type HostedQueryResponse, type HostedQueryResult, type HostedQueryRow, type HostedSeriesPolicyDescriptor, type HostedScopeCatalog } from "./hosted-query-state";
@@ -111,6 +112,7 @@ const text = (cell?: Cell) => !cell ? message("queryValue.unprojected") : cell.s
 /** Temporary controls reuse the native Query plan. Only the author buffer saves definitions. */
 export class HostedQuery {
     private view = initialOccurrenceView();
+    private readonly resultGroups = new QueryGroupDisclosure();
     private epoch = 0;
     private key = "";
     private inputRevision = 0;
@@ -143,8 +145,9 @@ export class HostedQuery {
     }
     dependencies(): HostedQueryDependencies { return exactHostedDependencies(this.draft, this.catalog); }
     get version() { return this.inputRevision; }
-    refuseResult(message: UiText) { this.gate.clear(); this.result = undefined; this.resultInput = undefined; setUiText(this.message, message); this.renderResults(); }
+    refuseResult(message: UiText) { this.gate.clear(); this.resultGroups.clear(); this.result = undefined; this.resultInput = undefined; setUiText(this.message, message); this.renderResults(); }
     environmentChanged(description: UiText = message("hostedQuery.environmentChanged")) {
+        this.resultGroups.clear();
         this.tagReadSerial++;
         this.tagTree = undefined;
         this.inputRevision++;
@@ -178,6 +181,7 @@ export class HostedQuery {
     clear(removeCache = true) {
         this.runController?.abort();
         this.view = initialOccurrenceView();
+        this.resultGroups.clear();
         this.tagReadSerial++;
         this.tagTree = undefined;
         this.epoch++;
@@ -264,6 +268,7 @@ export class HostedQuery {
         }
     }
     private changed() {
+        this.resultGroups.clear();
         this.inputRevision++;
         this.gate.changed();
         if (this.result)
@@ -723,7 +728,7 @@ export class HostedQuery {
         if (this.view.kind === "table")
             this.results.append(table);
         else
-            renderOccurrenceCards(this.results, result, this.view, original => {
+            renderOccurrenceCards(this.results, result, this.view, this.resultGroups, original => {
                 const row = original as HostedQueryRow;
                 if (row.canOpen && row.resource) {
                     const open = action(message("hostedQuery.openBody"), () => this.openRow(row));

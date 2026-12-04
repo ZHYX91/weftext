@@ -1,3 +1,4 @@
+import { syncObjectRow } from './_sync_browser.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
 // Actual swap consumer: same active Node, editor, Draft/Undo and explicit rebind.
 // The Python fixture supplies real public producers and owns both HTTP programs.
@@ -60,16 +61,16 @@ try {
   await waitDraft(draft, async () => { await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(draft); }); await editor.evaluate(element => { window.__placementOriginalEditor = element; });
   await workspaceCommand(page, 'knowledge', '同步'); const panel = page.getByRole('dialog', { name: '资料库同步' }); await panel.waitFor(); await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor();
   const rows = panel.locator('.sync-object'); for (let i = 0; i < await rows.count(); i++) await rows.nth(i).locator('input[type=checkbox]').uncheck();
-  for (const name of fixture.selectedNames) await rows.filter({ hasText: fixture.keys[name].id }).locator('input[type=checkbox]').check();
+  for (const name of fixture.selectedNames) await (await syncObjectRow(panel, fixture.keys[name])).locator('input[type=checkbox]').check();
   await page.route('**/api/operations/prepare', async intercepted => {
     try { const body = intercepted.request().postDataJSON(); assert.deepEqual((await pending()).request, body); const response = await intercepted.fetch(); preview = await response.json(); assert.equal(response.status(), 200, JSON.stringify(preview)); pendingRequest = body; await intercepted.fulfill({ response }); }
     catch (error) { result.routeErrors.push(String(error.stack ?? error)); await intercepted.abort('failed'); }
   });
-  await panel.getByRole('button', { name: '预览应用所选对象', exact: true }).click(); await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); assert.ok(preview && pendingRequest); assert.equal(preview.kind, 'applySync'); assert.equal(preview.status, 'prepared');
+  await panel.getByRole('button', { name: '预览应用所选对象', exact: true }).click(); await panel.getByRole('status').filter({ hasText: /^预览已就绪$/ }).waitFor(); assert.ok(preview && pendingRequest); assert.equal(preview.kind, 'applySync'); assert.equal(preview.status, 'prepared');
   assert.equal(await readFile(path.join(fixture.root, 'Left', 'Left.typ'), 'utf8'), fixture.baseSource); assert.equal(await sourceText(), draft);
   const committed = page.waitForResponse(response => response.url().endsWith('/api/operations/commit'));
   await panel.getByRole('button', { name: '确认应用此预览', exact: true }).click(); const response = await committed, receipt = await response.json(); assert.equal(response.status(), 200, JSON.stringify(receipt)); assert.equal(receipt.status, 'committed'); assert.equal(receipt.planId, preview.planId);
-  await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); assert.equal(await sourceText(), draft); assert.equal(await editor.evaluate(element => element === window.__placementOriginalEditor), true);
+  await panel.getByRole('status').filter({ hasText: /^已提交$/ }).waitFor(); assert.equal(await sourceText(), draft); assert.equal(await editor.evaluate(element => element === window.__placementOriginalEditor), true);
   assert.equal(await readFile(fixture.afterPath, 'utf8'), fixture.expectedSource);
   const original = await api('/api/sync/operation', { operationId: pendingRequest.operationId }); assert.deepEqual(original.request, pendingRequest); assert.equal(original.plan.planId, preview.planId); assert.equal(original.plan.status, 'committed');
   await command({ action: 'verify', draft }); await until(() => ({ verified: marker('WEFTEXT_PLACEMENT_VERIFIED '), exited: bridgeExited() }), value => value.verified || value.exited, 'original FI/resources/history/private facts'); assert.ok(marker('WEFTEXT_PLACEMENT_VERIFIED '), stderr);

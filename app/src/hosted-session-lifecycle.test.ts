@@ -1,6 +1,6 @@
 import { hostedSessionFixture as fixture } from "./hosted-session-lifecycle.test-support";
 import { ApiError } from "./api-error";
-import { message as uiMessage } from "./ui-locale";
+import { message as uiMessage, UiError } from "./ui-locale";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { HostedError } from "./hosted-request-lifecycle";
@@ -848,7 +848,7 @@ test("actor changes during personal recovery cannot settle Alice's original unde
 test("a personal recovery response cannot settle a newer revision of the same input record", async () => {
   const f = await personalOperationFixture(), c = f.context, started = deferred<void>(), reply = deferred<any>();
   c.requestJson = async (path: string) => { if (path === "me") return c.identity; assert.equal(path, "operation"); started.resolve(); return reply.promise; };
-  const pending = c.recoverPersonalOperation(f.record, f.audience), rejected = assert.rejects(pending, /变化/); await started.promise;
+  const pending = c.recoverPersonalOperation(f.record, f.audience), rejected = assert.rejects(pending, new UiError(uiMessage("personalInput.inputChanged"))); await started.promise;
   await c.personalInputs.update(f.audience, [{ ...f.original, origin: { ...f.original.origin, pieces: [{ text: "newer own input 😀" }], revision: 2 } }]);
   reply.resolve({ resource: "Alias-B", operationId: "save-through-alias", status: "committed", baseId: "saved-base" }); await rejected;
   assert.deepEqual(f.finished, []); const latest = c.personalInputs.list(f.audience)[0]; assert.equal(latest.pending.resource, "Alias-B"); assert.equal(latest.pending.status, "unresolved"); assert.equal(latest.origin.pieces[0].text, "newer own input 😀");

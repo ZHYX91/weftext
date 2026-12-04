@@ -1,5 +1,5 @@
 import { UiError, message, parseUiMessage, type UiMessage } from "./ui-locale";
-import { decodeRawDiagnostics, decodeErrorCauses, decodeCoreError, decodeCoreErrorDetails, decodeEngineDiagnostic, decodeErrorDescriptions, descriptionUiText, coreDescriptionUiText, engineDiagnosticUiText, exactKeys, type RawDiagnostic, type ErrorCause, type ErrorDescription, type CoreError, type EngineDiagnostic } from "./ui-diagnostics";
+import { decodeRawDiagnostics, decodeErrorCauses, decodeCoreError, decodeCoreErrorDetails, decodeEngineDiagnostic, decodeErrorDescriptions, descriptionUiText, coreDescriptionUiText, engineDiagnosticUiText, errorDescriptionTechnicalText, exactKeys, type RawDiagnostic, type ErrorCause, type ErrorDescription, type CoreError, type EngineDiagnostic } from "./ui-diagnostics";
 import { uiTextValue, type UiText } from "./ui-locale";
 export type { DiagnosticOrigin, RawDiagnostic } from "./ui-diagnostics";
 export interface OperationReceiptFacts {
@@ -77,11 +77,24 @@ export class ApiError extends UiError {
         this.currentSource = currentSource(details);
     }
 }
+export function userErrorPresentation(error: unknown, fallback: UiText = message("error.unconfirmedAction")): { summary: UiText; details?: UiText } {
+    if (error instanceof ApiError) {
+        const requestFailure = error.explanation.key === "error.request";
+        const params = error.explanation.params;
+        const requestStatus = requestFailure && "status" in params && typeof params.status === "number" ? params.status : undefined;
+        const summary = requestFailure || error.explanation.key === "error.unconfirmedAction" ? fallback : error.explanation;
+        const status = error.httpStatus ?? requestStatus;
+        return { summary, details: () => `[${error.code}]${status === undefined ? "" : ` HTTP ${status}`}${errorDescriptionTechnicalText(error)}${detailsText(error.details)}` };
+    }
+    if (error instanceof UiError) return { summary: error.spec };
+    const details = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
+    return { summary: fallback, ...(details ? { details } : {}) };
+}
 /** Strictly decode the delivered schema; old message strings and extra fields are not a second protocol. */
-export function decodeApiError(value: unknown): ApiError | undefined {
+export function decodeApiError(value: unknown, httpStatus?: number): ApiError | undefined {
     try {
         const body = decodeBody(value, new Set());
-        return body ? new ApiError(body.code, body.explanation, body.diagnostics, body.details, body.causes) : undefined;
+        return body ? new ApiError(body.code, body.explanation, body.diagnostics, body.details, body.causes, httpStatus) : undefined;
     }
     catch {
         return;

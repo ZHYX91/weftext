@@ -1,6 +1,7 @@
 import type { AuthorInputSession, AuthorInputSnapshot, ValuePath } from "./author-input";
 import { CapturePersistenceConflict, CaptureTargetRejected, captureInputForPersistence, captureInputsEqual, captureText, type CaptureDraftRecord, type CaptureFlushReceipt, type CaptureInput, type CaptureMutationPayload, type CaptureRawInput, type CaptureTargetSelection, type FrozenCaptureRequest } from "./capture-draft-state";
 import { freezeOriginalAttempt, originalFence } from "./original-operation";
+import { message, UiError } from "./ui-locale";
 
 type Job = { kind: "input" | "barrier"; started: boolean; input?: CaptureInput; producerRevision?: number; run(): Promise<void> };
 export interface CaptureMutableRecord {
@@ -140,9 +141,10 @@ export class CaptureController<R extends CaptureMutableRecord = CaptureDraftReco
    * captured synchronously before hashing, persistence or any other await. */
   freezeSubmission(payload: Record<string, unknown>, requestKind: FrozenCaptureRequest["requestKind"]): Promise<FrozenCaptureRequest> {
     this.assertMutable();
-    if (this.composing) throw new Error("输入法组合尚未结束，原文保留。");
-    if(this.draft.inputCut!=="full" || !this.completeView(this.draft))throw new Error("当前只有本人恢复检查点，未获完整表单 ACK，不能提交。");
-    if (this.draft.pending || this.jobs.some(job => job.kind === "barrier")) throw new Error("先确认原操作和目标选择，不能另起提交。");
+    if (this.composing) throw new UiError(message("capture.finishComposition"));
+    if (this.draft.inputCut !== "full" || !this.completeView(this.draft)) throw new UiError(message("capture.recoveryOnly"));
+    if (this.draft.pending) throw new UiError(message("capture.pending"));
+    if (this.jobs.some(job => job.kind === "barrier")) throw new UiError(message("capture.saveUnavailable"));
     const attempt = freezeOriginalAttempt(payload, requestKind);
     const cut = structuredClone(this.input);
     this.queueInput(cut);

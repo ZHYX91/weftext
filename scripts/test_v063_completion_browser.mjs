@@ -167,7 +167,7 @@ async function createTag(name, parentRef = '', assign = false) {
   const navigation = await panelDetails('登记标签与目录入口');
   await click('读取登记标签', navigation); await navigation.getByLabel('新标签父级', { exact: true }).waitFor();
   await navigation.getByLabel('新标签显示名称', { exact: true }).fill(name);
-  await navigation.getByLabel('新标签父级 · 搜索名称或身份', { exact: true }).fill(parentRef);
+  await navigation.getByLabel('新标签父级。按名称或标签编号搜索。', { exact: true }).fill(parentRef);
   await navigation.getByLabel('新标签父级', { exact: true }).selectOption(parentRef);
   const prepared = page.waitForResponse(response => new URL(response.url()).pathname === '/api/navigation/create-tag');
   await click(assign ? '新建并赋给当前已保存笔记' : '新建登记标签', navigation);
@@ -180,12 +180,12 @@ async function createTag(name, parentRef = '', assign = false) {
 }
 async function tagRow(tag) {
   const navigation = await panelDetails('登记标签与目录入口');
-  await navigation.getByLabel('标签树搜索名称或身份', { exact: true }).fill(tag.tagRef);
+  await navigation.getByLabel('按名称或标签编号搜索', { exact: true }).fill(tag.tagRef);
   const row = navigation.locator('.registered-tag-row'); await until(() => row.count().then(n => n === 1)); return row;
 }
 async function moveTag(tag, parentTag, cancel = false) {
   await click('换父／移至根', await tagRow(tag)); const picker = page.locator('dialog[open]');
-  await picker.getByLabel('新父标签 · 搜索名称或身份', { exact: true }).fill(parentTag.tagRef);
+  await picker.getByLabel('新父标签。按名称或标签编号搜索。', { exact: true }).fill(parentTag.tagRef);
   await picker.getByLabel('新父标签', { exact: true }).selectOption(parentTag.tagRef);
   if (cancel) { await click('取消', picker); return; }
   const prepared = page.waitForResponse(response => new URL(response.url()).pathname === '/api/navigation/move-tag'); await click('预览换父', picker);
@@ -227,10 +227,10 @@ async function runQuery(count, predicate) {
     await waitFor(() => eligibleReceipts().length > 0, 'original Query response body');
     const receipt = await waitFor(async () => {
       if (await queryPanel().locator('.query-results').getAttribute('aria-busy') !== 'false') return false;
-      if ((await queryPanel().locator('.query-results').innerText()).includes('先前读取的结果')) return false;
-      const displayedBases = await queryPanel().locator('.query-basis').allTextContents();
+      if ((await queryPanel().locator('.query-results').innerText()).includes('上一次读取的结果')) return false;
+      const displayedBases = await queryPanel().locator('details.query-basis > p').allTextContents();
       return eligibleReceipts().find(item => displayedBases.includes(`读取版本：${item.result.cutId}`));
-    }, 'same original Query cutId visibly installed');
+    }, 'same original Query cutId installed in details');
     action.matchedRequestId = receipt.requestId; action.matchedDisplayedCutId = receipt.result.cutId;
     // An admitted frozen read does not continuously confirm current filesystem
     // state. Its truthful stale marker differs from the UI's superseded result.
@@ -372,17 +372,17 @@ try {
   const rejectedName = 'TEST Rejected Untyped Assignment', navigation = await panelDetails('登记标签与目录入口');
   await click('读取登记标签', navigation); await navigation.getByLabel('新标签父级', { exact: true }).waitFor();
   await navigation.getByLabel('新标签显示名称', { exact: true }).fill(rejectedName);
-  await navigation.getByLabel('新标签父级 · 搜索名称或身份', { exact: true }).fill(''); await navigation.getByLabel('新标签父级', { exact: true }).selectOption('');
+  await navigation.getByLabel('新标签父级。按名称或标签编号搜索。', { exact: true }).fill(''); await navigation.getByLabel('新标签父级', { exact: true }).selectOption('');
   const failedPrepare = page.waitForResponse(response => new URL(response.url()).pathname === '/api/navigation/create-tag');
   await click('新建并赋给当前已保存笔记', navigation); const rejection = await failedPrepare, rejectedBody = rejection.request().postDataJSON(), rejectedResult = await rejection.json();
   assert.equal(rejection.status(), 409); assert.equal(rejectedResult.error?.code, 'invalidField'); assert.equal(rejectedBody.assignment.path, plain.path);
   assert.ok(!await page.locator('dialog[open]').count(), 'A rejected preparation must never become a committable confirmation');
   const originalPrepareCount = mutations.filter(item => item.route === '/api/navigation/create-tag' && item.body.operationId === rejectedBody.operationId).length; assert.equal(originalPrepareCount, 1);
   const cancelResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/navigation/cancel' && response.request().postDataJSON().operationId === rejectedBody.operationId);
-  await click('取消原未提交导航操作', navigation); const cancellation = await cancelResponse, cancelBody = cancellation.request().postDataJSON(), cancelResult = await cancellation.json();
+  await click('取消上次还没提交的操作', navigation); const cancellation = await cancelResponse, cancelBody = cancellation.request().postDataJSON(), cancelResult = await cancellation.json();
   assert.equal(cancellation.status(), 200); assert.deepEqual(cancelBody, { root, operationId: rejectedBody.operationId, planId: null });
   assert.deepEqual(cancelResult, { operationId: rejectedBody.operationId, planId: null, status: 'resolved' });
-  await until(() => navigation.innerText().then(text => text.includes('原操作已在服务端实际结束')));
+  await until(() => navigation.innerText().then(text => text.includes('上次操作已经结束')));
   assert.equal(mutations.filter(item => item.route === '/api/navigation/create-tag' && item.body.operationId === rejectedBody.operationId).length, originalPrepareCount, 'Cancellation must not silently reprepare the rejected operation');
   const fences = [];
   for (const [intent, body] of [['original invalid assignment', rejectedBody], ['otherwise valid creation with the same cancelled ID', Object.fromEntries(Object.entries(rejectedBody).filter(([key]) => key !== 'assignment'))]]) {
@@ -397,6 +397,12 @@ try {
   await pass('A real untyped-note first assignment rejects before preparation; UI cancellation sends the same ID with no plan and never reprepares. The original and changed late intents stay fenced, while a new UI operation succeeds and both source/Draft remain exact.');
 
   phase = 'query-refresh-coalescing'; await showQuery(); const baseline = await runQuery(0, otherTag.tagRef); assert.ok(baseline.request.plan.where.includes('tagInSubtree'));
+  const basisDetails = queryPanel().locator('details.query-basis');
+  assert.equal(await basisDetails.locator('p').isVisible(), false);
+  await basisDetails.locator('summary').click();
+  assert.equal(await basisDetails.locator('p').isVisible(), true);
+  assert.equal(await basisDetails.locator('p').innerText(), `读取版本：${baseline.result.cutId}`);
+  await basisDetails.locator('summary').click();
   // The wrapping label also contains the select's option text. Match its
   // actual control instead of assuming that its accessible name is only 密度.
   const density = () => queryPanel().locator('label.query-control-label').filter({ hasText: /^密度/ }).locator('select');
@@ -412,14 +418,14 @@ try {
   const changedEpochStart = result.requests.length, changedEpochHold = await holdNextActualQuery(); let changedEpochHeld, changedEpochWork, changedEpochReceipt, installedCuts;
   try {
     await click('查询', queryPanel()); changedEpochHeld = await changedEpochHold.ready(); assert.equal(changedEpochHeld.response.rows.length, 0);
-    await page.evaluate(() => { const host = document.querySelector('.query-results'), audit = { events: [] }; const observe = () => audit.events.push({ at: Date.now(), bases: Array.from(host.querySelectorAll('.query-basis')).map(item => item.textContent), busy: host.getAttribute('aria-busy') }); audit.observer = new MutationObserver(observe); audit.observer.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy'] }); observe(); window.__v063QueryBasisAudit = audit; });
+    await page.evaluate(() => { const host = document.querySelector('.query-results'), audit = { events: [] }; const observe = () => audit.events.push({ at: Date.now(), bases: Array.from(host.querySelectorAll('details.query-basis > p')).map(item => item.textContent), busy: host.getAttribute('aria-busy') }); audit.observer = new MutationObserver(observe); audit.observer.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy'] }); observe(); window.__v063QueryBasisAudit = audit; });
     await moveTag(leaf, otherTag); changedEpochWork = runQuery(1, otherTag.tagRef); changedEpochWork.catch(() => {}); changedEpochHold.release(); changedEpochReceipt = await changedEpochWork; await pause(250);
     const actualRequests = result.requests.slice(changedEpochStart).filter(item => item.route === '/api/query/run'); assert.equal(actualRequests.length, 2, 'A real registry commit must execute a new query rather than join its old environment');
-    installedCuts = await page.evaluate(() => window.__v063QueryBasisAudit.events); assert.ok(!installedCuts.some(event => event.bases.includes(`读取版本：${changedEpochHeld.response.cutId}`)), 'The held obsolete environment must never become the visible result basis');
+    installedCuts = await page.evaluate(() => window.__v063QueryBasisAudit.events); assert.ok(!installedCuts.some(event => event.bases.includes(`读取版本：${changedEpochHeld.response.cutId}`)), 'The held obsolete environment must never become the displayed result basis');
     assert.deepEqual(changedEpochHeld.request, changedEpochReceipt.request); assert.notEqual(changedEpochHeld.response.cutId, changedEpochReceipt.result.cutId); assert.equal(changedEpochReceipt.result.rows[0].entityKey, reference(image)); await expectSource(dirtyImage); assert.equal(await disk(image.path), savedImage);
   } finally { await page.evaluate(() => { window.__v063QueryBasisAudit?.observer.disconnect(); delete window.__v063QueryBasisAudit; }).catch(() => {}); changedEpochHold.release(); if (changedEpochWork) await Promise.allSettled([changedEpochWork]); await changedEpochHold.close(); }
   await moveTag(leaf, parentTag); await density().selectOption(originalDensity); await queryPanel().getByLabel('缩略图', { exact: true }).setChecked(originalThumbnails); await expectSource(dirtyImage);
-  result.queryRefreshCoalescing = { sameEpochHeld, sameEpochVisibleCut: sameEpochReceipt.result.cutId, changedEpochHeld, changedEpochVisibleCut: changedEpochReceipt.result.cutId, installedCuts, hook: 'Only the first original server response is held and then forwarded without changing its body; no synthetic Query result is supplied. A read-only MutationObserver records actual visible result bases.' };
+  result.queryRefreshCoalescing = { sameEpochHeld, sameEpochVisibleCut: sameEpochReceipt.result.cutId, changedEpochHeld, changedEpochVisibleCut: changedEpochReceipt.result.cutId, installedCuts, hook: 'Only the first original server response is held and then forwarded without changing its body; no synthetic Query result is supplied. A read-only MutationObserver records result bases from the technical details.' };
   await pass('A held actual Core response survives presentation changes and same-epoch repeated refresh as one query. A real tag-tree commit requires a second identical-plan request and a new visible cut; the old result cannot replace it. Hooks, tags and display preferences are restored.');
 
   phase = 'authored-order'; await quick('TEST-Parent'); await workspaceMode(page, '源码'); await expectSource(savedParent);
@@ -532,7 +538,7 @@ try {
     const detail = typedView().locator('.knowledge-card');
     assert.equal(await detail.getByRole('heading', { name: edge.relation, exact: true }).count(), 1);
     const text = await detail.innerText(); assert.ok(text.includes(`来源：M-00 · 字段 ${edge.fieldId}`));
-    assert.ok(text.includes(edge.derived ? '派生反向；作者事实保存在原来源，不另写反边。' : '原始作者关系。'));
+    assert.ok(text.includes(edge.derived ? '这条关系是从另一方向显示的。需要更改时，请编辑原关系。' : '原笔记中写下的关系。'));
     assert.equal(text.includes('↔ 对称关系 ↔'), edge.direction === 'symmetric');
   }
   await click('打开准确作者来源', typedView()); await expectSource(relationSource.source);

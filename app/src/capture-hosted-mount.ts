@@ -3,14 +3,14 @@ import type { AuthorInputFactory } from "./author-input";
 import { CaptureCloseGuard } from "./capture-close";
 import { captureAuthorInput, captureString, type CaptureInput } from "./capture-draft-state";
 import { captureTransportInput } from "./capture-author-outbox";
-import { appendRecoveryInput, appendRecoveryProposal } from "./capture-recovery-view";
+import { appendCaptureDetails, appendRecoveryInput, appendRecoveryProposal, showCaptureError, showCaptureSaveFact } from "./capture-recovery-view";
 import { CaptureFields, type CaptureSchemaView } from "./capture-fields";
 import { CaptureForm, type CaptureAdvancedControls } from "./capture-form";
 import { HostedCaptureSession, type HostedCaptureOptions, type HostedCaptureRecord } from "./capture-hosted";
 import { action, ui } from "./native-value-form";
 import { PersonalControlInput } from "./personal-control-input";
 import { decodeStructureCatalog, type StructureCatalog, type StructureReceipt, type StructureSlot } from "./hosted-structure-state";
-import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiText, UiError } from "./ui-locale";
+import { disposeUiTree, message, replaceUiChildren, setUiText, UiError } from "./ui-locale";
 
 export interface HostedCaptureMountPorts {
   request: HostedJsonRequest;
@@ -56,24 +56,20 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
   const draftId = session.controller.state.draft.draftId;
   const inputs=ports.inputs;
   const authorInputs:AuthorInputFactory=(owner,available,sink,revision)=>ports.authorInputs(owner,()=>current()&&!protectedRetired&&available(),sink,revision);
-  const target = ui("section", "capture-target"), status = ui("p", "data-help"), original = ui("section", "capture-original"), recovery = ui("section", "capture-recovery"), diagnostic = ui("pre", "capture-diagnostic");
-  status.setAttribute("aria-live", "polite");
+  const target = ui("section", "capture-target"), original = ui("section", "capture-original"), recovery = ui("section", "capture-recovery"), diagnostic = ui("p", "capture-diagnostic"), diagnosticDetails = ui("div");
+  original.setAttribute("aria-live", "polite");
+  diagnostic.setAttribute("role", "status");
   const slot = (): StructureSlot | undefined => {
     const active = session.controller.state.draft.active;
     return active ? catalog.slots.find(item => item.resource === active.slot) : undefined;
   };
   const full = () => current() && !protectedRetired && session.controller.state.draft.inputCut === "full" && !!session.controller.state.draft.active;
-  const assertResolved = () => { assertCurrent(); if (session.unconfirmed.length) throw new UiError(message("capture.rawRetained")); };
+  const assertResolved = () => { assertCurrent(); if (session.unconfirmed.length) throw new UiError(message("capture.otherDraftRecovery")); };
   const canSaveNext = () => full() && slot()?.create === true && slot()?.status === "ready" && slot()?.namePolicy.kind === "uniqueChildren";
-  const showFact = (fact: StructureReceipt | null) => {
-    replaceUiChildren(original);
-    if (!fact) return;
-    setUiText(status, fact.status === "committed" ? message("capture.saved") : message("capture.pending"));
-    original.append(ui("code", "", fact.operationId), ui("p", "", fact.status));
-  };
-  const showError = (error: unknown) => setUiText(diagnostic, errorUiText(error));
+  const showFact = (fact: StructureReceipt | null) => showCaptureSaveFact(original, fact);
+  const showError = (error: unknown) => showCaptureError(diagnostic, diagnosticDetails, error);
   const run = (operation: () => Promise<void>) => async () => {
-    try { assertCurrent(); await operation(); assertCurrent(); }
+    try { assertCurrent(); setUiText(diagnostic, ""); replaceUiChildren(diagnosticDetails); await operation(); assertCurrent(); }
     catch (error) { if (current()) showError(error); }
   };
   function renderRecovery(): void {
@@ -81,14 +77,15 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
     if (!current()) return;
     const state = session.controller.state;
     if (!full()) {
-      recovery.append(ui("h2", "", message("capture.restoreDraft")), ui("p", "data-help", message("capture.rawRetained")));
+      recovery.append(ui("h2", "", message("capture.recoveryOnlyTitle")), ui("p", "data-help", message("capture.recoveryOnly")));
       appendRecoveryInput(recovery, captureTransportInput(captureAuthorInput(state.input)));
       if (state.draft.pending) {
-        recovery.append(ui("code", "", state.draft.pending.operationId));
+        appendCaptureDetails(recovery, state.draft.pending.operationId);
         recovery.append(action(message("capture.confirmOriginal"), run(async () => { showFact(await session.confirmOriginal()); })));
         recovery.append(action(message("capture.openNote"), run(async () => {
           const fact = await session.confirmOriginal(); showFact(fact);
-          if (fact?.status !== "committed" || !fact.result?.canOpen || fact.result.status !== "available") throw new UiError(message("capture.pending"));
+          if (fact?.status !== "committed") throw new UiError(message("capture.pending"));
+          if (!fact.result?.canOpen || fact.result.status !== "available") throw new UiError(message("capture.deliveryUnavailable"));
           assertCurrent(); await ports.deliverCommitted(fact.result.resource); assertCurrent();
           // A copy-only view cannot advance the protected form. Keep the
           // original committed operation available for a later authorized open.
@@ -116,9 +113,9 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
   }
   function assertNewSubmission(): void {
     assertResolved();
-    if (!full()) throw new UiError(message("capture.rawRetained"));
+    if (!full()) throw new UiError(message("capture.recoveryOnly"));
     const approved = slot(), input = session.controller.state.input;
-    if (!approved?.create || approved.status !== "ready") throw new UiError(message("capture.targetRequired"));
+    if (!approved?.create || approved.status !== "ready") throw new UiError(message("capture.locationUnavailable"));
     // This mounted slice edits ordinary/typed notes. Existing template effects
     // remain recoverable; no template/default consumer is fabricated here.
     if (input.templateId || captureString(input.name)) throw new UiError(message("capture.rawRetained"));
@@ -156,7 +153,7 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
     canOpen: () => current(), canSaveNext,
     submit: async mode => {
       assertCurrent();
-      if (mode === "next" && !canSaveNext()) throw new UiError(message("capture.rawRetained"));
+      if (mode === "next" && !canSaveNext()) throw new UiError(message("capture.uniqueTargetRequired"));
       if (!session.controller.state.draft.pending) assertNewSubmission();
       await session.save(mode, catalog, async resource => { assertCurrent(); await ports.deliverCommitted(resource); assertCurrent(); }, close);
     },
@@ -167,7 +164,7 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
     assertResolved: () => { assertResolved(); if (!full()) throw new UiError(message("desktop.unsavedClose")); },
     collectOwnedRaw: () => form!.collectOwnedRaw(), freeze: () => { assertCurrent(); form!.freeze(); }, thaw: () => { if (current()) form!.thaw(); },
   });
-  replaceUiChildren(host, form.element, original, recovery, status, diagnostic);
+  replaceUiChildren(host, form.element, original, recovery, diagnostic, diagnosticDetails);
   const approved = slot();
   if (full() && approved) {
     target.append(ui("h2", "", message("capture.target")), ui("p", "", approved.title), ui("p", "", approved.parentTitle ?? approved.parent));

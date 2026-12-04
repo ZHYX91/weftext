@@ -18,6 +18,7 @@ try {
     const doc = {sessionId:'session',viewInputId:'input',root:'/fixture',path:'/fixture/Doc/Doc.typ',workspaceId:'library',nodeId:'node',kind:'managed',source,baseId:hash};
     // The note was admitted after the old sidebar snapshot.
     const inventory = {root:doc.root,workspaceId:doc.workspaceId,status:'ready',complete:true,entries:[],warnings:[]};
+    const otherInventory = {...inventory, root:'/other-library', workspaceId:'other-library'};
     const captureId = randomUUID(), mutation = randomUUID(), device = randomUUID();
     const reply = {id:'reply',body:'Check the revised edition'};
     const thread = {id:'review',annotationId:'review',purpose:'comment',reviewState:'open',body:'Which edition?',targetResolution:'exact',replies:[reply]};
@@ -43,10 +44,12 @@ try {
         const path = new URL(route.request().url()).pathname;
         const body = route.request().postDataJSON() ?? {};
         requests.push({path, body});
+        if (path === '/api/library/open' && body.path?.startsWith('/unavailable-'))
+            return route.fulfill({status:404,json:{error:{code:body.path.slice(1),explanation:{key:'error.unconfirmedAction',params:{}},diagnostics:[],causes:[]}}});
         const absent = {status:'absent',text:null,range:null,construct:null,encoding:null};
         const fixtures = {
             '/api/bootstrap':{inventory,initialDocument:null,recoveries:[]},
-            '/api/library/open':inventory,
+            '/api/library/open':body.path === otherInventory.root ? otherInventory : inventory,
             '/api/capture/inbox':[{id:captureId, label:'Original capture',target:null,pending:false}],
             '/api/capture/identity':{id:device,isCurrent:true},
             '/api/capture/draft/read':{version:2,draftId:captureId,revision:1,inputRevision:1,inputCut:'full',pending:null,target:null,currentInput:input,lastMutation:{kind:'create',mutationId:mutation,fingerprint:hash,resultingRevision:1}},
@@ -100,7 +103,7 @@ try {
     const active = page.locator('dialog.home-inbox').last();
     rejectFlush = true;
     await active.getByRole('button',{name:'关闭',exact:true}).click();
-    await active.getByRole('status').getByText(/捕获持久化尚未确认/).waitFor();
+    await active.getByRole('status').getByText(/还不能确认最新的草稿是否保留/).waitFor();
     assert.equal(await active.locator('.capture-surface').isVisible(), true);
     rejectFlush = false;
     await active.getByRole('button',{name:'关闭',exact:true}).click();
@@ -280,6 +283,28 @@ try {
     assert.ok(requests.some(r=>r.path==='/api/draft' && r.body.source===updatedSource));
     assert.ok(!requests.some(r=>r.path==='/api/draft' && typeof r.body.source==='string' && r.body.source.includes('#quote[')));
     assert.ok(requests.every(r=>r.path!=='/api/save'));
+    async function openLibrary(path) {
+        await page.locator('.library-button').click();
+        const dialog = page.locator('dialog:modal');
+        await dialog.locator('input[required]').fill(path);
+        await dialog.getByRole('button',{name:'打开',exact:true}).click();
+        await dialog.waitFor({state:'hidden'});
+    }
+    const diagnostics = page.locator('.toast-with-details');
+    for (const attempt of ['first', 'second', 'third']) {
+        const code = `unavailable-${attempt}`;
+        await openLibrary(`/${code}`);
+        const latest = diagnostics.filter({hasText:code});
+        await latest.waitFor();
+        assert.equal(await diagnostics.count(),1);
+        assert.equal(await latest.getByText('没能打开资料库。请检查所选文件夹是否正确，然后重试。',{exact:true}).isVisible(),true);
+        assert.equal(await latest.locator('pre').isVisible(),false);
+        await latest.locator('summary').click();
+        assert.match(await latest.locator('pre').innerText(),new RegExp(code));
+    }
+    await openLibrary(otherInventory.root);
+    await page.locator('.library-button').filter({hasText:'other-library'}).waitFor();
+    assert.equal(await diagnostics.count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS: Library search restores its query and focus, keeps reading until an explicit Edit action, follows an untouched match through a Draft edit, and rejects stale hit, reply and quotation evidence. Home preserves Capture drafts, review ownership during delayed delivery, and read-only checkpoint copies.');
 } finally { await browser?.close(); await server.close(); }

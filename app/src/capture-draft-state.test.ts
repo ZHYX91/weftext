@@ -3,7 +3,7 @@ import test from "node:test";
 import type { NativeValue } from "./data-panel";
 import { ApiError } from "./api-error";
 import { CapturePersistence, CapturePersistenceConflict, CaptureTargetRejected, captureInputForPersistence, restoreCaptureField, captureFieldCandidate, captureText, captureString, captureUtf8Ready, emptyCaptureInput, type CaptureDraftRecord, type CaptureTransport } from "./capture-draft-state";
-import { message } from "./ui-locale";
+import { message, UiError } from "./ui-locale";
 const id = "00000000-0000-4000-8000-000000000001", mutationId = "00000000-0000-4000-8000-000000000002";
 const make = (): CaptureDraftRecord => ({ version: 2, draftId: id, revision: 2, inputRevision: 1, inputCut: "full", lastMutation: {kind:"input", mutationId, fingerprint: "a".repeat(64), resultingRevision: 2 }, currentInput: emptyCaptureInput(), pending: null, target: null });
 const transport = (run: (path: string, body: unknown) => unknown): CaptureTransport => async <T>(path: string, body: unknown) => await run(path, body) as T;
@@ -12,7 +12,7 @@ test("code-unit codec retains lone surrogates, NUL and pairs without UTF-8 repla
     assert.equal(captureString(captureText(text)), text);
   }
   assert.equal(captureUtf8Ready(captureText("😀")), "😀");
-  assert.throws(() => captureUtf8Ready(captureText("\ud800")), /UTF-16/);
+  assert.throws(() => captureUtf8Ready(captureText("\ud800")), new UiError(message("captureDraftState.utf16Incomplete")));
   assert.throws(() => captureString({ utf16: [65536] }));
 });
 test("an incomplete UTF-16 native candidate cannot reject persistence of its corresponding control raw", () => {

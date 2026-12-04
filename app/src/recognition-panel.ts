@@ -10,7 +10,7 @@ import "./recognition-panel.css";
 import "./data-view.css";
 import { action, ui } from "./data-panel";
 import { RecognitionController, decodeRecognitionCapabilities, decodeRecognitionLocator, recognitionTerminal, recognitionActionable, type RecognitionAuthorReview, type RecognitionCapabilities, type RecognitionLocator, type RecognitionOptions, type RecognitionPurpose, type RecognitionReceipt, type RecognitionTarget } from "./recognition-state";
-import { RecognitionReviewDraft, confidenceLabel, parseRecognitionPages, parseRecognitionRect, recognitionBlocks, recognitionReviewReady, type RecognitionPage, type RecognitionRect } from "./recognition-review";
+import { RecognitionReviewDraft, confidenceLabel, parseRecognitionPages, parseRecognitionRect, recognitionBlocks, recognitionReviewReady, type RecognitionEvidence, type RecognitionPage, type RecognitionRect } from "./recognition-review";
 export interface RecognitionPanelHost {
     request<T>(path: string, body?: unknown): Promise<T>;
     identity(): string | null;
@@ -49,7 +49,30 @@ const schemeStatus: Record<string, UiText> = { supported: uiMessage("recognition
 const evidenceIssueNames: Record<string, UiText> = { "docx-content-requires-original-body-importer": uiMessage("recognition.wordUnconvertedStructures"), "docx-active-content-not-executed": uiMessage("recognition.wordActiveContentNotRun"), "unresolved-docx-style": uiMessage("recognition.wordStylesUncertain"), "unresolved-docx-numbering": uiMessage("recognition.wordNumberingUncertain") };
 const candidateStatus: Record<string, UiText> = { present: uiMessage("recognition.fieldCandidateUnconfirmed"), missing: uiMessage("recognition.fieldMissing"), duplicate: uiMessage("recognition.fieldDuplicateCandidates"), ambiguous: uiMessage("recognition.fieldAmbiguous"), "parse-failure": uiMessage("recognition.fieldParseFailed") };
 const recognitionIssueNames: Record<string, UiText> = { "host-execution-interrupted": uiMessage("recognition.issueInterruptedCheckpoints"), "unprocessed-after-interruption": uiMessage("recognition.issuePageUnprocessed"), "low-confidence-words-require-review": uiMessage("recognition.issueLowConfidence"), "nonblank-region-without-recognized-text": uiMessage("recognition.issueNoTextInNonblankRegion"), "unmapped-pdf-character": uiMessage("recognition.issueUnmappedPdfCharacters"), "text-crosses-selection-boundary": uiMessage("recognition.issueCrossBoundaryText"), "image-object-budget": uiMessage("recognition.issueImageBudget"), "nested-image-geometry-requires-explicit-regions": uiMessage("recognition.issueNestedImageGeometry"), "summary-columns-ambiguous": uiMessage("recognition.issueInvoiceTotalsAmbiguous"), "competing-invoice-numbers": uiMessage("recognition.issueMultipleInvoiceNumbers"), "currency-not-stated": uiMessage("recognition.issueCurrencyMissing"), "amount-plus-tax-does-not-equal-total": uiMessage("recognition.issueInvoiceTotalMismatch"), "fields-and-text-pattern-structures-require-confirmation": uiMessage("recognition.issueFieldsAndStructureNeedReview"), "source-coverage-not-complete": uiMessage("recognition.issuePartialSourceScope") };
-const issueLabel = (code: string): UiText => recognitionIssueNames[code] ?? code;
+const recognitionSources: Record<string, UiText> = { "text-layer": uiMessage("recognition.textLayer"), ocr: uiMessage("recognition.imageText"), docx: uiMessage("recognition.wordDocumentText") };
+const statusText = (status: string): UiText => statuses[status] ?? uiMessage("recognition.statusUnavailable");
+const fieldName = (key: string): UiText => fieldNames[key] ?? uiMessage("recognition.fieldColumn");
+function fieldChoice(field: Field, fields: Field[]): UiText {
+    const name = field.title || field.key;
+    const matches = fields.filter(other => (other.title || other.key) === name);
+    if (matches.length === 1)
+        return name;
+    const reference = matches.some(other => other !== field && other.key === field.key) ? field.typeId : field.key;
+    return displayMessage("recognition.fieldChoiceWithReference", { p0: uiDisplayParameter(name), p1: uiDisplayParameter(reference) });
+}
+function supportDetails(content: UiText): HTMLDetailsElement {
+    const details = ui("details", "recognition-support");
+    details.append(ui("summary", "", uiMessage("recognition.supportDetails")), ui("pre", "recognition-raw", content));
+    return details;
+}
+function issueNotice(code: string, issue?: NonNullable<RecognitionEvidence["issues"]>[number]): HTMLElement {
+    const label = (issue ? evidenceIssueNames[code] : recognitionIssueNames[code]) ?? recognitionIssueNames[code];
+    const notice = ui("div");
+    notice.append(ui("p", "data-warning", label ?? uiMessage("recognition.issueDetailsAvailable")));
+    if (!label || issue?.blockId || issue?.elements !== undefined)
+        notice.append(supportDetails(issue ? JSON.stringify(issue, null, 2) : code));
+    return notice;
+}
 let sequence = 0;
 function label(text: UiText, control: HTMLElement): HTMLElement { control.id ||= `recognition-${++sequence}`; const wrapper = ui("label", "recognition-control"); wrapper.htmlFor = control.id; wrapper.append(ui("span", "data-label", text), control); return wrapper; }
 function select(items: [
@@ -198,6 +221,7 @@ export class RecognitionPanel {
     private readonly name = input(uiMessage("recognition.newNoteName"), "资料导入");
     private readonly slot = select([["", uiMessage("recognition.chooseAuthorizedEmptySlot")]] as const, uiMessage("recognition.fixedImportSlotAria"));
     private readonly status = ui("p", "recognition-status");
+    private readonly statusDetails = ui("div");
     private readonly runtime = ui("p", "data-help");
     private readonly selection = ui("p", "data-help");
     private readonly results = ui("section", "recognition-results");
@@ -225,14 +249,14 @@ export class RecognitionPanel {
         this.dpi.type = "number";
         this.dpi.min = "72";
         this.dpi.max = "300";
-        this.controls.append(label(uiMessage("recognition.purposeLabel"), this.purpose), label(uiMessage("recognition.formatLabel"), this.format), label(uiMessage("recognition.chooseOriginalLabel"), this.fileInput), label(uiMessage("recognition.modelsLabel"), this.model), label(uiMessage("recognition.pagesLabel"), this.pages), label(uiMessage("recognition.rectangleLabel"), this.rect), label(uiMessage("recognition.methodLabel"), this.mode), label(uiMessage("recognition.rotationLabel"), this.rotation), label(uiMessage("recognition.layoutLabel"), this.segmentation), label("DPI（72–300）", this.dpi), label(uiMessage("recognition.schemeLabel"), this.scheme), label(uiMessage("recognition.sourceLanguage"), this.language), label(uiMessage("recognition.sourceScript"), this.script), label(uiMessage("recognition.sourceRegion"), this.region), label(uiMessage("recognition.newNoteParent"), this.parent), label(uiMessage("recognition.newNoteName"), this.name), label(uiMessage("recognition.hostedEmptySlotLabel"), this.slot));
+        this.controls.append(label(uiMessage("recognition.purposeLabel"), this.purpose), label(uiMessage("recognition.formatLabel"), this.format), label(uiMessage("recognition.chooseOriginalLabel"), this.fileInput), label(uiMessage("recognition.modelsLabel"), this.model), label(uiMessage("recognition.pagesLabel"), this.pages), label(uiMessage("recognition.rectangleLabel"), this.rect), label(uiMessage("recognition.methodLabel"), this.mode), label(uiMessage("recognition.rotationLabel"), this.rotation), label(uiMessage("recognition.layoutLabel"), this.segmentation), label(uiMessage("recognition.resolutionLabel"), this.dpi), label(uiMessage("recognition.schemeLabel"), this.scheme), label(uiMessage("recognition.sourceLanguage"), this.language), label(uiMessage("recognition.sourceScript"), this.script), label(uiMessage("recognition.sourceRegion"), this.region), label(uiMessage("recognition.newNoteParent"), this.parent), label(uiMessage("recognition.newNoteName"), this.name), label(uiMessage("recognition.hostedEmptySlotLabel"), this.slot));
         const actions = ui("div", "recognition-actions");
         actions.append(this.inspectButton, this.startButton, this.statusButton, this.cancelButton, this.downloadButton, this.downloadEvidenceButton);
         this.regionEditor.append(ui("h3", "", uiMessage("recognition.regionDetailsTitle")), ui("p", "data-help", uiMessage("recognition.regionDetailsHelp")), this.regionList, action(uiMessage("recognition.addRegion"), () => { this.regionRows.push({ id: `region-${this.regionRows.length + 1}`, page: this.pages.value.split(/[,，-]/)[0] || "1", rect: this.rect.value, mode: this.mode.value, rotation: this.rotation.value, segmentation: this.segmentation.value, scale: "1" }); this.changed(); this.drawRegions(); }));
         const compare = ui("div", "recognition-compare");
         compare.append(this.original, this.proposals);
         this.results.append(compare);
-        this.element.append(ui("h2", "", uiMessage("recognition.title")), ui("p", "data-help", uiMessage("recognition.reviewOriginalHelp")), this.runtime, this.controls, this.regionEditor, this.selection, actions, ui("p", "data-help", uiMessage("recognition.downloadVersusReviewHelp")), this.status, this.results, this.prepareButton, this.recovery, action(uiMessage("recognition.closeRetainingReview"), () => this.element.close()));
+        this.element.append(ui("h2", "", uiMessage("recognition.title")), ui("p", "data-help", uiMessage("recognition.reviewOriginalHelp")), this.runtime, this.controls, this.regionEditor, this.selection, actions, ui("p", "data-help", uiMessage("recognition.downloadVersusReviewHelp")), this.status, this.statusDetails, this.results, this.prepareButton, this.recovery, action(uiMessage("recognition.closeRetainingReview"), () => this.element.close()));
         mount.append(this.element);
         this.closeGuard.bind(this.element);
         this.element.append(action(uiMessage("common.cancel"), () => this.discardProposal()));
@@ -343,7 +367,7 @@ export class RecognitionPanel {
         this.unreadable = this.reading = false;
         replaceUiChildren(this.proposals, );
         replaceUiChildren(this.recovery, );
-        setUiText(this.status, "");
+        this.setStatus("");
         if (this.element.open)
             this.element.close();
         if (warning)
@@ -372,7 +396,7 @@ export class RecognitionPanel {
                 }
                 catch (error) {
                     this.unreadable = true;
-                    setUiText(this.status, errorUiText(error));
+                    this.setStatus(errorUiText(error));
                 }
             }
             const retired = this.retiredOperations.get(identity);
@@ -480,7 +504,7 @@ export class RecognitionPanel {
                 keyof RegionRow,
                 UiText,
                 HTMLInputElement | HTMLSelectElement
-            ][] = [["id", uiMessage("recognition.regionNamePlaceholder"), input(displayMessage("recognition.regionNameAria", { p0: index + 1 }), row.id)], ["page", uiMessage("recognition.regionPagePlaceholder"), input(displayMessage("recognition.regionPageAria", { p0: index + 1 }), row.page)], ["rect", uiMessage("recognition.regionCoordinatesPlaceholder"), input(displayMessage("recognition.regionCoordinatesAria", { p0: index + 1 }), row.rect)], ["mode", uiMessage("recognition.methodLabel"), select([["auto", uiMessage("recognition.methodAutoShort")], ["text", uiMessage("recognition.methodTextLayerOnly")], ["ocr", "OCR"]] as const, displayMessage("recognition.regionMethodAria", { p0: index + 1 }))], ["rotation", uiMessage("recognition.regionRotationLabel"), select([["0", "0°"], ["90", "90°"], ["180", "180°"], ["270", "270°"]], displayMessage("recognition.regionRotationAria", { p0: index + 1 }))], ["segmentation", uiMessage("recognition.regionLayoutLabel"), select([["auto", uiMessage("recognition.automatic")], ["sparse", uiMessage("recognition.layoutSparseText")], ["block", uiMessage("recognition.regionLayoutBlock")], ["line", uiMessage("recognition.regionLayoutLine")]] as const, displayMessage("recognition.regionLayoutAria", { p0: index + 1 }))], ["scale", uiMessage("recognition.regionScaleLabel"), select([["1", uiMessage("recognition.regionScaleOriginal")], ["0.75", uiMessage("recognition.regionScaleThreeQuarters")], ["0.5", uiMessage("recognition.regionScaleHalf")]] as const, displayMessage("recognition.regionScaleAria", { p0: index + 1 }))]];
+            ][] = [["id", uiMessage("recognition.regionNamePlaceholder"), input(displayMessage("recognition.regionNameAria", { p0: index + 1 }), row.id)], ["page", uiMessage("recognition.regionPagePlaceholder"), input(displayMessage("recognition.regionPageAria", { p0: index + 1 }), row.page)], ["rect", uiMessage("recognition.regionCoordinatesPlaceholder"), input(displayMessage("recognition.regionCoordinatesAria", { p0: index + 1 }), row.rect)], ["mode", uiMessage("recognition.methodLabel"), select([["auto", uiMessage("recognition.methodAutoShort")], ["text", uiMessage("recognition.methodTextLayerOnly")], ["ocr", uiMessage("recognition.imageText")]] as const, displayMessage("recognition.regionMethodAria", { p0: index + 1 }))], ["rotation", uiMessage("recognition.regionRotationLabel"), select([["0", "0°"], ["90", "90°"], ["180", "180°"], ["270", "270°"]], displayMessage("recognition.regionRotationAria", { p0: index + 1 }))], ["segmentation", uiMessage("recognition.regionLayoutLabel"), select([["auto", uiMessage("recognition.automatic")], ["sparse", uiMessage("recognition.layoutSparseText")], ["block", uiMessage("recognition.regionLayoutBlock")], ["line", uiMessage("recognition.regionLayoutLine")]] as const, displayMessage("recognition.regionLayoutAria", { p0: index + 1 }))], ["scale", uiMessage("recognition.regionScaleLabel"), select([["1", uiMessage("recognition.regionScaleOriginal")], ["0.75", uiMessage("recognition.regionScaleThreeQuarters")], ["0.5", uiMessage("recognition.regionScaleHalf")]] as const, displayMessage("recognition.regionScaleAria", { p0: index + 1 }))]];
             for (const [key, title, control] of controls) {
                 control.value = row[key];
                 const update = (): void => { row[key] = control.value; this.changed(); };
@@ -539,7 +563,7 @@ export class RecognitionPanel {
         this.acceptedPlan = false;
         this.clearPreview();
         replaceUiChildren(this.proposals, );
-        setUiText(this.status, uiMessage("recognition.inputsChangedNewJobRequired"));
+        this.setStatus(uiMessage("recognition.inputsChangedNewJobRequired"));
         this.draw();
     }
     private async choose(file: File): Promise<void> {
@@ -565,11 +589,12 @@ export class RecognitionPanel {
                     return;
                 this.upload = base64(raw);
                 this.uploadDigest = digest;
-                setUiText(this.status, displayMessage("recognition.originalReadSummary", { p0: uiDisplayParameter(file.name), p1: file.size, p2: uiDisplayParameter(digest) }));
+                this.setStatus(displayMessage("recognition.originalReadStatus", { p0: uiDisplayParameter(file.name) }),
+                    displayMessage("recognition.fileSupportDetails", { p0: file.size, p1: uiDisplayParameter(digest) }));
             }
             catch (error) {
                 if (epoch === this.epoch)
-                    setUiText(this.status, errorUiText(error));
+                    this.setStatus(errorUiText(error));
             }
             finally {
                 if (epoch === this.epoch) {
@@ -602,7 +627,7 @@ export class RecognitionPanel {
             }
             catch (error) {
                 if (epoch === this.epoch && identity === this.host.identity()) {
-                    setUiText(this.status, errorUiText(error));
+                    this.setStatus(errorUiText(error));
                     this.status.classList.add("data-warning");
                 }
             }
@@ -632,7 +657,7 @@ export class RecognitionPanel {
             this.clearPreview();
             replaceUiChildren(this.proposals, );
             this.optionsSnapshot = structuredClone(options);
-            setUiText(this.status, inspect ? uiMessage("recognition.inspectingOriginal") : uiMessage("recognition.backgroundRequested"));
+            this.setStatus(inspect ? uiMessage("recognition.inspectingOriginal") : uiMessage("recognition.backgroundRequested"));
             await this.controller.start(target, this.format.value, this.upload, options);
             this.adopt();
             this.schedule();
@@ -649,6 +674,10 @@ export class RecognitionPanel {
             void this.run(async () => { await this.controller.status(); this.adopt(); this.schedule(); });
         }, 900);
     }
+    private setStatus(text: UiText, details?: UiText): void {
+        setUiText(this.status, text);
+        replaceUiChildren(this.statusDetails, ...(details ? [supportDetails(details)] : []));
+    }
     private adopt(): void {
         const job = this.controller.job;
         if (!job)
@@ -656,7 +685,9 @@ export class RecognitionPanel {
         if (this.uploadDigest && job.inputSha256 !== this.uploadDigest)
             throw new UiError(uiMessage("recognition.originalDigestMismatch"));
         this.status.classList.remove("data-warning");
-        setUiText(this.status, displayMessage("recognition.jobSummary", { p0: uiDisplayParameter(statuses[job.status] ?? job.status), p1: uiDisplayParameter(job.confirmationExpired ? uiMessage("recognition.confirmationExpiredSuffix") : ""), p2: uiDisplayParameter(""), p3: uiDisplayParameter(job.jobId) }));
+        const text = statusText(job.status);
+        this.setStatus(job.confirmationExpired ? joinUiText([text, uiMessage("recognition.confirmationExpiredSuffix")], "") : text,
+            displayMessage("recognition.jobReference", { p0: uiDisplayParameter(job.jobId) }));
         if (job.result && (job.status === "interrupted" || job.result.workerFinalValidation === false)) {
             this.review = undefined;
             this.reviewDigest = undefined;
@@ -694,9 +725,9 @@ export class RecognitionPanel {
         this.proposals.append(ui("h3", "", uiMessage("recognition.interruptedCheckpointTitle")), ui("p", "data-warning", uiMessage("recognition.interruptedCheckpointHelp")), ui("p", "data-help", displayMessage("recognition.checkpointPageSummary", { p0: uiDisplayParameter(evidence.pageCount ?? uiMessage("common.unknown")), p1: uiDisplayParameter(selected.join("、") || uiMessage("recognition.frozenSelectionFallback")), p2: uiDisplayParameter(returned.join("、") || uiMessage("recognition.none")) })), ui("p", "data-warning", displayMessage("recognition.unprocessedPages", { p0: uiDisplayParameter(missing.join("、") || uiMessage("recognition.noAdditionalMissingPages")) })));
         for (const page of evidence.pages) {
             const unprocessed = missing.includes(page.page);
-            this.proposals.append(ui("h4", "", displayMessage("recognition.pageStatus", { p0: page.page, p1: uiDisplayParameter(unprocessed ? uiMessage("recognition.pageUnprocessedInterrupted") : statuses[page.status] ?? page.status) })));
+            this.proposals.append(ui("h4", "", displayMessage("recognition.pageStatus", { p0: page.page, p1: uiDisplayParameter(unprocessed ? uiMessage("recognition.pageUnprocessedInterrupted") : statusText(page.status)) })));
             for (const region of page.regions) {
-                this.proposals.append(ui("p", "data-help", displayMessage("recognition.originalRegionStatus", { p0: uiDisplayParameter(region.id), p1: uiDisplayParameter(statuses[region.status] ?? region.status) })));
+                this.proposals.append(ui("p", "data-help", displayMessage("recognition.originalRegionStatus", { p0: uiDisplayParameter(region.id), p1: uiDisplayParameter(statusText(region.status)) })));
                 for (const block of region.blocks) {
                     const raw = ui("pre", "recognition-raw", block.text);
                     setUiAttr(raw, "aria-label", displayMessage("recognition.checkpointTextAria", { p0: uiDisplayParameter(block.id) }));
@@ -705,15 +736,15 @@ export class RecognitionPanel {
                 if (!region.blocks.length && region.rawText)
                     this.proposals.append(ui("pre", "recognition-raw", region.rawText));
                 for (const loss of region.losses)
-                    this.proposals.append(ui("p", "data-warning", issueLabel(loss)));
+                    this.proposals.append(issueNotice(loss));
             }
             for (const loss of page.losses)
-                this.proposals.append(ui("p", "data-warning", issueLabel(loss)));
+                this.proposals.append(issueNotice(loss));
         }
         for (const block of evidence.docxBlocks ?? [])
             this.proposals.append(ui("pre", "recognition-raw", block.text));
         for (const loss of evidence.losses ?? [])
-            this.proposals.append(ui("p", "data-warning", issueLabel(loss)));
+            this.proposals.append(issueNotice(loss));
     }
     private async showOriginal(page: RecognitionPage, rect?: RecognitionRect): Promise<void> {
         const endCloseWork = this.closeGuard.begin();
@@ -783,22 +814,22 @@ export class RecognitionPanel {
             const row = ui("div", "recognition-page-state");
             const viewOriginal = action(uiMessage("recognition.compareOriginalPage"), () => { void this.run(() => this.showOriginal(page)); });
             viewOriginal.disabled = !recognitionActionable(job);
-            row.append(ui("strong", "", displayMessage("recognition.pageDimensionsStatus", { p0: page.page, p1: uiDisplayParameter(statuses[page.status] ?? page.status), p2: uiDisplayParameter(page.width ?? "?"), p3: uiDisplayParameter(page.height ?? "?"), p4: uiDisplayParameter(page.units ?? "") })), viewOriginal);
+            row.append(ui("strong", "", displayMessage("recognition.pageDimensionsStatus", { p0: page.page, p1: uiDisplayParameter(statusText(page.status)), p2: uiDisplayParameter(page.width ?? "?"), p3: uiDisplayParameter(page.height ?? "?"), p4: uiDisplayParameter(page.units ?? "") })), viewOriginal);
             if (page.readingOrder?.suggested?.length) {
                 const order = action(uiMessage("recognition.applyPageReadingOrder"), () => { draft.adoptOrder(page); this.drawReview(); this.draw(); });
                 order.disabled = frozen;
                 row.append(order);
             }
             for (const region of page.regions)
-                row.append(ui("p", "data-help", displayMessage("recognition.regionEvidenceSummary", { p0: uiDisplayParameter(region.id), p1: uiDisplayParameter(region.method === "ocr" ? "OCR" : uiMessage("recognition.textLayer")), p2: uiDisplayParameter(statuses[region.status] ?? region.status), p3: uiDisplayParameter(region.rect.join(", ")) })));
+                row.append(ui("p", "data-help", displayMessage("recognition.regionEvidenceSummary", { p0: uiDisplayParameter(region.id), p1: uiDisplayParameter(recognitionSources[region.method] ?? uiMessage("recognition.sourceUnavailable")), p2: uiDisplayParameter(statusText(region.status)), p3: uiDisplayParameter(region.rect.join(", ")) })));
             for (const loss of [...page.losses, ...page.regions.flatMap(r => r.losses)])
-                row.append(ui("p", "data-warning", issueLabel(loss)));
+                row.append(issueNotice(loss));
             this.proposals.append(row);
         }
         value.blocks.forEach((block, index) => {
             const raw = blocks.find(b => b.id === block.id)!;
             const row = ui("fieldset", "recognition-block");
-            row.append(ui("legend", "", displayMessage("recognition.readingOrderBlockSummary", { p0: index + 1, p1: uiDisplayParameter(raw.page ? displayMessage("recognition.pageLabel", { p0: raw.page }) : displayMessage("recognition.wordBlockLabel", { p0: (raw.blockIndex ?? index) + 1 })), p2: uiDisplayParameter(raw.sourceMethod) })), ui("p", "data-help", confidenceLabel(raw.confidence)));
+            row.append(ui("legend", "", displayMessage("recognition.readingOrderBlockSummary", { p0: index + 1, p1: uiDisplayParameter(raw.page ? displayMessage("recognition.pageLabel", { p0: raw.page }) : displayMessage("recognition.wordBlockLabel", { p0: (raw.blockIndex ?? index) + 1 })), p2: uiDisplayParameter(recognitionSources[raw.sourceMethod] ?? uiMessage("recognition.sourceUnavailable")) })), ui("p", "data-help", confidenceLabel(raw.confidence)));
             const original = ui("details");
             original.append(ui("summary", "", uiMessage("recognition.viewOriginalText")), ui("pre", "recognition-raw", raw.text));
             const text = ui("textarea", "data-input");
@@ -830,16 +861,20 @@ export class RecognitionPanel {
         value.tables.forEach((table, index) => { const section = ui("fieldset", "recognition-table"); section.append(ui("legend", "", displayMessage("recognition.tableCandidateSummary", { p0: table.page, p1: uiDisplayParameter(table.regionId) })), ui("p", "data-help", uiMessage("recognition.tableCandidateLimitations"))); const grid = ui("table"); table.cells.forEach((cells, row) => { const tr = ui("tr"); cells.forEach((cell, column) => { const td = ui("td"), area = ui("textarea", "data-input"); setUiAttr(area, "aria-label", displayMessage("recognition.tableCellAria", { p0: index + 1, p1: row + 1, p2: column + 1 })); area.value = cell; area.rows = 2; area.disabled = frozen; area.oninput = () => { draft.change(v => { v.tables[index].cells[row][column] = area.value; }); this.draw(); }; td.append(area); tr.append(td); }); grid.append(tr); }); section.append(grid, check(displayMessage("recognition.acceptTable", { p0: index + 1 }), table.accepted, accepted => { void this.run(async () => { draft.acceptTable(index, accepted); this.drawReview(); }); })); this.proposals.append(section); });
         if (job.scheme) {
             const scheme = job.scheme;
-            this.proposals.append(ui("h3", "", scheme.scheme.name), ui("p", "data-help", displayMessage("recognition.schemeFieldReviewHelp", { p0: uiDisplayParameter(schemeStatus[scheme.applicability] ?? scheme.applicability), p1: uiDisplayParameter(scheme.reason ? ` · ${scheme.reason}` : "") })));
+            const fieldOptions: [string, UiText][] = [["", uiMessage("recognition.unmappedReviewOnly")],
+                ...this.fields.map((field): [string, UiText] => [mappingIdentity(field), fieldChoice(field, this.fields)])];
+            this.proposals.append(ui("h3", "", scheme.scheme.name), ui("p", "data-help", displayMessage("recognition.fieldReviewHelp", { p0: uiDisplayParameter(schemeStatus[scheme.applicability] ?? uiMessage("recognition.schemeApplicabilityUnknown")) })));
+            if (scheme.reason)
+                this.proposals.append(supportDetails(scheme.reason));
             if (!this.fields.length)
                 this.proposals.append(ui("p", "data-warning", uiMessage("recognition.noCompatibleTargetField")));
             for (const field of value.fields) {
                 const original = scheme.fields[field.key], row = ui("fieldset", "recognition-field");
-                row.append(ui("legend", "", () => `${uiTextValue(fieldNames[field.key] ?? field.key)} · ${uiTextValue(candidateStatus[original.status] ?? original.status)}`));
+                row.append(ui("legend", "", () => `${uiTextValue(fieldName(field.key))} · ${uiTextValue(candidateStatus[original.status] ?? uiMessage("recognition.statusUnavailable"))}`));
                 const candidates = select([["", uiMessage("recognition.chooseOriginalCandidate")], ...original.candidates.map((c, i) => [String(i), () => `${uiTextValue(c.raw)} → ${uiTextValue(c.parsed ?? uiMessage("recognition.fieldParseFailed"))}`] as [
                         string,
                         UiText
-                    ])], displayMessage("recognition.fieldCandidateAria", { p0: uiDisplayParameter(field.key) }));
+                    ])], displayMessage("recognition.fieldCandidateAria", { p0: uiDisplayParameter(fieldName(field.key)) }));
                 candidates.value = field.candidate >= 0 ? String(field.candidate) : "";
                 candidates.disabled = frozen || scheme.applicability !== "supported";
                 candidates.onchange = () => {
@@ -852,17 +887,14 @@ export class RecognitionPanel {
                         this.drawReview();
                     });
                 };
-                const corrected = input(displayMessage("recognition.fieldReviewValueAria", { p0: uiDisplayParameter(field.key) }), field.value);
+                const corrected = input(displayMessage("recognition.fieldReviewValueAria", { p0: uiDisplayParameter(fieldName(field.key)) }), field.value);
                 corrected.disabled = frozen || field.candidate < 0 && !field.manualCorrection;
                 corrected.oninput = () => { draft.change(v => Object.assign(v.fields.find(f => f.key === field.key)!, { value: corrected.value, confirmed: false })); this.drawReviewConsent(row, field.key); this.draw(); };
-                const mapping = select([["", uiMessage("recognition.unmappedReviewOnly")], ...this.fields.map(f => [mappingIdentity(f), displayMessage("recognition.targetFieldChoice", { p0: uiDisplayParameter(f.title || f.key), p1: uiDisplayParameter(f.shape.semantic), p2: uiDisplayParameter(f.typeId) })] as [
-                        string,
-                        UiText
-                    ])], displayMessage("recognition.fieldMappingAria", { p0: uiDisplayParameter(field.key) }));
+                const mapping = select(fieldOptions, displayMessage("recognition.fieldMappingAria", { p0: uiDisplayParameter(fieldName(field.key)) }));
                 mapping.value = this.mappings.get(field.key) ?? "";
                 mapping.disabled = frozen;
                 mapping.onchange = () => { this.mappings.set(field.key, mapping.value); draft.change(v => { v.fields.find(f => f.key === field.key)!.confirmed = false; }); this.drawReview(); this.draw(); };
-                row.append(check(displayMessage("recognition.manualFieldCorrection", { p0: uiDisplayParameter(field.key) }), !!field.manualCorrection, accepted => { draft.change(v => { const next = v.fields.find(f => f.key === field.key)!; next.manualCorrection = accepted; next.confirmed = false; }); this.drawReview(); this.draw(); }), label(uiMessage("recognition.originalCandidatesLabel"), candidates), label(uiMessage("recognition.reviewedValueLabel"), corrected), label(uiMessage("recognition.formalFieldMappingLabel"), mapping));
+                row.append(check(displayMessage("recognition.manualFieldCorrection", { p0: uiDisplayParameter(fieldName(field.key)) }), !!field.manualCorrection, accepted => { draft.change(v => { const next = v.fields.find(f => f.key === field.key)!; next.manualCorrection = accepted; next.confirmed = false; }); this.drawReview(); this.draw(); }), label(uiMessage("recognition.originalCandidatesLabel"), candidates), label(uiMessage("recognition.reviewedValueLabel"), corrected), label(uiMessage("recognition.formalFieldMappingLabel"), mapping));
                 if (field.candidate >= 0) {
                     const candidate = original.candidates[field.candidate];
                     row.append(ui("pre", "recognition-raw", joinUiText(candidate.sources.map(s => displayMessage("recognition.candidateSourceSummary", { p0: uiDisplayParameter(s.page ?? "Word"), p1: uiDisplayParameter(s.blockId ?? ""), p2: uiDisplayParameter(s.quote ?? candidate.raw) })), "\n")));
@@ -880,12 +912,12 @@ export class RecognitionPanel {
                     this.proposals.append(check(displayMessage("recognition.confirmOfficialStructure", { p0: uiDisplayParameter(structure.id), p1: uiDisplayParameter(structure.raw) }), value.structures.includes(structure.id), accepted => { draft.change(v => { v.structures = accepted ? [...v.structures, structure.id] : v.structures.filter(id => id !== structure.id); }); this.draw(); }));
             }
             for (const issue of scheme.issues)
-                this.proposals.append(ui("p", "data-warning", issueLabel(issue.code)));
+                this.proposals.append(issueNotice(issue.code));
         }
         for (const loss of evidence.losses ?? [])
-            this.proposals.append(ui("p", "data-warning", issueLabel(loss)));
+            this.proposals.append(issueNotice(loss));
         for (const issue of evidence.issues ?? [])
-            this.proposals.append(ui("p", "data-warning", () => `${uiTextValue(evidenceIssueNames[issue.code] ?? issue.code)}${uiTextValue(issue.blockId ? displayMessage("recognition.issueOriginalBlockSuffix", { p0: uiDisplayParameter(issue.blockId) }) : "")}${uiTextValue(issue.elements ? displayMessage("recognition.issueContentKindsSuffix", { p0: uiDisplayParameter(Array.isArray(issue.elements) ? issue.elements.join("、") : String(issue.elements)) }) : "")}`));
+            this.proposals.append(issueNotice(issue.code, issue));
         if (evidence.docxBlocks)
             this.proposals.append(ui("p", "data-help", uiMessage("recognition.wordGeometryUnverified")));
         if (evidence.status !== "complete")
@@ -900,7 +932,7 @@ export class RecognitionPanel {
         const field = this.review?.value.fields.find(f => f.key === key);
         if (!field)
             return;
-        const consent = check(displayMessage("recognition.confirmField", { p0: uiDisplayParameter(key) }), field.confirmed, accepted => { void this.run(async () => { this.review!.confirmField(key, accepted); }); });
+        const consent = check(displayMessage("recognition.confirmField", { p0: uiDisplayParameter(fieldName(key)) }), field.confirmed, accepted => { void this.run(async () => { this.review!.confirmField(key, accepted); }); });
         consent.dataset.fieldConsent = key;
         const control = consent.querySelector("input")!;
         control.disabled = !!this.controller.locator || field.candidate < 0 && !field.manualCorrection || !field.value.trim();
@@ -949,7 +981,7 @@ export class RecognitionPanel {
         }
         if (!locator)
             return;
-        this.recovery.append(ui("h3", "", uiMessage("recognition.originalImportTitle")), ui("code", "", locator.operationId), ui("p", "", this.controller.uncertain ? uiMessage("recognition.unknownInspectOriginalFirst") : statuses[receipt?.status ?? ""] ?? uiMessage("recognition.notInspectedYet")));
+        this.recovery.append(ui("h3", "", uiMessage("recognition.originalImportTitle")), ui("p", "", this.controller.uncertain ? uiMessage("recognition.unknownInspectOriginalFirst") : receipt ? statusText(receipt.status) : uiMessage("recognition.notInspectedYet")), supportDetails(displayMessage("recognition.importReference", { p0: uiDisplayParameter(locator.operationId) })));
         this.recovery.append(ui("p", "data-help", "slot" in locator.target ? displayMessage("recognition.frozenSlotTarget", { p0: uiDisplayParameter(locator.target.slot) }) : displayMessage("recognition.frozenLocalTarget", { p0: uiDisplayParameter(locator.target.parent ?? uiMessage("recognition.currentLibrary")), p1: uiDisplayParameter(locator.target.name ?? uiMessage("recognition.newResource")) })));
         if (receipt?.preview.fields?.length) {
             const section = ui("section");

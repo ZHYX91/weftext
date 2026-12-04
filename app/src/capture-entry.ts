@@ -4,7 +4,8 @@ import "./capture.css";
 import { api } from "./api";
 import { LocalCaptureWorkspace } from "./capture-workspace";
 import { InterfaceLocaleControl, localLocalePreferences } from "./ui-locale-settings";
-import { errorUiText, setUiText, message, locale, prepareUiLocale } from "./ui-locale";
+import { replaceUiChildren, setUiText, message, locale, prepareUiLocale, UiError } from "./ui-locale";
+import { showCaptureError } from "./capture-recovery-view";
 import { NativeSurface } from "./native-host";
 const nativeSurface=window.chrome?.webview?new NativeSurface("capture"):undefined;
 const host=document.getElementById("capture");
@@ -55,7 +56,7 @@ async function openCapture(root: HTMLElement): Promise<void> {
 
     const query = new URLSearchParams(location.search), draftId = query.get("draftId") ?? undefined;
     if ([...query.keys()].some(key => key !== "draftId") || draftId && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(draftId))
-        throw new Error("Capture surface address is invalid");
+        throw new UiError(message("capture.surfaceAddressInvalid"));
 
     let readInitial = true;
     const language = new InterfaceLocaleControl({
@@ -86,6 +87,11 @@ async function openCapture(root: HTMLElement): Promise<void> {
 void openCapture(host).catch(error => {
     if (retired) return;
     nativeSurface?.reportFailed();
-    try { setUiText(host, errorUiText(error)); }
+    try {
+        const summary = document.createElement("p"), details = document.createElement("div");
+        summary.setAttribute("role", "alert");
+        showCaptureError(summary, details, error);
+        replaceUiChildren(host, summary, details);
+    }
     catch { host.textContent = startupFailure; }
 });

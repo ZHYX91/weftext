@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { QueryPanel } from "./query-panel";
+import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { LocalNavigation, selectLocalDocument } from "./local-navigation";
 import { LibraryCloseActivity } from "./library-native-close";
@@ -21,7 +22,7 @@ import { LibrarySearchResults } from "./library-search";
 // Exercise the actual main consumers and WorkspaceTools methods. Substitute
 // transport, rendered DOM and editor construction, not transition decisions.
 const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ["chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "runLocalNavigation", "renderSidebar", "addDocument", "trashedSource", "saveDocument", "saveState", "pendingSave", "documentCloseBaseId", "historyContext", "showDraftComparison"];
+const names = ["setInventory", "chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "runLocalNavigation", "renderSidebar", "addDocument", "trashedSource", "saveDocument", "saveState", "pendingSave", "documentCloseBaseId", "historyContext", "showDraftComparison"];
 const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ""));
 assert.equal(functions.length, names.length);
 const workspaceSource = ts.createSourceFile("workspace-tools.ts", readFileSync(new URL("./workspace-tools.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -55,7 +56,7 @@ function fixture() {
   const effects: string[] = [], released: string[] = [];
   const query: any = Object.create(QueryPanel.prototype);
   Object.assign(query, {
-    closeGuard: new ProposalCloseGuard(), draftFlags: new Set<string>(), definitionName: "",
+    closeGuard: new ProposalCloseGuard(), draftFlags: new Set<string>(), definitionName: "", resultGroups: new QueryGroupDisclosure(),
     root: original.root, workspaceId: original.workspaceId,
     directory: null, scopeIdentity: null, navigationDirectory: null, navigationScopeIdentity: null,
     environmentEpoch: 0, generation: 0, captureDialog: null, captureDialogs: new Map(),
@@ -66,6 +67,7 @@ function fixture() {
   const context: any = {
     libraryCloseActivity: new LibraryCloseActivity(), uiMessage: message, UiError, displayMessage, uiDisplayParameter, uniqueRetainedDrafts, restoreBufferDisposition,
     inventory: original, query: "original filter", selectedFolder: "C:/original/folder",
+    document: { querySelectorAll: () => [] },
     collapsed: new Set(["original-collapsed"]), contentSelections: new Set(["original-selection"]),
     navigationContexts: new Map(), documents: [current], current,
     activeSourceOrigin: "original-origin", bodyCloseParticipant: { frozen: false }, sidebarComposing: false, linuxControlledAuthor: false, linuxManagedSave: false,

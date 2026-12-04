@@ -53,7 +53,7 @@ const click = (page, name) => page.getByRole('button', { name, exact: true }).cl
 async function personalNoteInput(page, expected) {
   await workspaceCommand(page, 'home', '取回本人未上传输入');
   const panel = page.locator('#personal-inputs'); await panel.waitFor({ state: 'visible' });
-  const inputs = panel.getByRole('textbox', { name: '本人新增输入', exact: true });
+  const inputs = panel.getByRole('textbox', { name: '我输入的文字', exact: true });
   for (let index = 0; index < await inputs.count(); index++) {
     const input = inputs.nth(index);
     if (await input.inputValue() === expected) return input;
@@ -208,7 +208,7 @@ try {
   const retainedNoteInput = await personalNoteInput(hp, '用户新输入甲\n用户新输入乙'); assert.equal(await retainedNoteInput.inputValue(), '用户新输入甲\n用户新输入乙');
   assert.equal(await retainedNoteInput.isEditable(), false, 'the original recovery record remains read-only after source authorization is revoked');
   const originalRecord = originalNoteRecord(await personalNoteRecords(hp), '用户新输入甲\n用户新输入乙');
-  await retainedNoteInput.locator('..').getByRole('button', { name: '编辑独立本人输入副本', exact: true }).click();
+  await retainedNoteInput.locator('..').getByRole('button', { name: '编辑一份单独的文字副本', exact: true }).click();
   const editableCopy = hp.getByRole('textbox', { name: '可编辑的独立本人输入副本', exact: true }); await editableCopy.waitFor({ state: 'visible' }); assert.equal(await editableCopy.inputValue(), '用户新输入甲\n用户新输入乙'); assert.equal(await editableCopy.isEditable(), true);
   assert.equal(await retainedNoteInput.isEditable(), false); assert.deepEqual((await personalNoteRecords(hp)).find(record => record.id === originalRecord.id), originalRecord, 'creating the copy must not replace the original id, owner, pending operation or input');
   await editableCopy.press('ControlOrMeta+End'); await hp.keyboard.type('\n独立副本续编');
@@ -220,7 +220,7 @@ try {
   const copyRecord = copies[0]; assert.notEqual(copyRecord.id, originalRecord.id); assert.deepEqual(copyRecord.owner, originalRecord.owner); assert.equal(copyRecord.pending, undefined); assert.equal(copyRecord.candidate, undefined); assert.equal(copyRecord.baseHash, undefined);
   assert.deepEqual(afterCopy.find(record => record.id === originalRecord.id), originalRecord, 'editing and finishing the copy must leave the complete original record and operation unchanged');
   // Reopen the acknowledged copy before logout so actor isolation retires a real active working editor.
-  const retainedCopyInput = await personalNoteInput(hp, editedCopyText); assert.equal(await retainedCopyInput.isEditable(), false); await retainedCopyInput.locator('..').getByRole('button', { name: '编辑独立本人输入副本', exact: true }).click(); await editableCopy.waitFor({ state: 'visible' }); assert.equal(await editableCopy.inputValue(), editedCopyText);
+  const retainedCopyInput = await personalNoteInput(hp, editedCopyText); assert.equal(await retainedCopyInput.isEditable(), false); await retainedCopyInput.locator('..').getByRole('button', { name: '编辑一份单独的文字副本', exact: true }).click(); await editableCopy.waitFor({ state: 'visible' }); assert.equal(await editableCopy.inputValue(), editedCopyText);
   await workspaceCommand(hp, 'file', '退出并清除本页缓存'); await connectActor(hp, 'bob'); await workspaceTab(hp, 'home'); assert.equal(await hp.locator('#personal-input-recovery').isVisible(), false); assert.equal(await hp.locator('#personal-inputs').textContent(), ''); await noPersonalCopyDOM(hp, '用户新输入甲\n用户新输入乙', editedCopyText);
   await workspaceCommand(hp, 'file', '退出并清除本页缓存'); await connectActor(hp, 'alice'); const reauthenticatedNoteInput = await personalNoteInput(hp, '用户新输入甲\n用户新输入乙'); assert.equal(await reauthenticatedNoteInput.inputValue(), '用户新输入甲\n用户新输入乙');
   const reauthenticatedRecords = await personalNoteRecords(hp); assert.deepEqual(reauthenticatedRecords.find(record => record.id === originalRecord.id), originalRecord); assert.deepEqual(reauthenticatedRecords.find(record => record.id === copyRecord.id), copyRecord); result.cases.push('revoked proposal recovery preserves only separated new author input, remains independently editable/copyable, and stays bound to its original actor across logout');

@@ -10589,6 +10589,103 @@ export interface MessageParamsMap {
   "shell.recoveryStatusCommitted": {  };
   "shell.recoveryStatusResolved": {  };
   "shell.recoveryStatusReview": {  };
+  "error.unconfirmedAction": {  };
+  "shell.viewErrorDetails": {  };
+  "capture.finishComposition": {  };
+  "capture.recoveryOnly": {  };
+  "capture.recoveryOnlyTitle": {  };
+  "capture.fieldText": {  };
+  "capture.otherDraftRecovery": {  };
+  "capture.checkBeforeChangingTarget": {  };
+  "capture.useAnotherDraft": {  };
+  "capture.unfinishedFields": {  };
+  "capture.fieldsNeedReview": {  };
+  "capture.saveEnded": {  };
+  "capture.prepared": {  };
+  "capture.noPreviousSave": {  };
+  "capture.locationUnavailable": {  };
+  "capture.permissionChanged": {  };
+  "capture.identityUnavailable": {  };
+  "capture.templateUnavailable": {  };
+  "capture.templateInputIncomplete": {  };
+  "capture.reviewSaveLoss": {  };
+  "capture.saveUnavailable": {  };
+  "capture.draftUnavailable": {  };
+  "personalInput.textSelected": {  };
+  "personalInput.operationUnconfirmed": {  };
+  "personalInput.operationCommitted": {  };
+  "personalInput.operationEnded": {  };
+  "personalInput.previousFormPending": {  };
+  "personalInput.discardPreviousForm": {  };
+  "personalInput.readFailed": {  };
+  "personalInput.keepFailed": {  };
+  "personalInput.actionFailed": {  };
+  "personalInput.inputChanged": {  };
+  "personalInput.checkSaveFirst": {  };
+  "transfer.technicalDetails": {  };
+  "transfer.importNotRegistered": {  };
+  "transfer.importNotCommitted": {  };
+  "transfer.importRecovering": {  };
+  "transfer.importCheckOriginal": {  };
+  "transfer.importEnded": {  };
+  "syncPresentation.preparing": {  };
+  "syncPresentation.prepared": {  };
+  "syncPresentation.committed": {  };
+  "syncPresentation.recoveryPending": {  };
+  "syncPresentation.resolved": {  };
+  "syncPresentation.unknown": {  };
+  "syncPresentation.merge": {  };
+  "syncPresentation.adopt": {  };
+  "syncPresentation.revalidate": {  };
+  "syncPresentation.transferring": {  };
+  "syncPresentation.transferComplete": {  };
+  "syncPresentation.transferFailed": {  };
+  "syncPresentation.transferStopped": {  };
+  "syncPresentation.transferCheckOriginal": {  };
+  "syncPresentation.readDependency": {  };
+  "syncPresentation.receiveFile": {  };
+  "syncPresentation.receiveNewFile": {  };
+  "syncPresentation.moveFrom": {  };
+  "syncPresentation.moveTo": {  };
+  "syncPresentation.moveVia": {  };
+  "syncPresentation.retireFile": {  };
+  "syncPresentation.retainOriginal": {  };
+  "syncPresentation.recordExternalRemoval": {  };
+  "dataPanel.propertiesRead": {  };
+  "dataPanel.propertySettingsUnreadable": {  };
+  "dataPanel.propertiesUnreadable": {  };
+  "tagNavigationState.originalUnconfirmedPlain": {  };
+  "tagNavigationState.cancellationUnconfirmedPlain": {  };
+  "knowledge.originalOperationWaitingForConfirmation": {  };
+  "knowledge.originalOperationSaved": {  };
+  "knowledge.originalOperationFinished": {  };
+  "knowledge.originalOperationCanceled": {  };
+  "knowledge.originalOperationStillUnknown": {  };
+  "knowledge.annotationFileReadUnavailable": {  };
+  "recognition.imageText": {  };
+  "recognition.wordDocumentText": {  };
+  "recognition.statusUnavailable": {  };
+  "recognition.sourceUnavailable": {  };
+  "recognition.supportDetails": {  };
+  "recognition.issueDetailsAvailable": {  };
+  "recognition.fieldChoiceWithReference": { p0: string; p1: string };
+  "recognition.resolutionLabel": {  };
+  "recognition.originalReadStatus": { p0: string };
+  "recognition.fileSupportDetails": { p0: number; p1: string };
+  "recognition.fieldReviewHelp": { p0: string };
+  "recognition.jobReference": { p0: string };
+  "recognition.importReference": { p0: string };
+  "reminder.deliveryDetails": {  };
+  "periodNavigation.findToday": {  };
+  "periodNavigation.todaySeriesRequired": {  };
+  "periodNavigation.todaySeriesUnavailable": {  };
+  "queryView.groupResultCount": { p0: string; p1: number };
+  "knowledge.filterOrdinaryLinks": {  };
+  "knowledge.clearLinkFilter": {  };
+  "knowledge.filteredOrdinaryLinkCount": { p0: number; p1: number };
+  "knowledge.noMatchingOrdinaryLinks": {  };
+  "capture.selectLibraryForProperties": {  };
+  "shell.openLibraryFailed": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -11145,7 +11242,28 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "startOtherDraft": 10524,
     "newDraftHelp": 10525,
     "retainedDraft": 10526,
-    "unselectedTarget": 10527
+    "unselectedTarget": 10527,
+    "finishComposition": 10590,
+    "recoveryOnly": 10591,
+    "recoveryOnlyTitle": 10592,
+    "fieldText": 10593,
+    "otherDraftRecovery": 10594,
+    "checkBeforeChangingTarget": 10595,
+    "useAnotherDraft": 10596,
+    "unfinishedFields": 10597,
+    "fieldsNeedReview": 10598,
+    "saveEnded": 10599,
+    "prepared": 10600,
+    "noPreviousSave": 10601,
+    "locationUnavailable": 10602,
+    "permissionChanged": 10603,
+    "identityUnavailable": 10604,
+    "templateUnavailable": 10605,
+    "templateInputIncomplete": 10606,
+    "reviewSaveLoss": 10607,
+    "saveUnavailable": 10608,
+    "draftUnavailable": 10609,
+    "selectLibraryForProperties": 10683
   },
   "reminder": {
     "label": 164,
@@ -11267,7 +11385,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "deliveryRecords": 1166,
     "noScheduledTasks": 1167,
     "failedBeforeCall": 1168,
-    "inAppOnly": 10188
+    "inAppOnly": 10188,
+    "deliveryDetails": 10674
   },
   "editor": {
     "source": 202,
@@ -11422,7 +11541,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "compileIsolationCreateFailed": 4302,
     "compileProcessHandleUnavailable": 4303,
     "compileIsolationUnsupported": 4304,
-    "previewDisplayTreeBudget": 9315
+    "previewDisplayTreeBudget": 9315,
+    "unconfirmedAction": 10588
   },
   "cli": {
     "description": 208,
@@ -11769,6 +11889,13 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       {
         "p0": "integer"
       }
+    ],
+    "groupResultCount": [
+      10678,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
     ]
   },
   "queryValue": {
@@ -11913,7 +12040,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "lookupBeforeCreating": 490,
-    "confirmPreviousCreation": 491
+    "confirmPreviousCreation": 491,
+    "findToday": 10675,
+    "todaySeriesRequired": 10676,
+    "todaySeriesUnavailable": 10677
   },
   "tagNavigation": {
     "disclosure": 492,
@@ -13429,7 +13559,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "editUnavailable": 1363,
     "sourceBasisChanged": 1364,
     "applied": 1365,
-    "discardAllFormChanges": 10519
+    "discardAllFormChanges": 10519,
+    "propertiesRead": 10650,
+    "propertySettingsUnreadable": 10651,
+    "propertiesUnreadable": 10652
   },
   "schemaSettings": {
     "disclosure": 1366,
@@ -13576,7 +13709,18 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "copyActiveFinishFirst": 10568,
     "copyChanged": 10569,
     "copyOnlyCannotRestore": 10570,
-    "copyFinished": 10571
+    "copyFinished": 10571,
+    "textSelected": 10610,
+    "operationUnconfirmed": 10611,
+    "operationCommitted": 10612,
+    "operationEnded": 10613,
+    "previousFormPending": 10614,
+    "discardPreviousForm": 10615,
+    "readFailed": 10616,
+    "keepFailed": 10617,
+    "actionFailed": 10618,
+    "inputChanged": 10619,
+    "checkSaveFirst": 10620
   },
   "processingSettings": {
     "documentUnsupported": 1454,
@@ -14414,7 +14558,52 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "wholePagesSuffix": 1900,
     "pageMemoryScopeHelp": 1901,
     "keepOriginalSkipRecognition": 1902,
-    "recognizeWithNewJob": 1903
+    "recognizeWithNewJob": 1903,
+    "imageText": 10661,
+    "wordDocumentText": 10662,
+    "statusUnavailable": 10663,
+    "sourceUnavailable": 10664,
+    "supportDetails": 10665,
+    "issueDetailsAvailable": 10666,
+    "fieldChoiceWithReference": [
+      10667,
+      {
+        "p0": "text",
+        "p1": "text"
+      }
+    ],
+    "resolutionLabel": 10668,
+    "originalReadStatus": [
+      10669,
+      {
+        "p0": "text"
+      }
+    ],
+    "fileSupportDetails": [
+      10670,
+      {
+        "p0": "integer",
+        "p1": "text"
+      }
+    ],
+    "fieldReviewHelp": [
+      10671,
+      {
+        "p0": "text"
+      }
+    ],
+    "jobReference": [
+      10672,
+      {
+        "p0": "text"
+      }
+    ],
+    "importReference": [
+      10673,
+      {
+        "p0": "text"
+      }
+    ]
   },
   "office": {
     "fileBudgetExceeded": [
@@ -16034,7 +16223,9 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "recoveryStatusPrepared": 10584,
     "recoveryStatusCommitted": 10585,
     "recoveryStatusResolved": 10586,
-    "recoveryStatusReview": 10587
+    "recoveryStatusReview": 10587,
+    "viewErrorDetails": 10589,
+    "openLibraryFailed": 10684
   },
   "hostedShell": {
     "bodyCannotSave": 2865,
@@ -17443,7 +17634,23 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "committedDeliveryPending": 10216,
-    "committedStatusMismatch": 10217
+    "committedStatusMismatch": 10217,
+    "originalOperationWaitingForConfirmation": 10655,
+    "originalOperationSaved": 10656,
+    "originalOperationFinished": 10657,
+    "originalOperationCanceled": 10658,
+    "originalOperationStillUnknown": 10659,
+    "annotationFileReadUnavailable": 10660,
+    "filterOrdinaryLinks": 10679,
+    "clearLinkFilter": 10680,
+    "filteredOrdinaryLinkCount": [
+      10681,
+      {
+        "p0": "integer",
+        "p1": "integer"
+      }
+    ],
+    "noMatchingOrdinaryLinks": 10682
   },
   "export": {
     "formatDoc": 3777,
@@ -23967,7 +24174,9 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       {
         "p0": "text"
       }
-    ]
+    ],
+    "originalUnconfirmedPlain": 10653,
+    "cancellationUnconfirmedPlain": 10654
   },
   "processingSettingsState": {
     "localeCodeFormat": 8801,
@@ -26105,5 +26314,38 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "editorUnavailable": 10578,
     "thirdState": 10579,
     "unavailable": 10580
+  },
+  "transfer": {
+    "technicalDetails": 10621,
+    "importNotRegistered": 10622,
+    "importNotCommitted": 10623,
+    "importRecovering": 10624,
+    "importCheckOriginal": 10625,
+    "importEnded": 10626
+  },
+  "syncPresentation": {
+    "preparing": 10627,
+    "prepared": 10628,
+    "committed": 10629,
+    "recoveryPending": 10630,
+    "resolved": 10631,
+    "unknown": 10632,
+    "merge": 10633,
+    "adopt": 10634,
+    "revalidate": 10635,
+    "transferring": 10636,
+    "transferComplete": 10637,
+    "transferFailed": 10638,
+    "transferStopped": 10639,
+    "transferCheckOriginal": 10640,
+    "readDependency": 10641,
+    "receiveFile": 10642,
+    "receiveNewFile": 10643,
+    "moveFrom": 10644,
+    "moveTo": 10645,
+    "moveVia": 10646,
+    "retireFile": 10647,
+    "retainOriginal": 10648,
+    "recordExternalRemoval": 10649
   }
 };

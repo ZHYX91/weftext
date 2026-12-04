@@ -3,7 +3,7 @@ import test from "node:test";
 import { ApiError } from "./api-error";
 import { CaptureController } from "./capture-controller";
 import { CapturePersistence, CapturePersistenceConflict, CaptureTargetRejected, captureString, captureText, emptyCaptureInput, type CaptureDraftRecord, type CaptureTransport } from "./capture-draft-state";
-import { message } from "./ui-locale";
+import { message, UiError } from "./ui-locale";
 
 const initial = (): CaptureDraftRecord => ({ version: 2, draftId: crypto.randomUUID(), revision: 1, inputRevision: 1, inputCut: "full", lastMutation: { kind:"input", mutationId: crypto.randomUUID(), fingerprint: "a".repeat(64), resultingRevision: 1 }, currentInput: emptyCaptureInput(), pending: null, target: null });
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
@@ -104,7 +104,7 @@ test("a restarted author-only Core cut cannot become a full form by checkpoint, 
  const persistence={async mutate(){calls.push("mutate");return record;},async flush(){calls.push("flush");throw new Error("not a complete form");}};
  const controller=new CaptureController(persistence,JSON.parse(JSON.stringify(record)));
  assert.equal(controller.state.formReady,false);
- assert.throws(()=>controller.freezeSubmission({operationId:crypto.randomUUID()},"capture"),/检查点/);
+ assert.throws(()=>controller.freezeSubmission({operationId:crypto.randomUUID()},"capture"),new UiError(message("capture.recoveryOnly")));
  await assert.rejects(controller.prepareClose(()=>{}));
  assert.equal(controller.freezeClose({ownerGeneration:controller.ownerGeneration,editRevision:0}),false);
  assert.deepEqual(calls,[]);

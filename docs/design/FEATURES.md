@@ -360,6 +360,8 @@ Table/list/task list/board/calendar/timeline/gallery/metric and already selected
 
 Tasks are ordinary task notes with body details and shared status/due/project fields. Checking, moving lanes or changing calendar dates shows exact field before/after and requalifies at prepare; no aggregate/generated row writes. A checklist is a body item, not an automatically created task. Period navigation finds existing notes by explicit series/period/scope and creates only on explicit user intent; Core decides uniqueness under concurrent creation. Civil dates, precision, calendars, time zones and rule dependencies remain exact. v0.7 local task reminders follow §7.1; snooze, repeat-after-completion and natural-language dates remain deferred.
 
+In Period Notes, Find today’s notes is available for registered Gregorian daily series. It fills in the current date on this device and runs the lookup using the series settings. Results use the existing actions to open a note or explicitly create one.
+
 ### 7.1 v0.7 desktop entry points and minute-level task reminders
 
 This is a planned implementation of [REQUIREMENTS](../REQUIREMENTS.md) §5.9. Initially use a Rust native Windows bridge for tray/system notifications and evaluate WebView2 for an independent capture window reusing existing TypeScript forms and Draft. Select bindings through a bounded prototype covering IME, assistive technology, offline dependencies and MSIX, without first replacing the entire frontend. Full-library UI can retain its browser entry; CLI and headless Server start no tray. Platform adapters own neither another note store nor a write path bypassing Core.

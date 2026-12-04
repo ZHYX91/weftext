@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { QueryRefreshQueue, queryRefreshKey } from "./query-refresh";
 import { ProposalCloseGuard } from "./proposal-close-guard";
+import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { QueryPanel, defaultPreference, queryPlanRefreshInput, type QueryPlanInputs, type QueryResult } from "./query-panel";
 
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
@@ -12,7 +13,7 @@ const result=(cutId:string):QueryResult=>localQueryResult({cutId});
 /** Exercise the real panel's controller paths without mounting its rendering shell. */
 function panelHarness(request: (path: string, body: unknown) => Promise<unknown>) {
   const state = { root: "D:/notes", workspaceId: "workspace", environmentEpoch: 0, generation: 0, directory: null, scopeIdentity: null,
-    closeGuard: new ProposalCloseGuard(), draftFlags: new Set<string>(),
+    closeGuard: new ProposalCloseGuard(), draftFlags: new Set<string>(), resultGroups: new QueryGroupDisclosure(),
     descendants: true, lifecycle: "live", types: [], search: "", includeBody: false, conditions: [], expression: "", exactPlan: null,
     group: undefined, take: 200, preference: defaultPreference(), schema: null, result: null as QueryResult | null, savedSelection: null, savedPlan: null,
     definitionRevision: null, selected: null, savedPending: null as unknown, parameterDraft: "{}", loading: false, error: null, previewCache: new Map(),
@@ -97,7 +98,7 @@ test("density, thumbnails, pinning and all result views cannot retire a valid in
   }
 });
 
-test("the actual panel shares in-flight preparation, preserves presentation edits, and refreshes after completion or a confirmed write", async t => {
+test("the actual panel shares in-flight preparation, preserves presentation edits, and refreshes after completion or a confirmed write", { timeout: 5000 }, async t => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { setItem() {} } });
   t.after(() => { if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage); else Reflect.deleteProperty(globalThis, "localStorage"); });
@@ -116,7 +117,7 @@ test("the actual panel shares in-flight preparation, preserves presentation edit
   await panel.refresh(); assert.equal(runs, 3); assert.equal(state.result?.cutId, "cut-3"); assert.equal(state.result?.superseded, undefined);
 });
 
-test("the actual panel rebases only its latest frozen pending parameters after an author write", async () => {
+test("the actual panel rebases only its latest frozen pending parameters after an author write", { timeout: 5000 }, async () => {
   const held = deferred(), sent = deferred(), parameters: unknown[] = [], installed: string[] = []; let runs = 0;
   const { panel, state } = panelHarness(async (path, body) => {
     if (path === "/api/data/schema") return { definitions: {}, aliases: {}, types: [], fields: [] };

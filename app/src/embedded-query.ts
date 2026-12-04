@@ -9,6 +9,7 @@ import { diagnosticText, fieldNames, formatNativeValue, type Cell, type DataSche
 import { queryPlanControls, queryCallControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 import { initialOccurrenceView, decodeOccurrenceView, occurrenceViewControls, occurrenceProjection, renderOccurrenceCards, type OccurrenceView } from "./query-result-view";
+import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { directQueryField, queryResultState, queryRowLifecycle, type QueryResult, type QueryRow } from "./query-panel";
 import { parseQueryParameters, parseQueryPlan, type QueryPlan } from "./query-plan";
 import type { Origin, RenderNode, ViewMode } from "./types";
@@ -196,6 +197,7 @@ export class EmbeddedQueryRunGate {
 }
 interface QueryPresentation {
     view: OccurrenceView;
+    resultGroups: QueryGroupDisclosure;
     gate: EmbeddedQueryRunGate;
     result?: QueryResult;
     resultBasis?: EmbeddedQueryBasis;
@@ -303,7 +305,7 @@ export class EmbeddedQueryController {
                     view.warning = message("embeddedQuery.viewStorageUnavailable");
                 }
             }
-            state = { view, gate: new EmbeddedQueryRunGate(), loading: false, expanded: false, builderOpen: false, parameters: "{}" };
+            state = { view, resultGroups: new QueryGroupDisclosure(), gate: new EmbeddedQueryRunGate(), loading: false, expanded: false, builderOpen: false, parameters: "{}" };
             this.states.set(key, state);
         }
         return state;
@@ -311,6 +313,7 @@ export class EmbeddedQueryController {
     invalidate(): void {
         this.discoveryGeneration++;
         for (const state of this.states.values()) {
+            state.resultGroups.clear();
             state.controller?.abort();
             state.gate.invalidate();
             state.loading = false;
@@ -321,6 +324,7 @@ export class EmbeddedQueryController {
     /** Host-owned execution inputs change independently of native author source. */
     runInputsChanged(): void {
         for (const state of this.states.values()) {
+            state.resultGroups.clear();
             state.controller?.abort();
             state.gate.invalidate();
             state.loading = false;
@@ -540,6 +544,7 @@ export class EmbeddedQueryController {
             setUiAttr(input, "aria-label", displayMessage("embeddedQuery.parametersLabel", { p0: uiDisplayParameter(association.label) }));
             input.oninput = () => {
                 state.parameters = input.value;
+                state.resultGroups.clear();
                 state.gate.invalidate();
                 state.loading = false;
                 if (state.result) {
@@ -581,7 +586,7 @@ export class EmbeddedQueryController {
             area.append(element("p", "embedded-query-warning", state.error));
         const shown = state.result;
         if (shown)
-            this.renderResult(area, shown, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, () => {
+            this.renderResult(area, shown, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, state.resultGroups, () => {
                 state.view.projection = occurrenceProjection(state.resultPlan ?? null, state.result?.schemaRevision);
                 delete state.view.warning;
                 const key = this.viewKey(item);
@@ -620,6 +625,7 @@ export class EmbeddedQueryController {
         if (!item || !this.current(association) || !item.runnable)
             return;
         const basis = { ...this.host.basis() }, state = this.state(item), parameters = parseQueryParameters(state.parameters), token = state.gate.begin(basis, item.id, this.discovery?.sourceHash);
+        state.resultGroups.bind(JSON.stringify([basis.sessionId, basis.serial, item.id, item.binding?.revision, item.plan, parameters]));
         state.controller?.abort();
         const controller = new AbortController();
         state.controller = controller;
@@ -650,7 +656,7 @@ export class EmbeddedQueryController {
             }
         }
     }
-    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, update: () => void, current: () => boolean, changed: () => void): void {
+    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, groups: QueryGroupDisclosure, update: () => void, current: () => boolean, changed: () => void): void {
         const status = element("p", `embedded-query-result-state ${result.coverage} ${result.freshness}`, () => uiTextValue(queryResultState(result)) + uiTextValue((definitionCurrent ? "" : message("embeddedQuery.oldInputSuffix"))));
         status.setAttribute("role", "status");
         mount.append(status);
@@ -700,7 +706,7 @@ export class EmbeddedQueryController {
             return controls;
         };
         if (view.kind !== "table") {
-            renderOccurrenceCards(mount, result, view, openRow, (column, row) => {
+            renderOccurrenceCards(mount, result, view, groups, openRow, (column, row) => {
                 const statusField = taskRowFields(plan, row, result).find(field => field.column === column && field.id === "tasks/status");
                 const cell = row.cells[column];
                 if (!statusField || !this.host.newBoardTask || !this.host.editable() || !definitionCurrent

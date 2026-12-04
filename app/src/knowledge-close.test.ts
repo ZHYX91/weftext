@@ -203,7 +203,7 @@ test("multiple changed knowledge demands execute only the latest and retire each
     const f = fixture(); f.useContext(); const old = f.panel.refresh();
     f.changeContext({ source: "B", serial: 2, inputId: "input-B" });
     const middle = f.panel.testStrict(), middleAgain = f.panel.testStrict();
-    const rejected = assert.rejects(middle, /知识读取依据或库环境已变化/), rejectedAgain = assert.rejects(middleAgain, /知识读取依据或库环境已变化/);
+    const rejected = assert.rejects(middle, /笔记或资料库已变化/), rejectedAgain = assert.rejects(middleAgain, /笔记或资料库已变化/);
     f.changeContext({ source: "C", serial: 3, inputId: "input-C" }); const latest = f.panel.refresh();
     await Promise.all([old, rejected, rejectedAgain]);
     assert.equal(f.loads.length, 1); assert.equal(f.physical.active, 1, "retiring callers cannot release the actual load");
@@ -216,7 +216,7 @@ test("multiple changed knowledge demands execute only the latest and retire each
 
 test("synchronous context retirement prevents a returned retained owner from reviving its old physical read", async () => {
     const f = fixture(); f.useContext(); const old = f.panel.testStrict();
-    const rejected = assert.rejects(old, /知识读取依据或库环境已变化/);
+    const rejected = assert.rejects(old, /笔记或资料库已变化/);
     f.changeContext({ sessionId: "B", path: "B", source: "B", inputId: "input-B" }); f.panel.contextChanged(); await rejected;
     f.useContext(); f.panel.contextChanged(); const returned = f.panel.refresh();
     assert.equal(f.loads.length, 1); f.load.resolve(snapshot("old A")); await turn();
@@ -229,7 +229,7 @@ test("synchronous context retirement prevents a returned retained owner from rev
 test("a queued knowledge demand rechecks its source before sending and never retries an unrequested successor", async () => {
     const f = fixture(); f.useContext(); const old = f.panel.refresh();
     f.changeContext({ source: "queued", serial: 2, inputId: "queued" }); const queued = f.panel.testStrict();
-    const rejected = assert.rejects(queued, /知识读取依据或库环境已变化/);
+    const rejected = assert.rejects(queued, /笔记或资料库已变化/);
     f.changeContext({ source: "unrequested", serial: 3, inputId: "unrequested" });
     f.load.resolve(snapshot("old")); await Promise.all([old, rejected]); await turn();
     assert.equal(f.loads.length, 1); assert.equal(f.physical.active, 0);
@@ -332,7 +332,7 @@ test("disposed knowledge owners cannot install or start another read", async () 
 test("retired knowledge reads remain quiet for background callers and reject strict readback", async () => {
     const f = fixture(); f.useContext();
     const ordinary = f.panel.refresh(), strict = f.panel.testStrict();
-    const rejected = assert.rejects(strict, /知识读取依据或库环境已变化/);
+    const rejected = assert.rejects(strict, /笔记或资料库已变化/);
     f.panel.environmentChanged("owned"); await Promise.all([ordinary, rejected]);
     f.load.resolve(snapshot("retired")); await turn();
     assert.equal(f.graphs.some(value => value?.marker === "retired"), false);

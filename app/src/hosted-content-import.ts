@@ -1,12 +1,13 @@
 import type { HostedJsonRequest } from "./hosted-request-lifecycle";
 import { uiDisplayParameter } from "./ui-locale";
-import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextValue, errorUiText, UiError, disposeUiTree, replaceUiChildren, type UiText } from "./ui-locale";
+import { message as uiMessage, displayMessage, setUiText, setUiAttr, uiTextValue, UiError, disposeUiTree, replaceUiChildren, type UiText } from "./ui-locale";
 import { descriptionUiText } from "./ui-diagnostics";
 import { decodeContentMembers, decodeContentTargets, importLossUiText } from "./hosted-import-wire";
 import { action, ui } from "./data-panel";
 import { hostedCachePrefix } from "./hosted-state";
 import { sameHostedLinksIdentity, type HostedLinksIdentity } from "./hosted-knowledge-links-state";
 import { canCommitContent, contentBytes, contentEnded, contentFormats, contentInspection, contentReceipt, decodeContentDraft, freezeContentImport, type ContentDraft, type ContentFormat, type ContentInspection, type ContentMembers, type ContentReceipt, type ContentTarget } from "./hosted-content-import-state";
+import { setTransferError, setTransferPrompt, transferDetails, unconfirmedImportStatus } from "./transfer-feedback";
 export interface HostedContentImportHost {
     identity(): HostedLinksIdentity | null;
     authorizationChanged(message: UiText, current: {
@@ -19,6 +20,12 @@ export interface HostedContentImportHost {
 const initial = (): ContentDraft => ({ slot: "", format: "native", revision: 0 });
 const labels: Record<ContentFormat, UiText> = { native: uiMessage("hostedContentImport.nativePackage"), bibtex: "BibTeX", "csl-json": "CSL JSON", ris: "RIS" };
 const sha = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>))].map(v => v.toString(16).padStart(2, "0")).join("");
+function contentImportStatus(status?: string): UiText {
+    if (status === "committed") return uiMessage("hostedContentImport.committedDraftRetained");
+    if (status === "prepared") return uiMessage("hostedContentImport.uploadPlanPrepared");
+    if (contentEnded(status)) return uiMessage("transfer.importEnded");
+    return unconfirmedImportStatus(status);
+}
 /** A content producer is independent of both the current source and future readers. */
 export class HostedContentImport {
     private epoch = 0;
@@ -68,7 +75,7 @@ export class HostedContentImport {
         this.format = ui("select", "data-input");
         this.file = ui("input", "data-input");
         this.slot.disabled = this.format.disabled = this.file.disabled = false;
-        setUiText(this.message, "");
+        setTransferPrompt(this.message, "");
         setUiText(this.details, "");
         this.records.replaceChildren();
         this.inspection.replaceChildren();
@@ -144,7 +151,7 @@ export class HostedContentImport {
             this.persist();
         }
         catch (e) {
-            setUiText(this.message, e instanceof Error ? errorUiText(e) : uiMessage("error.invalidResponse"));
+            setTransferError(this.message, e);
         }
     }
     private inputChanged(): void { this.draft.revision++; this.inspected = undefined; this.reviewedRevision = undefined; this.acceptedLosses = false; this.members = undefined; this.keep(); this.render(); }
@@ -168,11 +175,11 @@ export class HostedContentImport {
             this.draft.bytesBase64 = btoa(binary);
             this.draft.bytes = bytes.length;
             this.inputChanged();
-            setUiText(this.message, uiMessage("hostedContentImport.originalReadNotPrepared"));
+            setTransferPrompt(this.message, uiMessage("hostedContentImport.originalReadNotPrepared"));
         }
         catch (e) {
             if (epoch === this.epoch && this.original === file)
-                setUiText(this.message, e instanceof Error ? errorUiText(e) : uiMessage("error.invalidResponse"));
+                setTransferError(this.message, e);
         }
         finally {
             if (epoch === this.epoch && this.original === file) {
@@ -195,7 +202,7 @@ export class HostedContentImport {
                 this.verified = false;
                 this.reviewedRevision = undefined;
                 this.members = undefined;
-                setUiText(this.message, e instanceof Error ? errorUiText(e) : uiMessage("error.invalidResponse"));
+                setTransferError(this.message, e);
             }
         }
         finally {
@@ -236,7 +243,7 @@ export class HostedContentImport {
             return;
         const inspected = contentInspection(value, digest);
         this.inspected = { revision, value: inspected };
-        setUiText(this.message, inspected.canPrepare ? uiMessage("hostedContentImport.originalCanCreate") : inspected.reason ? descriptionUiText(inspected.reason) : uiMessage("hostedContentImport.originalConflictsOrUnmappedReferences"));
+        setTransferPrompt(this.message, inspected.canPrepare ? uiMessage("hostedContentImport.originalCanCreate") : inspected.reason ? descriptionUiText(inspected.reason) : uiMessage("hostedContentImport.originalConflictsOrUnmappedReferences"));
     }
     private accept(value: ContentReceipt): void {
         const job = this.draft.job;
@@ -249,7 +256,7 @@ export class HostedContentImport {
         this.reviewedRevision = undefined;
         this.acceptedLosses = false;
         this.keep();
-        setUiText(this.message, value.status === "committed" ? uiMessage("hostedContentImport.committedDraftRetained") : value.status === "prepared" ? uiMessage("hostedContentImport.uploadPlanPrepared") : uiMessage("hostedContentImport.factsCheckedNotFalseSuccess"));
+        setTransferPrompt(this.message, contentImportStatus(value.status));
     }
     private async prepare(): Promise<void> {
         const request = freezeContentImport(this.draft, this.targets.find(t => t.id === this.draft.slot), this.inspected, crypto.randomUUID()), epoch = this.epoch, identity = this.owner.identity();
@@ -354,8 +361,8 @@ export class HostedContentImport {
             this.inspection.append(ui("h3", "", uiMessage("hostedContentImport.exactOriginalInspection")), ui("p", "", displayMessage("hostedContentImport.originalInspectionSummary", { p0: uiDisplayParameter(inspected.uploadDigest), p1: uiDisplayParameter(inspected.recordCount ?? inspected.records?.length ?? uiMessage("common.unknown")), p2: uiDisplayParameter(inspected.canPrepare ? uiMessage("hostedContentImport.canPrepareCreation") : uiMessage("hostedContentImport.cannotPrepare")) })));
             if (inspected.reason)
                 this.inspection.append(ui("p", "hint", descriptionUiText(inspected.reason)));
-            if (inspected.records) this.inspection.append(ui("pre", "", JSON.stringify(inspected.records, null, 2)));
-            for (const loss of inspected.losses) this.inspection.append(ui("code", "", loss.code), ui("p", "hint", importLossUiText(loss)));
+            if (inspected.records) this.inspection.append(transferDetails(JSON.stringify(inspected.records, null, 2)));
+            for (const loss of inspected.losses) this.inspection.append(ui("p", "hint", importLossUiText(loss)), transferDetails(loss.code));
         }
         replaceUiChildren(this.records);
         replaceUiChildren(this.memberView);
@@ -363,7 +370,8 @@ export class HostedContentImport {
         if (!job)
             return;
         const receipt = this.verified ? job.receipt : undefined, card = ui("section", "content-import-pending");
-        card.append(ui("h3", "", uiMessage("hostedContentImport.originalOperation")), ui("code", "", job.request.operationId), ui("p", "", displayMessage("hostedContentImport.originalUploadSummary", { p0: uiDisplayParameter(job.request.slot), p1: uiDisplayParameter(labels[job.request.format]), p2: uiDisplayParameter(job.fileName), p3: contentBytes(job.request.bytesBase64).length })), ui("p", "", displayMessage("hostedStructure.operationStatus", { p0: uiDisplayParameter(receipt?.status ?? uiMessage("hostedContentImport.idRetainedAwaitingAuthorization")) })));
+        card.append(ui("h3", "", uiMessage("hostedContentImport.originalOperation")), ui("p", "", displayMessage("hostedContentImport.originalUploadSummary", { p0: uiDisplayParameter(job.request.slot), p1: uiDisplayParameter(labels[job.request.format]), p2: uiDisplayParameter(job.fileName), p3: contentBytes(job.request.bytesBase64).length })),
+            ui("p", "", contentImportStatus(receipt?.status)), transferDetails(receipt ? `${job.request.operationId}\n${receipt.status}` : job.request.operationId));
         if (job.revision !== this.draft.revision)
             card.append(ui("p", "hint", uiMessage("hostedContentImport.laterInputRetainedOriginalPlanOnly")));
         if (receipt) {
@@ -372,7 +380,7 @@ export class HostedContentImport {
             if (receipt.preview.recordCount !== undefined)
                 card.append(ui("p", "", displayMessage("hostedContentImport.planRecordCount", { p0: uiDisplayParameter(receipt.preview.recordCount) })));
             if (receipt.preview.losses)
-                for (const loss of receipt.preview.losses) card.append(ui("code", "", loss.code), ui("p", "hint", importLossUiText(loss, true)));
+                for (const loss of receipt.preview.losses) card.append(ui("p", "hint", importLossUiText(loss, true)), transferDetails(loss.code));
             if (receipt.preview.sharedWrites?.length) card.append(ui("pre", "", receipt.preview.sharedWrites.join("\n")));
         }
         const consent = ui("input");

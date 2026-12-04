@@ -24,21 +24,28 @@ test("same names and display paths retain identity, ID collisions lengthen, slas
 });
 test("partial, cyclic, missing, duplicate and cross-workspace forests never become a complete selector", () => {
   const a = tag("a", "A"), b = tag("b", "B", "a");
-  assert.throws(() => new TagTree([a], false), /完整/); assert.throws(() => new TagTree([{ ...a, parentTagId: "a" }], true), /自父/); assert.throws(() => new TagTree([b], true), /缺失/);
-  assert.throws(() => new TagTree([{ ...a, parentTagId: "b" }, b], true), /环/); assert.throws(() => new TagTree([a, a], true)); assert.throws(() => new TagTree([a, { ...b, reference: "weftext-tag://other/b" }], true), /跨工作区/);
+  assert.throws(() => new TagTree([a], false), /标签列表没有读全/); assert.throws(() => new TagTree([{ ...a, parentTagId: "a" }], true), /把自己设成了上级/); assert.throws(() => new TagTree([b], true), /上级找不到/);
+  assert.throws(() => new TagTree([{ ...a, parentTagId: "b" }, b], true), /互相设成了上级/); assert.throws(() => new TagTree([a, a], true)); assert.throws(() => new TagTree([a, { ...b, reference: "weftext-tag://other/b" }], true), /其他资料库的标签/);
 });
 test("mode is embedded in native Query and preserved in a versioned shortcut collection", () => {
   const ref = tag("leaf", "leaf").reference, exact = tagPredicate(ref, "exact", 'field("core/tags")'), subtree = tagPredicate(ref, "subtree", 'field("core/tags")');
   assert.match(exact, /t\.ref == tagRef/); assert.doesNotMatch(exact, /tagInSubtree/); assert.match(subtree, /has\(t.ref\) \? tagInSubtree/); assert.ok(subtree.includes(JSON.stringify(ref)));
   const old = [{ id: "old", kind: "tag", targetRef: ref }], converted = decodeTagShortcutCollection(old); assert.equal(converted.items[0].matchMode, "exact"); assert.equal("matchMode" in old[0], false);
-  assert.deepEqual(decodeTagShortcutCollection(JSON.parse(JSON.stringify(converted))), converted); assert.throws(() => decodeTagShortcutCollection({ version: 2, items: old }), /模式/);
+  assert.deepEqual(decodeTagShortcutCollection(JSON.parse(JSON.stringify(converted))), converted); assert.throws(() => decodeTagShortcutCollection({ version: 2, items: old }), /请为新入口选择只查此标签/);
   for (const mode of ["exact", "subtree"]) assert.equal(decodeTagShortcutCollection({ version: 2, items: [{ kind: "tag", matchMode: mode }] }).items[0].matchMode, mode);
-  assert.throws(() => tagPredicate(ref, undefined as never), /明确/);
+  assert.throws(() => tagPredicate(ref, undefined as never), /连同它的下级标签/);
 });
 test("recovery uses the original operation and plan and never treats unknown status as committed", () => {
   const expected = { operationId: "original", planId: "original-plan" };
   assert.equal(tagOperationStatus(expected, { ...expected, status: "prepared" }), "prepared"); assert.equal(tagOperationStatus(expected, { ...expected, status: "committed" }), "committed");
-  assert.throws(() => tagOperationStatus(expected, { ...expected, operationId: "new", status: "committed" })); assert.throws(() => tagOperationStatus(expected, { ...expected, planId: "new", status: "committed" })); assert.throws(() => tagOperationStatus(expected, { ...expected, status: "unknown" }));
+  assert.throws(() => tagOperationStatus(expected, { ...expected, operationId: "new", status: "committed" }));
+  assert.throws(() => tagOperationStatus(expected, { ...expected, planId: "new", status: "committed" }));
+  assert.throws(() => tagOperationStatus(expected, { ...expected, status: "unknown" }), (error: Error) => {
+    assert.match(error.message, /不能确认上次的标签操作/);
+    assert.doesNotMatch(error.message, /unknown/);
+    assert.equal(error.cause, "unknown");
+    return true;
+  });
 });
 test("cancellation confirms the original durable terminal state without discarding committed or uncertain work", () => {
   const expected = { operationId: "original", planId: "original-plan" };
@@ -54,6 +61,6 @@ test("a lost or refused preparation cancels by original ID without requiring a r
   assert.equal(tagOperationStatus({ operationId: unknown.operationId, planId: "already-committed" }, { operationId: unknown.operationId, planId: "already-committed", status: "committed" }), "committed", "the discovered commit is inspected, not executed again");
   assert.throws(() => tagCancellationStatus(unknown, { ...unknown, status: "committed" }), /尚未确认/);
   assert.throws(() => tagCancellationStatus(unknown, { ...unknown, operationId: "another", status: "resolved" }));
-  assert.throws(() => tagCancellationStatus({ operationId: "original", planId: "known-plan" }, { ...unknown, status: "resolved" }), /原导航操作/);
-  assert.throws(() => tagCancellationStatus({ operationId: "original", planId: "known-plan" }, { ...unknown, planId: "replacement", status: "resolved" }), /原导航操作/);
+  assert.throws(() => tagCancellationStatus({ operationId: "original", planId: "known-plan" }, { ...unknown, status: "resolved" }), /上次操作/);
+  assert.throws(() => tagCancellationStatus({ operationId: "original", planId: "known-plan" }, { ...unknown, planId: "replacement", status: "resolved" }), /上次操作/);
 });

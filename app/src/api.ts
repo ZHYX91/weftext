@@ -34,7 +34,7 @@ async function json(response: Pick<Response, "text">): Promise<unknown> {
 }
 
 function responseError(data: unknown, status: number): ApiError {
-  const decoded = data && typeof data === "object" && !Array.isArray(data) && Object.keys(data).length === 1 && Object.hasOwn(data, "error") ? decodeApiError((data as { error: unknown }).error) : undefined;
+  const decoded = data && typeof data === "object" && !Array.isArray(data) && Object.keys(data).length === 1 && Object.hasOwn(data, "error") ? decodeApiError((data as { error: unknown }).error, status) : undefined;
   return decoded ?? new ApiError("invalidResponse", message("error.invalidResponse"), [], undefined, [], status);
 }
 

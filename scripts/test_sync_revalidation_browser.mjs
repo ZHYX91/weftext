@@ -1,3 +1,4 @@
+import { syncActionResult, syncOriginalRetained, syncObjectRow } from './_sync_browser.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
 import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
 import { createdDocument } from './_creation_result.mjs';
@@ -66,8 +67,8 @@ async function exactTree(root) {
   await visit(root); return values;
 }
 async function editor(s) { await workspaceMode(s.page, '源码'); s.editor = s.page.locator('.cm-content[contenteditable=true]'); await s.editor.waitFor(); }
-async function done(panel, name) { await panel.getByRole('button', { name, exact: true }).click(); await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); }
-async function sync(s) { await workspaceCommand(s.page, 'knowledge', '同步'); const panel = s.page.getByRole('dialog', { name: '资料库同步' }); await panel.waitFor(); await panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); return panel; }
+async function done(panel, name) { await panel.getByRole('button', { name, exact: true }).click(); await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); }
+async function sync(s) { await workspaceCommand(s.page, 'knowledge', '同步'); const panel = s.page.getByRole('dialog', { name: '资料库同步' }); await panel.waitFor(); await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); return panel; }
 async function transfer(s, server, root, receiver, objects) {
   s.transfer++; const directory = path.join(s.folder, `exchange-${s.transfer}`);
   await api(s, server, '/api/sync/export', { root, directory, objects });
@@ -149,7 +150,7 @@ async function setup(id) {
   s.schemaSource = await saveSchema(s, s.b, s.rb, 'semantic_current_title'); await api(s, s.b, '/api/sync/publish', { root: s.rb });
   s.exchange = path.join(folder, 'ui-exchange'); await api(s, s.a, '/api/sync/export', { root: s.ra, directory: s.exchange, objects: [s.key] });
   s.panel = await sync(s); await s.panel.getByLabel('交换目录路径（新目录或已配对目录）', { exact: true }).fill(s.exchange); await done(s.panel, '接收交换目录');
-  const rows = s.panel.locator('.sync-object'); for (let i = 0; i < await rows.count(); i++) await rows.nth(i).locator('input[type=checkbox]').uncheck(); await rows.filter({ hasText: s.nodeId }).locator('input[type=checkbox]').check();
+  const rows = s.panel.locator('.sync-object'); for (let i = 0; i < await rows.count(); i++) await rows.nth(i).locator('input[type=checkbox]').uncheck(); await (await syncObjectRow(s.panel, s.key)).locator('input[type=checkbox]').check();
   if (id === 10) await rows.filter({ hasText: s.nativeKey.id }).locator('input[type=checkbox]').check();
   const status = await api(s, s.b, '/api/sync/status', { identity: s.identity }); s.head = status.objects.find(item => item.object.kind === 'node' && item.object.id === s.nodeId).view.versions; assert.equal(s.head.length, 1); s.head = s.head[0];
   if (id === 10) {
@@ -200,7 +201,7 @@ async function setupRemovedMember(s) {
   s.panel = await sync(s);
   const binding = await api(s, s.a, '/api/sync/binding', { root: s.ra }), rows = s.panel.locator('.sync-object');
   for (let i = 0; i < await rows.count(); i++) await rows.nth(i).locator('input[type=checkbox]').uncheck();
-  for (const object of binding.installedObjects) await rows.filter({ hasText: `${object.kind}:${object.id ?? ''}` }).locator('input[type=checkbox]').check();
+  for (const object of binding.installedObjects) await (await syncObjectRow(s.panel, object)).locator('input[type=checkbox]').check();
   s.memberInstalledObjects = binding.installedObjects; return s;
 }
 async function removedOriginals(s) {
@@ -297,11 +298,11 @@ async function prepare(s, drop = false) {
   assert.equal(got.request.intent.kind, 'revalidateSync');
   for (const field of ['expectedInstalled', 'reviewedVersions', 'resolutions']) assert.deepEqual(got.request.intent[field], s.review[field]);
   assert.equal(got.response.kind, 'revalidateSync'); s.original = got;
-  await s.panel.getByRole('status').filter({ hasText: drop ? '原操作记录保留' : /^操作已完成。$/ }).waitFor(); return got;
+  await s.panel.getByRole('status').filter({ hasText: drop ? syncOriginalRetained : syncActionResult }).waitFor(); return got;
 }
 async function apply(s, drop = false) {
   const got = await tap(s, '/api/operations/commit', () => s.panel.getByRole('button', { name: '确认应用此预览', exact: true }).click(), { drop }); assert.equal(got.response.status, 'committed');
-  await s.panel.getByRole('status').filter({ hasText: drop ? '原操作记录保留' : /^操作已完成。$/ }).waitFor(); return got;
+  await s.panel.getByRole('status').filter({ hasText: drop ? syncOriginalRetained : syncActionResult }).waitFor(); return got;
 }
 async function restart(s) {
   const port = s.b.port; await stop(s.b); s.b = await start(s, 'b-restarted', ['--data-dir', s.db, '--port', port, '--open', path.join(s.rb, 'Note', 'Note.typ'), '--root', s.rb]);
@@ -370,7 +371,7 @@ const cases = [
   }],
   [4, 'Actual prepare response is lost: durable exact revalidation request survives restart and retries the identical original Plan', async s => {
     await inspect(s); const prepared = await prepare(s, true); assert.deepEqual((await pending(s.page)).request, prepared.request); assert.equal((await pending(s.page)).plan, undefined); await restart(s);
-    const retried = await tap(s, '/api/operations/prepare', () => s.panel.getByRole('button', { name: '重试原准备请求', exact: true }).click()); assert.deepEqual(retried.request, prepared.request); assert.deepEqual(retried.response, prepared.response); await s.panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); await apply(s); await verify(s); assert.equal(s.requests.filter(request => request.route === '/api/operations/commit').length, 1);
+    const retried = await tap(s, '/api/operations/prepare', () => s.panel.getByRole('button', { name: '重试原准备请求', exact: true }).click()); assert.deepEqual(retried.request, prepared.request); assert.deepEqual(retried.response, prepared.response); await s.panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); await apply(s); await verify(s); assert.equal(s.requests.filter(request => request.route === '/api/operations/commit').length, 1);
   }],
   [5, 'Actual commit response is lost: restart checks the original operation and exact committed receipt without a new prepare or commit', async s => {
     await inspect(s); const prepared = await prepare(s); await apply(s, true); const installed = await physical(path.join(s.rb, 'Note', 'Note.typ')); await restart(s); await done(s.panel, '检查原操作结果'); await verify(s);
@@ -380,7 +381,7 @@ const cases = [
     await inspect(s); const prepared = await prepare(s, true); assert.deepEqual((await pending(s.page)).request, prepared.request);
     const retried = await tap(s, '/api/operations/prepare', () => s.panel.getByRole('button', { name: '重试原准备请求', exact: true }).click());
     assert.deepEqual(retried.request, prepared.request); assert.deepEqual(retried.response, prepared.response);
-    await s.panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); await apply(s); await verify(s); await nativeRuntime(s); await compareAndSave(s);
+    await s.panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); await apply(s); await verify(s); await nativeRuntime(s); await compareAndSave(s);
     assert.equal(s.requests.filter(request => request.route === '/api/operations/prepare').length, 2); assert.equal(s.requests.filter(request => request.route === '/api/operations/commit').length, 1);
   }],
   [7, 'A real wrong final native title reaches the provider failure and refuses review without a Plan or a source/Draft replacement', async s => {
@@ -402,7 +403,7 @@ const cases = [
     assert.notDeepEqual(await physical(s.nativeInclude), originalIdentity); assert.deepEqual(await readFile(retained), await readFile(s.nativeInclude));
     const response = s.page.waitForResponse(value => value.url().endsWith('/api/operations/commit'));
     await s.panel.getByRole('button', { name: '确认应用此预览', exact: true }).click(); const reply = await response, refused = await reply.json(); assert.equal(reply.status(), 409); assert.equal(refused.error.code, 'conflict');
-    await s.panel.getByRole('status').filter({ hasText: /原操作记录保留/ }).waitFor();
+    await s.panel.getByRole('status').filter({ hasText: syncOriginalRetained }).waitFor();
     assert.deepEqual((await pending(s.page)).request, prepared.request); assert.equal((await pending(s.page)).attempted, true); await done(s.panel, '检查原操作结果');
     assert.equal((await pending(s.page)).plan.planId, prepared.response.planId); assert.equal((await pending(s.page)).status, 'prepared');
     const original = await api(s, s.b, '/api/sync/operation', { operationId: prepared.request.operationId }); assert.deepEqual(original.request, prepared.request); assert.deepEqual(original.plan, prepared.response);
@@ -430,7 +431,7 @@ const cases = [
     };
     const binding = await api(s, s.b, '/api/sync/binding', { root: s.rb });
     const rows = s.panel.locator('.sync-object'); for (let i = 0; i < await rows.count(); i++) await rows.nth(i).locator('input[type=checkbox]').uncheck();
-    for (const object of binding.installedObjects) await rows.filter({ hasText: `${object.kind}:${object.id ?? ''}` }).locator('input[type=checkbox]').check();
+    for (const object of binding.installedObjects) await (await syncObjectRow(s.panel, object)).locator('input[type=checkbox]').check();
     const cutResponse = s.page.waitForResponse(response => response.url().endsWith('/api/sync/adoption-cut'));
     const prepared = await tap(s, '/api/operations/prepare', () => s.panel.getByRole('button', { name: '预览采纳当前外部修改', exact: true }).click());
     const response = await cutResponse; assert.equal(response.status(), 200); const cut = await response.json(); s.adoptionCut = cut; s.adoptionOriginal = prepared;
@@ -439,7 +440,7 @@ const cases = [
     assert.equal(cut.changes.length, 2); assert.deepEqual(cut.expectedInstalled.map(dep => JSON.stringify(dep.object)).sort(), binding.installedObjects.map(object => JSON.stringify(object)).sort());
     const expected = new Map([[path.join(s.rb, 'Note', 'Note.typ'), s.expectedSource], [path.join(s.rb, 'Task', 'Task.typ'), s.nativeSource]]);
     for (const change of cut.changes) { assert.ok(change.baseId); assert.deepEqual(change.before, change.after); assert.equal(Buffer.from(change.after).toString('utf8'), expected.get(path.resolve(change.path))); }
-    await s.panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); await exact();
+    await s.panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); await exact();
     await s.panel.getByRole('button', { name: '关闭同步', exact: true }).click(); await privateDraft(s, true); s.panel = await sync(s);
     const committed = await apply(s, true); await exact(); await restart(s); await done(s.panel, '检查原操作结果');
     assert.deepEqual((await pending(s.page)).request, prepared.request); assert.equal((await pending(s.page)).status, 'committed');
@@ -500,13 +501,13 @@ const cases = [
     assert.deepEqual(cut.expectedInstalled.map(dep => JSON.stringify(dep.object)).sort(), s.memberInstalledObjects.map(object => JSON.stringify(object)).sort());
     assert.equal(cut.removedMembers.length, 1); const removed = cut.removedMembers[0]; assert.equal(path.resolve(removed.path), s.memberAsset); assert.ok(removed.baseId); assert.deepEqual(Object.keys(removed).sort(), ['baseId', 'path']);
     assert.equal(cut.changes.length, 1); const changed = cut.changes[0]; assert.equal(path.resolve(changed.path), path.join(s.ra, 'Note', 'weftext.resources.json')); assert.deepEqual(changed.before, changed.after); assert.deepEqual(Buffer.from(changed.after), await readFile(changed.path));
-    await s.panel.getByRole('status').filter({ hasText: /原操作记录保留/ }).waitFor(); assert.equal((await pending(s.page)).status, 'preparing'); assert.equal((await pending(s.page)).attempted, false); assert.equal((await pending(s.page)).plan, undefined); assert.deepEqual((await pending(s.page)).request, prepared.request);
+    await s.panel.getByRole('status').filter({ hasText: syncOriginalRetained }).waitFor(); assert.equal((await pending(s.page)).status, 'preparing'); assert.equal((await pending(s.page)).attempted, false); assert.equal((await pending(s.page)).plan, undefined); assert.deepEqual((await pending(s.page)).request, prepared.request);
     assert.match(await s.panel.innerText(), /以下资源已在外部移除/); assert.ok((await s.panel.innerText()).includes(s.memberAsset)); await removedOriginals(s);
     await s.panel.screenshot({ path: path.join(s.folder, 'removed-member-original-unknown.png') });
     await s.panel.getByRole('button', { name: '关闭同步', exact: true }).click(); await privateDraft(s, true); s.panel = await sync(s);
     await restartMember(s); assert.deepEqual((await pending(s.page)).request, prepared.request);
     const retried = await tap(s, '/api/operations/prepare', () => s.panel.getByRole('button', { name: '重试原准备请求', exact: true }).click()); assert.deepEqual(retried.request, prepared.request); assert.deepEqual(retried.response, prepared.response);
-    await s.panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); await removedOriginals(s);
+    await s.panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); await removedOriginals(s);
     const committed = await apply(s, true); assert.equal((await pending(s.page)).status, 'unknown'); assert.equal((await pending(s.page)).attempted, true); await removedOriginals(s); await restartMember(s); await done(s.panel, '检查原操作结果');
     assert.deepEqual((await pending(s.page)).request, prepared.request); assert.equal((await pending(s.page)).status, 'committed');
     const retained = await api(s, s.a, '/api/sync/operation', { operationId: prepared.request.operationId }); assert.deepEqual(retained.request, prepared.request); assert.equal(retained.plan.status, 'committed'); assert.equal(retained.plan.planId, prepared.response.planId);
@@ -521,7 +522,7 @@ const cases = [
   [12, 'Receiving a registered-resource removal through the original sync UI preserves the exact physical original, refreshes current resources and retains the open private Draft/Undo through original-operation recovery', async s => {
     const senderPrepared = await tap(s, '/api/operations/prepare', () => s.panel.getByRole('button', { name: '预览采纳当前外部修改', exact: true }).click());
     assert.equal(senderPrepared.request.intent.kind, 'adoptSyncExternal'); assert.equal(senderPrepared.request.intent.removedMembers.length, 1);
-    await s.panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); await apply(s); await removedOriginals(s);
+    await s.panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); await apply(s); await removedOriginals(s);
     await api(s, s.a, '/api/sync/publish', { root: s.ra });
     const graph = await api(s, s.a, '/api/sync/status', { identity: s.identity }); s.memberAfter = graph.objects.find(item => item.object.kind === 'node' && item.object.id === s.nodeId).view.versions[0];
     assert.notEqual(s.memberAfter.revision, s.memberPredecessor.revision); assert.equal('asset.bin' in s.memberAfter.state.files, false); assert.equal('asset.bin' in s.memberAfter.state.fileRevisions, false);
@@ -556,13 +557,13 @@ const cases = [
     s.exchange = path.join(s.folder, 'receiver-resource-exchange'); await api(s, s.a, '/api/sync/export', { root: s.ra, directory: s.exchange, objects: [s.key] });
     s.panel = await sync(s); await s.panel.getByLabel('交换目录路径（新目录或已配对目录）', { exact: true }).fill(s.exchange); await done(s.panel, '接收交换目录');
     assert.deepEqual(await exactTree(s.rb), s.memberReceiverTree); await privateDraft(s);
-    const rows = s.panel.locator('.sync-object'); for (let i = 0; i < await rows.count(); i++) await rows.nth(i).locator('input[type=checkbox]').uncheck(); await rows.filter({ hasText: s.nodeId }).locator('input[type=checkbox]').check();
+    const rows = s.panel.locator('.sync-object'); for (let i = 0; i < await rows.count(); i++) await rows.nth(i).locator('input[type=checkbox]').uncheck(); await (await syncObjectRow(s.panel, s.key)).locator('input[type=checkbox]').check();
     const prepared = await tap(s, '/api/operations/prepare', () => s.panel.getByRole('button', { name: '预览应用所选对象', exact: true }).click()); s.memberReceiverOriginal = prepared;
     assert.equal(prepared.request.intent.kind, 'applySync'); assert.deepEqual(prepared.request.intent.objects, [s.key]); assert.deepEqual(prepared.request.intent.identity, s.identity);
     const retired = prepared.response.changes.filter(change => change.action === 'retireMember'), preserved = prepared.response.changes.filter(change => change.action === 'retainOriginal');
     assert.equal(retired.length, 1); assert.equal(path.resolve(retired[0].path), path.join(s.rb, 'Note', 'asset.bin')); assert.equal(retired[0].bytes, s.memberBytes.length);
     assert.equal(preserved.length, 1); s.receiverRetained = path.resolve(preserved[0].path); assert.ok(s.receiverRetained.startsWith(path.resolve(s.rb) + path.sep)); assert.notEqual(s.receiverRetained, path.join(s.rb, 'Note', 'asset.bin')); assert.equal(preserved[0].bytes, s.memberBytes.length); await assert.rejects(stat(s.receiverRetained), error => error.code === 'ENOENT');
-    await s.panel.getByRole('status').filter({ hasText: /^操作已完成。$/ }).waitFor(); assert.deepEqual(await exactTree(s.rb), s.memberReceiverTree); assert.deepEqual((await pending(s.page)).request, prepared.request);
+    await s.panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor(); assert.deepEqual(await exactTree(s.rb), s.memberReceiverTree); assert.deepEqual((await pending(s.page)).request, prepared.request);
     await s.panel.screenshot({ path: path.join(s.folder, 'receiver-resource-original-preview.png') });
     const committed = await apply(s, true); assert.equal((await pending(s.page)).status, 'unknown'); assert.equal((await pending(s.page)).attempted, true); assert.deepEqual((await pending(s.page)).request, prepared.request); await receiverMemberOriginals(s);
     await done(s.panel, '检查原操作结果'); assert.equal((await pending(s.page)).status, 'committed'); assert.deepEqual((await pending(s.page)).request, prepared.request);

@@ -12,6 +12,7 @@ import type { HostedLinksNode } from "./hosted-knowledge-links-state";
 import { RelationshipGraphView } from "./relationship-graph-view";
 import { HeadingStructureView } from "./heading-structure-view";
 import type { StructureHeading } from "./heading-structure-state";
+import { linkResultFilter, type VisibleLinkRow } from "./link-result-filter";
 export interface HostedKnowledgeLinksHost {
     context(): HostedLinksContext | null;
     identity(): HostedLinksIdentity | null;
@@ -41,6 +42,7 @@ export class HostedKnowledgeLinks {
     private hash?: string;
     private showMentions = false;
     private mentionDomain = "all";
+    private linkQuery = "";
     private exclusionScope = "note";
     private rules = new PersonalRelationRules();
     private diagnostics = this.diagnosticView();
@@ -86,7 +88,7 @@ export class HostedKnowledgeLinks {
             }
         });
     }
-    clear(): void { this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
+    clear(): void { this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.linkQuery = ""; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
     connect(): void { this.clear(); this.documentChanged(); }
     async showStructure(kind: "graph" | "headings"): Promise<void> {
         if (!this.profile)
@@ -99,6 +101,7 @@ export class HostedKnowledgeLinks {
         }
     }
     documentChanged(): void {
+        this.linkQuery = "";
         if (this.viewSession !== (this.owner.context()?.sessionId ?? "")) {
             this.viewSession = this.owner.context()?.sessionId ?? "";
             this.graph.clear();
@@ -150,6 +153,7 @@ export class HostedKnowledgeLinks {
                     this.stale = true;
                 else {
                     this.profile = undefined;
+                    this.linkQuery = "";
                     this.content.replaceChildren();
                 }
                 setUiText(this.message, () => `${uiTextValue(retained ? uiMessage("hostedLinks.scanFailedRetainedResultStale") : "")}${uiTextValue(error instanceof Error ? errorUiText(error) : uiMessage("hostedLinks.readIncompleteDraftLinksRetained"))}`);
@@ -373,15 +377,23 @@ export class HostedKnowledgeLinks {
         this.content.append(headingSection);
         const d = profile.diagnostics;
         this.diagnostics.render(this.content, d && { ...d, issues: d.issues.map<RelationIssue>(i => ({ source: this.relationNode(i.source), target: i.resolution.target ? this.relationNode(i.resolution.target) : undefined, address: i.occurrence.target, status: i.resolution.status, from: i.occurrence.utf16From, to: i.occurrence.utf16To, sourceHash: i.sourceHash })).concat((d.propertyIssues ?? []).map(p => ({ source: this.relationNode(p.source), target: p.resolution.target ? this.relationNode(p.resolution.target) : undefined, address: p.address, status: p.resolution.status, from: undefined, to: undefined, sourceHash: undefined, field: [p.fieldId, ...p.itemPath].join(" / ") }))), nodes: d.nodes.map(n => ({ ...n, node: this.relationNode(n.node) })) });
+        const ordinaryLinks = ui("div", "knowledge-normal-links");
+        const ordinaryRows: VisibleLinkRow[] = [];
         for (const [label, edges, outgoing] of [[uiMessage("knowledge.outgoingLinks"), profile.links.outgoing, true], [uiMessage("hostedLinks.stableIdBacklinks"), profile.links.incomingId, false], [uiMessage("hostedLinks.currentPathIncomingLinks"), profile.links.incomingPath, false]] as const) {
             const section = ui("section");
             section.append(ui("h3", "", label));
             if (!edges.length)
                 section.append(ui("p", "hint", profile.links.coverage === "partial" ? uiMessage("hostedLinks.partialScanNoConfirmedResults") : uiMessage("hostedLinks.authorizedScopeNoResults")));
-            for (const edge of edges)
-                section.append(this.edge(edge, outgoing));
-            this.content.append(section);
+            for (const edge of edges) {
+                const row = this.edge(edge, outgoing);
+                ordinaryRows.push({ element: row, values: outgoing ? [edge.occurrence.target] : [edge.source.title, edge.occurrence.target] });
+                section.append(row);
+            }
+            ordinaryLinks.append(section);
         }
+        if (ordinaryRows.length)
+            ordinaryLinks.prepend(linkResultFilter(ordinaryRows, this.linkQuery, value => { this.linkQuery = value; }));
+        this.content.append(ordinaryLinks);
         const rendered = ui("section");
         rendered.append(ui("h3", "", uiMessage("hostedLinks.compiledHtmlLinks")));
         for (const link of profile.renderedLinks) {

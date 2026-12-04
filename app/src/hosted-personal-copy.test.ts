@@ -215,7 +215,7 @@ test("an old producer's discard cannot delete its currently reopened editable co
     await assert.rejects(f.context.discardRetiredPersonalProducer({ ...previous, retired: true }, audience));
     assert.deepEqual(f.recovery.current(audience, record), record); assert.equal(f.context.personalCopyEditor, active);
     f.context.showPersonalInputs();
-    const discard = f.list.all().find(node => node.tag === "button" && node.textContent === "明确放弃此退休表单的全部未应用输入")!;
+    const discard = f.list.all().find(node => node.tag === "button" && node.textContent === "放弃此表单的全部未应用输入")!;
     assert.equal(discard.disabled, true);
 }));
 

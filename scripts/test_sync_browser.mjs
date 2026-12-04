@@ -1,3 +1,4 @@
+import { syncActionResult, syncOriginalRetained, syncOperation } from './_sync_browser.mjs';
 import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
 import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
 import { createdDocument } from './_creation_result.mjs';
@@ -33,7 +34,7 @@ async function api(server, route, data) {
 async function sync(page) { await workspaceCommand(page, 'knowledge', '同步'); const panel = page.getByRole('dialog', { name: '资料库同步' }); await panel.waitFor(); await panel.getByRole('button', { name: '读取本机状态', exact: true }).waitFor(); return panel; }
 async function click(panel, name) {
   const button = panel.getByRole('button', { name, exact: true });
-  await button.click(); await panel.getByRole('status').filter({ hasText: '操作已完成' }).waitFor();
+  await button.click(); await panel.getByRole('status').filter({ hasText: syncActionResult }).waitFor();
 }
 async function close(panel) { await panel.getByRole('button', { name: '关闭同步', exact: true }).click(); }
 try {
@@ -59,16 +60,19 @@ try {
   await pb.getByLabel('配对身份（从原副本复制）', { exact: true }).fill(identity);
   await pb.getByLabel('交换目录路径（新目录或已配对目录）', { exact: true }).fill(exchange);
   await click(pb, '接收交换目录');
-  await click(pb, '预览创建独立副本'); assert.match(await pb.innerText(), /cloneSync/);
+  await click(pb, '预览创建独立副本');
+  const clonePreview = syncOperation(pb, '预览已就绪');
+  await clonePreview.getByRole('heading', { name: '原同步操作：预览已就绪', exact: true }).waitFor();
+  assert.match(await clonePreview.locator(':scope > details > pre').first().textContent(), /\ncloneSync$/);
   await assert.rejects(readFile(path.join(rb, 'Note', 'Note.typ')));
   await pb.screenshot({ path: path.join(out, 'clone-preview.png') });
   // Simulate a lost committed response in the actual browser, then reload.
   let accepted; const received = new Promise(r => accepted = r);
   await pageB.route('**/api/operations/commit', async route => { const response = await route.fetch(); assert.equal(response.status(), 200); accepted(); await route.abort('failed'); });
   await pb.getByRole('button', { name: '确认应用此预览', exact: true }).click(); await received;
-  await pb.getByRole('status').filter({ hasText: '原操作记录保留' }).waitFor();
+  await pb.getByRole('status').filter({ hasText: syncOriginalRetained }).waitFor();
   await pageB.unroute('**/api/operations/commit'); await pageB.reload(); pb = await sync(pageB);
-  await click(pb, '检查原操作结果'); assert.match(await pb.innerText(), /原同步操作：committed/);
+  await click(pb, '检查原操作结果'); assert.match(await pb.innerText(), /原同步操作：已提交/);
   await click(pb, '结束已确认操作'); await close(pb);
   result.cases.push('UI enables/pairs/exports/receives and previews independent clone; lost commit response recovered after browser reload');
 
@@ -102,14 +106,17 @@ try {
   await click(pa, '预览采用此完整分支'); await click(pa, '确认应用此预览');
   assert.equal((await readFile(note.path)).toString(), seen[1]);
   await pa.screenshot({ path: path.join(out, 'merged.png') });
-  const originalId = await pa.locator('section').filter({ hasText: '原同步操作：committed' }).locator('code').innerText();
+  const operationDetails = syncOperation(pa, '已提交').locator(':scope > details').first();
+  await operationDetails.locator('summary').click();
+  const [originalId, originalStatus] = (await operationDetails.locator('pre').innerText()).split('\n');
+  assert.ok(originalId); assert.equal(originalStatus, 'committed');
   await click(pa, '结束已确认操作'); await close(pa);
   assert.equal((await editor.locator('.cm-line').allTextContents()).join('\n'), unsaved);
   const retained = await api(a, '/api/open', { root: ra, path: note.path }); assert.equal(retained.recoveredDraft, unsaved);
   assert.match(await pageA.locator('body').innerText(), /磁盘内容已改变。当前草稿与撤销记录保留，请比较后继续保存。/);
   pa = await sync(pageA);
   await pa.getByLabel('原同步操作编号（地址变化或浏览器记录丢失时）', { exact: true }).fill(originalId);
-  await click(pa, '读取原同步操作'); assert.match(await pa.innerText(), /原同步操作：committed/);
+  await click(pa, '读取原同步操作'); assert.match(await pa.innerText(), /原同步操作：已提交/);
   await pa.screenshot({ path: path.join(out, 'original-lookup.png') });
   result.cases.push('UI shows both concurrent source versions and common bases, then explicitly previews and commits a complete branch selection');
   result.cases.push('applying preserves the actual editor draft and warns about disk changes; original-ID lookup recovers a completed proposal without browser pending state');
