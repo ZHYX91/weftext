@@ -516,7 +516,7 @@ fn journal_record_budget(plan: &Plan) -> usize {
         }))
 }
 
-fn journal_bucket(id: &str) -> String {
+pub(crate) fn journal_bucket(id: &str) -> String {
     id.get(..2)
         .filter(|part| part.bytes().all(|b| b.is_ascii_hexdigit()))
         .unwrap_or("00")
@@ -958,6 +958,24 @@ impl Core {
         decode_journal_plan(path, &bytes)
     }
     pub(crate) fn read_original_file_save_plan(&self, expected: &Plan) -> Result<Plan> {
+        let path = self.journal_path(&expected.operation_id, "plan");
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if self.backend.author_fixture().is_some() {
+            return self.decode_original_file_save_plan(
+                &path,
+                expected,
+                &mut std::io::Cursor::new(self.backend.read_bytes(&path)?),
+            );
+        }
+        self.decode_original_file_save_plan(&path, expected, &mut self.backend.open_read(&path)?)
+    }
+
+    fn decode_original_file_save_plan(
+        &self,
+        path: &Path,
+        expected: &Plan,
+        file: &mut (impl Read + std::io::Seek),
+    ) -> Result<Plan> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         struct Metadata {
@@ -970,9 +988,7 @@ impl Core {
                 UiMessage::error_core_original_scope_save_plan_participants_or_receipt_invalid(),
             )
         };
-        let path = self.journal_path(&expected.operation_id, "plan");
-        let mut file = self.backend.open_read(&path)?;
-        let (_, bytes) = hosted::read_qualified_private_record(&mut file, |file| {
+        let (_, bytes) = hosted::read_qualified_private_record(file, |file| {
             let fields = hosted::read_metadata_prefix(
                 file,
                 &[("fileSave", false), ("identity", false)],
@@ -989,7 +1005,7 @@ impl Core {
             Ok(Some(((), 8 * MAX_SOURCE_BYTES + 65536)))
         })?
         .ok_or_else(invalid)?;
-        decode_journal_plan(&path, &bytes)
+        decode_journal_plan(path, &bytes)
     }
     pub(crate) fn stage(&mut self, mut plan: Plan) -> Result<()> {
         if !self.operations.contains_key(&plan.operation_id) && self.resolved(&plan.operation_id)? {
@@ -1564,8 +1580,8 @@ impl Core {
             }
         };
         #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
-        if let Some((bytes, identity)) = guard.read_fixture_source()? {
-            return Ok(Self::observe_recovery_source(plan, bytes, identity));
+        if let Some((bytes, stamp)) = guard.read_fixture_source()? {
+            return Ok(Self::observe_recovery_source(plan, bytes, stamp.identity));
         }
         let mut file = match guard.open_file(false, false) {
             Ok(f) => f,
@@ -1847,6 +1863,10 @@ fn publish_private_record(
     bytes: &[u8],
 ) -> Result<()> {
     let temporary = private_record_stage_path(path);
+    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    if let Some(fixture) = backend.author_fixture() {
+        return fixture.publish_fixture_journal(path, &temporary, bytes);
+    }
     let guard = ParentGuard::acquire(backend, &temporary)?;
     let mut file = guard.open_file(true, true)?;
     file.write_all(bytes)?;

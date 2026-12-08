@@ -163,6 +163,11 @@ impl Core {
     /// The nearest qualified library is a discovery boundary. Observe real
     /// ancestors even when an ordinary open selected only its immediate parent.
     pub(crate) fn capture_file_save_scope(&self, path: &Path) -> Result<QualifiedInputScope> {
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            fixture.verify_fixture_device_source(path)?;
+            return Ok(QualifiedInputScope::DeviceUnassigned);
+        }
         let parent = path.parent().ok_or_else(|| {
             CoreError::new(
                 "invalidPath",

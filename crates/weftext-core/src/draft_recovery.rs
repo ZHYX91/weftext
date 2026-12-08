@@ -840,7 +840,16 @@ impl Core {
         let bytes = encode_draft_record(draft)?;
         let path = self.object_draft_path(identity, &draft.scope)?;
         // Inspect metadata before replacing the one current record.
-        let _ = self.read_draft_record(&path, &draft.scope, &draft.identity)?;
+        let original = self.read_draft_record(&path, &draft.scope, &draft.identity)?;
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            return fixture.store_fixture_draft(
+                &path,
+                original.as_ref().map(|(_, bytes)| bytes.as_slice()),
+                &bytes,
+            );
+        }
+        drop(original);
         private_replace(&self.backend, &path, &bytes)
     }
     pub(super) fn read_draft_record(
@@ -851,6 +860,18 @@ impl Core {
     ) -> Result<Option<(Draft, Vec<u8>)>> {
         #[cfg(all(test, windows))]
         QUALIFIED_DRAFT_READ_CALLS.with(|count| count.set(count.get() + 1));
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            return match fixture.read_fixture_draft(path, MAX_DRAFT_RECORD_BYTES) {
+                Ok(bytes) => self.read_qualified_draft_record(
+                    &mut std::io::Cursor::new(bytes),
+                    scope,
+                    identity,
+                ),
+                Err(error) if error.code == "missing" => Ok(None),
+                Err(error) => Err(error),
+            };
+        }
         let guard = match ParentGuard::acquire(&self.backend, path) {
             Ok(guard) => guard,
             Err(error) if error.code == "missing" => return Ok(None),
@@ -861,7 +882,16 @@ impl Core {
             Err(error) if error.code == "missing" => return Ok(None),
             Err(error) => return Err(error),
         };
-        let Some((metadata, bytes)) = hosted::read_qualified_private_record(&mut file, |file| {
+        self.read_qualified_draft_record(&mut file, scope, identity)
+    }
+
+    fn read_qualified_draft_record(
+        &self,
+        file: &mut (impl Read + std::io::Seek),
+        scope: &QualifiedInputScope,
+        identity: &FileIdentity,
+    ) -> Result<Option<(Draft, Vec<u8>)>> {
+        let Some((metadata, bytes)) = hosted::read_qualified_private_record(file, |file| {
             let metadata = read_draft_metadata(file)?;
             self.validate_original_input_scope(&metadata.scope)?;
             if metadata.scope != *scope || metadata.identity != *identity {

@@ -96,6 +96,8 @@ Select `core_journal_probe` on manual dispatch or use a `test/apple-apfs-core-*`
 
 The fixture gives Core's startup loader read-only access to the selected APFS journal bucket. Lookup by original operation ID reports the Save as pending. Recovery inspection reads the old source, then reads the new source after synchronization and lease reacquisition. Once the original commit has been published and reopened, the same lookup returns the original receipt. The fixture also checks that its reader refuses to record a recovery decision and that the production App entry rejects a nonempty journal.
 
+Use `test/apple-apfs-core-author-*` to select the synthetic author fixture. It opens one ordinary app-private Typst file under the original lease, submits two ordered Drafts, and calls `Core::save_ordered` to publish the Plan, body, observation and commit. A cold reopen checks the original receipt and body by operation ID. Draft replacement requires the volume's `RENAME_SWAP` capability and retains the previous object at the fixture's staging name. This entry permits one private file and one selected operation ID. Production App and managed library Note authoring require separate acceptance. [Apple swap rename capability](https://developer.apple.com/documentation/foundation/urlresourcevalues/volumesupportsswaprenaming)
+
 ```sh
 WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/absolute/path/to/probe-output" cargo test --locked -p weftext-core --features apple-settled-read --lib \
   journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen \

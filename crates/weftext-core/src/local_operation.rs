@@ -383,15 +383,13 @@ impl Core {
         };
         self.validate_current_file_save_scope(scope, &path)?;
         let guard = ParentGuard::acquire(&self.backend, &path)?;
-        let file = guard.open_file(false, false)?;
-        if stamp(&file)?.identity != identity {
+        if guard.original_delivery_identity()? != identity {
             return Err(CoreError::new(
                 "committedResultUnavailable",
                 UiMessage::error_core_local_operation_saved_path_now_names_another_physical_object(
                 ),
             ));
         }
-        drop(file);
         drop(guard);
         let document = self.open(&path, root)?;
         let reopened = &self.sessions[&document.session_id];

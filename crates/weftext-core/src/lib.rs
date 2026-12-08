@@ -938,6 +938,10 @@ impl Core {
         self.backend.check_path(&root)?;
         self.actor_library_for_root(&root)?;
         let guard = ParentGuard::acquire(&self.backend, path)?;
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some((bytes, observed)) = guard.read_fixture_source()? {
+            return Ok((root, bytes, observed));
+        }
         let mut file = guard.open_file(false, false)?;
         let bytes = read_source(&mut file)?;
         Ok((root, bytes, stamp(&file)?))
@@ -1408,6 +1412,16 @@ impl Core {
         input_revision: Option<(u64, String)>,
         guarded_parent: Option<ParentGuard>,
     ) -> Result<SaveOutcome> {
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            fixture.verify_fixture_save(
+                &request.operation_id,
+                restore.is_none()
+                    && input_revision
+                        .as_ref()
+                        .is_some_and(|(_, source)| source == &request.source),
+            )?;
+        }
         self.check_actor_session(&request.session_id)?;
         valid_operation_id(&request.operation_id)?;
         self.check_attempt_not_cancelled(&request.operation_id)?;
@@ -1618,9 +1632,8 @@ impl Core {
             restore.as_ref(),
             &frozen_data,
         )?;
-        let mut file = guard.open_file(true, false)?;
-        let before = read_source(&mut file)?;
-        let current_stamp = stamp(&file)?;
+        let mut file = SaveTarget::open(&guard)?;
+        let (before, current_stamp) = file.read_original()?;
         if current_stamp != session.stamp || before != session.bytes {
             return Err(CoreError::conflict(
                 UiMessage::error_source_changed_outside_session(),
@@ -1666,11 +1679,11 @@ impl Core {
         #[cfg(all(test, windows))]
         hosted::definition_test_failpoint("saveStaged")?;
         if plan.before.as_ref() != Some(&plan.after) {
-            write_source(&mut file, &plan.after)?;
+            file.write(&plan.after)?;
         }
         #[cfg(all(test, windows))]
         hosted::definition_test_failpoint("sourceWritten")?;
-        let new_stamp = stamp(&file)?;
+        let new_stamp = file.stamp()?;
         self.record_observation(
             &plan.operation_id,
             &session.path,
@@ -1759,6 +1772,13 @@ impl Core {
         request: SaveAsRequest,
         input_revision: Option<u64>,
     ) -> Result<SaveOutcome> {
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if self.backend.author_fixture().is_some() {
+            return Err(CoreError::new(
+                "unsupportedPlatform",
+                UiMessage::error_core_backend_descriptor_authority_required(),
+            ));
+        }
         self.check_actor_session(&request.session_id)?;
         valid_operation_id(&request.operation_id)?;
         self.check_attempt_not_cancelled(&request.operation_id)?;
@@ -2105,6 +2125,98 @@ fn read_source(file: &mut (impl Read + Seek)) -> Result<Vec<u8>> {
     check_size(&bytes)?;
     Ok(bytes)
 }
+
+enum SaveTarget<'guard> {
+    Open {
+        file: backend::BoundFile,
+        _parent: &'guard ParentGuard,
+    },
+    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    DarwinFixture {
+        file: weftext_enrollment::DarwinApfsWriteQualification<'guard>,
+        identities: (
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+        ),
+    },
+}
+
+impl<'guard> SaveTarget<'guard> {
+    fn open(parent: &'guard ParentGuard) -> Result<Self> {
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some((file, identities)) = parent.open_fixture_source_writer()? {
+            return Ok(Self::DarwinFixture { file, identities });
+        }
+        Ok(Self::Open {
+            file: parent.open_file(true, false)?,
+            _parent: parent,
+        })
+    }
+
+    fn read_original(&mut self) -> Result<(Vec<u8>, FileStamp)> {
+        match self {
+            Self::Open { file, .. } => Ok((read_source(file)?, stamp(file)?)),
+            #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+            Self::DarwinFixture { file, identities } => {
+                let leaf = identities.1;
+                file.with_original_contents(*identities, |file| {
+                    let before = file.size_and_modified()?;
+                    let bytes = read_source(file)?;
+                    let (size, modified) = file.size_and_modified()?;
+                    if before != (size, modified) || size != bytes.len() as u64 {
+                        return Err(CoreError::conflict(
+                            UiMessage::error_source_changed_outside_session(),
+                            &bytes,
+                        ));
+                    }
+                    Ok((
+                        bytes,
+                        FileStamp {
+                            identity: FileIdentity::DarwinApfs(leaf),
+                            modified,
+                            size,
+                        },
+                    ))
+                })
+            }
+        }
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        match self {
+            Self::Open { file, .. } => write_source(file, bytes),
+            #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+            Self::DarwinFixture { file, identities } => {
+                file.with_original_contents(*identities, |file| {
+                    write_source_contents(file, bytes, |file, len| {
+                        file.set_len(len)?;
+                        file.sync_all()?;
+                        Ok(())
+                    })
+                })
+            }
+        }
+    }
+
+    fn stamp(&mut self) -> Result<FileStamp> {
+        match self {
+            Self::Open { file, .. } => stamp(file),
+            #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+            Self::DarwinFixture { file, identities } => {
+                let leaf = identities.1;
+                file.with_original_contents(*identities, |file| {
+                    let (size, modified) = file.size_and_modified()?;
+                    Ok(FileStamp {
+                        identity: FileIdentity::DarwinApfs(leaf),
+                        modified,
+                        size,
+                    })
+                })
+            }
+        }
+    }
+}
+
 fn write_source(file: &mut backend::BoundFile, bytes: &[u8]) -> Result<()> {
     write_source_contents(file, bytes, |file, len| {
         file.set_len(len)?;

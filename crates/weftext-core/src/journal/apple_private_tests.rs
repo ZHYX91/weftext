@@ -278,3 +278,161 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
         "APFS Core journal original operation {id}: reopened original Plan, updated source and commit; collision preserved original bytes"
     );
 }
+
+#[test]
+#[ignore = "requires the existing macOS APFS probe's fresh synthetic fixture directory"]
+fn scoped_apfs_ordered_save_reopens_original_draft_and_receipt() {
+    let output = PathBuf::from(
+        std::env::var_os("WEFTEXT_APFS_PRIVATE_PROFILE_RUN").expect("explicit APFS probe run"),
+    );
+    assert!(output.is_absolute());
+    let id = fresh();
+    let support_path = output.join("fixtures").join(format!("core-author-{id}"));
+    let profile_name = OsStr::new("private");
+    let profile = support_path.join(profile_name);
+    create_private_directory(&support_path).unwrap();
+    create_private_directory(&profile).unwrap();
+    for name in PRIVATE_PROFILE_DIRECTORIES {
+        create_private_directory(&profile.join(name)).unwrap();
+    }
+    let source_name = OsStr::new("Ordinary.typ");
+    let path = profile.join(source_name);
+    let before = "Synthetic Typst saved base before the original ordered change.\n";
+    let interim = "First acknowledged draft.\n";
+    let after = "Final Typst.\n";
+    create_fixture_file(&path, before.as_bytes()).unwrap();
+    create_fixture_file(&profile.join("instance.lock"), b"").unwrap();
+    create_private_directory(journal_record_path(&profile, &id, "plan").parent().unwrap()).unwrap();
+    let support =
+        DarwinApfsReadDirectory::from_authorized_descriptor(File::open(support_path).unwrap())
+            .unwrap();
+    let lease = || {
+        support
+            .lease_existing_profile(profile_name, JOURNAL_BUCKET_LIMIT)
+            .unwrap()
+    };
+    let original = lease();
+    let identities = original
+        .qualify_existing_file_for_write(source_name)
+        .unwrap()
+        .recheck()
+        .unwrap();
+    let open = |lease| {
+        let backend =
+            BackendContext::apple_author_fixture(lease, &id, source_name, identities).unwrap();
+        Core::open_profile(&profile, backend, ProfileAdmission::SettledRead).unwrap()
+    };
+    let mut core = open(original);
+    let doc = core.open(&path, None).unwrap();
+    assert_eq!(doc.source, before);
+    assert_eq!(doc.kind, "ordinary");
+    assert_eq!(
+        core.sessions[&doc.session_id].stamp.identity,
+        FileIdentity::DarwinApfs(identities.1)
+    );
+
+    let final_input_id = fresh();
+    for (revision, source, input_id) in [(1, interim, fresh()), (2, after, final_input_id.clone())]
+    {
+        assert!(matches!(
+            core.persist_draft_ordered(DraftInputRequest {
+                session_id: doc.session_id.clone(),
+                source: source.into(),
+                input_revision: revision,
+                input_id: input_id.clone(),
+                base_id: Some(doc.base_id.clone()),
+                retained_base_source: None,
+            })
+            .unwrap(),
+            DocumentDraftEvidence::AuthorDraft
+        ));
+        let draft = core
+            .current_session_draft(&doc.session_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(draft.source, source);
+        assert_eq!(draft.base_source, before);
+        assert_eq!(draft.input_id.as_deref(), Some(input_id.as_str()));
+    }
+    assert_eq!(
+        support
+            .lease_existing_profile(profile_name, JOURNAL_BUCKET_LIMIT)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        core.local_operation_status(&id).unwrap()["status"],
+        "unknown"
+    );
+    let request = SaveRequest {
+        session_id: doc.session_id.clone(),
+        base_id: doc.base_id,
+        source: after.into(),
+        operation_id: id.clone(),
+    };
+    assert_eq!(
+        core.save(request.clone()).unwrap_err().code,
+        "unsupportedPlatform"
+    );
+    let mut different_operation = request.clone();
+    different_operation.operation_id = fresh();
+    assert_eq!(
+        core.save_ordered(different_operation, 2).unwrap_err().code,
+        "unsupportedPlatform"
+    );
+    assert!(core.operations.is_empty());
+    let saved = core.save_ordered(request.clone(), 2).unwrap();
+    assert!(saved.recovery_issue.is_none(), "{:?}", saved.recovery_issue);
+    assert_eq!(
+        core.save_ordered(request, 2).unwrap().receipt,
+        saved.receipt
+    );
+    let staged = &core.operations[&id];
+    assert_eq!(staged.before.as_deref(), Some(before.as_bytes()));
+    let participant = staged.file_save.as_ref().unwrap();
+    assert_eq!(
+        participant.author_input_id.as_deref(),
+        Some(final_input_id.as_str())
+    );
+    assert_eq!(participant.input_revision, 2);
+    assert_eq!(
+        participant.parent_identity,
+        FileIdentity::DarwinApfs(identities.0)
+    );
+    assert_eq!(core.commit_sequence(&id).unwrap(), 1);
+    let draft = core
+        .current_session_draft(&doc.session_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(draft.role, crate::draft_recovery::DraftRole::CommittedBaseline { operation_id } if operation_id == id)
+    );
+    drop(core);
+
+    let mut reopened = open(lease());
+    let fact = reopened.local_operation_status(&id).unwrap();
+    assert_eq!(fact["status"], "committed");
+    assert_eq!(fact["baseId"], saved.receipt.base_id);
+    assert_eq!(reopened.commit_sequence(&id).unwrap(), 1);
+    let (saved_source, doc) = reopened.reopen_local_save(&id).unwrap();
+    assert_eq!(saved_source, after);
+    assert_eq!(doc.source, after);
+    assert!(doc.recovered_draft.is_none());
+    let stamp = reopened.sessions[&doc.session_id].stamp.clone();
+    assert_eq!(stamp.identity, FileIdentity::DarwinApfs(identities.1));
+    assert_eq!(
+        reopened
+            .accepted_revision(&operations::CapturedFile {
+                path: doc.path,
+                bytes: after.as_bytes().into(),
+                stamp,
+            })
+            .unwrap(),
+        saved.receipt.revision_id
+    );
+    println!(
+        "APFS Core journal original operation {id}: ordered Draft, source, observation and commit verified on the original private APFS object"
+    );
+}

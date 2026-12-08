@@ -96,6 +96,8 @@ Core 的持久身份格式用 `darwinApfs` 标签保存经过资格核验的卷 
 
 夹具用明确选定的只读资格把原 APFS 日志分桶交给 Core 的启动加载器。Core 按原号报告未决 Save，恢复检查先读到旧正文，正文同步重开后读到新正文。原 commit 发布并重开后，原号查询返回同一保存回执。夹具也验证同一读者拒绝写入恢复决议，生产 App 入口拒绝打开非空日志。
 
+使用 `test/apple-apfs-core-author-*` 可单独选择合成作者夹具。它以同一原租约打开一份应用私有普通 Typst 文件，提交两次有序 Draft，再由 `Core::save_ordered` 发布 Plan、正文、观察记录和 commit。冷重开按原号核对回执与正文。替换 Draft 时，只有卷明确支持 `RENAME_SWAP` 才交换两个受核对对象，上一份保留在合成夹具的暂存名下。此入口只允许一份私有文件和一个指定操作号。生产 App 和受管库 Note 的作者入口继续各自验收。 [Apple 交换重命名能力](https://developer.apple.com/documentation/foundation/urlresourcevalues/volumesupportsswaprenaming)
+
 ```sh
 WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-core --features apple-settled-read --lib \
   journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen \

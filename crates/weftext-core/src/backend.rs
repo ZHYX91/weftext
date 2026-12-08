@@ -398,6 +398,33 @@ impl BackendContext {
         })
     }
 
+    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    pub(crate) fn apple_author_fixture(
+        original: weftext_enrollment::DarwinApfsReadLease,
+        operation_id: &str,
+        source: &std::ffi::OsStr,
+        identities: (
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+        ),
+    ) -> Result<Self> {
+        Ok(Self {
+            apple: std::sync::Arc::new(darwin_settled::SettledRead::admit_author_fixture(
+                original,
+                operation_id,
+                source,
+                identities,
+            )?),
+        })
+    }
+
+    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    pub(crate) fn author_fixture(&self) -> Option<&darwin_settled::SettledRead> {
+        self.apple
+            .is_author_fixture()
+            .then_some(self.apple.as_ref())
+    }
+
     #[cfg(all(
         any(target_os = "macos", target_os = "ios"),
         feature = "apple-settled-read"
@@ -433,6 +460,10 @@ impl BackendContext {
     }
     pub(crate) fn create_private_directory(&self, path: &Path) -> Result<()> {
         self.check_path(path)?;
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if self.apple.has_fixture_bucket(path) {
+            return Ok(());
+        }
         #[cfg(target_os = "linux")]
         {
             platform::create_private_directory(&self.root, path)
@@ -2744,6 +2775,17 @@ pub(crate) use platform::{
     MultiNamespaceGuard, NamespaceGuard, ParentGuard, attributes, file_coordinates,
     publish_private_create, publish_private_replace, stamp,
 };
+impl ParentGuard {
+    pub(crate) fn original_delivery_identity(&self) -> Result<FileIdentity> {
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some((_, observed)) = self.read_fixture_source()? {
+            return Ok(observed.identity);
+        }
+        let file = self.open_file(false, false)?;
+        Ok(stamp(&file)?.identity)
+    }
+}
+
 impl MultiNamespaceGuard {
     /// Translate only an address through this acquisition's original retained
     /// names. A moved handle's new location must never redefine the expected
