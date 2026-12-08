@@ -20,7 +20,7 @@ import { openSyncPanel } from "./sync-panel";
 import { createLibraryTrashController } from "./library-trash";
 import { mountMediaViewer, mountResourceViewer } from "./media-viewer";
 import { decodeResourceList } from "./media-wire";
-import type { ResourceOpenTarget } from "./media-selection";
+import { resourceOpenError, type ResourceOpenTarget } from "./media-selection";
 import { matchesPdfCitationText, type PdfCitationLocation, type PdfTextRange } from "./pdf-citation";
 import "./media-viewer.css";
 import { DataPanel, type DocumentBasis, type PanelHost, type SourcePatch } from "./data-panel";
@@ -497,8 +497,9 @@ export class WorkspaceTools {
         filterLabel.append(filter, uiTextNode(uiMessage("pdfEvidence.filterExactTextRange")));
         filterLabel.hidden = true;
         status.setAttribute("role", "status");
-        let selectedText: PdfTextRange | null = null;
+        let selectedText: PdfTextRange | null = null, citationActivation = 0;
         let loadedCitations: { complete: boolean; items: { row: HTMLElement; location: PdfCitationLocation | null }[] } | null = null;
+        let materialUnavailable: UiText | null = null;
         const paintCitations = () => {
             filterLabel.hidden = !selectedText || !loadedCitations;
             if (!loadedCitations) return;
@@ -516,11 +517,12 @@ export class WorkspaceTools {
             citationGeneration++;
             loadedCitations = null;
             rows.replaceChildren();
-            setUiText(status, "");
+            setUiText(status, materialUnavailable ?? "");
             setUiText(coverage, "");
             paintCitations();
         };
-        filter.onchange = paintCitations;
+        filter.onchange = () => { citationActivation++; paintCitations(); };
+        const listResources = async (sessionId: string) => decodeResourceList(await api("/api/resources/list", { sessionId }));
         const controller = mountResourceViewer(container, {
             context: () => ({ sessionId: documentBasis.sessionId }),
             pageChanged: index => {
@@ -533,11 +535,13 @@ export class WorkspaceTools {
             },
             pdfTextSelectionChanged: (index, range) => {
                 if (pageLoading || index !== pageIndex) return;
+                if (filter.checked && (selectedText?.from !== range?.from || selectedText?.to !== range?.to))
+                    citationActivation++;
                 selectedText = range;
                 if (!range) filter.checked = false;
                 paintCitations();
             },
-            list: async (sessionId) => decodeResourceList(await api("/api/resources/list", { sessionId })),
+            list: listResources,
             read: (sessionId, resource, revision) => apiBlob("/api/resources/read", { sessionId, resource, revision }),
             insertCitation: writing && insertion && this.host.canEditSource() ? async source => {
                 if (inserted) throw new UiError(uiMessage("pdfEvidence.alreadyInserted"));
@@ -550,19 +554,21 @@ export class WorkspaceTools {
         setUiText(summary, uiMessage("pdfEvidence.citingNotes"));
         citations.append(summary, filterLabel, rows, coverage, status);
         const loadCitations = async () => {
-            if (!citations.open || pageLoading) return;
+            if (!citations.open || pageLoading || materialUnavailable) return;
             const ticket = ++citationGeneration;
+            const citationPage = pageIndex;
             const current = () => ticket === citationGeneration && dialog.open && citations.open;
             try {
                 const result = await api<{ complete: boolean; hits: {entityKey:string; sourceHash:string; label:string; from:number; to:number; excerpt:string; location:PdfCitationLocation | null}[] }>("/api/knowledge/resource-citations",
-                    {sessionId:documentBasis.sessionId, resource:target.resource, revision:target.revision, pageIndex});
+                    {sessionId:documentBasis.sessionId, resource:target.resource, revision:target.revision, pageIndex:citationPage});
                 if (!current()) return;
                 rows.replaceChildren();
                 loadedCitations = { complete: result.complete, items: [] };
                 for (const hit of result.hits) {
                     const row = document.createElement("div");
                     const link = this.button(hit.label, async () => {
-                        const stillCurrent = () => current() && row.isConnected && !row.hidden;
+                        const activation = ++citationActivation;
+                        const stillCurrent = () => activation === citationActivation && current() && row.isConnected && !row.hidden;
                         if (!stillCurrent()) return;
                         const receipt = await this.host.openResolved(() => api<OpenedDocument>("/api/data/open", {root:documentBasis.root,entityKey:hit.entityKey}), {
                             current: stillCurrent,
@@ -573,6 +579,28 @@ export class WorkspaceTools {
                                     || !sourceBoundary(opened.source, hit.from) || !sourceBoundary(opened.source, hit.to)
                                     || await sourceDigest(opened.source) !== hit.sourceHash)
                                     throw new UiError(uiMessage("queryHit.changed"));
+                                if (!stillCurrent()) return;
+                                // A saved note can still contain this link after the material changes.
+                                // Recheck only this owner's manifest before adopting the note.
+                                const list = await listResources(documentBasis.sessionId).catch(error => {
+                                    if (stillCurrent()) setUiText(status, errorUiText(error));
+                                    throw error;
+                                });
+                                if (!stillCurrent()) return;
+                                const material = list.resources.find(resource => resource.resource === target.resource);
+                                let error = material ? resourceOpenError({
+                                    resource: target.resource, revision: target.revision, pageIndex: citationPage,
+                                    rectangle: hit.location?.rectangle, textRange: hit.location?.textRange,
+                                }, material) : uiMessage("media.resourceOutsideAuthorizedManifest");
+                                if (!error && material?.currentness !== "accepted")
+                                    error = uiMessage("mediaSelection.resourceIdentityChanged");
+                                if (!error && hit.location?.pageIndex !== citationPage)
+                                    error = uiMessage("mediaSelection.exactPdfPageUnavailable");
+                                if (error) {
+                                    materialUnavailable = error;
+                                    clearCitations();
+                                    throw new UiError(error);
+                                }
                             },
                         });
                         if (!stillCurrent() || !receipt?.isCurrent()) return;
