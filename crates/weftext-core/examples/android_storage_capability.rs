@@ -10,7 +10,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use weftext_core::android_storage::{
     AndroidExtIdentity, AndroidFixturePublication, AndroidOriginalDirectory, AndroidPrivateStorage,
-    AndroidPublicationError, AndroidStorageToken,
+    AndroidPublicationError, AndroidStorageToken, exercise_original_journal,
 };
 
 const FIXTURE: &CStr = c"weftext-core-capability-fixture";
@@ -651,5 +651,11 @@ pub unsafe extern "system" fn Java_org_weftext_android_storage_NativeCoreStorage
     }
     // SAFETY: the test holds the ParcelFileDescriptor through this call.
     let root = unsafe { BorrowedFd::borrow_raw(root_fd) };
-    exercise_publication(root).err().unwrap_or(0)
+    if let Err(stage) = exercise_publication(root) {
+        return stage;
+    }
+    match checked(root.try_clone_to_owned(), 60) {
+        Ok(original) => exercise_original_journal(original),
+        Err(stage) => stage,
+    }
 }

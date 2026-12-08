@@ -67,6 +67,15 @@ impl Core {
     /// Raw file-save fact reader. Hosted callers must first verify their actor,
     /// resource and original library binding; it needs no old live Session.
     pub(crate) fn validate_file_save_plan(&self, plan: &journal::Plan) -> Result<()> {
+        Self::validate_file_save_plan_with_scope(plan, |scope, path| {
+            self.validate_original_file_save_scope(scope, path)
+        })
+    }
+
+    pub(crate) fn validate_file_save_plan_with_scope(
+        plan: &journal::Plan,
+        validate_scope: impl FnOnce(&QualifiedInputScope, &Path) -> Result<()>,
+    ) -> Result<()> {
         if !matches!(plan.kind.as_str(), "save" | "saveAs") || plan.transaction.is_some() {
             return Err(CoreError::new(
                 "operationConflict",
@@ -122,7 +131,7 @@ impl Core {
                 UiMessage::error_core_original_scope_save_frozen_fingerprint_differs(),
             ));
         }
-        self.validate_original_file_save_scope(&data.scope, Path::new(&plan.path))?;
+        validate_scope(&data.scope, Path::new(&plan.path))?;
         if let Some(workspace) = &plan.workspace_id
             && !matches!(&data.scope, QualifiedInputScope::Library { binding } if &binding.workspace_id == workspace)
         {

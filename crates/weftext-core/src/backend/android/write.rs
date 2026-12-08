@@ -1,12 +1,48 @@
 use super::*;
+use std::io::Write;
 
-struct WriteParent<'owner> {
+pub(super) struct WriteParent<'owner> {
     original: AndroidOriginalDirectory<'owner>,
     route: &'owner Path,
     identity: AndroidExtIdentity,
 }
 
-impl WriteParent<'_> {
+impl<'owner> WriteParent<'owner> {
+    pub(super) fn bind(
+        directory: &AndroidOriginalDirectory<'owner>,
+        route: &'owner Path,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            original: AndroidOriginalDirectory {
+                directory: directory.directory.try_clone()?,
+                owner: directory.owner,
+                token: directory.token,
+            },
+            route,
+            identity: directory.ext_identity()?,
+        })
+    }
+
+    pub(super) fn create_stage(
+        &self,
+        leaf: &CStr,
+        token: AndroidStorageToken,
+        bytes: &[u8],
+    ) -> io::Result<AndroidOriginalFile<'owner>> {
+        self.verify()?;
+        let original = &self.original;
+        let mut file = original.owner.create_file(&original.directory, leaf)?;
+        create::set_token(&file, token.0)?;
+        file.write_all(bytes)?;
+        let staged = original.owner.open_original_file_from(
+            &original.directory,
+            OsStr::from_bytes(leaf.to_bytes()),
+            token,
+        )?;
+        require_same_file(&staged.file, &file)?;
+        Ok(staged)
+    }
+
     fn verify(&self) -> io::Result<()> {
         require_identity(self.original.ext_identity()?, self.identity)?;
         let current = self
@@ -17,7 +53,7 @@ impl WriteParent<'_> {
     }
 }
 
-struct HeldWrite<'owner> {
+pub(super) struct HeldWrite<'owner> {
     parent: WriteParent<'owner>,
     read: File,
     write: File,
@@ -27,7 +63,7 @@ struct HeldWrite<'owner> {
 }
 
 impl<'owner> HeldWrite<'owner> {
-    fn open_existing(
+    pub(super) fn open_existing(
         parent: WriteParent<'owner>,
         leaf: &CStr,
         original: &AndroidOriginalFile<'_>,
@@ -76,7 +112,31 @@ impl<'owner> HeldWrite<'owner> {
         Ok(())
     }
 
-    fn publish(&mut self, destination: &CStr) -> Result<(), AndroidPublicationError> {
+    pub(super) fn identities(&self) -> (crate::FileIdentity, crate::FileIdentity) {
+        (
+            self.parent.identity.for_original_journal(),
+            self.identity.for_original_journal(),
+        )
+    }
+
+    pub(super) fn with_original_contents<T>(
+        &mut self,
+        expected_parent: &crate::FileIdentity,
+        expected_source: &crate::FileIdentity,
+        action: impl FnOnce(&mut File) -> crate::Result<T>,
+    ) -> crate::Result<T> {
+        if &self.parent.identity.for_original_journal() != expected_parent
+            || &self.identity.for_original_journal() != expected_source
+        {
+            return Err(denied("Android original journal identities changed").into());
+        }
+        self.verify_at(&self.leaf)?;
+        let value = action(&mut self.write)?;
+        self.verify_at(&self.leaf)?;
+        Ok(value)
+    }
+
+    pub(super) fn publish(&mut self, destination: &CStr) -> Result<(), AndroidPublicationError> {
         self.verify_at(&self.leaf)
             .map_err(AndroidPublicationError::BeforeRename)?;
         self.write
@@ -145,15 +205,7 @@ impl<'owner> AndroidFixturePublication<'owner> {
         staged: &AndroidOriginalFile<'_>,
     ) -> io::Result<Self> {
         let route = Path::new("weftext-core-publication-fixture/profile");
-        let parent = WriteParent {
-            original: AndroidOriginalDirectory {
-                directory: directory.directory.try_clone()?,
-                owner: directory.owner,
-                token: directory.token,
-            },
-            route,
-            identity: directory.ext_identity()?,
-        };
+        let parent = WriteParent::bind(directory, route)?;
         let held = HeldWrite::open_existing(parent, c"staged.typ", staged)?;
         // SAFETY: the fixture observes the flags of the original live write FD.
         let flags = unsafe { libc::fcntl(held.write.as_raw_fd(), libc::F_GETFL) };

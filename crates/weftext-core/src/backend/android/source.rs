@@ -67,11 +67,7 @@ impl AndroidEmptyJournalProfile {
         selection: AndroidOriginalSourceSelection,
     ) -> io::Result<AndroidOriginalSource> {
         self.verify()?;
-        // SAFETY: profile owns this originally qualified lock FD for the
-        // entire lifetime of the source reader.
-        if unsafe { libc::flock(self.instance.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        lock_exclusive(&self.instance)?;
         let leaf = name_component(selection.leaf.as_bytes())?;
         if selection.leaf.to_str().is_none()
             || Path::new(&selection.leaf)

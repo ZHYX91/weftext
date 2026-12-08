@@ -301,6 +301,11 @@ pub enum RecoveryIdentity {
         #[serde(rename = "objectId")]
         object_id: String,
     },
+    AndroidExt {
+        device: String,
+        inode: String,
+        generation: u32,
+    },
     #[serde(skip)]
     AndroidPrivate,
 }
@@ -328,6 +333,16 @@ impl From<&FileIdentity> for RecoveryIdentity {
             FileIdentity::DarwinApfs(identity) => Self::DarwinApfs {
                 volume_uuid: identity.volume_uuid(),
                 object_id: identity.object_id().to_string(),
+            },
+            FileIdentity::AndroidExt {
+                device,
+                inode,
+                generation,
+                ..
+            } => Self::AndroidExt {
+                device: device.to_string(),
+                inode: inode.to_string(),
+                generation: *generation,
             },
             FileIdentity::AndroidPrivate { .. } => Self::AndroidPrivate,
         }
@@ -388,7 +403,11 @@ struct CommitRecord {
     commit_sequence: u64,
 }
 
-fn encode_original_commit(plan: &Plan, sequence: u64, saved_at: Option<u64>) -> Result<Vec<u8>> {
+pub(crate) fn encode_original_commit(
+    plan: &Plan,
+    sequence: u64,
+    saved_at: Option<u64>,
+) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&serde_json::json!({
         "operationId": plan.operation_id,
         "fingerprint": plan.fingerprint,
@@ -400,7 +419,7 @@ fn encode_original_commit(plan: &Plan, sequence: u64, saved_at: Option<u64>) -> 
     }))?)
 }
 
-fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
+pub(crate) fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
     let plan: Plan = serde_json::from_slice(bytes)?;
     valid_operation_id(&plan.operation_id)?;
     if path.file_name().and_then(|n| n.to_str())
@@ -1847,14 +1866,14 @@ fn publish_private_record(
     Ok(())
 }
 
-fn journal_record_path(profile: &Path, id: &str, suffix: &str) -> PathBuf {
+pub(crate) fn journal_record_path(profile: &Path, id: &str, suffix: &str) -> PathBuf {
     profile
         .join("journal")
         .join(journal_bucket(id))
         .join(format!("{id}.{suffix}.json"))
 }
 
-fn private_record_stage_path(path: &Path) -> PathBuf {
+pub(crate) fn private_record_stage_path(path: &Path) -> PathBuf {
     path.with_extension(format!("{}.pending", fresh()))
 }
 

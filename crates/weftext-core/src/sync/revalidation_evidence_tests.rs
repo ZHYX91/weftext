@@ -703,7 +703,9 @@ fn registered_directory_requires_its_original_marker_scope_and_physical_cut() {
     match identity {
         crate::FileIdentity::Windows { index, .. } => *index ^= 1,
         crate::FileIdentity::Linux { handle, .. } => handle[0] ^= 1,
-        crate::FileIdentity::AndroidPrivate { .. } | crate::FileIdentity::DarwinApfs(_) => {
+        crate::FileIdentity::AndroidPrivate { .. }
+        | crate::FileIdentity::AndroidExt { .. }
+        | crate::FileIdentity::DarwinApfs(_) => {
             panic!("sync fixture requires a Windows or Linux identity")
         }
     }

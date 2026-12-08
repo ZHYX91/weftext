@@ -17,6 +17,20 @@ pub struct AndroidExtIdentity {
     token: AndroidStorageToken,
 }
 
+#[cfg(feature = "android-storage-fixture")]
+impl AndroidExtIdentity {
+    pub(super) fn for_original_journal(self) -> crate::FileIdentity {
+        crate::FileIdentity::AndroidExt {
+            uid: self.uid,
+            device: self.device,
+            inode: self.inode,
+            generation: self.generation,
+            directory: self.kind == Kind::Directory,
+            token: self.token.0,
+        }
+    }
+}
+
 impl AndroidOriginalDirectory<'_> {
     /// Observe the held directory using the ext-family inode generation ABI.
     pub fn ext_identity(&self) -> io::Result<AndroidExtIdentity> {

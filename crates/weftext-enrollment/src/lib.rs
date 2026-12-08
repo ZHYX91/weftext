@@ -18,6 +18,16 @@ pub enum PhysicalIdentity {
         handle: Vec<u8>,
     },
     DarwinApfs(DarwinApfsPersistentIdentity),
+    /// Ext-family witness requalified under the original Android private scope.
+    /// The recorded device and inode are meaningful only with the other fields.
+    AndroidExt {
+        uid: u32,
+        device: u64,
+        inode: u64,
+        generation: u32,
+        directory: bool,
+        token: [u8; 16],
+    },
     /// Transient identity inside an app-private Android read lease only.
     #[serde(skip)]
     AndroidPrivate {

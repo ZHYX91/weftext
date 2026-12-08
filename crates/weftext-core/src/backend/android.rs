@@ -14,7 +14,11 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+#[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
+mod create;
 mod identity;
+#[cfg(feature = "android-storage-fixture")]
+mod journal_fixture;
 #[cfg(feature = "android-settled-read")]
 mod provision;
 #[cfg(feature = "android-settled-read")]
@@ -24,6 +28,8 @@ mod source;
 #[cfg(feature = "android-storage-fixture")]
 mod write;
 pub use identity::AndroidExtIdentity;
+#[cfg(feature = "android-storage-fixture")]
+pub use journal_fixture::exercise_original_journal;
 #[cfg(feature = "android-settled-read")]
 pub use provision::AndroidAppOriginal;
 #[cfg(feature = "android-settled-read")]
@@ -91,10 +97,7 @@ impl AndroidPrivateStorage {
         {
             return Err(denied("The reopened Android lease directory changed"));
         }
-        // SAFETY: root owns the live FD and retains it until the lease ends.
-        if unsafe { libc::flock(root.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        lock_exclusive(&root)?;
         Ok(Self { root, uid, mount })
     }
 
@@ -414,6 +417,14 @@ fn require_same_file(current: &File, original: &File) -> io::Result<()> {
     let original = original.metadata()?;
     if current.dev() != original.dev() || current.ino() != original.ino() {
         return Err(denied("The enrolled Android storage object changed"));
+    }
+    Ok(())
+}
+
+fn lock_exclusive(file: &File) -> io::Result<()> {
+    // SAFETY: the caller retains the original file throughout the lease.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
 }

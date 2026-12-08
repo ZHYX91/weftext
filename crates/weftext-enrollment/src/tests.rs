@@ -63,6 +63,28 @@ fn android_private_identity_cannot_enter_durable_records() {
 }
 
 #[test]
+fn android_ext_journal_identity_retains_generation_and_exact_inode() {
+    let identity = PhysicalIdentity::AndroidExt {
+        uid: 10209,
+        device: 65070,
+        inode: u64::MAX,
+        generation: 2572693422,
+        directory: true,
+        token: [5; 16],
+    };
+    let encoded = serde_json::to_value(&identity).unwrap();
+    assert_eq!(encoded["platform"], "androidExt");
+    assert_eq!(encoded["inode"].as_u64(), Some(u64::MAX));
+    assert_eq!(
+        serde_json::from_value::<PhysicalIdentity>(encoded.clone()).unwrap(),
+        identity
+    );
+    let mut incomplete = encoded;
+    incomplete.as_object_mut().unwrap().remove("generation");
+    assert!(serde_json::from_value::<PhysicalIdentity>(incomplete).is_err());
+}
+
+#[test]
 fn workspace_json_policy_preserves_maximum_exact_decimal_integer() {
     let value: serde_json::Value = serde_json::from_str("9007199254740991.0").unwrap();
     assert_eq!(value.as_f64(), Some(9_007_199_254_740_991.0));
