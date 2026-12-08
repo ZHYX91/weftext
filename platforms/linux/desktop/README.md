@@ -20,6 +20,14 @@ A controlled launcher that knows the note's actual workspace and node identities
 
 Ctrl+S in the verified managed window submits the original file Save. An uncertain delivery is checked by its original operation ID. Hosted Ubuntu verified ordinary Save and reopen with the same physical file, and separately entered the editor through a native recovery window after an actual interrupted Save. The tests cover one enrolled note. Native IME and assistive technology retain separate acceptance. [GTK Save](https://github.com/ZHYX91/weftext/actions/runs/47005164066) · [GTK recovery](https://github.com/ZHYX91/weftext/actions/runs/47006697455)
 
+An enrolled deployment can select a personal directory inside its controlled root. Run the following as the original service identity in its qualified graphical session.
+
+```bash
+weftext-gtk-viewer /absolute/controlled/personal-profile /absolute/enrollment.json /absolute/broker-policy.json --personal-library
+```
+
+The launcher uses sibling `core/` and `library/` directories under the personal directory. On first launch, one Core creation transaction creates the library and its ordinary Typst home note at `library/library.typ`. Reopening uses the retained creation record and the same physical home note. Interrupted creation can continue when the original Plan still qualifies. An occupied destination preserves existing files. A pending Save for the home note opens the native recovery window described above. Startup requires the actual enrollment and broker. Linux home directories outside an enrolled root still lack a qualified write backend.
+
 On a Linux candidate build host with GTK4 and WebKitGTK 6 development libraries, use `bash platforms/linux/desktop/build.sh /absolute/new-build-output`. Run the resulting `weftext-gtk-viewer` in the service-owned graphical session with absolute profile, enrollment, worker policy, managed note and library root arguments, in that order. The WebProcess extension must stay beside the binary under `web-process-extensions`. This build entry produces a testable viewer candidate. Distribution and the target graphical environment require separate acceptance.
 
 ## Reproduce hosted acceptance from one revision
@@ -29,7 +37,7 @@ In the original repository’s [Linux controlled service acceptance](../../../.g
 - `viewer` checks the real managed Typst projection and broker Render, refusal of a direct write and an outside-root Open, and rejection of foreign navigation. The first open and reopen use separate displays owned by the enrolled service UID.
 - `draft` checks that closing and reopening one managed note recovers the exact Draft while preserving every byte of the original file.
 - `managed-save` checks one normal source Save, reopening with the same bytes, and the physical identity of the original file.
-- `installed` builds one release Debian package and checks the archive, apt installation, dpkg ownership, and installed payload digests. The default viewer and managed Save use the same installation, enrolled synthetic profile and broker, with a separate display session for each case. The job checks that the default window receives an App reply and closes normally, then verifies that Ctrl+S writes the expected bytes, preserves file identity, and reopens the same text. After the original processes exit, it rechecks the installed digests, removes the test package, and retains the package, build receipt and acceptance evidence.
+- `installed` builds one release Debian package and checks the archive, apt installation, dpkg ownership, and installed payload digests. The default viewer, personal-library first launch, and existing managed Save use the same installation, enrollment and broker, with a separate display session for each case. The personal library uses a fresh synthetic profile and verifies one creation transaction, real Ctrl+S, the original file identity and exact bytes after reopening. After the original processes exit, the job rechecks the installed digests, removes the test package, and retains the package, build receipt and acceptance evidence.
 
 The workflow retains receipts for the original display identity and exit, the GTK process tree, and broker and delegated worker closeout. The separately linked candidate above records original Save recovery after an actual interruption.
 

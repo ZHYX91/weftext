@@ -63,7 +63,7 @@ def run_in_display(evidence, mode, command):
     with ((evidence / f"{mode}.stdout.log").open("xb") as out,
           (evidence / f"{mode}.stderr.log").open("xb") as err):
         try:
-            timeout = 120 if mode in ("draft-author", "installed-viewer") else 38
+            timeout = 120 if mode in ("draft-author", "installed-viewer", "personal-library") else 38
             result = subprocess.run(command, stdout=out, stderr=err, timeout=timeout)
             create(evidence / f"{mode}.child-exit.json", {
                 "returnCode": result.returncode,

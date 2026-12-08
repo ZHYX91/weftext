@@ -483,7 +483,8 @@ def qualify_gtk_viewer(stage, group, user, value, source):
             "outsideSourceSha256": hashes[str(outside)]}
 
 
-def run_gtk_window_driver(stage, group, user, value, source, case, executable, *, viewer=False, owner=()):
+def run_gtk_window_driver(stage, group, user, value, source, case, executable, *,
+                          viewer=False, owner=(), personal_profile=None):
     target = stage / "gtk-viewer"
     casegroup = group / case
     casegroup.mkdir(mode=0o755)
@@ -502,13 +503,17 @@ def run_gtk_window_driver(stage, group, user, value, source, case, executable, *
 
     verifier = target / "verify-frame-qualification.py"
     driver_options = ("--packaged-viewer",) if viewer else ()
+    driver_inputs = (value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
+                     str(source), str(source.parents[1]), *owner)
+    if personal_profile is not None:
+        driver_options = ("--personal-library",)
+        driver_inputs = (str(personal_profile), value["serviceEnrollment"], value["workerBrokerPolicy"])
     arguments = user_command(
         user, "/usr/bin/dbus-run-session", "--", "/usr/bin/xvfb-run", "-a",
         "-e", str(evidence / f"{case}.xvfb.log"), "-s", "-screen 0 1200x850x24 -nolisten tcp",
         PYTHON, "-B", str(verifier), "run", str(evidence), case,
         PYTHON, "-B", str(target / "qualify_author.py"), *driver_options, str(driver), str(executable),
-        value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
-        str(source), str(source.parents[1]), *owner,
+        *driver_inputs,
     )
     status = None
     with ((evidence / f"{case}.owner.stdout.log").open("xb") as out,
@@ -600,6 +605,50 @@ def qualify_gtk_author(stage, group, user, value, source):
     return result
 
 
+def qualify_gtk_personal_library(stage, group, user, value, source):
+    from linux_service_enrollment import inspect_identity
+
+    profile = stage / "root/personal-profile"
+    result = run_gtk_window_driver(stage, group, user, value, source, "personal-library",
+                                   GTK_PACKAGE_PATH, personal_profile=profile)
+    root = profile / "library"
+    note = root / "library.typ"
+    cases = result["cases"]
+    require(result["kind"] == "weftext-gtk-personal-library/v1" and result["savedSourceExact"] is True
+            and [item["case"] for item in cases] == ["clean", "edit", "reopen"]
+            and len({item["pid"] for item in cases}) == 3
+            and all(item["exitCode"] == 0 and item["executingPath"] == str(GTK_PACKAGE_IMAGE) for item in cases)
+            and cases[0]["sourceSha256"] == result["originalSourceSha256"] != cases[1]["sourceSha256"]
+            and cases[1]["sourceSha256"] == cases[2]["sourceSha256"] == digest(note)
+            and digest(source) == value["sourceSha256"],
+            "Installed personal library did not create, save and reopen the original author file")
+    journal = profile / "core/journal"
+    plans = [(path, json_file(path)) for path in journal.glob("??/*.plan.json")]
+    require(sorted(plan["kind"] for _, plan in plans) == ["createLibrary", "save"],
+            "Expected one original library creation and one original author Save")
+    creation = result["creation"]
+    note_fd = os.open(note, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        note_identity = inspect_identity(note_fd)
+    finally:
+        os.close(note_fd)
+    for path, plan in plans:
+        commit = path.with_name(path.name.removesuffix(".plan.json") + ".commit.json")
+        require(json_file(commit)["operationId"] == plan["operationId"], "Missing original committed Plan")
+        if plan["kind"] == "createLibrary":
+            require(plan["operationId"] == creation["operationId"] and plan["workspaceId"] == creation["workspaceId"]
+                    and Path(plan["path"]) == root
+                    and plan["transaction"]["mutation"]["CreateTree"]["births"]
+                    == [{"path": str(note), "node_id": creation["nodeId"]}],
+                    "Personal library creation does not match the original Plan")
+        else:
+            scope = plan["fileSave"]["scope"]
+            require(Path(plan["path"]) == note and plan["identity"] == note_identity
+                    and scope["kind"] == "library" and scope["binding"]["workspaceId"] == creation["workspaceId"],
+                    "Personal author Save does not match the original Node")
+    return result
+
+
 def supervisor(stage, coordinates, group):
     result = {"brokerCloseout": "not-started", "workerTree": "not-started", "passed": False}
     broker = None
@@ -626,6 +675,7 @@ def supervisor(stage, coordinates, group):
         desktop = stage / "gtk-viewer"
         if (desktop / "installed.json").is_file():
             result["gtkInstalledViewer"] = qualify_gtk_installed_viewer(stage, group, user, value, source_path)
+            result["gtkPersonalLibrary"] = qualify_gtk_personal_library(stage, group, user, value, source_path)
             result["gtkAuthor"] = qualify_gtk_author(stage, group, user, value, source_path)
         elif (desktop / "qualify_author.py").is_file():
             result["gtkAuthor"] = qualify_gtk_author(stage, group, user, value, source_path)
@@ -917,12 +967,14 @@ def evidence(stage):
             if driver.is_dir() and not driver.is_symlink():
                 files.extend(driver / f"{name}.{stream}" for name in ("window-manager", "package")
                              for stream in ("stdout", "stderr"))
-        author = parent / "draft-author"
-        if author.is_dir() and not author.is_symlink():
-            names = ("launch.json", "draft-author.display.json", "draft-author.xvfb-closeout.json",
-                     "draft-author.xvfb.log", "draft-author.stdout.log", "draft-author.stderr.log",
-                     "draft-author.owner.stdout.log", "draft-author.owner.stderr.log")
-            files.extend(author / name for name in names)
+        for mode in ("draft-author", "personal-library"):
+            author = parent / mode
+            if not author.is_dir() or author.is_symlink():
+                continue
+            files.append(author / "launch.json")
+            files.extend(author / f"{mode}.{suffix}" for suffix in (
+                "display.json", "xvfb-closeout.json", "xvfb.log", "stdout.log", "stderr.log",
+                "owner.stdout.log", "owner.stderr.log", "child-exit.json"))
             driver = author / "driver"
             if driver.is_dir() and not driver.is_symlink():
                 files.extend(driver / f"{case}.{stream}" for case in ("window-manager", "clean", "edit", "reopen")

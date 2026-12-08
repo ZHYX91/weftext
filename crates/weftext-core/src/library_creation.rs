@@ -82,6 +82,113 @@ fn request_fingerprint(path: &Path, options: &LibraryCreateOptions) -> Result<St
 }
 
 impl Core {
+    /// Open or initialize the trusted host's default library under this Core.
+    /// The retained creation Plan supplies the root note locator even when a
+    /// pending Save prevents opening the note itself.
+    #[cfg(any(target_os = "linux", all(test, windows)))]
+    pub fn open_or_create_local_library_root(
+        &mut self,
+        path: &Path,
+        initial_title: &str,
+    ) -> Result<(PathBuf, weftext_knowledge::NodeRef)> {
+        self.sync_local_owner()?;
+        let root = absolute_path(path)?;
+        self.backend.check_path(&root)?;
+        if root.starts_with(&self.data_dir) || self.data_dir.starts_with(&root) {
+            return Err(CoreError::new(
+                "outsideRoot",
+                UiMessage::error_core_library_creation_creation_plan_binding_differs(),
+            ));
+        }
+        let mut originals = self
+            .operations
+            .values()
+            .filter(|plan| plan.kind == "createLibrary" && Path::new(&plan.path) == root);
+        let original = originals.next().map(|plan| plan.operation_id.clone());
+        if originals.next().is_some() {
+            return Err(CoreError::new(
+                "operationConflict",
+                UiMessage::error_core_library_creation_creation_plan_binding_differs(),
+            ));
+        }
+        let operation = match original {
+            Some(operation) => {
+                if !self.committed(&operation)? {
+                    self.resume_default_library_creation(&self.operations[&operation].clone())?;
+                }
+                operation
+            }
+            None => {
+                let operation = fresh();
+                self.create_library_with_options_and_id(
+                    &root,
+                    LibraryCreateOptions {
+                        initial_root: Some(InitialRootNote {
+                            title: initial_title.into(),
+                            queries: Vec::new(),
+                        }),
+                        ..LibraryCreateOptions::default()
+                    },
+                    &operation,
+                )?;
+                operation
+            }
+        };
+        let info = self.local_library_creation_info(&operation)?;
+        let workspace = self.require_workspace(&root)?;
+        let unavailable = || {
+            CoreError::new(
+                "committedResultUnavailable",
+                UiMessage::error_core_original_scope_creation_physical_result_unavailable(),
+            )
+        };
+        if workspace.workspace_id != info.workspace_id {
+            return Err(unavailable());
+        }
+        let note = info.root_note_path.ok_or_else(unavailable)?;
+        let birth = self.operations[&operation]
+            .transaction
+            .as_ref()
+            .and_then(|transaction| transaction.births().iter().find(|birth| birth.path == note))
+            .ok_or_else(unavailable)?;
+        Ok((
+            PathBuf::from(note),
+            weftext_knowledge::NodeRef {
+                workspace_id: info.workspace_id,
+                node_id: birth.node_id.clone(),
+            },
+        ))
+    }
+
+    #[cfg(any(target_os = "linux", all(test, windows)))]
+    fn resume_default_library_creation(&mut self, plan: &journal::Plan) -> Result<()> {
+        if self.resolved(&plan.operation_id)? {
+            return Err(CoreError::new(
+                "operationCanceled",
+                UiMessage::error_core_library_creation_original_creation_was_durably_canceled_or_retained_without_activation(),
+            ));
+        }
+        // A crash before install retained the original Plan but authorized no
+        // effect. Install it only at its exact before state.
+        if !self
+            .backend
+            .entry_exists(self.journal_path(&plan.operation_id, "install"))?
+        {
+            if plan.transaction.is_none()
+                || self.inspect_library_creation_recovery(plan)?.coherence != "knownBefore"
+            {
+                return Err(CoreError::new(
+                    "recoveryConflict",
+                    UiMessage::error_core_library_creation_original_creation_members_unavailable_or_changed_no_participant_was_written(),
+                ));
+            }
+            self.validate_operation_pending(plan)?;
+            self.install_record(plan)?;
+        }
+        self.resolve_recovery(&plan.operation_id, "resumeOriginalPlan")?;
+        Ok(())
+    }
+
     pub fn create_library_with_options_and_id(
         &mut self,
         path: impl AsRef<Path>,

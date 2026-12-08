@@ -139,6 +139,34 @@ impl ManagedSaveRecoveryReadback {
 
 #[cfg(target_os = "linux")]
 impl NativeLocalHost {
+    /// Select the controlled personal library before issuing any surface.
+    /// Its private Core and author library occupy distinct fixed directories.
+    pub async fn open_controlled_personal_library(
+        profile: PathBuf,
+        enrollment: PathBuf,
+        worker_policy: PathBuf,
+    ) -> io::Result<ManagedNoteLaunch> {
+        let root = profile.join("library");
+        let host =
+            Self::open_controlled(profile.join("core"), enrollment, worker_policy, None).await?;
+        let original = root.clone();
+        let target = run_core(&host, move |core| {
+            let (path, owner) = core.open_or_create_local_library_root(&root, "首页")?;
+            Ok(ManagedSaveRecoveryTarget { root, path, owner })
+        })
+        .await;
+        match target {
+            Ok(target) => ManagedNoteLaunch::from_host(host, target).await,
+            Err(error) => {
+                host.stop_admission_and_drain().await?;
+                Err(io::Error::other(format!(
+                    "Could not open the original default library at {}: {error}",
+                    original.display()
+                )))
+            }
+        }
+    }
+
     /// Qualify one managed note before issuing any renderer capability.
     pub async fn open_controlled_managed_note(
         data: PathBuf,

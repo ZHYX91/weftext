@@ -116,15 +116,54 @@ unsafe extern "C" fn wf_gtk_owner_open_managed(
     ) else {
         return ptr::null_mut();
     };
+    unsafe {
+        open_launch(out_recovery, |runtime| {
+            runtime.block_on(NativeLocalHost::open_controlled_managed_note(
+                path_arg(profile),
+                path_arg(enrollment),
+                path_arg(policy),
+                target,
+            ))
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn wf_gtk_owner_open_personal_library(
+    profile: *const c_char,
+    enrollment: *const c_char,
+    policy: *const c_char,
+    out_recovery: *mut *mut Recovery,
+) -> *mut Owner {
+    if out_recovery.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe { out_recovery.write(ptr::null_mut()) };
+    if [profile, enrollment, policy]
+        .into_iter()
+        .any(|arg| arg.is_null())
+    {
+        return ptr::null_mut();
+    }
+    unsafe {
+        open_launch(out_recovery, |runtime| {
+            runtime.block_on(NativeLocalHost::open_controlled_personal_library(
+                path_arg(profile),
+                path_arg(enrollment),
+                path_arg(policy),
+            ))
+        })
+    }
+}
+
+unsafe fn open_launch(
+    out_recovery: *mut *mut Recovery,
+    start: impl FnOnce(&Runtime) -> std::io::Result<ManagedNoteLaunch>,
+) -> *mut Owner {
     let opened = || -> Result<_, Box<dyn std::error::Error>> {
         let assets = NativeAssetPack::product()?;
         let runtime = Runtime::new()?;
-        let launch = runtime.block_on(NativeLocalHost::open_controlled_managed_note(
-            unsafe { path_arg(profile) },
-            unsafe { path_arg(enrollment) },
-            unsafe { path_arg(policy) },
-            target,
-        ))?;
+        let launch = start(&runtime)?;
         match launch {
             ManagedNoteLaunch::Editor(host) => Ok(Box::into_raw(Box::new(Owner::from_host(
                 host, runtime, assets, true,
@@ -142,7 +181,7 @@ unsafe extern "C" fn wf_gtk_owner_open_managed(
         }
     };
     opened().unwrap_or_else(|error| {
-        eprintln!("Could not qualify the managed note for GTK startup: {error}");
+        eprintln!("Could not qualify the original author note for GTK startup: {error}");
         ptr::null_mut()
     })
 }

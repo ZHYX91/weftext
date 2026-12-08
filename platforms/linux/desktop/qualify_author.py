@@ -5,6 +5,7 @@ Run as the enrolled service UID, inside dbus-run-session and xvfb-run. Requires
 Ubuntu packages python3-pyatspi, at-spi2-core, xdotool, xclip, openbox and x11-utils. Arguments:
   EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT [WORKSPACE_UUID NODE_UUID]
 Prefix the paths with --packaged-viewer to test the installed read-only window without owner IDs.
+For the installed personal library pass --personal-library EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY.
 All paths must be absolute; EVIDENCE_DIR must already exist and be empty. NOTE
 must be a small, UTF-8 synthetic managed note with LF line endings and without
 the marker below. The caller owns the process cgroup and must verify it is empty
@@ -14,11 +15,13 @@ forcibly terminated on a failed assertion.
 import hashlib
 import json
 import os
+import re
 import secrets
 from pathlib import Path
 import subprocess
 import sys
 import time
+import uuid
 
 import pyatspi
 
@@ -219,20 +222,53 @@ def window_manager_ready(process):
     return bool(token and token[0].startswith("0x") and int(token[0], 16))
 
 
-def main():
-    require(len(sys.argv) in (8, 10), "expected seven paths and optional original workspace/node IDs")
-    evidence, executable, profile, enrollment, policy, note, root = map(Path, sys.argv[1:8])
-    owner = sys.argv[8:]
-    require(all(path.is_absolute() for path in (evidence, executable, profile, enrollment, policy, note, root)),
-            "all arguments must be absolute")
-    require(evidence.is_dir() and not any(evidence.iterdir()), "evidence directory must be empty")
+def author_source(note):
     original = note.read_bytes()
     source = original.decode("utf-8")
     require(source and len(original) <= 65536 and "\r" not in source and MARKER not in source,
             "expected a small LF UTF-8 synthetic note without the marker")
-    digest = hashlib.sha256(original).hexdigest()
     edited = source + MARKER
-    edited_digest = hashlib.sha256(edited.encode("utf-8")).hexdigest()
+    return source, hashlib.sha256(original).hexdigest(), edited, hashlib.sha256(edited.encode("utf-8")).hexdigest()
+
+
+def personal_identity(root, note):
+    activation = json.loads((root / ".weftext-mvp-commit.json").read_text())
+    node = re.match(r'#metadata\(\(id: "([a-f0-9-]+)"', note.read_text(encoding="utf-8"))
+    require(node is not None, "The original root note has no native node ID")
+    ids = {key: activation[key] for key in ("operationId", "workspaceId")}
+    ids["nodeId"] = node[1]
+    require(all(str(uuid.UUID(value)) == value for value in ids.values()), "The original owner IDs differ")
+    for path, key in ((root, "libraryIdentity"), (note, "noteIdentity")):
+        info = path.stat(follow_symlinks=False)
+        ids[key] = [info.st_dev, info.st_ino]
+    return ids
+
+
+def main():
+    args = sys.argv[1:]
+    personal = args[:1] == ["--personal-library"]
+    if personal:
+        require(len(args) == 6, "expected five paths for the controlled personal library")
+        evidence, executable, anchor, enrollment, policy = map(Path, args[1:])
+        profile, root = anchor / "core", anchor / "library"
+        note = root / "library.typ"
+        require(executable == INSTALLED_COMMAND and not anchor.exists() and not anchor.is_symlink(),
+                "expected the installed executable and a fresh controlled profile")
+        arguments = [executable, anchor, enrollment, policy, "--personal-library"]
+        input_source = None
+        managed = True
+    else:
+        require(len(args) in (7, 9), "expected seven paths and optional original workspace/node IDs")
+        evidence, executable, profile, enrollment, policy, note, root = map(Path, args[:7])
+        owner = args[7:]
+        managed = bool(owner)
+        arguments = [executable, profile, enrollment, policy, note, root, "--draft-author"]
+        if managed:
+            arguments += ["--managed-note", *owner]
+        input_source = author_source(note)
+    require(all(path.is_absolute() for path in (evidence, executable, profile, enrollment, policy, note, root)),
+            "all arguments must be absolute")
+    require(evidence.is_dir() and not any(evidence.iterdir()), "evidence directory must be empty")
     original_locale = locale_preference(profile)
     changed_locale = (original_locale[0] + 1, "en-US" if original_locale[1] == "zh-CN" else "zh-CN")
     require(os.geteuid() != 0 and os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"),
@@ -241,14 +277,12 @@ def main():
           (evidence / "window-manager.stderr").open("xb") as stderr):
         wm = subprocess.Popen(["openbox"], stdout=stdout, stderr=stderr)
     receipts = []
+    identity = None
     successful = False
     try:
         wait_for(lambda: window_manager_ready(wm), "window manager not ready")
         for case in ("clean", "edit", "reopen"):
             with (evidence / f"{case}.stdout").open("xb") as stdout, (evidence / f"{case}.stderr").open("xb") as stderr:
-                arguments = [str(executable), str(profile), str(enrollment), str(policy), str(note), str(root), "--draft-author"]
-                if owner:
-                    arguments += ["--managed-note", *owner]
                 app = subprocess.Popen(arguments, stdin=subprocess.DEVNULL,
                                        stdout=stdout, stderr=stderr)
                 def alive():
@@ -260,6 +294,10 @@ def main():
                 # Controlled author starts in Source mode (main.ts), with no mode switch.
                 try:
                     control = wait_for(lambda: editor(app.pid), f"{case}: editable Source unavailable")
+                    if input_source is None:
+                        input_source = author_source(note)
+                        identity = personal_identity(root, note)
+                    source, digest, edited, edited_digest = input_source
                     expect_clipboard(control, edited if case == "reopen" else source,
                                      evidence / f"{case}.clipboard-mismatch.json")
                     expected_locale = changed_locale if case == "reopen" else original_locale
@@ -283,7 +321,7 @@ def main():
                         expect_clipboard(wait_for(lambda: editor(app.pid), "Source after locale switch"),
                                          edited, evidence / "edit.locale-clipboard-mismatch.json")
                         require(checksum(note) == digest, "switching language changed author bytes")
-                        if owner:
+                        if managed:
                             xdotool("key", "--clearmodifiers", "ctrl+s")
                             wait_for(lambda: checksum(note) == edited_digest, "Save did not write exact source bytes")
                             wait_for(lambda: status_visible(app.pid, SAVE_COMPLETE), "original Save did not reach the UI")
@@ -301,8 +339,11 @@ def main():
                     tree_diagnostic(evidence / f"{case}.after-close.accessibility.json")
                     raise
                 require(code == 0, f"{case}: GTK application failed to drain ({code})")
-                source_digest = edited_digest if owner and case != "clean" else digest
+                source_digest = edited_digest if managed and case != "clean" else digest
                 require(checksum(note) == source_digest, f"{case}: author file differs from the expected state")
+                if personal:
+                    require(personal_identity(root, note) == identity,
+                            f"{case}: startup changed the planned library or original note")
                 receipt = {"case": case, "pid": app.pid, "exitCode": code,
                            "editorSha256": digest if case == "clean" else edited_digest,
                            "sourceSha256": source_digest,
@@ -311,11 +352,15 @@ def main():
                     receipt["executingPath"] = executing_path
                 receipts.append(receipt)
         successful = True
-        kind = "weftext-gtk-managed-save-window/v1" if owner else "weftext-gtk-author-window/v1"
-        proof = "savedSourceExact" if owner else "recoveredDraftExact"
-        print(json.dumps({"kind": kind, "cases": receipts, "originalSourceSha256": digest, proof: True,
-                          "interfaceLocale": {"before": original_locale[1], "after": changed_locale[1],
-                                              "revision": changed_locale[0], "reopened": True}}), flush=True)
+        kind = "weftext-gtk-managed-save-window/v1" if managed else "weftext-gtk-author-window/v1"
+        proof = "savedSourceExact" if managed else "recoveredDraftExact"
+        receipt = {"kind": kind, "cases": receipts, "originalSourceSha256": digest, proof: True,
+                   "interfaceLocale": {"before": original_locale[1], "after": changed_locale[1],
+                                       "revision": changed_locale[0], "reopened": True}}
+        if personal:
+            receipt["kind"] = "weftext-gtk-personal-library/v1"
+            receipt["creation"] = identity
+        print(json.dumps(receipt), flush=True)
     finally:
         if successful:
             wm.terminate()
