@@ -33,9 +33,12 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 550),
+        let contentRect = NSRect(x: 0, y: 0, width: 780, height: 550)
+        let window = NSWindow(contentRect: contentRect,
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
+        let content = NSView(frame: contentRect)
+        window.contentView = content
         window.title = "Weftext"
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -66,12 +69,11 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
                 #endif
             }
             self.surface = surface
-            let contents = NSViewController()
-            surface.webView.frame = window.contentRect(forFrameRect: window.frame)
+            surface.webView.frame = content.bounds
             surface.webView.autoresizingMask = [.width, .height]
-            contents.view = surface.webView
-            window.contentViewController = contents
-            contents.view.layoutSubtreeIfNeeded()
+            content.subviews.forEach { $0.removeFromSuperview() }
+            content.addSubview(surface.webView)
+            content.layoutSubtreeIfNeeded()
             startup = Task { await openSurface(surface, in: window) }
         } catch {
             let details = error as NSError
@@ -85,9 +87,13 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
 
     private func openSurface(_ surface: NativeWebSurface, in window: NSWindow) async {
         let end = ProcessInfo.processInfo.systemUptime + 15
+        let view = surface.webView
         while !Task.isCancelled && ProcessInfo.processInfo.systemUptime < end {
-            let view = surface.webView
-            if window.isVisible && view.window === window && view.bounds.width > 0 && view.bounds.height > 0 {
+            if window.isVisible && view.window === window && view.superview === window.contentView &&
+                !view.isHiddenOrHasHiddenAncestor && !view.bounds.isEmpty {
+                #if WEFTEXT_MACOS_APP_QUALIFICATION
+                AppQualification.observe("windowAttached", AppQualification.windowState(window, view: view))
+                #endif
                 do { try surface.loadTrustedDocument() }
                 catch {
                     let details = error as NSError
@@ -106,7 +112,7 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
         if !Task.isCancelled {
             log.error("The WebKit view never attached to the visible application window")
             #if WEFTEXT_MACOS_APP_QUALIFICATION
-            AppQualification.failure("windowAttachment")
+            AppQualification.failure("windowAttachment", AppQualification.windowState(window, view: view))
             #endif
             failSurface(surface)
         }
@@ -213,7 +219,8 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
     }
 
     private func showStatus(_ text: String) {
-        let view = NSView()
+        guard let view = window?.contentView else { return }
+        view.subviews.forEach { $0.removeFromSuperview() }
         let label = NSTextField(wrappingLabelWithString: text)
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -225,9 +232,7 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
             label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
             label.widthAnchor.constraint(lessThanOrEqualToConstant: 490)
         ])
-        let contents = NSViewController()
-        contents.view = view
-        window?.contentViewController = contents
+        view.layoutSubtreeIfNeeded()
     }
 }
 

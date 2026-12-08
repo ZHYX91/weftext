@@ -48,10 +48,15 @@ enum AppQualification {
             let root = try support()
             let label = NSLocalizedString("ProfileUnavailable", comment: "")
             let labels = window.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
-            guard !hasOwner, window.isVisible, labels.contains(where: { !$0.isHidden && $0.stringValue == label }),
+            guard !hasOwner, window.isVisible, let status = labels.first(where: {
+                $0.window === window && !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty && $0.stringValue == label
+            }),
                   !FileManager.default.fileExists(atPath: root.appendingPathComponent("Weftext").path)
             else { throw Rejected.window }
-            observe("unavailable", ["visible": true, "missingProfile": true, "support": root.path])
+            var evidence = windowState(window, view: status)
+            evidence["missingProfile"] = true
+            evidence["support"] = root.path
+            observe("unavailable", evidence)
             waitForClose(window)
         } catch { failure("missingProfileWindow") }
     }
@@ -60,16 +65,23 @@ enum AppQualification {
         guard observing else { return }
         do {
             let view = surface.webView
-            guard window.isVisible, view.window === window,
-                  view.bounds.width > 0, view.bounds.height > 0,
+            guard window.isVisible, view.window === window, view.superview === window.contentView,
+                  !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty,
                   surface.loadState == .finished, view.url == AppleAppOrigin.entry else { throw Rejected.window }
-            var evidence = try facts()
-            evidence["visible"] = true
+            var evidence = try facts().merging(windowState(window, view: view)) { _, observed in observed }
             evidence["entry"] = AppleAppOrigin.entry.absoluteString
             evidence["navigation"] = "finished"
             observe("verified", evidence)
             waitForClose(window)
         } catch { failure("verifiedWindow") }
+    }
+
+    static func windowState(_ window: NSWindow, view: NSView) -> [String: Any] {
+        let content = window.contentView
+        return ["visible": window.isVisible, "attached": view.window === window,
+                "contentParent": view.superview === content, "viewHidden": view.isHiddenOrHasHiddenAncestor,
+                "contentWidth": Double(content?.bounds.width ?? 0), "contentHeight": Double(content?.bounds.height ?? 0),
+                "viewWidth": Double(view.bounds.width), "viewHeight": Double(view.bounds.height)]
     }
 
     private static func waitForClose(_ window: NSWindow) {
