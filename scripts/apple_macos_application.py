@@ -30,7 +30,10 @@ BUNDLE = "Weftext.app"
 ENTRY = "Contents/MacOS/Weftext"
 PACK = "Contents/Resources/WeftextWeb"
 SIGNATURE = "Contents/_CodeSignature/CodeResources"
-SANDBOX = {"com.apple.security.app-sandbox": True}
+SANDBOX = {
+    "com.apple.security.app-sandbox": True,
+    "com.apple.security.network.client": True,
+}
 PROBE_ID = re.compile(r"org\.weftext\.qa\.macos\.[a-f0-9]{32}")
 
 
@@ -176,7 +179,8 @@ def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: 
         shutil.copyfile(ROOT / "LICENSE", resources / "LICENSE")
         entitlements = run / "Weftext.entitlements"
         shutil.copyfile(app / entitlements.name, entitlements)
-        require(plistlib.loads(entitlements.read_bytes()) == SANDBOX, "Expected only the App Sandbox entitlement")
+        require(plistlib.loads(entitlements.read_bytes()) == SANDBOX,
+                "Expected App Sandbox and the WebKit client entitlement")
         require(bundled_frontend() == frontend, "The embedded frontend changed during macOS packaging")
         observed = members(bundle)
         prefix = PACK + "/"
@@ -316,14 +320,14 @@ def qualify(build_root: Path, state_root: Path, commit: str) -> None:
         executable = installed / ENTRY
         entitlements = build_root / "Weftext.entitlements"
         require(digest(entitlements) == build["entitlements"] and plistlib.loads(entitlements.read_bytes()) == SANDBOX,
-                "The original entitlements did not match App Sandbox")
+                "The original entitlements did not match the macOS WebKit sandbox")
         command(["/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", str(entitlements), str(installed)], "sign")
         command(["/usr/bin/codesign", "--verify", "--strict", str(installed)], "signature")
         signed_description = command(["/usr/bin/codesign", "--display", "--entitlements", ":-", str(installed)],
                                      "effective-entitlements")
         signed_entitlements = re.search(r"<\?xml.*?</plist>", signed_description, flags=re.DOTALL)
         require(signed_entitlements and plistlib.loads(signed_entitlements[0].encode()) == SANDBOX,
-                "The signed candidate does not carry exactly App Sandbox")
+                "The signed candidate does not carry exactly the macOS WebKit sandbox entitlements")
         signed = members(installed)
         allowed = set(build["members"]) | {SIGNATURE}
         require(set(signed) == allowed and all(signed[name] == old for name, old in build["members"].items() if name != ENTRY),
@@ -362,6 +366,7 @@ def qualify(build_root: Path, state_root: Path, commit: str) -> None:
             result["settledProfileSandbox"] = window.event("sandbox")
             visible = window.event("verified")
             require(visible.get("visible") is True and visible.get("navigation") == "finished"
+                    and visible.get("webContentConnectDenied") is True
                     and visible.get("entry") == "weftext-bundle://app/index.html", "The original WebKit document was not visible and ready")
             result["verified"] = visible
             held = probe("held", "held")

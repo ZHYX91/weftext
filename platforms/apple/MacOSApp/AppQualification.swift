@@ -68,11 +68,33 @@ enum AppQualification {
             guard window.isVisible, view.window === window, view.superview === window.contentView,
                   !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty,
                   surface.loadState == .finished, view.url == AppleAppOrigin.entry else { throw Rejected.window }
-            var evidence = try facts().merging(windowState(window, view: view)) { _, observed in observed }
-            evidence["entry"] = AppleAppOrigin.entry.absoluteString
-            evidence["navigation"] = "finished"
-            observe("verified", evidence)
-            waitForClose(window)
+            let windowEvidence = try facts().merging(windowState(window, view: view)) { _, observed in observed }
+            let connectPolicy = """
+                return await new Promise(resolve => {
+                    const origin = 'https://weftext-qualification.invalid';
+                    const timeout = setTimeout(() => resolve(false), 3000);
+                    window.addEventListener('securitypolicyviolation', event => {
+                        if (event.effectiveDirective !== 'connect-src' ||
+                            !event.blockedURI.startsWith(origin)) return;
+                        clearTimeout(timeout);
+                        resolve(true);
+                    });
+                    fetch(origin + '/connect-policy').catch(() => {});
+                });
+                """
+            view.callAsyncJavaScript(connectPolicy, arguments: [:], in: nil, in: .page) { result in
+                guard case .success(let value) = result, value as? Bool == true,
+                      window.isVisible, view.window === window, view.url == AppleAppOrigin.entry else {
+                    failure("webContentConnectPolicy")
+                    return
+                }
+                var evidence = windowEvidence
+                evidence["entry"] = AppleAppOrigin.entry.absoluteString
+                evidence["navigation"] = "finished"
+                evidence["webContentConnectDenied"] = true
+                observe("verified", evidence)
+                waitForClose(window)
+            }
         } catch { failure("verifiedWindow") }
     }
 
