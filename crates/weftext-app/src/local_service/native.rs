@@ -50,7 +50,10 @@ const NATIVE_CALLS: &[(CallKind, NativeScope)] = &[
     (CallKind::Render, NativeScope::Controlled),
     (CallKind::Save, NativeScope::Any),
     (CallKind::OperationStatus, NativeScope::Any),
-    (CallKind::DraftPersist, NativeScope::ControlledOrPrivateAuthor),
+    (
+        CallKind::DraftPersist,
+        NativeScope::ControlledOrPrivateAuthor,
+    ),
     (CallKind::DraftResume, NativeScope::Controlled),
     (
         CallKind::ClientPreferencesRead,
