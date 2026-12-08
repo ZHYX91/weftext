@@ -232,7 +232,9 @@ fn exercise(no_backup: &File) -> std::result::Result<(), i32> {
             && opened.recovered_draft_base_source.as_deref() == Some(ORIGINAL)
             && !opened.recovered_draft_conflict,
         78,
-    )
+    )?;
+    drop(core);
+    super::save::exercise_ordered_save(no_backup, &coordinates, &import_id, ORIGINAL, LATEST)
 }
 
 /// Run the normal Core Draft entry and reopen under the disposable Android owner.

@@ -59,6 +59,7 @@ STORAGE = NativeExample(
      "crates/weftext-core/src/backend/android/journal_fixture.rs",
      "crates/weftext-core/src/backend/android/draft.rs", "crates/weftext-core/src/backend/android/settled.rs",
      "crates/weftext-core/src/backend/android/source.rs", "crates/weftext-core/src/backend/android/provision.rs",
+     "crates/weftext-core/src/backend/android/save.rs",
      "crates/weftext-core/examples/android_storage_capability.rs"),
     "storage", "weftextStorageJniRoot", "storage", "androidHostedStorageCapabilityCompile",
     "androidCoreReadAndFixturePublicationCompileOnly", "androidCoreReadAndFixturePublicationOnly",

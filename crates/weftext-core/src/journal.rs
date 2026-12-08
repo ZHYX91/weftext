@@ -1867,6 +1867,10 @@ fn publish_private_record(
     if let Some(fixture) = backend.author_fixture() {
         return fixture.publish_fixture_journal(path, &temporary, bytes);
     }
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    if backend.android_save_fixture_active() {
+        return backend.publish_android_save_record(path, &temporary, bytes);
+    }
     let guard = ParentGuard::acquire(backend, &temporary)?;
     let mut file = guard.open_file(true, true)?;
     file.write_all(bytes)?;

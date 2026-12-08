@@ -82,6 +82,8 @@ pub(crate) struct BoundFile {
     binding: std::sync::Arc<EntryBinding>,
     #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
     android_draft: Option<android::draft::DraftRead>,
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    android_save: Option<android::save::SaveBinding>,
     #[cfg(target_os = "linux")]
     lease: Option<platform::FileLease>,
 }
@@ -110,6 +112,8 @@ impl BoundFile {
             binding,
             #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
             android_draft: None,
+            #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+            android_save: None,
             #[cfg(target_os = "linux")]
             lease: None,
         })
@@ -127,10 +131,26 @@ impl BoundFile {
         Ok(bound)
     }
 
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn bind_android_save(
+        file: File,
+        name: &std::ffi::OsStr,
+        original: android::save::SaveBinding,
+    ) -> Result<Self> {
+        let mut bound = Self::bind(file, None, name)?;
+        bound.android_save = Some(original);
+        bound.check_authority()?;
+        Ok(bound)
+    }
+
     fn check_authority(&self) -> Result<()> {
         #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
         if let Some(original) = &self.android_draft {
             original.verify(&self.file)?;
+        }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if let Some(original) = &self.android_save {
+            original.stamp(&self.file)?;
         }
         #[cfg(target_os = "linux")]
         {
@@ -412,6 +432,26 @@ impl BackendContext {
         android::draft::replace(&self.android, path, stage, bytes)
     }
 
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn android_allows_save(&self, operation: &str) -> bool {
+        self.android.allows_save(operation)
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn android_save_fixture_active(&self) -> bool {
+        self.android.has_save_fixture()
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn publish_android_save_record(
+        &self,
+        path: &Path,
+        stage: &Path,
+        bytes: &[u8],
+    ) -> Result<()> {
+        android::save::publish_record(&self.android, path, stage, bytes)
+    }
+
     #[cfg(all(
         any(target_os = "macos", target_os = "ios"),
         feature = "apple-settled-read"
@@ -511,6 +551,10 @@ impl BackendContext {
         }
         #[cfg(all(target_os = "android", feature = "android-settled-read"))]
         {
+            #[cfg(feature = "android-storage-fixture")]
+            if self.android.has_save_fixture() {
+                return android::save::create_bucket(&self.android, path);
+            }
             Err(android::settled::read_scope())
         }
         #[cfg(all(
@@ -2779,11 +2823,19 @@ mod platform {
             UiMessage::error_core_backend_windows_backend_required(),
         ))
     }
+    #[cfg(not(all(target_os = "android", feature = "android-storage-fixture")))]
     pub(crate) fn stamp(_: &File) -> Result<FileStamp> {
         Err(CoreError::new(
             "unsupportedPlatform",
             UiMessage::error_core_backend_windows_backend_required(),
         ))
+    }
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn stamp(file: &BoundFile) -> Result<FileStamp> {
+        file.android_save
+            .as_ref()
+            .ok_or_else(android::settled::read_scope)?
+            .stamp(&file.file)
     }
     pub(crate) fn attributes(_: &File) -> Result<EntryMetadata> {
         Err(CoreError::new(

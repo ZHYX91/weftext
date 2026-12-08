@@ -119,6 +119,11 @@ impl<'owner> HeldWrite<'owner> {
         )
     }
 
+    pub(super) fn retain_write_fd(&self) -> io::Result<File> {
+        self.verify_at(&self.leaf)?;
+        self.write.try_clone()
+    }
+
     pub(super) fn with_original_contents<T>(
         &mut self,
         expected_parent: &crate::FileIdentity,

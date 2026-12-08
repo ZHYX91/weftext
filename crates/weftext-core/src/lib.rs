@@ -1440,7 +1440,13 @@ impl Core {
             )?;
         }
         #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
-        if self.backend.android_drafts_enabled() {
+        if self.backend.android_drafts_enabled()
+            && (!self.backend.android_allows_save(&request.operation_id)
+                || restore.is_some()
+                || input_revision
+                    .as_ref()
+                    .is_none_or(|(_, text)| text != &request.source))
+        {
             return Err(backend::android::settled::read_scope());
         }
         self.check_actor_session(&request.session_id)?;

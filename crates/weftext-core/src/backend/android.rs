@@ -23,6 +23,8 @@ mod identity;
 mod journal_fixture;
 #[cfg(feature = "android-settled-read")]
 mod provision;
+#[cfg(feature = "android-storage-fixture")]
+pub(crate) mod save;
 #[cfg(feature = "android-settled-read")]
 pub(crate) mod settled;
 #[cfg(feature = "android-settled-read")]
@@ -198,22 +200,33 @@ impl AndroidPrivateProfile {
         journal_token: AndroidStorageToken,
         instance_token: AndroidStorageToken,
     ) -> io::Result<AndroidEmptyJournalProfile> {
+        let lease = self.lease_journal(journal_token, instance_token)?;
+        require_empty_directory(&lease.journal)?;
+        Ok(AndroidEmptyJournalProfile { lease })
+    }
+
+    fn lease_journal(
+        self,
+        journal_token: AndroidStorageToken,
+        instance_token: AndroidStorageToken,
+    ) -> io::Result<AndroidJournalLease> {
         self.require_original_profile()?;
         let journal = self
             .owner
             .open_owned(&self.directory, JOURNAL_LEAF, Kind::Directory)?;
         require_original_token(&journal, journal_token)?;
-        require_empty_directory(&journal)?;
         let instance = self
             .owner
             .open_owned(&self.directory, INSTANCE_LOCK_LEAF, Kind::File)?;
         require_original_token(&instance, instance_token)?;
-        Ok(AndroidEmptyJournalProfile {
+        Ok(AndroidJournalLease {
             profile: self,
             journal,
             journal_token,
             instance,
             instance_token,
+            #[cfg(feature = "android-storage-fixture")]
+            save_bucket: std::sync::OnceLock::new(),
         })
     }
 
@@ -248,16 +261,28 @@ impl AndroidPrivateProfile {
 
 /// Holds an original profile lease and its known empty journal FD.
 pub struct AndroidEmptyJournalProfile {
+    lease: AndroidJournalLease,
+}
+
+struct AndroidJournalLease {
     profile: AndroidPrivateProfile,
     journal: File,
     journal_token: AndroidStorageToken,
     instance: File,
     instance_token: AndroidStorageToken,
+    #[cfg(feature = "android-storage-fixture")]
+    save_bucket: std::sync::OnceLock<(File, AndroidExtIdentity)>,
 }
 
 impl AndroidEmptyJournalProfile {
     /// Verify the cut again immediately before handing it to Core.
     pub fn verify(&self) -> io::Result<()> {
+        self.lease.verify(true)
+    }
+}
+
+impl AndroidJournalLease {
+    fn verify(&self, require_empty: bool) -> io::Result<()> {
         self.profile.require_original_profile()?;
         let journal = self.profile.owner.open_owned(
             &self.profile.directory,
@@ -266,7 +291,9 @@ impl AndroidEmptyJournalProfile {
         )?;
         require_same_file(&journal, &self.journal)?;
         require_original_token(&journal, self.journal_token)?;
-        require_empty_directory(&journal)?;
+        if require_empty {
+            require_empty_directory(&journal)?;
+        }
         let instance = self.profile.owner.open_owned(
             &self.profile.directory,
             INSTANCE_LOCK_LEAF,
@@ -441,6 +468,19 @@ fn lock_exclusive(file: &File) -> io::Result<()> {
 }
 
 fn require_empty_directory(directory: &File) -> io::Result<()> {
+    if !walk_directory(directory, |_| Ok(false))? {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "An original Android storage directory requires reconciliation",
+        ));
+    }
+    Ok(())
+}
+
+fn walk_directory(
+    directory: &File,
+    mut visit: impl FnMut(&CStr) -> io::Result<bool>,
+) -> io::Result<bool> {
     struct Stream(*mut libc::DIR);
     impl Drop for Stream {
         fn drop(&mut self) {
@@ -470,7 +510,7 @@ fn require_empty_directory(directory: &File) -> io::Result<()> {
             // SAFETY: __errno returns the current thread's errno slot.
             let error = unsafe { *libc::__errno() };
             return if error == 0 {
-                Ok(())
+                Ok(true)
             } else {
                 Err(io::Error::from_raw_os_error(error))
             };
@@ -478,11 +518,8 @@ fn require_empty_directory(directory: &File) -> io::Result<()> {
         // SAFETY: readdir returned a live dirent whose d_name is terminated.
         // The name is used before advancing the stream.
         let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
-        if name != c"." && name != c".." {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "An original Android storage directory requires reconciliation",
-            ));
+        if name != c"." && name != c".." && !visit(name)? {
+            return Ok(false);
         }
     }
 }

@@ -11,6 +11,8 @@ pub(super) enum OriginalSourceUse {
     Read,
     #[cfg(feature = "android-storage-fixture")]
     DraftAuthor,
+    #[cfg(feature = "android-storage-fixture")]
+    SaveFixture(super::save::SaveFixture),
 }
 
 impl OriginalSourceUse {
@@ -19,6 +21,16 @@ impl OriginalSourceUse {
             Self::Read => true,
             #[cfg(feature = "android-storage-fixture")]
             Self::DraftAuthor => false,
+            #[cfg(feature = "android-storage-fixture")]
+            Self::SaveFixture(_) => false,
+        }
+    }
+
+    pub(super) fn requires_empty_journal(self) -> bool {
+        match self {
+            #[cfg(feature = "android-storage-fixture")]
+            Self::SaveFixture(_) => false,
+            _ => true,
         }
     }
 }
@@ -69,7 +81,7 @@ impl HeldObject {
 /// One already-selected original Typst source beneath the fixed app library.
 /// The original profile lease and the original object descriptors stay live.
 pub struct AndroidOriginalSource {
-    profile: AndroidEmptyJournalProfile,
+    profile: AndroidJournalLease,
     library: HeldObject,
     source: HeldObject,
     drafts: HeldObject,
@@ -84,15 +96,17 @@ impl AndroidEmptyJournalProfile {
         self,
         selection: AndroidOriginalSourceSelection,
     ) -> io::Result<AndroidOriginalSource> {
-        self.bind_source(selection, OriginalSourceUse::Read)
+        self.lease.bind_source(selection, OriginalSourceUse::Read)
     }
+}
 
+impl AndroidJournalLease {
     pub(super) fn bind_source(
         self,
         selection: AndroidOriginalSourceSelection,
         usage: OriginalSourceUse,
     ) -> io::Result<AndroidOriginalSource> {
-        self.verify()?;
+        self.verify(usage.requires_empty_journal())?;
         lock_exclusive(&self.instance)?;
         let leaf = name_component(selection.leaf.as_bytes())?;
         if selection.leaf.to_str().is_none()
@@ -161,8 +175,20 @@ impl AndroidOriginalSource {
         })
     }
 
-    pub(super) fn profile(&self) -> &AndroidEmptyJournalProfile {
+    pub(super) fn profile(&self) -> &AndroidJournalLease {
         &self.profile
+    }
+
+    pub(super) fn verify_profile(&self) -> io::Result<()> {
+        self.profile.verify(self.usage.requires_empty_journal())
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn save_scope(&self) -> Option<super::save::SaveFixture> {
+        match self.usage {
+            OriginalSourceUse::SaveFixture(scope) => Some(scope),
+            _ => None,
+        }
     }
 
     pub(super) fn leaf(&self) -> &OsStr {
@@ -174,7 +200,7 @@ impl AndroidOriginalSource {
     }
 
     pub(super) fn open_fd(&self) -> io::Result<File> {
-        self.profile.verify()?;
+        self.verify_profile()?;
         let owner = &self.profile.profile.owner;
         let root = &self.profile.profile.directory;
         let drafts = self.drafts.reopen(owner, root)?;
@@ -218,7 +244,7 @@ impl AndroidOriginalSource {
     pub(super) fn draft_library(&self) -> io::Result<AndroidOriginalDirectory<'_>> {
         let owner = &self.profile.profile.owner;
         self.require_draft_author()?;
-        self.profile.verify()?;
+        self.verify_profile()?;
         let directory = self
             .library
             .reopen(owner, &self.profile.profile.directory)?;
@@ -248,7 +274,7 @@ impl AndroidOriginalSource {
     pub(super) fn draft_directory(&self) -> io::Result<AndroidOriginalDirectory<'_>> {
         let owner = &self.profile.profile.owner;
         self.require_draft_author()?;
-        self.profile.verify()?;
+        self.verify_profile()?;
         let directory = self.drafts.reopen(owner, &self.profile.profile.directory)?;
         Ok(AndroidOriginalDirectory {
             directory,

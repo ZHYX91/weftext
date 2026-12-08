@@ -136,7 +136,7 @@ impl AndroidPrivateStorage {
         self.root.sync_all()?;
         let profile = self
             .open_existing_profile(AndroidStorageToken::from_bytes(enrollment.profile)?)?
-            .require_empty_journal(
+            .lease_journal(
                 AndroidStorageToken::from_bytes(enrollment.journal)?,
                 AndroidStorageToken::from_bytes(enrollment.instance)?,
             )?;
@@ -209,15 +209,19 @@ impl AndroidPrivateStorage {
     }
 }
 
-impl AndroidEmptyJournalProfile {
+impl AndroidJournalLease {
     fn app_original(
         self,
         enrollment: Enrollment,
         input: Option<(OriginalReceipt, &[u8])>,
         usage: OriginalSourceUse,
     ) -> io::Result<AndroidAppOriginal> {
-        self.verify()?;
+        self.verify(usage.requires_empty_journal())?;
         lock_exclusive(&self.instance)?;
+        #[cfg(feature = "android-storage-fixture")]
+        if matches!(usage, OriginalSourceUse::SaveFixture(scope) if scope.witness.is_none()) {
+            require_empty_directory(&self.journal)?;
+        }
         let owner = &self.profile.owner;
         let parent = &self.profile.directory;
         let original_library = source::LIBRARY;
@@ -282,6 +286,16 @@ impl AndroidEmptyJournalProfile {
             },
             usage,
         )?;
+        #[cfg(feature = "android-storage-fixture")]
+        if let Some(witness) = source.save_scope().and_then(|scope| scope.witness) {
+            if super::save::source_witness(&source)? != witness.source {
+                return Err(denied("The original Android private save source changed"));
+            }
+            return Ok(AndroidAppOriginal::Original {
+                request_id: receipt.request_id,
+                source: Box::new(source),
+            });
+        }
         let mut observed = Vec::new();
         source
             .open()?
