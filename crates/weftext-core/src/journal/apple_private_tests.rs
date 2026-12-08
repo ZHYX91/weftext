@@ -55,6 +55,18 @@ fn assert_commit_absent(
     );
 }
 
+fn read_original_source(
+    lease: &DarwinApfsReadLease,
+    name: &OsStr,
+    expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+) -> Vec<u8> {
+    lease
+        .qualify_existing_file_for_write(name)
+        .unwrap()
+        .with_original_contents(expected, |file| read_source(file))
+        .unwrap()
+}
+
 #[test]
 #[ignore = "requires the existing macOS APFS probe's fresh synthetic fixture directory"]
 fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
@@ -151,14 +163,13 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     };
     let planned_source = (*parent, *leaf);
     assert_eq!(planned_source, source_identity);
-    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), before);
-    println!("APFS prepared Plan {id} reopened with original source and absent commit");
 
     reopened
         .qualify_existing_file_for_write(source_name)
         .unwrap()
         .with_original_contents(planned_source, |file| {
             assert_eq!(read_source(file)?, plan.before.as_deref().unwrap());
+            println!("APFS prepared Plan {id} reopened with original source and absent commit");
             write_source_contents(file, &plan.after, |file, len| {
                 file.set_len(len)?;
                 file.sync_all()?;
@@ -172,14 +183,9 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     let reopened = lease().unwrap();
     let bucket = reopened.open_private_directory(&chain).unwrap();
     assert_commit_absent(&reopened, &bucket, commit_name);
-    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), after);
     assert_eq!(
-        reopened
-            .qualify_existing_file_for_write(source_name)
-            .unwrap()
-            .recheck()
-            .unwrap(),
-        planned_source
+        read_original_source(&reopened, source_name, planned_source),
+        after
     );
     assert_eq!(
         reopened
@@ -219,14 +225,9 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     assert_eq!(commit.operation_id, id);
     assert_eq!(commit.commit_sequence, 1);
     assert_eq!(commit.receipt, plan.receipt);
-    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), after);
     assert_eq!(
-        reopened
-            .qualify_existing_file_for_write(source_name)
-            .unwrap()
-            .recheck()
-            .unwrap(),
-        planned_source
+        read_original_source(&reopened, source_name, planned_source),
+        after
     );
     println!(
         "APFS Core journal original operation {id}: reopened original Plan, updated source and commit; collision preserved original bytes"
