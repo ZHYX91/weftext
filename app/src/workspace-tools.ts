@@ -56,6 +56,7 @@ export interface WorkspaceToolsHost {
     savedDefinition(result: unknown, basis: DocumentBasis): Promise<void>;
     navigate(target: string | KnowledgeNodeRef): Promise<void>;
     previewBacklink?: KnowledgeHost["previewBacklink"];
+    previewLibrarySearch?(hit: LibraryHit, needle: string, releaseFocus: () => void, accepts: () => boolean): Promise<void>;
     selectSource(from: number, to: number): void;
     revealLibrarySearchHit(range: LibrarySearchRange | undefined, mode: LibrarySearchRevealMode): void | Promise<void>;
     getLibrarySearchDraft?(opened: OpenedDocument): LibrarySearchDraftBasis | undefined;
@@ -358,6 +359,7 @@ export class WorkspaceTools {
         const state = changedNeedle ? new LibrarySearchResults(initial) : this.librarySearch.afterReopen();
         if (!changedNeedle) this.librarySearch = state;
         const finish = () => { this.closeLibrarySearchDialog = undefined; end(); };
+        const preview = this.host.previewLibrarySearch;
         try {
             this.closeLibrarySearchDialog = openLibrarySearch(state, {
                 end: finish,
@@ -372,6 +374,8 @@ export class WorkspaceTools {
                 } : undefined,
                 notifyFailure: error => this.host.notify(error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"), true),
                 open: (hit, needle, edit, dismiss) => this.closeGuard.run(() => this.openLibrarySearchHit(context, hit, needle, edit, dismiss)),
+                preview: preview && ((hit, needle, releaseFocus, accepts) => this.closeGuard.run(() =>
+                    preview(hit, needle, releaseFocus, () => context.currentLibrary() && accepts()))),
             });
         } catch (error) { finish(); throw error; }
     }

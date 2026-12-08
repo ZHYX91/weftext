@@ -54565,13 +54565,16 @@
     "knowledge.backlinkSourceSectionAtLine": {"zh-CN": "源码小节「{p0}」· 第 {p1} 行", "en-US": "Source section “{p0}” · line {p1}", "params": {"p0": "text", "p1": "integer"}},
     "quickCapture.viewTagDefault": {"zh-CN": "已带入此视图选定的精确标签。可以修改或移除。", "en-US": "This view’s exact tag is prefilled. You can change or remove it.", "params": {}},
     "quickCapture.removeViewDefault": {"zh-CN": "从表单移除", "en-US": "Remove from form", "params": {}},
-    "knowledge.previewBacklinkSource": {"zh-CN": "在侧边查看来源", "en-US": "View source at the side", "params": {}},
+    "common.previewSourceAtSide": {"zh-CN": "在侧边查看来源", "en-US": "View source at the side", "params": {}},
     "knowledge.backlinkSourceTitle": {"zh-CN": "反链来源 · {p0}", "en-US": "Backlink source · {p0}", "params": {"p0": "text"}},
     "knowledge.backlinkSourceUnavailable": {"zh-CN": "暂时无法核对反链的来源笔记。请刷新关系面板后再试。", "en-US": "The backlink’s source note could not be verified. Refresh the Relationships panel and try again.", "params": {}},
     "knowledge.backlinkSourceLocationUnavailable": {"zh-CN": "无法核对这处引用的位置。下方显示刚读取的已保存源码。", "en-US": "This occurrence’s position could not be verified. The source below is the newly read saved version.", "params": {}},
     "home.readReviewMaterials": {"zh-CN": "重新读取待审并启用 PDF 筛选", "en-US": "Reload review items and enable PDF filtering", "params": {}},
     "home.filterReviewMaterial": {"zh-CN": "按 PDF 材料和页筛选本次已加载项", "en-US": "Filter loaded items by PDF and page", "params": {}},
     "home.noReviewMaterials": {"zh-CN": "本次已加载的待审中，没有按页定位的 PDF 批注。", "en-US": "There are no PDF annotations with page locations in the loaded review items.", "params": {}},
-    "home.reviewMaterialsPartial": {"zh-CN": "部分 PDF 材料位置未能核验。筛选只涵盖本次已核验的待审项。", "en-US": "Some PDF locations could not be verified. The filter covers only the verified review items.", "params": {}}
+    "home.reviewMaterialsPartial": {"zh-CN": "部分 PDF 材料位置未能核验。筛选只涵盖本次已核验的待审项。", "en-US": "Some PDF locations could not be verified. The filter covers only the verified review items.", "params": {}},
+    "librarySearch.previewSourceTitle": {"zh-CN": "搜索来源 · {p0}", "en-US": "Search source · {p0}", "params": {"p0": "text"}},
+    "librarySearch.sourceLocationMissing": {"zh-CN": "这项命中没有可以直接标出的源码位置。下方显示已保存的笔记源码。", "en-US": "There is no source location to highlight for this result. The source below is the saved note.", "params": {}},
+    "librarySearch.sourceLocationChanged": {"zh-CN": "无法核对这项命中的原位置。下方显示刚读取的已保存源码。", "en-US": "The original match could not be verified. The source below is the newly read saved version.", "params": {}}
   }
 }

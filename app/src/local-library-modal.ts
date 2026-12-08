@@ -11,7 +11,7 @@ export function createLibraryModal(host: {
         title: UiText,
         description: UiText,
         build: (form: HTMLFormElement, close: (value: T | null) => void) => void,
-        side?: { trigger: HTMLElement },
+        side?: { trigger?: HTMLElement },
     ): Promise<T | null> {
         return host.closeActivity.run(async () => {
             const trigger = side?.trigger ?? host.document.activeElement as HTMLElement | null;

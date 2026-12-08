@@ -1197,7 +1197,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 const controls = element("div", "knowledge-actions");
                 if (!outgoing && previewBacklink) {
                     const result = snapshot, basis = snapshotBasis;
-                    const preview = action(uiMessage("knowledge.previewBacklinkSource"), async () => {
+                    const preview = action(uiMessage("common.previewSourceAtSide"), async () => {
                         const accepts = () => !disposed && preview.isConnected && !row.hidden && snapshot === result
                             && sameKnowledgeBasis(basis, host.context());
                         if (!accepts()) return;

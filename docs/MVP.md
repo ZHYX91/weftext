@@ -96,6 +96,8 @@ Final-candidate real-system IME and the original 0.6.1 candidate-K cross-view Un
 
 For a local body search in list view, expand a result to see exact source matches. Opening an excerpt verifies the note version and current draft before selecting the matching text. Token or rendered-text matches may have no identical source phrase.
 
+In **Search the library**, choose **View source at the side** to inspect a result while keeping the main draft in place. The side pane highlights an exact match in the newly read saved source. A result whose source position is unavailable opens the saved source with an explanation. Closing the side pane returns to the same result button and retains the search text and scroll position.
+
 Opening a resource from a local draft keeps the draft in place. A PDF page, scan rectangle or text excerpt can be cited using a native Typst link bound to the resource revision. Reopening verifies the page and location. In source and styled editing, the citation can be inserted at the original draft position. The material viewer lists saved notes with authored links to the resource. Select a passage to narrow the citations already loaded for this page to its exact text range. Jumping to a citation rechecks the source note and its saved bytes.
 
 After following a link in a local document, switching notes or choosing another link supersedes the earlier navigation. Leaving and returning to the same note does not revive it. Late resolution results cannot open an old target or external-link prompt. A fragment applies only to the target actually opened by that navigation, and an already open note retains its draft.

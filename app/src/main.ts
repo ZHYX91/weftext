@@ -81,7 +81,7 @@ import { NoteInputRecovery } from "./note-input-recovery";
 import { openLibraryCreation } from "./library-creation";
 import "./document-notes.css";
 import { WorkspaceTools } from "./workspace-tools";
-import type { LibrarySearchRange, LibrarySearchRevealMode } from "./library-search";
+import { librarySearchRange, type LibrarySearchRange, type LibrarySearchRevealMode } from "./library-search";
 import type { KnowledgeTextMapping, KnowledgeContext } from "./knowledge-panel";
 import { PagedPreview } from "./paged-preview";
 import { absoluteFileTarget, relativeFileTarget, quoteTypstString } from "./links";
@@ -419,6 +419,52 @@ async function withBackgroundNote<T>(root: string, entityKey: string, contextCur
         for (const id of new Set([opened.sessionId, refreshed?.sessionId]))
             if (id && !openedSessions.owns(id)) await openedSessions.release(id);
     }
+}
+
+function previewSavedSource(entityKey: string, options: {
+    accepts: () => boolean;
+    range: (source: string) => Promise<SourceSelection | undefined>;
+    title: (name: string) => UiText;
+    unavailable: UiText;
+    locationUnavailable: UiText;
+    trigger?: HTMLElement;
+    releaseFocus?: () => void;
+}): Promise<void> {
+    return libraryCloseActivity.run(async () => {
+        const library = inventory, origin = current, originSession = origin?.session.opened.sessionId, originInput = origin?.session.inputId;
+        if (!library?.workspaceId || !entityKey.startsWith(`weftext-node://${library.workspaceId}/`))
+            throw new UiError(uiMessage("shell.targetOutsideCurrentLibrary"));
+        const available = () => current === origin && current?.session.opened.sessionId === originSession
+            && current?.session.inputId === originInput && inventory && inventory.workspaceId === library.workspaceId
+            && inventory.root === library.root && options.accepts() && !document.querySelector("dialog.source-side-preview[open]");
+        if (!available()) return;
+        const opened = await api<OpenedDocument>("/api/data/open", { root: library.root, entityKey, lifecycle: "live" });
+        let range: SourceSelection | undefined;
+        try {
+            if (!available()) return;
+            if (opened.kind !== "managed" || opened.workspaceId !== library.workspaceId || !opened.nodeId
+                || entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}` || normalize(opened.root) !== normalize(library.root))
+                throw new UiError(options.unavailable);
+            range = await options.range(opened.source);
+        } finally {
+            if (!openedSessions.owns(opened.sessionId)) await openedSessions.release(opened.sessionId);
+        }
+        if (!available()) return;
+        options.releaseFocus?.();
+        await modal<void>(options.title(basename(opened.path)), range ? "" : options.locationUnavailable, form => {
+            const pre = el("pre");
+            if (range) {
+                const { from, to } = range;
+                const match = el("mark", "", opened.source.slice(from, to));
+                pre.append(opened.source.slice(0, from), match, opened.source.slice(to));
+                requestAnimationFrame(() => {
+                    const dialog = match.closest("dialog");
+                    if (dialog?.open) dialog.scrollTop += match.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientHeight / 3;
+                });
+            } else pre.textContent = opened.source;
+            form.append(pre);
+        }, { trigger: options.trigger });
+    });
 }
 
 async function appendMaterial(): Promise<void> {
@@ -963,47 +1009,35 @@ const workspaceTools = new WorkspaceTools({
         }
 
     }),
-    previewBacklink: (source, occurrence, sourceHash, trigger, accepts) => libraryCloseActivity.run(async () => {
-        const library = inventory, origin = current;
-        if (!origin || !library?.workspaceId || source.workspaceId !== library.workspaceId)
-            throw new UiError(uiMessage("shell.targetOutsideCurrentLibrary"));
-        const available = () => current === origin && inventory && inventory.workspaceId === library.workspaceId
-            && normalize(inventory.root) === normalize(library.root) && accepts();
-        if (!available() || document.querySelector("dialog.source-side-preview[open]")) return;
-        const entityKey = `weftext-node://${source.workspaceId}/${source.nodeId}`;
-        const opened = await api<OpenedDocument>("/api/data/open", { root: library.root, entityKey, lifecycle: "live" });
-        let range: SourceSelection | undefined;
-        try {
-            if (!available()) return;
-            if (opened.kind !== "managed" || opened.workspaceId !== source.workspaceId || opened.nodeId !== source.nodeId
-                || normalize(opened.root) !== normalize(library.root))
-                throw new UiError(uiMessage("knowledge.backlinkSourceUnavailable"));
-            const { utf16From: from, utf16To: to, raw } = occurrence, text = opened.source;
+    previewBacklink: (source, occurrence, sourceHash, trigger, accepts) => previewSavedSource(`weftext-node://${source.workspaceId}/${source.nodeId}`, {
+        accepts, trigger,
+        title: name => displayMessage("knowledge.backlinkSourceTitle", { p0: uiDisplayParameter(name) }),
+        unavailable: uiMessage("knowledge.backlinkSourceUnavailable"),
+        locationUnavailable: uiMessage("knowledge.backlinkSourceLocationUnavailable"),
+        range: async text => {
+            const { utf16From: from, utf16To: to, raw } = occurrence;
             if (raw && sourceHash && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from < to
                 && sourceBoundary(text, from) && sourceBoundary(text, to) && sourceHash === await sourceDigest(text)) {
                 const matched = text.slice(from, to);
-                if (raw === matched) range = { from, to };
+                if (raw === matched) return { from, to };
                 else if (occurrence.kind === "native" && from > 0 && text[from - 1] === "#" && raw === `#${matched}`)
-                    range = { from: from - 1, to };
+                    return { from: from - 1, to };
             }
-        } finally {
-            if (!openedSessions.owns(opened.sessionId)) await openedSessions.release(opened.sessionId);
-        }
-        if (!available() || document.querySelector("dialog.source-side-preview[open]")) return;
-        const title = displayMessage("knowledge.backlinkSourceTitle", { p0: uiDisplayParameter(basename(opened.path)) });
-        await modal<void>(title, range ? "" : uiMessage("knowledge.backlinkSourceLocationUnavailable"), form => {
-            const pre = el("pre", "backlink-source-text");
-            if (range) {
-                const { from, to } = range;
-                const match = el("mark", "", opened.source.slice(from, to));
-                pre.append(opened.source.slice(0, from), match, opened.source.slice(to));
-                requestAnimationFrame(() => {
-                    const dialog = match.closest("dialog");
-                    if (dialog?.open) dialog.scrollTop += match.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientHeight / 3;
-                });
-            } else pre.textContent = opened.source;
-            form.append(pre);
-        }, { trigger });
+        },
+    }),
+    previewLibrarySearch: (hit, needle, releaseFocus, accepts) => previewSavedSource(hit.entityKey, {
+        accepts, releaseFocus,
+        title: name => displayMessage("librarySearch.previewSourceTitle", { p0: uiDisplayParameter(name) }),
+        unavailable: uiMessage("queryHit.changed"),
+        locationUnavailable: uiMessage(hit.annotation || hit.from === null ? "librarySearch.sourceLocationMissing" : "librarySearch.sourceLocationChanged"),
+        range: async source => {
+            if (hit.annotation || hit.from === null || hit.sourceHash !== await sourceDigest(source)) return;
+            try {
+                return librarySearchRange(hit, needle, source);
+            } catch (error) {
+                if (!(error instanceof UiError)) throw error;
+            }
+        },
     }),
     applyReceipt: async (receipt, context) => libraryCloseActivity.run(async () => {
 
