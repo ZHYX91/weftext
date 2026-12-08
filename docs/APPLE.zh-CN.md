@@ -92,6 +92,8 @@ macOS enrollment 可从已获准的 APFS 目录描述符取得只读租约。它
 
 Core 的持久身份格式用 `darwinApfs` 标签保存经过资格核验的卷 UUID 和完整 64 位对象编号。面向 JSON 客户端的恢复信息把编号写成十进制字符串。读回身份须与原租约下重新核验的描述符和目录位置一致。Core 日志夹具沿用现有 APFS 探针的合成目录，以原分桶和编码发布普通 Save 的 Plan。重新取得租约后先验证提交记录缺失，再为正文无需改动的同号操作发布 commit，并复查碰撞保留的原字节和身份。App 仍使用只读入口。实写正文、草稿、完整恢复与签名应用验收各自推进。
 
+手动选择 `core_journal_probe` 或使用 `test/apple-apfs-core-*` 候选分支，会在原探针通过后运行这一条 Core 夹具。同一作业沿用原探针的目录和 Cargo target，保留 Core 日志与原夹具归档。普通 APFS 作业为 15 分钟，选中 Core 的作业上限为 45 分钟。
+
 ```sh
 WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-core --lib \
   journal::apple_private_tests::original_journal_plan_and_noop_commit_survive_apfs_lease_reopen \

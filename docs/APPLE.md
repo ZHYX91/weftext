@@ -92,6 +92,8 @@ The private publication primitive retains that lease and the original parent and
 
 Core's durable `darwinApfs` identity carries the qualified volume UUID and full 64-bit object number. Recovery information serializes the object number as a decimal string for JSON clients. A reopened identity must match a newly qualified descriptor and directory placement under the original profile lease. The Core journal fixture uses the existing APFS probe's synthetic directory and publishes an ordinary Save Plan with the original bucket layout and encoding. After reacquiring the lease, it confirms the commit is absent, publishes the same operation's no-op commit, and checks the original bytes and identity after a collision. The App still opens its read-only profile. Author content writes, drafts, complete recovery and signed application acceptance remain separate steps.
 
+Select `core_journal_probe` on manual dispatch or use a `test/apple-apfs-core-*` candidate branch to run this exact Core fixture after the APFS probe passes. The same job uses the original probe directory and Cargo target and preserves Core output with the original fixture archive. The ordinary APFS job has a 15-minute limit. Selecting Core gives the job up to 45 minutes.
+
 ```sh
 WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/absolute/path/to/probe-output" cargo test --locked -p weftext-core --lib \
   journal::apple_private_tests::original_journal_plan_and_noop_commit_survive_apfs_lease_reopen \
