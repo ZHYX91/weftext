@@ -19,7 +19,7 @@ translation_status: source
 
 `:application` 首次启动时可设立私有存储，然后用 Android 系统选稿器选一份 `.typ`。原稿只来自当前匹配的选稿回包及 Android 的实际读取授权。读取采用 Core 的 2 MiB 限制并核对 UTF-8。一份授权只用于本次读取。
 
-生产 JNI 使用系统 `noBackupFilesDir` 的描述符进行资格校验，设立 profile 时保留独立登记、原对象令牌和 `instance.lock`。一次无覆盖目录发布同时落下一份私有原稿、原请求号、原长度和摘要。再次打开时复核原对象和字节。未完成的发布保留证据，界面不会显示打开成功。
+生产 JNI 使用系统 `noBackupFilesDir` 的描述符进行资格校验，设立 profile 时保留独立登记、原对象令牌和 `instance.lock`。一次无覆盖目录发布同时落下一份私有原稿、原请求号、原长度和摘要。再次打开时复核原对象和字节。未完成的发布保留证据，界面不会显示打开成功。启动器在 Android 11 上禁用应用备份，并明确将应用数据排除在 Android 12 及以上的云备份和 Android 设备间迁移之外。
 
 `ci-local-host-jni-build --application` 生成带生产 Rust 所有者的 `androidApplicationDebug`，以及指向准确应用包的 `androidApplicationInstrumentation`。测试包使用实际启动器中的生产 JNI。Activity 调用原 Core 的 `Capabilities` 和 `Open`，显示只读源码，关闭时等待原所有者排空并释放租约。之后可重开同一私有原稿。Activity 恢复状态只保存未完成的选稿请求。
 
