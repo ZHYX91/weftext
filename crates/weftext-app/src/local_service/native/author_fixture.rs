@@ -1,5 +1,6 @@
 //! Android JNI instrumentation drives the same Rust author owner as native surfaces.
 use super::*;
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use std::os::fd::OwnedFd;
 use weftext_core::{
@@ -194,8 +195,10 @@ impl NativeLocalHost {
         unbound.replace_range(..2, &operation_id[..2]);
         require(unbound != operation_id, 96)?;
         let (status, err) = call(&host, &surface, CallKind::Save, Some(save(&unbound)), 96).await?;
+        // Ordered Save rejects this operation under the original Core lock.
         require(
-            status == 403 && err["error"]["code"] == "nativeLocalOperationUnavailable",
+            status == StatusCode::CONFLICT.as_u16()
+                && err["error"]["code"] == "nativeLocalOperationUnavailable",
             96,
         )?;
         let (status, saved) = call(
@@ -236,7 +239,7 @@ impl NativeLocalHost {
                 && committed["committedSource"] == SAVED,
             98,
         )?;
-        let (status, _) = call(
+        let (status, err) = call(
             &host,
             &surface,
             CallKind::OperationStatus,
@@ -244,7 +247,11 @@ impl NativeLocalHost {
             98,
         )
         .await?;
-        require(status == 403, 98)?;
+        require(
+            status == StatusCode::FORBIDDEN.as_u16()
+                && err["error"]["code"] == "nativeLocalOperationUnavailable",
+            98,
+        )?;
 
         let saved_base = saved["baseId"].as_str().ok_or(99)?;
         let latest = new_id();
