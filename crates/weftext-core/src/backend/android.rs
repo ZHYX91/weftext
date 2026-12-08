@@ -14,12 +14,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+mod identity;
 #[cfg(feature = "android-settled-read")]
 mod provision;
 #[cfg(feature = "android-settled-read")]
 pub(crate) mod settled;
 #[cfg(feature = "android-settled-read")]
 mod source;
+pub use identity::AndroidExtIdentity;
 #[cfg(feature = "android-settled-read")]
 pub use provision::AndroidAppOriginal;
 #[cfg(feature = "android-settled-read")]
@@ -40,7 +42,7 @@ const MAX_RELATIVE_PATH_BYTES: usize = 4095;
 /// An expected object token supplied by the trusted owner.
 /// Its value is an identity witness. Directory and process authorization
 /// come from the descriptor and the enclosing application scope.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct AndroidStorageToken([u8; TOKEN_BYTES]);
 
 impl AndroidStorageToken {
@@ -141,6 +143,7 @@ impl AndroidPrivateStorage {
         Ok(AndroidOriginalDirectory {
             directory,
             owner: self,
+            token: expected,
         })
     }
 
@@ -153,7 +156,11 @@ impl AndroidPrivateStorage {
         let name = name_component(leaf.as_bytes())?;
         let file = self.open_owned(parent, &name, Kind::File)?;
         require_original_token(&file, expected)?;
-        Ok(AndroidOriginalFile { file, _owner: self })
+        Ok(AndroidOriginalFile {
+            file,
+            owner: self,
+            token: expected,
+        })
     }
 
     fn open_owned(&self, parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
@@ -263,6 +270,7 @@ impl AndroidEmptyJournalProfile {
 pub struct AndroidOriginalDirectory<'owner> {
     directory: File,
     owner: &'owner AndroidPrivateStorage,
+    token: AndroidStorageToken,
 }
 
 impl AndroidOriginalDirectory<'_> {
@@ -281,7 +289,8 @@ impl AndroidOriginalDirectory<'_> {
 /// A read-only original file. It cannot escape its directory owner's lease.
 pub struct AndroidOriginalFile<'owner> {
     file: File,
-    _owner: &'owner AndroidPrivateStorage,
+    owner: &'owner AndroidPrivateStorage,
+    token: AndroidStorageToken,
 }
 
 impl Read for AndroidOriginalFile<'_> {
@@ -290,7 +299,7 @@ impl Read for AndroidOriginalFile<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Directory,
     File,

@@ -3,16 +3,18 @@
 use std::ffi::{CStr, OsStr};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
+use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use weftext_core::android_storage::{
-    AndroidOriginalDirectory, AndroidPrivateStorage, AndroidStorageToken,
+    AndroidExtIdentity, AndroidOriginalDirectory, AndroidPrivateStorage, AndroidStorageToken,
 };
 
 const FIXTURE: &CStr = c"weftext-core-capability-fixture";
 const LEAF: &CStr = c"profile";
+const RETAINED_DIRECTORY: &CStr = c"retained-profile";
 const SOURCE: &CStr = c"original.typ";
 const RETAINED: &CStr = c"retained.typ";
 const HARD_LINK: &CStr = c"hard-link";
@@ -106,6 +108,11 @@ impl Drop for Fixture {
         unsafe {
             libc::unlinkat(self.outer.as_raw_fd(), DIRECTORY_LINK.as_ptr(), 0);
             libc::unlinkat(self.outer.as_raw_fd(), LEAF.as_ptr(), libc::AT_REMOVEDIR);
+            libc::unlinkat(
+                self.outer.as_raw_fd(),
+                RETAINED_DIRECTORY.as_ptr(),
+                libc::AT_REMOVEDIR,
+            );
             libc::unlinkat(self.root, FIXTURE.as_ptr(), libc::AT_REMOVEDIR);
         }
     }
@@ -138,6 +145,32 @@ fn original_bytes(
     Ok(bytes)
 }
 
+fn observe_ext_identity(
+    owner: &AndroidPrivateStorage,
+    profile: &File,
+    directory_token: AndroidStorageToken,
+    file_token: AndroidStorageToken,
+) -> io::Result<Option<(AndroidExtIdentity, AndroidExtIdentity)>> {
+    let mut filesystem = MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: profile and the complete statfs output buffer are live.
+    syscall(unsafe { libc::fstatfs(profile.as_raw_fd(), filesystem.as_mut_ptr()) })?;
+    // SAFETY: the statfs call succeeded.
+    let filesystem = unsafe { filesystem.assume_init() };
+    let directory = owner.open_original_directory(directory_path(), directory_token)?;
+    let file = directory.open_original_file(OsStr::new("original.typ"), file_token)?;
+    let directory_identity = directory.ext_identity();
+    let file_identity = file.ext_identity();
+    if filesystem.f_type == 0xef53 {
+        return Ok(Some((directory_identity?, file_identity?)));
+    }
+    for observation in [directory_identity, file_identity] {
+        if !matches!(observation, Err(error) if error.kind() == io::ErrorKind::Unsupported) {
+            return Err(io::Error::other("Unexpected non-ext inode evidence"));
+        }
+    }
+    Ok(None)
+}
+
 fn exercise(root: BorrowedFd<'_>) -> Result<i32, i32> {
     let owner = checked(
         root.try_clone_to_owned()
@@ -163,14 +196,18 @@ fn exercise(root: BorrowedFd<'_>) -> Result<i32, i32> {
     let outer = fixture.outer.as_raw_fd();
     let profile = fixture.profile.insert(checked(create_dir(outer, LEAF), 4)?);
     checked(seed_token(profile, &DIRECTORY_TOKEN), 5)?;
-    let profile = profile.as_raw_fd();
-    let file = checked(create_file(profile, SOURCE, ORIGINAL), 6)?;
+    let file = checked(create_file(profile.as_raw_fd(), SOURCE, ORIGINAL), 6)?;
     checked(seed_token(&file, &FILE_TOKEN), 7)?;
     drop(file);
 
     let directory_token = checked(AndroidStorageToken::from_bytes(DIRECTORY_TOKEN), 8)?;
     let file_token = checked(AndroidStorageToken::from_bytes(FILE_TOKEN), 8)?;
     let other_token = checked(AndroidStorageToken::from_bytes(OTHER_TOKEN), 8)?;
+    let ext_identity = checked(
+        observe_ext_identity(&owner, profile, directory_token, file_token),
+        50,
+    )?;
+    let profile = profile.as_raw_fd();
     require(
         checked(
             original_bytes(&owner, "original.typ", directory_token, file_token),
@@ -301,6 +338,73 @@ fn exercise(root: BorrowedFd<'_>) -> Result<i32, i32> {
         )? == ORIGINAL,
         22,
     )?;
+    if let Some((directory_identity, file_identity)) = ext_identity {
+        let directory = checked(
+            owner.open_original_directory(directory_path(), directory_token),
+            51,
+        )?;
+        require(
+            checked(directory.ext_identity(), 51)? == directory_identity,
+            51,
+        )?;
+        let retained = checked(
+            directory.open_original_file(OsStr::new("retained.typ"), file_token),
+            52,
+        )?;
+        require(checked(retained.ext_identity(), 52)? == file_identity, 52)?;
+
+        checked(seed_token(&replacement, &FILE_TOKEN), 53)?;
+        let substitute = checked(
+            directory.open_original_file(OsStr::new("original.typ"), file_token),
+            53,
+        )?;
+        require(checked(substitute.ext_identity(), 53)? != file_identity, 53)?;
+        // SAFETY: replacement owns this fixture file and the name is terminated.
+        checked(
+            syscall(unsafe {
+                libc::fremovexattr(replacement.as_raw_fd(), TOKEN_ATTRIBUTE.as_ptr())
+            }),
+            54,
+        )?;
+        require(
+            substitute
+                .ext_identity()
+                .err()
+                .and_then(|error| error.raw_os_error())
+                == Some(libc::ENODATA),
+            54,
+        )?;
+
+        // SAFETY: both exact names belong to this disposable fixture.
+        checked(
+            syscall(unsafe {
+                libc::renameat(outer, LEAF.as_ptr(), outer, RETAINED_DIRECTORY.as_ptr())
+            }),
+            55,
+        )?;
+        let substitute = checked(create_dir(outer, LEAF), 56)?;
+        checked(seed_token(&substitute, &DIRECTORY_TOKEN), 56)?;
+        let substitute = checked(
+            owner.open_original_directory(directory_path(), directory_token),
+            56,
+        )?;
+        require(
+            checked(substitute.ext_identity(), 56)? != directory_identity,
+            56,
+        )?;
+
+        let retained = checked(
+            owner.open_original_directory(
+                Path::new("weftext-core-capability-fixture/retained-profile"),
+                directory_token,
+            ),
+            57,
+        )?;
+        require(
+            checked(retained.ext_identity(), 57)? == directory_identity,
+            57,
+        )?;
+    }
     Ok(hard_link_errno)
 }
 

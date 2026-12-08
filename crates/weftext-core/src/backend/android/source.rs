@@ -131,7 +131,8 @@ impl AndroidOriginalSource {
     pub fn open(&self) -> io::Result<AndroidOriginalFile<'_>> {
         Ok(AndroidOriginalFile {
             file: self.open_fd()?,
-            _owner: &self.profile.profile.owner,
+            owner: &self.profile.profile.owner,
+            token: self.source.token,
         })
     }
 
