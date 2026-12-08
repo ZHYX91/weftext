@@ -1533,7 +1533,7 @@ function browseFolder(path: string | null): void {
     dock.reveal("nodes");
 }
 let nodeReferenceCopy = 0;
-function nodeMenu(entries: InventoryEntry[], folder?: string, originalInventory?: Inventory): void {
+function nodeMenu(entries: InventoryEntry[], folder?: string, contents?: { inventory: Inventory; selectionCurrent: () => boolean }): void {
     const selected = entries.filter(entry => entry.path.toLowerCase().endsWith(".typ")), root = inventory?.root, workspaceId = inventory?.workspaceId;
     const commands: EverydayCommand[] = [
         { id: "node-open", label: uiMessage("shell.openSelectedNote"), unavailable: !selected.length || !root ? uiMessage("shell.selectedItemMainFileUnavailable") : undefined, run: async () => libraryCloseActivity.run(async () => {
@@ -1548,24 +1548,27 @@ function nodeMenu(entries: InventoryEntry[], folder?: string, originalInventory?
                 await openInventoryEntry(selected[0], root!, workspaceId); await workspaceTools.show("knowledge"); workspaceTools.selectKnowledgeTab("files");
             }) },
     ];
-    if (originalInventory) {
+    if (contents) {
+        const { inventory: originalInventory, selectionCurrent } = contents;
         const noteIds = selectedContentsNoteIds(originalInventory, entries, contentSelections);
         const owner = nodesView.ownerDocument.defaultView;
         commands.splice(2, 0, {
             id: "node-copy-reference", label: uiMessage("shell.copySelectedTypstReferences"),
             unavailable: noteIds.length ? undefined : uiMessage("shell.selectedTypstReferencesUnavailable"),
             run: () => libraryCloseActivity.run(async () => {
+                if (!selectionCurrent())
+                    return;
                 const copy = ++nodeReferenceCopy;
                 if (inventory !== originalInventory || !owner || owner.closed)
                     throw new UiError(uiMessage("knowledge.readBasisChanged"));
                 const fresh = await api<Inventory>("/api/library/open", { path: originalInventory.root });
-                if (copy !== nodeReferenceCopy)
+                if (copy !== nodeReferenceCopy || !selectionCurrent())
                     return;
                 const references = contentsTypstReferences(originalInventory, fresh, noteIds);
                 if (!references || inventory !== originalInventory || owner.closed)
                     throw new UiError(uiMessage("knowledge.readBasisChanged"));
                 await owner.navigator.clipboard.writeText(references.join("\n"));
-                if (copy === nodeReferenceCopy && inventory === originalInventory)
+                if (copy === nodeReferenceCopy && inventory === originalInventory && selectionCurrent())
                     toast(displayMessage("shell.selectedTypstReferencesCopied", { p0: references.length }));
             }),
         });
@@ -1708,7 +1711,7 @@ function renderNodeContents(host: HTMLElement, folder: string): void {
     setUiAttr(panel, "aria-label", uiMessage("shell.nodeContents"));
     host.append(panel);
     nodeContents = mountNodeContents(panel, selected, folder, nodeQuery, contentSelections, {
-        request: api, readBlob: apiBlob, browse: browseFolder, menu: (entries, path) => nodeMenu(entries, path, selected), preview: previewNodes, notify: toast,
+        request: api, readBlob: apiBlob, browse: browseFolder, menu: (entries, path, selectionCurrent) => nodeMenu(entries, path, { inventory: selected, selectionCurrent }), preview: previewNodes, notify: toast,
         resource: entry => openInventoryResource(selected.root, folder, entry.path),
         open: entry => entry.kind === "directory" ? browseFolder(entry.path) : openInventoryEntry(entry, selected.root, selected.workspaceId),
         changed: async () => libraryCloseActivity.run(async () => {

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.WEFTEXT_PLAYWRIGHT_MODULE||'playwright');
 const out=path.resolve(process.argv[2]);await mkdir(out,{recursive:false});
 const repo=path.resolve(import.meta.dirname,'..'),{createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href);
-const vite=await createServer({root:path.join(repo,'app'),configFile:false,server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{name:'component-document',configureServer(server){server.middlewares.use('/__node-contents-test__',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><textarea aria-label="独立正文草稿">保留草稿</textarea><section aria-label="节点内容" style="height:650px;overflow:auto"></section>');});}}]});
+const vite=await createServer({root:path.join(repo,'app'),configFile:false,cacheDir:path.join(out,'vite-cache'),server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{name:'component-document',configureServer(server){server.middlewares.use('/__node-contents-test__',(_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><textarea aria-label="独立正文草稿">保留草稿</textarea><section aria-label="节点内容" style="height:650px;overflow:auto"></section>');});}}]});
 const result={cases:[],pageErrors:[],completed:false,limits:['Current-source component in owned headless Chrome; controlled APIs, not full-server, OS IME, AT or touch acceptance.']};let browser,page;
 const pass=message=>result.cases.push(message);
 try{
@@ -21,7 +21,7 @@ try{
     const root='D:/Owned/Library',folder=root+'/Parent',ref=id=>'weftext-node://'+ids[0]+'/'+id,parentRef=ref(ids[1]),a=ref(ids[2]),b=ref(ids[3]);
     const entries=[{path:folder+'/A',parentPath:folder,relativePath:'Parent/A',name:'A',kind:'directory',identityStatus:'unmanaged'},{path:folder+'/B',parentPath:folder,relativePath:'Parent/B',name:'B',kind:'directory',identityStatus:'unmanaged'},...['A','B'].map((name,index)=>({path:folder+'/'+name+'/'+name+'.typ',parentPath:folder+'/'+name,relativePath:'Parent/'+name+'/'+name+'.typ',name:name+'.typ',kind:'node',identityStatus:'admitted',nodeId:ids[index+2],source:'Owned '+name+' body',excerpt:'摘要 '+name}))];
     const inventory={root,workspaceId:ids[0],status:'localMvp',entries,warnings:[],complete:true};
-    const fixture=window.fixture={requests:[],reads:[],order:[b,a],operations:new Map(),losePrepare:true,loseCommit:true,changed:0,opened:[],notices:[],parentRef,a,b,root,folder,release:[],failPixels:false,controller:undefined};
+    const fixture=window.fixture={requests:[],reads:[],order:[b,a],operations:new Map(),losePrepare:true,loseCommit:true,changed:0,opened:[],notices:[],menus:[],parentRef,a,b,root,folder,release:[],failPixels:false,controller:undefined};
     const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2;canvas.getContext('2d').fillRect(0,0,2,2);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));fixture.blob=blob;
     const request=async(route,body)=>{
       fixture.requests.push({route,body:structuredClone(body)});
@@ -43,7 +43,7 @@ try{
       }
       throw Error('Unexpected component route '+route);
     };
-    window.mount=()=>{fixture.controller?.dispose();fixture.controller=mountNodeContents(document.querySelector('section'),inventory,folder,'',new Set(),{request,readBlob:async(route,body)=>{fixture.reads.push({route,body});return fixture.failPixels?new Blob([new Uint8Array(blob.size)],{type:'image/png'}):blob;},open:entry=>fixture.opened.push(entry.path),browse:()=>{},menu:()=>{},preview:()=>{},changed:async()=>{fixture.changed++;},notify:message=>fixture.notices.push(message)});};window.mount();
+    window.mount=()=>{fixture.controller?.dispose();fixture.controller=mountNodeContents(document.querySelector('section'),inventory,folder,'',new Set(),{request,readBlob:async(route,body)=>{fixture.reads.push({route,body});return fixture.failPixels?new Blob([new Uint8Array(blob.size)],{type:'image/png'}):blob;},open:entry=>fixture.opened.push(entry.path),browse:()=>{},menu:(_entries,_folder,current)=>fixture.menus.push(current),preview:()=>{},changed:async()=>{fixture.changed++;},notify:message=>fixture.notices.push(message)});};window.mount();
   });
   const rows=page.locator('.node-content-row'),sort=page.getByLabel('节点内容个人排序',{exact:true}),dialog=page.getByRole('dialog',{name:'作者同级顺序变更',exact:true});
   await page.waitForFunction(()=>window.fixture.releaseOrder);
@@ -52,11 +52,24 @@ try{
   assert.equal(await rows.first().evaluate(element=>document.activeElement===element),true);pass('A late order read preserves focused row identity.');
   assert.deepEqual(await rows.locator(':scope > button:first-of-type').allTextContents(),['A · 目录','B · 目录']);
   const title=rows.first().locator(':scope > button:first-of-type');await title.click();assert.equal(await page.evaluate(()=>window.fixture.opened.length),0);assert.equal(await rows.first().locator('input').isChecked(),true);await title.focus();await title.dispatchEvent('keydown',{key:'Enter',isComposing:true});await title.dispatchEvent('keydown',{key:'Enter',repeat:true});assert.equal(await page.evaluate(()=>window.fixture.opened.length),0);await page.keyboard.press('Enter');assert.deepEqual(await page.evaluate(()=>window.fixture.opened),['D:/Owned/Library/Parent/A']);pass('Title click selects and keyboard Enter opens once.');
+  const selectionMenu=page.getByRole('button',{name:'所选项目操作',exact:true});
+  const menuStates=()=>page.evaluate(()=>window.fixture.menus.map(current=>current()));
+  await selectionMenu.click();
+  await title.click();
+  assert.deepEqual(await menuStates(),[true]);
+  await rows.first().locator('input').uncheck();
+  await rows.first().locator('input').check();
+  await rows.last().click({button:'right'});
+  assert.deepEqual(await menuStates(),[false,true]);
   await sort.selectOption('authored');assert.deepEqual(await rows.locator(':scope > button:first-of-type').allTextContents(),['B · 目录','A · 目录']);
+  assert.deepEqual(await menuStates(),[false,true]);
   await page.getByRole('button',{name:'A 作者顺序上移',exact:true}).click();await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>window.fixture.requests.filter(item=>item.route==='/api/navigation/order/prepare').length),0);pass('Personal sorting and canceled author proposal produce no author write.');
   await page.getByRole('button',{name:'A 作者顺序上移',exact:true}).click();await dialog.getByRole('button',{name:'准备此顺序变更',exact:true}).click();await page.waitForFunction(()=>window.fixture.notices.includes('Owned lost prepare reply'));await dialog.getByRole('button',{name:'取消',exact:true}).click();
   const original=await page.evaluate(()=>window.fixture.requests.find(item=>item.route==='/api/navigation/order/prepare').body.operationId);
-  await page.evaluate(()=>window.mount());await page.getByRole('button',{name:'检查原作者顺序操作',exact:true}).click();await page.getByRole('button',{name:'查看原顺序变更并确认',exact:true}).click();
+  await page.evaluate(()=>window.mount());
+  assert.deepEqual(await menuStates(),[false,false]);
+  pass('Selection menu ownership survives an unchanged choice and expires after a selection change, even when undone, or when the view is disposed.');
+  await page.getByRole('button',{name:'检查原作者顺序操作',exact:true}).click();await page.getByRole('button',{name:'查看原顺序变更并确认',exact:true}).click();
   await dialog.getByRole('button',{name:'确认提交原作者顺序',exact:true}).click();await page.waitForFunction(()=>window.fixture.notices.includes('Owned lost commit reply'));await dialog.getByRole('button',{name:'保留原计划，暂不提交',exact:true}).click();await page.getByRole('button',{name:'检查原作者顺序操作',exact:true}).click();await page.waitForFunction(()=>window.fixture.changed===1);
   assert.equal(await page.evaluate(()=>window.fixture.requests.filter(item=>['/api/navigation/order/prepare','/api/operations/commit'].includes(item.route)).every(item=>item.body.operationId===window.fixture.requests.find(item=>item.route==='/api/navigation/order/prepare').body.operationId)),true);assert.ok(original);pass('Lost prepare/commit replies, component restart and original-operation inspection preserve one request and its plan.');
   await page.getByRole('button',{name:'结束已确认顺序操作',exact:true}).click();await page.evaluate(()=>window.mount());await page.getByRole('button',{name:'B 作者顺序上移',exact:true}).waitFor();await page.getByRole('button',{name:'B 作者顺序上移',exact:true}).click();await dialog.getByRole('button',{name:'准备此顺序变更',exact:true}).click();await dialog.waitFor({state:'hidden'});await page.getByRole('button',{name:'取消原作者顺序计划',exact:true}).click();await page.waitForFunction(()=>[...window.fixture.operations.values()].some(item=>item.status==='resolved'));pass('Prepared cancellation durably ends the original plan without committing a replacement.');

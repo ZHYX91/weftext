@@ -20,7 +20,7 @@ export interface ContentsHost {
     readBlob(path: string, body: unknown): Promise<Blob>;
     open(entry: InventoryEntry): void | Promise<void>;
     browse(path: string | null): void;
-    menu(entries: InventoryEntry[], folder?: string): void;
+    menu(entries: InventoryEntry[], folder: string | undefined, selectionCurrent: () => boolean): void;
     preview(entries: InventoryEntry[]): void | Promise<void>;
     resource?(entry: InventoryEntry): Promise<ContentsResource | null>;
     changed(): Promise<void>;
@@ -35,6 +35,7 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
     dispose(): void;
 } {
     let disposed = false, busy = false, order: AuthoredOrder | undefined, pending: PendingOrder | undefined, parentRef: string | undefined;
+    let selectionRevision = 0;
     let preference = defaultContentsPreference(), persistenceError: UiText = "", dragging: string | undefined, recoveryBlocked = false;
     const dialogs = new Set<HTMLDialogElement>();
     let thumbnails: {
@@ -146,11 +147,26 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
     density.onchange = () => { preference.density = density.value as ContentsPreference["density"]; retainPreference(); renderRows(); };
     controls.append(density);
     controls.append(button(uiMessage("nodeContents.resetPreferences"), () => { preference = defaultContentsPreference(); retainPreference(); renderRows(false); renderOrder(); }));
-    const selectedAction = button(uiMessage("nodeContents.selectedActions"), () => host.menu(visible.filter(entry => selections.has(entry.path))));
+    const selectedAction = button(uiMessage("nodeContents.selectedActions"), () => openSelectionMenu());
     panel.replaceChildren(header, controls, notice, selectedAction, orderHost, rows);
+    function openSelectionMenu(folder?: string) {
+        const revision = selectionRevision;
+        host.menu(visible.filter(entry => selections.has(entry.path)), folder, () => !disposed && selectionRevision === revision);
+    }
     function updateSelection() {
         rows.querySelectorAll<HTMLElement>("[data-entry-path]").forEach(row => { const selected = selections.has(row.dataset.entryPath!); row.setAttribute("aria-selected", String(selected)); row.querySelector<HTMLInputElement>("input")!.checked = selected; });
         selectedAction.disabled = !visible.some(entry => selections.has(entry.path));
+    }
+    function selectionChanged() {
+        selectionRevision++;
+        updateSelection();
+    }
+    function selectOnly(path: string) {
+        if (selections.size === 1 && selections.has(path))
+            return;
+        selections.clear();
+        selections.add(path);
+        selectionChanged();
     }
     function renderRows(preserveScroll = true) {
         if (disposed)
@@ -207,14 +223,19 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
             check.dataset.controlRole = "selection";
             check.type = "checkbox";
             setUiAttr(check, "aria-label", displayMessage("nodeContents.selectEntryLabel", { p0: uiDisplayParameter(entry.name) }));
-            check.onchange = () => { check.checked ? selections.add(entry.path) : selections.delete(entry.path); updateSelection(); };
+            check.onchange = () => {
+                if (check.checked === selections.has(entry.path))
+                    return;
+                check.checked ? selections.add(entry.path) : selections.delete(entry.path);
+                selectionChanged();
+            };
             const open = () => {
                 if (entry.kind !== "directory" && !entry.path.toLowerCase().endsWith(".typ")) {
                     return openResource(entry);
                 }
                 return host.open(entry);
             }, identityLabel = entry.identityStatus === "bindingConflict" ? uiMessage("shell.fileStatusInvalidIdentity") : entry.identityStatus,
-                title = button(() => `${uiTextValue(entry.title || entry.name)} · ${uiTextValue(entry.identityStatus === "admitted" ? uiMessage("queryColumn.note") : entry.kind === "directory" ? uiMessage("nodeContents.directoryKind") : identityLabel)}`, () => { selections.clear(); selections.add(entry.path); updateSelection(); });
+                title = button(() => `${uiTextValue(entry.title || entry.name)} · ${uiTextValue(entry.identityStatus === "admitted" ? uiMessage("queryColumn.note") : entry.kind === "directory" ? uiMessage("nodeContents.directoryKind") : identityLabel)}`, () => selectOnly(entry.path));
             title.dataset.controlRole = "title";
             title.ondblclick = () => { void Promise.resolve(open()).catch(error => host.notify(String(error))); };
             title.onkeydown = event => {
@@ -224,12 +245,9 @@ export function mountNodeContents(panel: HTMLElement, inventory: Inventory, fold
                 }
             };
             const menu = () => {
-                if (!selections.has(entry.path)) {
-                    selections.clear();
-                    selections.add(entry.path);
-                    updateSelection();
-                }
-                host.menu(visible.filter(item => selections.has(item.path)), entry.kind === "directory" ? entry.path : undefined);
+                if (!selections.has(entry.path))
+                    selectOnly(entry.path);
+                openSelectionMenu(entry.kind === "directory" ? entry.path : undefined);
             };
             row.oncontextmenu = event => { event.preventDefault(); menu(); };
             row.onkeydown = event => {
