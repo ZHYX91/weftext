@@ -340,18 +340,16 @@ def gradle_apks(outputs: Path, expected_package: str | None = None) -> list[Path
     return apks
 
 
-def application_roles(run: Path, fixture_jni: bool) -> dict:
+def application_roles(run: Path) -> dict:
     output = run / "build" / "application" / "outputs" / "apk"
     launcher = gradle_apks(output / "debug", "org.weftext.android")
     tests = gradle_apks(output / "androidTest" / "debug", "org.weftext.android.test")
-    if len(launcher) != 1 or len(tests) != int(fixture_jni):
-        raise ValueError("Expected the launcher APK and its separately requested instrumentation APK")
-    with zipfile.ZipFile(launcher[0]) as archive:
+    if len(launcher) != 1 or len(tests) != 1:
+        raise ValueError("Expected the production launcher APK and its instrumentation APK")
+    with zipfile.ZipFile(tests[0]) as archive:
         if any(member.startswith("lib/") and member.endswith(".so") for member in archive.namelist()):
-            raise ValueError("The launcher must not package instrumentation JNI")
-    roles = {"androidApplicationDebug": launcher[0]}
-    if fixture_jni:
-        roles["androidApplicationInstrumentation"] = tests[0]
+            raise ValueError("The production launcher test must use the application's original JNI")
+    roles = {"androidApplicationDebug": launcher[0], "androidApplicationInstrumentation": tests[0]}
     return {role: {"path": path.relative_to(run).as_posix(), "sha256": digest(path)}
             for role, path in roles.items()}
 
@@ -420,13 +418,12 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         tasks = example.tasks
         command.append(f"-P{example.gradle_property}=" + str(run / example.jni_directory))
     include_application = getattr(arguments, "application", False)
-    application_fixture = include_application and profile == "local-host"
     if include_application:
         version = tomllib.loads((ROOT / "crates/weftext-app/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-        command.extend(("-PweftextBuildApplication=true", f"-PweftextApplicationVersion={version}"))
-        tasks = tasks + APPLICATION_TASKS
-        if application_fixture:
-            tasks += APPLICATION_TEST_TASKS
+        application_profile = example_builder.APPLICATION
+        command.extend(("-PweftextBuildApplication=true", f"-PweftextApplicationVersion={version}",
+                        f"-P{application_profile.gradle_property}={run / application_profile.jni_directory}"))
+        tasks = tasks + APPLICATION_TASKS + APPLICATION_TEST_TASKS
     if not arguments.allow_dependency_downloads:
         command.append("--offline")
     command.extend(tasks)
@@ -486,6 +483,10 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
                     example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
                                                  environment, record, arguments.allow_dependency_downloads,
                                                  run_github_compile, engine_tools, example)
+                    if include_application:
+                        example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                                     environment, record, arguments.allow_dependency_downloads,
+                                                     run_github_compile, engine_tools, application_profile)
                 code = (run_github_compile(command, environment, output, record) if hosted else
                         run_owned_windows_tree(command, environment, output, record, report))
         except BaseException as error:
@@ -499,6 +500,9 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
             record["sourcesUnchanged"] = record["sourcesUnchanged"] and engine_builder.unchanged(ROOT, record)
         if example_builder and code == 0:
             record["sourcesUnchanged"] = record["sourcesUnchanged"] and example_builder.unchanged(ROOT, record, digest, example)
+            if include_application:
+                record["sourcesUnchanged"] = record["sourcesUnchanged"] and example_builder.unchanged(
+                    ROOT, record, digest, application_profile)
         if not record["sourcesUnchanged"]:
             code = 2
             record.update(state="failed", exitCode=code, compiled=False, failure="sourceChangedDuringBuild")
@@ -537,15 +541,15 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
             else:
                 record["storageProbeLibraries"] = module.instrumentation_probe_libraries(apks[0], built[0])
             if include_application:
-                applications = application_roles(run, application_fixture)
+                applications = application_roles(run)
                 record["artifactRoles"].update(applications)
                 record["artifacts"].update({role["path"]: role["sha256"] for role in applications.values()})
-                application = {"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False}
-                record["androidApplication"] = application
-                if application_fixture:
-                    test_apk = run / applications["androidApplicationInstrumentation"]["path"]
-                    application["instrumentationLibraries"] = example_builder.verify_packaged(
-                        test_apk, record["localHostNative"], engine_tools, profile=example)
+                launcher_apk = run / applications["androidApplicationDebug"]["path"]
+                record["androidApplication"] = {
+                    "scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False,
+                    "productionLibraries": example_builder.verify_packaged(
+                        launcher_apk, record["applicationNative"], engine_tools, profile=application_profile),
+                }
         record["logSha256"] = digest(run / "gradle.log")
     except BaseException as error:
         record.update(state="failed", exitCode=2, compiled=False, failure="postBuildCollection",
@@ -562,9 +566,8 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         if digest(selected) != record["artifactRoles"][fixture_role]["sha256"]:
             raise ValueError("Staged instrumentation artifact differs from the compile receipt")
         if include_application:
-            selected_roles = {"androidApplicationDebug": "launcher.apk"}
-            if application_fixture:
-                selected_roles["androidApplicationInstrumentation"] = "launcher-test.apk"
+            selected_roles = {"androidApplicationDebug": "launcher.apk",
+                              "androidApplicationInstrumentation": "launcher-test.apk"}
             for role, filename in selected_roles.items():
                 original = record["artifactRoles"][role]
                 destination = fixture / filename
@@ -680,8 +683,7 @@ def main() -> int:
         for name in ("gradle-home", "sdk", "java-home", "ndk", "state-root"):
             target.add_argument("--" + name, required=True)
         target.add_argument("--allow-dependency-downloads", action="store_true")
-    for target in (compiler, hosted, local_host):
-        target.add_argument("--application", action="store_true", help="Also build the read-only launcher APK")
+    local_host.add_argument("--application", action="store_true", help="Also build the read-only production launcher APK")
     hosted.add_argument("--retain-device-fixture", action="store_true")
     engine.add_argument("--rust-bin", required=True)
     engine.add_argument("--retain-device-fixture", action="store_true")

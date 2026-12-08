@@ -1,6 +1,7 @@
 package org.weftext.android
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -12,17 +13,22 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import org.weftext.android.host.PendingPicker
+import java.util.UUID
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var source: TextView
     private lateinit var scroll: ScrollView
     private lateinit var close: Button
+    private lateinit var action: Button
+    private var picker: PendingPicker? = null
     private var removeBackCallback: (() -> Unit)? = null
 
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        picker = state?.getBundle("pendingOriginal")?.let(PendingPicker::restore)
         window.setDecorFitsSystemWindows(false)
         val padding = (20 * resources.displayMetrics.density).toInt()
         val column = LinearLayout(this).apply {
@@ -60,9 +66,14 @@ class MainActivity : Activity() {
             text = getString(R.string.close_app)
             setOnClickListener { closeApp() }
         }
+        action = Button(this).apply {
+            id = R.id.startup_action
+            visibility = View.GONE
+        }
         column.addView(title)
         column.addView(status)
         column.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(action)
         column.addView(close)
         setContentView(column)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -70,18 +81,68 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
             removeBackCallback = { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
         }
-        (application as WeftextApplication).readStartup { result ->
-            if (isDestroyed || isFinishing || !close.isEnabled) return@readStartup
-            val view = (result as? WeftextApplication.Startup.Available)?.view
-            status.text = when {
-                view?.source != null -> getString(R.string.original_read_only, view.version)
-                view != null -> getString(R.string.profile_read_only, view.version)
-                result is WeftextApplication.Startup.NoAdmittedProfile -> getString(R.string.no_admitted_profile)
-                else -> getString(R.string.profile_read_unavailable)
-            }
-            source.text = view?.source.orEmpty()
-            scroll.visibility = if (view?.source != null) View.VISIBLE else View.GONE
+        if (picker == null) (application as WeftextApplication).readStartup(::render)
+    }
+
+    private fun render(result: WeftextApplication.Startup) {
+        if (isDestroyed || isFinishing || !close.isEnabled) return
+        val view = (result as? WeftextApplication.Startup.Available)?.view
+        status.text = when (result) {
+            WeftextApplication.Startup.NoAdmittedProfile -> getString(R.string.no_admitted_profile)
+            WeftextApplication.Startup.AwaitingOriginal -> getString(R.string.awaiting_original)
+            WeftextApplication.Startup.SelectionUnavailable -> getString(R.string.selection_unavailable)
+            WeftextApplication.Startup.ReadUnavailable -> getString(R.string.profile_read_unavailable)
+            is WeftextApplication.Startup.Available -> getString(R.string.original_read_only, result.view.version)
         }
+        source.text = view?.source.orEmpty()
+        scroll.visibility = if (view?.source != null) View.VISIBLE else View.GONE
+        action.visibility = View.GONE
+        when (result) {
+            WeftextApplication.Startup.NoAdmittedProfile -> showAction(R.string.setup_profile) {
+                (application as WeftextApplication).initialize(::render)
+            }
+            WeftextApplication.Startup.AwaitingOriginal,
+            WeftextApplication.Startup.SelectionUnavailable -> showAction(R.string.pick_original, ::pickOriginal)
+            else -> Unit
+        }
+    }
+
+    private fun showAction(label: Int, run: () -> Unit) {
+        action.setText(label)
+        action.visibility = View.VISIBLE
+        action.setOnClickListener {
+            action.visibility = View.GONE
+            status.setText(R.string.checking_profile)
+            run()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickOriginal() {
+        check(picker == null)
+        val request = PendingPicker.open(UUID.randomUUID().toString(), "*/*")
+        picker = request
+        try {
+            startActivityForResult(request.intent(), OPEN_ORIGINAL)
+        } catch (_: android.content.ActivityNotFoundException) {
+            picker = null
+            render(WeftextApplication.Startup.SelectionUnavailable)
+        }
+    }
+
+    @Deprecated("Activity delivers results from the system picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != OPEN_ORIGINAL) return
+        val request = picker ?: return
+        picker = null
+        (application as WeftextApplication).openSelection(request, resultCode, data, ::render)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        picker?.let { outState.putBundle("pendingOriginal", it.state()) }
     }
 
     private fun closeApp() {
@@ -106,4 +167,6 @@ class MainActivity : Activity() {
         removeBackCallback = null
         super.onDestroy()
     }
+
+    private companion object { const val OPEN_ORIGINAL = 1 }
 }

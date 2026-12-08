@@ -5,6 +5,7 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [features]
+android-application = ["weftext-app/android-settled-read", "dep:weftext-core", "dep:libc", "dep:tokio"]
 instrumentation-fixture = ["weftext-app/android-settled-read", "dep:weftext-core", "dep:libc", "dep:tokio"]
 
 [dependencies]
@@ -19,6 +20,12 @@ weftext-core = { path = "../weftext-core", optional = true }
 
 [build-dependencies]
 cc = "1"
+
+[[example]]
+name = "weftext_android_application"
+path = "src/application.rs"
+crate-type = ["cdylib"]
+required-features = ["android-application"]
 
 [[example]]
 name = "android_local_host_fixture"

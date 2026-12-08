@@ -15,9 +15,13 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 #[cfg(feature = "android-settled-read")]
+mod provision;
+#[cfg(feature = "android-settled-read")]
 pub(crate) mod settled;
 #[cfg(feature = "android-settled-read")]
 mod source;
+#[cfg(feature = "android-settled-read")]
+pub use provision::AndroidAppOriginal;
 #[cfg(feature = "android-settled-read")]
 pub use source::{AndroidOriginalSource, AndroidOriginalSourceSelection};
 

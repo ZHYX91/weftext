@@ -25,7 +25,9 @@ SERIAL = f"emulator-{CONSOLE_PORT}"
 STORAGE_REOPEN_CLASS = "org.weftext.android.host.NativePrivateStorageReopenTest"
 LAUNCHER_PACKAGE = "org.weftext.android"
 LAUNCHER_TEST_CLASS = "org.weftext.android.ReadOnlyStartupActivityTest"
-LAUNCHER_TEST_NAME = "startupUsesOnlyTheAdmittedOriginalAndClosesItsActualOwner"
+LAUNCHER_TEST_NAME = "importsThroughTheSystemPickerAndReopensTheSameOriginal"
+LAUNCHER_REOPEN_TEST = "reopensPublishedOriginalFromFreshProcess"
+LAUNCHER_ORIGINAL_FACTS = ("originalRequest", "originalInode", "originalSha256", "originalLength")
 LAUNCHER_APKS = (
     ("androidApplicationDebug", "launcher.apk"),
     ("androidApplicationInstrumentation", "launcher-test.apk"),
@@ -88,7 +90,8 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
         observed[prefix + "Libraries"] = libraries
         observed[prefix + "Sources"] = example_sources
         if example == example_builder.LOCAL_HOST:
-            observed["androidApplication"] = launcher_fixture(fixture, build, libraries, shared, engine, example_builder)
+            observed["androidApplication"] = launcher_fixture(
+                fixture, build, example_sources, shared, engine, example_builder)
     elif engine is None:
         if shared.instrumentation_probe_libraries(apk) != build.get("storageProbeLibraries"):
             raise ValueError("Hosted storage ABI roles differ from compile evidence")
@@ -115,7 +118,7 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
     return apk, manifest, observed
 
 
-def launcher_fixture(fixture: Path, build: dict, original_libraries: dict, shared, engine, example_builder) -> dict:
+def launcher_fixture(fixture: Path, build: dict, example_sources: dict, shared, engine, example_builder) -> dict:
     application = build.get("androidApplication", {})
     if application.get("scope") != "readOnlyLauncherCompileOnly" or application.get("runtimeValidated") is not False:
         raise ValueError("The local-host compile receipt must qualify the original launcher APK pair")
@@ -129,28 +132,33 @@ def launcher_fixture(fixture: Path, build: dict, original_libraries: dict, share
         if role.get("sha256") != actual or build.get("artifacts", {}).get(role.get("path")) != actual:
             raise ValueError("Exact launcher APK digest mismatch")
         digests[filename] = actual
-    with zipfile.ZipFile(fixture / "launcher.apk") as launcher:
-        if any(name.startswith("lib/") and name.endswith(".so") for name in launcher.namelist()):
-            raise ValueError("The launcher APK contains instrumentation JNI")
+    production = example_builder.APPLICATION
+    if build.get("applicationSources") != {key: example_sources[key] for key in production.sources}:
+        raise ValueError("The launcher does not use the original application Cargo source")
+    libraries = example_builder.verify_packaged(
+        fixture / "launcher.apk", build.get("applicationNative", {}), engine, profile=production)
+    if libraries != application.get("productionLibraries"):
+        raise ValueError("The launcher APK differs from its exact original production JNI")
     test_apk = fixture / "launcher-test.apk"
+    with zipfile.ZipFile(test_apk) as tests:
+        if any(name.startswith("lib/") and name.endswith(".so") for name in tests.namelist()):
+            raise ValueError("The launcher instrumentation APK must use the installed production JNI")
     manifest = shared.instrumentation_manifest(test_apk, target_package=LAUNCHER_PACKAGE)
     if manifest["package"] != LAUNCHER_PACKAGE + ".test" or manifest["runner"] != "androidx.test.runner.AndroidJUnitRunner":
         raise ValueError("The launcher instrumentation package or runner differs from its fixed role")
-    libraries = example_builder.verify_packaged(
-        test_apk, build.get("localHostNative", {}), engine, profile=example_builder.LOCAL_HOST)
-    if libraries != application.get("instrumentationLibraries") or libraries != original_libraries:
-        raise ValueError("Launcher instrumentation must carry the same original ABI libraries as the JNI fixture")
     return {"scope": "admittedProfileReadOnlyLauncherOnly", "apkSha256": digests, "instrumentationManifest": manifest,
-            "instrumentationLibraries": libraries, "runtimeValidated": False}
+            "productionLibraries": libraries, "runtimeValidated": False}
 
 
 def verify_launcher_badging(text: str) -> None:
+    architectures = re.findall(r"(?m)^native-code:\s*(.+)$", text)
     if (re.findall(r"(?m)^package: name='([^']+)'", text) != [LAUNCHER_PACKAGE]
             or re.findall(r"(?m)^minSdkVersion:'([^']+)'", text) != ["30"]
             or re.findall(r"(?m)^targetSdkVersion:'([^']+)'", text) != ["35"]
             or re.findall(r"(?m)^launchable-activity: name='([^']+)'", text) != [LAUNCHER_PACKAGE + ".MainActivity"]
-            or re.search(r"(?m)^(instrumentation|native-code):", text)):
-        raise ValueError("The original APK must be the native-free Android launcher with the expected activity and SDK")
+            or len(architectures) != 1 or set(re.findall(r"'([^']+)'", architectures[0])) != {"arm64-v8a", "x86_64"}
+            or re.search(r"(?m)^instrumentation:", text)):
+        raise ValueError("The original APK must be the production Android launcher with the expected ABIs, activity and SDK")
 
 
 def installed_fixture_uid(text: str, package: str) -> int:
@@ -241,12 +249,32 @@ def launcher_facts(report: dict, expected_uid: int) -> dict:
     fact = observations[0]
     expected = {"package": LAUNCHER_PACKAGE, "api": 35, "abi": "x86_64", "uid": expected_uid,
                 "unadmittedIntentRefused": True, "originalSourceVisible": True,
-                "originalOwnerClosed": True, "originalLeaseReacquired": True, "originalUnchanged": True}
-    if (set(fact) != {*expected, "pid"} or any(
+                "originalOwnerClosed": True, "originalLeaseReacquired": True, "originalUnchanged": True,
+                "systemPickerSelectedOriginal": True, "canceledPickerPublishedNothing": True}
+    if (set(fact) != {*expected, "pid", *LAUNCHER_ORIGINAL_FACTS} or any(
             type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
-            or type(fact["pid"]) is not int or fact["pid"] <= 1):
+            or type(fact["pid"]) is not int or fact["pid"] <= 1
+            or type(fact["originalInode"]) is not int or fact["originalInode"] <= 0
+            or type(fact["originalLength"]) is not int or not 0 < fact["originalLength"] <= 2 * 1024 * 1024
+            or not re.fullmatch(r"[0-9a-f]{64}", str(fact["originalSha256"]))
+            or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                                str(fact["originalRequest"]))):
         raise ValueError("The launcher Activity proof differs from the reviewed exact app and original source")
     return fact
+
+
+def launcher_reopen_facts(report: dict, original: dict) -> dict:
+    observations = [json.loads(status["values"]["weftextAndroidLauncherReopen"]) for status in report["statusEvents"]
+                    if status["code"] == 2 and "weftextAndroidLauncherReopen" in status["values"]]
+    if report["testNames"] != [LAUNCHER_REOPEN_TEST] or len(observations) != 1 or not isinstance(observations[0], dict):
+        raise ValueError("Instrumentation did not report the launcher fresh-process reopen")
+    observed = observations[0]
+    expected = ("package", "api", "abi", "uid", *LAUNCHER_ORIGINAL_FACTS)
+    if (set(observed) != {*expected, "pid"} or any(
+            type(observed[key]) is not type(original[key]) or observed[key] != original[key] for key in expected)
+            or type(observed["pid"]) is not int or observed["pid"] <= 1 or observed["pid"] == original["pid"]):
+        raise ValueError("The launcher reopened a different original or did not use a new process")
+    return observed
 
 
 def engine_worker_facts(report: dict) -> list[dict]:
@@ -542,9 +570,22 @@ def exercise_launcher(owner, fixture: Path, shared, evidence: dict) -> None:
         actual = "\n".join(line for line in package_uid.splitlines() if line.startswith(f"package:{LAUNCHER_PACKAGE} uid:"))
         evidence["packageUid"] = installed_fixture_uid(actual, LAUNCHER_PACKAGE)
         report = owner.adb_call("instrument-launcher", "shell", "am", "instrument", "-w", "-r", "-e", "class",
-                                LAUNCHER_TEST_CLASS, manifest["package"] + "/" + manifest["runner"], seconds=300)
+                                LAUNCHER_TEST_CLASS + "#" + LAUNCHER_TEST_NAME,
+                                manifest["package"] + "/" + manifest["runner"], seconds=300)
         evidence["tests"] = shared._instrumentation_events(report, LAUNCHER_TEST_CLASS, 1)
         evidence["activityObservation"] = launcher_facts(evidence["tests"], evidence["packageUid"])
+        owner.adb_call("stop-launcher", "shell", "am", "force-stop", "--user", "0", LAUNCHER_PACKAGE)
+        processes = owner.adb_call("launcher-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
+        if (not processes or processes[0].strip() != "PID"
+                or any(not line.strip().isdigit() for line in processes[1:])
+                or str(evidence["activityObservation"]["pid"]) in (line.strip() for line in processes[1:])):
+            raise ValueError("The exact original launcher process did not clear before reopen")
+        evidence["originalProcessAbsent"] = True
+        report = owner.adb_call("instrument-launcher-reopen", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+                                LAUNCHER_TEST_CLASS + "#" + LAUNCHER_REOPEN_TEST,
+                                manifest["package"] + "/" + manifest["runner"], seconds=120)
+        evidence["reopenTests"] = shared._instrumentation_events(report, LAUNCHER_TEST_CLASS, 1)
+        evidence["reopenObservation"] = launcher_reopen_facts(evidence["reopenTests"], evidence["activityObservation"])
     finally:
         absent = evidence["packagesRemoved"] = {}
         for filename, package in reversed(installs):

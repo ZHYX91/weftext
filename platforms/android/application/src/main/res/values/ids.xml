@@ -2,4 +2,5 @@
     <item type="id" name="startup_status" />
     <item type="id" name="startup_source" />
     <item type="id" name="startup_close" />
+    <item type="id" name="startup_action" />
 </resources>

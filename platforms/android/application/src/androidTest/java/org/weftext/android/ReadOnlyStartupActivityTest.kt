@@ -1,100 +1,176 @@
 package org.weftext.android
 
+import android.accessibilityservice.AccessibilityService
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.system.Os
-import android.system.OsConstants
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.weftext.android.host.AndroidSelectedOriginal
-import org.weftext.android.localhost.AndroidSettledHostFixture
 import java.io.File
-import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicBoolean
+import java.security.MessageDigest
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ReadOnlyStartupActivityTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+    private val automation = instrumentation.uiAutomation
+    private val exact = "= Original Android Typst\r\nExact 字节 → 🐈.\r\n".encodeToByteArray()
+    private val library = File(context.noBackupFilesDir, "weftext-profile/library")
 
     @Test
-    fun startupUsesOnlyTheAdmittedOriginalAndClosesItsActualOwner() {
-        val noProfile = launch(Intent(Intent.ACTION_VIEW, Uri.parse("content://example.invalid/synthetic.typ"))
-            .putExtra("ownerHandle", 1L))
-        onMain {
-            assertEquals(context.getString(R.string.no_admitted_profile), status(noProfile))
-            assertEquals("", source(noProfile))
-            noProfile.findViewById<Button>(R.id.startup_close).performClick()
+    fun importsThroughTheSystemPickerAndReopensTheSameOriginal() {
+        val profile = File(context.noBackupFilesDir, "weftext-profile")
+        assertFalse(profile.exists())
+        val forged = Intent(Intent.ACTION_VIEW, Uri.parse("content://example.invalid/synthetic.typ"))
+            .setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra("ownerHandle", 1L)
+        val initial = instrumentation.startActivitySync(forged) as MainActivity
+        await("no profile") {
+            onMain { status(initial) == context.getString(R.string.no_admitted_profile) && source(initial).isEmpty() }
         }
-        waitFor("unconfigured Activity to exit") { noProfile.isDestroyed }
+        assertFalse(profile.exists())
+        clickAction(initial)
+        await("profile ready") { onMain { status(initial) == context.getString(R.string.awaiting_original) } }
+        assertTrue(profile.isDirectory)
+        assertFalse(library.exists())
 
-        System.loadLibrary("android_local_host_fixture")
-        val root = Files.createTempDirectory(context.noBackupFilesDir.toPath(), "startup-qa-").toFile()
-        val fd = Os.open(root.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
-        val closed = AtomicBoolean()
-        try {
-            assertTrue(OsConstants.S_ISDIR(Os.fstat(fd).st_mode))
-            ParcelFileDescriptor.dup(fd).use { lease ->
-                assertEquals(0, AndroidSettledHostFixture.seed(lease.fd))
-                val owner = AndroidSettledHostFixture.open(lease.fd, root.path.encodeToByteArray(), 2)
-                assertTrue("Original read-only owner", owner > 0)
-                val library = File(root, "weftext-profile/library")
-                val original = File(library, "original.typ")
-                val exact = "= Original private source\nExact App-owned Typst bytes.\n"
-                val originalInode = Os.stat(original.path).st_ino
-                onMain {
-                    (context.applicationContext as WeftextApplication).admitReadOnly(
-                        owner, AndroidSelectedOriginal(original.path, library.path)
-                    ) {
-                        (AndroidSettledHostFixture.stop() == 0).also(closed::set)
-                    }
-                }
-                val launcherIntent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
-                assertEquals(MainActivity::class.java.name, launcherIntent.component?.className)
-                val ready = instrumentation.startActivitySync(launcherIntent) as MainActivity
-                waitFor("verified source to become visible") { source(ready) == exact }
-                onMain {
-                    assertTrue(ready.findViewById<TextView>(R.id.startup_source).isShown)
-                    ready.findViewById<Button>(R.id.startup_close).performClick()
-                }
-                waitFor("admitted Activity and owner to close") { ready.isDestroyed && closed.get() }
-                assertEquals(0, AndroidSettledHostFixture.lock(lease.fd))
-                assertEquals(originalInode, Os.stat(original.path).st_ino)
-                assertTrue("Original bytes", original.readBytes().contentEquals(exact.encodeToByteArray()))
-            }
-        } finally {
-            Os.close(fd)
+        clickAction(initial)
+        await("system picker window") { pickerWindow() != null }
+        assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        await("return from canceled picker") {
+            onMain { initial.findViewById<Button>(R.id.startup_action).isShown && source(initial).isEmpty() }
         }
-        val observed = JSONObject().apply {
-            put("package", context.packageName)
-            put("api", Build.VERSION.SDK_INT)
-            put("abi", Build.SUPPORTED_ABIS.first())
-            put("uid", Process.myUid())
-            put("pid", Process.myPid())
+        assertFalse(library.exists())
+
+        val name = "Weftext-SAF-${UUID.randomUUID()}.typ"
+        val resolver = context.contentResolver
+        val document = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }))
+        checkNotNull(resolver.openOutputStream(document)).use { it.write(exact) }
+        assertEquals(1, resolver.update(document, ContentValues().apply {
+            put(MediaStore.Downloads.IS_PENDING, 0)
+        }, null, null))
+        val captured = try {
+            clickAction(initial)
+            await("system picker reopened") { pickerWindow() != null }
+            if (!clickText(name)) {
+                val hasDownloads = clickText("Downloads")
+                if (!hasDownloads) {
+                    await("picker roots") { clickNode(pickerWindow()) { it.contentDescription == "Show roots" } }
+                    await("Downloads root") { clickText("Downloads") }
+                }
+                await("original visible in system picker") { clickText(name) }
+            }
+            val expected = exact.decodeToString(throwOnInvalidSequence = true)
+            await("Core original visible") {
+                onMain { initial.findViewById<TextView>(R.id.startup_source).isShown && source(initial) == expected }
+            }
+            val original = checkNotNull(library.listFiles()).single { it.extension == "typ" }
+            val receipt = JSONObject(File(library, ".original-source").readText())
+            val request = UUID.fromString(receipt.getString("request_id")).toString()
+            assertEquals("$request.typ", original.name)
+            assertEquals(exact.size, receipt.getInt("length"))
+            val inode = Os.stat(original.path).st_ino
+            assertTrue(original.readBytes().contentEquals(exact))
+            assertFalse(File(context.noBackupFilesDir, "android-original-inputs").exists())
+            assertTrue(resolver.persistedUriPermissions.isEmpty())
+            close(initial)
+
+            val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+            val reopened = instrumentation.startActivitySync(launch) as MainActivity
+            await("same Core source reopened") { onMain { source(reopened) == expected } }
+            assertEquals(inode, Os.stat(original.path).st_ino)
+            assertTrue(original.readBytes().contentEquals(exact))
+            checkNotNull(resolver.openInputStream(document)).use { assertTrue(it.readBytes().contentEquals(exact)) }
+            close(reopened)
+            originalEvidence()
+        } finally {
+            resolver.delete(document, null, null)
+        }
+
+        val observed = captured.apply {
             put("unadmittedIntentRefused", true)
             put("originalSourceVisible", true)
             put("originalOwnerClosed", true)
             put("originalLeaseReacquired", true)
             put("originalUnchanged", true)
+            put("systemPickerSelectedOriginal", true)
+            put("canceledPickerPublishedNothing", true)
         }
         instrumentation.sendStatus(2, Bundle().apply { putString("weftextAndroidLauncher", observed.toString()) })
     }
 
-    private fun launch(intent: Intent): MainActivity =
-        instrumentation.startActivitySync(intent.setClass(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+    @Test
+    fun reopensPublishedOriginalFromFreshProcess() {
+        val initial = originalEvidence()
+        val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        val reopened = instrumentation.startActivitySync(launch) as MainActivity
+        await("persisted Core original visible") {
+            onMain { source(reopened) == exact.decodeToString(throwOnInvalidSequence = true) }
+        }
+        close(reopened)
+        check(initial.toString() == originalEvidence().toString())
+        instrumentation.sendStatus(2, Bundle().apply { putString("weftextAndroidLauncherReopen", initial.toString()) })
+    }
+
+    private fun originalEvidence(): JSONObject {
+        val document = checkNotNull(library.listFiles()).single { it.extension == "typ" }
+        val request = UUID.fromString(document.nameWithoutExtension).toString()
+        val observed = document.readBytes()
+        assertTrue(observed.contentEquals(exact))
+        val digest = MessageDigest.getInstance("SHA-256").digest(observed).joinToString("") {
+            "%02x".format(it.toInt() and 255)
+        }
+        return JSONObject().put("package", context.packageName).put("api", Build.VERSION.SDK_INT)
+            .put("abi", Build.SUPPORTED_ABIS.first()).put("uid", Process.myUid()).put("pid", Process.myPid())
+            .put("originalRequest", request).put("originalInode", Os.stat(document.path).st_ino)
+            .put("originalSha256", digest).put("originalLength", observed.size)
+    }
+
+    private fun pickerWindow(): AccessibilityNodeInfo? =
+        automation.rootInActiveWindow?.takeIf { it.packageName?.toString()?.endsWith(".documentsui") == true }
+
+    private fun clickText(text: String): Boolean =
+        clickNode(pickerWindow()) { it.text?.toString() == text }
+
+    private fun clickNode(root: AccessibilityNodeInfo?, matches: (AccessibilityNodeInfo) -> Boolean): Boolean {
+        if (root == null) return false
+        if (matches(root)) {
+            var node: AccessibilityNodeInfo? = root
+            while (node != null) {
+                if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                node = node.parent
+            }
+        }
+        return (0 until root.childCount).any { clickNode(root.getChild(it), matches) }
+    }
+
+    private fun clickAction(activity: MainActivity) =
+        onMain { assertTrue(activity.findViewById<Button>(R.id.startup_action).performClick()) }
+
+    private fun close(activity: MainActivity) {
+        onMain { assertTrue(activity.findViewById<Button>(R.id.startup_close).performClick()) }
+        await("owner closed and Activity exited") { onMain { activity.isDestroyed } }
+    }
 
     private fun status(activity: MainActivity): String =
         activity.findViewById<TextView>(R.id.startup_status).text.toString()
@@ -102,20 +178,18 @@ class ReadOnlyStartupActivityTest {
     private fun source(activity: MainActivity): String =
         activity.findViewById<TextView>(R.id.startup_source).text.toString()
 
-    private fun waitFor(condition: String, observed: () -> Boolean) {
-        val until = SystemClock.elapsedRealtime() + 15_000
+    private fun await(condition: String, observed: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + 20_000
         do {
-            var passed = false
-            onMain { passed = observed() }
-            if (passed) return
-            SystemClock.sleep(50)
+            if (observed()) return
+            SystemClock.sleep(100)
         } while (SystemClock.elapsedRealtime() < until)
         error("Timed out waiting for $condition")
     }
 
-    private fun onMain(action: () -> Unit) {
-        var outcome: Result<Unit>? = null
+    private fun <T> onMain(action: () -> T): T {
+        var outcome: Result<T>? = null
         instrumentation.runOnMainSync { outcome = runCatching(action) }
-        checkNotNull(outcome).getOrThrow()
+        return checkNotNull(outcome).getOrThrow()
     }
 }

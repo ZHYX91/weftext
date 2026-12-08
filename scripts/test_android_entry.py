@@ -331,7 +331,7 @@ class AndroidEntryTests(unittest.TestCase):
             with self.subTest(profile=profile.gradle_module):
                 self.assert_example_apk_identity(profile)
 
-    def test_read_only_launcher_apk_cannot_contain_its_instrumentation_jni(self):
+    def test_launcher_instrumentation_apk_cannot_augment_the_application_jni(self):
         run = self.root / "application-build"
         outputs = run / "build/application/outputs/apk"
         launcher = outputs / "debug/launcher.apk"
@@ -344,15 +344,13 @@ class AndroidEntryTests(unittest.TestCase):
                 "artifactType": {"type": "APK"}, "applicationId": package,
                 "elements": [{"outputFile": apk.name}],
             }), encoding="utf-8")
-        roles = android.application_roles(run, True)
+        roles = android.application_roles(run)
         self.assertEqual(roles["androidApplicationDebug"]["sha256"], android.digest(launcher))
         self.assertEqual(roles["androidApplicationInstrumentation"]["sha256"], android.digest(test))
-        with self.assertRaisesRegex(ValueError, "separately requested"):
-            android.application_roles(run, False)
-        with zipfile.ZipFile(launcher, "a") as archive:
+        with zipfile.ZipFile(test, "a") as archive:
             archive.writestr("lib/x86_64/libandroid_local_host_fixture.so", b"fixture")
-        with self.assertRaisesRegex(ValueError, "must not package instrumentation"):
-            android.application_roles(run, True)
+        with self.assertRaisesRegex(ValueError, "must use the application's original JNI"):
+            android.application_roles(run)
 
     def assert_example_apk_identity(self, profile):
         fixture = self.root / profile.gradle_module
@@ -370,7 +368,7 @@ class AndroidEntryTests(unittest.TestCase):
         manifest = {"package": profile.app_package}
         libraries = {abi: item["sha256"] for abi, item in expected.items()}
         android_sources = {"platforms/android/example": "digest"}
-        cargo_sources = {profile.sources[-1]: "cargo-digest"}
+        cargo_sources = dict.fromkeys(profile.sources, "cargo-digest")
         prefix = profile.receipt_prefix
         build = {"kind": profile.kind, "scope": profile.scope, "state": "passed", "exitCode": 0,
                  "sourceCommit": "b" * 40, "workflowRunId": "17", "workflowRunAttempt": "2", "sourcesUnchanged": True,
@@ -383,15 +381,21 @@ class AndroidEntryTests(unittest.TestCase):
                              "targetSdkVersion": 35}
         if profile == storage_build.LOCAL_HOST:
             launcher = fixture / "launcher.apk"
-            with zipfile.ZipFile(launcher, "w") as archive:
-                archive.writestr("AndroidManifest.xml", b"synthetic app manifest")
-            (fixture / "launcher-test.apk").write_bytes(apk.read_bytes())
+            production = storage_build.APPLICATION
+            with zipfile.ZipFile(launcher, "w") as archive, zipfile.ZipFile(apk) as original:
+                for abi in engine_build.ABIS:
+                    header = original.read(f"lib/{abi}/{profile.library}")
+                    archive.writestr(f"lib/{abi}/{production.library}", header)
+            with zipfile.ZipFile(fixture / "launcher-test.apk", "w") as archive:
+                archive.writestr("AndroidManifest.xml", b"synthetic test manifest")
             for role_name, filename in hosted_runner.LAUNCHER_APKS:
                 key, sha = f"build/{filename}", android.digest(fixture / filename)
                 build["artifactRoles"][role_name] = {"path": key, "sha256": sha}
                 build["artifacts"][key] = sha
-            build["androidApplication"] = {"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False,
-                                           "instrumentationLibraries": libraries}
+            build.update(applicationSources={path: cargo_sources[path] for path in production.sources},
+                         applicationNative=expected,
+                         androidApplication={"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False,
+                                             "productionLibraries": libraries})
         (fixture / "result.json").write_text(json.dumps(build), encoding="utf-8")
 
         def observe_manifest(path, *, target_package=None):
@@ -408,7 +412,7 @@ class AndroidEntryTests(unittest.TestCase):
         if profile == storage_build.LOCAL_HOST:
             application = proof["androidApplication"]
             self.assertEqual(application["instrumentationManifest"], launcher_manifest)
-            self.assertEqual(application["instrumentationLibraries"], libraries)
+            self.assertEqual(application["productionLibraries"], libraries)
             self.assertEqual(application["apkSha256"]["launcher.apk"], android.digest(launcher))
             with zipfile.ZipFile(launcher, "a") as archive:
                 archive.writestr("unexpected", b"tampered")
@@ -429,17 +433,21 @@ class AndroidEntryTests(unittest.TestCase):
     def test_launcher_runtime_binds_activity_evidence_to_the_installed_target_uid(self):
         badging = ("package: name='org.weftext.android' versionCode='1'\n"
                    "minSdkVersion:'30'\ntargetSdkVersion:'35'\n"
-                   "launchable-activity: name='org.weftext.android.MainActivity' label='Weftext'")
+                   "launchable-activity: name='org.weftext.android.MainActivity' label='Weftext'\n"
+                   "native-code: 'arm64-v8a' 'x86_64'")
         hosted_runner.verify_launcher_badging(badging)
         for field in ("MainActivity", "targetSdkVersion", "org.weftext.android"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "original APK must be"):
                 hosted_runner.verify_launcher_badging(badging.replace(field, "other"))
         with self.assertRaisesRegex(ValueError, "original APK must be"):
-            hosted_runner.verify_launcher_badging(badging + "\nnative-code: 'x86_64'")
+            hosted_runner.verify_launcher_badging(badging.replace("'arm64-v8a' ", ""))
 
         fact = {"package": "org.weftext.android", "api": 35, "abi": "x86_64", "uid": 10210, "pid": 315,
                 "unadmittedIntentRefused": True, "originalSourceVisible": True, "originalOwnerClosed": True,
-                "originalLeaseReacquired": True, "originalUnchanged": True}
+                "originalLeaseReacquired": True, "originalUnchanged": True,
+                "systemPickerSelectedOriginal": True, "canceledPickerPublishedNothing": True,
+                "originalRequest": "00000000-0000-4000-8000-000000000000", "originalInode": 317,
+                "originalSha256": "a" * 64, "originalLength": 32}
 
         def report(value):
             return {"testNames": [hosted_runner.LAUNCHER_TEST_NAME],
@@ -450,6 +458,19 @@ class AndroidEntryTests(unittest.TestCase):
                         {**fact, "originalSourceVisible": False}, {**fact, "originalLeaseReacquired": 1}):
             with self.assertRaisesRegex(ValueError, "Activity proof differs"):
                 hosted_runner.launcher_facts(report(invalid), 10210)
+        reopened = {key: fact[key] for key in (
+            "package", "api", "abi", "uid", *hosted_runner.LAUNCHER_ORIGINAL_FACTS)}
+        reopened["pid"] = 316
+
+        def reopen_report(value):
+            return {"testNames": [hosted_runner.LAUNCHER_REOPEN_TEST], "statusEvents": [
+                {"code": 2, "values": {"weftextAndroidLauncherReopen": json.dumps(value)}}]}
+
+        self.assertEqual(hosted_runner.launcher_reopen_facts(reopen_report(reopened), fact), reopened)
+        for invalid in ({**reopened, "pid": 315}, {**reopened, "originalInode": 318},
+                        {**reopened, "originalSha256": "b" * 64}):
+            with self.assertRaisesRegex(ValueError, "different original or did not use a new process"):
+                hosted_runner.launcher_reopen_facts(reopen_report(invalid), fact)
 
     def test_launcher_removes_both_packages_after_uncertain_second_install(self):
         evidence = {"instrumentationManifest": {"package": "org.weftext.android.test"},
