@@ -15,6 +15,7 @@ case "$2" in
   viewer) gate=--gtk-viewer ;;
   draft) gate=--gtk-author ;;
   managed-save) gate=--gtk-managed-save ;;
+  installed) gate=installed ;;
   *) exit 2 ;;
 esac
 [[ "$expected_sha" =~ ^[a-f0-9]{40}$ && "$expected_sha" == "$GITHUB_SHA" ]]
@@ -41,6 +42,13 @@ qualify_bwrap() {
 }
 
 profile_lease=0
+package_lease=0
+package_name=weftext-gtk-viewer
+command_path="/usr/bin/$package_name"
+image_path="/usr/lib/$package_name/$package_name"
+extension_path="/usr/lib/$package_name/web-process-extensions/libweftext-gtk-viewer.so"
+license_path="/usr/share/doc/$package_name/copyright"
+package_paths=("$command_path" "$image_path" "$extension_path" "$license_path")
 namespace_restriction=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
 before_restriction="$(cat "$namespace_restriction")"
 printf '%s\n' "$before_restriction" >"$results/userns-restriction.before"
@@ -48,9 +56,57 @@ active_bwrap_profiles() {
   sudo -n /usr/bin/cat /sys/kernel/security/apparmor/profiles \
     | awk '$1 == "bwrap" || $1 == "unpriv_bwrap" || $1 == "/usr/bin/bwrap" || $1 ~ /^bwrap\/\//'
 }
+package_paths_absent() {
+  local path
+  for path in "${package_paths[@]}"; do
+    [[ ! -e "$path" && ! -L "$path" ]] || return 1
+  done
+}
+package_status() {
+  dpkg-query -W -f='${Version}|${Architecture}|${db:Status-Status}\n' "$package_name"
+}
+release_package() {
+  local installed status=0
+  local cgroup="/sys/fs/cgroup/system.slice/weftext-ci-$run_id.service"
+  if [[ -d "$cgroup" ]] && ! grep -Fxq 'populated 0' "$cgroup/cgroup.events"; then
+    printf '%s\n' 'owned-processes-remain' >"$package_results/closeout"
+    return 1
+  fi
+  installed="$(package_status 2>"$package_results/query-before-remove.log")" || status=$?
+  printf '%s\n' "$installed" >"$package_results/status-before-remove.log"
+  if (( status == 1 )) && [[ -z "$installed" ]] && package_paths_absent; then
+    printf '%s\n' 'never-installed' >"$package_results/closeout"
+    return 0
+  fi
+  if (( status == 0 )) && [[ "$installed" == "$package_version|$package_arch|installed" ]] \
+    && check_package_payload >"$package_results/removal-payload.log" 2>&1 \
+    && sudo -n dpkg --remove "$package_name" >"$package_results/dpkg-remove.log" 2>&1; then
+    status=0
+    package_status >"$package_results/status-after-remove.log" \
+      2>"$package_results/query-after-remove.log" || status=$?
+    if (( status == 1 )) && [[ ! -s "$package_results/status-after-remove.log" ]] && package_paths_absent; then
+      printf '%s\n' 'removed-original-package' >"$package_results/closeout"
+      return 0
+    fi
+  fi
+  printf '%s\n' 'unknown' >"$package_results/closeout"
+  return 1
+}
+
+check_package_payload() {
+  [[ -L "$command_path" && "$(readlink -- "$command_path")" == "../lib/$package_name/$package_name" ]] \
+    && [[ "$(readlink -f -- "$command_path")" == "$image_path" ]] \
+    && [[ -f "$image_path" && ! -L "$image_path" && -f "$extension_path" && ! -L "$extension_path" ]] \
+    && [[ -f "$license_path" && ! -L "$license_path" ]] \
+    && sha256sum --check --strict "$package_results/expected-payload.sha256"
+}
+
 release_profile() {
   local result=$?
   trap - EXIT
+  if (( package_lease )); then
+    release_package || result=1
+  fi
   if (( profile_lease )); then
     if [[ "$(sha256sum "$stock_profile")" == "$profile_identity" ]] \
       && sudo -n /usr/sbin/apparmor_parser --remove --skip-cache "$stock_profile" \
@@ -65,6 +121,10 @@ release_profile() {
   fi
   if ! cat "$namespace_restriction" >"$results/userns-restriction.after" \
     || ! cmp -s "$results/userns-restriction.before" "$results/userns-restriction.after"; then
+    result=1
+  fi
+  if [[ "$gate" == installed ]] \
+    && ! /usr/bin/python3 -B scripts/check_ci_checkout.py >"$results/source-final.log" 2>&1; then
     result=1
   fi
   exit "$result"
@@ -103,6 +163,53 @@ else
   qualify_bwrap packaged-profile
 fi
 
-sudo -n /usr/bin/python3 -B scripts/qualify_linux_controlled_service.py \
-  administer "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --runner "$RUNNER_ENVIRONMENT" \
-  --commit "$expected_sha" --tree "$(git rev-parse 'HEAD^{tree}')" --image "${ImageVersion:-unknown}" "$gate"
+run_id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+administer() {
+  local fixture="$1"
+  shift
+  sudo -n /usr/bin/python3 -B scripts/qualify_linux_controlled_service.py \
+    administer "$fixture" --runner "$RUNNER_ENVIRONMENT" --commit "$expected_sha" \
+    --tree "$(git rev-parse 'HEAD^{tree}')" --image "${ImageVersion:-unknown}" "$@"
+}
+
+if [[ "$gate" != installed ]]; then
+  administer "$run_id" "$gate"
+  exit
+fi
+
+package_results="$RUNNER_TEMP/weftext-linux-acceptance/gtk-package"
+package_output="$RUNNER_TEMP/weftext-linux-package"
+mkdir "$package_results"
+/usr/bin/python3 -B platforms/linux/desktop/package.py check "$package_output" --commit "$expected_sha" \
+  >"$package_results/archive-check.log" 2>&1
+deb="$(cat "$package_results/archive-check.log")"
+[[ "$deb" == "$package_output/"*.deb && -f "$deb" && ! -L "$deb" ]]
+package_version="$(dpkg-deb --field "$deb" Version)"
+package_arch="$(dpkg-deb --field "$deb" Architecture)"
+[[ "$(dpkg-deb --field "$deb" Package)" == "$package_name" && "$package_arch" == "$(dpkg --print-architecture)" ]]
+receipt="$package_output/PACKAGE.json"
+/usr/bin/python3 -B - "$receipt" >"$package_results/expected-payload.sha256" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as receipt:
+    for path, digest in json.load(receipt)["payload_sha256"].items():
+        print(f"{digest}  /{path}")
+PY
+absent_status=0
+package_status >"$package_results/status-before-install.log" \
+  2>"$package_results/query-before-install.log" || absent_status=$?
+[[ "$absent_status" == 1 && ! -s "$package_results/status-before-install.log" ]]
+package_paths_absent
+chmod 0711 "$package_output"
+chmod 0644 "$deb"
+package_lease=1
+sudo -n apt-get install -y --no-install-recommends "$deb" >"$package_results/apt-install.log" 2>&1
+package_status >"$package_results/status-installed.log"
+[[ "$(cat "$package_results/status-installed.log")" == "$package_version|$package_arch|installed" ]]
+dpkg-query -L "$package_name" >"$package_results/installed-paths.log"
+for path in "${package_paths[@]}"; do
+  grep -Fxq "$path" "$package_results/installed-paths.log"
+  [[ "$(dpkg-query -S -- "$path")" == "$package_name: $path" ]]
+done
+check_package_payload >"$package_results/installed-payload.log"
+administer "$run_id" --gtk-installed "$receipt"

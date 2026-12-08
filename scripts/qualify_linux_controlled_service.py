@@ -44,6 +44,9 @@ SYSTEMD_FIELDS = ("Id", "Description", "ControlGroup", "LoadState", "ActiveState
 EVIDENCE_LIMIT = 16 * 1024 * 1024
 GTK_VIEWER = "weftext-gtk-viewer-qualification"
 GTK_VIEWER_CASES = ("original", "reopened")
+GTK_PACKAGE_PATH = Path("/usr/bin/weftext-gtk-viewer")
+GTK_PACKAGE_IMAGE = Path("/usr/lib/weftext-gtk-viewer/weftext-gtk-viewer")
+GTK_PACKAGE_EXTENSION = GTK_PACKAGE_IMAGE.parent / "web-process-extensions/libweftext-gtk-viewer.so"
 NATIVE_SAVE_SUFFIX = "\r\n\r\nNative original-save recovery · 原稿 😀\r\n".encode("utf-8")
 NATIVE_DRAFT_SUFFIX = "\r\n\r\n= Native draft recovery witness\r\n\r\n未提交草稿，原稿完整 😀\r\n\r\n"
 NATIVE_NOTES_IMPORT = b'#import "weftext-endnotes.typ": endnote, endnote-ref, endnotes\n'
@@ -132,22 +135,38 @@ def install_inputs(stage, report):
     report["imageSha256"] = images
 
 
-def install_gtk_viewer(stage, report, *, author=False, managed_save=False):
+def install_gtk_viewer(stage, report, *, author=False, managed_save=False, package=None):
     target = stage / "gtk-viewer"
     extensions = target / "web-process-extensions"
     target.mkdir(mode=0o755)
     target.chmod(0o755)
-    extensions.mkdir(mode=0o755)
-    extensions.chmod(0o755)
-    executable = "weftext-gtk-viewer" if author else GTK_VIEWER
-    build = CHECKOUT / "target" / executable
     inputs = {
-        executable: (build / executable, 0o755),
-        "web-process-extensions/libweftext-gtk-viewer.so":
-            (build / "web-process-extensions/libweftext-gtk-viewer.so", 0o444),
         "verify-frame-qualification.py":
             (CHECKOUT / "platforms/linux/frame-qualification/verify-frame-qualification.py", 0o444),
     }
+    if package:
+        require(package.is_absolute() and package.name == "PACKAGE.json" and not package.is_symlink(),
+                "Expected an absolute installed GTK package receipt")
+        receipt = json_file(package)
+        require(receipt["commit"] == report["commit"] and receipt["tree"] == report["tree"]
+                and receipt["build_host"] == "Ubuntu 24.04" and receipt["build_profile"] == "release"
+                and GTK_PACKAGE_PATH.resolve(strict=True) == GTK_PACKAGE_IMAGE,
+                "Installed GTK package source or command identity differs")
+        installed = {key: digest(path) for key, path in (
+            ("executingSha256", GTK_PACKAGE_IMAGE), ("extensionSha256", GTK_PACKAGE_EXTENSION))}
+        for key, path in (("executingSha256", GTK_PACKAGE_IMAGE), ("extensionSha256", GTK_PACKAGE_EXTENSION)):
+            require(installed[key] == receipt["payload_sha256"][str(path).lstrip("/")],
+                    f"Installed GTK payload differs for {path}")
+        new(target / "installed.json", installed)
+        report["gtkPackage"] = {"packageSha256": receipt["package_sha256"], **installed}
+    else:
+        extensions.mkdir(mode=0o755)
+        extensions.chmod(0o755)
+        executable = "weftext-gtk-viewer" if author else GTK_VIEWER
+        build = CHECKOUT / "target" / executable
+        inputs[executable] = (build / executable, 0o755)
+        inputs["web-process-extensions/libweftext-gtk-viewer.so"] = (
+            build / "web-process-extensions/libweftext-gtk-viewer.so", 0o444)
     if author:
         inputs["qualify_author.py"] = (CHECKOUT / "platforms/linux/desktop/qualify_author.py", 0o444)
     if managed_save:
@@ -158,7 +177,8 @@ def install_gtk_viewer(stage, report, *, author=False, managed_save=False):
             shutil.copyfileobj(reader, writer)
         (target / name).chmod(mode)
         report["gtkViewerImageSha256"][name] = digest(target / name)
-    extensions.chmod(0o555)
+    if not package:
+        extensions.chmod(0o555)
 
 
 def create_principals(stage, report):
@@ -459,11 +479,8 @@ def qualify_gtk_viewer(stage, group, user, value, source):
             "outsideSourceSha256": hashes[str(outside)]}
 
 
-def qualify_gtk_author(stage, group, user, value, source):
+def run_gtk_window_driver(stage, group, user, value, source, case, executable, *, viewer=False, owner=()):
     target = stage / "gtk-viewer"
-    managed_receipt = target / "managed-source.json"
-    managed = json_file(managed_receipt) if managed_receipt.is_file() else None
-    case = "draft-author"
     casegroup = group / case
     casegroup.mkdir(mode=0o755)
     evidence = stage / "service-evidence" / case
@@ -472,23 +489,20 @@ def qualify_gtk_author(stage, group, user, value, source):
         directory.mkdir(mode=0o700)
         os.chown(directory, user["uid"], user["gid"])
     original = digest(source)
-    require(original == value["sourceSha256"], "The original author input differs from Core seed")
-    owner = [managed["owner"][key] for key in ("workspaceId", "nodeId")] if managed else []
-    if managed:
-        require(managed["sourceSha256"] == original and all(str(uuid.UUID(id)) == id for id in owner),
-                "The original managed Save coordinates differ")
+    require(original == value["sourceSha256"], "The original GTK input differs from Core seed")
 
     def place_process():
         (casegroup / "cgroup.procs").write_text(str(os.getpid()), encoding="ascii")
         require(Path("/proc/self/cgroup").read_text().strip() == "0::/" + str(casegroup.relative_to(CGROUP)),
-                "The author driver is outside its original cgroup")
+                "The GTK driver is outside its original cgroup")
 
     verifier = target / "verify-frame-qualification.py"
+    driver_options = ("--packaged-viewer",) if viewer else ()
     arguments = user_command(
         user, "/usr/bin/dbus-run-session", "--", "/usr/bin/xvfb-run", "-a",
         "-e", str(evidence / f"{case}.xvfb.log"), "-s", "-screen 0 1200x850x24 -nolisten tcp",
         PYTHON, "-B", str(verifier), "run", str(evidence), case,
-        PYTHON, "-B", str(target / "qualify_author.py"), str(driver), str(target / "weftext-gtk-viewer"),
+        PYTHON, "-B", str(target / "qualify_author.py"), *driver_options, str(driver), str(executable),
         value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
         str(source), str(source.parents[1]), *owner,
     )
@@ -502,10 +516,47 @@ def qualify_gtk_author(stage, group, user, value, source):
         finally:
             new(evidence / "launch.json", {"exitCode": status, "uid": user["uid"], "sourceSha256": original})
             command(PYTHON, "-B", str(verifier), "stop", str(evidence), case, timeout=8)
-    require(status == 0, "The original GTK Draft author window did not pass")
-    wait_until(lambda: populated(casegroup) == "0", 10, "The original GTK Draft author process tree remains")
+    require(status == 0, f"The original GTK {case} window did not pass")
+    wait_until(lambda: populated(casegroup) == "0", 10, f"The original GTK {case} process tree remains")
     casegroup.rmdir()
     result = json_file(evidence / f"{case}.stdout.log")
+    closeout = json_file(evidence / f"{case}.xvfb-closeout.json")
+    require(closeout["state"] in ("absent", "exited"), "The original GTK display did not exit")
+    return {**result, "displayCloseout": closeout["state"], "processTree": "empty"}
+
+
+def qualify_gtk_installed_viewer(stage, group, user, value, source):
+    outside = stage / "ordinary.typ"
+    outside_original = digest(outside)
+    installed = json_file(stage / "gtk-viewer/installed.json")
+    result = run_gtk_window_driver(stage, group, user, value, source, "installed-viewer",
+                                   GTK_PACKAGE_PATH, viewer=True)
+    require(result["kind"] == "weftext-gtk-packaged-viewer/v1" and result["uid"] == user["uid"]
+            and result["command"] == str(GTK_PACKAGE_PATH)
+            and result["executingPath"] == str(GTK_PACKAGE_IMAGE)
+            and result["executingSha256"] == installed["executingSha256"]
+            and result["visibleSecondsBeforeClose"] >= 33 and result["windowManager"] == "openbox"
+            and result["exitCode"] == 0 and result["originalSourceSha256"] == value["sourceSha256"] == digest(source)
+            and digest(outside) == outside_original,
+            "The installed viewer receipt differs from the package, deployment or original sources")
+    return {**result, "extensionSha256": installed["extensionSha256"], "outsideSourceSha256": outside_original}
+
+
+def qualify_gtk_author(stage, group, user, value, source):
+    target = stage / "gtk-viewer"
+    managed_receipt = target / "managed-source.json"
+    managed = json_file(managed_receipt) if managed_receipt.is_file() else None
+    installed_receipt = target / "installed.json"
+    packaged = installed_receipt.is_file()
+    outside = stage / "ordinary.typ"
+    outside_original = digest(outside) if packaged else None
+    original = digest(source)
+    owner = [managed["owner"][key] for key in ("workspaceId", "nodeId")] if managed else []
+    if managed:
+        require(managed["sourceSha256"] == original and all(str(uuid.UUID(id)) == id for id in owner),
+                "The original managed Save coordinates differ")
+    executable = GTK_PACKAGE_PATH if packaged else target / "weftext-gtk-viewer"
+    result = run_gtk_window_driver(stage, group, user, value, source, "draft-author", executable, owner=owner)
     cases = result["cases"]
     kind = "weftext-gtk-managed-save-window/v1" if managed else "weftext-gtk-author-window/v1"
     proof = "savedSourceExact" if managed else "recoveredDraftExact"
@@ -527,9 +578,13 @@ def qualify_gtk_author(stage, group, user, value, source):
         finally:
             os.close(descriptor)
         result["sourceIdentityUnchanged"] = True
-    closeout = json_file(evidence / f"{case}.xvfb-closeout.json")
-    require(closeout["state"] in ("absent", "exited"), "The original author display did not exit")
-    return {**result, "displayCloseout": closeout["state"], "processTree": "empty"}
+    if packaged:
+        require(managed and digest(outside) == outside_original
+                and all(item["executingPath"] == str(GTK_PACKAGE_IMAGE) for item in cases),
+                "The installed author did not run the packaged image or preserve the unrelated source")
+        result.update(json_file(installed_receipt), command=str(executable), uid=user["uid"],
+                      outsideSourceSha256=outside_original)
+    return result
 
 
 def supervisor(stage, coordinates, group):
@@ -555,7 +610,11 @@ def supervisor(stage, coordinates, group):
         value = fixture(stage / "fixture.json")
         user = json_file(stage / "principals.json")["service"]
         source_path = stage / "root/library/Probe/Probe.typ"
-        if (stage / "gtk-viewer/qualify_author.py").is_file():
+        desktop = stage / "gtk-viewer"
+        if (desktop / "installed.json").is_file():
+            result["gtkInstalledViewer"] = qualify_gtk_installed_viewer(stage, group, user, value, source_path)
+            result["gtkAuthor"] = qualify_gtk_author(stage, group, user, value, source_path)
+        elif (desktop / "qualify_author.py").is_file():
             result["gtkAuthor"] = qualify_gtk_author(stage, group, user, value, source_path)
         elif (stage / "gtk-viewer").is_dir():
             result["gtkViewer"] = qualify_gtk_viewer(stage, group, user, value, source_path)
@@ -731,9 +790,10 @@ def administer(args):
         require(output("/usr/bin/findmnt", "-n", "-o", "FSTYPE", "--target", str(CGROUP)) == "cgroup2",
                 "The VM does not expose unified native cgroups")
         prepare(stage, group / "workers", report)
-        if args.gtk_viewer or args.gtk_author or args.gtk_managed_save:
-            install_gtk_viewer(stage, report, author=args.gtk_author or args.gtk_managed_save,
-                               managed_save=args.gtk_managed_save)
+        if args.gtk_viewer or args.gtk_author or args.gtk_managed_save or args.gtk_installed:
+            managed = args.gtk_managed_save or bool(args.gtk_installed)
+            install_gtk_viewer(stage, report, author=args.gtk_author or managed, managed_save=managed,
+                               package=args.gtk_installed)
         require(unit_status(unit)["LoadState"] == "not-found" and not group.exists(),
                 "A previous unit or cgroup already exists")
         requested = True
@@ -834,6 +894,16 @@ def evidence(stage):
                     f"{case}.xvfb.log", f"{case}.stdout.log", f"{case}.stderr.log",
                     f"{case}.owner.stdout.log", f"{case}.owner.stderr.log",
                 ))
+        installed = parent / "installed-viewer"
+        if installed.is_dir() and not installed.is_symlink():
+            files.append(installed / "launch.json")
+            files.extend(installed / f"installed-viewer.{suffix}" for suffix in (
+                "display.json", "xvfb-closeout.json", "xvfb.log", "stdout.log", "stderr.log",
+                "owner.stdout.log", "owner.stderr.log", "child-exit.json"))
+            driver = installed / "driver"
+            if driver.is_dir() and not driver.is_symlink():
+                files.extend(driver / f"{name}.{stream}" for name in ("window-manager", "package")
+                             for stream in ("stdout", "stderr"))
         author = parent / "draft-author"
         if author.is_dir() and not author.is_symlink():
             names = ("launch.json", "draft-author.display.json", "draft-author.xvfb-closeout.json",
@@ -913,8 +983,10 @@ def main():
     desktop.add_argument("--gtk-viewer", action="store_true")
     desktop.add_argument("--gtk-author", action="store_true")
     desktop.add_argument("--gtk-managed-save", action="store_true")
+    desktop.add_argument("--gtk-installed", type=Path)
     args = parser.parse_args()
-    require(not (args.gtk_viewer or args.gtk_author or args.gtk_managed_save) or args.mode == "administer",
+    require(not (args.gtk_viewer or args.gtk_author or args.gtk_managed_save or args.gtk_installed)
+            or args.mode == "administer",
             "The GTK desktop is an administrator qualification")
     if args.mode in ("administer", "evidence"):
         trusted_guest(args.runner)
