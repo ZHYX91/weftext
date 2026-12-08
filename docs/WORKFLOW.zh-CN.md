@@ -112,7 +112,7 @@ GitHub 的 Frontend 作业在 Linux 上使用 Python 3.11，执行上述前端�
 
 Windows 作业总预算为 150 分钟，容纳顺序执行的完整 CLI、Rust 与 HTTP 脚本。CLI 合同先于较长的 Rust 检查运行；失败时立即输出有界、脱敏的原异常和本用例近期子进程／relay 诊断，并标明本轮新建的结果目录与产物目录，避免把缓存中的旧结果当成当前通过。产品操作和各用例本身的截止时间保持不变。
 
-0.6.3-rc.2 的外部 HTML 表格互操作使用 `node scripts/test_external_html_paste_browser.mjs EXE NEW_OUTPUT`，加 `--hosted` 验托管客户端。脚本在独立 HTML 页用浏览器原生复制，经实际剪贴板及可信粘贴事件进入本产品，核取消、合并格／换行／空值、未选内容和单步 Undo／Redo；不派发合成 ClipboardEvent，也不声明 Word／Excel 生产者已通过。`--dev` 只用于开发预检，候选验收消费 EXE 内嵌前端。
+外部 HTML 表格互操作使用 `node scripts/test_external_html_paste_browser.mjs EXE NEW_OUTPUT`，加 `--hosted` 验托管客户端。脚本从独立 HTML 页通过实际浏览器剪贴板验证取消、合并格、换行、空值、未选内容及单步撤销／重做。开头连续的完整列标题行用原生 `table.header` 保留，普通数据格保持数据格，网格粘贴仍核对目标表头。独立行组标题、混合表头及显式表头关联无法用这一路径保真时拒绝写入，原始 HTML 保留于正文插入对话框。此脚本覆盖浏览器产生的可信粘贴事件。Word／Excel 生产者另验。`--dev` 用于开发预检，候选验收消费 EXE 内嵌前端。
 
 托管连接的独立面板故障由 `scripts/test_hosted_content_import_browser.mjs` 注入库配置目录 503 验证：准确报告该面板失败，资料导入和普通文档仍可使用；原 12 组导入／恢复／撤权用例继续执行。连接生命周期单测另核旧身份的迟到成功／失败不继续初始化或报告到新连接。此回归不自动关闭历史重启超时的根因问题。
 

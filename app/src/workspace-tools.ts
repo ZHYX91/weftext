@@ -21,6 +21,7 @@ import { createLibraryTrashController } from "./library-trash";
 import { mountMediaViewer, mountResourceViewer } from "./media-viewer";
 import { decodeResourceList } from "./media-wire";
 import type { ResourceOpenTarget } from "./media-selection";
+import { matchesPdfCitationText, type PdfCitationLocation, type PdfTextRange } from "./pdf-citation";
 import "./media-viewer.css";
 import { DataPanel, type DocumentBasis, type PanelHost, type SourcePatch } from "./data-panel";
 import { QueryPanel, type QueryPanelHost } from "./query-panel";
@@ -484,13 +485,52 @@ export class WorkspaceTools {
         // A read-only resource view owns the exact resolved session, independently
         // of a conflicting editor Draft or a later active-tab change.
         const writing = this.host.getDocument(), insertion = this.host.sourceInsertionRange();
-        let inserted = false, pageIndex = target.pageIndex, citationGeneration = 0;
+        let inserted = false, pageIndex = target.pageIndex, pageLoading = false, citationGeneration = 0;
         const citations = document.createElement("details"), summary = document.createElement("summary"), rows = document.createElement("div");
+        const filter = document.createElement("input"), filterLabel = document.createElement("label"), status = document.createElement("p"), coverage = document.createElement("p");
+        filter.type = "checkbox";
+        filterLabel.append(filter, uiTextNode(uiMessage("pdfEvidence.filterExactTextRange")));
+        filterLabel.hidden = true;
+        status.setAttribute("role", "status");
+        let selectedText: PdfTextRange | null = null;
+        let loadedCitations: { complete: boolean; items: { row: HTMLElement; location: PdfCitationLocation | null }[] } | null = null;
+        const paintCitations = () => {
+            filterLabel.hidden = !selectedText || !loadedCitations;
+            if (!loadedCitations) return;
+            const filterRange = filter.checked ? selectedText : null;
+            let shown = 0;
+            for (const { row, location } of loadedCitations.items) {
+                row.hidden = !!filterRange && pageIndex !== undefined && !matchesPdfCitationText(location, pageIndex, filterRange);
+                if (!row.hidden) shown++;
+            }
+            setUiText(status, filterRange && !shown ? uiMessage("pdfEvidence.noMatchingTextRange")
+                : loadedCitations.complete && !shown ? uiMessage("pdfEvidence.none") : "");
+            setUiText(coverage, loadedCitations.complete ? "" : uiMessage("pdfEvidence.partial"));
+        };
+        const clearCitations = () => {
+            citationGeneration++;
+            loadedCitations = null;
+            rows.replaceChildren();
+            setUiText(status, "");
+            setUiText(coverage, "");
+            paintCitations();
+        };
+        filter.onchange = paintCitations;
         const controller = mountResourceViewer(container, {
             context: () => ({ sessionId: documentBasis.sessionId }),
             pageChanged: index => {
-                pageIndex = index; citationGeneration++; rows.replaceChildren();
-                if (citations.open) void loadCitations();
+                pageIndex = index;
+                pageLoading = index === undefined;
+                selectedText = null;
+                filter.checked = false;
+                clearCitations();
+                if (citations.open && !pageLoading) void loadCitations();
+            },
+            pdfTextSelectionChanged: (index, range) => {
+                if (pageLoading || index !== pageIndex) return;
+                selectedText = range;
+                if (!range) filter.checked = false;
+                paintCitations();
             },
             list: async (sessionId) => decodeResourceList(await api("/api/resources/list", { sessionId })),
             read: (sessionId, resource, revision) => apiBlob("/api/resources/read", { sessionId, resource, revision }),
@@ -503,24 +543,34 @@ export class WorkspaceTools {
         }, target);
         const close = (): void => { controller.dispose(); dialog.close(); dialog.remove(); release?.(); end(); };
         setUiText(summary, uiMessage("pdfEvidence.citingNotes"));
-        citations.append(summary, rows);
+        citations.append(summary, filterLabel, rows, coverage, status);
         const loadCitations = async () => {
-            if (!citations.open) return;
+            if (!citations.open || pageLoading) return;
             const ticket = ++citationGeneration;
+            const current = () => ticket === citationGeneration && dialog.open && citations.open;
             try {
-                const result = await api<{ complete: boolean; hits: {entityKey:string; sourceHash:string; label:string; from:number; to:number; target:string; excerpt:string}[] }>("/api/knowledge/resource-citations",
+                const result = await api<{ complete: boolean; hits: {entityKey:string; sourceHash:string; label:string; from:number; to:number; excerpt:string; location:PdfCitationLocation | null}[] }>("/api/knowledge/resource-citations",
                     {sessionId:documentBasis.sessionId, resource:target.resource, revision:target.revision, pageIndex});
-                if (ticket !== citationGeneration || !dialog.isConnected) return;
+                if (!current()) return;
                 rows.replaceChildren();
+                loadedCitations = { complete: result.complete, items: [] };
                 for (const hit of result.hits) {
+                    const row = document.createElement("div");
                     const link = this.button(hit.label, async () => {
+                        const stillCurrent = () => current() && row.isConnected && !row.hidden;
+                        if (!stillCurrent()) return;
                         const receipt = await this.host.openResolved(() => api<OpenedDocument>("/api/data/open", {root:documentBasis.root,entityKey:hit.entityKey}), {
-                            current: () => dialog.isConnected,
+                            current: stillCurrent,
                             validate: async opened => {
-                                if (await sourceDigest(opened.source) !== hit.sourceHash) throw new UiError(uiMessage("queryHit.changed"));
+                                if (opened.root !== documentBasis.root || opened.workspaceId !== documentBasis.workspaceId
+                                    || !opened.nodeId || `weftext-node://${opened.workspaceId}/${opened.nodeId}` !== hit.entityKey
+                                    || !Number.isSafeInteger(hit.from) || !Number.isSafeInteger(hit.to) || hit.from < 0 || hit.to <= hit.from
+                                    || !sourceBoundary(opened.source, hit.from) || !sourceBoundary(opened.source, hit.to)
+                                    || await sourceDigest(opened.source) !== hit.sourceHash)
+                                    throw new UiError(uiMessage("queryHit.changed"));
                             },
                         });
-                        if (!receipt?.isCurrent()) return;
+                        if (!stillCurrent() || !receipt?.isCurrent()) return;
                         const { opened } = receipt;
                         const active = this.host.getDocument();
                         if (!active || active.source !== opened.source || active.nodeId !== opened.nodeId
@@ -531,16 +581,14 @@ export class WorkspaceTools {
                     });
                     const excerpt = document.createElement("p");
                     excerpt.textContent = hit.excerpt;
-                    rows.append(link, excerpt);
+                    row.append(link, excerpt);
+                    rows.append(row);
+                    loadedCitations.items.push({ row, location: hit.location });
                 }
-                if (!result.hits.length || !result.complete) {
-                    const note = document.createElement("p");
-                    setUiText(note, result.complete ? uiMessage("pdfEvidence.none") : uiMessage("pdfEvidence.partial"));
-                    rows.append(note);
-                }
-            } catch(e) { if (dialog.isConnected) this.host.notify(e instanceof Error ? errorUiText(e) : uiMessage("error.invalidResponse"), true); }
+                paintCitations();
+            } catch(e) { if (current()) this.host.notify(e instanceof Error ? errorUiText(e) : uiMessage("error.invalidResponse"), true); }
         };
-        citations.ontoggle = loadCitations;
+        citations.ontoggle = () => { if (citations.open) void loadCitations(); else clearCitations(); };
         dialog.append(title, container, citations, this.button(uiMessage("common.close"), close));
         dialog.oncancel = event => { event.preventDefault(); close(); };
         document.body.append(dialog);

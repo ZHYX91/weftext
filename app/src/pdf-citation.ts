@@ -1,13 +1,20 @@
 import { encodeLiteral } from "./session";
 import type { MediaRectangle } from "./media-selection";
 
+export interface PdfTextRange { from: number; to: number }
+export interface PdfCitationLocation { pageIndex: number; textRange?: PdfTextRange }
+
+export function matchesPdfCitationText(location: PdfCitationLocation | null, pageIndex: number, textRange: PdfTextRange): boolean {
+    return location?.pageIndex === pageIndex && location.textRange?.from === textRange.from && location.textRange.to === textRange.to;
+}
+
 export interface PdfEvidence {
     resource: string;
     revision: string;
     pageIndex: number;
     label: string;
     rectangle?: MediaRectangle;
-    textRange?: { from: number; to: number };
+    textRange?: PdfTextRange;
     excerpt?: string;
 }
 

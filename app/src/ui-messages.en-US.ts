@@ -10696,5 +10696,10 @@ export const enUS: readonly string[] = [
   "No stable note references can be confirmed for the selected items.",
   "Typst references copied: {p0}.",
   "Checking the local library…",
-  "Local library verified. This screen checks the connection."
+  "Local library verified. This screen checks the connection.",
+  "The type and folder come from this view. You can change them, and the created note may fall outside the current filters.",
+  "Create from this view",
+  "Only show notes citing the selected passage",
+  "None of the citations shown for this page points to the selected passage.",
+  "The HTML table’s header structure cannot be preserved. Copy complete column header rows or use a plain-text format."
 ];

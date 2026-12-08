@@ -763,6 +763,8 @@ export function valueEditor(shape: Shape, initial: NativeValue, schema: DataSche
     }
     setUiAttr(input, "placeholder", ({ date: "2026-10-13", time: "12:30:00", local_datetime: "2026-10-13T12:30:00", instant: "2026-10-13T12:30:00+08:00", node_ref: uiMessage("nativeEditor.nodeAddressPlaceholder"), phone: uiMessage("nativeEditor.phonePlaceholder"), exact_decimal: uiMessage("nativeEditor.exactDecimalPlaceholder") } as Record<string, UiText>)[scalar] ?? "");
     input.oninput = () => {
+        if (input.isConnected === false)
+            return;
         try {
             const raw = input instanceof HTMLTextAreaElement && value.kind === "text" ? textareaSourceDraft(value.value,input.value) : input.value;
             const next = scalarFromInput(resolved, schema, raw);
@@ -811,6 +813,22 @@ export function valueEditor(shape: Shape, initial: NativeValue, schema: DataSche
         host.append(picker, ui("p", "data-help data-reference-status", referenceStatus(references)));
     }
     host.append(input);
+    if (resolved.kind === "enum" && resolved.open) {
+        // A native single-line input cannot select a blank option or preserve a line break.
+        const choices = resolved.values.filter(choice => choice && !/[\r\n]/.test(choice));
+        if (choices.length) {
+            const list = ui("datalist");
+            const id = `data-open-enum-${++nextInputId}`;
+            list.setAttribute("id", id);
+            for (const choice of choices) {
+                const option = ui("option");
+                option.value = choice;
+                list.append(option);
+            }
+            input.setAttribute("list", id);
+            host.append(list);
+        }
+    }
     if (["date", "time", "local_datetime", "instant"].includes(scalar))
         host.append(ui("p", "data-help", scalar === "instant" ? uiMessage("nativeEditor.instantHelp") : uiMessage("nativeEditor.civilTimeHelp")));
     return host;
