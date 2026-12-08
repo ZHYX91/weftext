@@ -26,7 +26,7 @@ import "./media-viewer.css";
 import { DataPanel, type DocumentBasis, type PanelHost, type SourcePatch } from "./data-panel";
 import { QueryPanel, type QueryPanelHost } from "./query-panel";
 import { OutputPanel } from "./export-panel";
-import { mountKnowledgePanel, type KnowledgeContext, type KnowledgePlan, type KnowledgeReceipt, type KnowledgeTextMapping } from "./knowledge-panel";
+import { mountKnowledgePanel, type KnowledgeContext, type KnowledgeHost, type KnowledgePlan, type KnowledgeReceipt, type KnowledgeTextMapping } from "./knowledge-panel";
 import { decodeKnowledgeDelivery, sameKnowledgeBasis, type KnowledgeNodeRef } from "./knowledge-state";
 import { openLibraryStylePanel, type NativeStyleController } from "./style-panel";
 import { LatexInsertionPanel } from "./latex-insertion";
@@ -55,6 +55,7 @@ export interface WorkspaceToolsHost {
     applyReceipt(receipt: KnowledgeReceipt, context: KnowledgeContext): Promise<void>;
     savedDefinition(result: unknown, basis: DocumentBasis): Promise<void>;
     navigate(target: string | KnowledgeNodeRef): Promise<void>;
+    previewBacklink?: KnowledgeHost["previewBacklink"];
     selectSource(from: number, to: number): void;
     revealLibrarySearchHit(range: LibrarySearchRange | undefined, mode: LibrarySearchRevealMode): void | Promise<void>;
     getLibrarySearchDraft?(opened: OpenedDocument): LibrarySearchDraftBasis | undefined;
@@ -192,7 +193,7 @@ export class WorkspaceTools {
             },
             prepare: (intent, context, id) => api("/api/knowledge/prepare", { operationId: id, context, intent }),
             commit: (plan, context) => this.commit(plan, context),
-            navigate: host.navigate, notify: host.notify, beforeAction: host.beforeAction, canEditSource: host.canEditSource,
+            navigate: host.navigate, previewBacklink: host.previewBacklink, notify: host.notify, beforeAction: host.beforeAction, canEditSource: host.canEditSource,
             inspectOperation: async (id, context) => {
                 const receipt = decodeKnowledgeDelivery(await api<KnowledgeReceipt>("/api/operations/status", { operationId: id, context }));
                 if (receipt.operationId !== id) throw new UiError(uiMessage("error.invalidResponse"));

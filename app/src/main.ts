@@ -963,6 +963,48 @@ const workspaceTools = new WorkspaceTools({
         }
 
     }),
+    previewBacklink: (source, occurrence, sourceHash, trigger, accepts) => libraryCloseActivity.run(async () => {
+        const library = inventory, origin = current;
+        if (!origin || !library?.workspaceId || source.workspaceId !== library.workspaceId)
+            throw new UiError(uiMessage("shell.targetOutsideCurrentLibrary"));
+        const available = () => current === origin && inventory && inventory.workspaceId === library.workspaceId
+            && normalize(inventory.root) === normalize(library.root) && accepts();
+        if (!available() || document.querySelector("dialog.source-side-preview[open]")) return;
+        const entityKey = `weftext-node://${source.workspaceId}/${source.nodeId}`;
+        const opened = await api<OpenedDocument>("/api/data/open", { root: library.root, entityKey, lifecycle: "live" });
+        let range: SourceSelection | undefined;
+        try {
+            if (!available()) return;
+            if (opened.kind !== "managed" || opened.workspaceId !== source.workspaceId || opened.nodeId !== source.nodeId
+                || normalize(opened.root) !== normalize(library.root))
+                throw new UiError(uiMessage("knowledge.backlinkSourceUnavailable"));
+            const { utf16From: from, utf16To: to, raw } = occurrence, text = opened.source;
+            if (raw && sourceHash && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from < to
+                && sourceBoundary(text, from) && sourceBoundary(text, to) && sourceHash === await sourceDigest(text)) {
+                const matched = text.slice(from, to);
+                if (raw === matched) range = { from, to };
+                else if (occurrence.kind === "native" && from > 0 && text[from - 1] === "#" && raw === `#${matched}`)
+                    range = { from: from - 1, to };
+            }
+        } finally {
+            if (!openedSessions.owns(opened.sessionId)) await openedSessions.release(opened.sessionId);
+        }
+        if (!available() || document.querySelector("dialog.source-side-preview[open]")) return;
+        const title = displayMessage("knowledge.backlinkSourceTitle", { p0: uiDisplayParameter(basename(opened.path)) });
+        await modal<void>(title, range ? "" : uiMessage("knowledge.backlinkSourceLocationUnavailable"), form => {
+            const pre = el("pre", "backlink-source-text");
+            if (range) {
+                const { from, to } = range;
+                const match = el("mark", "", opened.source.slice(from, to));
+                pre.append(opened.source.slice(0, from), match, opened.source.slice(to));
+                requestAnimationFrame(() => {
+                    const dialog = match.closest("dialog");
+                    if (dialog?.open) dialog.scrollTop += match.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientHeight / 3;
+                });
+            } else pre.textContent = opened.source;
+            form.append(pre);
+        }, { trigger });
+    }),
     applyReceipt: async (receipt, context) => libraryCloseActivity.run(async () => {
 
         if (!originalCommitted(receipt)) throw new UiError(uiMessage("shell.originalCommittedReceiptRequired"));
