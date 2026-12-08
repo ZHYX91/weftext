@@ -81,13 +81,14 @@ def macos_frontend_entry(html: str, files: dict) -> list[str]:
     return startup
 
 
-def compiled_object(payload: bytes, expected_platform: int, minimum: str, executable=False) -> dict:
-    """Inspect a thin ARM64 Mach-O and its actual build command."""
+def compiled_object(payload: bytes, expected_platform: int, minimum: str, executable=False, architecture="arm64") -> dict:
+    """Inspect a thin Mach-O and its actual build command."""
     if len(payload) < 32:
         raise ValueError("Truncated Rust bridge Mach-O")
     magic, cpu, _, kind, count, size, _, _ = struct.unpack_from("<8I", payload)
-    if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 2 if executable else 1) or size > len(payload) - 32:
-        raise ValueError("Unexpected arm64 Mach-O file type")
+    expected_cpu = {"arm64": 0x0100000C, "x86_64": 0x01000007}[architecture]
+    if (magic, cpu, kind) != (0xFEEDFACF, expected_cpu, 2 if executable else 1) or size > len(payload) - 32:
+        raise ValueError("Unexpected Mach-O architecture or file type")
     offset, limit = 32, 32 + size
     versions = []
     for _ in range(count):
@@ -104,7 +105,7 @@ def compiled_object(payload: bytes, expected_platform: int, minimum: str, execut
     major, minor = map(int, minimum.split("."))
     if offset != limit or versions != [(expected_platform, (major << 16) | (minor << 8))]:
         raise ValueError("Unexpected Rust bridge Mach-O platform or deployment target")
-    return {"architecture": "arm64", "fileType": "MH_EXECUTE" if executable else "MH_OBJECT",
+    return {"architecture": architecture, "fileType": "MH_EXECUTE" if executable else "MH_OBJECT",
             "platform": expected_platform, "minimumOS": minimum}
 
 

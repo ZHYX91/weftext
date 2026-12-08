@@ -4464,11 +4464,13 @@ dependencies = [
 name = "weftext-apple-local-host-ffi"
 version = "0.7.0-rc.11"
 dependencies = [
+ "libc",
  "serde_json",
  "tempfile",
  "tokio",
  "weftext-app",
  "weftext-core",
+ "weftext-enrollment",
 ]
 
 [[package]]

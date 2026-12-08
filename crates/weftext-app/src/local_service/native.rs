@@ -283,8 +283,11 @@ impl NativeLocalHost {
     }
 
     /// Start the same Capabilities-only App service over the original leased
-    /// app-private macOS profile. No initial document or worker is admitted.
-    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    /// app-private Apple profile. No initial document or worker is admitted.
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios"),
+        feature = "apple-settled-read"
+    ))]
     pub async fn open_apple_settled(
         original: weftext_core::DarwinApfsReadLease,
     ) -> io::Result<Self> {
@@ -299,7 +302,10 @@ impl NativeLocalHost {
 
     #[cfg(any(
         all(target_os = "android", feature = "android-settled-read"),
-        all(target_os = "macos", feature = "apple-settled-read")
+        all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        )
     ))]
     async fn open_settled(
         scope: NativeSettledReadRequest,

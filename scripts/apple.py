@@ -45,15 +45,17 @@ def static_check() -> None:
                 "Tests/WeftextAppleHostTests/RustLocalHostTests.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiter.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiterTests.swift",
-                "HarnessTests/test_simulator.py", "StorageProbe/main.c"]
+                "HarnessTests/test_simulator.py", "StorageProbe/main.c",
+                "LinkProbe/SimulatorLinkedProfileApplication.swift", "LinkProbe/ios_settled_profile_probe.h"]
     for relative in required:
         if not (PACKAGE / relative).is_file():
             raise ValueError(f"Missing Apple host source: {relative}")
     # Source inventory only. Swift and WebKit semantics require the actual Mac build below.
     for p in PACKAGE.rglob("*.swift"):
         p.read_text(encoding="utf-8", errors="strict")
-    subprocess.run([sys.executable, str(PACKAGE / "HarnessTests" / "test_simulator.py")],
-                   cwd=ROOT, check=True, timeout=30)
+    for test in (PACKAGE / "HarnessTests" / "test_simulator.py",
+                 ROOT / "scripts" / "test_apple_linked_simulator.py"):
+        subprocess.run([sys.executable, "-B", str(test)], cwd=ROOT, check=True, timeout=30)
     print("Apple source inventory and pure build harness checks passed; Swift/SDK/runtime validation was not run.")
 
 
@@ -332,7 +334,8 @@ def archive_test_result(run: Path, record: dict) -> None:
         "sha256": hashlib.sha256(target.read_bytes()).hexdigest(), "originalLogicalBytes": total}
 
 
-def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, str], record: dict) -> None:
+def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, str], record: dict,
+                        linked_fixture: dict | None = None) -> None:
     """One new, exactly qualified UDID; only its observed Shutdown settles cleanup."""
     original = {"name": "Weftext-" + str(uuid.uuid4()), "runtime": SIMULATOR_RUNTIME,
         "deviceType": SIMULATOR_DEVICE_TYPE, "createAttempted": False, "ownershipVerified": False,
@@ -407,6 +410,13 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
             "--path", str(run / "ios-simulator.xcresult")], run, "ios-simulator-result-summary", env, 60, record, package))
         device = simulator_test_receipt(summary, udid, architecture, original["runtimeBuild"], len(planned))
         original.update(testsPassed=True, actualPassedCases=planned, actualTestDestination=device)
+        if linked_fixture is not None:
+            from apple_linked_simulator import run_fixture
+
+            def linked_command(argv, label, timeout, command_env, cwd):
+                return run_command(argv, run, label, command_env, timeout, record, cwd)
+
+            run_fixture(run, base, udid, linked_fixture, test_env, linked_command, record)
     except BaseException as error:
         primary_failure = error
         original["failure"] = f"{type(error).__name__}: {error}"
@@ -538,7 +548,10 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
         raise ValueError("A required actual Apple artifact role is missing or ambiguous")
 
 
-def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) -> int:
+def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False,
+          settled_profile_probe: bool = False) -> int:
+    if settled_profile_probe and not simulator_tests:
+        raise ValueError("The settled profile probe needs the same original owned Simulator run")
     if sys.platform != "darwin":
         raise ValueError("Apple SDK compilation requires an actual macOS host; no cross-platform pass")
     if not state_root.is_absolute() or not developer_dir.is_absolute():
@@ -573,7 +586,7 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) 
               datetime.datetime.now(datetime.timezone.utc).isoformat(), "state": "running",
               "sources": before, "sourceSnapshot": str(package_input), "developerDirectory": str(developer_dir),
               "commands": [], "runtimeValidated": False, "productValidated": False,
-              "simulatorTestsRequested": simulator_tests}
+              "simulatorTestsRequested": simulator_tests, "settledProfileProbeRequested": settled_profile_probe}
     save(run, record)
     print(run, flush=True)
     try:
@@ -598,19 +611,35 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False) 
             raise ValueError("The planned actual WebKit tests did not all produce passed XCTest results")
         record["mechanismValidation"] = {"macosWebKitTestsPassed": mechanism_tests,
                                          "iOSSimulatorRuntime": "not run", "product": "not validated"}
-        schemes_text = run_command(["/usr/bin/xcodebuild", "-list", "-json"], run, "schemes", env, 90, record, package_input)
-        # Xcode may print a short preamble before its JSON inventory.
-        schemes = json.loads(schemes_text[schemes_text.index("{"):])
-        actual = [name for section in schemes.values() if isinstance(section, dict)
-                  for name in section.get("schemes", []) if name == "WeftextAppleHost"]
-        if len(actual) != 1:
-            raise ValueError("Expected one actual WeftextAppleHost scheme; inspect preserved inventory")
-        run_command(["/usr/bin/xcodebuild", "-jobs", "2", "-scheme", actual[0], "-sdk", "iphonesimulator",
+        scheme = "WeftextAppleHost"
+        if not settled_profile_probe:
+            schemes_text = run_command(["/usr/bin/xcodebuild", "-list", "-json"],
+                                       run, "schemes", env, 90, record, package_input)
+            # Xcode may print a short preamble before its JSON inventory.
+            schemes = json.loads(schemes_text[schemes_text.index("{"):])
+            actual = [name for section in schemes.values() if isinstance(section, dict)
+                      for name in section.get("schemes", []) if name == scheme]
+            if actual != [scheme]:
+                raise ValueError("Expected one actual WeftextAppleHost scheme; inspect preserved inventory")
+        run_command(["/usr/bin/xcodebuild", "-jobs", "2", "-scheme", scheme, "-sdk", "iphonesimulator",
                      "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", str(run / "ios"),
                      "-clonedSourcePackagesDirPath", str(run / "packages"),
                      "CODE_SIGNING_ALLOWED=NO", "build"], run, "ios-sdk-build", env, 600, record, package_input)
         if simulator_tests:
-            run_simulator_tests(run, package_input, actual[0], env, record)
+            if settled_profile_probe:
+                if record["hostArchitecture"] != "x86_64":
+                    raise ValueError("The settled profile probe requires the qualified Intel Simulator runner")
+                from apple_linked_simulator import build_fixture
+
+                def linked_command(argv, label, timeout, command_env, cwd):
+                    return run_command(argv, run, label, command_env, timeout, record, cwd)
+
+                linked = build_fixture(run, package_input, env, linked_command)
+                record["linkedSimulatorFixture"] = {**linked, "launchAttempted": False, "cleanupUnknown": False}
+                save(run, record)
+                run_simulator_tests(run, package_input, scheme, env, record, linked)
+            else:
+                run_simulator_tests(run, package_input, scheme, env, record)
             simulator = record["simulator"]
             record["mechanismValidation"]["iOSSimulatorRuntime"] = {
                 "destination": simulator["actualTestDestination"], "passedCases": simulator["actualPassedCases"]}
@@ -712,6 +741,8 @@ def main() -> int:
     compile_parser.add_argument("--developer-dir", type=Path, required=True)
     compile_parser.add_argument("--run-simulator-tests", action="store_true",
                                 help="Create one owned installed-iOS18.5 Simulator and run the same actual XCTest cases")
+    compile_parser.add_argument("--run-settled-profile-probe", action="store_true",
+                                help="Run the installed iOS App/Core read-only fixture on that same Simulator")
     probe_parser = commands.add_parser("probe-apfs", help="Observe storage primitives on an actual APFS volume")
     probe_parser.add_argument("--state-root", type=Path, required=True, help="Fresh absolute output directory")
     probe_parser.add_argument("--developer-dir", type=Path, required=True)
@@ -731,7 +762,7 @@ def main() -> int:
                 previous[value] = signal.signal(value, terminate)
         if args.command == "probe-apfs":
             return probe_apfs(args.state_root, args.developer_dir)
-        return build(args.state_root, args.developer_dir, args.run_simulator_tests)
+        return build(args.state_root, args.developer_dir, args.run_simulator_tests, args.run_settled_profile_probe)
     finally:
         for value, handler in previous.items():
             signal.signal(value, handler)

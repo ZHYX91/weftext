@@ -81,9 +81,15 @@ impl From<serde_json::Error> for EnrollmentError {
 }
 pub type Result<T> = std::result::Result<T, EnrollmentError>;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "ios", feature = "apple-apfs-read")
+))]
 mod darwin;
-#[cfg(target_os = "macos")]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "ios", feature = "apple-apfs-read")
+))]
 pub use darwin::{
     DarwinApfsDescriptorKind, DarwinApfsProfileDirectory, DarwinApfsReadDirectory,
     DarwinApfsReadIdentity, DarwinApfsReadLeaf, DarwinApfsReadLease, qualify_apfs_read_descriptor,

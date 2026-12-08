@@ -10,7 +10,7 @@ pub use placement::{
     DarwinApfsProfileDirectory, DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease,
 };
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod private_profile_probe;
 
 const ATTRIBUTE_HEADER: usize = size_of::<u32>() + size_of::<libc::attribute_set_t>();
@@ -48,7 +48,7 @@ pub enum DarwinApfsDescriptorKind {
     RegularFile,
 }
 
-/// Native object coordinates observed through one already-open macOS descriptor.
+/// Native object coordinates observed through one already-open Apple descriptor.
 /// This value carries neither namespace placement nor write or persistence authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DarwinApfsReadIdentity {
@@ -186,7 +186,7 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_ne_bytes(std::array::from_fn(|index| bytes[offset + index]))
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
     use std::fs;

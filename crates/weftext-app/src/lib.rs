@@ -706,13 +706,19 @@ async fn bootstrap(
     author: Option<axum::Extension<local_service::native::NativeAuthorRequest>>,
     #[cfg(any(
         all(target_os = "android", feature = "android-settled-read"),
-        all(target_os = "macos", feature = "apple-settled-read")
+        all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        )
     ))]
     settled: Option<axum::Extension<local_service::native::NativeSettledReadRequest>>,
 ) -> ApiResult {
     #[cfg(any(
         all(target_os = "android", feature = "android-settled-read"),
-        all(target_os = "macos", feature = "apple-settled-read")
+        all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        )
     ))]
     if settled.is_some() {
         core_call(&state, |core| core.verify_settled_profile()).await?;

@@ -44,6 +44,10 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 [iOS Simulator 宿主运行工作流](../.github/workflows/apple-simulator.yml) 使用 `macos-15-intel` 上已安装的 Xcode 26.3。工作流进入默认分支后可针对相应 ref 手动执行。在此之前，显式推送准确候选提交到 `test/apple-simulator-*` 可在合并前触发同一任务。任务保留各自的 Apple 工具、运行测试及关机回执。
 
+选择 `settled_profile_probe` 或使用 `test/apple-simulator-linked-settled-*` 候选分支时，`apple.py build --run-simulator-tests --run-settled-profile-probe` 在同一台已核验的 iPhone 16 模拟器上安装独立运行夹具。夹具使用 UIKit、原 Swift 消息桥和实际 Rust App/Core。它通过本应用的 Application Support 只读描述符取得 APFS 租约，核对普通未核验资料库、目录不全和非空日志的拒绝，读取原 `Capabilities` 回包，并检查 Save 在解码前被拒、所有者排空及原租约可重取。运行回执保留原请求和回包，绑定实际 App 版本、请求、表面、安装程序、PID 和本次挑战值，并要求确认原进程退出和原设备关机。
+
+独立候选 `7093e6a` 已在 Intel 模拟器通过早期同范围夹具。每次新候选有自身的原生回执。此入口验证已安装夹具中的只读业务调用。产品 WebView、作者写入、恢复、界面输入和真机安装仍各自验收。 [原模拟器记录](https://github.com/ZHYX91/weftext/actions/runs/47008582953)
+
 运行 `python platforms/apple/HarnessTests/test_simulator.py` 可跨平台检查构建资格与所有权。这些检查覆盖命令选择、进程监管及 Simulator 原设备身份，无需启动 Apple 工具。
 
 独立的 [Apple Rust 桥工作流](../.github/workflows/apple-rust-local-host.yml) 从准确检出编译真实的 `weftext-apple-local-host-ffi` 库及其 App 依赖。它用同一份源码生成嵌入前端，使用锁定的 Rust 工具链，并保留 macOS 13 和 iPhoneOS 16 的 arm64 可重定位对象、Rust 库及相应 SDK 和对象回执。它也在 macOS 上运行原 Rust 回调所有权单元测试。工作流进入默认分支后可以选择 ref 手动触发，合并前可显式推送到 `test/apple-rust-local-host-*`。此任务与 Swift／XCTest 和 Simulator 工作流独立。Swift 链接、获接纳的 Apple Core profile、应用或设备运行仍须分别验收。 [Rust Apple 目标](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)

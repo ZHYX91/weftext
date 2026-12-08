@@ -7,6 +7,10 @@ use weftext_app::local_service::native::NativeLocalHost;
 use weftext_apple_local_host_ffi::{AppleLocalHostBinding, AppleLocalHostBindingV1};
 use weftext_core::CoreError;
 
+#[cfg(all(target_os = "ios", feature = "ios-settled-profile-probe"))]
+#[path = "support/ios_settled_profile_probe.rs"]
+mod ios_settled_profile_probe;
+
 const ORIGINAL_BACKEND_REFUSAL: u32 = 1;
 const WRONG_ERROR: u32 = 2;
 const PROFILE_CHANGED: u32 = 3;
