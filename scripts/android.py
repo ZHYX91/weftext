@@ -469,12 +469,14 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
     with (run / "gradle.log").open("xb") as output:
         try:
             code = 0
-            if hosted and profile == "local-host":
-                gradle_user_home, base_receipt_sha = prepared_host_gradle(state, record)
-                environment["GRADLE_USER_HOME"] = str(gradle_user_home)
+            if hosted and example:
                 preflight = [*command, "--dry-run"]
                 log = run / "gradle-preflight.log"
-                record["gradlePreflight"] = {"argv": preflight, "hostCompileReceiptSha256": base_receipt_sha}
+                record["gradlePreflight"] = {"argv": preflight}
+                if profile == "local-host":
+                    gradle_user_home, base_receipt_sha = prepared_host_gradle(state, record)
+                    environment["GRADLE_USER_HOME"] = str(gradle_user_home)
+                    record["gradlePreflight"]["hostCompileReceiptSha256"] = base_receipt_sha
                 with log.open("xb") as preflight_output:
                     code = run_github_compile(preflight, environment, preflight_output, record, timeout=600,
                                               pid_field="gradlePreflightPid")
