@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       core_journal_probe:
-        description: Run the original Core Plan and no-op commit fixture after the APFS probe
+        description: Write the original Core fixture source after the APFS probe
         type: boolean
         default: false
   push:
@@ -58,7 +58,7 @@ jobs:
             darwin::private_profile_probe::private_profile_observes_original_lock_and_exclusive_publication \
             -- --exact --ignored --nocapture 2>&1 | tee "$output-private-profile.log"
           grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored' "$output-private-profile.log"
-      - name: Reopen the original Core Plan and no-op commit on APFS
+      - name: Reopen the original Core Plan, changed source and commit on APFS
         if: inputs.core_journal_probe || startsWith(github.ref, 'refs/heads/test/apple-apfs-core-')
         shell: bash
         timeout-minutes: 30
@@ -73,7 +73,7 @@ jobs:
           export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$output-cargo"
           df -Pk "$CARGO_TARGET_DIR" | tee "$output-core-journal.log"
           cargo test --locked -p weftext-core --lib \
-            journal::apple_private_tests::original_journal_plan_and_noop_commit_survive_apfs_lease_reopen \
+            journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen \
             -- --exact --ignored --nocapture 2>&1 | tee -a "$output-core-journal.log"
           grep -F 'APFS Core journal original operation ' "$output-core-journal.log"
           grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored' "$output-core-journal.log"

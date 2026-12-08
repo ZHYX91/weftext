@@ -460,17 +460,26 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
         qualification.recheck().unwrap_err().kind(),
         io::ErrorKind::InvalidData
     );
-    let replacement = lease
-        .qualify_existing_file_for_write(file_name)?
-        .recheck()?;
+    let mut replacement_qualification = lease.qualify_existing_file_for_write(file_name)?;
+    let replacement = replacement_qualification.recheck()?;
     assert_eq!(replacement.0, original_identities.0);
     assert_ne!(replacement.1, original_identities.1);
+    assert_eq!(
+        replacement_qualification
+            .with_original_contents(original_identities, |_| -> io::Result<()> {
+                panic!("the replacement must never reach the source writer");
+            })
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
     assert_bytes(&directory, c"PublishedOriginal", NEW_BYTES)?;
     assert_bytes(&directory, PUBLISHED, NEW_BYTES)?;
     println!(
         "APFS private write qualification refused the same-byte replacement as the original file"
     );
 
+    drop(replacement_qualification);
     drop(qualification);
     let writer = lease.into_private_writer()?;
     assert_eq!(

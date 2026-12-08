@@ -112,7 +112,7 @@ mod darwin;
 pub use darwin::{
     DarwinApfsDescriptorKind, DarwinApfsPrivatePublicationError, DarwinApfsPrivateWriter,
     DarwinApfsProfileDirectory, DarwinApfsReadDirectory, DarwinApfsReadIdentity,
-    DarwinApfsReadLeaf, DarwinApfsReadLease, DarwinApfsWriteQualification,
+    DarwinApfsReadLeaf, DarwinApfsReadLease, DarwinApfsSource, DarwinApfsWriteQualification,
     qualify_apfs_read_descriptor,
 };
 

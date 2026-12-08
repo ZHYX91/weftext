@@ -7,6 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use weftext_enrollment::{
     DarwinApfsPersistentIdentity, DarwinApfsPrivatePublicationError as PublicationError,
     DarwinApfsPrivateWriter, DarwinApfsProfileDirectory, DarwinApfsReadDirectory,
+    DarwinApfsReadLease,
 };
 
 fn create_private_directory(path: &Path) -> io::Result<()> {
@@ -40,9 +41,23 @@ fn publish_record(
     )
 }
 
+fn assert_commit_absent(
+    lease: &DarwinApfsReadLease,
+    bucket: &DarwinApfsProfileDirectory,
+    name: &OsStr,
+) {
+    assert_eq!(
+        lease
+            .read_private_record(bucket, name, 65536)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
+}
+
 #[test]
 #[ignore = "requires the existing macOS APFS probe's fresh synthetic fixture directory"]
-fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
+fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     let output = PathBuf::from(
         std::env::var_os("WEFTEXT_APFS_PRIVATE_PROFILE_RUN").expect("explicit APFS probe run"),
     );
@@ -56,8 +71,9 @@ fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
     }
     let source_name = OsStr::new("Ordinary.typ");
     let source = profile.join(source_name);
-    let source_bytes = b"Original synthetic Typst source\n";
-    create_fixture_file(&source, source_bytes).unwrap();
+    let before = b"Original synthetic Typst source with a longer first draft.\n";
+    let after = b"Updated Typst.\n";
+    create_fixture_file(&source, before).unwrap();
     create_fixture_file(&profile.join("instance.lock"), b"").unwrap();
     let plan_path = journal_record_path(&profile, &id, "plan");
     let commit_path = journal_record_path(&profile, &id, "commit");
@@ -77,7 +93,7 @@ fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
     let base_id = fresh();
     let file_save = FileSaveData::new(
         fresh(),
-        Some(base_id.clone()),
+        Some(base_id),
         QualifiedInputScope::DeviceUnassigned,
         fresh(),
         FileIdentity::DarwinApfs(source_identity.0),
@@ -85,7 +101,7 @@ fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
     let fingerprint = file_save_scope::fingerprint(
         "save",
         &source,
-        std::str::from_utf8(source_bytes).unwrap(),
+        std::str::from_utf8(after).unwrap(),
         &file_save,
         None,
     )
@@ -94,8 +110,8 @@ fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
         id.clone(),
         fingerprint,
         &source,
-        Some(source_bytes.to_vec()),
-        source_bytes.to_vec(),
+        Some(before.to_vec()),
+        after.to_vec(),
         Some(FileIdentity::DarwinApfs(source_identity.1)),
         "save",
     );
@@ -103,11 +119,11 @@ fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
     let revision_id = fresh();
     plan.content_revision = Some(revision_id.clone());
     plan.receipt = Some(Receipt {
-        revision_id: Some(revision_id),
+        revision_id: Some(revision_id.clone()),
         operation_id: id.clone(),
         status: "saved".into(),
         path: display(&source),
-        base_id,
+        base_id: revision_id,
     });
     let plan_bytes = serde_json::to_vec(&plan).unwrap();
     let writer = original.into_private_writer().unwrap();
@@ -120,29 +136,61 @@ fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
     let bucket = reopened.open_private_directory(&chain).unwrap();
     let plan_name = plan_path.file_name().unwrap();
     let commit_name = commit_path.file_name().unwrap();
-    assert_eq!(
-        reopened
-            .read_private_record(&bucket, plan_name, 65536)
-            .unwrap(),
-        (original_plan, plan_bytes.clone())
-    );
-    assert_eq!(
-        reopened
-            .read_private_record(&bucket, commit_name, 65536)
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::NotFound
-    );
-    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), source_bytes);
+    let (prepared, actual_plan) = reopened
+        .read_private_record(&bucket, plan_name, 65536)
+        .unwrap();
+    assert_eq!(prepared, original_plan);
+    assert_eq!(actual_plan, plan_bytes);
+    assert_commit_absent(&reopened, &bucket, commit_name);
+    let plan = decode_journal_plan(&plan_path, &actual_plan).unwrap();
+    let FileIdentity::DarwinApfs(parent) = &plan.file_save.as_ref().unwrap().parent_identity else {
+        panic!("expected the original APFS parent");
+    };
+    let Some(FileIdentity::DarwinApfs(leaf)) = &plan.identity else {
+        panic!("expected the original APFS source");
+    };
+    let planned_source = (*parent, *leaf);
+    assert_eq!(planned_source, source_identity);
+    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), before);
+    println!("APFS prepared Plan {id} reopened with original source and absent commit");
+
+    reopened
+        .qualify_existing_file_for_write(source_name)
+        .unwrap()
+        .with_original_contents(planned_source, |file| {
+            assert_eq!(read_source(file)?, plan.before.as_deref().unwrap());
+            write_source_contents(file, &plan.after, |file, len| {
+                file.set_len(len)?;
+                file.sync_all()?;
+                Ok(())
+            })
+        })
+        .unwrap();
+    assert_commit_absent(&reopened, &bucket, commit_name);
+    drop(reopened);
+
+    let reopened = lease().unwrap();
+    let bucket = reopened.open_private_directory(&chain).unwrap();
+    assert_commit_absent(&reopened, &bucket, commit_name);
+    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), after);
     assert_eq!(
         reopened
             .qualify_existing_file_for_write(source_name)
             .unwrap()
             .recheck()
             .unwrap(),
-        source_identity
+        planned_source
     );
-    let plan = decode_journal_plan(&plan_path, &plan_bytes).unwrap();
+    assert_eq!(
+        reopened
+            .read_private_record(&bucket, plan_name, 65536)
+            .unwrap(),
+        (original_plan, plan_bytes.clone())
+    );
+    println!(
+        "APFS synchronized source for {id} reopened with original identities and absent commit"
+    );
+
     let commit_bytes = encode_original_commit(&plan, 1, None).unwrap();
     let writer = reopened.into_private_writer().unwrap();
     let original_commit = publish_record(&writer, &bucket, &commit_path, &commit_bytes).unwrap();
@@ -171,8 +219,16 @@ fn original_journal_plan_and_noop_commit_survive_apfs_lease_reopen() {
     assert_eq!(commit.operation_id, id);
     assert_eq!(commit.commit_sequence, 1);
     assert_eq!(commit.receipt, plan.receipt);
-    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), source_bytes);
+    assert_eq!(reopened.read_leaf(source_name, 4096).unwrap(), after);
+    assert_eq!(
+        reopened
+            .qualify_existing_file_for_write(source_name)
+            .unwrap()
+            .recheck()
+            .unwrap(),
+        planned_source
+    );
     println!(
-        "APFS Core journal original operation {id}: prepared before commit, reopened same Plan and commit, collision preserved original bytes"
+        "APFS Core journal original operation {id}: reopened original Plan, updated source and commit; collision preserved original bytes"
     );
 }

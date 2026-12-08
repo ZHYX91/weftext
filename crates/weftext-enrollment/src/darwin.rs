@@ -9,7 +9,8 @@ use std::os::unix::fs::MetadataExt;
 mod placement;
 pub use placement::{
     DarwinApfsPrivatePublicationError, DarwinApfsPrivateWriter, DarwinApfsProfileDirectory,
-    DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease, DarwinApfsWriteQualification,
+    DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease, DarwinApfsSource,
+    DarwinApfsWriteQualification,
 };
 
 #[cfg(all(test, target_os = "macos"))]

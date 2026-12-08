@@ -2,7 +2,7 @@
 
 use super::{
     DarwinApfsPersistentIdentity, DarwinApfsProfileDirectory, DarwinApfsReadLease,
-    DarwinApfsWriteQualification, changed, exact_entry_id, native_leaf, require_private,
+    DarwinApfsWriteQualification, changed, exact_entry_id, full_sync, native_leaf, require_private,
 };
 use crate::darwin::{qualify_apfs_exclusive_rename, qualify_apfs_persistent_identity};
 use std::ffi::{CStr, OsStr};
@@ -243,14 +243,5 @@ fn require_absent(parent: &File, name: &CStr) -> io::Result<()> {
         Ok(())
     } else {
         Err(error)
-    }
-}
-
-fn full_sync(file: &File) -> io::Result<()> {
-    // SAFETY: F_FULLFSYNC uses a live file descriptor and ignores its argument.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC, 0) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
     }
 }

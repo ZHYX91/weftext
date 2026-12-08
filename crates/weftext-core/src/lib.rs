@@ -2106,10 +2106,19 @@ fn read_source(file: &mut (impl Read + Seek)) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 fn write_source(file: &mut backend::BoundFile, bytes: &[u8]) -> Result<()> {
+    write_source_contents(file, bytes, |file, len| {
+        file.set_len(len)?;
+        file.sync_all()
+    })
+}
+fn write_source_contents<F: Read + Seek + Write>(
+    file: &mut F,
+    bytes: &[u8],
+    finish: impl FnOnce(&mut F, u64) -> Result<()>,
+) -> Result<()> {
     file.seek(SeekFrom::Start(0))?;
     file.write_all(bytes)?;
-    file.set_len(bytes.len() as u64)?;
-    file.sync_all()?;
+    finish(file, bytes.len() as u64)?;
     if read_source(file)? != bytes {
         return Err(CoreError::new(
             "verificationFailed",

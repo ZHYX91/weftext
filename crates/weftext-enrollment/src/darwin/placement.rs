@@ -4,7 +4,7 @@ use super::{
 };
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::{File, Metadata};
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, MetadataExt};
@@ -49,14 +49,48 @@ pub struct DarwinApfsReadLease {
     uid: libc::uid_t,
 }
 
-/// An existing, directly contained private file opened with data-write access
-/// under the original profile lease. Only a fresh placement and identity
-/// observation can be obtained from this qualification.
+/// An existing private file opened with data-write access under the original
+/// profile lease, with exact parent and leaf placement.
 pub struct DarwinApfsWriteQualification<'lease> {
     lease: &'lease DarwinApfsReadLease,
     directory: Option<&'lease DarwinApfsProfileDirectory>,
     original: DarwinApfsReadLeaf,
     writable: File,
+}
+
+/// A temporary borrow of the already-qualified private source descriptor.
+pub struct DarwinApfsSource<'file>(&'file mut File);
+
+impl DarwinApfsSource<'_> {
+    pub fn set_len(&self, len: u64) -> io::Result<()> {
+        self.0.set_len(len)
+    }
+
+    pub fn sync_all(&self) -> io::Result<()> {
+        full_sync(self.0)
+    }
+}
+
+impl Read for DarwinApfsSource<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.0.read(bytes)
+    }
+}
+
+impl Seek for DarwinApfsSource<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.0.seek(position)
+    }
+}
+
+impl Write for DarwinApfsSource<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
 }
 
 /// Retained directories from one exact private profile through a relative leaf.
@@ -375,6 +409,34 @@ impl DarwinApfsReadLease {
 }
 
 impl DarwinApfsWriteQualification<'_> {
+    /// Borrow the original source directly in the private profile after
+    /// comparing the expected durable parent and leaf. Recheck the original
+    /// placement before reporting success to the transaction.
+    pub fn with_original_contents<T, E>(
+        &mut self,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        apply: impl FnOnce(&mut DarwinApfsSource<'_>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<io::Error>,
+    {
+        if self.directory.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "APFS private source must be a direct child of the held profile",
+            )
+            .into());
+        }
+        if self.recheck()? != expected {
+            return Err(changed().into());
+        }
+        let result = apply(&mut DarwinApfsSource(&mut self.writable))?;
+        if self.recheck()? != expected {
+            return Err(changed().into());
+        }
+        Ok(result)
+    }
+
     /// Return the original parent and file identities in that order, after
     /// rechecking the lease, the exact entry and its open writable descriptor.
     pub fn recheck(
@@ -414,6 +476,15 @@ impl DarwinApfsWriteQualification<'_> {
         }
         self.lease.check()?;
         Ok((parent_identity, file_identity))
+    }
+}
+
+fn full_sync(file: &File) -> io::Result<()> {
+    // SAFETY: F_FULLFSYNC uses a live file descriptor and ignores its argument.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC, 0) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 
