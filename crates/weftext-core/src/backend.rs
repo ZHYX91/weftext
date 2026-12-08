@@ -939,6 +939,7 @@ mod platform {
             delete,
             AccessProfile::Ordinary,
         )
+        .map(|(file, _)| file)
     }
     #[derive(Clone, Copy, PartialEq)]
     enum AccessProfile {
@@ -954,7 +955,7 @@ mod platform {
         create: bool,
         delete: bool,
         profile: AccessProfile,
-    ) -> Result<BoundFile> {
+    ) -> Result<(BoundFile, u32)> {
         let mut wide: Vec<u16> = name.encode_wide().collect();
         if wide.len() > 16000 {
             return Err(CoreError::new(
@@ -1014,8 +1015,8 @@ mod platform {
         }
         // SAFETY: NtCreateFile returned an owned successful kernel handle.
         let file = unsafe { File::from_raw_handle(result) };
-        verify(&file, directory)?;
-        BoundFile::bind(file, parent, name)
+        let volume = verify(&file, directory)?;
+        Ok((BoundFile::bind(file, parent, name)?, volume))
     }
     fn info(file: &File) -> Result<Info> {
         let mut result = Info::default();
@@ -1024,7 +1025,7 @@ mod platform {
         }
         Ok(result)
     }
-    fn verify(file: &File, directory: bool) -> Result<()> {
+    fn verify(file: &File, directory: bool) -> Result<u32> {
         let i = info(file)?;
         if i.attrs & BAD_ATTR != 0 {
             return Err(CoreError::new(
@@ -1044,7 +1045,7 @@ mod platform {
                 UiMessage::error_core_backend_files_with_hard_link_aliases_cannot_written_by_backend(),
             ));
         }
-        Ok(())
+        Ok(i.volume)
     }
     pub(crate) fn stamp(file: &File) -> Result<FileStamp> {
         let i = info(file)?;
@@ -1246,7 +1247,18 @@ mod platform {
             }
             let drive = PathBuf::from(format!("{}\\", &text[..2]));
             let root_nt = format!("\\??\\{}", drive.display());
-            let root = nt_open(None, std::ffi::OsStr::new(&root_nt), true, false, false)?;
+            let open_directory = |parent: Option<&BoundFile>, name: &std::ffi::OsStr| {
+                nt_open_mode(
+                    parent,
+                    name,
+                    true,
+                    false,
+                    false,
+                    false,
+                    AccessProfile::Ordinary,
+                )
+            };
+            let (root, volume) = open_directory(None, std::ffi::OsStr::new(&root_nt))?;
             let guid = file_coordinates(&root)?;
             let mut guid_wide: Vec<u16> = guid.as_os_str().encode_wide().collect();
             guid_wide.push(0);
@@ -1295,10 +1307,10 @@ mod platform {
                 .as_os_str()
                 .to_os_string();
             for part in parts {
-                let child = nt_open(dirs.last(), part.as_os_str(), true, false, false)?;
-                if stamp(&child)?.identity.windows_volume()
-                    != stamp(&dirs[0])?.identity.windows_volume()
-                {
+                // Compare both volumes from the same handle checks that
+                // qualified each open. All ancestors remain held by this guard.
+                let (child, child_volume) = open_directory(dirs.last(), part.as_os_str())?;
+                if child_volume != volume {
                     return Err(CoreError::new(
                         "unsupportedVolume",
                         UiMessage::error_core_backend_directory_crossed_protected_volume(),
@@ -1324,6 +1336,7 @@ mod platform {
                 false,
                 AccessProfile::Placement,
             )
+            .map(|(file, _)| file)
         }
         pub(crate) fn open_read_guard_file(&self) -> Result<BoundFile> {
             nt_open_mode(
@@ -1335,6 +1348,7 @@ mod platform {
                 false,
                 AccessProfile::SharedRead,
             )
+            .map(|(file, _)| file)
         }
         pub fn create_directory(&self) -> Result<BoundFile> {
             nt_open(self.dirs.last(), &self.name, true, true, true)
@@ -1521,6 +1535,7 @@ mod platform {
                 false,
                 AccessProfile::Placement,
             )
+            .map(|(file, _)| file)
         }
         pub(crate) fn source_parent_identity(&mut self, relative: &Path) -> Result<FileIdentity> {
             Ok(stamp(self.source_directory(relative.parent().unwrap())?)?.identity)
