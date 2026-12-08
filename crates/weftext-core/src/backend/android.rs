@@ -38,6 +38,8 @@ pub use identity::AndroidExtIdentity;
 pub use journal_fixture::exercise_original_journal;
 #[cfg(feature = "android-settled-read")]
 pub use provision::AndroidAppOriginal;
+#[cfg(feature = "android-storage-fixture")]
+pub use save::{AndroidPrivateAuthorProbe, AndroidPrivateAuthorWitness};
 #[cfg(feature = "android-settled-read")]
 pub use source::{AndroidOriginalSource, AndroidOriginalSourceSelection};
 #[cfg(feature = "android-storage-fixture")]

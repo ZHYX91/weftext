@@ -81,10 +81,13 @@ LOCAL_HOST = NativeExample(
      "crates/weftext-core/src/lib.rs", "crates/weftext-core/src/backend.rs",
      "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/src/backend/android/settled.rs",
      "crates/weftext-core/src/backend/android/source.rs",
-     "crates/weftext-core/src/backend/android/provision.rs",
-     "crates/weftext-app/Cargo.toml", "crates/weftext-app/src/lib.rs", "crates/weftext-app/src/local_service/native.rs"),
+     "crates/weftext-core/src/backend/android/provision.rs", "crates/weftext-core/src/backend/android/save.rs",
+     "crates/weftext-core/src/local_operation.rs", "crates/weftext-core/src/original_delivery.rs",
+     "crates/weftext-app/Cargo.toml", "crates/weftext-app/src/lib.rs", "crates/weftext-app/src/knowledge_api.rs",
+     "crates/weftext-app/src/local_service/native.rs", "crates/weftext-app/src/local_service/native/author.rs",
+     "crates/weftext-app/src/local_service/native/author_fixture.rs"),
     "local-host", "weftextLocalHostJniRoot", "localHost", "androidHostedLocalHostJniCompile",
-    "androidLocalHostJniSettledReadCompileOnly", "androidLocalHostJniSettledReadOnly",
+    "androidLocalHostJniPrivateAuthorCompileOnly", "androidLocalHostJniPrivateAuthorFixture",
     "localHostJniInstrumentation", "org.weftext.android.localhost.test",
     "org.weftext.android.localhost.AndroidLocalHostRegistrationTest",
     ("dispatchesCapabilitiesThroughOriginalSettledCore", "registersRealBridgeAndRejectsUnissuedHandles"),
@@ -93,7 +96,9 @@ LOCAL_HOST = NativeExample(
 )
 APPLICATION = replace(
     LOCAL_HOST, example="weftext_android_application",
-    sources=tuple(path for path in LOCAL_HOST.sources if "/examples/" not in path),
+    sources=tuple(path for path in LOCAL_HOST.sources
+                  if "/examples/" not in path and not path.endswith("/native/author_fixture.rs")),
+    scope="androidLocalHostJniSettledReadCompileOnly", runtime_scope="androidLocalHostJniSettledReadOnly",
     gradle_module="application", gradle_property="weftextAndroidApplicationJniRoot",
     receipt_prefix="application", features=("android-application",),
 )

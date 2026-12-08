@@ -379,7 +379,18 @@ impl Core {
                 };
                 (path, Some(root))
             }
-            QualifiedInputScope::DeviceUnassigned => (PathBuf::from(&receipt.path), None),
+            QualifiedInputScope::DeviceUnassigned => {
+                let path = PathBuf::from(&receipt.path);
+                let root = if cfg!(all(
+                    target_os = "android",
+                    feature = "android-storage-fixture"
+                )) {
+                    path.parent().map(Path::to_path_buf)
+                } else {
+                    None
+                };
+                (path, root)
+            }
         };
         self.validate_current_file_save_scope(scope, &path)?;
         let guard = ParentGuard::acquire(&self.backend, &path)?;

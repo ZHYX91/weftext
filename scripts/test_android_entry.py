@@ -690,6 +690,25 @@ class AndroidEntryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from the reviewed case"):
                 hosted_runner.local_host_settled_facts(outcome(invalid), profile, registration)
 
+    def test_local_host_author_binds_original_operation_and_installed_process(self):
+        profile = storage_build.LOCAL_HOST
+        registration = {"uid": 10210, "pid": 315}
+        fact = {"package": profile.app_package, "api": 35, "abi": "x86_64", **registration,
+                "operationId": "875e67a8-cc21-493d-9b77-072eb080419a", "result": 0}
+
+        def outcome(*values):
+            return {"statusEvents": [
+                {"code": 2, "values": {"weftextAndroidPrivateAuthor": json.dumps(value)}} for value in values]}
+
+        self.assertEqual(hosted_runner.local_host_author_facts(outcome(fact), profile, registration), fact)
+        for invalid in ({**fact, "pid": 316}, {**fact, "result": False}, {**fact, "result": 102},
+                        {**fact, "operationId": fact["operationId"].upper()}):
+            with self.assertRaisesRegex(ValueError, "differs from the reviewed case"):
+                hosted_runner.local_host_author_facts(outcome(invalid), profile, registration)
+        for invalid in (outcome(), outcome(fact, fact)):
+            with self.assertRaisesRegex(ValueError, "one private native author observation"):
+                hosted_runner.local_host_author_facts(invalid, profile, registration)
+
     def test_core_storage_facts_require_exact_test_and_installed_application_uid(self):
         profile = storage_build.STORAGE
         package = profile.app_package

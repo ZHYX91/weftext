@@ -93,6 +93,8 @@ class AndroidLocalHostRegistrationTest {
     @Test fun dispatchesCapabilitiesThroughOriginalSettledCore() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        assertEquals("org.weftext.android.localhost.test", context.packageName)
+        assertEquals(context.applicationInfo.uid, Process.myUid())
         System.loadLibrary("android_local_host_fixture")
         val directory = context.noBackupFilesDir
         val coordinates = directory.path.encodeToByteArray()
@@ -138,8 +140,18 @@ class AndroidLocalHostRegistrationTest {
                     .put("originalReopened", reopened > owner).put("nonemptyJournal", pending)
                     .put("originalSourceRead", originalSource == 0)
                     .put("originalOpen", originalOpen)
-                assertEquals(context.applicationInfo.uid, Process.myUid())
                 instrumentation.sendStatus(2, Bundle().apply { putString("weftextAndroidSettledCore", report.toString()) })
+
+                val operationId = UUID.randomUUID().toString()
+                val authorResult = AndroidSettledHostFixture.author(root.fd, operationId.encodeToByteArray())
+                val authorReport = JSONObject()
+                    .put("package", context.packageName).put("api", Build.VERSION.SDK_INT)
+                    .put("abi", Build.SUPPORTED_ABIS.first()).put("uid", Process.myUid()).put("pid", Process.myPid())
+                    .put("operationId", operationId).put("result", authorResult)
+                instrumentation.sendStatus(2, Bundle().apply {
+                    putString("weftextAndroidPrivateAuthor", authorReport.toString())
+                })
+                assertEquals("Private native author route and cold reopen", 0, authorResult)
             }
         } finally { Os.close(fd) }
     }

@@ -11,6 +11,7 @@ struct callbacks {
     int (*source)(int);
     int (*lock)(int);
     int64_t (*prelocked)(int, const uint8_t *, size_t);
+    int (*author)(int, const uint8_t *, size_t);
 };
 
 static const struct callbacks *fixture;
@@ -72,6 +73,14 @@ static jlong prelocked(JNIEnv *env, jclass cls, jint fd, jbyteArray path) {
     return (*env)->ExceptionCheck(env) ? -1 : fixture->prelocked(fd, buffer, (size_t)length);
 }
 
+static jint author(JNIEnv *env, jclass cls, jint fd, jbyteArray operation) {
+    (void)cls;
+    uint8_t buffer[36];
+    if (operation == NULL || (*env)->GetArrayLength(env, operation) != (jsize)sizeof buffer) return 89;
+    (*env)->GetByteArrayRegion(env, operation, 0, (jsize)sizeof buffer, (jbyte *)buffer);
+    return (*env)->ExceptionCheck(env) ? 89 : fixture->author(fd, buffer, sizeof buffer);
+}
+
 int weftext_register_settled_fixture(JavaVM *vm, const struct callbacks *callbacks) {
     JNIEnv *env = NULL;
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
@@ -86,6 +95,7 @@ int weftext_register_settled_fixture(JavaVM *vm, const struct callbacks *callbac
         {"source", "(I)I", (void *)source},
         {"lock", "(I)I", (void *)lock},
         {"prelocked", "(I[B)J", (void *)prelocked},
+        {"author", "(I[B)I", (void *)author},
     };
     fixture = callbacks;
     return (*env)->RegisterNatives(env, adapter, methods, sizeof methods / sizeof methods[0]) == JNI_OK

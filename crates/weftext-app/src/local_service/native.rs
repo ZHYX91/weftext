@@ -1,5 +1,7 @@
 //! In-process business dispatch for a native composition root.
 mod author;
+#[cfg(all(target_os = "android", feature = "android-private-author-probe"))]
+mod author_fixture;
 #[cfg(any(target_os = "linux", all(test, windows)))]
 mod recovery;
 use super::{InitialDocument, app_state, business_routes, close_jobs};
@@ -343,24 +345,44 @@ impl NativeLocalHost {
             path: profile.join(&source),
             root: Some(profile),
         };
-        let original_operation = operation_id.clone();
-        let mut owner = Self::open_with(Some(initial), move || {
-            let (core, data) = weftext_core::Core::open_apple_author_probe(
+        Self::open_private_author_probe(initial, operation_id.clone(), move || {
+            weftext_core::Core::open_apple_author_probe(
                 original,
                 &operation_id,
                 &source,
                 identities,
             )
-            .map_err(io::Error::other)?;
+        })
+        .await
+    }
+
+    /// Bind one already qualified fixture source to the normal native author surface.
+    #[cfg(any(
+        all(target_os = "android", feature = "android-private-author-probe"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
+    ))]
+    async fn open_private_author_probe(
+        initial: InitialDocument,
+        operation_id: String,
+        open: impl FnOnce() -> weftext_core::Result<(weftext_core::Core, PathBuf)> + Send + 'static,
+    ) -> io::Result<Self> {
+        let mut owner = Self::open_with(Some(initial), move || {
+            let (core, data) = open().map_err(io::Error::other)?;
             if !core.recoveries().map_err(io::Error::other)?.is_empty() {
-                return Err(io::Error::other(
-                    "The private APFS author probe requires a settled journal",
-                ));
+                let message = if cfg!(target_os = "android") {
+                    "The private author probe requires a settled journal"
+                } else {
+                    "The private APFS author probe requires a settled journal"
+                };
+                return Err(io::Error::other(message));
             }
             Ok((core, data, None))
         })
         .await?;
-        owner.private_author_operation = Some(Arc::from(original_operation));
+        owner.private_author_operation = Some(Arc::from(operation_id));
         Ok(owner)
     }
 

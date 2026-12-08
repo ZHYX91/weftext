@@ -239,6 +239,24 @@ def local_host_settled_facts(report: dict, profile, registration: dict) -> dict:
     return fact
 
 
+def local_host_author_facts(report: dict, profile, registration: dict) -> dict:
+    key = "weftextAndroidPrivateAuthor"
+    observations = [json.loads(status["values"][key]) for status in report["statusEvents"]
+                    if status["code"] == 2 and key in status["values"]]
+    if len(observations) != 1 or not isinstance(observations[0], dict):
+        raise ValueError("Instrumentation did not report one private native author observation")
+    fact = observations[0]
+    expected = {"package": profile.app_package, "api": 35, "abi": "x86_64",
+                "uid": registration["uid"], "pid": registration["pid"], "result": 0}
+    if (set(fact) != {*expected, "operationId"} or any(
+            type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
+            or not isinstance(fact["operationId"], str) or not re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                fact["operationId"])):
+        raise ValueError("Android private native author operation or process proof differs from the reviewed case")
+    return fact
+
+
 def launcher_facts(report: dict, expected_uid: int) -> dict:
     if report["testNames"] != [LAUNCHER_TEST_NAME]:
         raise ValueError("Instrumentation did not run the original launcher Activity case")
@@ -811,6 +829,8 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
                     record["localHostJniObservation"] = local_host_jni_facts(
                         record["tests"], example, record["localHostPackageUid"])
                     record["localHostSettledObservation"] = local_host_settled_facts(
+                        record["tests"], example, record["localHostJniObservation"])
+                    record["localHostPrivateAuthorObservation"] = local_host_author_facts(
                         record["tests"], example, record["localHostJniObservation"])
                 else:
                     record["storageCapabilityObservation"] = core_storage_facts(

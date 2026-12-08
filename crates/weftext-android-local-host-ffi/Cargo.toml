@@ -6,7 +6,7 @@ license = "AGPL-3.0-or-later"
 
 [features]
 android-application = ["weftext-app/android-settled-read", "dep:weftext-core", "dep:libc", "dep:tokio"]
-instrumentation-fixture = ["weftext-app/android-settled-read", "dep:weftext-core", "dep:libc", "dep:tokio"]
+instrumentation-fixture = ["weftext-app/android-private-author-probe", "dep:weftext-core", "dep:libc", "dep:tokio"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

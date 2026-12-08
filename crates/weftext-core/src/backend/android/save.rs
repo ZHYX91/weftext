@@ -397,6 +397,133 @@ pub(super) fn open(owner: Arc<SettledRead>, path: PathBuf, write: bool) -> Resul
     )
 }
 
+fn open_fixture(
+    no_backup: &File,
+    coordinates: &Path,
+    import_id: &str,
+    initial: Option<&str>,
+    scope: SaveFixture,
+) -> Result<(crate::Core, PathBuf)> {
+    let owner = AndroidPrivateStorage::qualify(no_backup.try_clone()?.into())?;
+    let admitted = owner.admit_original(
+        initial.is_some(),
+        initial.map(|bytes| (import_id, bytes.as_bytes())),
+        source::OriginalSourceUse::SaveFixture(scope),
+    )?;
+    let AndroidAppOriginal::Original { request_id, source } = admitted else {
+        return Err(read_scope());
+    };
+    if request_id.to_string() != import_id {
+        return Err(read_scope());
+    }
+    crate::Core::open_android_original_source(coordinates.to_owned(), *source)
+}
+
+fn capture_witness(core: &crate::Core, operation: Uuid) -> Result<SaveWitness> {
+    let (source, scope) = core.backend.android.save_source().ok_or_else(read_scope)?;
+    if scope.operation != operation {
+        return Err(read_scope());
+    }
+    let id = operation.to_string();
+    let witness = |suffix| {
+        let record = core.journal_path(&id, suffix);
+        select(&core.backend.android, &record, false).map(|selected| selected.identity)
+    };
+    Ok(SaveWitness {
+        source: source_witness(source)?,
+        bucket: bucket(source, scope)?.ext_identity()?,
+        plan: witness("plan")?,
+        observations: witness("observations")?,
+        commit: witness("commit")?,
+    })
+}
+
+/// Keeps the framework descriptor and one synthetic original operation for instrumentation.
+pub struct AndroidPrivateAuthorProbe {
+    no_backup: File,
+    coordinates: PathBuf,
+    import_id: Uuid,
+    operation: Uuid,
+}
+
+/// Physical readback of the original source and Core journal under the author lease.
+#[derive(Clone, Copy)]
+pub struct AndroidPrivateAuthorWitness {
+    operation: Uuid,
+    original: SaveWitness,
+}
+
+impl AndroidPrivateAuthorProbe {
+    pub fn new(no_backup: OwnedFd, operation_id: &str) -> Result<Self> {
+        crate::valid_operation_id(operation_id)?;
+        let operation = Uuid::parse_str(operation_id).map_err(|_| read_scope())?;
+        let no_backup = File::from(no_backup);
+        let path = std::fs::read_link(format!("/proc/self/fd/{}", no_backup.as_raw_fd()))?;
+        let coordinates = crate::absolute_path(&path)?;
+        Ok(Self {
+            no_backup,
+            coordinates,
+            import_id: Uuid::new_v4(),
+            operation,
+        })
+    }
+
+    pub fn source_path(&self) -> PathBuf {
+        self.coordinates
+            .join(OsStr::from_bytes(PROFILE_LEAF.to_bytes()))
+            .join(OsStr::from_bytes(source::LIBRARY.to_bytes()))
+            .join(format!("{}.typ", self.import_id))
+    }
+
+    pub fn open_initial(&self, original: &str) -> Result<(crate::Core, PathBuf)> {
+        open_fixture(
+            &self.no_backup,
+            &self.coordinates,
+            &self.import_id.to_string(),
+            Some(original),
+            SaveFixture {
+                operation: self.operation,
+                witness: None,
+            },
+        )
+    }
+
+    pub fn capture(&self, core: &crate::Core) -> Result<AndroidPrivateAuthorWitness> {
+        if core.commit_sequence(&self.operation.to_string())? != 1 {
+            return Err(read_scope());
+        }
+        Ok(AndroidPrivateAuthorWitness {
+            operation: self.operation,
+            original: capture_witness(core, self.operation)?,
+        })
+    }
+
+    pub fn original_lease_held(&self) -> io::Result<bool> {
+        match AndroidPrivateStorage::qualify(self.no_backup.try_clone()?.into()) {
+            Ok(_) => Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(true),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn reopen(&self, witness: AndroidPrivateAuthorWitness) -> Result<crate::Core> {
+        if witness.operation != self.operation {
+            return Err(read_scope());
+        }
+        let (core, _) = open_fixture(
+            &self.no_backup,
+            &self.coordinates,
+            &self.import_id.to_string(),
+            None,
+            SaveFixture {
+                operation: self.operation,
+                witness: Some(witness.original),
+            },
+        )?;
+        Ok(core)
+    }
+}
+
 pub(super) fn exercise_ordered_save(
     no_backup: &File,
     coordinates: &Path,
@@ -415,22 +542,15 @@ pub(super) fn exercise_ordered_save(
     let operation = Uuid::new_v4();
     let operation_id = operation.to_string();
     let reopen = |witness: Option<SaveWitness>| -> Result<(crate::Core, PathBuf, PathBuf)> {
-        let owner = AndroidPrivateStorage::qualify(no_backup.try_clone()?.into())?;
-        let admitted = owner.admit_original(
-            false,
+        let (core, profile) = open_fixture(
+            no_backup,
+            coordinates,
+            import_id,
             None,
-            source::OriginalSourceUse::SaveFixture(SaveFixture { operation, witness }),
+            SaveFixture { operation, witness },
         )?;
-        let AndroidAppOriginal::Original { request_id, source } = admitted else {
-            return Err(read_scope());
-        };
-        if request_id.to_string() != import_id {
-            return Err(read_scope());
-        }
-        let (core, profile) =
-            crate::Core::open_android_original_source(coordinates.to_owned(), *source)?;
         let library = profile.join(OsStr::from_bytes(source::LIBRARY.to_bytes()));
-        let source = library.join(format!("{request_id}.typ"));
+        let source = library.join(format!("{import_id}.typ"));
         Ok((core, library, source))
     };
     let (witness, saved) = {
@@ -492,26 +612,9 @@ pub(super) fn exercise_ordered_save(
                 && checked(core.commit_sequence(&operation_id), 84)? == 1,
             84,
         )?;
-        let (source, scope) = core.backend.android.save_source().ok_or(85 * 4096)?;
-        require(checked(source_witness(source), 85)? == original_source, 85)?;
-        let bucket = checked(
-            bucket(source, scope).and_then(|bucket| bucket.ext_identity()),
-            85,
-        )?;
-        let witness = |suffix| {
-            let record = core.journal_path(&operation_id, suffix);
-            select(&core.backend.android, &record, false).map(|selected| selected.identity)
-        };
-        (
-            SaveWitness {
-                source: original_source,
-                bucket,
-                plan: checked(witness("plan"), 85)?,
-                observations: checked(witness("observations"), 85)?,
-                commit: checked(witness("commit"), 85)?,
-            },
-            saved.receipt,
-        )
+        let witness = checked(capture_witness(&core, operation), 85)?;
+        require(witness.source == original_source, 85)?;
+        (witness, saved.receipt)
     };
 
     let (mut core, library, path) = checked(reopen(Some(witness)), 86)?;
