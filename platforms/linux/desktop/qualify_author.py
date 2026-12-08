@@ -4,6 +4,7 @@
 Run as the enrolled service UID, inside dbus-run-session and xvfb-run. Requires
 Ubuntu packages python3-pyatspi, at-spi2-core, xdotool, xclip, openbox and x11-utils. Arguments:
   EVIDENCE_DIR EXECUTABLE PROFILE ENROLLMENT POLICY NOTE LIBRARY_ROOT [WORKSPACE_UUID NODE_UUID]
+Prefix the paths with --packaged-viewer to test the installed read-only window without owner IDs.
 All paths must be absolute; EVIDENCE_DIR must already exist and be empty. NOTE
 must be a small, UTF-8 synthetic managed note with LF line endings and without
 the marker below. The caller owns the process cgroup and must verify it is empty
@@ -21,6 +22,7 @@ import time
 
 import pyatspi
 
+INSTALLED_COMMAND = Path("/usr/bin/weftext-gtk-viewer")
 MARKER = " WEF_GTK_DRAFT_582419"
 EDITOR_NAMES = {"Typst source editor", "Typst 源码编辑器"}
 PREVIEW_READY = {"Draft preview updated", "草稿预览已更新"}
@@ -177,7 +179,16 @@ def window(pid):
 
 
 def checksum(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def installed_executable(pid):
+    image = Path(f"/proc/{pid}/exe")
+    path = os.readlink(image)
+    require(Path(path) == INSTALLED_COMMAND.resolve(strict=True) and image.samefile(INSTALLED_COMMAND),
+            "The observed GTK window PID did not execute the installed ELF")
+    return path
 
 
 def window_manager_ready(process):
@@ -222,6 +233,7 @@ def main():
                     require(app.poll() is None, f"{case}: original application exited early")
                     return window(app.pid)
                 wid = wait_for(alive, f"{case}: GTK window unavailable")
+                executing_path = installed_executable(app.pid) if executable == INSTALLED_COMMAND else None
                 xdotool("windowactivate", "--sync", wid)
                 # Controlled author starts in Source mode (main.ts), with no mode switch.
                 try:
@@ -254,9 +266,12 @@ def main():
                 require(code == 0, f"{case}: GTK application failed to drain ({code})")
                 source_digest = edited_digest if owner and case != "clean" else digest
                 require(checksum(note) == source_digest, f"{case}: author file differs from the expected state")
-                receipts.append({"case": case, "pid": app.pid, "exitCode": code,
-                                 "editorSha256": digest if case == "clean" else edited_digest,
-                                 "sourceSha256": source_digest})
+                receipt = {"case": case, "pid": app.pid, "exitCode": code,
+                           "editorSha256": digest if case == "clean" else edited_digest,
+                           "sourceSha256": source_digest}
+                if executing_path is not None:
+                    receipt["executingPath"] = executing_path
+                receipts.append(receipt)
         successful = True
         kind = "weftext-gtk-managed-save-window/v1" if owner else "weftext-gtk-author-window/v1"
         proof = "savedSourceExact" if owner else "recoveredDraftExact"
@@ -267,5 +282,66 @@ def main():
             wm.wait(timeout=8)
 
 
+def packaged_viewer():
+    require(len(sys.argv) == 9, "expected packaged viewer with the same absolute input paths")
+    evidence, executable, profile, enrollment, policy, note, root = map(Path, sys.argv[2:])
+    require(executable == INSTALLED_COMMAND
+            and all(path.is_absolute() for path in (evidence, profile, enrollment, policy, note, root)),
+            "expected the system-installed command and absolute fixtures")
+    require(evidence.is_dir() and not any(evidence.iterdir()), "evidence directory must be empty")
+    require(os.geteuid() != 0 and os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"),
+            "expected an ordinary UID with owned X11 and D-Bus")
+    original = checksum(note)
+    with ((evidence / "window-manager.stdout").open("xb") as stdout,
+          (evidence / "window-manager.stderr").open("xb") as stderr):
+        wm = subprocess.Popen(["openbox"], stdout=stdout, stderr=stderr)
+    successful = False
+    try:
+        wait_for(lambda: window_manager_ready(wm), "window manager not ready")
+        with ((evidence / "package.stdout").open("xb") as stdout,
+              (evidence / "package.stderr").open("xb") as stderr):
+            app = subprocess.Popen([str(path) for path in (executable, profile, enrollment, policy, note, root)],
+                                   stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
+
+            def original_window():
+                require(app.poll() is None, f"installed GTK viewer exited early ({app.returncode})")
+                return window(app.pid)
+
+            wid = wait_for(original_window, "installed GTK window unavailable")
+            executing_path = installed_executable(app.pid)
+            actual_digest = checksum(Path(f"/proc/{app.pid}/exe"))
+            # GLib's whole-second 30s source can round to the next second. Wait beyond it
+            # from the visible window before sending a close so the App reply check runs.
+            visible_at = time.monotonic()
+            try:
+                app.wait(timeout=33)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                raise RuntimeError(f"installed GTK viewer exited before native close ({app.returncode})")
+            visible_seconds = round(time.monotonic() - visible_at, 3)
+            require(original_window() == wid, "the original GTK window was replaced")
+            xdotool("windowactivate", "--sync", wid)
+            require(xdotool("getactivewindow") == wid, "the original GTK window is inactive")
+            xdotool("key", "--clearmodifiers", "alt+F4")
+            require(app.wait(timeout=30) == 0, "installed GTK viewer failed to drain")
+        require(checksum(note) == original, "the installed GTK viewer changed the source")
+        successful = True
+        print(json.dumps({
+            "kind": "weftext-gtk-packaged-viewer/v1", "pid": app.pid, "window": wid,
+            "uid": os.geteuid(), "command": str(executable), "executingPath": executing_path,
+            "executingSha256": actual_digest,
+            "visibleSecondsBeforeClose": visible_seconds, "windowManager": "openbox",
+            "exitCode": app.returncode, "originalSourceSha256": original,
+        }), flush=True)
+    finally:
+        if successful:
+            wm.terminate()
+            wm.wait(timeout=8)
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--packaged-viewer"]:
+        packaged_viewer()
+    else:
+        main()

@@ -18,6 +18,7 @@ on:
           - viewer
           - draft
           - managed-save
+          - installed
 
 permissions:
   contents: read
@@ -25,7 +26,7 @@ permissions:
 jobs:
   controlled-service:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: ${{ inputs.gtk_scope == 'installed' && 120 || 65 }}
     env:
       REVIEWED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.reviewed_sha }}
       GTK_SCOPE: ${{ inputs.gtk_scope || 'none' }}
@@ -46,7 +47,7 @@ jobs:
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
           case "$GTK_SCOPE" in
             none) ;;
-            viewer|draft|managed-save)
+            viewer|draft|managed-save|installed)
               [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == ZHYX91/weftext ]] ;;
             *) exit 1 ;;
           esac
@@ -79,6 +80,10 @@ jobs:
           fi
           dpkg-query -W libgtk-4-dev libwebkitgtk-6.0-dev libwebkitgtk-6.0-4 xvfb xauth \
             bubblewrap dbus-daemon libgl1-mesa-dri >"$dependencies/gtk-versions.log"
+          if [[ "$GTK_SCOPE" == installed ]]; then
+            sudo -n apt-get install -y --no-install-recommends dpkg-dev >"$dependencies/apt-dpkg-dev.log" 2>&1
+            dpkg-query -W dpkg-dev >"$dependencies/dpkg-dev-version.log"
+          fi
           cd "$dependencies"
           apt-get download apparmor-profiles >apparmor-profile-package-download.log 2>&1
           shopt -s nullglob
@@ -103,6 +108,10 @@ jobs:
               ;;
             draft|managed-save)
               bash platforms/linux/desktop/build.sh "$CARGO_TARGET_DIR/weftext-gtk-viewer" --author-qualification
+              ;;
+            installed)
+              python3 -B platforms/linux/desktop/package.py build "$RUNNER_TEMP/weftext-linux-package" \
+                --commit "$REVIEWED_SHA" >"$RUNNER_TEMP/weftext-linux-acceptance/package-build.log" 2>&1
               ;;
           esac
           cargo build --locked -p weftext-app --bin weftext-cli
@@ -137,6 +146,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-controlled-service-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/weftext-linux-acceptance/
+          path: |
+            ${{ runner.temp }}/weftext-linux-acceptance/
+            ${{ runner.temp }}/weftext-linux-package/*.deb
+            ${{ runner.temp }}/weftext-linux-package/PACKAGE.json
           if-no-files-found: ignore
           retention-days: 7

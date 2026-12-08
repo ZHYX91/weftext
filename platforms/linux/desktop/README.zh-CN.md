@@ -20,11 +20,12 @@ GTK 窗口加载 `weftext-bundle://app/index.html`。WebProcess 扩展绑定实�
 
 ## 从同一版本复跑托管验收
 
-在原仓库的 [Linux controlled service acceptance](../../../.github/workflows/linux-controlled-service.yml) 手动运行中，选择默认分支，填写其当前完整的已审提交 SHA，并用 `gtk_scope` 选择 `viewer`、`draft` 或 `managed-save`。验收在 GitHub 托管的 Ubuntu 24.04 临时 VM 上，从同一检出构建产品及其夹具，先核对受控服务，再核对选定的 GTK 路径。默认值 `none` 运行常规受控服务和进程内原生验收。
+在原仓库的 [Linux controlled service acceptance](../../../.github/workflows/linux-controlled-service.yml) 手动运行中，选择默认分支，填写其当前完整的已审提交 SHA，并用 `gtk_scope` 选择 `viewer`、`draft`、`managed-save` 或 `installed`。验收在 GitHub 托管的 Ubuntu 24.04 临时 VM 上，从同一检出构建产品及其夹具，先核对受控服务，再核对选定的 GTK 路径。默认值 `none` 运行常规受控服务和进程内原生验收。
 
 - `viewer` 核对管理 Typst 的真实投影、broker 渲染、拒绝直接写入和根外打开，以及外部导航拒绝。首次打开和重开使用服务 UID 原来拥有的独立显示会话。
 - `draft` 核对关闭和重开后一篇管理笔记的精确草稿，逐字保全作者原件。
 - `managed-save` 核对一次正常源码保存、以相同字节重开，以及作者原件的物理身份。
+- `installed` 构建一份 release Debian 包，核对归档、apt 安装、dpkg 文件归属和实际载荷摘要。默认查看与受管保存共用这次安装、同一登记的合成 profile 和 broker，各自使用独立的图形会话。作业先核对默认窗口收到 App 回执并正常关闭，再验证 Ctrl+S 写入准确字节、保留原文件身份并在重开后读回。原进程退出后复核已安装载荷的摘要，卸载测试包，保留包、构建回执和验收证据。
 
 工作流保留原显示进程身份及退出、GTK 进程树、broker 与 worker 委托回收等回执。真实中断后的原保存恢复沿用上面单列的候选证据。
 
@@ -41,5 +42,7 @@ python3 platforms/linux/desktop/package.py check /absolute/new-package-output --
 候选包使用 release 构建的实际内嵌前端、GTK 程序及同级 WebProcess 扩展，并通过 apt 声明系统运行库依赖。构建在核对包内容、权限、属主和摘要后写入 `PACKAGE.json`，记录 Git 提交和树、锁文件、前端产物、工具和构建库版本，以及载荷和包的 SHA-256。可一起保留 `.deb` 和回执，在安装前独立执行 `check`。
 
 在受控目标环境中，用 `sudo apt install /absolute/path/to/candidate.deb` 安装。安装提供 `/usr/bin/weftext-gtk-viewer`，原服务身份可在其合格图形会话里按上文传入相同的路径及可选 `--draft-author`。包只安装程序、扩展、命令链接和许可文本。受控 enrollment、私有 profile、worker broker、合格图形会话由现有部署负责。包内容核验、目标环境安装与图形验收、正式发布各有独立结论。
+
+apt 需要现有或可获取的系统依赖，离线机器须另行提供准确的依赖包。托管安装验收使用已安装构建依赖的 VM。清洁系统的依赖补装、离线交付和升级仍需独立证据。
 
 2026-12-03，Ubuntu 24.04 amd64 的 `077c8e3` 候选使用与 `83cf4c6` 一致的产品文件，通过原包读回、apt 安装和 dpkg 文件归属核对。原服务身份启动安装后的默认查看器，并通过 Alt+F4 正常关闭。原稿和库外对照文件逐字保全，原显示和 worker 进程均已退出，测试包已卸载。[当前 Ubuntu 安装包与查看器](https://github.com/ZHYX91/weftext/actions/runs/47005984746)

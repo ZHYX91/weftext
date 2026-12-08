@@ -118,6 +118,38 @@ class ControlledQualification(unittest.TestCase):
             with self.subTest(run_id=bad), self.assertRaisesRegex(RuntimeError, "exact numeric"):
                 qualification.paths(bad)
 
+    def test_installed_gtk_is_bound_to_the_exact_source_and_installed_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image, extension = root / "viewer", root / "extension"
+            image.write_bytes(b"compiled viewer")
+            extension.write_bytes(b"compiled extension")
+            package = root / "PACKAGE.json"
+            coordinates = {"commit": "1" * 40, "tree": "2" * 40}
+            package_receipt = {**coordinates, "build_host": "Ubuntu 24.04", "build_profile": "release",
+                               "package_sha256": "3" * 64, "payload_sha256": {
+                                   str(path).lstrip("/"): qualification.digest(path)
+                                   for path in (image, extension)}}
+            package.write_text(json.dumps(package_receipt), encoding="utf-8")
+            with (patch.object(qualification, "GTK_PACKAGE_PATH", image),
+                  patch.object(qualification, "GTK_PACKAGE_IMAGE", image),
+                  patch.object(qualification, "GTK_PACKAGE_EXTENSION", extension)):
+                good = root / "good"
+                good.mkdir()
+                report = dict(coordinates, coreSeed={"sourceSha256": "source"})
+                qualification.install_gtk_viewer(good, report, author=True, managed_save=True, package=package)
+                self.assertEqual(report["gtkPackage"]["packageSha256"], package_receipt["package_sha256"])
+                self.assertEqual(qualification.json_file(good / "gtk-viewer/managed-source.json"), report["coreSeed"])
+                bad_source = root / "bad-source"
+                bad_source.mkdir()
+                with self.assertRaisesRegex(RuntimeError, "package source or command identity differs"):
+                    qualification.install_gtk_viewer(bad_source, dict(coordinates, tree="4" * 40), package=package)
+                extension.write_bytes(b"different installed extension")
+                bad_payload = root / "bad-payload"
+                bad_payload.mkdir()
+                with self.assertRaisesRegex(RuntimeError, "Installed GTK payload differs"):
+                    qualification.install_gtk_viewer(bad_payload, dict(coordinates), package=package)
+
     def test_root_entry_gate_refuses_wsl_and_owned_runner(self):
         with (
             patch.object(qualification.sys, "platform", "linux"),
