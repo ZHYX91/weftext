@@ -93,11 +93,21 @@ class ReadOnlyStartupActivityTest {
             assertTrue(original.readBytes().contentEquals(exact))
             assertFalse(File(context.noBackupFilesDir, "android-original-inputs").exists())
             assertTrue(resolver.persistedUriPermissions.isEmpty())
-            close(initial)
+            val originalOwner = AndroidOriginalOwner.open(context, initialize = false, original = null)
+            assertTrue(originalOwner > 0)
+            await("the installed launcher has focus") {
+                automation.rootInActiveWindow?.packageName?.toString() == context.packageName &&
+                    onMain { initial.hasWindowFocus() }
+            }
+            assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            await("system Back closed the launcher") { onMain { initial.isDestroyed } }
 
             val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
             val reopened = instrumentation.startActivitySync(launch) as MainActivity
             await("same Core source reopened") { onMain { source(reopened) == expected } }
+            val reopenedOwner = AndroidOriginalOwner.open(context, initialize = false, original = null)
+            assertTrue("A new owner took the original lease after system Back",
+                reopenedOwner > 0 && reopenedOwner != originalOwner)
             assertEquals(inode, Os.stat(original.path).st_ino)
             assertTrue(original.readBytes().contentEquals(exact))
             checkNotNull(resolver.openInputStream(document)).use { assertTrue(it.readBytes().contentEquals(exact)) }
@@ -111,6 +121,7 @@ class ReadOnlyStartupActivityTest {
             put("unadmittedIntentRefused", true)
             put("originalSourceVisible", true)
             put("originalOwnerClosed", true)
+            put("systemBackClosedOwner", true)
             put("originalLeaseReacquired", true)
             put("originalUnchanged", true)
             put("systemPickerSelectedOriginal", true)

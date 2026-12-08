@@ -1,9 +1,7 @@
 package org.weftext.android
 
-import android.app.Activity
 import android.content.Intent
 import android.graphics.Typeface
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
@@ -11,19 +9,18 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import org.weftext.android.host.PendingPicker
 import java.util.UUID
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var source: TextView
     private lateinit var scroll: ScrollView
     private lateinit var close: Button
     private lateinit var action: Button
     private var picker: PendingPicker? = null
-    private var removeBackCallback: (() -> Unit)? = null
 
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
@@ -76,11 +73,11 @@ class MainActivity : Activity() {
         column.addView(action)
         column.addView(close)
         setContentView(column)
-        if (Build.VERSION.SDK_INT >= 33) {
-            val callback = OnBackInvokedCallback { closeApp() }
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
-            removeBackCallback = { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
-        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                closeApp()
+            }
+        })
         if (picker == null) (application as WeftextApplication).readStartup(::render)
     }
 
@@ -157,15 +154,6 @@ class MainActivity : Activity() {
                 close.isEnabled = true
             }
         }
-    }
-
-    @Deprecated("Platform callback on API 30–32; newer Android uses OnBackInvokedDispatcher")
-    override fun onBackPressed() { closeApp() }
-
-    override fun onDestroy() {
-        removeBackCallback?.invoke()
-        removeBackCallback = null
-        super.onDestroy()
     }
 
     private companion object { const val OPEN_ORIGINAL = 1 }

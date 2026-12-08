@@ -471,6 +471,7 @@ class AndroidEntryTests(unittest.TestCase):
 
         fact = {"package": "org.weftext.android", "api": 35, "abi": "x86_64", "uid": 10210, "pid": 315,
                 "unadmittedIntentRefused": True, "originalSourceVisible": True, "originalOwnerClosed": True,
+                "systemBackClosedOwner": True,
                 "originalLeaseReacquired": True, "originalUnchanged": True,
                 "systemPickerSelectedOriginal": True, "canceledPickerPublishedNothing": True,
                 "originalRequest": "00000000-0000-4000-8000-000000000000", "originalInode": 317,
@@ -482,7 +483,8 @@ class AndroidEntryTests(unittest.TestCase):
 
         self.assertEqual(hosted_runner.launcher_facts(report(fact), 10210), fact)
         for invalid in ({**fact, "uid": 10211}, {**fact, "package": "org.weftext.android.test"},
-                        {**fact, "originalSourceVisible": False}, {**fact, "originalLeaseReacquired": 1}):
+                        {**fact, "originalSourceVisible": False}, {**fact, "originalLeaseReacquired": 1},
+                        {**fact, "systemBackClosedOwner": False}):
             with self.assertRaisesRegex(ValueError, "Activity proof differs"):
                 hosted_runner.launcher_facts(report(invalid), 10210)
         reopened = {key: fact[key] for key in (

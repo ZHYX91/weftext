@@ -481,6 +481,21 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
                 record["gradlePreflight"].update(exitCode=code, logSha256=digest(log))
                 if code:
                     record["failure"] = "gradleTaskGraph"
+                elif include_application:
+                    lint = [*command[:-len(tasks)], ":application:lintDebug"]
+                    log = run / "gradle-application-lint.log"
+                    record["gradleApplicationLint"] = {"argv": lint}
+                    with log.open("xb") as lint_output:
+                        code = run_github_compile(lint, environment, lint_output, record, timeout=600,
+                                                  pid_field="gradleApplicationLintPid")
+                    record["gradleApplicationLint"].update(exitCode=code, logSha256=digest(log))
+                    lint_report = run / "build/application/reports/lint-results-debug.txt"
+                    if lint_report.is_file():
+                        retained = run / "gradle-application-lint-report.log"
+                        shutil.copyfile(lint_report, retained)
+                        record["gradleApplicationLint"]["reportSha256"] = digest(retained)
+                    if code:
+                        record["failure"] = "gradleApplicationLint"
             if code == 0:
                 if engine_builder:
                     engine_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,

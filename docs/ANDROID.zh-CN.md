@@ -25,7 +25,7 @@ translation_status: source
 
 ## WebView 与生命周期
 
-`NativeHostActivity` 要求 Application 的实际 composition root 提供 `NativeSurfaceHost`。每次创建或进程恢复都产生新 surface generation 和新的消息对象，旧 WebView 历史、Core Session、授权、作者字节和结果回执不会塞入 Android Bundle。Bundle 仅保存滚动位置；草稿恢复必须来自原 Core 的持久记录。返回操作等待实际 owner 的草稿保留/关闭资格；Activity 退役只撤 UI 回包能力，不能取消 Core 已接受的作者提交。`onStop` 通知 owner，系统栏与真实 IME insets 由系统回调调整。
+`NativeHostActivity` 要求 Application 的实际 composition root 提供 `NativeSurfaceHost`。每次创建或进程恢复都产生新 surface generation 和新的消息对象，旧 WebView 历史、Core Session、授权、作者字节和结果回执不会塞入 Android Bundle。Bundle 仅保存滚动位置；草稿恢复必须来自原 Core 的持久记录。AndroidX `OnBackPressedDispatcher` 的返回回调等待原所有者确认草稿保留和关闭资格；Activity 退役只撤 UI 回包能力，不能取消 Core 已接受的作者提交。`onStop` 通知 owner，系统栏与真实 IME insets 由系统回调调整。
 
 WebView 只加载 APK assets 的 `https://appassets.androidplatform.net/`。文件/content 访问、混合内容、任意下载、页面权限和网络请求被拒绝；外链只能由实际用户手势交还宿主。消息 listener 同时核实际 origin、实际 main-frame 和存活 generation，不相信 payload 自报。老 generation 的回包被丢弃。每个 surface 最多八个在途请求；输入 96 MiB、回复 256 MiB。字符串严格转标准 UTF-8，非法 surrogate/UTF-8 被拒绝，非 BMP、NUL 和 CRLF 不经 JNI modified UTF-8 或 shell 改写。`weftext-native-surface` 仅通知平台消息对象，不能表示 Core ready。
 
@@ -62,7 +62,7 @@ python scripts/android.py check
 python scripts/android.py build --gradle-home <绝对Gradle8.13目录> --sdk <绝对SDK目录> --java-home <绝对JDK目录> --ndk <绝对NDK-r28c目录> --state-root <本工作区runtime/build下独占目录>
 ```
 
-默认离线。首次依赖下载须显式加 `--allow-dependency-downloads`。应用与夹具使用 SDK Platform 36 编译，目标 API 为 36，最低 API 为 30。构建使用 Build Tools 35.0.0、JDK 21、Gradle 8.13、NDK r28c（28.2.13676358）、AGP 8.13.2、Kotlin 2.3.21 和 AndroidX Webkit 1.14.0。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
+默认离线。首次依赖下载须显式加 `--allow-dependency-downloads`。应用与夹具使用 SDK Platform 36 编译，目标 API 为 36，最低 API 为 30。构建使用 Build Tools 35.0.0、JDK 21、Gradle 8.13、NDK r28c（28.2.13676358）、AGP 8.13.2、Kotlin 2.3.21、AndroidX Activity 1.11.0 和 AndroidX Webkit 1.14.0。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
 
 Windows 构建和设备入口接受工作区 `repos/weftext` 主检出或 Git 双向登记指向它的 linked worktree。状态、构建回执和设备计划归该工作区的 `runtime/build`。计划使用当前同一检出的成功 Windows 构建回执，并核对其源码和 APK 摘要。
 
@@ -86,9 +86,9 @@ Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份
 
 API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`5c85456` 的 App 桥接夹具另在 Android 核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
 
-在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。选中此入口后，`ci-local-host-jni-build --application` 复用同一运行机、同一构建尝试中常规宿主构建已成功准备的 Gradle home，并在编译两种 Rust ABI 前解析启动器和 JNI 的 Gradle 任务图。常规宿主与启动器各自保留构建回执和设备包。本作业传递 `:local-host` instrumentation APK、带生产 Rust 桥的启动器 APK、无 JNI 的配对 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
+在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。选中此入口后，`ci-local-host-jni-build --application` 复用同一运行机、同一构建尝试中常规宿主构建已成功准备的 Gradle home，并在编译两种 Rust ABI 前解析启动器和 JNI 的 Gradle 任务图，实际执行启动器 lint。常规宿主与启动器各自保留构建回执和设备包。本作业传递 `:local-host` instrumentation APK、带生产 Rust 桥的启动器 APK、无 JNI 的配对 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
 
-原两项仪器用例核对实际 JNI 注册与未获权句柄拒绝、同一所有者的 Capabilities 和一份私有原稿的只读 Open。回包必须包含准确原稿和原会话。其他路径或根、会话重开、Save、Draft 持久化都要拒绝，原稿与草稿证据须保全。`af10b16` 和 `87ad145` 通过了原两个用例。新增启动器门禁核对系统选稿、取消、准确保留 Unicode 和 CRLF、关闭原所有者及新进程重开。原进程退出后按实际应用 UID 核对原请求号、inode、长度和摘要。启动器门禁以自身完成回执为准。待验范围包括受管资料库设立、WebView、编辑、保存、系统输入法与真机。 [原集成验收](https://github.com/ZHYX91/weftext/actions/runs/47010117615) · [主线原用例](https://github.com/ZHYX91/weftext/actions/runs/48091247333)
+原两项仪器用例核对实际 JNI 注册与未获权句柄拒绝、同一所有者的 Capabilities 和一份私有原稿的只读 Open。回包必须包含准确原稿和原会话。其他路径或根、会话重开、Save、Draft 持久化都要拒绝，原稿与草稿证据须保全。`af10b16` 和 `87ad145` 通过了原两个用例。启动器门禁核对系统选稿、取消、准确保留 Unicode 和 CRLF、系统返回及新进程重开。API 35 AVD 的系统返回必须关闭原所有者，再次启动时由新所有者读取同一原稿。原进程退出后按实际应用 UID 核对原请求号、inode、长度和摘要。启动器门禁以自身完成回执为准。待验范围包括受管资料库设立、WebView、编辑、保存、系统输入法与真机。 [原集成验收](https://github.com/ZHYX91/weftext/actions/runs/47010117615) · [主线原用例](https://github.com/ZHYX91/weftext/actions/runs/48091247333)
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 

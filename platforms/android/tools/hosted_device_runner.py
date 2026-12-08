@@ -249,7 +249,8 @@ def launcher_facts(report: dict, expected_uid: int) -> dict:
     fact = observations[0]
     expected = {"package": LAUNCHER_PACKAGE, "api": 35, "abi": "x86_64", "uid": expected_uid,
                 "unadmittedIntentRefused": True, "originalSourceVisible": True,
-                "originalOwnerClosed": True, "originalLeaseReacquired": True, "originalUnchanged": True,
+                "originalOwnerClosed": True, "systemBackClosedOwner": True,
+                "originalLeaseReacquired": True, "originalUnchanged": True,
                 "systemPickerSelectedOriginal": True, "canceledPickerPublishedNothing": True}
     if (set(fact) != {*expected, "pid", *LAUNCHER_ORIGINAL_FACTS} or any(
             type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
