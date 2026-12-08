@@ -120,12 +120,12 @@ test("frozen workspace commands cannot hide a view or move focus", async t => {
     assert.equal(f.document.activeElement, f.input);
 });
 
-function viewFixture(t: TestContext, linuxControlledAuthor = false) {
+function viewFixture(t: TestContext, boundedNativeAuthor = false) {
     const { document, append } = dom(t), ribbon = append("nav"), content = append("main"), outside = append();
     const doc = { navigationKey: "doc-a", mode: "source", layout: "continuous", session: { opened: { root: "root" } }, scroll: {}, notesMount: undefined,
         editor: { composing: false, clearReveal() {}, view: { scrollDOM: { scrollTop: 0 } } }, queries: { detach() {}, modeChanged() {} }, deferredProjection: { clear() {} },
         writing: { state: { composing: false }, flush: async () => {}, settleForSessionChange: async () => {}, deferUntilCompositionEnds: async (run: () => Promise<void>) => run() } };
-    const context: any = { document, linuxControlledViewer: false, linuxControlledAuthor, current: doc, documents: [doc], localNavigation: { active: Symbol() }, bodyCloseParticipant: { frozen: false }, recognitionSession: "root", recognitionPanel: { retireDisplay() {} },
+    const context: any = { document, linuxControlledViewer: false, boundedNativeAuthor, appleAuthor: undefined, current: doc, documents: [doc], localNavigation: { active: Symbol() }, bodyCloseParticipant: { frozen: false }, recognitionSession: "root", recognitionPanel: { retireDisplay() {} },
         renderedDocument: null, renderedMode: null, flowScroll: null, flowHasProjection: false, readingOutlineTracker: null, pagedPreview: null, workspaceTools: { attachSurface() {}, setReadingHeading() {} }, projectionMappings: [], renderHost: null,
         documentRibbonGroups: [], content, ribbon: { element: ribbon, setGroup: (_tab: string, _id: string, _label: unknown, nodes: Element[]) => ribbon.append(...nodes), clearGroup: () => ribbon.replaceChildren() },
         documentComparisonMessage: () => null, renderWelcome() {}, renderTopbar() {}, renderTabs() {}, renderStatus() {}, renderEverydayBar() {},
@@ -134,7 +134,7 @@ function viewFixture(t: TestContext, linuxControlledAuthor = false) {
         modes: ["source", "read"].map(id => ({ id, title: id, short: id, hint: id })), showError(error: unknown) { throw error; },
     };
     vm.createContext(context); vm.runInContext(viewCode, context); context.renderContent();
-    const controls = linuxControlledAuthor ? content : ribbon;
+    const controls = boundedNativeAuthor ? content : ribbon;
     const control = (key: string): Element => { const element = controls.querySelector(`[data-document-control="${key}"]`); assert.ok(element); return element; };
     return { document, doc, context, outside, control, controls };
 }

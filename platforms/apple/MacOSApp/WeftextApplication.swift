@@ -14,6 +14,8 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
     private var owner: ApplicationOwner?
     private var startup: Task<Void, Never>?
     private var closing = false
+    private var preparingAuthorClose = false
+    private var authorRetired = false
 
     static func main() {
         #if WEFTEXT_MACOS_APP_QUALIFICATION
@@ -26,8 +28,9 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
         let menu = NSMenu()
         let item = NSMenuItem()
         let commands = NSMenu(title: "Weftext")
-        commands.addItem(withTitle: NSLocalizedString("QuitWeftext", comment: "Quit menu item"),
-                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = commands.addItem(withTitle: NSLocalizedString("QuitWeftext", comment: "Quit menu item"),
+                                    action: #selector(requestQuit(_:)), keyEquivalent: "q")
+        quit.target = delegate
         item.submenu = commands
         menu.addItem(item)
         application.mainMenu = menu
@@ -61,7 +64,12 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
         }
         do {
             let support = try AppleApplicationSupportRoot.currentApplication()
-            let owner = try ApplicationOwner(support: support)
+            #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+            let operation = AppQualification.authorOperation
+            #else
+            let operation: String? = nil
+            #endif
+            let owner = try ApplicationOwner(support: support, privateAuthorOperation: operation)
             self.owner = owner
             let surface = NativeWebSurface(host: try owner.hostPort(), assets: assets, dataStore: .nonPersistent())
             surface.onNavigationRejected = { [log = self.log] _ in
@@ -152,7 +160,14 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
                     case .verified, .failed:
                         log.notice("The frontend reported the original Core profile: \(String(describing: outcome), privacy: .public)")
                         #if WEFTEXT_MACOS_APP_QUALIFICATION
-                        if outcome == .verified, let window { AppQualification.verified(window, surface: surface) }
+                        if outcome == .verified, let window {
+                            #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+                            if surface.isPrivateAuthor { AppQualification.authorVerified(window, surface: surface) }
+                            else { AppQualification.verified(window, surface: surface) }
+                            #else
+                            AppQualification.verified(window, surface: surface)
+                            #endif
+                        }
                         else { AppQualification.failure("frontendProfile") }
                         #endif
                         return
@@ -168,7 +183,7 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
                     previousPage = outcome
                     page = PageObservation()
                 }
-                if !page.started { page.observe(surface.webView) }
+                if !page.started { page.observe(surface.webView, privateAuthor: surface.isPrivateAuthor) }
             }
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
@@ -190,12 +205,42 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if !closing { NSApp.terminate(nil) }
+        requestQuit(sender)
         return false
+    }
+
+    @objc private func requestQuit(_ sender: Any?) {
+        guard !closing, !preparingAuthorClose else { return }
+        if owner?.privateAuthorOperation != nil, !authorRetired {
+            guard let surface, surface.isPrivateAuthor else { return }
+            preparingAuthorClose = true
+            Task {
+                let receipt = await surface.confirmAuthorClose()
+                preparingAuthorClose = false
+                guard let receipt else {
+                    log.error("The original author close did not confirm; keeping the editor open")
+                    #if WEFTEXT_MACOS_APP_QUALIFICATION
+                    AppQualification.observe("authorCloseRefused")
+                    #endif
+                    NSSound.beep()
+                    return
+                }
+                authorRetired = true
+                #if WEFTEXT_MACOS_APP_QUALIFICATION
+                AppQualification.observe("authorCloseVerified", ["originalAckBase64": receipt.base64EncodedString()])
+                #endif
+                NSApp.terminate(nil)
+            }
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if closing { return .terminateLater }
+        // AppKit's termination modal loop starts after the WebKit input cut.
+        // External termination cannot discard a live private author.
+        if owner?.privateAuthorOperation != nil && !authorRetired { return .terminateCancel }
         guard let owner else { return .terminateNow }
         closing = true
         #if WEFTEXT_MACOS_APP_QUALIFICATION

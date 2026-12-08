@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build the exact macOS App, then optionally qualify a disposable signed copy."""
 import argparse
+import base64
+import hashlib
 import errno
 import json
 import os
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import uuid
 import tomllib
 
 from apple import ROOT, run_command, save
@@ -90,7 +93,9 @@ def executable_role(executable: Path) -> dict:
         return compiled_object(header + source.read(length), NATIVE_PLATFORM, MINIMUM, executable=True)
 
 
-def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: str | None) -> None:
+def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: str | None,
+          *, private_author: bool = False) -> None:
+    require(not private_author or qualification_id is not None, "Private author needs a disposable signed App")
     require(qualification_id is None or PROBE_ID.fullmatch(qualification_id), "Expected a unique qualification bundle ID")
     developer = developer_dir.resolve(strict=True)
     require(developer_dir.is_absolute() and (developer / "usr/bin/xcodebuild").is_file(),
@@ -105,7 +110,7 @@ def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: 
                CARGO_TERM_COLOR="never", CARGO_INCREMENTAL="0")
     record = {"schemaVersion": 1, "kind": "macosApplicationBuild", "head": commit, "state": "running",
               "developerDirectory": str(developer), "commands": [], "qualificationBuild": qualification_id is not None,
-              "signedByBuild": False, "runtimeVerified": False}
+              "signedByBuild": False, "runtimeVerified": False, "privateAuthor": private_author}
 
     def command(argv, label, timeout):
         return run_command(argv, run, label, env, timeout, record, ROOT)
@@ -151,8 +156,9 @@ def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: 
         binding = run / "PackDigest.swift"
         binding.write_text(f'let packagedManifestSHA256 = "{manifest_sha}"\n', encoding="utf-8")
 
+        rust_feature = "apple-private-author-application" if private_author else "apple-application"
         output = command(["cargo", "rustc", "--locked", "--release", "--lib", "--target", TARGET, "-p", CRATE,
-                          "--features", "apple-application", "--crate-type", "staticlib", "--", "--print",
+                          "--features", rust_feature, "--crate-type", "staticlib", "--", "--print",
                           "native-static-libs"], "rust-archive", 2400)
         archive = run / "cargo-target" / TARGET / "release" / ("lib" + LIBRARY + ".a")
         with archive.open("rb") as original:
@@ -161,6 +167,10 @@ def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: 
         sources = ROOT / SOURCES
         qualification = (["-D", "WEFTEXT_MACOS_APP_QUALIFICATION", "-Xcc", "-DWEFTEXT_MACOS_APP_QUALIFICATION",
                           str(app / "AppQualification.swift")] if qualification_id else [])
+        if private_author:
+            qualification.extend(["-D", "WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION",
+                                  "-Xcc", "-DWEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION",
+                                  str(app.parent / "Application/PrivateAuthorEditorQualification.swift")])
         command(["/usr/bin/xcrun", "--sdk", SDK, "swiftc", "-target", "arm64-apple-macosx" + MINIMUM,
                  "-sdk", env["SDKROOT"], "-I", str(sources / "CWeftextAppleLocalHost"), "-parse-as-library",
                  "-import-objc-header", str(app / "application.h"),
@@ -210,11 +220,13 @@ def exact_event(event, executable: Path, identity: str, pid=None) -> None:
 class Window:
     DRAIN_PHASES = ("closeCommand", "closeEntered", "drainScheduled", "drainStarted", "drainReturned", "drain")
 
-    def __init__(self, executable, identity, canary, run, record, label):
+    def __init__(self, executable, identity, canary, run, record, label, operation=None):
         self.executable, self.identity = executable, identity
         self.run, self.record, self.label = run, record, label
         log = run / (label + ".log")
         self.argv = [str(executable), "--weftext-qa-window", str(canary)]
+        if operation is not None:
+            self.argv = [str(executable), "--weftext-qa-author-window", str(canary), operation]
         with log.open("xb") as output:
             self.process = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=output,
                                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", start_new_session=True)
@@ -237,8 +249,14 @@ class Window:
                 continue
             event = json.loads(line)
             exact_event(event, self.executable, self.identity, self.process.pid)
-            require(event.get("event") != "failure", f"Original App reported {event.get('reason')}")
+            if event.get("event") == "failure":
+                reason = event.get("reason")
+                explanation = event.get("explanation")
+                raise ValueError(f"Original App reported {reason}" + (f" ({explanation})" if explanation else ""))
             event_name = event.get("event")
+            if event_name == "authorCloseVerified":
+                self.observed["authorClose"] = event
+            require(event_name != "authorCloseRefused", "The original author refused to close")
             if event_name in self.DRAIN_PHASES:
                 stages = self.observed.setdefault("closeStages", {})
                 require(event_name not in stages, f"Original App repeated close stage {event_name}")
@@ -248,8 +266,7 @@ class Window:
         raise ValueError(f"Timed out waiting for {name} from the original App")
 
     def close(self, drain):
-        self.process.stdin.write("close\n")
-        self.process.stdin.flush()
+        self.send("close")
         self.observed["closeCommandSent"] = True
         if drain:
             result = self.event("drain", 30)
@@ -262,6 +279,10 @@ class Window:
                     "AppKit did not deliver the original Core drain in the termination run loop")
         require(self.process.wait(timeout=25) == 0, "The original App did not exit normally")
         self.observed["cleanExit"] = True
+
+    def send(self, command):
+        self.process.stdin.write(command + "\n")
+        self.process.stdin.flush()
 
     def __enter__(self):
         return self
@@ -303,6 +324,103 @@ def verify_profile(staged: dict, unavailable: dict, visible: dict, held: dict, r
             "The profile and its lock did not retain the original identities")
     require(held["pid"] != visible["pid"] and released["pid"] != visible["pid"],
             "The original App cannot supply its own lease control")
+
+
+def verify_author_event(event, operation: str, original: dict, saved: str, editor: str) -> None:
+    require(event.get("operationId") == operation and event.get("identities") == original["identities"]
+            and event.get("source") == saved and event.get("libraryRejectedBeforeDecode") is True
+            and event.get("navigation") == "finished" and event.get("entry") == "weftext-bundle://app/index.html",
+            "The observed author window did not keep the original source, placement and capability scope")
+    require(event.get("inputMechanism") == "webKitEditingCommand"
+            and event.get("physicalKeyboardAcceptance") == "pending"
+            and type(event.get("appActive")) is bool and type(event.get("originalKeyWindow")) is bool,
+            "The author receipt did not distinguish WebKit editing from physical keyboard acceptance")
+    view = event.get("editor", {})
+    require(event.get("visible") is True and event.get("attached") is True and view.get("visible") is True
+            and view.get("focused") is True and type(view.get("documentFocused")) is bool,
+            "The visible original window did not own the WebKit editor with DOM focus")
+    require(view.get("source") == editor, "The original WebKit editor did not show the exact expected input")
+
+
+def verify_author_journal(event, operation: str) -> None:
+    names = {f"{operation}.{name}.json" for name in ("plan", "observations", "commit")}
+    require(set(event.get("journal", {})) == names, "Unexpected original author journal file set")
+    plan = json.loads(base64.b64decode(event["journal"][f"{operation}.plan.json"], validate=True))
+    commit = json.loads(base64.b64decode(event["journal"][f"{operation}.commit.json"], validate=True))
+    require(plan.get("operationId") == operation and plan.get("kind") == "save"
+            and commit.get("operationId") == operation and commit.get("commitSequence") == 1
+            and commit.get("receipt", {}).get("operationId") == operation
+            and commit.get("fileSave") == plan.get("fileSave"),
+            "The original journal did not contain the one scoped Save and commit")
+
+
+def verify_author_close(window, source: str) -> None:
+    command = window.observed.get("closeStages", {}).get("closeCommand", {})
+    require(command.get("kind") == "windowClose", "The author did not close through the original AppKit window action")
+    event = window.observed.get("authorClose", {})
+    raw = event.get("originalAckBase64")
+    require(isinstance(raw, str), "The author did not return its original close ACK before drain")
+    ack = json.loads(base64.b64decode(raw, validate=True))
+    require(ack.get("sourceDigest") == hashlib.sha256(source.encode()).hexdigest()
+            and ack.get("evidence") == "authorDraft"
+            and bool(re.fullmatch(r"[a-f0-9]{64}", ack.get("recordDigest", ""))),
+            "Closing did not preserve the original unsaved input evidence")
+
+
+def qualify_author(executable, identity, canary, run, result, command):
+    operation = str(uuid.uuid4())
+    transaction = result["authorTransaction"] = {
+        "operationId": operation, "inputMechanism": "webKitEditingCommand",
+        "physicalKeyboardAcceptance": "pending", "verified": False,
+    }
+
+    def probe(mode, name, *, label=None):
+        phase = "author-" + mode
+        result_text = command([str(executable), "--weftext-qa-" + phase, operation], label or phase)
+        event = json.loads(result_text)
+        exact_event(event, executable, identity, result["commands"][-1]["pid"])
+        require(event.get("event") == name and event.get("operationId") == operation,
+                "The author probe returned a different original operation")
+        return event
+
+    staged = probe("stage", "authorStaged")
+    require(staged.get("source") == "alpha" and set(staged.get("identities", {})) == {"profile", "source", "journal"},
+            "Missing exact author fixture and object identities")
+    result["authorStaged"] = staged
+    with Window(executable, identity, canary, run, result, "private-author", operation) as window:
+        require(window.event("sandbox").get("canaryErrno") in {errno.EACCES, errno.EPERM}, "Author sandbox did not refuse the canary")
+        ready = window.event("authorReady")
+        verify_author_event(ready, operation, staged, "alpha", "alpha")
+        result["authorReady"] = ready
+        window.send("author-save")
+        saved = window.event("authorSaved")
+        require(saved.get("source") == "beta" and saved.get("identities") == staged["identities"],
+                "The WebKit Save did not change the original Typst object")
+        verify_author_journal(saved, operation)
+        result["authorSaved"] = saved
+        dirty = window.event("authorDirty")
+        require(dirty.get("source") == "gamma" and dirty.get("dirty") is True and dirty.get("focused") is True,
+                "The subsequent editor input was not an unsaved change")
+        result["authorDirty"] = dirty
+        window.close(drain=True)
+        verify_author_close(window, "gamma")
+
+    final = probe("evidence", "authorEvidence")
+    require(final.get("source") == "beta" and final.get("identities") == staged["identities"]
+            and final.get("journal") == saved.get("journal"), "Closing changed the saved source or original operation")
+    result["authorEvidence"] = final
+    with Window(executable, identity, canary, run, result, "private-author-reopen", operation) as window:
+        require(window.event("sandbox").get("canaryErrno") in {errno.EACCES, errno.EPERM}, "Reopen sandbox did not refuse the canary")
+        reopened = window.event("authorReady")
+        verify_author_event(reopened, operation, staged, "beta", "gamma")
+        result["authorReopened"] = reopened
+        window.close(drain=True)
+        verify_author_close(window, "gamma")
+    cold = probe("evidence", "authorEvidence", label="author-reopen-evidence")
+    require(cold.get("source") == final["source"] and cold.get("identities") == final["identities"]
+            and cold.get("journal") == final["journal"], "The cold reopen changed the original file or Save")
+    result["authorReopenedEvidence"] = cold
+    transaction["verified"] = True
 
 
 def qualify(build_root: Path, state_root: Path, commit: str) -> None:
@@ -387,6 +505,8 @@ def qualify(build_root: Path, state_root: Path, commit: str) -> None:
             window.close(drain=True)
         released = probe("released", "released")
         verify_profile(staged, unavailable, visible, held, released)
+        if build.get("privateAuthor") is True:
+            qualify_author(executable, identity, canary, run, result, command)
         require(all(item.get("canaryErrno") in {errno.EPERM, errno.EACCES} for item in
                     (result["noProfileSandbox"], result["settledProfileSandbox"]))
                 and digest(canary) == before and members(installed) == signed,
@@ -405,6 +525,7 @@ def main():
     build_parser = commands.add_parser("build")
     build_parser.add_argument("--developer-dir", required=True, type=Path)
     build_parser.add_argument("--qualification-id")
+    build_parser.add_argument("--private-author", action="store_true")
     qualify_parser = commands.add_parser("qualify")
     qualify_parser.add_argument("--build", required=True, type=Path)
     for command in (build_parser, qualify_parser):
@@ -412,7 +533,7 @@ def main():
         command.add_argument("--commit", required=True)
     args = parser.parse_args()
     if args.command == "build":
-        build(args.state_root, args.developer_dir, args.commit, args.qualification_id)
+        build(args.state_root, args.developer_dir, args.commit, args.qualification_id, private_author=args.private_author)
     else:
         qualify(args.build, args.state_root, args.commit)
 

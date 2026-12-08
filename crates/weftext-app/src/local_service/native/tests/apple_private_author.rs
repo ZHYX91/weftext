@@ -95,7 +95,8 @@ async fn apple_private_author_replies_close_and_reopen_under_the_original_lease(
             CallKind::Capabilities,
             CallKind::Save,
             CallKind::OperationStatus,
-            CallKind::DraftPersist
+            CallKind::DraftPersist,
+            CallKind::DraftResume
         ]
     );
     let denied = [

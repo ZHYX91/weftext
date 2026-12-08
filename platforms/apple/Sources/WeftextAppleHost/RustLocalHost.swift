@@ -5,6 +5,7 @@ import Foundation
 /// as the unchanged reply bytes, with their original status and body.
 public struct AppleRustTransportFailure: Error, Equatable, Sendable {
     public let status: Int32
+    var isOutOfScope: Bool { status == Int32(WEFTEXT_APPLE_HOST_OPERATION_UNAVAILABLE) }
 }
 
 /// The application composition root supplies a binding borrowed from an already
@@ -12,6 +13,13 @@ public struct AppleRustTransportFailure: Error, Equatable, Sendable {
 @MainActor
 public final class RustAppleHostPort: AppleHostPort {
     private let owner: RustOwnerLease
+    #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+    private var author: OriginalAuthorApplication?
+
+    func admitAuthor(application: UnsafeRawPointer, operationId: String) {
+        author = OriginalAuthorApplication(handle: application, operationId: operationId)
+    }
+    #endif
 
     /// Retains the real owner during this call, before the Rust borrow can end.
     public init(borrowing binding: WeftextAppleLocalHostBindingV1) throws {
@@ -31,7 +39,11 @@ public final class RustAppleHostPort: AppleHostPort {
             throw AppleHostFailure.invalidEnvelope
         }
         let contract = try AppleLocalContract(ownerJSON: Data(bytes: data, count: bytes.len))
-        return RustAppleHostDocument(surface: surface, contract: contract)
+        let document = RustAppleHostDocument(surface: surface, contract: contract)
+        #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+        if let author { document.attachAuthor(author) }
+        #endif
+        return document
     }
 }
 
@@ -76,6 +88,7 @@ private final class RustSurfaceLease {
 @MainActor
 private final class RustAppleHostDocument: AppleHostDocument {
     let localContract: AppleLocalContract
+    var authorClose: AppleAuthorCloseEndpoint?
     private let surface: RustSurfaceLease
     private var canDeliver = true
 
@@ -83,6 +96,21 @@ private final class RustAppleHostDocument: AppleHostDocument {
         self.surface = surface
         localContract = contract
     }
+
+    #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+    fileprivate func attachAuthor(_ application: OriginalAuthorApplication) {
+        let original = OriginalAuthorSurface(application: application, surface: surface)
+        authorClose = AppleAuthorCloseEndpoint(
+            operationId: application.operationId,
+            prepare: { input in
+                let receipt = await Task.detached { original.prepare(input) }.value
+                guard let receipt else { throw AppleHostFailure.unknownCall }
+                return receipt
+            },
+            retire: { await Task.detached { original.retire() }.value }
+        )
+    }
+    #endif
 
     func dispatch(originalEnvelope: Data) async throws -> Data {
         guard canDeliver else { throw AppleHostFailure.retiredSurface }
@@ -133,3 +161,43 @@ private let completeRustReply: WeftextAppleHostReplyV1 = { context, status, byte
     }
     reply.continuation.resume(returning: .success(Data(bytes: bytes, count: count)))
 }
+
+
+#if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+/// The App's composition root holds this handle live until the close/drain
+/// sequence returns. A background call also retains its original surface.
+private struct OriginalAuthorApplication: @unchecked Sendable {
+    let handle: UnsafeRawPointer
+    let operationId: String
+}
+
+private struct OriginalAuthorSurface: @unchecked Sendable {
+    let application: OriginalAuthorApplication
+    let surface: RustSurfaceLease
+
+    func prepare(_ input: Data) -> Data? {
+        let result = AuthorReceiptSlot()
+        let confirmed = input.withUnsafeBytes { bytes in
+            weftext_apple_application_prepare_author_close_v1(
+                application.handle, surface.handle, bytes.bindMemory(to: UInt8.self).baseAddress,
+                bytes.count, Unmanaged.passUnretained(result).toOpaque(), collectAuthorReceipt
+            )
+        }
+        return confirmed ? result.bytes : nil
+    }
+
+    func retire() -> Bool {
+        weftext_apple_application_retire_author_v1(application.handle, surface.handle)
+    }
+}
+
+private final class AuthorReceiptSlot {
+    var bytes: Data?
+}
+
+private let collectAuthorReceipt: WeftextAppleHostReplyV1 = { context, status, bytes, count in
+    guard let context, status == Int32(WEFTEXT_APPLE_HOST_OK),
+          let bytes, count > 0, count <= 4096 else { return }
+    Unmanaged<AuthorReceiptSlot>.fromOpaque(context).takeUnretainedValue().bytes = Data(bytes: bytes, count: count)
+}
+#endif

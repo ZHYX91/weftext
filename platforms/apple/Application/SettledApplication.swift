@@ -10,11 +10,22 @@ final class PageObservation {
     private(set) var started = false
     private(set) var outcome: Outcome?
 
-    func observe(_ webView: WKWebView) {
+    func observe(_ webView: WKWebView, privateAuthor: Bool = false) {
         started = true
         let source = """
         const bridge = window.weftextNative;
         const calls = bridge?.localContract?.calls;
+        if (privateAuthor) {
+            if (location.href !== entry || bridge?.viewerRole !== "applePrivateAuthor"
+                || typeof bridge?.closePort?.prepareDocumentClose !== "function"
+                || !Array.isArray(calls) || calls.length !== 5
+                || calls.map(call => call.kind).sort().join(",") !== "capabilities,draftPersist,draftResume,operationStatus,save")
+                return "bridgeUnavailable";
+            const source = document.querySelector("#app .cm-content[contenteditable=true]");
+            if (!source || !source.getClientRects().length ||
+                document.documentElement.dataset.weftextAppleAuthorReady !== "true") return "awaitingProfile";
+            return "verified";
+        }
         if (location.href !== entry || typeof bridge?.call !== 'function' || !Array.isArray(calls)
             || calls.length !== 1 || calls[0].kind !== 'capabilities'
             || calls[0].method !== 'get' || calls[0].path !== '/api/bootstrap') return 'bridgeUnavailable';
@@ -29,7 +40,7 @@ final class PageObservation {
         #else
         let platform = "macos"
         #endif
-        webView.callAsyncJavaScript(source, arguments: ["entry": AppleAppOrigin.entry.absoluteString, "platform": platform],
+        webView.callAsyncJavaScript(source, arguments: ["entry": AppleAppOrigin.entry.absoluteString, "platform": platform, "privateAuthor": privateAuthor],
                                     in: nil, in: .page) { result in
             switch result {
             case .success(let value):
@@ -55,15 +66,32 @@ private struct ClosingHandle: @unchecked Sendable {
 @MainActor
 final class ApplicationOwner {
     private var handle: UnsafeMutableRawPointer?
+    let privateAuthorOperation: String?
 
-    init(support: AppleApplicationSupportRoot) throws {
+    init(support: AppleApplicationSupportRoot, privateAuthorOperation: String? = nil) throws {
+        self.privateAuthorOperation = privateAuthorOperation
+        #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+        if let operation = privateAuthorOperation {
+            handle = support.withDescriptor { fd in
+                operation.withCString { weftext_apple_application_open_private_author_v1(fd, $0) }
+            }
+        } else {
+            handle = support.withDescriptor { weftext_apple_application_open_v1($0) }
+        }
+        #else
+        guard privateAuthorOperation == nil else { throw AppleHostFailure.fileAccessDenied }
         handle = support.withDescriptor { weftext_apple_application_open_v1($0) }
+        #endif
         guard handle != nil else { throw AppleHostFailure.fileAccessDenied }
     }
 
     func hostPort() throws -> RustAppleHostPort {
         guard let handle else { throw AppleHostFailure.retiredSurface }
-        return try RustAppleHostPort(borrowing: weftext_apple_application_binding_v1(handle))
+        let port = try RustAppleHostPort(borrowing: weftext_apple_application_binding_v1(handle))
+        #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+        if let operation = privateAuthorOperation { port.admitAuthor(application: handle, operationId: operation) }
+        #endif
+        return port
     }
 
     func drainCall() -> @Sendable () -> Bool {

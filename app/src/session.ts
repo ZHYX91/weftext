@@ -1,3 +1,4 @@
+import { newUuid } from "./uuid";
 import { message as uiMessage, type UiText } from "./ui-locale";
 import type { DraftInput, OpenedDocument, RenderOutput } from "./types";
 
@@ -27,7 +28,7 @@ export class DocumentSession {
     baseId: string;
     path: string;
     serial = 0;
-    inputId: string = crypto.randomUUID();
+    inputId: string = newUuid();
     private lastDraftInputId: string | null = null;
     projection: RenderOutput | null = null;
     savePending = false;
@@ -60,7 +61,7 @@ export class DocumentSession {
     edit(source: string, inputId?: string): void {
         if (inputId) this.inputId = inputId;
         if (source !== this.source) {
-            if (!inputId) this.inputId = crypto.randomUUID();
+            if (!inputId) this.inputId = newUuid();
             this.source = source;
             this.serial++;
             this.error = null;

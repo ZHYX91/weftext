@@ -37,7 +37,10 @@ impl Profile {
     pub(super) fn offers(self, kind: CallKind) -> bool {
         use CallKind::*;
         if self == Self::PrivateSave {
-            return matches!(kind, Capabilities | DraftPersist | Save | OperationStatus);
+            return matches!(
+                kind,
+                Capabilities | DraftPersist | DraftResume | Save | OperationStatus
+            );
         }
         matches!(
             kind,

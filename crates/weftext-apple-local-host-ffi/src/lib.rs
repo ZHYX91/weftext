@@ -68,6 +68,7 @@ impl BorrowedBytes {
 
 type Reply = unsafe extern "C" fn(*mut c_void, i32, *const u8, usize);
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 struct Functions {
     retain_owner: unsafe extern "C" fn(*const c_void),
@@ -89,6 +90,12 @@ static FUNCTIONS: Functions = Functions {
     dispatch,
 };
 
+#[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+static AUTHOR_FUNCTIONS: Functions = Functions {
+    issue_surface: issue_author_surface,
+    ..FUNCTIONS
+};
+
 /// Matches `WeftextAppleLocalHostBindingV1` from the C header. Pass by value
 /// to the native adapter while the originating `AppleLocalHostBinding` lives.
 #[repr(C)]
@@ -101,19 +108,33 @@ pub struct AppleLocalHostBindingV1 {
 /// An adapter binding for a real preexisting owner. Profile admission,
 /// keeping the owner's runtime alive, and stopping/draining the owner remain
 /// the Rust composition root's responsibility.
-pub struct AppleLocalHostBinding(*const NativeLocalHost);
+pub struct AppleLocalHostBinding {
+    owner: *const NativeLocalHost,
+    functions: &'static Functions,
+}
 
 impl AppleLocalHostBinding {
     pub fn new(owner: Arc<NativeLocalHost>) -> Self {
-        Self(Arc::into_raw(owner))
+        Self {
+            owner: Arc::into_raw(owner),
+            functions: &FUNCTIONS,
+        }
+    }
+
+    #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+    fn new_author(owner: Arc<NativeLocalHost>) -> Self {
+        Self {
+            owner: Arc::into_raw(owner),
+            functions: &AUTHOR_FUNCTIONS,
+        }
     }
 
     /// The receiver must retain the owner synchronously before keeping this value.
     pub fn borrow_for_adapter(&self) -> AppleLocalHostBindingV1 {
         AppleLocalHostBindingV1 {
             abi_version: ABI_VERSION,
-            owner: self.0.cast(),
-            functions: &FUNCTIONS,
+            owner: self.owner.cast(),
+            functions: self.functions,
         }
     }
 }
@@ -121,7 +142,7 @@ impl AppleLocalHostBinding {
 impl Drop for AppleLocalHostBinding {
     fn drop(&mut self) {
         // The original retain came from Arc::into_raw in new.
-        unsafe { Arc::decrement_strong_count(self.0) };
+        unsafe { Arc::decrement_strong_count(self.owner) };
     }
 }
 
@@ -146,6 +167,31 @@ unsafe extern "C" fn issue_surface(
     surface: *mut *const c_void,
     contract: *mut BorrowedBytes,
 ) -> i32 {
+    unsafe { issue(owner, surface, contract, NativeLocalHost::issue_surface) }
+}
+
+#[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+unsafe extern "C" fn issue_author_surface(
+    owner: *const c_void,
+    surface: *mut *const c_void,
+    contract: *mut BorrowedBytes,
+) -> i32 {
+    unsafe {
+        issue(
+            owner,
+            surface,
+            contract,
+            NativeLocalHost::issue_author_surface,
+        )
+    }
+}
+
+unsafe fn issue(
+    owner: *const c_void,
+    surface: *mut *const c_void,
+    contract: *mut BorrowedBytes,
+    bind: fn(&NativeLocalHost) -> Result<NativeSurface, DispatchError>,
+) -> i32 {
     if owner.is_null() || surface.is_null() || contract.is_null() {
         return Status::InvalidArgument as i32;
     }
@@ -157,7 +203,7 @@ unsafe extern "C" fn issue_surface(
         retain_owner(owner);
     }
     let owner = unsafe { Arc::from_raw(owner.cast::<NativeLocalHost>()) };
-    let entry = match make_surface(owner) {
+    let entry = match make_surface(owner, bind) {
         Ok(entry) => Box::new(entry),
         Err(error) => return error as i32,
     };
@@ -168,8 +214,11 @@ unsafe extern "C" fn issue_surface(
     Status::Ok as i32
 }
 
-fn make_surface(owner: Arc<NativeLocalHost>) -> Result<Surface, Status> {
-    let surface = owner.issue_surface()?;
+fn make_surface(
+    owner: Arc<NativeLocalHost>,
+    bind: fn(&NativeLocalHost) -> Result<NativeSurface, DispatchError>,
+) -> Result<Surface, Status> {
+    let surface = bind(&owner)?;
     let contract = serde_json::to_vec(&owner.surface_contract(&surface)?)
         .map_err(|_| Status::OwnerUnavailable)?;
     Ok(Surface {

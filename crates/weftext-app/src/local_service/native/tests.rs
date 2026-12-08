@@ -265,6 +265,14 @@ fn author_mode_offers_only_existing_calls_for_its_initial_document() {
         assert!(surface_operation(kind, true, None).is_ok());
     }
     for &(kind, _) in NATIVE_CALLS {
+        let private = surface_operation(kind, false, Some(author::Profile::PrivateSave));
+        assert_eq!(
+            private.is_ok(),
+            matches!(
+                kind,
+                Capabilities | Save | OperationStatus | DraftPersist | DraftResume
+            )
+        );
         let managed = surface_operation(kind, true, Some(author::Profile::ManagedSave));
         assert_eq!(
             managed.is_ok(),

@@ -1,3 +1,4 @@
+import WebKit
 import AppKit
 import Darwin
 import Foundation
@@ -6,8 +7,17 @@ import Foundation
 /// window closure still run through the production AppKit entry and its Core.
 @MainActor
 enum AppQualification {
-    private enum Rejected: Error { case control, layout, canary, window, lease }
+    private enum Rejected: Error {
+        case control, layout, canary, window, lease
+        case authorAttachment, authorEditorFocus
+    }
     private static var observing = false
+    #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+    private(set) static var authorOperation: String?
+    private static let authorBefore = "alpha"
+    private static let authorSaved = "beta"
+    private static let authorDraft = "gamma"
+    #endif
     private static let directories = ["journal", "drafts", "draft-history", "device-state",
                                       "capture-drafts", "capture-staging", "capture-staging/local"]
 
@@ -23,12 +33,18 @@ enum AppQualification {
             switch args[1] {
             case "--weftext-qa-window":
                 guard args.count == 3 else { throw Rejected.control }
-                let external = Darwin.open(args[2], O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
-                let reason = errno
-                if external >= 0 { Darwin.close(external); throw Rejected.canary }
-                guard reason == EACCES || reason == EPERM else { throw Rejected.canary }
-                observing = true
-                observe("sandbox", ["canaryErrno": Int(reason)])
+                try verifyCanary(args[2])
+            #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+            case "--weftext-qa-author-window":
+                guard args.count == 4, isOperation(args[3]) else { throw Rejected.control }
+                authorOperation = args[3]
+                try verifyCanary(args[2])
+            case "--weftext-qa-author-stage", "--weftext-qa-author-evidence":
+                guard args.count == 3, isOperation(args[2]) else { throw Rejected.control }
+                if args[1] == "--weftext-qa-author-stage" { try stageAuthor(args[2]) }
+                else { report("authorEvidence", try authorFacts(args[2], includeJournal: true)) }
+                Darwin.exit(0)
+            #endif
             case "--weftext-qa-stage", "--weftext-qa-held", "--weftext-qa-released":
                 guard args.count == 2 else { throw Rejected.control }
                 if args[1] == "--weftext-qa-stage" { try stage() }
@@ -41,6 +57,142 @@ enum AppQualification {
             Darwin.exit(1)
         }
     }
+
+    private static func verifyCanary(_ path: String) throws {
+        let external = Darwin.open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+        let reason = errno
+        if external >= 0 { Darwin.close(external); throw Rejected.canary }
+        guard reason == EACCES || reason == EPERM else { throw Rejected.canary }
+        observing = true
+        observe("sandbox", ["canaryErrno": Int(reason)])
+    }
+
+    #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+    private static func isOperation(_ id: String) -> Bool {
+        guard let parsed = UUID(uuidString: id), parsed.uuidString.lowercased() == id else { return false }
+        let bytes = parsed.uuid
+        return bytes.6 >> 4 == 4 && bytes.8 >> 6 == 2
+    }
+
+    private static func stageAuthor(_ operation: String) throws {
+        _ = try facts()
+        let profile = try support().appendingPathComponent("Weftext", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: profile.appendingPathComponent("journal/\(operation.prefix(2))"),
+            withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
+        )
+        let source = profile.appendingPathComponent("Ordinary.typ")
+        guard FileManager.default.createFile(atPath: source.path, contents: Data(authorBefore.utf8),
+                                             attributes: [.posixPermissions: 0o600]) else { throw Rejected.layout }
+        report("authorStaged", try authorFacts(operation, includeJournal: false))
+    }
+
+    private static func authorFacts(_ operation: String, includeJournal: Bool) throws -> [String: Any] {
+        let profile = try support().appendingPathComponent("Weftext", isDirectory: true)
+        let bucket = profile.appendingPathComponent("journal/\(operation.prefix(2))", isDirectory: true)
+        let source = profile.appendingPathComponent("Ordinary.typ")
+        var identities: [String: [String: String]] = [:]
+        for (name, path, mode) in [("profile", profile, S_IFDIR), ("source", source, S_IFREG),
+                                    ("journal", bucket, S_IFDIR)] {
+            var state = stat()
+            guard lstat(path.path, &state) == 0, state.st_mode & mode_t(S_IFMT) == mode_t(mode),
+                  state.st_uid == geteuid(), state.st_mode & 0o777 == (mode == S_IFREG ? 0o600 : 0o700),
+                  mode != S_IFREG || state.st_nlink == 1 && state.st_size <= 128 else { throw Rejected.layout }
+            identities[name] = ["device": String(state.st_dev), "inode": String(state.st_ino)]
+        }
+        let body = try String(contentsOf: source, encoding: .utf8)
+        var receipt: [String: Any] = ["source": body, "operationId": operation, "identities": identities]
+        if includeJournal {
+            let names = try FileManager.default.contentsOfDirectory(atPath: bucket.path).sorted()
+            guard names == ["commit", "observations", "plan"].map({ "\(operation).\($0).json" })
+            else { throw Rejected.layout }
+            var records: [String: String] = [:]
+            for name in names {
+                let path = bucket.appendingPathComponent(name)
+                var state = stat()
+                guard lstat(path.path, &state) == 0, state.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+                      state.st_nlink == 1, state.st_size <= 64 * 1024 else { throw Rejected.layout }
+                records[name] = try Data(contentsOf: path).base64EncodedString()
+            }
+            receipt["journal"] = records
+        }
+        return receipt
+    }
+
+    static func authorVerified(_ window: NSWindow, surface: NativeWebSurface) {
+        guard observing, let operation = authorOperation else { return }
+        Task {
+            do {
+                let view = surface.webView
+                try verifyAuthorAttachment(window, surface: surface)
+                let ready = try await PrivateAuthorEditorQualification.state(view, focus: true)
+                guard ready["visible"] as? Bool == true, ready["focused"] as? Bool == true
+                else { throw Rejected.authorEditorFocus }
+                let refusal = try await view.callAsyncJavaScript("""
+                    const bridge = window.weftextNative;
+                    const envelope = {schemaVersion: 1, ...bridge.localContract.binding, requestId,
+                        kind: "libraryInspect", bodyBase64: "invalid base64"};
+                    try { await bridge.call(btoa(JSON.stringify(envelope))); return ""; }
+                    catch (error) { return error instanceof Error ? error.message : String(error); }
+                    """, arguments: ["requestId": UUID().uuidString.lowercased()], in: nil, contentWorld: .page)
+                guard refusal as? String == "operationUnavailable" else { throw Rejected.control }
+                var evidence = try authorFacts(operation, includeJournal: false)
+                try verifyAuthorAttachment(window, surface: surface)
+                evidence["editor"] = ready
+                evidence["appActive"] = NSApp.isActive
+                evidence["originalKeyWindow"] = window.isKeyWindow && NSApp.keyWindow === window
+                evidence["visible"] = window.isVisible
+                evidence["attached"] = view.superview === window.contentView
+                evidence["inputMechanism"] = "webKitEditingCommand"
+                evidence["physicalKeyboardAcceptance"] = "pending"
+                evidence["libraryRejectedBeforeDecode"] = true
+                evidence["navigation"] = "finished"
+                evidence["entry"] = AppleAppOrigin.entry.absoluteString
+                observe("authorReady", evidence)
+
+                let command = await Task.detached(operation: { readLine() }).value
+                if command == "author-save" {
+                    try verifyAuthorAttachment(window, surface: surface)
+                    try await PrivateAuthorEditorQualification.replaceText(authorSaved, in: view)
+                    try verifyAuthorAttachment(window, surface: surface)
+                    try await PrivateAuthorEditorQualification.save(view)
+                    let end = ProcessInfo.processInfo.systemUptime + 12
+                    var saved: [String: Any]?
+                    while ProcessInfo.processInfo.systemUptime < end {
+                        try verifyAuthorAttachment(window, surface: surface)
+                        let ui = try await PrivateAuthorEditorQualification.state(view)
+                        if ui["source"] as? String == authorSaved, ui["dirty"] as? Bool == false,
+                           let fact = try? authorFacts(operation, includeJournal: true),
+                           fact["source"] as? String == authorSaved {
+                            saved = fact
+                            break
+                        }
+                        try await Task.sleep(nanoseconds: 100_000_000)
+                    }
+                    guard let saved else { throw Rejected.layout }
+                    observe("authorSaved", saved)
+                    try await PrivateAuthorEditorQualification.replaceText(authorDraft, in: view)
+                    try verifyAuthorAttachment(window, surface: surface)
+                    observe("authorDirty", try await PrivateAuthorEditorQualification.state(view))
+                    waitForClose(window)
+                } else if command == "close" {
+                    try verifyAuthorAttachment(window, surface: surface)
+                    closeWindow(window)
+                } else {
+                    throw Rejected.control
+                }
+            } catch { failure("authorWindow", ["explanation": String(describing: error)]) }
+        }
+    }
+
+    private static func verifyAuthorAttachment(_ window: NSWindow, surface: NativeWebSurface) throws {
+        let view = surface.webView
+        guard window.isVisible, view.window === window, view.superview === window.contentView,
+              !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty,
+              surface.loadState == .finished, view.url == AppleAppOrigin.entry
+        else { throw Rejected.authorAttachment }
+    }
+    #endif
 
     static func profileUnavailable(_ window: NSWindow, hasOwner: Bool) {
         guard observing else { return }
@@ -112,9 +264,13 @@ enum AppQualification {
                 failure("closeCommand")
                 return
             }
-            observe("closeCommand")
-            window.performClose(nil)
+            closeWindow(window)
         }
+    }
+
+    private static func closeWindow(_ window: NSWindow) {
+        observe("closeCommand", ["kind": "windowClose"])
+        window.performClose(nil)
     }
 
     private static func support() throws -> URL {

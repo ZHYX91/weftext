@@ -72,6 +72,8 @@ The UIKit entry opens the same settled profile type from its OS-authorized Appli
 
 Formal Darwin/iOS write and recovery qualification, the common Host C ABI, system file capabilities, macOS sandboxed XPC frozen workers, iOS WebContent/Wasm Engine, application lifecycle/input preservation, notifications and distribution installation remain open. An external picker or bookmark grants access to a particular file. Core qualifies its physical identity and transaction backend separately. Preserve originals and use original-operation records for imports and exports. Undelivered capabilities must not appear available.
 
+A branch matching `test/apple-macos-app-author-*` runs signed transaction qualification for one private ordinary Typst source and one original Save operation. The visible AppKit window uses the shared bounded source editor. The qualifier uses WebKit’s edit command and the existing Save control, checks denial of library access before body decoding, then closes through the AppKit window action with the original Draft ACK. It verifies the original physical source and commit records before and after cold reopen, and observes the later unsaved input in the reopened editor. The receipt records AppKit activation and key-window state separately and leaves physical keyboard and Cmd+Q acceptance pending. The standard AppKit and UIKit applications retain their settled read-only entry.
+
 ## APFS storage probe
 
 ```text

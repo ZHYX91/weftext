@@ -310,11 +310,30 @@ impl Core {
         // cannot transfer an original producer's continuation authority.
         self.check_pending(&session.path)?;
         let guard = ParentGuard::acquire(&self.backend, &session.path)?;
-        let mut file = guard.open_file(false, false)?;
-        if stamp(&file)? != session.stamp
-            || read_source(&mut file)? != session.bytes
-            || stamp(&file)? != session.stamp
-        {
+        let read_author_basis = || {
+            let mut file = guard.open_file(false, false)?;
+            Ok::<_, CoreError>(
+                stamp(&file)? == session.stamp
+                    && read_source(&mut file)? == session.bytes
+                    && stamp(&file)? == session.stamp,
+            )
+        };
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
+        let qualified = match guard.read_fixture_source()? {
+            Some((bytes, observed)) => observed == session.stamp && bytes == session.bytes,
+            None => read_author_basis()?,
+        };
+        #[cfg(not(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        )))]
+        let qualified = read_author_basis()?;
+        if !qualified {
             return Err(CoreError::new(
                 "draftChanged",
                 weftext_messages::UiMessage::error_core_draft_recovery_the_actual_source_basis_changed_before_recovery_continuation(),

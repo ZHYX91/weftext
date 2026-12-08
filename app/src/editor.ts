@@ -1,3 +1,4 @@
+import { newUuid } from "./uuid";
 import { disposeUiTree } from "./ui-locale";
 import { localizedSourceSearch, sourceSearchKeymap, sourceSearchPhrases } from "./source-search";
 import { uiDisplayParameter } from "./ui-locale";
@@ -151,8 +152,8 @@ export class SourceEditor {
         },
     });
     generation = 0;
-    authorInputId: string = crypto.randomUUID();
-    markAuthorInput(): string { return this.authorInputId = crypto.randomUUID(); }
+    authorInputId: string = newUuid();
+    markAuthorInput(): string { return this.authorInputId = newUuid(); }
     readonly inputId = personalInputId();
     constructor(source: string, onChange: (source: string, inputId: string, changes: ChangeDesc, previous: Text) => void, save: () => void, personalInputReady?: () => void, authorInputId?: string) {
         if (authorInputId) this.authorInputId = authorInputId;

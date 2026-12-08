@@ -54,7 +54,10 @@ const NATIVE_CALLS: &[(CallKind, NativeScope)] = &[
         CallKind::DraftPersist,
         NativeScope::ControlledOrPrivateAuthor,
     ),
-    (CallKind::DraftResume, NativeScope::Controlled),
+    (
+        CallKind::DraftResume,
+        NativeScope::ControlledOrPrivateAuthor,
+    ),
     (
         CallKind::ClientPreferencesRead,
         NativeScope::ControlledAuthor,
@@ -322,8 +325,8 @@ impl NativeLocalHost {
     }
 
     /// Bind the probe's original private source to the normal native author surface.
-    #[cfg(all(test, target_os = "macos", feature = "apple-private-author-probe"))]
-    async fn open_apple_private_author_probe(
+    #[cfg(all(target_os = "macos", feature = "apple-private-author-probe"))]
+    pub async fn open_apple_private_author_probe(
         original: weftext_core::DarwinApfsReadLease,
         operation_id: String,
         source: std::ffi::OsString,

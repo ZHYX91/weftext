@@ -8,6 +8,7 @@ license = "AGPL-3.0-or-later"
 linked-profile-probe = []
 ios-settled-profile-probe = ["linked-profile-probe", "weftext-app/apple-settled-read"]
 apple-application = ["dep:tokio", "dep:weftext-enrollment", "weftext-app/apple-settled-read"]
+apple-private-author-application = ["apple-application", "weftext-app/apple-private-author-probe"]
 
 [[example]]
 name = "apple-linked-profile-probe"
