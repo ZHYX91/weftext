@@ -72,13 +72,13 @@ def verify_pack(manifest: dict, pack: dict, frontend: dict) -> None:
                 for name, entry in manifest["files"].items()}
     require(all(name == "/index.html" or re.fullmatch(r"/(assets|fonts)/[A-Za-z0-9_-][A-Za-z0-9._-]*", name)
                 for name in manifest["files"]), "Unexpected route in the original asset manifest")
-    require(pack == expected, "Staged macOS resources differ from the original native asset manifest")
+    require(pack == expected, "Staged Apple resources differ from the original native asset manifest")
     def is_frontend(name):
         return name == "index.html" or name.startswith("assets/")
 
     require({name: entry for name, entry in expected.items() if is_frontend(name)} ==
             {name: entry for name, entry in frontend.items() if is_frontend(name)},
-            "Staged macOS resources do not match the same built frontend")
+            "Staged Apple resources do not match the same built frontend")
 
 
 def executable_role(executable: Path) -> dict:
@@ -152,7 +152,7 @@ def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: 
         binding.write_text(f'let packagedManifestSHA256 = "{manifest_sha}"\n', encoding="utf-8")
 
         output = command(["cargo", "rustc", "--locked", "--release", "--lib", "--target", TARGET, "-p", CRATE,
-                          "--features", "macos-application", "--crate-type", "staticlib", "--", "--print",
+                          "--features", "apple-application", "--crate-type", "staticlib", "--", "--print",
                           "native-static-libs"], "rust-archive", 2400)
         archive = run / "cargo-target" / TARGET / "release" / ("lib" + LIBRARY + ".a")
         with archive.open("rb") as original:
@@ -165,7 +165,8 @@ def build(state_root: Path, developer_dir: Path, commit: str, qualification_id: 
                  "-sdk", env["SDKROOT"], "-I", str(sources / "CWeftextAppleLocalHost"), "-parse-as-library",
                  "-import-objc-header", str(app / "application.h"),
                  *map(str, sorted((sources / "WeftextAppleHost").glob("*.swift"))),
-                 str(app / "WeftextApplication.swift"), *qualification, str(binding), str(archive),
+                 str(app.parent / "Application/SettledApplication.swift"), str(app / "WeftextApplication.swift"),
+                 *qualification, str(binding), str(archive),
                  *original_native_link_flags(output), "-o", str(executable)], "swift-link", 300)
         role = executable_role(executable)
         version = tomllib.loads((ROOT / "crates" / CRATE / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]

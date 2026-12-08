@@ -86,9 +86,9 @@ export function isAppleSettledProfileEntry(view: Window = window): boolean {
 const settledFlags = ["ordinaryFiles", "folderNodes", "sourceEditing", "boundedRichEditing", "nativeTypst",
     "serverSync", "officeExport", "localNoteTimeline", "embeddedQueryViews"] as const;
 
-export function isMacOSSettledProfileResponse(value: unknown): boolean {
+export function isAppleSettledProfileResponse(value: unknown): value is { platform: "macos" | "ios" } {
     return fields(value, ["version", "platform", "initialDocument", "initialDocumentError", "recoveries", "capabilities"])
-        && value.platform === "macos" && typeof value.version === "string" && value.version.length > 0
+        && (value.platform === "macos" || value.platform === "ios") && typeof value.version === "string" && value.version.length > 0
         && value.initialDocument === null && value.initialDocumentError === null
         && Array.isArray(value.recoveries) && value.recoveries.length === 0
         && fields(value.capabilities, settledFlags) && Object.values(value.capabilities).every(flag => flag === false);

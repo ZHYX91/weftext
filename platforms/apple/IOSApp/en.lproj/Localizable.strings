@@ -1,0 +1,8 @@
+"OpenProfile" = "Open local library";
+"CloseProfile" = "Close library";
+"OpeningProfile" = "Opening the local Weftext library…";
+"ProfileUnavailable" = "No qualified local Weftext library could be opened.";
+"ResourcesUnavailable" = "The Weftext library page could not start.";
+"ClosingProfile" = "Closing the local Weftext library…";
+"ProfileClosed" = "The local library is closed.";
+"CloseUnconfirmed" = "Weftext could not confirm that the local library closed.";

@@ -1,6 +1,6 @@
 import "./ui-locale-default";
 import { api } from "./api";
-import { isAppleSettledProfileEntry, isMacOSSettledProfileResponse } from "./native-local-transport";
+import { isAppleSettledProfileEntry, isAppleSettledProfileResponse } from "./native-local-transport";
 import { errorUiText, message, setUiText, UiError } from "./ui-locale";
 
 async function showSettledProfile(): Promise<void> {
@@ -10,13 +10,15 @@ async function showSettledProfile(): Promise<void> {
     setUiText(status, message("shell.appleProfileChecking"));
     app.replaceChildren(status);
     try {
-        if (!isMacOSSettledProfileResponse(await api("/api/bootstrap")))
+        const response = await api("/api/bootstrap");
+        if (!isAppleSettledProfileResponse(response))
             throw new UiError(message("error.invalidResponse"));
         setUiText(status, message("shell.appleProfileVerified"));
-        status.dataset.weftextMacosProfileStatus = "verified";
+        status.dataset.weftextAppleProfilePlatform = response.platform;
+        status.dataset.weftextAppleProfileStatus = "verified";
     } catch (error) {
         setUiText(status, errorUiText(error));
-        status.dataset.weftextMacosProfileStatus = "failed";
+        status.dataset.weftextAppleProfileStatus = "failed";
     }
 }
 

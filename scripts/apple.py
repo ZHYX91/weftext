@@ -46,7 +46,9 @@ def static_check() -> None:
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiter.swift",
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiterTests.swift",
                 "HarnessTests/test_simulator.py", "StorageProbe/main.c",
-                "LinkProbe/SimulatorLinkedProfileApplication.swift", "LinkProbe/ios_settled_profile_probe.h"]
+                "LinkProbe/SimulatorLinkedProfileApplication.swift", "LinkProbe/ios_settled_profile_probe.h",
+                "Application/application.h", "Application/SettledApplication.swift", "IOSApp/WeftextApplication.swift",
+                "IOSApp/AppQualification.swift", "IOSApp/en.lproj/Localizable.strings", "IOSApp/zh-Hans.lproj/Localizable.strings"]
     for relative in required:
         if not (PACKAGE / relative).is_file():
             raise ValueError(f"Missing Apple host source: {relative}")
@@ -335,7 +337,7 @@ def archive_test_result(run: Path, record: dict) -> None:
 
 
 def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, str], record: dict,
-                        linked_fixture: dict | None = None) -> None:
+                        linked_fixture: dict | None = None, application_fixture: dict | None = None) -> None:
     """One new, exactly qualified UDID; only its observed Shutdown settles cleanup."""
     original = {"name": "Weftext-" + str(uuid.uuid4()), "runtime": SIMULATOR_RUNTIME,
         "deviceType": SIMULATOR_DEVICE_TYPE, "createAttempted": False, "ownershipVerified": False,
@@ -410,13 +412,15 @@ def run_simulator_tests(run: Path, package: Path, scheme: str, env: dict[str, st
             "--path", str(run / "ios-simulator.xcresult")], run, "ios-simulator-result-summary", env, 60, record, package))
         device = simulator_test_receipt(summary, udid, architecture, original["runtimeBuild"], len(planned))
         original.update(testsPassed=True, actualPassedCases=planned, actualTestDestination=device)
+        def linked_command(argv, label, timeout, command_env, cwd):
+            return run_command(argv, run, label, command_env, timeout, record, cwd)
+
         if linked_fixture is not None:
             from apple_linked_simulator import run_fixture
-
-            def linked_command(argv, label, timeout, command_env, cwd):
-                return run_command(argv, run, label, command_env, timeout, record, cwd)
-
             run_fixture(run, base, udid, linked_fixture, test_env, linked_command, record)
+        if application_fixture is not None:
+            from apple_ios_application import run_application
+            run_application(run, base, udid, application_fixture, test_env, linked_command, record)
     except BaseException as error:
         primary_failure = error
         original["failure"] = f"{type(error).__name__}: {error}"
@@ -549,7 +553,8 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
 
 
 def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False,
-          settled_profile_probe: bool = False) -> int:
+          settled_profile_probe: bool = False, ios_application: bool = False) -> int:
+    settled_profile_probe = settled_profile_probe or ios_application
     if settled_profile_probe and not simulator_tests:
         raise ValueError("The settled profile probe needs the same original owned Simulator run")
     if sys.platform != "darwin":
@@ -586,7 +591,8 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False,
               datetime.datetime.now(datetime.timezone.utc).isoformat(), "state": "running",
               "sources": before, "sourceSnapshot": str(package_input), "developerDirectory": str(developer_dir),
               "commands": [], "runtimeValidated": False, "productValidated": False,
-              "simulatorTestsRequested": simulator_tests, "settledProfileProbeRequested": settled_profile_probe}
+              "simulatorTestsRequested": simulator_tests, "settledProfileProbeRequested": settled_profile_probe,
+              "iosApplicationRequested": ios_application}
     save(run, record)
     print(run, flush=True)
     try:
@@ -634,10 +640,11 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False,
                 def linked_command(argv, label, timeout, command_env, cwd):
                     return run_command(argv, run, label, command_env, timeout, record, cwd)
 
-                linked = build_fixture(run, package_input, env, linked_command)
+                linked = build_fixture(run, package_input, env, linked_command, include_application=ios_application)
+                application = linked.pop("application", None)
                 record["linkedSimulatorFixture"] = {**linked, "launchAttempted": False, "cleanupUnknown": False}
                 save(run, record)
-                run_simulator_tests(run, package_input, scheme, env, record, linked)
+                run_simulator_tests(run, package_input, scheme, env, record, linked, application)
             else:
                 run_simulator_tests(run, package_input, scheme, env, record)
             simulator = record["simulator"]
@@ -743,6 +750,8 @@ def main() -> int:
                                 help="Create one owned installed-iOS18.5 Simulator and run the same actual XCTest cases")
     compile_parser.add_argument("--run-settled-profile-probe", action="store_true",
                                 help="Run the installed iOS App/Core read-only fixture on that same Simulator")
+    compile_parser.add_argument("--run-ios-application", action="store_true",
+                                help="Also install and qualify the UIKit app using the same Simulator and frontend")
     probe_parser = commands.add_parser("probe-apfs", help="Observe storage primitives on an actual APFS volume")
     probe_parser.add_argument("--state-root", type=Path, required=True, help="Fresh absolute output directory")
     probe_parser.add_argument("--developer-dir", type=Path, required=True)
@@ -762,7 +771,8 @@ def main() -> int:
                 previous[value] = signal.signal(value, terminate)
         if args.command == "probe-apfs":
             return probe_apfs(args.state_root, args.developer_dir)
-        return build(args.state_root, args.developer_dir, args.run_simulator_tests, args.run_settled_profile_probe)
+        return build(args.state_root, args.developer_dir, args.run_simulator_tests, args.run_settled_profile_probe,
+                     args.run_ios_application)
     finally:
         for value, handler in previous.items():
             signal.signal(value, handler)

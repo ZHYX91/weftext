@@ -66,6 +66,10 @@ Window close, Quit and system termination use the same AppKit termination reques
 
 The macOS App Sandbox signature includes the outgoing client capability for system WebKit initialization. The app document loads the verified local bundle, and its `connect-src 'none'` policy blocks page requests. Signed qualification requires the original WebView to emit a policy violation for the test request and the App Sandbox to refuse access to an external test file. [WebKit capability check](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/Shared/EntryPointUtilities/Cocoa/XPCService/XPCServiceEntryPoint.mm)
 
+### iOS application entry
+
+The UIKit entry opens the same settled profile type from its OS-authorized Application Support directory. It shows the reason when no qualified local library can be opened. For an admitted profile, it mounts the same-build WebKit resources and displays the original iOS Core Capabilities result. Closing the library retires WebKit delivery and drains the original owner. The [iOS Simulator workflow](../.github/workflows/apple-simulator.yml) adds this check with `ios_application` or a `test/apple-simulator-product-*` candidate. It keeps the host XCTest run and the installed linked fixture, then separately installs the UIKit application on the same owned device. Its receipts must show both real windows, the original navigation and Core result, lease exclusion, button-driven drain, lease reacquisition and process exit. Device installation and author writes remain separate acceptance work.
+
 Formal Darwin/iOS write and recovery qualification, the common Host C ABI, system file capabilities, macOS sandboxed XPC frozen workers, iOS WebContent/Wasm Engine, application lifecycle/input preservation, notifications and distribution installation remain open. An external picker or bookmark grants access to a particular file. Core qualifies its physical identity and transaction backend separately. Preserve originals and use original-operation records for imports and exports. Undelivered capabilities must not appear available.
 
 ## APFS storage probe

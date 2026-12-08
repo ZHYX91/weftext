@@ -26,7 +26,7 @@ CAPABILITIES = frozenset({"ordinaryFiles", "folderNodes", "sourceEditing", "boun
 IDENTITIES = ("requestId", "ownerId", "ownerGeneration", "surfaceId", "surfaceEpoch")
 
 
-def build_fixture(run, package, env, command):
+def build_fixture(run, package, env, command, *, include_application=False):
     """Build against the original checkout and the run's frozen Swift sources."""
     base = run / "linked-simulator"
     base.mkdir()
@@ -91,8 +91,13 @@ def build_fixture(run, package, env, command):
     if bundled_frontend() != frontend:
         raise ValueError("Original embedded frontend changed during linked Simulator build")
     version = tomllib.loads((ROOT / "crates/weftext-app/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-    return {"bundle": bundle, "app": str(app), "exe": digest(executable), "machO": observed, "appVersion": version,
-            "frontend": digest(manifest), "rustArchive": digest(archive)}
+    result = {"bundle": bundle, "app": str(app), "exe": digest(executable), "machO": observed, "appVersion": version,
+              "frontend": digest(manifest), "rustArchive": digest(archive)}
+    if include_application:
+        from apple_ios_application import build_application
+        result["application"] = build_application(run, package, env, build_env, target_env, command, host, target,
+                                                    frontend, version, qualification=True)
+    return result
 
 
 def owned_container(text, udid, suffix=None):

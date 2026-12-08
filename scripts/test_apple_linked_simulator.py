@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from apple import build
+from apple_ios_application import read_event
 from apple_linked_simulator import CAPABILITIES, IDENTITIES, launch_pid, owned_container, qualify_application_receipt
 from apple_rust_bridge import compiled_object
 
@@ -14,6 +15,21 @@ class LinkedSimulatorEvidence(unittest.TestCase):
     def test_settled_profile_requires_the_owned_simulator_path(self):
         with self.assertRaisesRegex(ValueError, "original owned Simulator"):
             build(Path("unused"), Path("unused"), settled_profile_probe=True)
+        with self.assertRaisesRegex(ValueError, "original owned Simulator"):
+            build(Path("unused"), Path("unused"), ios_application=True)
+
+    def test_uikit_product_receipt_requires_the_original_process_and_challenge(self):
+        expected = {"pid": 742, "bundle": "org.weftext.qa.ios.fixture", "nonce": "current", "executable": "/original/Weftext"}
+        with tempfile.TemporaryDirectory() as output:
+            root = Path(output)
+            path = root / "weftext-ios-current-verified.json"
+            verified = {**expected, "event": "verified", "visible": True}
+            path.write_text(json.dumps(verified), encoding="utf-8")
+            self.assertEqual(read_event(root, "current", "verified", expected), (verified, path.read_bytes()))
+            for change in ({"pid": 744}, {"nonce": "previous"}, {"executable": "/replacement/Weftext"}, {"event": "drain"}):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "another process, bundle or challenge"):
+                    path.write_text(json.dumps({**verified, **change}), encoding="utf-8")
+                    read_event(root, "current", "verified", expected)
 
     def test_linked_executable_uses_the_selected_simulator_mach_o_cpu_and_platform(self):
         command = struct.pack("<6I", 0x32, 24, 7, 16 << 16, 0, 0)

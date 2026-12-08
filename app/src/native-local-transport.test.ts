@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "./api-error";
-import { isAppleSettledProfileEntry, isLinuxControlledViewer, isMacOSSettledProfileResponse, nativeLocalTransport } from "./native-local-transport";
+import { isAppleSettledProfileEntry, isLinuxControlledViewer, isAppleSettledProfileResponse, nativeLocalTransport } from "./native-local-transport";
 import { submitOriginal, TerminatedAttempt } from "./original-operation";
 
 const owner = {
@@ -89,7 +89,7 @@ test("the Apple settled-profile entry requires an exact Capabilities-only bundle
     await nativeWindow(apple, { weftextNative: port }, async ({ api }) => {
         assert.equal(isAppleSettledProfileEntry(), true);
         assert.deepEqual(requests, []);
-        assert.equal(isMacOSSettledProfileResponse(await api("/api/bootstrap")), true);
+        assert.equal(isAppleSettledProfileResponse(await api("/api/bootstrap")), true);
         assert.deepEqual(requests, ["capabilities"]);
     });
     for (const [address, bridge] of [[apple, { ...port, localContract: nativeContract }],
@@ -98,9 +98,10 @@ test("the Apple settled-profile entry requires an exact Capabilities-only bundle
         Object.assign(view, { top: view });
         assert.equal(isAppleSettledProfileEntry(view), false);
     }
-    assert.equal(isMacOSSettledProfileResponse({ ...bootstrap, platform: "ios" }), false);
-    assert.equal(isMacOSSettledProfileResponse({ ...bootstrap, capabilities: { ...bootstrap.capabilities, sourceEditing: true } }), false);
-    assert.equal(isMacOSSettledProfileResponse({ ...bootstrap, initialDocument: {} }), false);
+    assert.equal(isAppleSettledProfileResponse({ ...bootstrap, platform: "ios" }), true);
+    assert.equal(isAppleSettledProfileResponse({ ...bootstrap, platform: "android" }), false);
+    assert.equal(isAppleSettledProfileResponse({ ...bootstrap, capabilities: { ...bootstrap.capabilities, sourceEditing: true } }), false);
+    assert.equal(isAppleSettledProfileResponse({ ...bootstrap, initialDocument: {} }), false);
 });
 
 test("native call availability checks the verified binding and the exact path, kind and method", async () => {

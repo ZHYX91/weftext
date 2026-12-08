@@ -155,7 +155,7 @@ class MacOSApplicationTests(unittest.TestCase):
                 patch.object(app.platform, "machine", return_value="arm64"), \
                 patch.object(app, "run_command", side_effect=command):
             app.build(output, developer, commit, identity)
-        self.assertIn("macos-application", commands["rust-archive"][0])
+        self.assertIn("apple-application", commands["rust-archive"][0])
         self.assertIn("staticlib", commands["rust-archive"][0])
         self.assertIn("native-asset-tool", commands["stage-assets"][0])
         self.assertEqual(commands["swift-link"][1]["SDKROOT"], str(sdk))

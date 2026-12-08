@@ -1,4 +1,4 @@
-//! The AppKit application's existing settled profile under its App Sandbox.
+//! The Apple application's existing settled profile under its App Sandbox.
 use crate::{AppleLocalHostBinding, AppleLocalHostBindingV1};
 use std::{
     ffi::{OsStr, c_int, c_void},
@@ -36,12 +36,12 @@ fn open(support: BorrowedFd<'_>) -> io::Result<Application> {
     })
 }
 
-/// Open the existing profile below the trusted AppKit owner's support descriptor.
+/// Open the existing profile below the trusted application's support descriptor.
 ///
 /// # Safety
 /// A nonnegative descriptor must be live for this synchronous call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weftext_macos_application_open_v1(support: c_int) -> *mut c_void {
+pub unsafe extern "C" fn weftext_apple_application_open_v1(support: c_int) -> *mut c_void {
     if support < 0 {
         return ptr::null_mut();
     }
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn weftext_macos_application_open_v1(support: c_int) -> *m
 /// # Safety
 /// The handle must come from a successful open and stay live through the retain.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weftext_macos_application_binding_v1(
+pub unsafe extern "C" fn weftext_apple_application_binding_v1(
     handle: *const c_void,
 ) -> AppleLocalHostBindingV1 {
     let owner = unsafe { &*handle.cast::<Application>() };
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn weftext_macos_application_binding_v1(
 /// A nonnull handle must be from a successful open. The caller serializes close
 /// and does not borrow the binding during or after a successful close.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weftext_macos_application_close_v1(handle: *mut c_void) -> bool {
+pub unsafe extern "C" fn weftext_apple_application_close_v1(handle: *mut c_void) -> bool {
     let Some(owner) = (unsafe { handle.cast::<Application>().as_ref() }) else {
         return false;
     };

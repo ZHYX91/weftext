@@ -7,6 +7,10 @@ on:
         description: Verify the original iOS App and Core Capabilities under its APFS lease
         type: boolean
         default: false
+      ios_application:
+        description: Also qualify the installed UIKit application and its native window
+        type: boolean
+        default: false
   push:
     branches: ['test/apple-simulator-*']
 
@@ -25,7 +29,8 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: '1'
-      WEFTEXT_SETTLED_SIMULATOR_PROFILE: ${{ inputs.settled_profile_probe || startsWith(github.ref, 'refs/heads/test/apple-simulator-linked-settled-') }}
+      WEFTEXT_SETTLED_SIMULATOR_PROFILE: ${{ inputs.settled_profile_probe || inputs.ios_application || startsWith(github.ref, 'refs/heads/test/apple-simulator-linked-settled-') || startsWith(github.ref, 'refs/heads/test/apple-simulator-product-') }}
+      WEFTEXT_IOS_APPLICATION: ${{ inputs.ios_application || startsWith(github.ref, 'refs/heads/test/apple-simulator-product-') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -48,6 +53,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           args=(--run-simulator-tests)
           if [[ "$WEFTEXT_SETTLED_SIMULATOR_PROFILE" == true ]]; then args+=(--run-settled-profile-probe); fi
+          if [[ "$WEFTEXT_IOS_APPLICATION" == true ]]; then args+=(--run-ios-application); fi
           python scripts/apple.py build --state-root "$RUNNER_TEMP/weftext-apple-simulator-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --developer-dir "$DEVELOPER_DIR" "${args[@]}"
       - run: python scripts/check_ci_checkout.py
       - name: Preserve original Simulator records
@@ -61,5 +67,6 @@ jobs:
             ${{ runner.temp }}/weftext-apple-simulator-${{ github.run_id }}-${{ github.run_attempt }}/**/roles/*
             ${{ runner.temp }}/weftext-apple-simulator-${{ github.run_id }}-${{ github.run_attempt }}/**/linked-simulator/*.json
             ${{ runner.temp }}/weftext-apple-simulator-${{ github.run_id }}-${{ github.run_attempt }}/**/linked-simulator/WeftextLinkedProfileProbe.app/*
+            ${{ runner.temp }}/weftext-apple-simulator-${{ github.run_id }}-${{ github.run_attempt }}/**/ios-application/*.json
           if-no-files-found: error
           retention-days: 7
