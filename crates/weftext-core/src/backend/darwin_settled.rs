@@ -1,4 +1,4 @@
-//! Capabilities-only access to an original leased, empty-journal macOS profile.
+//! Capabilities-only access to an original leased, empty-journal Apple profile.
 use super::{BoundFile, EntryMetadata, FileIdentity, SizedDirectoryEntries};
 use crate::{CoreError, PRIVATE_PROFILE_DIRECTORIES, Result};
 use std::collections::BTreeMap;

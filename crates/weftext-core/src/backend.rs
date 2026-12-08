@@ -141,8 +141,11 @@ pub struct BackendContext {
     root: std::sync::Arc<platform::ControlledRoot>,
     #[cfg(all(target_os = "android", feature = "android-settled-read"))]
     android: std::sync::Arc<android::settled::SettledRead>,
-    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
-    apple: std::sync::Arc<macos_settled::SettledRead>,
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios"),
+        feature = "apple-settled-read"
+    ))]
+    apple: std::sync::Arc<darwin_settled::SettledRead>,
 }
 impl BackendContext {
     /// The original sealed Linux authority retained by this backend. Consumers
@@ -164,14 +167,20 @@ impl BackendContext {
                 {
                     ancestor.starts_with(self.android.root())
                 }
-                #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+                #[cfg(all(
+                    any(target_os = "macos", target_os = "ios"),
+                    feature = "apple-settled-read"
+                ))]
                 {
                     ancestor.starts_with(self.apple.root())
                 }
                 #[cfg(not(any(
                     target_os = "linux",
                     all(target_os = "android", feature = "android-settled-read"),
-                    all(target_os = "macos", feature = "apple-settled-read")
+                    all(
+                        any(target_os = "macos", target_os = "ios"),
+                        feature = "apple-settled-read"
+                    )
                 )))]
                 {
                     let _ = ancestor;
@@ -340,14 +349,20 @@ impl BackendContext {
         self.android.read_original_source(path, root)
     }
 
-    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios"),
+        feature = "apple-settled-read"
+    ))]
     pub(crate) fn apple_settled(original: weftext_enrollment::DarwinApfsReadLease) -> Result<Self> {
         Ok(Self {
-            apple: std::sync::Arc::new(macos_settled::SettledRead::admit(original)?),
+            apple: std::sync::Arc::new(darwin_settled::SettledRead::admit(original)?),
         })
     }
 
-    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios"),
+        feature = "apple-settled-read"
+    ))]
     pub(crate) fn apple_profile_coordinates(&self) -> &Path {
         self.apple.root()
     }
@@ -359,12 +374,18 @@ impl BackendContext {
         }
         #[cfg(all(target_os = "android", feature = "android-settled-read"))]
         self.android.check_path(path)?;
-        #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        ))]
         self.apple.check_path(path)?;
         #[cfg(not(any(
             target_os = "linux",
             all(target_os = "android", feature = "android-settled-read"),
-            all(target_os = "macos", feature = "apple-settled-read")
+            all(
+                any(target_os = "macos", target_os = "ios"),
+                feature = "apple-settled-read"
+            )
         )))]
         {
             let _ = path;
@@ -381,14 +402,20 @@ impl BackendContext {
         {
             Err(android::settled::read_scope())
         }
-        #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        ))]
         {
-            Err(macos_settled::read_scope())
+            Err(darwin_settled::read_scope())
         }
         #[cfg(not(any(
             target_os = "linux",
             all(target_os = "android", feature = "android-settled-read"),
-            all(target_os = "macos", feature = "apple-settled-read")
+            all(
+                any(target_os = "macos", target_os = "ios"),
+                feature = "apple-settled-read"
+            )
         )))]
         {
             Ok(std::fs::create_dir_all(path)?)
@@ -2294,24 +2321,36 @@ mod platform;
 #[cfg(target_os = "android")]
 pub mod android;
 
-#[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
-mod macos_settled;
+#[cfg(all(
+    any(target_os = "macos", target_os = "ios"),
+    feature = "apple-settled-read"
+))]
+mod darwin_settled;
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     #[cfg(all(target_os = "android", feature = "android-settled-read"))]
     pub(crate) use super::android::settled::ParentGuard;
-    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
-    pub(crate) use super::macos_settled::ParentGuard;
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios"),
+        feature = "apple-settled-read"
+    ))]
+    pub(crate) use super::darwin_settled::ParentGuard;
     use super::*;
     #[cfg(not(any(
         all(target_os = "android", feature = "android-settled-read"),
-        all(target_os = "macos", feature = "apple-settled-read")
+        all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        )
     )))]
     pub(crate) struct ParentGuard;
     #[cfg(not(any(
         all(target_os = "android", feature = "android-settled-read"),
-        all(target_os = "macos", feature = "apple-settled-read")
+        all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        )
     )))]
     impl ParentGuard {
         pub fn directory_entries(

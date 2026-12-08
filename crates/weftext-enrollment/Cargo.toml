@@ -8,7 +8,10 @@ license = "AGPL-3.0-or-later"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+[features]
+apple-apfs-read = []
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]

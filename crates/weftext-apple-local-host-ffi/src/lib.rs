@@ -6,6 +6,9 @@ use weftext_app::local_service::native::{
     DispatchError, NativeLocalHost, NativeReply, NativeSurface,
 };
 
+#[cfg(all(target_os = "macos", feature = "macos-application"))]
+mod macos_application;
+
 const ABI_VERSION: u32 = 1;
 
 #[repr(i32)]

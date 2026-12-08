@@ -47,6 +47,6 @@ public final class AppleApplicationSupportRoot {
 
     /// The descriptor remains borrowed and must stay within the native call.
     func withDescriptor<T>(_ body: (Int32) throws -> T) rethrows -> T {
-        try body(descriptor)
+        try withExtendedLifetime(self) { try body(descriptor) }
     }
 }

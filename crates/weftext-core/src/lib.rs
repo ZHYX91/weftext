@@ -5,7 +5,10 @@ pub use author_order::{
     NavigationOrderMember, NavigationOrderSnapshot, navigation_orders_changed,
     validate_workspace_settings,
 };
-#[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+#[cfg(all(
+    any(target_os = "macos", target_os = "ios"),
+    feature = "apple-settled-read"
+))]
 pub use weftext_enrollment::DarwinApfsReadLease;
 mod capture_draft;
 mod compile_dependencies;
@@ -661,7 +664,10 @@ enum ProfileAdmission<'a> {
     },
     #[cfg(any(
         all(target_os = "android", feature = "android-settled-read"),
-        all(target_os = "macos", feature = "apple-settled-read")
+        all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        )
     ))]
     SettledRead,
 }
@@ -784,7 +790,10 @@ impl Core {
     }
 
     /// Open the original app-private APFS profile under its already-held lease.
-    #[cfg(all(target_os = "macos", feature = "apple-settled-read"))]
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios"),
+        feature = "apple-settled-read"
+    ))]
     pub fn open_apple_settled(original: DarwinApfsReadLease) -> Result<(Self, PathBuf)> {
         let backend = BackendContext::apple_settled(original)?;
         let path = backend.apple_profile_coordinates().to_path_buf();
@@ -795,7 +804,10 @@ impl Core {
     /// Recheck the descriptor-bound cut before accepting a settled bootstrap.
     #[cfg(any(
         all(target_os = "android", feature = "android-settled-read"),
-        all(target_os = "macos", feature = "apple-settled-read")
+        all(
+            any(target_os = "macos", target_os = "ios"),
+            feature = "apple-settled-read"
+        )
     ))]
     pub fn verify_settled_profile(&self) -> Result<()> {
         self.backend.check_path(&self.data_dir)
@@ -814,7 +826,10 @@ impl Core {
             } => (Some((physical_identity, device_id)), false, false),
             #[cfg(any(
                 all(target_os = "android", feature = "android-settled-read"),
-                all(target_os = "macos", feature = "apple-settled-read")
+                all(
+                    any(target_os = "macos", target_os = "ios"),
+                    feature = "apple-settled-read"
+                )
             ))]
             ProfileAdmission::SettledRead => (None, false, true),
         };
