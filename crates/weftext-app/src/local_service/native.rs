@@ -325,7 +325,10 @@ impl NativeLocalHost {
     }
 
     /// Bind the probe's original private source to the normal native author surface.
-    #[cfg(all(target_os = "macos", feature = "apple-private-author-probe"))]
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-probe"
+    ))]
     pub async fn open_apple_private_author_probe(
         original: weftext_core::DarwinApfsReadLease,
         operation_id: String,

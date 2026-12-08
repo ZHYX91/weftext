@@ -90,7 +90,10 @@ static FUNCTIONS: Functions = Functions {
     dispatch,
 };
 
-#[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+#[cfg(all(
+    any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+    feature = "apple-private-author-application"
+))]
 static AUTHOR_FUNCTIONS: Functions = Functions {
     issue_surface: issue_author_surface,
     ..FUNCTIONS
@@ -121,7 +124,10 @@ impl AppleLocalHostBinding {
         }
     }
 
-    #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-application"
+    ))]
     fn new_author(owner: Arc<NativeLocalHost>) -> Self {
         Self {
             owner: Arc::into_raw(owner),
@@ -170,7 +176,10 @@ unsafe extern "C" fn issue_surface(
     unsafe { issue(owner, surface, contract, NativeLocalHost::issue_surface) }
 }
 
-#[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+#[cfg(all(
+    any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+    feature = "apple-private-author-application"
+))]
 unsafe extern "C" fn issue_author_surface(
     owner: *const c_void,
     surface: *mut *const c_void,

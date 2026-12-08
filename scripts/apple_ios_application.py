@@ -1,19 +1,22 @@
 """Build and qualify the UIKit product on the already-owned iOS Simulator."""
 from contextlib import contextmanager
+import base64
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
+import stat
 import sys
 import time
 import uuid
 
 from apple import strict_inventory
 from apple_linked_simulator import launch_pid, owned_container
-from apple_macos_application import members, verify_pack
+from apple_macos_application import members, verify_author_journal, verify_pack
 from apple_rust_bridge import CRATE, ROOT, bundled_frontend, compiled_object, digest, original_native_link_flags, sdk_environment
 
 
@@ -22,7 +25,10 @@ PROFILE_DIRECTORIES = ("journal", "drafts", "draft-history", "device-state", "ca
                        "capture-staging/local")
 
 
-def build_application(run, package, env, build_env, target_env, command, host, target, frontend, version, *, qualification):
+def build_application(run, package, env, build_env, target_env, command, host, target, frontend, version, *,
+                      qualification, private_author=False):
+    if private_author and (not qualification or target != "x86_64-apple-ios"):
+        raise ValueError("The private UIKit author requires the disposable Intel Simulator qualification")
     base = run / "ios-application"
     base.mkdir()
     app = base / "Weftext.app"
@@ -51,8 +57,9 @@ def build_application(run, package, env, build_env, target_env, command, host, t
     binding = base / "PackDigest.swift"
     binding.write_text(f'let packagedManifestSHA256 = "{manifest_sha}"\n', encoding="utf-8")
 
+    feature = "apple-private-author-application" if private_author else "apple-application"
     output = command(["rustup", "run", host, "cargo", "rustc", "--locked", "--lib", "--target", target, "-p", CRATE,
-                      "--features", "apple-application", "--crate-type", "staticlib", "--", "--print",
+                      "--features", feature, "--crate-type", "staticlib", "--", "--print",
                       "native-static-libs"], "ios-product-rust", 1800, target_env, ROOT)
     archive = Path(build_env["CARGO_TARGET_DIR"]) / target / "debug" / "libweftext_apple_local_host_ffi.a"
     with archive.open("rb") as original:
@@ -62,6 +69,10 @@ def build_application(run, package, env, build_env, target_env, command, host, t
     shared = package / "Application"
     platform = package / "IOSApp"
     extra = ["-D", "WEFTEXT_IOS_APP_QUALIFICATION", str(platform / "AppQualification.swift")] if qualification else []
+    if private_author:
+        extra.extend(["-D", "WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION",
+                      "-Xcc", "-DWEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION",
+                      str(shared / "PrivateAuthorEditorQualification.swift")])
     command(["/usr/bin/xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "x86_64-apple-ios16.0-simulator",
              "-sdk", target_env["SDKROOT"], "-I", str(sources / "CWeftextAppleLocalHost"), "-parse-as-library",
              "-import-objc-header", str(shared / "application.h"),
@@ -77,7 +88,8 @@ def build_application(run, package, env, build_env, target_env, command, host, t
     if bundled_frontend() != frontend:
         raise ValueError("The same built frontend changed during iOS product linkage")
     built = {"bundle": bundle, "app": str(app), "executable": digest(executable), "machO": role,
-             "manifestSHA256": manifest_sha, "signedMembers": members(app), "qualificationBuild": qualification}
+             "manifestSHA256": manifest_sha, "signedMembers": members(app), "qualificationBuild": qualification,
+             "privateAuthor": private_author}
     (base / "build.json").write_text(json.dumps(built, indent=2) + "\n", encoding="utf-8")
     return built
 
@@ -98,6 +110,72 @@ def read_event(support, nonce, wanted, expected):
             return observed, data
         time.sleep(0.1)
     raise TimeoutError(f"No original UIKit receipt for {wanted}")
+
+
+def verify_author_editor(event, operation, expected_text, *, dirty):
+    if (event.get("operationId") != operation or event.get("visible") is not True
+            or event.get("navigation") != "finished" or event.get("platform") != "ios"
+            or event.get("entry") != "weftext-bundle://app/index.html"
+            or event.get("libraryRejectedBeforeDecode") is not True):
+        raise ValueError("Unexpected authority or scope on the original UIKit author window")
+    editor = event.get("editor", {})
+    if (editor.get("source") != expected_text or editor.get("visible") is not True
+            or editor.get("focused") is not True or editor.get("dirty") is not dirty):
+        raise ValueError("The original UIKit editor did not show the expected focused source")
+
+
+def verify_author_drain(event, source: str):
+    raw = event.get("originalAckBase64")
+    if event.get("confirmed") is not True or not isinstance(raw, str):
+        raise ValueError("UIKit did not retire the author with the original close ACK")
+    ack = strict_inventory(base64.b64decode(raw, validate=True).decode("utf-8"))
+    record_digest = ack.get("recordDigest")
+    if (ack.get("sourceDigest") != hashlib.sha256(source.encode()).hexdigest()
+            or ack.get("evidence") != "authorDraft" or not isinstance(record_digest, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", record_digest)):
+        raise ValueError("UIKit close ACK did not preserve the original unsaved input")
+
+
+def read_author_storage(profile: Path, operation: str, *, journal: bool) -> dict:
+    source = profile / "Ordinary.typ"
+    bucket = profile / "journal" / operation[:2]
+
+    def identity(st):
+        return {"device": st.st_dev, "object": st.st_ino}
+
+    def original_file(path, maximum):
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as opened:
+            before = os.fstat(opened.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > maximum:
+                raise ValueError("Unexpected original private author file")
+            data = opened.read(maximum + 1)
+            after = path.stat(follow_symlinks=False)
+            if (identity(before) != identity(after) or before.st_size != len(data)
+                    or (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns)):
+                raise ValueError("The named original author file changed while reading")
+            return data, identity(before)
+
+    text, leaf = original_file(source, 128)
+    identities = {"source": leaf}
+    for name, folder in (("profile", profile), ("journal", bucket)):
+        original = folder.stat(follow_symlinks=False)
+        if not stat.S_ISDIR(original.st_mode) or original.st_dev != leaf["device"]:
+            raise ValueError("Unexpected private author parent placement")
+        identities[name] = identity(original)
+    evidence = {"operationId": operation, "source": text.decode("utf-8"), "identities": identities}
+    if journal:
+        names = {f"{operation}.{suffix}.json" for suffix in ("plan", "observations", "commit")}
+        if {path.name for path in bucket.iterdir()} != names:
+            raise ValueError("Unexpected files in the original private author journal bucket")
+        evidence["journal"] = {
+            name: base64.b64encode(original_file(bucket / name, 64 * 1024)[0]).decode("ascii")
+            for name in sorted(names)
+        }
+        verify_author_journal(evidence, operation)
+        plan = strict_inventory(base64.b64decode(evidence["journal"][f"{operation}.plan.json"], validate=True).decode("utf-8"))
+        if plan.get("path") != str(source) or plan.get("after") != list(text):
+            raise ValueError("The original Save Plan names different source coordinates or bytes")
+    return evidence
 
 
 def run_application(run, base, udid, fixture, test_env, command, record):
@@ -135,10 +213,13 @@ def run_application(run, base, udid, fixture, test_env, command, record):
     child_env = {**test_env, overlay_key: test_env["TEST_RUNNER_DYLD_FALLBACK_LIBRARY_PATH"]}
 
     @contextmanager
-    def launched(phase):
+    def launched(phase, operation=None):
         nonce = str(uuid.uuid4())
         observed = state[phase] = {"challenge": nonce, "launchAttempted": True, "cleanupUnknown": True}
-        pid = launch_pid(command(base + ["launch", udid, bundle, "--weftext-ios-qualification", nonce],
+        args = ["--weftext-ios-qualification", nonce]
+        if operation is not None:
+            args.extend(["--weftext-ios-private-author", operation])
+        pid = launch_pid(command(base + ["launch", udid, bundle, *args],
                          f"ios-product-{phase}-launch", 60, child_env, run), bundle)
         process = [sys.executable, str(ROOT / "scripts/apple_linked_simulator.py")]
         observed["pid"] = pid
@@ -161,14 +242,44 @@ def run_application(run, base, udid, fixture, test_env, command, record):
                 if original_failure is None:
                     raise
 
-    def accept(nonce, event, expected):
+    def accept(nonce, event, expected, label=None):
+        label = label or event
         value, raw = read_event(support, nonce, event, expected)
         if value["event"] == "failure":
-            (evidence / (event + "-failure.json")).write_bytes(raw)
-            raise ValueError(f"Original UIKit App reported {value.get('reason')}")
-        (evidence / (event + ".json")).write_bytes(raw)
-        state[event] = value
+            with (evidence / (label + "-failure.json")).open("xb") as original:
+                original.write(raw)
+            reason = value.get("reason")
+            explanation = value.get("explanation")
+            raise ValueError(f"Original UIKit App reported {reason}" + (f" ({explanation})" if explanation else ""))
+        with (evidence / (label + ".json")).open("xb") as original:
+            original.write(raw)
+        state[label] = value
         return value
+
+    def send(nonce, action):
+        with (support / f"weftext-ios-{nonce}-{action}.json").open("xb") as signal:
+            signal.write(nonce.encode("ascii"))
+
+    def assert_lease_held(original):
+        try:
+            fcntl.flock(original.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            if error.errno != errno.EWOULDBLOCK:
+                raise
+        else:
+            raise ValueError("The original UIKit App did not hold the synthetic lease")
+
+    def reacquire_lease(original, before):
+        fcntl.flock(original.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        after = lock.stat(follow_symlinks=False)
+        if (before.st_dev, before.st_ino, before.st_size) != (after.st_dev, after.st_ino, after.st_size):
+            raise ValueError("The acquired UIKit lease names another lock object")
+        return {"held": True, "reacquired": True, "device": before.st_dev, "object": before.st_ino}
+
+    def preserve(label, data):
+        with (evidence / f"{label}.json").open("x", encoding="utf-8") as original:
+            json.dump(data, original, indent=2)
+        state[label] = data
 
     with launched("withoutProfile") as (nonce, expected):
         unavailable = accept(nonce, "unavailable", expected)
@@ -186,21 +297,58 @@ def run_application(run, base, udid, fixture, test_env, command, record):
         if (verified.get("visible") is not True or verified.get("navigation") != "finished"
                 or verified.get("entry") != "weftext-bundle://app/index.html" or verified.get("platform") != "ios"):
             raise ValueError("The original UIKit window did not show the iOS Core Capabilities page")
-        try:
-            fcntl.flock(original_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            if error.errno != errno.EWOULDBLOCK:
-                raise
-        else:
-            raise ValueError("The original UIKit App did not hold the synthetic lease")
-        with (support / f"weftext-ios-{nonce}-close.json").open("xb") as signal:
-            signal.write(nonce.encode("ascii"))
+        assert_lease_held(original_lock)
+        send(nonce, "close")
         drained = accept(nonce, "drain", expected)
         if drained.get("confirmed") is not True:
             raise ValueError("The original UIKit owner did not drain")
-        fcntl.flock(original_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        after = lock.stat(follow_symlinks=False)
-        if (before.st_dev, before.st_ino, before.st_size) != (after.st_dev, after.st_ino, after.st_size):
-            raise ValueError("The acquired UIKit lease names another lock object")
-        state["lease"] = {"held": True, "reacquired": True, "device": before.st_dev, "object": before.st_ino}
+        state["lease"] = reacquire_lease(original_lock, before)
+
+    if fixture.get("privateAuthor") is True:
+        operation = str(uuid.uuid4())
+        (profile / "journal" / operation[:2]).mkdir(mode=0o700)
+        source = profile / "Ordinary.typ"
+        with os.fdopen(os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as original:
+            original.write(b"alpha")
+            original.flush()
+            os.fsync(original.fileno())
+        staged = read_author_storage(profile, operation, journal=False)
+        preserve("authorStaged", staged)
+        with launched("privateAuthor", operation) as (nonce, expected), lock.open("rb") as original_lock:
+            before = os.fstat(original_lock.fileno())
+            ready = accept(nonce, "authorReady", expected)
+            verify_author_editor(ready, operation, "alpha", dirty=False)
+            assert_lease_held(original_lock)
+            send(nonce, "author-save")
+            saved = accept(nonce, "authorSaved", expected)
+            if saved.get("operationId") != operation or saved.get("editor", {}).get("dirty") is not False:
+                raise ValueError("The UIKit editor did not confirm the scoped Save")
+            committed = read_author_storage(profile, operation, journal=True)
+            if committed["source"] != "beta" or committed["identities"] != staged["identities"]:
+                raise ValueError("UIKit Save did not retain the original APFS object and new source")
+            preserve("authorCommitted", committed)
+            dirty = accept(nonce, "authorDirty", expected)
+            if (dirty.get("operationId") != operation
+                    or dirty.get("editor", {}).get("source") != "gamma"
+                    or dirty.get("editor", {}).get("dirty") is not True):
+                raise ValueError("The UIKit editor did not retain the subsequent unsaved input")
+            send(nonce, "close")
+            verify_author_drain(accept(nonce, "drain", expected, "authorDrain"), "gamma")
+            state["authorLease"] = reacquire_lease(original_lock, before)
+
+        if read_author_storage(profile, operation, journal=True) != committed:
+            raise ValueError("Closing the UIKit author changed its original committed source or journal")
+        with launched("privateAuthorReopen", operation) as (nonce, expected), lock.open("rb") as original_lock:
+            before = os.fstat(original_lock.fileno())
+            ready = accept(nonce, "authorReady", expected, "authorReopened")
+            verify_author_editor(ready, operation, "gamma", dirty=True)
+            assert_lease_held(original_lock)
+            send(nonce, "close")
+            verify_author_drain(accept(nonce, "drain", expected, "authorReopenedDrain"), "gamma")
+            state["authorReopenedLease"] = reacquire_lease(original_lock, before)
+        final = read_author_storage(profile, operation, journal=True)
+        if final != committed:
+            raise ValueError("Cold UIKit reopen changed the original committed source or journal")
+        preserve("authorFinal", final)
+        state["privateAuthorVerified"] = True
     state["runtimeVerified"] = True

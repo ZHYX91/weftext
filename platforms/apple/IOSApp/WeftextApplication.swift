@@ -76,7 +76,12 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
 
         do {
             let support = try AppleApplicationSupportRoot.currentApplication()
+            #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION && targetEnvironment(simulator)
+            let local = try ApplicationOwner(support: support,
+                                             privateAuthorOperation: IOSApplicationQualification.authorOperation)
+            #else
             let local = try ApplicationOwner(support: support)
+            #endif
             owner = local
             action.setTitle(text("CloseProfile"), for: .normal)
             let surface = NativeWebSurface(host: try local.hostPort(), assets: assets, dataStore: .nonPersistent())
@@ -130,14 +135,20 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
                 switch observation.outcome {
                 case .some(.verified):
                     #if WEFTEXT_IOS_APP_QUALIFICATION
-                    IOSApplicationQualification.verified(window: window, surface: surface, close: action)
+                    if surface.isPrivateAuthor {
+                        #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION && targetEnvironment(simulator)
+                        IOSApplicationQualification.authorVerified(window: window, surface: surface, close: action)
+                        #endif
+                    } else {
+                        IOSApplicationQualification.verified(window: window, surface: surface, close: action)
+                    }
                     #endif
                     return
                 case .some(.failed): throw StartupFailure.frontend
                 case .some(_): observation = PageObservation()
                 case .none: break
                 }
-                if !observation.started { observation.observe(view) }
+                if !observation.started { observation.observe(view, privateAuthor: surface.isPrivateAuthor) }
             }
             try await Task.sleep(nanoseconds: 150_000_000)
         }
@@ -154,11 +165,26 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
         guard let owner, !closing else { return }
         closing = true
         startup?.cancel()
-        surface?.retire()
-        surface = nil
         action.isEnabled = false
-        showStatus("ClosingProfile")
         Task {
+            let authorACK: Data?
+            if owner.privateAuthorOperation != nil {
+                // UIKit's button and background closure both require the
+                // current WebKit author cut before detaching its delivery.
+                guard let surface, let receipt = await surface.confirmAuthorClose() else {
+                    closing = false
+                    action.isEnabled = true
+                    reportFailure("authorCloseUnconfirmed")
+                    endBackgroundTask()
+                    return
+                }
+                authorACK = receipt
+            } else {
+                authorACK = nil
+            }
+            surface?.retire()
+            surface = nil
+            showStatus("ClosingProfile")
             let drained = await owner.finish()
             if drained {
                 self.owner = nil
@@ -168,7 +194,9 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
             closing = false
             action.isEnabled = true
             #if WEFTEXT_IOS_APP_QUALIFICATION
-            IOSApplicationQualification.report("drain", ["confirmed": drained])
+            var evidence: [String: Any] = ["confirmed": drained]
+            if let authorACK { evidence["originalAckBase64"] = authorACK.base64EncodedString() }
+            IOSApplicationQualification.report("drain", evidence)
             #endif
             endBackgroundTask()
         }

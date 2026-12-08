@@ -31,6 +31,7 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
       WEFTEXT_SETTLED_SIMULATOR_PROFILE: ${{ inputs.settled_profile_probe || inputs.ios_application || startsWith(github.ref, 'refs/heads/test/apple-simulator-linked-settled-') || startsWith(github.ref, 'refs/heads/test/apple-simulator-product-') }}
       WEFTEXT_IOS_APPLICATION: ${{ inputs.ios_application || startsWith(github.ref, 'refs/heads/test/apple-simulator-product-') }}
+      WEFTEXT_IOS_PRIVATE_AUTHOR: ${{ startsWith(github.ref, 'refs/heads/test/apple-simulator-product-author-') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -54,6 +55,7 @@ jobs:
           args=(--run-simulator-tests)
           if [[ "$WEFTEXT_SETTLED_SIMULATOR_PROFILE" == true ]]; then args+=(--run-settled-profile-probe); fi
           if [[ "$WEFTEXT_IOS_APPLICATION" == true ]]; then args+=(--run-ios-application); fi
+          if [[ "$WEFTEXT_IOS_PRIVATE_AUTHOR" == true ]]; then args+=(--run-ios-private-author); fi
           python scripts/apple.py build --state-root "$RUNNER_TEMP/weftext-apple-simulator-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --developer-dir "$DEVELOPER_DIR" "${args[@]}"
       - run: python scripts/check_ci_checkout.py
       - name: Preserve original Simulator records

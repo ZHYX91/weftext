@@ -47,7 +47,8 @@ def static_check() -> None:
                 "Tests/WeftextAppleHostTests/WebKitCallbackWaiterTests.swift",
                 "HarnessTests/test_simulator.py", "StorageProbe/main.c",
                 "LinkProbe/SimulatorLinkedProfileApplication.swift", "LinkProbe/ios_settled_profile_probe.h",
-                "Application/application.h", "Application/SettledApplication.swift", "IOSApp/WeftextApplication.swift",
+                "Application/application.h", "Application/SettledApplication.swift",
+                "Application/PrivateAuthorEditorQualification.swift", "IOSApp/WeftextApplication.swift",
                 "IOSApp/AppQualification.swift", "IOSApp/en.lproj/Localizable.strings", "IOSApp/zh-Hans.lproj/Localizable.strings"]
     for relative in required:
         if not (PACKAGE / relative).is_file():
@@ -553,7 +554,8 @@ def freeze_roles(run: Path, package: Path, env: dict[str, str], record: dict,
 
 
 def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False,
-          settled_profile_probe: bool = False, ios_application: bool = False) -> int:
+          settled_profile_probe: bool = False, ios_application: bool = False, ios_private_author: bool = False) -> int:
+    ios_application = ios_application or ios_private_author
     settled_profile_probe = settled_profile_probe or ios_application
     if settled_profile_probe and not simulator_tests:
         raise ValueError("The settled profile probe needs the same original owned Simulator run")
@@ -592,7 +594,7 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False,
               "sources": before, "sourceSnapshot": str(package_input), "developerDirectory": str(developer_dir),
               "commands": [], "runtimeValidated": False, "productValidated": False,
               "simulatorTestsRequested": simulator_tests, "settledProfileProbeRequested": settled_profile_probe,
-              "iosApplicationRequested": ios_application}
+              "iosApplicationRequested": ios_application, "iosPrivateAuthorRequested": ios_private_author}
     save(run, record)
     print(run, flush=True)
     try:
@@ -640,7 +642,8 @@ def build(state_root: Path, developer_dir: Path, simulator_tests: bool = False,
                 def linked_command(argv, label, timeout, command_env, cwd):
                     return run_command(argv, run, label, command_env, timeout, record, cwd)
 
-                linked = build_fixture(run, package_input, env, linked_command, include_application=ios_application)
+                linked = build_fixture(run, package_input, env, linked_command,
+                                       include_application=ios_application, private_author=ios_private_author)
                 application = linked.pop("application", None)
                 record["linkedSimulatorFixture"] = {**linked, "launchAttempted": False, "cleanupUnknown": False}
                 save(run, record)
@@ -752,6 +755,8 @@ def main() -> int:
                                 help="Run the installed iOS App/Core read-only fixture on that same Simulator")
     compile_parser.add_argument("--run-ios-application", action="store_true",
                                 help="Also install and qualify the UIKit app using the same Simulator and frontend")
+    compile_parser.add_argument("--run-ios-private-author", action="store_true",
+                                help="Also exercise the scoped UIKit author on that same owned Simulator")
     probe_parser = commands.add_parser("probe-apfs", help="Observe storage primitives on an actual APFS volume")
     probe_parser.add_argument("--state-root", type=Path, required=True, help="Fresh absolute output directory")
     probe_parser.add_argument("--developer-dir", type=Path, required=True)
@@ -772,7 +777,7 @@ def main() -> int:
         if args.command == "probe-apfs":
             return probe_apfs(args.state_root, args.developer_dir)
         return build(args.state_root, args.developer_dir, args.run_simulator_tests, args.run_settled_profile_probe,
-                     args.run_ios_application)
+                     args.run_ios_application, args.run_ios_private_author)
     finally:
         for value, handler in previous.items():
             signal.signal(value, handler)

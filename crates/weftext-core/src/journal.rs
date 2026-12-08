@@ -959,10 +959,12 @@ impl Core {
     }
     pub(crate) fn read_original_file_save_plan(&self, expected: &Plan) -> Result<Plan> {
         let path = self.journal_path(&expected.operation_id, "plan");
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if self.backend.author_fixture().is_some() {
             return self.decode_original_file_save_plan(
@@ -1583,10 +1585,12 @@ impl Core {
                 return Ok(info);
             }
         };
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if let Some((bytes, stamp)) = guard.read_fixture_source()? {
             return Ok(Self::observe_recovery_source(plan, bytes, stamp.identity));
@@ -1871,10 +1875,12 @@ fn publish_private_record(
     bytes: &[u8],
 ) -> Result<()> {
     let temporary = private_record_stage_path(path);
-    #[cfg(all(
-        any(test, feature = "apple-private-author-probe"),
-        target_os = "macos",
-        feature = "apple-settled-read"
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
     ))]
     if let Some(fixture) = backend.author_fixture() {
         return fixture.publish_fixture_journal(path, &temporary, bytes);

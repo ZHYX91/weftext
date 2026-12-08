@@ -1,12 +1,14 @@
 import base64
+import hashlib
 import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from apple import build
-from apple_ios_application import read_event
+from apple_ios_application import build_application, read_event, verify_author_drain, verify_author_editor
 from apple_linked_simulator import CAPABILITIES, IDENTITIES, launch_pid, owned_container, qualify_application_receipt
 from apple_rust_bridge import compiled_object
 
@@ -17,6 +19,78 @@ class LinkedSimulatorEvidence(unittest.TestCase):
             build(Path("unused"), Path("unused"), settled_profile_probe=True)
         with self.assertRaisesRegex(ValueError, "original owned Simulator"):
             build(Path("unused"), Path("unused"), ios_application=True)
+        with self.assertRaisesRegex(ValueError, "original owned Simulator"):
+            build(Path("unused"), Path("unused"), ios_private_author=True)
+
+    def test_private_uikit_author_links_only_the_disposable_simulator_target(self):
+        for target, qualification in (("x86_64-apple-ios", False), ("aarch64-apple-ios", True)):
+            with self.subTest(target=target, qualification=qualification):
+                with self.assertRaisesRegex(ValueError, "disposable Intel Simulator"):
+                    build_application(None, None, None, None, None, None, None, target, None, None,
+                                      qualification=qualification, private_author=True)
+
+    def test_only_private_uikit_links_shared_editor_qualification_from_frozen_sources(self):
+        package = Path(__file__).resolve().parents[1] / "platforms" / "apple"
+        target = "x86_64-apple-ios"
+        for private in (False, True):
+            with self.subTest(private=private), tempfile.TemporaryDirectory() as temporary:
+                run = Path(temporary).resolve()
+                build_env = {"CARGO_TARGET_DIR": str(run / "target")}
+                calls = {}
+
+                def execute(argv, label, timeout, env, cwd):
+                    calls[label] = argv
+                    if label == "ios-product-assets-sdk":
+                        return str(run)
+                    if label == "ios-product-assets":
+                        pack = Path(argv[-1])
+                        pack.mkdir()
+                        raw = b"{}"
+                        (pack / "manifest.json").write_bytes(raw)
+                        return hashlib.sha256(raw).hexdigest()
+                    if label == "ios-product-rust":
+                        archive = run / "target" / target / "debug" / "libweftext_apple_local_host_ffi.a"
+                        archive.parent.mkdir(parents=True)
+                        archive.write_bytes(b"!<arch>\n")
+                        return "note: native-static-libs: -lSystem"
+                    if label == "ios-product-swift":
+                        Path(argv[-1]).write_bytes(b"portable fixture executable")
+                    return ""
+
+                with patch("apple_ios_application.sdk_environment", return_value={}), \
+                        patch("apple_ios_application.verify_pack"), \
+                        patch("apple_ios_application.compiled_object", return_value={}), \
+                        patch("apple_ios_application.bundled_frontend", return_value={}):
+                    build_application(run, package, {"DEVELOPER_DIR": str(run)}, build_env, {"SDKROOT": str(run)},
+                                      execute, "host", target, {}, "0.7.0", qualification=True, private_author=private)
+                swift = calls["ios-product-swift"]
+                frozen_editor = str(package / "Application" / "PrivateAuthorEditorQualification.swift")
+                self.assertEqual(frozen_editor in swift, private)
+                self.assertEqual("WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION" in swift, private)
+                rust = calls["ios-product-rust"]
+                feature = "apple-private-author-application" if private else "apple-application"
+                self.assertEqual(rust[rust.index("--features") + 1], feature)
+
+    def test_private_uikit_author_requires_focused_original_source_and_raw_close_ack(self):
+        original = {"operationId": "original", "visible": True, "navigation": "finished", "platform": "ios",
+                    "entry": "weftext-bundle://app/index.html", "libraryRejectedBeforeDecode": True,
+                    "editor": {"source": "gamma", "visible": True, "focused": True, "dirty": True}}
+        verify_author_editor(original, "original", "gamma", dirty=True)
+        for override in ({"operationId": "other"}, {"platform": "macos"}, {"libraryRejectedBeforeDecode": False}):
+            with self.subTest(override=override), self.assertRaisesRegex(ValueError, "Unexpected authority"):
+                verify_author_editor({**original, **override}, "original", "gamma", dirty=True)
+        with self.assertRaisesRegex(ValueError, "expected focused source"):
+            verify_author_editor(original, "original", "beta", dirty=True)
+        with self.assertRaisesRegex(ValueError, "expected focused source"):
+            verify_author_editor(original, "original", "gamma", dirty=False)
+
+        ack = {"sourceDigest": hashlib.sha256(b"gamma").hexdigest(), "evidence": "authorDraft", "recordDigest": "a" * 64}
+        event = {"confirmed": True, "originalAckBase64": base64.b64encode(json.dumps(ack).encode()).decode("ascii")}
+        verify_author_drain(event, "gamma")
+        with self.assertRaisesRegex(ValueError, "original unsaved input"):
+            verify_author_drain(event, "beta")
+        with self.assertRaisesRegex(ValueError, "original close ACK"):
+            verify_author_drain({"confirmed": True}, "gamma")
 
     def test_uikit_product_receipt_requires_the_original_process_and_challenge(self):
         expected = {"pid": 742, "bundle": "org.weftext.qa.ios.fixture", "nonce": "current", "executable": "/original/Weftext"}

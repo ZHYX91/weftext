@@ -26,8 +26,10 @@ CAPABILITIES = frozenset({"ordinaryFiles", "folderNodes", "sourceEditing", "boun
 IDENTITIES = ("requestId", "ownerId", "ownerGeneration", "surfaceId", "surfaceEpoch")
 
 
-def build_fixture(run, package, env, command, *, include_application=False):
+def build_fixture(run, package, env, command, *, include_application=False, private_author=False):
     """Build against the original checkout and the run's frozen Swift sources."""
+    if private_author and not include_application:
+        raise ValueError("UIKit author qualification requires its original installed application")
     base = run / "linked-simulator"
     base.mkdir()
     app = base / (EXECUTABLE + ".app")
@@ -96,7 +98,7 @@ def build_fixture(run, package, env, command, *, include_application=False):
     if include_application:
         from apple_ios_application import build_application
         result["application"] = build_application(run, package, env, build_env, target_env, command, host, target,
-                                                    frontend, version, qualification=True)
+                                                    frontend, version, qualification=True, private_author=private_author)
     return result
 
 

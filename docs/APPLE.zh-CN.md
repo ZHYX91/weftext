@@ -72,6 +72,8 @@ UIKit 入口从系统授予的 Application Support 目录打开同一种已结�
 
 Darwin／iOS 写入及恢复资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及分发安装仍须验收。外部 picker 或 bookmark 授予具体文件能力。Core 单独核定物理文件身份和事务后端。保留原件，导入和导出使用原操作记录。未交付能力不显示为可用。
 
+候选分支 `test/apple-simulator-product-author-*` 在既有 Simulator 作业中增加应用私有作者探针。已安装的 UIKit App 先完成已结算只读检查，再按同一 APFS 租约规则打开一份合成 Typst 原件。验收用 WebKit 编辑命令和已有保存按钮操作源码。UIKit 的关闭资料库按钮先核对原 Draft ACK，再撤销交付并排空 Core。探针核对已保存正文、原 APFS 对象及同号事务记录，再重启同一 App 读回未保存输入。两次运行都须释放原锁，之后按正式入口退场。该范围覆盖 Simulator 编辑，真机输入和生产作者另行验收。
+
 候选分支 `test/apple-macos-app-author-*` 增加签名事务验收，范围是一份应用私有的普通 Typst 稿件和一个原 Save 操作。实际可见的 AppKit 窗口复用受限源码编辑面。探针使用 WebKit 编辑命令和既有保存按钮，核对资料库请求在解码前被拒，再从 AppKit 关窗入口取得原 Draft ACK。冷开前后核对原正文物理对象和提交记录，并在重开的编辑面读回后续未保存输入。回执单独记录 AppKit 激活与键窗口状态，物理键盘和 Cmd+Q 仍待验。常规 AppKit 与 UIKit 继续使用已结算只读入口。
 
 ## APFS 存储探针

@@ -318,19 +318,23 @@ impl Core {
                     && stamp(&file)? == session.stamp,
             )
         };
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         let qualified = match guard.read_fixture_source()? {
             Some((bytes, observed)) => observed == session.stamp && bytes == session.bytes,
             None => read_author_basis()?,
         };
-        #[cfg(not(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(not(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         )))]
         let qualified = read_author_basis()?;
         if !qualified {
@@ -859,10 +863,12 @@ impl Core {
         let path = self.object_draft_path(identity, &draft.scope)?;
         // Inspect metadata before replacing the one current record.
         let original = self.read_draft_record(&path, &draft.scope, &draft.identity)?;
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if let Some(fixture) = self.backend.author_fixture() {
             return fixture.store_fixture_draft(
@@ -882,10 +888,12 @@ impl Core {
     ) -> Result<Option<(Draft, Vec<u8>)>> {
         #[cfg(all(test, windows))]
         QUALIFIED_DRAFT_READ_CALLS.with(|count| count.set(count.get() + 1));
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if let Some(fixture) = self.backend.author_fixture() {
             return match fixture.read_fixture_draft(path, MAX_DRAFT_RECORD_BYTES) {

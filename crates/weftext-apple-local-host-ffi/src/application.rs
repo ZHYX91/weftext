@@ -14,7 +14,10 @@ use weftext_enrollment::DarwinApfsReadDirectory;
 
 enum Profile {
     Settled,
-    #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-application"
+    ))]
     PrivateAuthor(String),
 }
 
@@ -22,7 +25,10 @@ struct Application {
     binding: AppleLocalHostBinding,
     host: Arc<NativeLocalHost>,
     runtime: Runtime,
-    #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-application"
+    ))]
     author_proof: Option<
         std::sync::Mutex<Option<weftext_app::local_service::native::NativeAuthorCloseProof>>,
     >,
@@ -39,7 +45,10 @@ fn open(support: BorrowedFd<'_>, profile: Profile) -> io::Result<Application> {
         .build()?;
     let host = Arc::new(match &profile {
         Profile::Settled => runtime.block_on(NativeLocalHost::open_apple_settled(original))?,
-        #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+        #[cfg(all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-application"
+        ))]
         Profile::PrivateAuthor(operation) => {
             let source = OsStr::new("Ordinary.typ");
             let identities = original
@@ -53,10 +62,16 @@ fn open(support: BorrowedFd<'_>, profile: Profile) -> io::Result<Application> {
             ))?
         }
     });
-    #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-application"
+    ))]
     let author_proof = matches!(profile, Profile::PrivateAuthor(_)).then(std::sync::Mutex::default);
     let binding = AppleLocalHostBinding::new(host.clone());
-    #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-application"
+    ))]
     let binding = if author_proof.is_some() {
         AppleLocalHostBinding::new_author(host.clone())
     } else {
@@ -66,7 +81,10 @@ fn open(support: BorrowedFd<'_>, profile: Profile) -> io::Result<Application> {
         binding,
         host,
         runtime,
-        #[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+        #[cfg(all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-application"
+        ))]
         author_proof,
     })
 }
@@ -119,7 +137,10 @@ pub unsafe extern "C" fn weftext_apple_application_close_v1(handle: *mut c_void)
     true
 }
 
-#[cfg(all(target_os = "macos", feature = "apple-private-author-application"))]
+#[cfg(all(
+    any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+    feature = "apple-private-author-application"
+))]
 mod author {
     use super::*;
     use crate::{Reply, Status, Surface};

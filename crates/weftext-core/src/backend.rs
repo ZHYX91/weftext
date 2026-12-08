@@ -30,10 +30,12 @@ pub(crate) enum NativeMetadata {
         gid: u32,
         links: u64,
     },
-    #[cfg(all(
-        any(test, feature = "apple-private-author-probe"),
-        target_os = "macos",
-        feature = "apple-settled-read"
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
     ))]
     DarwinApfs,
 }
@@ -275,10 +277,12 @@ impl BackendContext {
     }
     pub(crate) fn read_bytes(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         use std::io::Read;
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if let Some(bytes) = self
             .apple
@@ -315,10 +319,12 @@ impl BackendContext {
 
     pub(crate) fn read_record_prefix(&self, path: &Path, limit: usize) -> Result<Vec<u8>> {
         use std::io::Read;
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if let Some(bytes) = self.apple.read_fixture_record(path, limit)? {
             return Ok(bytes);
@@ -491,10 +497,12 @@ impl BackendContext {
         })
     }
 
-    #[cfg(all(
-        any(test, feature = "apple-private-author-probe"),
-        target_os = "macos",
-        feature = "apple-settled-read"
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
     ))]
     pub(crate) fn apple_author_fixture(
         original: weftext_enrollment::DarwinApfsReadLease,
@@ -515,10 +523,12 @@ impl BackendContext {
         })
     }
 
-    #[cfg(all(
-        any(test, feature = "apple-private-author-probe"),
-        target_os = "macos",
-        feature = "apple-settled-read"
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
     ))]
     pub(crate) fn author_fixture(&self) -> Option<&darwin_settled::SettledRead> {
         self.apple
@@ -561,10 +571,12 @@ impl BackendContext {
     }
     pub(crate) fn create_private_directory(&self, path: &Path) -> Result<()> {
         self.check_path(path)?;
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if self.apple.has_fixture_bucket(path) {
             return Ok(());
@@ -2909,10 +2921,12 @@ pub(crate) use platform::{
 };
 impl ParentGuard {
     pub(crate) fn original_delivery_identity(&self) -> Result<FileIdentity> {
-        #[cfg(all(
-            any(test, feature = "apple-private-author-probe"),
-            target_os = "macos",
-            feature = "apple-settled-read"
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
         ))]
         if let Some((_, observed)) = self.read_fixture_source()? {
             return Ok(observed.identity);
