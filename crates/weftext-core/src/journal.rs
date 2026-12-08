@@ -1538,6 +1538,10 @@ impl Core {
                 return Ok(info);
             }
         };
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some((bytes, identity)) = guard.read_fixture_source()? {
+            return Ok(Self::observe_recovery_source(plan, bytes, identity));
+        }
         let mut file = match guard.open_file(false, false) {
             Ok(f) => f,
             Err(e) if e.code == "missing" && plan.before.is_none() => {
@@ -1552,6 +1556,14 @@ impl Core {
         };
         let bytes = read_source(&mut file)?;
         let identity = stamp(&file)?.identity;
+        Ok(Self::observe_recovery_source(plan, bytes, identity))
+    }
+
+    fn observe_recovery_source(
+        plan: &Plan,
+        bytes: Vec<u8>,
+        identity: FileIdentity,
+    ) -> RecoveryInfo {
         let same_object = plan.identity.as_ref().is_none_or(|i| i == &identity);
         let status = if !same_object {
             "thirdState"
@@ -1562,12 +1574,12 @@ impl Core {
         } else {
             "thirdState"
         };
-        Ok(Self::recovery_info(
+        Self::recovery_info(
             plan,
             status,
             UiMessage::recovery_bytes_observation_only(),
             String::from_utf8(bytes).ok(),
-        ))
+        )
     }
     pub fn resolve_recovery(&mut self, operation_id: &str, action: &str) -> Result<RecoveryInfo> {
         self.check_sync_operation_access(operation_id)?;
@@ -1840,7 +1852,7 @@ fn private_record_stage_path(path: &Path) -> PathBuf {
     path.with_extension(format!("{}.pending", fresh()))
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
 mod apple_private_tests;
 
 #[cfg(test)]

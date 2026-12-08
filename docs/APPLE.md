@@ -94,8 +94,10 @@ Core's durable `darwinApfs` identity carries the qualified volume UUID and full 
 
 Select `core_journal_probe` on manual dispatch or use a `test/apple-apfs-core-*` candidate branch to run this exact Core fixture after the APFS probe passes. The same job uses the original probe directory and Cargo target and preserves Core output with the original fixture archive. The ordinary APFS job has a 15-minute limit. Selecting Core gives the job up to 45 minutes.
 
+The fixture gives Core's startup loader read-only access to the selected APFS journal bucket. Lookup by original operation ID reports the Save as pending. Recovery inspection reads the old source, then reads the new source after synchronization and lease reacquisition. Once the original commit has been published and reopened, the same lookup returns the original receipt. The fixture also checks that its reader refuses to record a recovery decision and that the production App entry rejects a nonempty journal.
+
 ```sh
-WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/absolute/path/to/probe-output" cargo test --locked -p weftext-core --lib \
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/absolute/path/to/probe-output" cargo test --locked -p weftext-core --features apple-settled-read --lib \
   journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen \
   -- --exact --ignored --nocapture
 ```

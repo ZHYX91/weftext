@@ -94,8 +94,10 @@ Core 的持久身份格式用 `darwinApfs` 标签保存经过资格核验的卷 
 
 手动选择 `core_journal_probe` 或使用 `test/apple-apfs-core-*` 候选分支，会在原探针通过后运行这一条 Core 夹具。同一作业沿用原探针的目录和 Cargo target，保留 Core 日志与原夹具归档。普通 APFS 作业为 15 分钟，选中 Core 的作业上限为 45 分钟。
 
+夹具用明确选定的只读资格把原 APFS 日志分桶交给 Core 的启动加载器。Core 按原号报告未决 Save，恢复检查先读到旧正文，正文同步重开后读到新正文。原 commit 发布并重开后，原号查询返回同一保存回执。夹具也验证同一读者拒绝写入恢复决议，生产 App 入口拒绝打开非空日志。
+
 ```sh
-WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-core --lib \
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-core --features apple-settled-read --lib \
   journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen \
   -- --exact --ignored --nocapture
 ```

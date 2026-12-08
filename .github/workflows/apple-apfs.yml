@@ -72,7 +72,7 @@ jobs:
           export WEFTEXT_APFS_PRIVATE_PROFILE_RUN
           export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$output-cargo"
           df -Pk "$CARGO_TARGET_DIR" | tee "$output-core-journal.log"
-          cargo test --locked -p weftext-core --lib \
+          cargo test --locked -p weftext-core --features apple-settled-read --lib \
             journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen \
             -- --exact --ignored --nocapture 2>&1 | tee -a "$output-core-journal.log"
           grep -F 'APFS Core journal original operation ' "$output-core-journal.log"

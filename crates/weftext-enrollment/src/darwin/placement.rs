@@ -2,7 +2,7 @@ use super::{
     DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsReadIdentity,
     qualify_apfs_persistent_identity, qualify_apfs_read_descriptor, require_absent_acl,
 };
-use std::ffi::{CStr, CString, OsStr};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
@@ -313,6 +313,87 @@ impl DarwinApfsReadLease {
         self.verify_private_directory(directory, false)?;
         require_private(&self.support.file, self.uid, 0o700)?;
         let parent = directory.directories.last().expect("nonempty chain");
+        let result = self.read_qualified_leaf(parent, name, maximum_bytes, None)?;
+        self.verify_private_directory(directory, false)?;
+        Ok(result)
+    }
+
+    /// Requalify the retained private profile itself as a persistent parent.
+    pub fn private_profile_identity(&self) -> io::Result<DarwinApfsPersistentIdentity> {
+        self.check()?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let profile = &self.profile.0;
+        let identity =
+            qualify_apfs_persistent_identity(&profile.file, libc::O_RDONLY, profile.identity)?;
+        self.check()?;
+        Ok(identity)
+    }
+
+    /// Read a bounded source directly in the private profile after matching
+    /// the expected original parent and file against read-only descriptors.
+    pub fn read_private_source(
+        &self,
+        name: &OsStr,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        maximum_bytes: usize,
+    ) -> io::Result<Vec<u8>> {
+        if self.private_profile_identity()? != expected.0 {
+            return Err(changed());
+        }
+        let (_, bytes) =
+            self.read_qualified_leaf(&self.profile, name, maximum_bytes, Some(expected))?;
+        self.check()?;
+        Ok(bytes)
+    }
+
+    /// Return a complete, bounded inventory of private directories and regular
+    /// files under this lease. Never follow links or omit an unqualified entry.
+    pub fn private_directory_entries(
+        &self,
+        directory: &DarwinApfsProfileDirectory,
+        maximum_entries: usize,
+    ) -> io::Result<Vec<(OsString, DarwinApfsDescriptorKind)>> {
+        self.verify_private_directory(directory, false)?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let directory_identity = &directory.directories.last().expect("nonempty chain").0;
+        let before = read_stamp(&directory_identity.file.metadata()?);
+        let mut stream = DirectoryEntries::open(&directory_identity.file)?;
+        let mut entries = Vec::new();
+        while let Some((name, kind, observed)) = stream.next()? {
+            if entries.len() == maximum_entries.min(self.directory_entry_budget) {
+                return Err(io::Error::new(
+                    io::ErrorKind::FileTooLarge,
+                    "APFS directory entry budget exhausted",
+                ));
+            }
+            let (kind, mode) = match kind {
+                libc::DT_DIR => (DarwinApfsDescriptorKind::Directory, 0o700),
+                libc::DT_REG => (DarwinApfsDescriptorKind::RegularFile, 0o600),
+                _ => return Err(not_private()),
+            };
+            let name = OsStr::from_bytes(name);
+            let (entry, _) =
+                directory_identity.open_observed(&native_leaf(name)?, kind, observed)?;
+            require_private(&entry, self.uid, mode)?;
+            entries.push((name.to_owned(), kind));
+        }
+        if read_stamp(&directory_identity.file.metadata()?) != before {
+            return Err(changed());
+        }
+        self.verify_private_directory(directory, false)?;
+        Ok(entries)
+    }
+
+    fn read_qualified_leaf(
+        &self,
+        parent: &DarwinApfsReadDirectory,
+        name: &OsStr,
+        maximum_bytes: usize,
+        expected: Option<(DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity)>,
+    ) -> io::Result<(
+        (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        Vec<u8>,
+    )> {
         let leaf = parent.open_leaf(name, self.directory_entry_budget)?;
         let qualify = || {
             require_private(&self.support.file, self.uid, 0o700)?;
@@ -328,11 +409,13 @@ impl DarwinApfsReadLease {
             ))
         };
         let identities = qualify()?;
+        if expected.is_some_and(|expected| expected != identities) {
+            return Err(changed());
+        }
         let bytes = leaf.read_bounded(maximum_bytes)?;
         if qualify()? != identities {
             return Err(changed());
         }
-        self.verify_private_directory(directory, false)?;
         Ok((identities, bytes))
     }
 
@@ -541,11 +624,24 @@ impl Directory {
         if qualify_apfs_read_descriptor(&self.file)? != self.identity {
             return Err(changed());
         }
-        let (entry_kind, flags) = match expected_kind {
-            DarwinApfsDescriptorKind::Directory => (libc::DT_DIR, libc::O_DIRECTORY),
-            DarwinApfsDescriptorKind::RegularFile => (libc::DT_REG, libc::O_NONBLOCK),
+        let entry_kind = match expected_kind {
+            DarwinApfsDescriptorKind::Directory => libc::DT_DIR,
+            DarwinApfsDescriptorKind::RegularFile => libc::DT_REG,
         };
         let observed = exact_entry_id(&self.file, leaf, entry_kind, directory_entry_budget)?;
+        self.open_observed(leaf, expected_kind, observed)
+    }
+
+    fn open_observed(
+        &self,
+        leaf: &CStr,
+        expected_kind: DarwinApfsDescriptorKind,
+        observed: u64,
+    ) -> io::Result<(File, DarwinApfsReadIdentity)> {
+        let flags = match expected_kind {
+            DarwinApfsDescriptorKind::Directory => libc::O_DIRECTORY,
+            DarwinApfsDescriptorKind::RegularFile => libc::O_NONBLOCK,
+        };
         let file = open_relative(&self.file, leaf, flags)?;
         let identity = qualify_apfs_read_descriptor(&file)?;
         if file.metadata()?.dev() != self.device

@@ -41,30 +41,28 @@ fn publish_record(
     )
 }
 
-fn assert_commit_absent(
-    lease: &DarwinApfsReadLease,
-    bucket: &DarwinApfsProfileDirectory,
-    name: &OsStr,
-) {
-    assert_eq!(
-        lease
-            .read_private_record(bucket, name, 65536)
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::NotFound
-    );
+fn open_fixture_core(
+    lease: DarwinApfsReadLease,
+    bucket: &str,
+    source: &OsStr,
+    identities: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+) -> Core {
+    let backend = BackendContext::apple_journal_fixture(lease, bucket, source, identities).unwrap();
+    let profile = backend.apple_profile_coordinates().to_path_buf();
+    Core::open_profile(&profile, backend, ProfileAdmission::SettledRead).unwrap()
 }
 
-fn read_original_source(
-    lease: &DarwinApfsReadLease,
-    name: &OsStr,
-    expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
-) -> Vec<u8> {
-    lease
-        .qualify_existing_file_for_write(name)
-        .unwrap()
-        .with_original_contents(expected, |file| read_source(file))
-        .unwrap()
+fn assert_pending(core: &Core, id: &str, image: &str, bytes: &[u8]) {
+    let status = core.local_operation_status(id).unwrap();
+    assert_eq!(status["operationId"], id);
+    assert_eq!(status["status"], "recoveryPending");
+    let observation = core.inspect_recovery(id).unwrap();
+    assert_eq!(observation.operation_id, id);
+    assert_eq!(observation.status, image);
+    assert_eq!(
+        observation.current_source.as_deref(),
+        Some(std::str::from_utf8(bytes).unwrap())
+    );
 }
 
 #[test]
@@ -78,8 +76,11 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     let support_path = output.join("fixtures").join(format!("core-journal-{id}"));
     let profile_name = OsStr::new("private");
     let profile = support_path.join(profile_name);
-    for path in [&support_path, &profile, &profile.join("journal")] {
+    for path in [&support_path, &profile] {
         create_private_directory(path).unwrap();
+    }
+    for name in PRIVATE_PROFILE_DIRECTORIES {
+        create_private_directory(&profile.join(name)).unwrap();
     }
     let source_name = OsStr::new("Ordinary.typ");
     let source = profile.join(source_name);
@@ -144,17 +145,32 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     assert_eq!(lease().err().unwrap().kind(), io::ErrorKind::WouldBlock);
     drop(writer);
 
-    let reopened = lease().unwrap();
-    let bucket = reopened.open_private_directory(&chain).unwrap();
     let plan_name = plan_path.file_name().unwrap();
     let commit_name = commit_path.file_name().unwrap();
-    let (prepared, actual_plan) = reopened
-        .read_private_record(&bucket, plan_name, 65536)
-        .unwrap();
-    assert_eq!(prepared, original_plan);
-    assert_eq!(actual_plan, plan_bytes);
-    assert_commit_absent(&reopened, &bucket, commit_name);
-    let plan = decode_journal_plan(&plan_path, &actual_plan).unwrap();
+    assert_eq!(
+        Core::open_apple_settled(lease().unwrap())
+            .err()
+            .unwrap()
+            .code,
+        "unsupportedFileSaveEvidence"
+    );
+    let mut core = open_fixture_core(lease().unwrap(), &bucket_name, source_name, source_identity);
+    assert_pending(&core, &id, "before", before);
+    let unknown = format!("{bucket_name}{}", &fresh()[2..]);
+    assert_eq!(
+        core.local_operation_status(&unknown).unwrap()["status"],
+        "unknown"
+    );
+    assert_eq!(
+        core.resolve_recovery(&id, "keepCurrent").unwrap_err().code,
+        "unsupportedPlatform"
+    );
+    assert_pending(&core, &id, "before", before);
+    assert_eq!(lease().err().unwrap().kind(), io::ErrorKind::WouldBlock);
+    let plan = core.operations[&id].clone();
+    assert_eq!(serde_json::to_vec(&plan).unwrap(), plan_bytes);
+    drop(core);
+
     let FileIdentity::DarwinApfs(parent) = &plan.file_save.as_ref().unwrap().parent_identity else {
         panic!("expected the original APFS parent");
     };
@@ -164,12 +180,13 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     let planned_source = (*parent, *leaf);
     assert_eq!(planned_source, source_identity);
 
+    let reopened = lease().unwrap();
     reopened
         .qualify_existing_file_for_write(source_name)
         .unwrap()
         .with_original_contents(planned_source, |file| {
             assert_eq!(read_source(file)?, plan.before.as_deref().unwrap());
-            println!("APFS prepared Plan {id} reopened with original source and absent commit");
+            println!("APFS Core prepared Plan {id}: recovery before and original source verified");
             write_source_contents(file, &plan.after, |file, len| {
                 file.set_len(len)?;
                 file.sync_all()?;
@@ -177,26 +194,26 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
             })
         })
         .unwrap();
-    assert_commit_absent(&reopened, &bucket, commit_name);
     drop(reopened);
+
+    let core = open_fixture_core(lease().unwrap(), &bucket_name, source_name, planned_source);
+    assert_pending(&core, &id, "after", after);
+    assert_eq!(core.commit_sequence_if_present(&id).unwrap(), None);
+    assert_eq!(
+        serde_json::to_vec(&core.operations[&id]).unwrap(),
+        plan_bytes
+    );
+    drop(core);
+    println!("APFS Core synchronized source for {id}: recovery after and no original commit");
 
     let reopened = lease().unwrap();
     let bucket = reopened.open_private_directory(&chain).unwrap();
-    assert_commit_absent(&reopened, &bucket, commit_name);
-    assert_eq!(
-        read_original_source(&reopened, source_name, planned_source),
-        after
-    );
     assert_eq!(
         reopened
             .read_private_record(&bucket, plan_name, 65536)
             .unwrap(),
         (original_plan, plan_bytes.clone())
     );
-    println!(
-        "APFS synchronized source for {id} reopened with original identities and absent commit"
-    );
-
     let commit_bytes = encode_original_commit(&plan, 1, None).unwrap();
     let writer = reopened.into_private_writer().unwrap();
     let original_commit = publish_record(&writer, &bucket, &commit_path, &commit_bytes).unwrap();
@@ -221,14 +238,21 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     assert_eq!(original_commit, published);
     assert_eq!(original_plan.0, original_commit.0);
     assert_eq!(actual, commit_bytes);
-    let commit = decode_original_commit(&plan, &actual).unwrap();
-    assert_eq!(commit.operation_id, id);
-    assert_eq!(commit.commit_sequence, 1);
-    assert_eq!(commit.receipt, plan.receipt);
     assert_eq!(
-        read_original_source(&reopened, source_name, planned_source),
+        reopened
+            .read_private_source(source_name, planned_source, 4096)
+            .unwrap(),
         after
     );
+    drop(reopened);
+
+    let core = open_fixture_core(lease().unwrap(), &bucket_name, source_name, planned_source);
+    let fact = core.local_operation_status(&id).unwrap();
+    assert_eq!(fact["status"], "committed");
+    assert_eq!(fact["operationId"], id);
+    assert_eq!(fact["baseId"], plan.receipt.as_ref().unwrap().base_id);
+    assert_eq!(core.commit_sequence(&id).unwrap(), 1);
+    assert_eq!(core.inspect_recovery(&id).unwrap().status, "committed");
     println!(
         "APFS Core journal original operation {id}: reopened original Plan, updated source and commit; collision preserved original bytes"
     );

@@ -449,6 +449,10 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
     let qualification = lease.qualify_existing_file_for_write(file_name)?;
     assert_eq!(qualification.recheck()?, original_identities);
     assert_eq!(lease.read_leaf(file_name, NEW_BYTES.len())?, NEW_BYTES);
+    assert_eq!(
+        lease.read_private_source(file_name, original_identities, NEW_BYTES.len())?,
+        NEW_BYTES
+    );
     println!(
         "APFS private write qualification reopened the original parent and file: {original_identities:?}"
     );
@@ -464,6 +468,13 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
     let replacement = replacement_qualification.recheck()?;
     assert_eq!(replacement.0, original_identities.0);
     assert_ne!(replacement.1, original_identities.1);
+    assert_eq!(
+        lease
+            .read_private_source(file_name, original_identities, NEW_BYTES.len())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
     assert_eq!(
         replacement_qualification
             .with_original_contents(original_identities, |_| -> io::Result<()> {
@@ -585,6 +596,23 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
     );
     drop(writer);
     let reopened = support.lease_existing_profile(profile_name, ENTRY_LIMIT)?;
+    let journal_read = reopened.open_private_directory(&[OsStr::new("Journal")])?;
+    assert_eq!(
+        reopened
+            .private_directory_entries(&journal_read, 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::FileTooLarge
+    );
+    let mut entries = reopened.private_directory_entries(&journal_read, 2)?;
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        entries,
+        vec![
+            ("00".into(), DarwinApfsDescriptorKind::Directory),
+            ("OriginalBucket".into(), DarwinApfsDescriptorKind::Directory),
+        ]
+    );
     let moved =
         reopened.open_private_directory(&[OsStr::new("Journal"), OsStr::new("OriginalBucket")])?;
     assert_eq!(

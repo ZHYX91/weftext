@@ -6,6 +6,8 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(all(test, target_os = "macos"))]
+use weftext_enrollment::{DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity};
 use weftext_enrollment::{DarwinApfsProfileDirectory, DarwinApfsReadLease};
 use weftext_messages::UiMessage;
 
@@ -13,10 +15,25 @@ pub(crate) struct SettledRead {
     root: PathBuf,
     lease: DarwinApfsReadLease,
     directories: BTreeMap<PathBuf, DarwinApfsProfileDirectory>,
+    #[cfg(all(test, target_os = "macos"))]
+    fixture: Option<JournalFixture>,
+}
+
+#[cfg(all(test, target_os = "macos"))]
+struct JournalFixture {
+    bucket: PathBuf,
+    source: OsString,
+    identities: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
 }
 
 impl SettledRead {
     pub(crate) fn admit(lease: DarwinApfsReadLease) -> Result<Self> {
+        let owner = Self::retain_profile(lease)?;
+        owner.check_path(owner.root())?;
+        Ok(owner)
+    }
+
+    fn retain_profile(lease: DarwinApfsReadLease) -> Result<Self> {
         let root = crate::absolute_path(&lease.profile_coordinates()?)?;
         let directories = PRIVATE_PROFILE_DIRECTORIES
             .into_iter()
@@ -25,13 +42,61 @@ impl SettledRead {
                 Ok((root.join(name), lease.open_private_directory(&components)?))
             })
             .collect::<Result<_>>()?;
-        let owner = Self {
+        Ok(Self {
             root,
             lease,
             directories,
-        };
+            #[cfg(all(test, target_os = "macos"))]
+            fixture: None,
+        })
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn admit_fixture(
+        lease: DarwinApfsReadLease,
+        bucket: &str,
+        source: &OsStr,
+        identities: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+    ) -> Result<Self> {
+        if !crate::journal::valid_journal_bucket(bucket)
+            || Path::new(source).file_name() != Some(source)
+        {
+            return Err(read_scope());
+        }
+        crate::check_typ(Path::new(source))?;
+        let mut owner = Self::retain_profile(lease)?;
+        let coordinates = owner.root.join("journal").join(bucket);
+        let directory = owner
+            .lease
+            .open_private_directory(&[OsStr::new("journal"), OsStr::new(bucket)])?;
+        owner.directories.insert(coordinates.clone(), directory);
+        owner.fixture = Some(JournalFixture {
+            bucket: coordinates,
+            source: source.to_owned(),
+            identities,
+        });
         owner.check_path(owner.root())?;
         Ok(owner)
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn read_fixture_record(&self, path: &Path) -> Result<Option<Vec<u8>>> {
+        let Some(fixture) = &self.fixture else {
+            return Ok(None);
+        };
+        if path.parent() != Some(fixture.bucket.as_path()) {
+            return Ok(None);
+        }
+        self.check_path(path)?;
+        let name = path.file_name().ok_or_else(read_scope)?;
+        let directory = self
+            .directories
+            .get(&fixture.bucket)
+            .ok_or_else(read_scope)?;
+        let (_, bytes) =
+            self.lease
+                .read_private_record(directory, name, 8 * crate::MAX_SOURCE_BYTES + 65536)?;
+        Ok(Some(bytes))
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -62,7 +127,10 @@ impl SettledRead {
             return Err(read_scope());
         }
         for (coordinate, directory) in &self.directories {
-            self.lease.verify_private_directory(directory, self.is_journal(coordinate))
+            self.lease.verify_private_directory(
+                directory,
+                self.is_journal(coordinate) && self.requires_empty_journal(),
+            )
                 .map_err(|error| {
                     if error.kind() == std::io::ErrorKind::DirectoryNotEmpty {
                         return CoreError::new(
@@ -79,6 +147,14 @@ impl SettledRead {
     fn is_journal(&self, coordinates: &Path) -> bool {
         coordinates.parent() == Some(self.root())
             && coordinates.file_name() == Some(OsStr::new("journal"))
+    }
+
+    fn requires_empty_journal(&self) -> bool {
+        #[cfg(all(test, target_os = "macos"))]
+        if self.fixture.is_some() {
+            return false;
+        }
+        true
     }
 }
 
@@ -104,7 +180,46 @@ impl ParentGuard {
         })
     }
 
-    pub fn directory_entries(&self, _: usize) -> Result<(Vec<(OsString, EntryMetadata)>, bool)> {
+    pub fn directory_entries(
+        &self,
+        _limit: usize,
+    ) -> Result<(Vec<(OsString, EntryMetadata)>, bool)> {
+        #[cfg(all(test, target_os = "macos"))]
+        if let Some(fixture) = &self.owner.fixture
+            && (self.owner.is_journal(&self.coordinates) || self.coordinates == fixture.bucket)
+        {
+            use super::{EntryKind, NativeMetadata};
+            self.owner.check_path(&self.coordinates)?;
+            let directory = self
+                .owner
+                .directories
+                .get(&self.coordinates)
+                .ok_or_else(read_scope)?;
+            let entries = self
+                .owner
+                .lease
+                .private_directory_entries(directory, _limit)?;
+            return Ok((
+                entries
+                    .into_iter()
+                    .map(|(name, kind)| {
+                        let kind = match kind {
+                            DarwinApfsDescriptorKind::Directory => EntryKind::Directory,
+                            DarwinApfsDescriptorKind::RegularFile => EntryKind::File,
+                        };
+                        (
+                            name,
+                            EntryMetadata {
+                                kind,
+                                qualified: true,
+                                native: NativeMetadata::DarwinApfs,
+                            },
+                        )
+                    })
+                    .collect(),
+                true,
+            ));
+        }
         if !self.owner.is_journal(&self.coordinates) {
             return Err(read_scope());
         }
@@ -156,7 +271,39 @@ impl ParentGuard {
     }
 
     pub fn directory_identity(&self) -> Result<FileIdentity> {
+        #[cfg(all(test, target_os = "macos"))]
+        if self.fixture_source().is_some() {
+            self.owner.check_path(&self.coordinates)?;
+            return Ok(FileIdentity::DarwinApfs(
+                self.owner.lease.private_profile_identity()?,
+            ));
+        }
         Err(read_scope())
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    fn fixture_source(&self) -> Option<&JournalFixture> {
+        self.owner
+            .fixture
+            .as_ref()
+            .filter(|fixture| self.coordinates == self.owner.root() && self.leaf == fixture.source)
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn read_fixture_source(&self) -> Result<Option<(Vec<u8>, FileIdentity)>> {
+        let Some(fixture) = self.fixture_source() else {
+            return Ok(None);
+        };
+        self.owner.check_path(&self.coordinates)?;
+        let bytes = self.owner.lease.read_private_source(
+            &fixture.source,
+            fixture.identities,
+            crate::MAX_SOURCE_BYTES,
+        )?;
+        Ok(Some((
+            bytes,
+            FileIdentity::DarwinApfs(fixture.identities.1),
+        )))
     }
 }
 

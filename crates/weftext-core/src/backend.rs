@@ -30,6 +30,8 @@ pub(crate) enum NativeMetadata {
         gid: u32,
         links: u64,
     },
+    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    DarwinApfs,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -228,6 +230,10 @@ impl BackendContext {
     }
     pub(crate) fn read_bytes(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         use std::io::Read;
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some(bytes) = self.apple.read_fixture_record(path.as_ref())? {
+            return Ok(bytes);
+        }
         let guard = ParentGuard::acquire(self, path.as_ref())?;
         let mut file = guard.open_read_guard_file()?;
         let original = stamp(&file)?;
@@ -356,6 +362,23 @@ impl BackendContext {
     pub(crate) fn apple_settled(original: weftext_enrollment::DarwinApfsReadLease) -> Result<Self> {
         Ok(Self {
             apple: std::sync::Arc::new(darwin_settled::SettledRead::admit(original)?),
+        })
+    }
+
+    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    pub(crate) fn apple_journal_fixture(
+        original: weftext_enrollment::DarwinApfsReadLease,
+        bucket: &str,
+        source: &std::ffi::OsStr,
+        identities: (
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+        ),
+    ) -> Result<Self> {
+        Ok(Self {
+            apple: std::sync::Arc::new(darwin_settled::SettledRead::admit_fixture(
+                original, bucket, source, identities,
+            )?),
         })
     }
 
