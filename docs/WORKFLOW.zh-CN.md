@@ -161,6 +161,8 @@ Windows 作业总预算为 150 分钟，容纳顺序执行的完整 CLI、Rust �
 
 `node scripts/test_capture_workspace_browser.mjs` 通过明确的 `WEFTEXT_TEST_EXECUTABLE` 消费构建批次的 CLI 及相邻目录中的 catalog／receipt，使用新的绝对 `WEFTEXT_BROWSER_REPORT` 目录、已安装的 Chrome 和 `WEFTEXT_PLAYWRIGHT_MODULE`。它验证真实 Core、Capture 界面和 IndexedDB 之间的独立草稿切换、一次创建回包丢失与重开恢复；可选 `WEFTEXT_TEST_EXECUTABLE_SHA256` 限定程序摘要，`WEFTEXT_BROWSER_FIXTURE_PARENT` 指定独立短夹具父目录，默认使用系统临时目录。实际挂载组件的退役／迟到 schema 用例另由 `scripts/test_capture_mount_browser.mjs` 以受控传输验证。两者均保留自有资料及清理记录；真实 Core 检查另留原 owner 停机回执，不授予真实原生窗口、系统 IME、辅助技术或整包通过。
 
+在 Windows 上，`node scripts/test_save_write_refusal_browser.mjs ABSOLUTE_CLI ABSOLUTE_NEW_OUTPUT` 使用开发前端和新建合成笔记。它先确认 Windows 允许读取并拒绝写入，再核对 Core 结束被拒的保存及原草稿可继续编辑。恢复原文件属性之后，核对一次显式保存、准确撤销和重做、唯一历史记录及两个宿主进程退出。
+
 `node scripts/test_workspace_layout_browser.mjs ABSOLUTE_CLI ABSOLUTE_NEW_OUTPUT [--dev]` 在自有库和独立无头 Chrome 验证单一树展开、折叠保留父节点、功能区与文档标签、实际编辑器／选区／Undo、格式操作及响应式布局。默认消费程序内嵌前端；`--dev` 仅为当前开发前端诊断。CSS 等效缩放、合成组合键和浏览器结果不替代真实缩放、系统 IME 或读屏验收。功能入口按任务选项卡到达，不通过强制点击隐藏控件维持旧测试。
 
 安装开发前端依赖后，用 `WEFTEXT_PLAYWRIGHT_MODULE` 和 `WEFTEXT_BROWSER_EXECUTABLE` 运行 `node scripts/test_ribbon_dock_view_browser.mjs`，验证五种宽度下“视图布局操作”各选项可点击、键盘焦点和 Escape，以及从阅读模式打开搜索不切换模式。此测试注入 Core 测试数据，不验收打包后的桌面程序。

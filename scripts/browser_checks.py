@@ -134,6 +134,8 @@ CHECKS = (
                  options=('--dev', '--with-provenance', '--retirement-proof-only'),
                  prerequisites=('Recognition runtime, sample fixtures and selection file',)),
     BrowserCheck('test_remote_sync_browser.mjs', CANDIDATE),
+    BrowserCheck('test_save_write_refusal_browser.mjs', CANDIDATE,
+                 prerequisites=('Windows and the development frontend',)),
     BrowserCheck('test_source_style_browser.mjs', CANDIDATE, options=('--hosted',)),
     BrowserCheck('test_sync_browser.mjs', CANDIDATE),
     BrowserCheck('test_sync_compound_browser.mjs', CANDIDATE, options=('--only=CASE_NUMBERS',)),
