@@ -54,7 +54,8 @@ try {
   }
   const html = compile(saved.basis.source); assert.equal(html.ok, true, JSON.stringify(html.diagnostics));
   assert.ok(html.html.includes('data:image/png;base64,')); const paged = compile(saved.basis.source, true); assert.equal(paged.ok, true, JSON.stringify(paged.diagnostics));
-  const stale = saved.basis.source.replace('let source = "flowchart', 'let source = "graph'); const rejected = compile(stale); assert.equal(rejected.ok, false); assert.ok(rejected.diagnostics.some(item=>item.message.includes('Mermaid 图源已改变')));
+  const stale = saved.basis.source.replace('let source = "flowchart', 'let source = "graph'); const rejected = compile(stale); assert.equal(rejected.ok, false);
+  assert.ok(rejected.diagnostics.some(item => item.diagnostics.some(raw => raw.text.includes('Mermaid 图源已改变'))));
   report.cases.push('real frozen Html/Paged compile accepts PNG; changing source refuses stale image');
   await page.evaluate(() => window.panel.open()); await page.locator('.diagram-panel[open]').getByLabel('Mermaid 源码', { exact: true }).fill('flowchart LR\n  BROKEN['); await page.getByRole('button', { name: '生成 PNG 预览', exact: true }).click(); await page.waitForFunction(() => document.querySelector('.diagram-panel[open] .data-warning'));
   assert.equal(await page.getByRole('button', { name: '确认当前图片并写入草稿', exact: true }).isDisabled(), true); assert.equal(await page.evaluate(() => window.patches.length), 1);
