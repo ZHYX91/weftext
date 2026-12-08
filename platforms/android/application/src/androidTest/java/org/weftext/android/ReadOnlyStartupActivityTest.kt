@@ -6,11 +6,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.system.Os
 import android.view.accessibility.AccessibilityNodeInfo
+import android.webkit.MimeTypeMap
 import android.widget.Button
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,17 +61,22 @@ class ReadOnlyStartupActivityTest {
         assertFalse(library.exists())
 
         val name = "Weftext-SAF-${UUID.randomUUID()}.typ"
+        val downloads = "${Environment.DIRECTORY_DOWNLOADS}/"
+        // MediaStore appends a default extension when the requested MIME disagrees with the name.
+        val fixtureMime = MimeTypeMap.getSingleton().getMimeTypeFromExtension("typ") ?: "application/octet-stream"
         val resolver = context.contentResolver
         val document = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+            put(MediaStore.Downloads.RELATIVE_PATH, downloads)
+            put(MediaStore.Downloads.MIME_TYPE, fixtureMime)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }))
-        checkNotNull(resolver.openOutputStream(document)).use { it.write(exact) }
-        assertEquals(1, resolver.update(document, ContentValues().apply {
-            put(MediaStore.Downloads.IS_PENDING, 0)
-        }, null, null))
         val captured = try {
+            checkNotNull(resolver.openOutputStream(document)).use { it.write(exact) }
+            assertEquals(1, resolver.update(document, ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }, null, null))
+            verifyPickerFixture(document, name, downloads)
             clickAction(initial)
             await("system picker reopened") { pickerWindow() != null }
             if (!clickText(name)) {
@@ -78,7 +85,7 @@ class ReadOnlyStartupActivityTest {
                     await("picker roots") { clickNode(pickerWindow()) { it.contentDescription == "Show roots" } }
                     await("Downloads root") { clickText("Downloads") }
                 }
-                await("original visible in system picker") { clickText(name) }
+                await("original visible in system picker", { pickerDetails(name) }) { clickText(name) }
             }
             val expected = exact.decodeToString(throwOnInvalidSequence = true)
             await("Core original visible") {
@@ -157,6 +164,35 @@ class ReadOnlyStartupActivityTest {
             .put("originalSha256", digest).put("originalLength", observed.size)
     }
 
+    private fun verifyPickerFixture(document: Uri, name: String, relativePath: String) {
+        val resolver = context.contentResolver
+        val columns = arrayOf(MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.RELATIVE_PATH,
+            MediaStore.Downloads.MIME_TYPE)
+        val observed = checkNotNull(resolver.query(document, columns, null, null, null)).use { cursor ->
+            check(cursor.moveToFirst()) { "Published Downloads fixture missing" }
+            assertEquals("Published Downloads display name", name, cursor.getString(0))
+            assertEquals("Published Downloads relative path", relativePath, cursor.getString(1))
+            JSONObject().put("displayName", cursor.getString(0)).put("relativePath", cursor.getString(1))
+                .put("mimeType", cursor.getString(2)).put("authority", document.authority)
+        }
+        val bytes = checkNotNull(resolver.openInputStream(document)).use { it.readBytes() }
+        assertTrue("Published Downloads fixture bytes changed", bytes.contentEquals(exact))
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("weftextAndroidLauncherFixture", observed.put("length", bytes.size).toString())
+        })
+    }
+
+    private fun pickerDetails(name: String): String {
+        val root = pickerWindow() ?: return "DocumentsUI window absent"
+        val matches = listOf(name.removeSuffix(".typ"), "Downloads", "Recent", "Show roots").flatMap { term ->
+            root.findAccessibilityNodeInfosByText(term).take(3).map { node ->
+                val label = (node.text ?: node.contentDescription)?.toString()?.take(80)
+                "${node.viewIdResourceName ?: node.className} $label"
+            }
+        }.distinct()
+        return "${root.packageName} picker matches: $matches"
+    }
+
     private fun pickerWindow(): AccessibilityNodeInfo? =
         automation.rootInActiveWindow?.takeIf { it.packageName?.toString()?.endsWith(".documentsui") == true }
 
@@ -189,13 +225,14 @@ class ReadOnlyStartupActivityTest {
     private fun source(activity: MainActivity): String =
         activity.findViewById<TextView>(R.id.startup_source).text.toString()
 
-    private fun await(condition: String, observed: () -> Boolean) {
+    private fun await(condition: String, details: (() -> String)? = null, observed: () -> Boolean) {
         val until = SystemClock.elapsedRealtime() + 20_000
         do {
             if (observed()) return
             SystemClock.sleep(100)
         } while (SystemClock.elapsedRealtime() < until)
-        error("Timed out waiting for $condition")
+        val diagnosis = details?.invoke()?.let { " ($it)" }.orEmpty()
+        error("Timed out waiting for $condition$diagnosis")
     }
 
     private fun <T> onMain(action: () -> T): T {
