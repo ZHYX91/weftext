@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { DataPanel, QuickCapture, type CaptureViewDefault, type DocumentBasis, type PanelHost, type SchemaField } from "./data-panel";
-import { emptyReferences, loadFormReferences, loadTagFormReferences, type DataSchema } from "./native-value-form";
+import { emptyReferences, loadFormReferences, loadTagFormReferences, valueEditor, type DataSchema } from "./native-value-form";
 import { ReminderDeviceControl } from "./reminder-device-control";
 import { ProposalCloseGuard } from "./proposal-close-guard";
 import { TagTree } from "./tag-tree";
@@ -43,10 +43,22 @@ function testDom(context: { after(callback: () => void): void }) {
         matches(selector: string): boolean { return selector === ":disabled" && this.disabled; }
         querySelectorAll(selector: string): Element[] { return this.childNodes.flatMap(child => [...(child.tagName === selector ? [child] : []), ...child.querySelectorAll(selector)]); }
     }
-    const dom = { createElement: (tag: string) => new Element(tag), createTextNode: (text: string) => { const node = new Element("#text", 3); node.textContent = text; return node; } };
-    const prior = Object.getOwnPropertyDescriptor(globalThis, "document");
-    Object.defineProperty(globalThis, "document", { value: dom, configurable: true });
-    context.after(() => { if (prior) Object.defineProperty(globalThis, "document", prior); else Reflect.deleteProperty(globalThis, "document"); });
+    class Input extends Element {
+        oninput?: () => void;
+        validationMessage = "";
+        setCustomValidity(value: string): void { this.validationMessage = value; }
+        override dispatchEvent(event: Event): boolean {
+            if (event.type === "input") this.oninput?.();
+            return super.dispatchEvent(event);
+        }
+    }
+    const dom = { createElement: (tag: string) => tag === "input" ? new Input(tag) : new Element(tag),
+        createTextNode: (text: string) => { const node = new Element("#text", 3); node.textContent = text; return node; } };
+    for (const [name, value] of Object.entries({ document: dom, HTMLInputElement: Input, HTMLTextAreaElement: class extends Element {} })) {
+        const prior = Object.getOwnPropertyDescriptor(globalThis, name);
+        Object.defineProperty(globalThis, name, { value, configurable: true });
+        context.after(() => { if (prior) Object.defineProperty(globalThis, name, prior); else Reflect.deleteProperty(globalThis, name); });
+    }
     return { create: dom.createElement, button: (root: Element, label: string) => {
         const button = root.querySelectorAll("button").find(button => button.textContent === label);
         assert.ok(button, `Visible action missing: ${label}`); return button;
@@ -234,12 +246,18 @@ test("reference helpers cannot mutate a frozen owner's state or start requests",
 });
 
 test("same-name reference choices show only available parent paths and retain exact reference values", async context => {
-    const dom = testDom(context), select = dom.create("select");
+    testDom(context);
+    const references = emptyReferences(), root = String.raw`D:\库`;
+    const ref = (id: string) => `weftext-node://workspace/${id}`;
+    const changes: unknown[] = [];
+    const editor = valueEditor({ kind: "scalar", semantic: "node_ref" }, { kind: "text", value: ref("second") },
+        { fields: [], types: [], definitions: {}, aliases: {} }, value => changes.push(value),
+        "Reference", { fieldId: "example/ref", path: [] }, 0, references);
+    const select = editor.querySelectorAll<HTMLSelectElement>("select")[0];
+    const input = editor.querySelectorAll<HTMLInputElement>("input")[0];
     const container = {
         querySelectorAll: (selector: string) => selector === "select[data-ref-kind]" ? [select] : [],
     } as unknown as HTMLElement;
-    const references = emptyReferences(), root = String.raw`D:\库`;
-    const ref = (id: string) => `weftext-node://workspace/${id}`;
     const nodes = [
         { ref: ref("first"), displayLabel: "同名", path: String.raw`D:\库\深层\甲\同名\同名.typ` },
         { ref: ref("second"), displayLabel: "同名", path: "D:/库/乙/同名/同名.typ" },
@@ -247,17 +265,23 @@ test("same-name reference choices show only available parent paths and retain ex
         { ref: ref("outside"), displayLabel: "同名", path: "D:/库备份/私有/同名.typ" },
         { ref: ref("other"), displayLabel: "独立", path: "D:/库/独立/独立.typ" },
     ];
-    let available = true;
+    let available = true, pending: Promise<void> | undefined;
     const host = { async request(route: string, body: unknown) {
         assert.deepEqual(body, { root });
         if (route === "/api/navigation/tags") return { tags: [], complete: true, warnings: [] };
         assert.equal(route, "/api/data/references");
+        if (pending) await pending;
         if (!available) throw new Error("Reference list unavailable");
         return { nodes, complete: true, diagnostics: [] };
     } } as unknown as PanelHost;
-    const choices = () => select.querySelectorAll("option").slice(1).map(option => [option.value, option.textContent]);
+    const choices = () => Array.from(select.querySelectorAll("option")).slice(1).map(option => [option.value, option.textContent]);
     const fallback = (name: string) => uiTextValue(displayMessage("referenceForm.filenameFallback", { p0: name }));
+    const typeReference = (reference: string) => {
+        input.value = reference;
+        input.dispatchEvent(new Event("input"));
+    };
 
+    assert.equal(select.value, "");
     await loadFormReferences(host, root, references, container);
     assert.deepEqual(choices(), [
         [ref("first"), `${fallback("同名")} · 甲/同名`],
@@ -266,17 +290,47 @@ test("same-name reference choices show only available parent paths and retain ex
         [ref("outside"), `${fallback("同名")} · ${ref("outside")}`],
         [ref("other"), fallback("独立")],
     ]);
-    assert.equal(select.value, "");
+    assert.equal(select.value, ref("second"));
+    assert.deepEqual(changes, []);
 
-    select.value = ref("second");
+    select.value = ref("first");
+    select.onchange?.(new Event("change"));
+    assert.equal(input.value, ref("first"));
+    assert.deepEqual(changes, [{ kind: "text", value: ref("first") }]);
+    select.value = "";
+    select.onchange?.(new Event("change"));
+    assert.equal(input.value, ref("first"));
+
+    let complete!: () => void;
+    pending = new Promise<void>(resolve => { complete = resolve; });
+    const updating = loadFormReferences(host, root, references, container);
+    typeReference(ref("second"));
     nodes[1].path = "D:/库/新位置/同名/同名.typ";
-    await loadFormReferences(host, root, references, container);
+    complete();
+    await updating;
     assert.deepEqual(choices()[1], [ref("second"), `${fallback("同名")} · 新位置/同名`]);
     assert.equal(select.value, ref("second"));
 
+    for (const raw of ["", "同名", ref("unavailable"), " " + ref("second")]) {
+        typeReference(raw);
+        assert.equal(select.value, "");
+        assert.equal(input.value, raw);
+    }
+    typeReference(ref("missing"));
+    assert.equal(select.value, ref("missing"));
     available = false;
     await loadFormReferences(host, root, references, container);
     assert.deepEqual(choices(), []);
+    assert.equal(select.value, "");
+    assert.equal(input.value, ref("missing"));
+
+    available = true;
+    let accepts = true;
+    const retired = loadFormReferences(host, root, references, container, () => accepts);
+    accepts = false;
+    await retired;
+    assert.deepEqual(choices(), []);
+    assert.equal(input.value, ref("missing"));
 });
 
 test("failed DataPanel reads retain an explicit discard action, blocked while busy and usable after failure", async context => {
