@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name" translatable="false">Weftext</string>
+    <string name="checking_profile">Checking the local profile…</string>
+    <string name="no_admitted_profile">No local profile is ready to open. This build can view a source only when it has been approved by the app’s local profile owner.</string>
+    <string name="profile_read_only">Local profile verified for read-only access. No source is selected. Weftext %1$s</string>
+    <string name="original_read_only">Read-only Typst source. Weftext %1$s</string>
+    <string name="profile_read_unavailable">The local profile or source could not be verified.</string>
+    <string name="close_app">Close</string>
+    <string name="close_unconfirmed">The original local profile has not confirmed that it closed. Try closing again.</string>
+</resources>

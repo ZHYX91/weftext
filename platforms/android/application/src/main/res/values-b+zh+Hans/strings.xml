@@ -1,0 +1,9 @@
+<resources>
+    <string name="checking_profile">正在核对本机资料库…</string>
+    <string name="no_admitted_profile">当前没有可打开的本机资料库。本版本只能查看应用已核验的本机资料库所提供的原稿。</string>
+    <string name="profile_read_only">本机资料库已通过只读核验，当前未选择原稿。Weftext %1$s</string>
+    <string name="original_read_only">只读 Typst 原稿。Weftext %1$s</string>
+    <string name="profile_read_unavailable">无法核验本机资料库或原稿。</string>
+    <string name="close_app">关闭</string>
+    <string name="close_unconfirmed">本机资料库尚未确认关闭。请重试。</string>
+</resources>

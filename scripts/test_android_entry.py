@@ -299,6 +299,29 @@ class AndroidEntryTests(unittest.TestCase):
             with self.subTest(profile=profile.gradle_module):
                 self.assert_example_apk_identity(profile)
 
+    def test_read_only_launcher_apk_cannot_contain_its_instrumentation_jni(self):
+        run = self.root / "application-build"
+        outputs = run / "build/application/outputs/apk"
+        launcher = outputs / "debug/launcher.apk"
+        test = outputs / "androidTest/debug/test.apk"
+        for apk, package in ((launcher, "org.weftext.android"), (test, "org.weftext.android.test")):
+            apk.parent.mkdir(parents=True)
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("AndroidManifest.xml", b"synthetic APK")
+            (apk.parent / "output-metadata.json").write_text(json.dumps({
+                "artifactType": {"type": "APK"}, "applicationId": package,
+                "elements": [{"outputFile": apk.name}],
+            }), encoding="utf-8")
+        roles = android.application_roles(run, True)
+        self.assertEqual(roles["androidApplicationDebug"]["sha256"], android.digest(launcher))
+        self.assertEqual(roles["androidApplicationInstrumentation"]["sha256"], android.digest(test))
+        with self.assertRaisesRegex(ValueError, "separately requested"):
+            android.application_roles(run, False)
+        with zipfile.ZipFile(launcher, "a") as archive:
+            archive.writestr("lib/x86_64/libandroid_local_host_fixture.so", b"fixture")
+        with self.assertRaisesRegex(ValueError, "must not package instrumentation"):
+            android.application_roles(run, True)
+
     def assert_example_apk_identity(self, profile):
         fixture = self.root / profile.gradle_module
         fixture.mkdir()
@@ -323,12 +346,42 @@ class AndroidEntryTests(unittest.TestCase):
                  "artifactRoles": {profile.role: {"path": "build/fixture.apk", "sha256": apk_sha}},
                  "artifacts": {"build/fixture.apk": apk_sha}, "instrumentationManifest": manifest,
                  prefix + "Sources": cargo_sources, prefix + "Native": expected, prefix + "ApkLibraries": libraries}
+        launcher_manifest = {"package": "org.weftext.android.test", "targetPackage": "org.weftext.android",
+                             "runner": "androidx.test.runner.AndroidJUnitRunner", "minSdkVersion": 30,
+                             "targetSdkVersion": 35}
+        if profile == storage_build.LOCAL_HOST:
+            launcher = fixture / "launcher.apk"
+            with zipfile.ZipFile(launcher, "w") as archive:
+                archive.writestr("AndroidManifest.xml", b"synthetic app manifest")
+            (fixture / "launcher-test.apk").write_bytes(apk.read_bytes())
+            for role_name, filename in hosted_runner.LAUNCHER_APKS:
+                key, sha = f"build/{filename}", android.digest(fixture / filename)
+                build["artifactRoles"][role_name] = {"path": key, "sha256": sha}
+                build["artifacts"][key] = sha
+            build["androidApplication"] = {"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False,
+                                           "instrumentationLibraries": libraries}
         (fixture / "result.json").write_text(json.dumps(build), encoding="utf-8")
-        shared = SimpleNamespace(_sha=android.digest, instrumentation_manifest=lambda _: manifest)
+
+        def observe_manifest(path, *, target_package=None):
+            if path.name == "launcher-test.apk":
+                self.assertEqual(target_package, launcher_manifest["targetPackage"])
+                return launcher_manifest
+            return manifest
+
+        shared = SimpleNamespace(_sha=android.digest, instrumentation_manifest=observe_manifest)
         arguments = (fixture, "b" * 40, "17", "2", android_sources, "entry", shared,
                      engine_build, storage_build, profile)
         _, _, proof = hosted_runner.fixture_identity(*arguments, example_sources=cargo_sources)
         self.assertEqual(proof[prefix + "Libraries"], libraries)
+        if profile == storage_build.LOCAL_HOST:
+            application = proof["androidApplication"]
+            self.assertEqual(application["instrumentationManifest"], launcher_manifest)
+            self.assertEqual(application["instrumentationLibraries"], libraries)
+            self.assertEqual(application["apkSha256"]["launcher.apk"], android.digest(launcher))
+            with zipfile.ZipFile(launcher, "a") as archive:
+                archive.writestr("unexpected", b"tampered")
+            with self.assertRaisesRegex(ValueError, "Exact launcher APK digest mismatch"):
+                hosted_runner.fixture_identity(*arguments, example_sources=cargo_sources)
         with self.assertRaisesRegex(ValueError, "exact Cargo source"):
             hosted_runner.fixture_identity(*arguments, example_sources={"wrong": "source"})
         aar = fixture / "fixture.aar"
@@ -340,6 +393,58 @@ class AndroidEntryTests(unittest.TestCase):
             archive.writestr("lib/x86_64/foreign.so", b"foreign")
         with self.assertRaisesRegex(ValueError, "Unexpected or duplicate"):
             storage_build.verify_packaged(apk, expected, engine_build, profile=profile)
+
+    def test_launcher_runtime_binds_activity_evidence_to_the_installed_target_uid(self):
+        badging = ("package: name='org.weftext.android' versionCode='1'\n"
+                   "minSdkVersion:'30'\ntargetSdkVersion:'35'\n"
+                   "launchable-activity: name='org.weftext.android.MainActivity' label='Weftext'")
+        hosted_runner.verify_launcher_badging(badging)
+        for field in ("MainActivity", "targetSdkVersion", "org.weftext.android"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "original APK must be"):
+                hosted_runner.verify_launcher_badging(badging.replace(field, "other"))
+        with self.assertRaisesRegex(ValueError, "original APK must be"):
+            hosted_runner.verify_launcher_badging(badging + "\nnative-code: 'x86_64'")
+
+        fact = {"package": "org.weftext.android", "api": 35, "abi": "x86_64", "uid": 10210, "pid": 315,
+                "unadmittedIntentRefused": True, "originalSourceVisible": True, "originalOwnerClosed": True,
+                "originalLeaseReacquired": True, "originalUnchanged": True}
+
+        def report(value):
+            return {"testNames": [hosted_runner.LAUNCHER_TEST_NAME],
+                    "statusEvents": [{"code": 2, "values": {"weftextAndroidLauncher": json.dumps(value)}}]}
+
+        self.assertEqual(hosted_runner.launcher_facts(report(fact), 10210), fact)
+        for invalid in ({**fact, "uid": 10211}, {**fact, "package": "org.weftext.android.test"},
+                        {**fact, "originalSourceVisible": False}, {**fact, "originalLeaseReacquired": 1}):
+            with self.assertRaisesRegex(ValueError, "Activity proof differs"):
+                hosted_runner.launcher_facts(report(invalid), 10210)
+
+    def test_launcher_removes_both_packages_after_uncertain_second_install(self):
+        evidence = {"instrumentationManifest": {"package": "org.weftext.android.test"},
+                    "apkSha256": {"launcher.apk": "digest", "launcher-test.apk": "digest"}}
+        operations, packages = [], set()
+
+        def adb_call(label, *arguments, **_):
+            operations.append(label)
+            if label.startswith("install-"):
+                package = "org.weftext.android" + (".test" if label.endswith("-test.apk") else "")
+                packages.add(package)
+                if package.endswith(".test"):
+                    raise TimeoutError("second install result unknown")
+                return "Success"
+            if label.startswith("uninstall-"):
+                packages.remove(arguments[-1])
+                return "Success"
+            return "\n".join(f"package:{package}" for package in sorted(packages) if arguments[-1] in package)
+
+        with self.assertRaisesRegex(TimeoutError, "second install result unknown"):
+            hosted_runner.exercise_launcher(SimpleNamespace(adb_call=adb_call), self.root,
+                                            SimpleNamespace(_sha=lambda _: "digest"), evidence)
+        self.assertEqual(operations[-6:], ["removal-check-launcher-test.apk", "uninstall-launcher-test.apk",
+                                           "after-launcher-test.apk", "removal-check-launcher.apk",
+                                           "uninstall-launcher.apk", "after-launcher.apk"])
+        self.assertEqual(evidence["packagesRemoved"], {"org.weftext.android.test": True, "org.weftext.android": True})
+        self.assertEqual(packages, set())
 
     def test_local_host_jni_registration_preserves_exact_deny_outcomes(self):
         profile = storage_build.LOCAL_HOST

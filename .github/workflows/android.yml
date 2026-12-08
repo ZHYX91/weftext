@@ -38,7 +38,7 @@ on:
         type: boolean
         default: false
       run_local_host_jni:
-        description: Exercise read-only Open through the original JNI, App Host and Core
+        description: Exercise read-only Open through the original JNI and the Android launcher
         type: boolean
         default: false
 
@@ -236,7 +236,7 @@ jobs:
           retention-days: 7
 
   android-local-host-jni-compile:
-    name: Android App Host JNI and settled Core two-ABI fixture
+    name: Android App Host JNI, launcher and original two-ABI fixture
     if: (github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 170
@@ -255,16 +255,16 @@ jobs:
         run: |
           npm --prefix app ci --ignore-scripts
           npm --prefix app run build
-      - name: Compile the original App Host into the disposable JNI fixture
+      - name: Compile the original App Host fixture and paired launcher APKs
         run: |
           tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python -B scripts/android.py ci-local-host-jni-build \
             --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" \
             --ndk "$tools/sdk/ndk/28.2.13676358" --rust-bin "$WEFTEXT_ANDROID_RUST_BIN" \
             --state-root "$RUNNER_TEMP/weftext-android-local-host-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --retain-device-fixture --allow-dependency-downloads
+            --application --retain-device-fixture --allow-dependency-downloads
       - run: python -B scripts/check_ci_checkout.py
-      - name: Transfer the exact read-only JNI fixture and receipt
+      - name: Transfer the exact fixture, launcher pair and receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-local-host-jni-input-${{ github.run_id }}-${{ github.run_attempt }}
@@ -424,7 +424,7 @@ jobs:
       - *android_emulator_report
 
   android-local-host-jni-emulator:
-    name: App Host JNI and settled Core on the owned API 35 x86_64 AVD
+    name: App Host JNI and read-only launcher on the owned API 35 x86_64 AVD
     needs: android-local-host-jni-compile
     if: (github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-'))
     runs-on: ubuntu-24.04

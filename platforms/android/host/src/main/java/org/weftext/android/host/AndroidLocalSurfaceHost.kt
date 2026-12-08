@@ -33,17 +33,7 @@ class AndroidLocalSurfaceHost(
         val activeSurface = Active(generation, handle)
         active.set(activeSurface)
         try {
-            val issued = readBinding(metadata(handle, false))
-            val contract = metadata(handle, true)
-            val calls = contract.getJSONArray("calls")
-            check(calls.length() in 1..64) { "androidLocalContractInvalid" }
-            val routes = (0 until calls.length()).map {
-                val call = calls.getJSONObject(it)
-                NativeLocalCall(call.get("kind") as String, call.get("method") as String, call.get("path") as String)
-            }
-            val model = NativeLocalContract(contract.get("schemaVersion") as Int,
-                readBinding(contract.getJSONObject("binding")), routes)
-            return NativeLocalSurface(generation, issued, model)
+            return readLocalSurface(generation, handle)
         } catch (error: Exception) {
             try { detach(activeSurface) }
             catch (retirement: Exception) { error.addSuppressed(retirement) }
@@ -89,6 +79,20 @@ class AndroidLocalSurfaceHost(
     }
 }
 
+internal fun readLocalSurface(generation: String, handle: Long): NativeLocalSurface {
+    val issued = readBinding(metadata(handle, false))
+    val contract = metadata(handle, true)
+    val calls = contract.getJSONArray("calls")
+    check(calls.length() in 1..64) { "androidLocalContractInvalid" }
+    val routes = (0 until calls.length()).map {
+        val call = calls.getJSONObject(it)
+        NativeLocalCall(call.get("kind") as String, call.get("method") as String, call.get("path") as String)
+    }
+    val model = NativeLocalContract(contract.get("schemaVersion") as Int,
+        readBinding(contract.getJSONObject("binding")), routes)
+    return NativeLocalSurface(generation, issued, model)
+}
+
 private fun metadata(handle: Long, contract: Boolean): JSONObject {
     val bytes = AndroidLocalHostJni.metadata(handle, contract)
     check(bytes.size in 1..65_536) { "androidLocalContractInvalid" }
@@ -110,5 +114,5 @@ internal object AndroidLocalHostJni {
     @JvmStatic external fun dispatch(surface: Long, original: ByteArray): ByteArray
 }
 
-private const val RETIRED = 0
-private const val INACTIVE = 1
+internal const val RETIRED = 0
+internal const val INACTIVE = 1
