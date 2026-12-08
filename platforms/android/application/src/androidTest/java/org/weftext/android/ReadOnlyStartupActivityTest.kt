@@ -1,6 +1,7 @@
 package org.weftext.android
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -37,6 +38,9 @@ class ReadOnlyStartupActivityTest {
 
     @Test
     fun importsThroughTheSystemPickerAndReopensTheSameOriginal() {
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
         val profile = File(context.noBackupFilesDir, "weftext-profile")
         assertFalse(profile.exists())
         val forged = Intent(Intent.ACTION_VIEW, Uri.parse("content://example.invalid/synthetic.typ"))
@@ -56,7 +60,10 @@ class ReadOnlyStartupActivityTest {
         await("system picker window") { pickerWindow() != null }
         assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
         await("return from canceled picker") {
-            onMain { initial.findViewById<Button>(R.id.startup_action).isShown && source(initial).isEmpty() }
+            onMain {
+                initial.hasWindowFocus() && initial.findViewById<Button>(R.id.startup_action).isShown &&
+                    source(initial).isEmpty()
+            }
         }
         assertFalse(library.exists())
 
@@ -78,15 +85,7 @@ class ReadOnlyStartupActivityTest {
             }, null, null))
             verifyPickerFixture(document, name, downloads)
             clickAction(initial)
-            await("system picker reopened") { pickerWindow() != null }
-            if (!clickText(name)) {
-                val hasDownloads = clickText("Downloads")
-                if (!hasDownloads) {
-                    await("picker roots") { clickNode(pickerWindow()) { it.contentDescription == "Show roots" } }
-                    await("Downloads root") { clickText("Downloads") }
-                }
-                await("original visible in system picker", { pickerDetails(name) }) { clickText(name) }
-            }
+            selectDownload(name)
             val expected = exact.decodeToString(throwOnInvalidSequence = true)
             await("Core original visible") {
                 onMain { initial.findViewById<TextView>(R.id.startup_source).isShown && source(initial) == expected }
@@ -196,19 +195,46 @@ class ReadOnlyStartupActivityTest {
     private fun pickerWindow(): AccessibilityNodeInfo? =
         automation.rootInActiveWindow?.takeIf { it.packageName?.toString()?.endsWith(".documentsui") == true }
 
-    private fun clickText(text: String): Boolean =
-        clickNode(pickerWindow()) { it.text?.toString() == text }
+    private fun selectDownload(name: String) {
+        var selected = false
+        var requestedRoots = false
+        await("original row or Downloads in the picker roots list") {
+            val picker = pickerWindow() ?: return@await false
+            selected = clickNode(picker) { it.text?.toString() == name }
+            if (selected) return@await true
 
-    private fun clickNode(root: AccessibilityNodeInfo?, matches: (AccessibilityNodeInfo) -> Boolean): Boolean {
-        if (root == null) return false
-        if (matches(root)) {
-            var node: AccessibilityNodeInfo? = root
-            while (node != null) {
-                if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
-                node = node.parent
+            // The toolbar can also say Downloads. Only the roots list changes the active root.
+            val roots = findNode(picker) { it.viewIdResourceName?.endsWith(":id/roots_list") == true }
+            if (clickNode(roots) { it.text?.toString() == "Downloads" }) return@await true
+            if (!requestedRoots) {
+                requestedRoots = clickNode(picker) { it.contentDescription?.toString() == "Show roots" }
+            }
+            false
+        }
+        if (!selected) {
+            await("original row inside Downloads", { pickerDetails(name) }) {
+                clickNode(pickerWindow()) { it.text?.toString() == name }
             }
         }
-        return (0 until root.childCount).any { clickNode(root.getChild(it), matches) }
+    }
+
+    private fun clickNode(root: AccessibilityNodeInfo?, matches: (AccessibilityNodeInfo) -> Boolean): Boolean {
+        var node = findNode(root, matches)
+        while (node != null) {
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            if (node == root) break
+            node = node.parent
+        }
+        return false
+    }
+
+    private fun findNode(root: AccessibilityNodeInfo?, matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        if (root == null || !root.isVisibleToUser) return null
+        if (matches(root)) return root
+        for (index in 0 until root.childCount) {
+            findNode(root.getChild(index), matches)?.let { return it }
+        }
+        return null
     }
 
     private fun clickAction(activity: MainActivity) =
