@@ -10706,7 +10706,7 @@ export interface MessageParamsMap {
   "knowledge.backlinkSourceSectionAtLine": { p0: string; p1: number };
   "quickCapture.viewTagDefault": {  };
   "quickCapture.removeViewDefault": {  };
-  "knowledge.previewBacklinkSource": {  };
+  "common.previewSourceAtSide": {  };
   "knowledge.backlinkSourceTitle": { p0: string };
   "knowledge.backlinkSourceUnavailable": {  };
   "knowledge.backlinkSourceLocationUnavailable": {  };
@@ -10714,6 +10714,9 @@ export interface MessageParamsMap {
   "home.filterReviewMaterial": {  };
   "home.noReviewMaterials": {  };
   "home.reviewMaterialsPartial": {  };
+  "librarySearch.previewSourceTitle": { p0: string };
+  "librarySearch.sourceLocationMissing": {  };
+  "librarySearch.sourceLocationChanged": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -10749,7 +10752,15 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "link": 21,
     "quote": 22,
     "locationNotRendered": 3252,
-    "draftLocationChanged": 10581
+    "draftLocationChanged": 10581,
+    "previewSourceTitle": [
+      10713,
+      {
+        "p0": "text"
+      }
+    ],
+    "sourceLocationMissing": 10714,
+    "sourceLocationChanged": 10715
   },
   "workspaceViews": {
     "currentDocumentGraph": 23,
@@ -11200,7 +11211,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "confirmOriginalOperation": 486,
-    "refresh": 586
+    "refresh": 586,
+    "previewSourceAtSide": 10705
   },
   "desktop": {
     "library": 145,
@@ -17719,7 +17731,6 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
         "p1": "integer"
       }
     ],
-    "previewBacklinkSource": 10705,
     "backlinkSourceTitle": [
       10706,
       {

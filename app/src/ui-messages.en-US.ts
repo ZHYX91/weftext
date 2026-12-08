@@ -10713,5 +10713,8 @@ export const enUS: readonly string[] = [
   "Reload review items and enable PDF filtering",
   "Filter loaded items by PDF and page",
   "There are no PDF annotations with page locations in the loaded review items.",
-  "Some PDF locations could not be verified. The filter covers only the verified review items."
+  "Some PDF locations could not be verified. The filter covers only the verified review items.",
+  "Search source · {p0}",
+  "There is no source location to highlight for this result. The source below is the saved note.",
+  "The original match could not be verified. The source below is the newly read saved version."
 ];

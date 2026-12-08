@@ -139,6 +139,7 @@ export function librarySearchRange(hit: LibraryHit, needle: string, original: st
 interface SearchHost {
     load(needle: string, after?: string): Promise<SearchPage>;
     open(hit: LibraryHit, needle: string, edit: boolean, dismiss: () => void): Promise<boolean>;
+    preview?(hit: LibraryHit, needle: string, releaseFocus: () => void, accepts: () => boolean): Promise<void>;
     insert?(source: string): Promise<void>;
     remember(state: LibrarySearchResults): void;
     notifyFailure(error: unknown): void;
@@ -169,9 +170,9 @@ export function openLibrarySearch(initial: LibrarySearchResults, host: SearchHos
         if (restoreFocus && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     }
     const closeButton = action(message("common.close"), () => {if (!actionPending) close();});
-    async function runAction(operation: () => Promise<boolean | void>, restore: boolean) {
+    async function runAction(operation: () => Promise<boolean | void>, restore: boolean, returnTo?: HTMLElement) {
         if (actionPending) return;
-        const focused = document.activeElement;
+        const focused = returnTo ?? document.activeElement;
         actionPending = true; form.inert = true; results.inert = true;
         try { if (await operation() !== false) close(restore); }
         catch (error) {
@@ -189,7 +190,7 @@ export function openLibrarySearch(initial: LibrarySearchResults, host: SearchHos
         }
     }
     function appendResults(from: number): void {
-        const needle = state.needle;
+        const presented = state, needle = presented.needle, preview = host.preview;
         setUiText(status, state.partial ? message("librarySearch.partial") : (state.hits.length || state.next) ? "" : message("queryHit.empty"));
         for (const [offset, hit] of state.hits.slice(from).entries()) {
             const index = from + offset;
@@ -204,6 +205,14 @@ export function openLibrarySearch(initial: LibrarySearchResults, host: SearchHos
             }, false);
             if (index === state.selected) card.setAttribute("aria-current","true");
             card.append(heading,excerpt,action(message("common.open"),()=>open(false)));
+            if (preview) {
+                const view = action(message("common.previewSourceAtSide"), () => runAction(async () => {
+                    const accepts = () => dialog.isConnected && view.isConnected && state === presented && input.value.trim() === needle;
+                    await preview(hit, needle, releaseFocus, accepts);
+                    return false;
+                }, false, view));
+                card.append(view);
+            }
             if (hit.kind === "body" && hit.from !== null && hit.to !== null)
                 card.append(action(message("writing.editHere"), () => open(true)));
             if (host.insert) for (const quote of [false,true])

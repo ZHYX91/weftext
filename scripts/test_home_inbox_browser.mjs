@@ -29,6 +29,7 @@ try {
     const longDoc = {...doc, sessionId:'long-session', viewInputId:'long-input', nodeId:'long',
         path:'/fixture/Long/Long.typ', source:longSource, baseId:longHash};
     const longKey = 'weftext-node://library/long';
+    const previewSession = 'long-search-preview';
     const hits = [longSource.indexOf(needle), from].map(position => ({
         entityKey:longKey, title:'长笔记', kind:'body', sourceHash:longHash, from:position, to:position+needle.length,
         prefix:longSource.slice(position-12,position), suffix:longSource.slice(position+needle.length,position+needle.length+12), annotation:null,
@@ -71,7 +72,7 @@ try {
             ],complete:true,materialsComplete:true,next:{nodeId:'node',annotationId:'text'}} : {
                 items:[{id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion'}],complete:true,next:null,
             },
-            '/api/data/open':body.entityKey===longKey ? longDoc : doc,
+            '/api/data/open':body.entityKey===longKey ? (body.lifecycle === 'live' ? {...longDoc, sessionId:previewSession} : longDoc) : doc,
             '/api/open':body.sessionId===longDoc.sessionId ? longDoc : doc,
             '/api/knowledge/search':{hits:body.needle===needle ? [refreshedFirstSnippet ? {...hits[0],prefix:'重新核对的片段'} : hits[0],
                 changeExcerpt ? {...hits[1],prefix:'已修改的片段'} : hits[1]] : body.needle==='edition' ? [annotationHit] : body.needle==='revised' ? [replyHit] : [], complete:true, next:null},
@@ -92,6 +93,8 @@ try {
         if (path === '/api/capture/draft/read' && holdRead) await holdRead;
         if (path === '/api/data/open' && failReviewOpen) return route.fulfill({status:409,json:{error:{code:'changed',explanation:{key:'queryHit.changed',params:{}},diagnostics:[],causes:[]}}});
         if (path === '/api/data/open' && holdOpen) await holdOpen;
+        if (path === '/api/session/release' && body.sessionId === previewSession)
+            return route.fulfill({json:{released:true,sessionId:previewSession}});
         if (path === '/api/knowledge/search' && holdSearch) await holdSearch;
         return route.fulfill(path in fixtures ? {json: fixtures[path]} : {status:404,json:{}});
     });
@@ -213,6 +216,25 @@ try {
     // The long note is closed. Search the library from Home and open the second occurrence.
     const startSearch = page.getByRole('button',{name:'搜索资料库',exact:true});
     const search = page.locator('dialog.library-search'), result = search.locator('article.knowledge-card').nth(1);
+    await startSearch.click();
+    const previewInput = search.getByRole('searchbox');
+    await previewInput.fill(needle);
+    await previewInput.press('Enter');
+    const previewAction = result.getByRole('button',{name:'在侧边查看来源',exact:true});
+    await previewAction.press('Enter');
+    const preview = page.getByRole('dialog',{name:'搜索来源 · Long.typ',exact:true});
+    const highlighted = preview.locator('pre mark');
+    await highlighted.waitFor();
+    assert.equal(await highlighted.textContent(),needle);
+    assert.equal(await highlighted.evaluate(mark=>mark.previousSibling.textContent.length),from);
+    assert.equal(await search.isVisible(),false);
+    assert.equal(await page.locator('.document-tab').count(),1);
+    assert.equal(requests.filter(r=>r.path==='/api/session/release' && r.body.sessionId===previewSession).length,1);
+    await preview.press('Escape');
+    await search.waitFor({state:'visible'});
+    assert.equal(await previewInput.inputValue(),needle);
+    assert.equal(await previewAction.evaluate(button=>button===document.activeElement),true);
+    await search.getByRole('button',{name:'关闭',exact:true}).click();
     async function openSecondResult() {
         await startSearch.click();
         const input = search.getByRole('searchbox');
