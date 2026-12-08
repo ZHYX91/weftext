@@ -354,6 +354,86 @@ class AndroidEntryTests(unittest.TestCase):
             hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
         self.assertFalse(evidence["passed"])
 
+    def test_guest_readiness_requires_a_changed_kernel_boot_id_to_finish_reboot(self):
+        old_boot = "67e6c958-badf-4ab1-8a80-73e622720dc3"
+        new_boot = "9ee19be3-3b91-449c-a072-ec56ee9694d5"
+        device = "List of devices attached\nemulator-5580 device"
+        offline = "List of devices attached\nemulator-5580 offline"
+        owner = SimpleNamespace(processes={"emulator": Mock(poll=Mock(return_value=None))},
+                                adb_call=Mock(side_effect=[device, "1", old_boot, offline, device, "0",
+                                                          device, "1", new_boot]))
+        with patch.object(hosted_runner.time, "sleep") as idle:
+            observed = hosted_runner.EmulatorRun.wait_guest_boot(owner, "storage-reboot-", previous_boot_id=old_boot)
+        self.assertEqual(observed, new_boot)
+        self.assertEqual(idle.call_count, 3)
+        for unchanged in ("", old_boot):
+            owner.adb_call = Mock(side_effect=[device, "1", unchanged])
+            with (patch.object(hosted_runner.time, "monotonic", side_effect=[0, 0, 301]),
+                  patch.object(hosted_runner.time, "sleep"),
+                  self.assertRaisesRegex(ValueError, "changed kernel boot ID")):
+                hosted_runner.EmulatorRun.wait_guest_boot(owner, "storage-reboot-", previous_boot_id=old_boot)
+        with self.assertRaisesRegex(ValueError, "did not report a kernel boot ID"):
+            hosted_runner.kernel_boot_id("random-or-malformed")
+
+    def test_storage_reboot_uses_original_package_and_records_identity_changes(self):
+        manifest = {"package": "org.weftext.android.host.test", "runner": "androidx.test.runner.AndroidJUnitRunner"}
+        nonce = "b" * 32
+        fixture = "weftext-storage-" + nonce
+        old_boot = "67e6c958-badf-4ab1-8a80-73e622720dc3"
+        new_boot = "9ee19be3-3b91-449c-a072-ec56ee9694d5"
+        directory = {"device": 690, "inode": 123, "errno": 0, "generation": 15}
+        original = {"device": 690, "inode": 124, "errno": 0, "generation": 18}
+        seed_generation = {"filesystemType": "0xef53", "originalDirectory": directory, "originalSource": original,
+                           "replacementDirectory": None, "replacementSource": None}
+        verify_generation = {
+            **seed_generation,
+            "originalDirectory": dict(directory, device=720, generation=20),
+            "originalSource": dict(original, device=720, inode=127, errno=errno.ENOTTY, generation=None),
+            "replacementDirectory": dict(directory, device=720, inode=125, generation=20),
+            "replacementSource": dict(original, device=720, inode=126, generation=26),
+        }
+        common = {"fixture": fixture, "phase": "complete", "uid": 10201, "pid": 55}
+        seed = {**common, "stage": "seed", "mountId": 218, "inodeGeneration": seed_generation}
+        verify = {**common, "stage": "verify", "mountId": 309, "inodeGeneration": verify_generation}
+        evidence = {"expectedUid": 10201, "rebootVerified": False, "passed": False}
+        device = "List of devices attached\nemulator-5580 device"
+        package = "package:" + manifest["package"] + " uid:10201"
+        owner = SimpleNamespace(adb_call=Mock(side_effect=["seed", "", "PID\n1\n68", device, package, old_boot,
+                                                          "", package, "verify"]),
+                                wait_guest_boot=Mock(return_value=new_boot),
+                                guest_identity=Mock(return_value={"ro.boot.qemu.avd_name": "weftext-17-2"}))
+        shared = SimpleNamespace(_instrumentation=Mock(side_effect=[{"privateStorage": seed}, {"privateStorage": verify}]))
+        with patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=nonce)):
+            hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence, reboot=True)
+        self.assertEqual((evidence["seed"], evidence["verify"]), (seed, verify))
+        self.assertEqual((evidence["bootIdBefore"], evidence["bootIdAfter"]), (old_boot, new_boot))
+        self.assertTrue(evidence["rebootVerified"])
+        self.assertTrue(evidence["passed"])
+        self.assertEqual(evidence["inodeGenerationRelations"], {
+            "directoryAcrossBoots": "different", "sourceAcrossBoots": "unavailable",
+            "directoryOnCopiedTokenReplacement": "same", "sourceOnCopiedTokenReplacement": "unavailable",
+        })
+        self.assertEqual(evidence["deviceAndInodeAcrossBoots"], {
+            "originalDirectory": {"device": "different", "inode": "same"},
+            "originalSource": {"device": "different", "inode": "different"},
+        })
+        self.assertEqual([call.args[0] for call in owner.adb_call.call_args_list], [
+            "storage-reboot-seed", "storage-reboot-stop-original", "storage-reboot-original-process-readback",
+            "storage-reboot-before-devices", "storage-reboot-package-before", "storage-reboot-boot-id-before",
+            "storage-reboot-request", "storage-reboot-package-after", "storage-reboot-verify",
+        ])
+        owner.adb_call.assert_any_call("storage-reboot-request", "reboot", seconds=20)
+        owner.wait_guest_boot.assert_called_once_with("storage-reboot-", previous_boot_id=old_boot)
+        owner.guest_identity.assert_called_once_with("storage-reboot-guest")
+
+        for replies, phase in (([device, package[:-1] + "2"], "before"),
+                               ([device, package, old_boot, "", package[:-1] + "2"], "after")):
+            evidence = {"expectedUid": 10201, "rebootVerified": False}
+            owner.adb_call = Mock(side_effect=replies)
+            with self.assertRaisesRegex(ValueError, f"fixture UID changed {phase} reboot"):
+                hosted_runner.reboot_storage_guest(owner, manifest["package"], evidence)
+            self.assertFalse(evidence["rebootVerified"])
+
     def test_hosted_fixture_is_same_attempt_source_and_apk(self):
         fixture = self.root / "fixture"
         fixture.mkdir()

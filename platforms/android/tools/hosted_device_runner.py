@@ -442,22 +442,24 @@ def storage_generation_facts(facts: dict, stage: str) -> dict:
     return observed
 
 
-def storage_reopen_facts(report: dict, stage: str, fixture: str, previous: dict | None = None) -> dict:
+def storage_reopen_facts(report: dict, stage: str, fixture: str, previous: dict | None = None, *,
+                         across_boots: bool = False) -> dict:
     facts = report["privateStorage"]
     if (facts.get("stage") != stage or facts.get("fixture") != fixture or facts.get("phase") != "complete" or
             any(type(facts.get(key)) is not int or facts[key] <= 0 for key in ("pid", "uid", "mountId"))):
         raise ValueError("The storage probe did not identify its exact phase, fixture, process and mount")
-    if previous is not None and (facts["pid"] == previous["pid"] or facts["uid"] != previous["uid"]):
+    if previous is not None and (facts["uid"] != previous["uid"] or
+                                 (not across_boots and facts["pid"] == previous["pid"])):
         raise ValueError("Storage readback requires a fresh process running as the original app UID")
     observed = storage_generation_facts(facts, stage)
     if previous is not None:
         initial = previous["inodeGeneration"]
-        if observed["filesystemType"] != initial["filesystemType"]:
+        if not across_boots and observed["filesystemType"] != initial["filesystemType"]:
             raise ValueError("Storage readback reported a different filesystem type")
         for kind in ("Directory", "Source"):
             key = "original" + kind
             current, replacement = observed[key], observed["replacement" + kind]
-            if any(current[field] != initial[key][field] for field in ("device", "inode")):
+            if not across_boots and any(current[field] != initial[key][field] for field in ("device", "inode")):
                 raise ValueError("Storage readback did not reopen the seed's original device and inode")
             if current["device"] != replacement["device"] or current["inode"] == replacement["inode"]:
                 raise ValueError("The copied-token replacement must be a distinct inode on the original device")
@@ -469,6 +471,12 @@ def inode_generation_relation(left: dict, right: dict) -> str:
     if first is None or second is None:
         return "unavailable"
     return "same" if first == second else "different"
+
+
+def kernel_boot_id(output: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", output):
+        raise ValueError("The owned Android guest did not report a kernel boot ID")
+    return output
 
 
 class EmulatorRun:
@@ -532,7 +540,8 @@ class EmulatorRun:
             time.sleep(0.25)
         raise ValueError(f"No owned {label} listener within its deadline (exit {child.poll()})")
 
-    def adb_call(self, label: str, *arguments: str, seconds: int = 30, device: bool = True) -> str:
+    def adb_call(self, label: str, *arguments: str, seconds: int = 30, device: bool = True,
+                 during_boot: bool = False) -> str:
         server = self.processes["adb"]
         if server.poll() is not None or listening_pids(ADB_PORT) != {server.pid}:
             raise ValueError("The original private ADB server is unavailable")
@@ -540,8 +549,36 @@ class EmulatorRun:
                        any(listening_pids(int(port)) != set(pids) for port, pids in self.emulator_owners.items())):
             raise ValueError("The original hosted AVD port owners changed")
         target = ["-s", SERIAL] if device else []
-        result = self.command(label, [*self.adb_host, *target, *arguments], seconds=seconds)
+        result = self.command(label, [*self.adb_host, *target, *arguments], seconds=seconds, required=not during_boot)
+        if result.returncode != 0:
+            message = result.stderr.decode("utf-8", errors="strict").strip()
+            if during_boot and message.endswith((
+                    "device offline", "no devices/emulators found", f"device '{SERIAL}' not found", "error: closed")):
+                return ""
+            raise ValueError(f"Hosted Android command {label} exited {result.returncode}")
         return result.stdout.decode("utf-8", errors="strict").strip()
+
+    def wait_guest_boot(self, prefix: str = "", *, previous_boot_id: str | None = None) -> str | None:
+        cutoff = time.monotonic() + 300
+        while time.monotonic() < cutoff and self.processes["emulator"].poll() is None:
+            if require_device_list(self.adb_call(prefix + "devices", "devices", "-l", device=False)) and self.adb_call(
+                    prefix + "boot", "shell", "getprop", "sys.boot_completed", seconds=10, during_boot=True) == "1":
+                if previous_boot_id is None:
+                    return None
+                observed = self.adb_call(prefix + "boot-id", "shell", "cat", "/proc/sys/kernel/random/boot_id",
+                                         seconds=10, during_boot=True)
+                if observed and kernel_boot_id(observed) != previous_boot_id:
+                    return observed
+            time.sleep(2)
+        condition = "a changed kernel boot ID" if previous_boot_id is not None else "Android boot completion"
+        raise ValueError(f"The original hosted AVD did not reach {condition} within its deadline")
+
+    def guest_identity(self, prefix: str = "guest") -> dict:
+        identity = {name: self.adb_call(prefix + "-" + label, "shell", "getprop", name) for label, name in
+                    {"name": "ro.boot.qemu.avd_name", "api": "ro.build.version.sdk", "abi": "ro.product.cpu.abi"}.items()}
+        if identity != {"ro.boot.qemu.avd_name": self.name, "ro.build.version.sdk": "35", "ro.product.cpu.abi": "x86_64"}:
+            raise ValueError("Booted Android device does not match the exact owned AVD, API and ABI")
+        return identity
 
     def stop(self) -> dict:
         forced = []
@@ -565,40 +602,71 @@ class EmulatorRun:
                 "remainingListeners": {str(port): sorted(listening_pids(port)) for port in (ADB_PORT, CONSOLE_PORT, DEVICE_PORT)}}
 
 
-def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence: dict) -> None:
+def reboot_storage_guest(owner: EmulatorRun, package: str, evidence: dict) -> None:
+    if not require_device_list(owner.adb_call("storage-reboot-before-devices", "devices", "-l", device=False)):
+        raise ValueError("The original Android transport is unavailable before reboot")
+    package_query = ("shell", "cmd", "package", "list", "packages", "-U", "--user", "0", package)
+    evidence["packageUidBefore"] = installed_fixture_uid(
+        owner.adb_call("storage-reboot-package-before", *package_query), package)
+    if evidence["packageUidBefore"] != evidence["expectedUid"]:
+        raise ValueError("The installed storage fixture UID changed before reboot")
+    evidence["bootIdBefore"] = kernel_boot_id(
+        owner.adb_call("storage-reboot-boot-id-before", "shell", "cat", "/proc/sys/kernel/random/boot_id"))
+    owner.adb_call("storage-reboot-request", "reboot", seconds=20)
+    evidence["bootIdAfter"] = owner.wait_guest_boot("storage-reboot-", previous_boot_id=evidence["bootIdBefore"])
+    evidence["deviceAfter"] = owner.guest_identity("storage-reboot-guest")
+    evidence["packageUidAfter"] = installed_fixture_uid(
+        owner.adb_call("storage-reboot-package-after", *package_query), package)
+    if evidence["packageUidAfter"] != evidence["expectedUid"]:
+        raise ValueError("The installed storage fixture UID changed after reboot")
+    evidence["rebootVerified"] = True
+
+
+def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence: dict, *, reboot: bool = False) -> None:
     package = manifest["package"]
+    prefix = "storage-reboot" if reboot else "storage"
     fixture = "weftext-storage-" + uuid.uuid4().hex
     seeded = None
     after_seed_stop = set()
     for stage in ("seed", "verify"):
-        output = owner.adb_call("storage-" + stage, "shell", "am", "instrument", "-w", "-r", "-e", "class",
+        output = owner.adb_call(prefix + "-" + stage, "shell", "am", "instrument", "-w", "-r", "-e", "class",
                                 STORAGE_REOPEN_CLASS, "-e", "weftextStoragePhase", stage, "-e", "weftextStorageFixture",
                                 fixture, package + "/" + manifest["runner"], seconds=90)
         report = shared._instrumentation(output, STORAGE_REOPEN_CLASS, 1)
-        facts = storage_reopen_facts(report, stage, fixture, seeded)
+        facts = storage_reopen_facts(report, stage, fixture, seeded, across_boots=reboot)
         if facts["uid"] != evidence["expectedUid"]:
             raise ValueError("Storage probe does not share the original seven-case fixture UID")
-        if stage == "verify" and facts["pid"] in after_seed_stop:
+        if stage == "verify" and not reboot and facts["pid"] in after_seed_stop:
             raise ValueError("Verify instrumentation process already existed before the fresh launch")
         evidence[stage] = facts
         if stage == "seed":
             seeded = facts
-            owner.adb_call("storage-stop-original", "shell", "am", "force-stop", "--user", "0", package)
-            observed = owner.adb_call("storage-original-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
+            owner.adb_call(prefix + "-stop-original", "shell", "am", "force-stop", "--user", "0", package)
+            observed = owner.adb_call(prefix + "-original-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
             if len(observed) < 2 or observed[0].strip() != "PID" or any(not value.strip().isdigit() for value in observed[1:]):
                 raise ValueError("Malformed guest process listing after storage seed")
             after_seed_stop = {int(value) for value in observed[1:]}
             if facts["pid"] in after_seed_stop:
                 raise ValueError("Seed instrumentation process remains present after the exact package stop")
             evidence["seedProcessAbsentAfterExactPackageStop"] = True
+            if reboot:
+                reboot_storage_guest(owner, package, evidence)
     original, reopened = evidence["seed"]["inodeGeneration"], evidence["verify"]["inodeGeneration"]
+    boundary = "Boots" if reboot else "Processes"
     evidence["inodeGenerationRelations"] = {
-        "directoryAcrossProcesses": inode_generation_relation(original["originalDirectory"], reopened["originalDirectory"]),
-        "sourceAcrossProcesses": inode_generation_relation(original["originalSource"], reopened["originalSource"]),
+        "directoryAcross" + boundary: inode_generation_relation(original["originalDirectory"], reopened["originalDirectory"]),
+        "sourceAcross" + boundary: inode_generation_relation(original["originalSource"], reopened["originalSource"]),
         "directoryOnCopiedTokenReplacement": inode_generation_relation(
             reopened["originalDirectory"], reopened["replacementDirectory"]),
         "sourceOnCopiedTokenReplacement": inode_generation_relation(reopened["originalSource"], reopened["replacementSource"]),
     }
+    if reboot:
+        evidence["filesystemTypeAcrossBoots"] = "same" if original["filesystemType"] == reopened["filesystemType"] else "different"
+        evidence["deviceAndInodeAcrossBoots"] = {
+            key: {field: "same" if original[key][field] == reopened[key][field] else "different"
+                  for field in ("device", "inode")}
+            for key in ("originalDirectory", "originalSource")
+        }
     evidence["passed"] = True
 
 
@@ -719,18 +787,8 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
             if greeting.readline(256).strip() != b"Android Console: Authentication required":
                 raise ValueError("The original emulator console did not require authentication")
         record["consoleAuthenticationRequired"] = True
-        cutoff = time.monotonic() + 300
-        while time.monotonic() < cutoff and owner.processes["emulator"].poll() is None:
-            if require_device_list(owner.adb_call("devices", "devices", "-l", device=False)) and owner.adb_call(
-                    "boot", "shell", "getprop", "sys.boot_completed") == "1":
-                break
-            time.sleep(2)
-        else:
-            raise ValueError("The original hosted AVD did not boot within its deadline")
-        identity = {name: owner.adb_call("guest-" + label, "shell", "getprop", name) for label, name in
-                    {"name": "ro.boot.qemu.avd_name", "api": "ro.build.version.sdk", "abi": "ro.product.cpu.abi"}.items()}
-        if identity != {"ro.boot.qemu.avd_name": owner.name, "ro.build.version.sdk": "35", "ro.product.cpu.abi": "x86_64"}:
-            raise ValueError("Booted Android device does not match the exact owned AVD, API and ABI")
+        owner.wait_guest_boot()
+        identity = owner.guest_identity()
         record.update(device=identity, serial=SERIAL)
         if shared._sha(apk) != receipt["apkSha256"]:
             raise ValueError("Instrumentation APK changed before the installation cut")
@@ -766,6 +824,12 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
                                   "passed": False}
                 record["storageProcessReopen"] = storage_reopen
                 exercise_storage_reopen(owner, shared, manifest, storage_reopen)
+                storage_reboot = {"scope": "sameAvdGuestRebootStorageMechanisms", "package": manifest["package"],
+                                  "apkSha256": receipt["apkSha256"], "avd": identity["ro.boot.qemu.avd_name"], "serial": SERIAL,
+                                  "expectedUid": storage_reopen["expectedUid"], "qualifiedCoreIdentity": False,
+                                  "rebootVerified": False, "powerLossVerified": False, "passed": False}
+                record["storageDeviceReboot"] = storage_reboot
+                exercise_storage_reopen(owner, shared, manifest, storage_reboot, reboot=True)
             else:
                 record["tests"] = shared._instrumentation_events(report, test_class, test_count)
                 record["engineWorkerObservations"] = engine_worker_facts(record["tests"])
