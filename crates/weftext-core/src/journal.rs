@@ -1072,15 +1072,21 @@ impl Core {
         validate_namespace: impl FnOnce() -> Result<()>,
     ) -> Result<Option<ResolutionRecord>> {
         valid_operation_id(id)?;
-        let mut file = match self.backend.open_read(self.journal_path(id, "resolution")) {
-            Ok(file) => file,
+        let bytes = match self.backend.read_record_prefix(
+            &self.journal_path(id, "resolution"),
+            MAX_RESOLUTION_BYTES as usize + 1,
+        ) {
+            Ok(bytes) => bytes,
             Err(error) if error.code == "missing" => return Ok(None),
+            Err(error) if error.code == "budget" => {
+                return Err(CoreError::new(
+                    "resolutionUnavailable",
+                    UiMessage::error_core_journal_resolution_metadata_exceeds_bounded_budget(),
+                )
+                .caused_by(error));
+            }
             Err(error) => return Err(error),
         };
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take(MAX_RESOLUTION_BYTES + 1)
-            .read_to_end(&mut bytes)?;
         let record = decode_resolution(id, &bytes)?;
         if !self.operations.contains_key(id) {
             if record.action != "cancelPrepared" {

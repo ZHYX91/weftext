@@ -217,6 +217,22 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     let commit_bytes = encode_original_commit(&plan, 1, None).unwrap();
     let writer = reopened.into_private_writer().unwrap();
     let original_commit = publish_record(&writer, &bucket, &commit_path, &commit_bytes).unwrap();
+    let fence = ResolutionRecord {
+        operation_id: unknown.clone(),
+        action: "cancelPrepared".into(),
+        historical_message: None,
+        attempt: Some(AttemptFence {
+            request_kind: "save".into(),
+            wire_digest: hash(b"synthetic original author attempt"),
+        }),
+    };
+    publish_record(
+        &writer,
+        &bucket,
+        &journal_record_path(&profile, &unknown, "resolution"),
+        &serde_json::to_vec(&fence).unwrap(),
+    )
+    .unwrap();
     let different_commit = encode_original_commit(&plan, 2, None).unwrap();
     assert!(matches!(
         publish_record(&writer, &bucket, &commit_path, &different_commit),
@@ -253,6 +269,11 @@ fn original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen() {
     assert_eq!(fact["baseId"], plan.receipt.as_ref().unwrap().base_id);
     assert_eq!(core.commit_sequence(&id).unwrap(), 1);
     assert_eq!(core.inspect_recovery(&id).unwrap().status, "committed");
+    assert_eq!(
+        core.local_operation_status(&unknown).unwrap()["status"],
+        "resolved"
+    );
+    assert_eq!(core.inspect_recovery(&unknown).unwrap().status, "resolved");
     println!(
         "APFS Core journal original operation {id}: reopened original Plan, updated source and commit; collision preserved original bytes"
     );

@@ -80,7 +80,11 @@ impl SettledRead {
     }
 
     #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn read_fixture_record(&self, path: &Path) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn read_fixture_record(
+        &self,
+        path: &Path,
+        maximum_bytes: usize,
+    ) -> Result<Option<Vec<u8>>> {
         let Some(fixture) = &self.fixture else {
             return Ok(None);
         };
@@ -93,9 +97,19 @@ impl SettledRead {
             .directories
             .get(&fixture.bucket)
             .ok_or_else(read_scope)?;
-        let (_, bytes) =
-            self.lease
-                .read_private_record(directory, name, 8 * crate::MAX_SOURCE_BYTES + 65536)?;
+        let (_, bytes) = self
+            .lease
+            .read_private_record(directory, name, maximum_bytes)
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::FileTooLarge {
+                    CoreError::new(
+                        "budget",
+                        UiMessage::error_core_backend_private_namespace_budget(),
+                    )
+                } else {
+                    error.into()
+                }
+            })?;
         Ok(Some(bytes))
     }
 

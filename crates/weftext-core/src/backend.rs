@@ -231,7 +231,10 @@ impl BackendContext {
     pub(crate) fn read_bytes(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         use std::io::Read;
         #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
-        if let Some(bytes) = self.apple.read_fixture_record(path.as_ref())? {
+        if let Some(bytes) = self
+            .apple
+            .read_fixture_record(path.as_ref(), 8 * crate::MAX_SOURCE_BYTES + 65536)?
+        {
             return Ok(bytes);
         }
         let guard = ParentGuard::acquire(self, path.as_ref())?;
@@ -259,6 +262,19 @@ impl BackendContext {
     }
     pub(crate) fn open_read(&self, path: impl AsRef<Path>) -> Result<BoundFile> {
         ParentGuard::acquire(self, path.as_ref())?.open_read_guard_file()
+    }
+
+    pub(crate) fn read_record_prefix(&self, path: &Path, limit: usize) -> Result<Vec<u8>> {
+        use std::io::Read;
+        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        if let Some(bytes) = self.apple.read_fixture_record(path, limit)? {
+            return Ok(bytes);
+        }
+        let mut bytes = Vec::new();
+        self.open_read(path)?
+            .take(limit as u64)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
     }
     pub(crate) fn read_dir(&self, path: impl AsRef<Path>) -> Result<ScopedDirectoryEntries> {
         self.read_dir_bounded(path, 5000)
