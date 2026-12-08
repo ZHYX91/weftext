@@ -10701,5 +10701,9 @@ export const enUS: readonly string[] = [
   "Create from this view",
   "Only show notes citing the selected passage",
   "None of the citations shown for this page points to the selected passage.",
-  "The HTML table’s header structure cannot be preserved. Copy complete column header rows or use a plain-text format."
+  "The HTML table’s header structure cannot be preserved. Copy complete column header rows or use a plain-text format.",
+  "The project comes from this view. You can change or remove it.",
+  "Source section “{p0}” · line {p1}",
+  "This view’s exact tag is prefilled. You can change or remove it.",
+  "Remove from form"
 ];

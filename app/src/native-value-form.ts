@@ -803,6 +803,7 @@ export function valueEditor(shape: Shape, initial: NativeValue, schema: DataSche
         bindNativeControl(picker, identity, "node-selection");
         picker.dataset.refKind = scalar;
         populateReferenceChoices(picker, references);
+        picker.value = references.nodes.some(choice => choice.ref === input.value) ? input.value : "";
         setUiAttr(picker, "aria-label", () => displayMessage("nativeEditor.nodePickerLabel", { p0: uiDisplayParameter(uiTextValue(label)) }));
         picker.onchange = () => {
             if (!picker.value)

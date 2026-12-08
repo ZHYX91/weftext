@@ -3,7 +3,7 @@ import { displayMessage, message, setUiAttr, setUiText, uiTextNode } from "./ui-
 export interface VisibleLinkRow {
     element: HTMLElement;
     values: readonly string[];
-    group?: HTMLElement;
+    groups?: readonly HTMLElement[];
 }
 
 function normalized(value: string): string {
@@ -13,11 +13,11 @@ function normalized(value: string): string {
 /** Operate on the ordinary link rows already rendered by the authorized view. */
 export function linkResultFilter(rows: readonly VisibleLinkRow[], query: string, onQuery: (value: string) => void): HTMLElement {
     const groups = new Set<HTMLElement>();
-    const fields = rows.map(({ element, values, group }) => {
+    const fields = rows.map(({ element, values, groups: rowGroups = [] }) => {
         element.classList.add("knowledge-filterable-link");
-        if (group)
+        for (const group of rowGroups)
             groups.add(group);
-        return { element, values: values.map(normalized), group };
+        return { element, values: values.map(normalized), rowGroups };
     });
     const control = document.createElement("div");
     control.className = "knowledge-link-filter";
@@ -41,12 +41,12 @@ export function linkResultFilter(rows: readonly VisibleLinkRow[], query: string,
         const term = normalized(input.value.trim());
         const visibleGroups = new Set<HTMLElement>();
         let count = 0;
-        for (const { element, values, group } of fields) {
+        for (const { element, values, rowGroups } of fields) {
             const matches = !term || values.some(value => value.includes(term));
             element.hidden = !matches;
             if (matches) {
                 count++;
-                if (group)
+                for (const group of rowGroups)
                     visibleGroups.add(group);
             }
         }

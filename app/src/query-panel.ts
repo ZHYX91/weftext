@@ -13,7 +13,7 @@ import { uiDisplayParameter } from "./ui-locale";
 import { displayMessage } from "./ui-locale";
 import { message, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { submitOriginal, TerminatedAttempt, type OriginalFact } from "./original-operation";
-import { action, cellLabels, decodeSourcePatch, diagnosticText, fieldNames, formatNativeValue, nativeMember, nativeFormControls, QuickCapture, resolveShape, scalarFromInput, typeNames, ui, unionVariant, valueEditor, loadTagFormReferences, type FormReferences, type Cell, type DataSchema, type DocumentBasis, type NativeValue, type PanelHost, type Shape, type SourcePatch, type SchemaField } from "./data-panel";
+import { action, cellLabels, decodeSourcePatch, diagnosticText, fieldNames, formatNativeValue, nativeMember, nativeFormControls, QuickCapture, resolveShape, scalarFromInput, typeNames, ui, unionVariant, valueEditor, loadTagFormReferences, type CaptureViewAssignment, type CaptureViewDefault, type FormReferences, type Cell, type DataSchema, type DocumentBasis, type NativeValue, type PanelHost, type Shape, type SourcePatch, type SchemaField } from "./data-panel";
 import { mountListThumbnail, type ListPreview } from "./list-thumbnail";
 import type { OpenedDocument } from "./types";
 import type { FrozenQuery } from "./export-state";
@@ -832,6 +832,7 @@ interface Condition {
     id: string;
     label: UiText;
     expr: string;
+    capture?: CaptureViewAssignment;
     tag?: {
         reference: string;
         label: string;
@@ -1170,6 +1171,7 @@ export class QueryPanel {
     private schema: DataSchema | null = null;
     private result: QueryResult | null = null;
     private resultPlan: QueryPlan | null = null;
+    private resultFormBasis?: CaptureViewDefault["formBasis"];
     private search = "";
     private includeBody = false;
     private searchMode: QueryTextMode = "all";
@@ -1489,6 +1491,8 @@ export class QueryPanel {
                     return;
                 const schemaResult = await this.host.request<DataSchema | {
                     schema: DataSchema;
+                    roleRef?: string;
+                    semanticDigest?: string;
                 }>("/api/data/schema", { root: intent.root });
                 if (!current())
                     return;
@@ -1528,6 +1532,7 @@ export class QueryPanel {
                     if (this.definitionRevision !== previous || response.definitionChanged)
                         this.resultGroups.clear();
                     this.result = decodeLocalQueryResult(response.result);
+                    this.resultFormBasis = undefined;
                     this.savedPlan = savedPlan;
                     this.resultPlan = savedPlan;
                     if (savedPlan) {
@@ -1556,6 +1561,8 @@ export class QueryPanel {
                         return;
                     this.result = decodeLocalQueryResult(result);
                     this.resultPlan = plan;
+                    this.resultFormBasis = "schema" in schemaResult && schemaResult.roleRef && schemaResult.semanticDigest
+                        ? { schemaRef: schemaResult.roleRef, semanticDigest: schemaResult.semanticDigest } : undefined;
                     if (this.selected && !result.rows.some(row => (row.entityKey ?? row.key) === this.selected))
                         this.host.notify(result.coverage === "complete" && result.freshness === "current" ? message("queryStatus.selectionLeftResult") : message("queryStatus.selectionCoverageUnknown"));
                 }
@@ -2072,11 +2079,19 @@ export class QueryPanel {
             const label = facet.missing ? message("queryValue.absent") : facet.label ?? formatNativeValue(facet.value);
             const button = this.action(() => `${uiTextValue(fieldNames[facet.key] ?? facet.key)}：${uiTextValue(label)} · ${uiTextValue(facet.count)}`, () => {
                 try {
-                    const expr = facetPredicate(facet, this.schema!);
+                    if (!this.schema) return;
+                    const expr = facetPredicate(facet, this.schema);
                     this.savedSelection = null;
                     this.savedPlan = null;
                     this.definitionRevision = null;
-                    this.conditions.push({ id: crypto.randomUUID(), label: () => `${uiTextValue(fieldNames[facet.key] ?? facet.key)}：${uiTextValue(label)}`, expr });
+                    const value = facet.value, field = directQueryField(this.resultPlan, this.schema, facet.key);
+                    const capture: CaptureViewAssignment | undefined = data === this.result && !data.superseded && !this.loading
+                        && facet.fieldId === "tasks/project" && field?.id === facet.fieldId && !facet.expr && !facet.missing
+                        && value?.kind === "text" && data.rows.some(row => {
+                            const cell = row.cells[facet.key];
+                            return !!row.entityKey && cell?.state === "value" && cell.value.kind === "text" && cell.value.value === value.value;
+                        }) ? { fieldId: "tasks/project", reference: value.value } : undefined;
+                    this.conditions.push({ id: crypto.randomUUID(), label: () => `${uiTextValue(fieldNames[facet.key] ?? facet.key)}：${uiTextValue(label)}`, expr, capture });
                     this.contextChanged();
                 }
                 catch (error) {
@@ -2200,8 +2215,10 @@ export class QueryPanel {
             this.savedSelection = null;
             this.savedPlan = null;
             this.definitionRevision = null;
-            if (!this.conditions.some(condition => condition.expr === expr))
-                this.conditions.push({ id: crypto.randomUUID(), label: displayMessage("queryFilter.tagChip", { p0: uiDisplayParameter(label), p1: uiDisplayParameter(mode === "subtree" ? message("tagNavigation.subtreeMode") : message("tagNavigation.exactEntry")) }), expr, tag: { reference: targetRef, label, mode } });
+            if (!this.conditions.some(condition => condition.expr === expr)) {
+                const capture: CaptureViewAssignment | undefined = mode === "exact" && field.id === "core/tags" ? { fieldId: field.id, reference: targetRef } : undefined;
+                this.conditions.push({ id: crypto.randomUUID(), label: displayMessage("queryFilter.tagChip", { p0: uiDisplayParameter(label), p1: uiDisplayParameter(mode === "subtree" ? message("tagNavigation.subtreeMode") : message("tagNavigation.exactEntry")) }), expr, tag: { reference: targetRef, label, mode }, capture });
+            }
             this.contextChanged();
         }
         catch (error) {
@@ -2919,6 +2936,17 @@ export class QueryPanel {
         const id = this.schema?.aliases[plan.types[0]] ?? plan.types[0];
         return this.schema?.types.find(type => type.id === id)?.id;
     }
+    private viewCaptureDefault(viewTypeId: string | undefined): CaptureViewDefault | undefined {
+        const result = this.result, plan = this.resultPlan, basis = this.resultFormBasis, condition = this.conditions[0], capture = condition?.capture;
+        const current = () => !!result && !result.superseded && result.snapshotMode === "admittedFrozen"
+            && this.result === result && this.resultPlan === plan && this.resultFormBasis === basis && !this.loading && !this.error
+            && !this.exactPlan && !this.savedSelection && !this.search && !this.expression.trim()
+            && this.conditions.length === 1 && this.conditions[0] === condition;
+        if (!viewTypeId || !capture || capture.fieldId === "tasks/project" && viewTypeId !== "tasks/task"
+            || !basis || plan?.where !== `(${condition.expr})` || !current())
+            return;
+        return { ...capture, formBasis: basis, current };
+    }
     private async showCapture(): Promise<void> {
         return this.closeGuard.run(async () => {
             if (!this.root || !this.workspaceId)
@@ -2930,6 +2958,7 @@ export class QueryPanel {
             }
             const root = this.root, workspaceId = this.workspaceId, generation = this.generation;
             const viewTypeId = this.viewCaptureType(), directoryRef = this.scopeIdentity;
+            const viewDefault = this.viewCaptureDefault(viewTypeId);
             if (directoryRef) {
                 try {
                     await this.resolveScopeLocator(generation);
@@ -2955,7 +2984,7 @@ export class QueryPanel {
                 }
                 if (!current()) throw new UiError(message("shell.creationTargetChanged"));
             };
-            const capture = new QuickCapture(captureHost, { root, parent, viewTypeId, checkParent });
+            const capture = new QuickCapture(captureHost, { root, parent, viewTypeId, viewDefault, checkParent });
             this.captureForms.set(this.root, capture);
             dialog.append(this.action(message("capture.closeRetained"), () => { dialog.close(); }, "data-button capture-close"), capture.element);
             dialog.addEventListener("close", () => {
