@@ -3,8 +3,9 @@
 //! exclusion fence over a same-UID process that ignores the advisory lock.
 
 use super::{
-    DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsReadDirectory,
-    DarwinApfsReadIdentity, qualify_apfs_read_descriptor, require_absent_acl,
+    DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsPrivatePublicationError,
+    DarwinApfsReadDirectory, DarwinApfsReadIdentity, qualify_apfs_read_descriptor,
+    require_absent_acl,
 };
 use crate::darwin::placement::exact_entry_id;
 use std::{
@@ -468,6 +469,82 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
     assert_bytes(&directory, PUBLISHED, NEW_BYTES)?;
     println!(
         "APFS private write qualification refused the same-byte replacement as the original file"
+    );
+
+    drop(qualification);
+    let writer = lease.into_private_writer()?;
+    assert_eq!(
+        support
+            .lease_existing_profile(profile_name, ENTRY_LIMIT)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::WouldBlock
+    );
+    mkdir_at(&directory.file, c"Journal")?;
+    let journal = directory.entry(c"Journal", DarwinApfsDescriptorKind::Directory)?;
+    mkdir_at(&journal.file, c"00")?;
+    let bucket = journal.entry(c"00", DarwinApfsDescriptorKind::Directory)?;
+    let parent = writer.open_private_directory(&[OsStr::new("Journal"), OsStr::new("00")])?;
+    open_at(&bucket.file, c"Occupied.json", CREATE_FILE)?.write_all(OLD_BYTES)?;
+    open_at(&bucket.file, c"Record.pending", CREATE_FILE)?.write_all(NEW_BYTES)?;
+    let staged_name = OsStr::new("Record.pending");
+    let staged = writer.qualify_staged_file(&parent, staged_name)?;
+    let original = staged.recheck()?;
+    let collision = writer.publish_private_create(staged, OsStr::new("Occupied.json"));
+    assert!(
+        matches!(collision, Err(DarwinApfsPrivatePublicationError::NotPublished(error))
+                    if error.kind() == io::ErrorKind::AlreadyExists)
+    );
+    assert_bytes(&bucket, c"Occupied.json", OLD_BYTES)?;
+    let staged = writer.qualify_staged_file(&parent, staged_name)?;
+    assert_eq!(staged.recheck()?, original);
+    assert_eq!(
+        writer
+            .publish_private_create(staged, OsStr::new("Original.json"))
+            .map_err(io::Error::other)?,
+        original
+    );
+    assert_bytes(&bucket, c"Original.json", NEW_BYTES)?;
+    assert_eq!(
+        writer
+            .qualify_staged_file(&parent, staged_name)
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
+    assert_eq!(
+        writer
+            .qualify_staged_file(&parent, OsStr::new("Original.json"))?
+            .recheck()?,
+        original
+    );
+
+    let staged = writer.qualify_staged_file(&parent, OsStr::new("Original.json"))?;
+    rename_exclusive(&journal.file, c"00", c"OriginalBucket")?;
+    mkdir_at(&journal.file, c"00")?;
+    let replaced = writer.publish_private_create(staged, OsStr::new("Invalid.json"));
+    assert!(
+        matches!(replaced, Err(DarwinApfsPrivatePublicationError::NotPublished(error))
+                    if error.kind() == io::ErrorKind::InvalidData)
+    );
+    let original_bucket = journal.entry(c"OriginalBucket", DarwinApfsDescriptorKind::Directory)?;
+    assert_bytes(&original_bucket, c"Original.json", NEW_BYTES)?;
+    let replacement_bucket = journal.entry(c"00", DarwinApfsDescriptorKind::Directory)?;
+    assert_eq!(
+        exact_entry_id(
+            &replacement_bucket.file,
+            c"Invalid.json",
+            libc::DT_REG,
+            ENTRY_LIMIT
+        )
+        .unwrap_err()
+        .kind(),
+        io::ErrorKind::NotFound
+    );
+    println!(
+        "APFS private publication preserved the collision, published original parent/file {original:?} and refused a replaced parent"
     );
     Ok(())
 }

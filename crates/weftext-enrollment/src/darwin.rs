@@ -7,8 +7,8 @@ use std::os::unix::fs::MetadataExt;
 
 mod placement;
 pub use placement::{
-    DarwinApfsProfileDirectory, DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease,
-    DarwinApfsWriteQualification,
+    DarwinApfsPrivatePublicationError, DarwinApfsPrivateWriter, DarwinApfsProfileDirectory,
+    DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease, DarwinApfsWriteQualification,
 };
 
 #[cfg(all(test, target_os = "macos"))]
@@ -71,7 +71,19 @@ pub struct DarwinApfsPersistentIdentity {
 struct DescriptorObservation {
     identity: DarwinApfsReadIdentity,
     format_capabilities: u32,
+    interface_capabilities: u32,
     mount_flags: u32,
+}
+
+fn qualify_apfs_exclusive_rename(file: &File) -> io::Result<()> {
+    let observed = observe_apfs_descriptor(file, libc::O_RDONLY)?;
+    if observed.interface_capabilities & libc::VOL_CAP_INT_RENAME_EXCL == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "APFS volume did not advertise exclusive rename",
+        ));
+    }
+    Ok(())
 }
 
 /// Qualifies a read-only directory or singly linked regular file on actual APFS.
@@ -161,6 +173,12 @@ fn observe_apfs_descriptor(file: &File, access: libc::c_int) -> io::Result<Descr
     let format_valid_offset = format_offset + size_of::<libc::vol_capabilities_set_t>();
     let format_capabilities =
         read_u32(&volume, format_offset) & read_u32(&volume, format_valid_offset);
+    let interface_offset = ATTRIBUTE_HEADER + libc::VOL_CAPABILITIES_INTERFACES * size_of::<u32>();
+    let interface_capabilities = read_u32(&volume, interface_offset)
+        & read_u32(
+            &volume,
+            interface_offset + size_of::<libc::vol_capabilities_set_t>(),
+        );
     if format_capabilities & libc::VOL_CAP_FMT_64BIT_OBJECT_IDS == 0 {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -197,6 +215,7 @@ fn observe_apfs_descriptor(file: &File, access: libc::c_int) -> io::Result<Descr
             kind,
         },
         format_capabilities,
+        interface_capabilities,
         mount_flags: filesystem.f_flags,
     })
 }

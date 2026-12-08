@@ -86,6 +86,8 @@ python scripts/apple.py probe-apfs --state-root <APFS 上全新的绝对目录> 
 
 macOS enrollment 可从已获准的 APFS 目录描述符取得只读租约。它保留准确的同卷原 profile 子目录和原 `instance.lock` 打开文件描述，校验所有者、权限和扩展 ACL，并在有界读取准确文件名前后复核两处原位置。租约只协调遵循协议的所有者。Core 仍须独立核定原日志已结算，并接纳所读记录。
 
-现有原生探针同时检查该私有 profile 下直属常规文件的写前资格。资格入口打开准确的现存文件，保留原字节。只有本机可写 APFS 卷的 64 位对象标识位和 `VOL_CAP_FMT_PATH_FROM_ID` 位均有效且置位，才返回可持久化的原父目录及文件身份。探针重新取得租约并重开原文件，再核对同字节替换对象无法通过原资格。产品保存和恢复仍须分别验收。 [Darwin 卷能力](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/attr.h#L1850-L1885)
+现有原生探针同时检查该私有 profile 下直属常规文件的写前资格。资格入口打开准确的现存文件，保留原字节。只有本机可写 APFS 卷的 64 位对象标识位和 `VOL_CAP_FMT_PATH_FROM_ID` 位均有效且置位，才返回可持久化的原父目录及文件身份。探针重新取得租约并重开原文件，再核对同字节替换对象无法通过原资格。 [Darwin 卷能力](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/attr.h#L1850-L1885)
+
+私有发布原语保持同一租约以及原父目录和暂存文件描述符。它先同步现存暂存文件，通过 `RENAME_EXCL` 发布到同一父目录的空闲名称，再同步父目录并复核原对象位置。它保留已占用的目标，无法确认已尝试的发布时报告结果未知。探针核对原暂存对象、已占用目标和替换父目录。产品保存和恢复仍须分别验收。 [Darwin 排他重命名](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/rename.2#L1326-L1339) · [Darwin 完整同步](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2#L2601-L2624)
 
 依据：[WebKit 带回复消息](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply)、[页面来源](https://developer.apple.com/documentation/webkit/wkframeinfo)、[Apple 目录能力](https://developer.apple.com/documentation/uikit/providing-access-to-directories)、[Xcode 的 Swift package](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode)。

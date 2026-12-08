@@ -14,6 +14,9 @@ use std::sync::Arc;
 
 const NATIVE_NAME_CAPACITY: usize = 1024;
 
+mod publication;
+pub use publication::{DarwinApfsPrivatePublicationError, DarwinApfsPrivateWriter};
+
 /// One already-authorized read-only APFS directory. All operations are relative
 /// to the original directory object retained here.
 pub struct DarwinApfsReadDirectory(Arc<Directory>);
@@ -51,12 +54,14 @@ pub struct DarwinApfsReadLease {
 /// observation can be obtained from this qualification.
 pub struct DarwinApfsWriteQualification<'lease> {
     lease: &'lease DarwinApfsReadLease,
+    directory: Option<&'lease DarwinApfsProfileDirectory>,
     original: DarwinApfsReadLeaf,
     writable: File,
 }
 
 /// Retained directories from one exact private profile through a relative leaf.
 pub struct DarwinApfsProfileDirectory {
+    profile: Arc<Directory>,
     names: Vec<CString>,
     directories: Vec<DarwinApfsReadDirectory>,
 }
@@ -205,7 +210,11 @@ impl DarwinApfsReadLease {
             directories.push(directory);
             parent = directories.last().expect("just retained directory");
         }
-        let original = DarwinApfsProfileDirectory { names, directories };
+        let original = DarwinApfsProfileDirectory {
+            profile: Arc::clone(&self.profile.0),
+            names,
+            directories,
+        };
         self.verify_private_directory(&original, false)?;
         Ok(original)
     }
@@ -216,6 +225,9 @@ impl DarwinApfsReadLease {
         original: &DarwinApfsProfileDirectory,
         require_empty: bool,
     ) -> io::Result<()> {
+        if !Arc::ptr_eq(&original.profile, &self.profile.0) {
+            return Err(changed());
+        }
         let verify = || {
             self.check()?;
             let mut parent = &self.profile;
@@ -259,9 +271,24 @@ impl DarwinApfsReadLease {
         &self,
         name: &OsStr,
     ) -> io::Result<DarwinApfsWriteQualification<'_>> {
+        self.qualify_file_for_write(None, name)
+    }
+
+    fn qualify_file_for_write<'lease>(
+        &'lease self,
+        directory: Option<&'lease DarwinApfsProfileDirectory>,
+        name: &OsStr,
+    ) -> io::Result<DarwinApfsWriteQualification<'lease>> {
         self.check()?;
         require_private(&self.support.file, self.uid, 0o700)?;
-        let original = self.profile.open_leaf(name, self.directory_entry_budget)?;
+        let parent = match directory {
+            Some(directory) => {
+                self.verify_private_directory(directory, false)?;
+                directory.directories.last().expect("nonempty chain")
+            }
+            None => &self.profile,
+        };
+        let original = parent.open_leaf(name, self.directory_entry_budget)?;
         if original.identity == self.original_lock.identity {
             return Err(not_private());
         }
@@ -273,6 +300,7 @@ impl DarwinApfsReadLease {
         )?;
         let qualification = DarwinApfsWriteQualification {
             lease: self,
+            directory,
             original,
             writable,
         };
@@ -315,6 +343,13 @@ impl DarwinApfsWriteQualification<'_> {
     pub fn recheck(
         &self,
     ) -> io::Result<(DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity)> {
+        self.recheck_at(&self.original.leaf)
+    }
+
+    fn recheck_at(
+        &self,
+        name: &CStr,
+    ) -> io::Result<(DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity)> {
         self.lease.check()?;
         require_private(&self.lease.support.file, self.lease.uid, 0o700)?;
         let parent = &self.original.parent;
@@ -326,8 +361,20 @@ impl DarwinApfsWriteQualification<'_> {
         }
         let file_identity =
             qualify_apfs_persistent_identity(&self.writable, libc::O_RDWR, self.original.identity)?;
-        self.original.check_placement()?;
+        let (_, at_name) = parent.open_exact(
+            name,
+            DarwinApfsDescriptorKind::RegularFile,
+            self.lease.directory_entry_budget,
+        )?;
+        if at_name != self.original.identity
+            || qualify_apfs_read_descriptor(&self.original.file)? != self.original.identity
+        {
+            return Err(changed());
+        }
         require_private(&self.writable, self.lease.uid, 0o600)?;
+        if let Some(directory) = self.directory {
+            self.lease.verify_private_directory(directory, false)?;
+        }
         self.lease.check()?;
         Ok((parent_identity, file_identity))
     }
