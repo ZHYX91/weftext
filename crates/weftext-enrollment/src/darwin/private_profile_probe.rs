@@ -3,18 +3,21 @@
 //! exclusion fence over a same-UID process that ignores the advisory lock.
 
 use super::{
-    DarwinApfsDescriptorKind, DarwinApfsReadIdentity, qualify_apfs_read_descriptor,
-    require_absent_acl,
+    DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsReadDirectory,
+    DarwinApfsReadIdentity, qualify_apfs_read_descriptor, require_absent_acl,
 };
 use crate::darwin::placement::exact_entry_id;
 use std::{
-    ffi::CStr,
+    ffi::{CStr, OsStr},
     fmt::Write as _,
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     os::{
         fd::{AsRawFd, FromRawFd},
-        unix::fs::{MetadataExt, OpenOptionsExt},
+        unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+        },
     },
     path::{Path, PathBuf},
 };
@@ -416,5 +419,55 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
     drop(duplicate);
     lock_exclusive(&contender)?;
     println!("APFS profile independent lock returned EWOULDBLOCK until last original OFD closed");
+    drop(contender);
+
+    let support = DarwinApfsReadDirectory::from_authorized_descriptor(fixtures.file.try_clone()?)?;
+    let profile_name = OsStr::from_bytes(PROFILE.to_bytes());
+    let file_name = OsStr::from_bytes(PUBLISHED.to_bytes());
+    let evidence = {
+        let lease = support.lease_existing_profile(profile_name, ENTRY_LIMIT)?;
+        assert!(
+            lease
+                .qualify_existing_file_for_write(OsStr::new("instance.lock"))
+                .is_err()
+        );
+        assert_eq!(
+            lease
+                .qualify_existing_file_for_write(OsStr::new("Missing"))
+                .err()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::NotFound,
+        );
+        let qualification = lease.qualify_existing_file_for_write(file_name)?;
+        serde_json::to_vec(&qualification.recheck()?)?
+    };
+    let original_identities: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity) =
+        serde_json::from_slice(&evidence)?;
+    let lease = support.lease_existing_profile(profile_name, ENTRY_LIMIT)?;
+    let qualification = lease.qualify_existing_file_for_write(file_name)?;
+    assert_eq!(qualification.recheck()?, original_identities);
+    assert_eq!(lease.read_leaf(file_name, NEW_BYTES.len())?, NEW_BYTES);
+    println!(
+        "APFS private write qualification reopened the original parent and file: {original_identities:?}"
+    );
+
+    let directory = fixtures.entry(PROFILE, DarwinApfsDescriptorKind::Directory)?;
+    rename_exclusive(&directory.file, PUBLISHED, c"PublishedOriginal")?;
+    open_at(&directory.file, PUBLISHED, CREATE_FILE)?.write_all(NEW_BYTES)?;
+    assert_eq!(
+        qualification.recheck().unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    let replacement = lease
+        .qualify_existing_file_for_write(file_name)?
+        .recheck()?;
+    assert_eq!(replacement.0, original_identities.0);
+    assert_ne!(replacement.1, original_identities.1);
+    assert_bytes(&directory, c"PublishedOriginal", NEW_BYTES)?;
+    assert_bytes(&directory, PUBLISHED, NEW_BYTES)?;
+    println!(
+        "APFS private write qualification refused the same-byte replacement as the original file"
+    );
     Ok(())
 }

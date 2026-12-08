@@ -8,6 +8,7 @@ use std::os::unix::fs::MetadataExt;
 mod placement;
 pub use placement::{
     DarwinApfsProfileDirectory, DarwinApfsReadDirectory, DarwinApfsReadLeaf, DarwinApfsReadLease,
+    DarwinApfsWriteQualification,
 };
 
 #[cfg(all(test, target_os = "macos"))]
@@ -57,19 +58,73 @@ pub struct DarwinApfsReadIdentity {
     pub kind: DarwinApfsDescriptorKind,
 }
 
+/// Physical identity from an APFS volume that advertises non-recycled IDs.
+/// Serialized identities are observations to compare after reopening the exact
+/// object. They confer no authority on their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DarwinApfsPersistentIdentity {
+    volume_uuid: [u8; 16],
+    object_id: u64,
+}
+
+struct DescriptorObservation {
+    identity: DarwinApfsReadIdentity,
+    format_capabilities: u32,
+    mount_flags: u32,
+}
+
 /// Qualifies a read-only directory or singly linked regular file on actual APFS.
 /// The caller retains its original descriptor and the duty to qualify its placement.
 pub fn qualify_apfs_read_descriptor(file: &File) -> io::Result<DarwinApfsReadIdentity> {
+    Ok(observe_apfs_descriptor(file, libc::O_RDONLY)?.identity)
+}
+
+fn qualify_apfs_persistent_identity(
+    file: &File,
+    access: libc::c_int,
+    original: DarwinApfsReadIdentity,
+) -> io::Result<DarwinApfsPersistentIdentity> {
+    let observed = observe_apfs_descriptor(file, access)?;
+    if observed.identity != original {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "APFS file identity changed during qualification",
+        ));
+    }
+    // XNU documents PATH_FROM_ID as implying persistent, non-recycled object IDs.
+    // ATTR_CMN_FILEID alone only identifies an object on the mounted volume.
+    if observed.format_capabilities & libc::VOL_CAP_FMT_PATH_FROM_ID == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "APFS volume did not advertise persistent non-recycled object IDs",
+        ));
+    }
+    if observed.mount_flags & libc::MNT_LOCAL as u32 == 0
+        || observed.mount_flags & libc::MNT_RDONLY as u32 != 0
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "APFS write qualification requires a local writable mount",
+        ));
+    }
+    Ok(DarwinApfsPersistentIdentity {
+        volume_uuid: original.volume_uuid,
+        object_id: original.object_id,
+    })
+}
+
+fn observe_apfs_descriptor(file: &File, access: libc::c_int) -> io::Result<DescriptorObservation> {
     let fd = file.as_raw_fd();
     // SAFETY: F_GETFL takes no third argument and the borrowed descriptor stays open.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags < 0 {
         return Err(io::Error::last_os_error());
     }
-    if flags & libc::O_ACCMODE != libc::O_RDONLY || flags & libc::O_EVTONLY != 0 {
+    if flags & libc::O_ACCMODE != access || flags & libc::O_EVTONLY != 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "APFS identity requires a read-only data descriptor",
+            "APFS data descriptor does not have the required access mode",
         ));
     }
 
@@ -104,11 +159,9 @@ pub fn qualify_apfs_read_descriptor(file: &File) -> io::Result<DarwinApfsReadIde
     )?;
     let format_offset = ATTRIBUTE_HEADER + libc::VOL_CAPABILITIES_FORMAT * size_of::<u32>();
     let format_valid_offset = format_offset + size_of::<libc::vol_capabilities_set_t>();
-    if read_u32(&volume, format_offset)
-        & read_u32(&volume, format_valid_offset)
-        & libc::VOL_CAP_FMT_64BIT_OBJECT_IDS
-        == 0
-    {
+    let format_capabilities =
+        read_u32(&volume, format_offset) & read_u32(&volume, format_valid_offset);
+    if format_capabilities & libc::VOL_CAP_FMT_64BIT_OBJECT_IDS == 0 {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "APFS volume did not qualify native 64-bit object IDs",
@@ -137,10 +190,14 @@ pub fn qualify_apfs_read_descriptor(file: &File) -> io::Result<DarwinApfsReadIde
             "APFS descriptor metadata changed during qualification",
         ));
     }
-    Ok(DarwinApfsReadIdentity {
-        volume_uuid,
-        object_id,
-        kind,
+    Ok(DescriptorObservation {
+        identity: DarwinApfsReadIdentity {
+            volume_uuid,
+            object_id,
+            kind,
+        },
+        format_capabilities,
+        mount_flags: filesystem.f_flags,
     })
 }
 

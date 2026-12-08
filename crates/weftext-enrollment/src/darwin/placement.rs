@@ -1,6 +1,6 @@
 use super::{
-    DarwinApfsDescriptorKind, DarwinApfsReadIdentity, qualify_apfs_read_descriptor,
-    require_absent_acl,
+    DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsReadIdentity,
+    qualify_apfs_persistent_identity, qualify_apfs_read_descriptor, require_absent_acl,
 };
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::{File, Metadata};
@@ -44,6 +44,15 @@ pub struct DarwinApfsReadLease {
     original_lock: DarwinApfsReadLeaf,
     directory_entry_budget: usize,
     uid: libc::uid_t,
+}
+
+/// An existing, directly contained private file opened with data-write access
+/// under the original profile lease. Only a fresh placement and identity
+/// observation can be obtained from this qualification.
+pub struct DarwinApfsWriteQualification<'lease> {
+    lease: &'lease DarwinApfsReadLease,
+    original: DarwinApfsReadLeaf,
+    writable: File,
 }
 
 /// Retained directories from one exact private profile through a relative leaf.
@@ -244,6 +253,33 @@ impl DarwinApfsReadLease {
         Ok(bytes)
     }
 
+    /// Check write access to an existing exact file without creating,
+    /// truncating, or modifying it. The lease's own instance lock is reserved.
+    pub fn qualify_existing_file_for_write(
+        &self,
+        name: &OsStr,
+    ) -> io::Result<DarwinApfsWriteQualification<'_>> {
+        self.check()?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let original = self.profile.open_leaf(name, self.directory_entry_budget)?;
+        if original.identity == self.original_lock.identity {
+            return Err(not_private());
+        }
+        require_private(&original.file, self.uid, 0o600)?;
+        let writable = open_relative(
+            &original.parent.file,
+            &original.leaf,
+            libc::O_RDWR | libc::O_NONBLOCK,
+        )?;
+        let qualification = DarwinApfsWriteQualification {
+            lease: self,
+            original,
+            writable,
+        };
+        qualification.recheck()?;
+        Ok(qualification)
+    }
+
     fn check(&self) -> io::Result<()> {
         let (current, identity) = self.support.open_exact(
             &self.name,
@@ -270,6 +306,30 @@ impl DarwinApfsReadLease {
         )?;
         require_private(&file, self.uid, 0o700)?;
         DarwinApfsReadDirectory::from_authorized_descriptor(file)
+    }
+}
+
+impl DarwinApfsWriteQualification<'_> {
+    /// Return the original parent and file identities in that order, after
+    /// rechecking the lease, the exact entry and its open writable descriptor.
+    pub fn recheck(
+        &self,
+    ) -> io::Result<(DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity)> {
+        self.lease.check()?;
+        require_private(&self.lease.support.file, self.lease.uid, 0o700)?;
+        let parent = &self.original.parent;
+        let parent_identity =
+            qualify_apfs_persistent_identity(&parent.file, libc::O_RDONLY, parent.identity)?;
+        require_private(&self.writable, self.lease.uid, 0o600)?;
+        if self.writable.metadata()?.dev() != parent.device {
+            return Err(changed());
+        }
+        let file_identity =
+            qualify_apfs_persistent_identity(&self.writable, libc::O_RDWR, self.original.identity)?;
+        self.original.check_placement()?;
+        require_private(&self.writable, self.lease.uid, 0o600)?;
+        self.lease.check()?;
+        Ok((parent_identity, file_identity))
     }
 }
 
@@ -381,12 +441,12 @@ fn not_private() -> io::Error {
 
 fn open_relative(directory: &File, name: &CStr, flags: libc::c_int) -> io::Result<File> {
     // SAFETY: directory owns an open descriptor and name is NUL terminated.
-    // The fixed flags do not request file creation or write access.
+    // The callers do not request file creation or truncation.
     let fd = unsafe {
         libc::openat(
             directory.as_raw_fd(),
             name.as_ptr(),
-            flags | libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         )
     };
     if fd < 0 {

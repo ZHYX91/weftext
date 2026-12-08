@@ -91,8 +91,9 @@ mod darwin;
     all(target_os = "ios", feature = "apple-apfs-read")
 ))]
 pub use darwin::{
-    DarwinApfsDescriptorKind, DarwinApfsProfileDirectory, DarwinApfsReadDirectory,
-    DarwinApfsReadIdentity, DarwinApfsReadLeaf, DarwinApfsReadLease, qualify_apfs_read_descriptor,
+    DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsProfileDirectory,
+    DarwinApfsReadDirectory, DarwinApfsReadIdentity, DarwinApfsReadLeaf, DarwinApfsReadLease,
+    DarwinApfsWriteQualification, qualify_apfs_read_descriptor,
 };
 
 #[cfg(target_os = "linux")]
