@@ -9,7 +9,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use weftext_core::android_storage::{
-    AndroidExtIdentity, AndroidOriginalDirectory, AndroidPrivateStorage, AndroidStorageToken,
+    AndroidExtIdentity, AndroidFixturePublication, AndroidOriginalDirectory, AndroidPrivateStorage,
+    AndroidPublicationError, AndroidStorageToken,
 };
 
 const FIXTURE: &CStr = c"weftext-core-capability-fixture";
@@ -27,6 +28,7 @@ const OTHER_TOKEN: [u8; 16] = [0x69; 16];
 const ORIGINAL: &[u8] = b"Original storage capability fixture.\n";
 const PUBLICATION_FIXTURE: &CStr = c"weftext-core-publication-fixture";
 const STAGED: &CStr = c"staged.typ";
+const RETAINED_STAGE: &CStr = c"retained-stage.typ";
 const OCCUPIED: &CStr = c"occupied.typ";
 const PUBLISHED: &CStr = c"published.typ";
 const OCCUPIED_BYTES: &[u8] = b"Original destination fixture.\n";
@@ -431,33 +433,10 @@ pub unsafe extern "system" fn Java_org_weftext_android_storage_NativeCoreStorage
     }
 }
 
-enum PublicationError {
-    FileSync(io::Error),
-    Rename(io::Error),
-    ParentSync(io::Error),
-}
-
-// Only the disposable fixture calls this function. Both names are relative
-// to one held directory, and a failed rename never selects a fallback.
-fn publish_synthetic(
-    parent: &File,
-    source: &File,
-    destination: &CStr,
-) -> Result<(), PublicationError> {
-    source.sync_all().map_err(PublicationError::FileSync)?;
-    let parent_fd = parent.as_raw_fd();
-    // SAFETY: both names are terminated and the original parent is held.
-    syscall(unsafe {
-        libc::renameat2(
-            parent_fd,
-            STAGED.as_ptr(),
-            parent_fd,
-            destination.as_ptr(),
-            libc::RENAME_NOREPLACE as libc::c_uint,
-        )
-    })
-    .map_err(PublicationError::Rename)?;
-    parent.sync_all().map_err(PublicationError::ParentSync)
+fn rename_fixture_leaf(parent: &File, old: &CStr, new: &CStr) -> io::Result<()> {
+    let fd = parent.as_raw_fd();
+    // SAFETY: these exact synthetic names and the parent FD stay live.
+    syscall(unsafe { libc::renameat(fd, old.as_ptr(), fd, new.as_ptr()) })
 }
 
 struct PublicationOriginal<'a> {
@@ -564,41 +543,89 @@ fn exercise_publication(root: BorrowedFd<'_>) -> Result<(), i32> {
         staged.verify(directory, &parent, PUBLISHED)?;
         staged.absent(directory, STAGED)
     };
+    let original = checked(
+        directory.open_original_file(OsStr::new("staged.typ"), staged.token),
+        34,
+    )?;
+    let mut fixture = checked(
+        AndroidFixturePublication::qualify(&directory, &original),
+        34,
+    )?;
     checked(verify_unpublished(), 34)?;
 
-    match publish_synthetic(&parent, &source, OCCUPIED) {
-        Err(PublicationError::FileSync(error)) => {
+    match fixture.try_occupied_name() {
+        Err(AndroidPublicationError::FileSync(error)) => {
             checked(verify_unpublished(), 35)?;
             return checked(Err(error), 36);
         }
-        Err(PublicationError::Rename(error)) => {
+        Err(AndroidPublicationError::Occupied(error)) => {
             checked(verify_unpublished(), 35)?;
             if error.raw_os_error() != Some(libc::EEXIST) {
                 return checked(Err(error), 37);
             }
         }
-        Err(PublicationError::ParentSync(error)) => return checked(Err(error), 38),
+        Err(AndroidPublicationError::BeforeRename(error)) => return checked(Err(error), 37),
+        Err(AndroidPublicationError::Unconfirmed(error)) => return checked(Err(error), 40),
         Ok(()) => return Err(38 * 4096),
     }
 
-    match publish_synthetic(&parent, &source, PUBLISHED) {
-        Err(PublicationError::FileSync(error)) => {
+    checked(rename_fixture_leaf(&parent, STAGED, RETAINED_STAGE), 44)?;
+    let substitute = checked(create_file(parent.as_raw_fd(), STAGED, ORIGINAL), 44)?;
+    checked(seed_token(&substitute, &FILE_TOKEN), 44)?;
+    require(
+        matches!(fixture.publish(), Err(AndroidPublicationError::BeforeRename(error))
+            if error.kind() == io::ErrorKind::InvalidData),
+        45,
+    )?;
+    let replacement = PublicationOriginal {
+        identity: checked(substitute.metadata(), 45)?,
+        token: staged.token,
+        bytes: ORIGINAL,
+    };
+    checked(replacement.verify(&directory, &parent, STAGED), 45)?;
+    checked(staged.verify(&directory, &parent, RETAINED_STAGE), 45)?;
+    checked(staged.absent(&directory, PUBLISHED), 45)?;
+    // SAFETY: the substitute was created at this exact synthetic leaf above.
+    checked(
+        syscall(unsafe { libc::unlinkat(parent.as_raw_fd(), STAGED.as_ptr(), 0) }),
+        46,
+    )?;
+    checked(rename_fixture_leaf(&parent, RETAINED_STAGE, STAGED), 46)?;
+
+    checked(rename_fixture_leaf(&outer, LEAF, RETAINED_DIRECTORY), 47)?;
+    let substitute_parent = checked(create_dir(outer.as_raw_fd(), LEAF), 47)?;
+    checked(seed_token(&substitute_parent, &DIRECTORY_TOKEN), 47)?;
+    require(
+        matches!(fixture.publish(), Err(AndroidPublicationError::BeforeRename(error))
+            if error.kind() == io::ErrorKind::InvalidData),
+        48,
+    )?;
+    checked(verify_unpublished(), 48)?;
+    // SAFETY: LEAF is the exact empty substitute directory created above.
+    checked(
+        syscall(unsafe { libc::unlinkat(outer.as_raw_fd(), LEAF.as_ptr(), libc::AT_REMOVEDIR) }),
+        49,
+    )?;
+    checked(rename_fixture_leaf(&outer, RETAINED_DIRECTORY, LEAF), 49)?;
+
+    match fixture.publish() {
+        Err(AndroidPublicationError::FileSync(error)) => {
             checked(verify_unpublished(), 35)?;
             return checked(Err(error), 36);
         }
-        Err(PublicationError::Rename(error)) => {
-            checked(verify_unpublished(), 35)?;
+        Err(
+            AndroidPublicationError::BeforeRename(error) | AndroidPublicationError::Occupied(error),
+        ) => {
             return checked(Err(error), 37);
         }
-        Err(PublicationError::ParentSync(error)) => {
-            checked(verify_published(&directory), 39)?;
-            return checked(Err(error), 40);
-        }
+        Err(AndroidPublicationError::Unconfirmed(error)) => return checked(Err(error), 40),
         Ok(()) => checked(verify_published(&directory), 39)?,
     }
 
     drop(source);
     drop(target);
+    drop(fixture);
+    drop(original);
     drop(directory);
     drop(owner);
     let reopened = checked(reopen(), 41)?;

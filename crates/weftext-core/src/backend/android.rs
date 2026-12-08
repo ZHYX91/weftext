@@ -21,11 +21,15 @@ mod provision;
 pub(crate) mod settled;
 #[cfg(feature = "android-settled-read")]
 mod source;
+#[cfg(feature = "android-storage-fixture")]
+mod write;
 pub use identity::AndroidExtIdentity;
 #[cfg(feature = "android-settled-read")]
 pub use provision::AndroidAppOriginal;
 #[cfg(feature = "android-settled-read")]
 pub use source::{AndroidOriginalSource, AndroidOriginalSourceSelection};
+#[cfg(feature = "android-storage-fixture")]
+pub use write::{AndroidFixturePublication, AndroidPublicationError};
 
 // Android filesystem app IDs, including secondary users and work profiles.
 const APP_ID_OFFSET: u32 = 100_000;
@@ -327,9 +331,29 @@ fn name_component(bytes: &[u8]) -> io::Result<CString> {
 }
 
 fn open_relative(parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
+    open_relative_with_access(parent, name, kind, Access::Read)
+}
+
+enum Access {
+    Read,
+    #[cfg(feature = "android-storage-fixture")]
+    ReadWrite,
+}
+
+fn open_relative_with_access(
+    parent: &File,
+    name: &CStr,
+    kind: Kind,
+    access: Access,
+) -> io::Result<File> {
     let kind_flags = match kind {
         Kind::Directory => libc::O_DIRECTORY,
         Kind::File => libc::O_NONBLOCK,
+    };
+    let access_flags = match access {
+        Access::Read => libc::O_RDONLY,
+        #[cfg(feature = "android-storage-fixture")]
+        Access::ReadWrite => libc::O_RDWR,
     };
     // SAFETY: name is terminated and parent remains open across the call.
     // The flags cannot create, truncate or follow a symlink at this leaf.
@@ -337,7 +361,7 @@ fn open_relative(parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
         libc::openat(
             parent.as_raw_fd(),
             name.as_ptr(),
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | kind_flags,
+            access_flags | libc::O_CLOEXEC | libc::O_NOFOLLOW | kind_flags,
         )
     };
     if fd < 0 {
@@ -345,6 +369,25 @@ fn open_relative(parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
     }
     // SAFETY: successful openat returned a new descriptor owned by the caller.
     Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+#[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
+fn rename_noreplace(parent: &File, staged: &CStr, destination: &CStr) -> io::Result<()> {
+    let fd = parent.as_raw_fd();
+    // SAFETY: the same parent FD and both terminated leaves stay live across the call.
+    let status = unsafe {
+        libc::renameat2(
+            fd,
+            staged.as_ptr(),
+            fd,
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE as libc::c_uint,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn qualify_metadata(file: &File, uid: u32, kind: Kind) -> io::Result<Metadata> {

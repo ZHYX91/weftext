@@ -6,6 +6,7 @@ license = "AGPL-3.0-or-later"
 
 [features]
 android-settled-read = []
+android-storage-fixture = []
 apple-settled-read = ["weftext-enrollment/apple-apfs-read"]
 
 [dependencies]
@@ -37,3 +38,4 @@ memmap2 = "0.9"
 [[example]]
 name = "android_storage_capability"
 crate-type = ["cdylib"]
+required-features = ["android-storage-fixture"]

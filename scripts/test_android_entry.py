@@ -719,9 +719,9 @@ class AndroidEntryTests(unittest.TestCase):
             hosted_runner.core_storage_facts(outcome(fact, "other"), profile, 10210)
         for fabricated in ({**fact, "uid": 10211}, {**fact, "abi": "arm64-v8a"}, {**fact, "result": False},
                            {**fact, "publicationResult": False},
-                           {**fact, "publicationOutcome": "renameFailedOriginalsPreserved",
+                           {**fact, "publicationOutcome": "publicationRejected",
                             "publicationResult": 37 * 4096 + 95},
-                           {**fact, "publicationOutcome": "publishedParentSyncUnconfirmed",
+                           {**fact, "publicationOutcome": "publicationUnconfirmed",
                             "publicationResult": 40 * 4096 + 5}):
             with self.assertRaisesRegex(ValueError, "exact installed app"):
                 hosted_runner.core_storage_facts(outcome(fabricated), profile, 10210)

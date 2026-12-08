@@ -86,7 +86,9 @@ Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份
 
 Core 也可在持有的原目录或文件 FD 上核对 ext 系文件系统身份。读取 inode 代际前会复核本轮挂载点、设备、所有者和原令牌。重新比较时须从本轮合格的根沿原路径打开，并且 UID、设备号、inode、代际、对象类型与令牌均须一致。挂载 ID 可随重启改变，每次在当前进程单独复核。该证据只在受信的应用私有范围内使用，无法认证同 UID 或 root 的行为。在 ext 上，夹具比较两次租约中的实取得值，并核验复制令牌的同名替代目录和文件无法与保留的原件匹配。其余文件系统应拒绝该身份查询，原有只读检查照常执行。
 
-API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`5c85456` 的 App 桥接夹具另在 Android 核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
+API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`930b363` 的夹具另在 Android 实际私有 FD 核对了类型化 ext 身份，覆盖复制原令牌的替代件。`5c85456` 的 App 桥接夹具核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [类型化身份](https://github.com/ZHYX91/weftext/actions/runs/48146785224) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
+
+同一存储仪器入口通过夹具 feature 调用 Core 私有写入能力。它在原应用租约内持有原父目录和只读 FD，仅以无截断方式取得原文件的读写 FD。在文件同步、同父目录无覆盖发布和目录同步前后检查原父路径与 ext 身份。夹具核对目标已占用、暂存文件或父目录被复制原令牌的替代件取代，以及重取租约后的原件读回。结果未确认时保留文件系统证据，供后续恢复判断。生产原稿保存和 Core 的原操作日志有各自的验收条件。
 
 在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。选中此入口后，`ci-local-host-jni-build --application` 复用同一运行机、同一构建尝试中常规宿主构建已成功准备的 Gradle home，并在编译两种 Rust ABI 前解析启动器和 JNI 的 Gradle 任务图，实际执行启动器 lint。常规宿主与启动器各自保留构建回执和设备包。本作业传递 `:local-host` instrumentation APK、带生产 Rust 桥的启动器 APK、无 JNI 的配对 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
 

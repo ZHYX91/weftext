@@ -31,7 +31,7 @@ impl AndroidOriginalFile<'_> {
     }
 }
 
-fn observe(
+pub(super) fn observe(
     owner: &AndroidPrivateStorage,
     object: &File,
     kind: Kind,

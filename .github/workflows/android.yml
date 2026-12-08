@@ -13,6 +13,7 @@ on:
       - 'crates/weftext-frozen-worker-ffi/**'
       - 'crates/weftext-app/src/frozen_worker.rs'
       - 'crates/weftext-app/src/frozen_worker/**'
+      - 'crates/weftext-core/Cargo.toml'
       - 'crates/weftext-core/src/backend/android.rs'
       - 'crates/weftext-core/src/backend/android/**'
       - 'crates/weftext-core/examples/android_storage_capability.rs'

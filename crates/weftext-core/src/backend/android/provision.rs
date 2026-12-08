@@ -307,17 +307,7 @@ impl AndroidEmptyJournalProfile {
 }
 
 fn publish(parent: &File, staged: &CStr, target: &CStr) -> io::Result<()> {
-    let fd = parent.as_raw_fd();
-    // SAFETY: the held parent and both fixed leaf names remain valid throughout renameat2.
-    syscall(unsafe {
-        libc::renameat2(
-            fd,
-            staged.as_ptr(),
-            fd,
-            target.as_ptr(),
-            libc::RENAME_NOREPLACE as libc::c_uint,
-        )
-    })?;
+    rename_noreplace(parent, staged, target)?;
     parent.sync_all()
 }
 

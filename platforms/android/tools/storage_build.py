@@ -51,12 +51,14 @@ STORAGE = NativeExample(
                "Java_org_weftext_android_storage_NativeCoreStorageCapability_exercisePublication"}),
     ("Cargo.lock", "Cargo.toml", "crates/weftext-core/Cargo.toml",
      "crates/weftext-core/src/lib.rs", "crates/weftext-core/src/backend.rs",
-     "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/examples/android_storage_capability.rs"),
+     "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/src/backend/android/identity.rs",
+     "crates/weftext-core/src/backend/android/write.rs", "crates/weftext-core/examples/android_storage_capability.rs"),
     "storage", "weftextStorageJniRoot", "storage", "androidHostedStorageCapabilityCompile",
     "androidCoreReadAndFixturePublicationCompileOnly", "androidCoreReadAndFixturePublicationOnly",
     "storageCapabilityInstrumentation", "org.weftext.android.storage.test",
     "org.weftext.android.storage.AndroidCoreStorageCapabilityTest", ("qualifiesTheFrameworkRootAndFixturePublication",),
     "weftext-android-storage", "weftext-android-storage-device",
+    features=("android-storage-fixture",),
 )
 LOCAL_HOST = NativeExample(
     "weftext-android-local-host-ffi", "android_local_host_fixture", frozenset({"JNI_OnLoad"}),
