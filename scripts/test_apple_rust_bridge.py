@@ -15,6 +15,28 @@ def object_bytes(native_platform, major):
 
 
 class AppleRustBridgeBuildTests(unittest.TestCase):
+    def test_macos_frontend_entry_names_only_available_same_build_assets(self):
+        files = {name: {"bytes": 10} for name in ("assets/main.js", "assets/module.mjs", "assets/main.css")}
+        html = ('<script type="module" src="/assets/main.js"></script>'
+                '<link rel="modulepreload" href="./assets/module.mjs">'
+                '<link rel="stylesheet" href="assets/main.css">')
+        self.assertEqual(bridge.macos_frontend_entry(html, files), list(files))
+        with self.assertRaisesRegex(ValueError, "overrides its bundled asset base"):
+            bridge.macos_frontend_entry('<base href="/another-location/">' + html, files)
+        for before, after in (("module.mjs", "Module.mjs"), ("main.css", "main.js"),
+                              ("/assets/main.js", "https://app/assets/main.js"),
+                              ("/assets/main.js", "//app/assets/main.js"),
+                              ("/assets/main.js", "/assets/main.js?dynamic"),
+                              ("/assets/main.js", "/assets/%6dain.js"),
+                              ("/assets/main.js", "/src/main.ts")):
+            with self.subTest(after=after), self.assertRaisesRegex(ValueError, "unavailable"):
+                bridge.macos_frontend_entry(html.replace(before, after), files)
+        with self.assertRaisesRegex(ValueError, "no frontend module"):
+            bridge.macos_frontend_entry('<div id="app"></div>', files)
+        files["assets/main.js"] = {"bytes": 0}
+        with self.assertRaisesRegex(ValueError, "unavailable module"):
+            bridge.macos_frontend_entry(html, files)
+
     def test_linked_executable_requires_its_original_platform_and_file_type(self):
         payload = bytearray(object_bytes(2, 16))
         struct.pack_into("<I", payload, 12, 2)
@@ -90,8 +112,9 @@ class AppleRustBridgeBuildTests(unittest.TestCase):
             def command(argv, run, label, env, timeout, record, cwd):
                 commands[label] = (argv, env)
                 if label == "frontend-build":
-                    (source / "dist").mkdir()
-                    (source / "dist/index.html").write_bytes(b"exact frontend fixture")
+                    (source / "dist/assets").mkdir(parents=True)
+                    (source / "dist/index.html").write_bytes(b'<script type="module" src="/assets/main.js"></script>')
+                    (source / "dist/assets/main.js").write_bytes(b"export {};\n")
                 if label.endswith("-sdk"):
                     return str(sdks[argv[2]]) + "\n"
                 return {
@@ -103,8 +126,9 @@ class AppleRustBridgeBuildTests(unittest.TestCase):
             with patch.object(bridge, "ROOT", checkout), patch.object(bridge.sys, "platform", "darwin"), \
                     patch.object(bridge.platform, "machine", return_value="arm64"), \
                     patch.object(bridge, "run_command", side_effect=command), \
-                    patch.object(bridge, "target_roles", return_value={"retained": True}):
-                bridge.build(state, developer, commit)
+                    patch.object(bridge, "target_roles", return_value={"retained": True}), \
+                    patch.object(bridge, "verify_swift_link", return_value={"linked": True}):
+                bridge.build(state, developer, commit, swift_link=True)
             self.assertIn("ci", commands["frontend-install"][0])
             self.assertEqual(commands["frontend-build"][0], ["npm", "--prefix", "app", "run", "build"])
             for target, (sdk, variable, minimum, _) in bridge.TARGETS.items():
@@ -119,7 +143,8 @@ class AppleRustBridgeBuildTests(unittest.TestCase):
             receipt = json.loads((state / "result.json").read_text(encoding="utf-8"))
             self.assertEqual(set(receipt["targets"]), set(bridge.TARGETS))
             self.assertEqual(receipt["state"], "passed")
-            self.assertFalse(receipt["swiftLinked"])
+            self.assertEqual(receipt["macosFrontendEntry"], ["assets/main.js"])
+            self.assertTrue(receipt["swiftLinked"])
             self.assertFalse(receipt["runtimeValidated"])
 
 
