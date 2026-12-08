@@ -16,6 +16,8 @@ use std::path::Path;
 
 #[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
 mod create;
+#[cfg(feature = "android-storage-fixture")]
+pub(crate) mod draft;
 mod identity;
 #[cfg(feature = "android-storage-fixture")]
 mod journal_fixture;
@@ -27,6 +29,8 @@ pub(crate) mod settled;
 mod source;
 #[cfg(feature = "android-storage-fixture")]
 mod write;
+#[cfg(feature = "android-storage-fixture")]
+pub use draft::exercise_original_draft;
 pub use identity::AndroidExtIdentity;
 #[cfg(feature = "android-storage-fixture")]
 pub use journal_fixture::exercise_original_journal;
@@ -376,17 +380,24 @@ fn open_relative_with_access(
 
 #[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
 fn rename_noreplace(parent: &File, staged: &CStr, destination: &CStr) -> io::Result<()> {
+    rename_relative(
+        parent,
+        staged,
+        destination,
+        libc::RENAME_NOREPLACE as libc::c_uint,
+    )
+}
+
+#[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
+fn rename_relative(
+    parent: &File,
+    staged: &CStr,
+    destination: &CStr,
+    flags: libc::c_uint,
+) -> io::Result<()> {
     let fd = parent.as_raw_fd();
     // SAFETY: the same parent FD and both terminated leaves stay live across the call.
-    let status = unsafe {
-        libc::renameat2(
-            fd,
-            staged.as_ptr(),
-            fd,
-            destination.as_ptr(),
-            libc::RENAME_NOREPLACE as libc::c_uint,
-        )
-    };
+    let status = unsafe { libc::renameat2(fd, staged.as_ptr(), fd, destination.as_ptr(), flags) };
     if status != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -510,7 +521,7 @@ fn require_mount(file: &File, expected: u64) -> io::Result<()> {
     Ok(())
 }
 
-fn require_original_token(file: &File, expected: AndroidStorageToken) -> io::Result<()> {
+fn observed_token(file: &File) -> io::Result<AndroidStorageToken> {
     let mut actual = [0; TOKEN_BYTES];
     // SAFETY: the FD and C string live across the call and the buffer is
     // writable for the exact length passed to fgetxattr.
@@ -525,7 +536,17 @@ fn require_original_token(file: &File, expected: AndroidStorageToken) -> io::Res
     if size < 0 {
         return Err(io::Error::last_os_error());
     }
-    if size as usize != TOKEN_BYTES || actual != expected.0 {
+    if size as usize != TOKEN_BYTES || actual == [0; TOKEN_BYTES] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Android storage original token changed",
+        ));
+    }
+    Ok(AndroidStorageToken(actual))
+}
+
+fn require_original_token(file: &File, expected: AndroidStorageToken) -> io::Result<()> {
+    if observed_token(file)? != expected {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Android storage original token changed",

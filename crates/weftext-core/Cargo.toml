@@ -6,7 +6,7 @@ license = "AGPL-3.0-or-later"
 
 [features]
 android-settled-read = []
-android-storage-fixture = []
+android-storage-fixture = ["android-settled-read"]
 apple-settled-read = ["weftext-enrollment/apple-apfs-read"]
 
 [dependencies]

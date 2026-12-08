@@ -80,6 +80,8 @@ pub(crate) type SizedDirectoryEntries = (Vec<(std::ffi::OsString, EntryMetadata,
 pub(crate) struct BoundFile {
     file: File,
     binding: std::sync::Arc<EntryBinding>,
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    android_draft: Option<android::draft::DraftRead>,
     #[cfg(target_os = "linux")]
     lease: Option<platform::FileLease>,
 }
@@ -106,11 +108,30 @@ impl BoundFile {
         Ok(Self {
             file,
             binding,
+            #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+            android_draft: None,
             #[cfg(target_os = "linux")]
             lease: None,
         })
     }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn bind_android_draft(
+        file: File,
+        name: &std::ffi::OsStr,
+        original: android::draft::DraftRead,
+    ) -> Result<Self> {
+        let mut bound = Self::bind(file, None, name)?;
+        bound.android_draft = Some(original);
+        bound.check_authority()?;
+        Ok(bound)
+    }
+
     fn check_authority(&self) -> Result<()> {
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if let Some(original) = &self.android_draft {
+            original.verify(&self.file)?;
+        }
         #[cfg(target_os = "linux")]
         {
             self.binding
@@ -369,6 +390,26 @@ impl BackendContext {
         root: Option<&Path>,
     ) -> Result<(PathBuf, Vec<u8>, FileStamp)> {
         self.android.read_original_source(path, root)
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn android_drafts_enabled(&self) -> bool {
+        self.android.admits_drafts()
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn require_android_draft_source(&self, path: &Path) -> Result<()> {
+        self.android.require_draft_source(path)
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn replace_android_draft(
+        &self,
+        path: &Path,
+        stage: &Path,
+        bytes: &[u8],
+    ) -> Result<()> {
+        android::draft::replace(&self.android, path, stage, bytes)
     }
 
     #[cfg(all(

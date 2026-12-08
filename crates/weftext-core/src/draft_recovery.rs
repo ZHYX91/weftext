@@ -825,10 +825,9 @@ impl Core {
         identity: &FileIdentity,
         scope: &QualifiedInputScope,
     ) -> Result<PathBuf> {
-        Ok(self.draft_directory("drafts").join(format!(
-            "object-{}.json",
-            hash(&serde_json::to_vec(&(identity, scope))?)
-        )))
+        Ok(self
+            .draft_directory("drafts")
+            .join(object_draft_name(identity, scope)?))
     }
     pub(super) fn store_draft(&self, draft: &Draft) -> Result<()> {
         self.validate_original_input_scope(&draft.scope)?;
@@ -981,6 +980,16 @@ impl Core {
         Ok((Some(draft), false))
     }
 }
+pub(crate) fn object_draft_name(
+    identity: &FileIdentity,
+    scope: &QualifiedInputScope,
+) -> Result<String> {
+    Ok(format!(
+        "object-{}.json",
+        hash(&serde_json::to_vec(&(identity, scope))?)
+    ))
+}
+
 fn unproved_draft_placement() -> CoreError {
     CoreError::new(
         "identityPending",

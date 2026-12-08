@@ -3,8 +3,25 @@ use super::*;
 use std::ffi::OsString;
 
 pub(super) const LIBRARY: &CStr = c"library";
-const DRAFTS: &CStr = c"drafts";
+pub(super) const DRAFTS: &CStr = c"drafts";
 const DRAFT_HISTORY: &CStr = c"draft-history";
+
+#[derive(Clone, Copy)]
+pub(super) enum OriginalSourceUse {
+    Read,
+    #[cfg(feature = "android-storage-fixture")]
+    DraftAuthor,
+}
+
+impl OriginalSourceUse {
+    pub(super) fn requires_empty_drafts(self) -> bool {
+        match self {
+            Self::Read => true,
+            #[cfg(feature = "android-storage-fixture")]
+            Self::DraftAuthor => false,
+        }
+    }
+}
 
 /// Selected by the trusted Application from its original private profile
 /// evidence. A source name alone conveys no filesystem authority.
@@ -57,6 +74,7 @@ pub struct AndroidOriginalSource {
     source: HeldObject,
     drafts: HeldObject,
     draft_history: HeldObject,
+    usage: OriginalSourceUse,
 }
 
 impl AndroidEmptyJournalProfile {
@@ -65,6 +83,14 @@ impl AndroidEmptyJournalProfile {
     pub fn bind_original_source(
         self,
         selection: AndroidOriginalSourceSelection,
+    ) -> io::Result<AndroidOriginalSource> {
+        self.bind_source(selection, OriginalSourceUse::Read)
+    }
+
+    pub(super) fn bind_source(
+        self,
+        selection: AndroidOriginalSourceSelection,
+        usage: OriginalSourceUse,
     ) -> io::Result<AndroidOriginalSource> {
         self.verify()?;
         lock_exclusive(&self.instance)?;
@@ -88,7 +114,6 @@ impl AndroidEmptyJournalProfile {
             selection.drafts_token,
             Kind::Directory,
         )?;
-        require_empty_directory(&drafts.file)?;
         let draft_history = HeldObject::open(
             owner,
             root,
@@ -96,7 +121,10 @@ impl AndroidEmptyJournalProfile {
             selection.draft_history_token,
             Kind::Directory,
         )?;
-        require_empty_directory(&draft_history.file)?;
+        if usage.requires_empty_drafts() {
+            require_empty_directory(&drafts.file)?;
+            require_empty_directory(&draft_history.file)?;
+        }
         let library = HeldObject::open(
             owner,
             root,
@@ -117,6 +145,7 @@ impl AndroidEmptyJournalProfile {
             source,
             drafts,
             draft_history,
+            usage,
         })
     }
 }
@@ -148,8 +177,12 @@ impl AndroidOriginalSource {
         self.profile.verify()?;
         let owner = &self.profile.profile.owner;
         let root = &self.profile.profile.directory;
-        require_empty_directory(&self.drafts.reopen(owner, root)?)?;
-        require_empty_directory(&self.draft_history.reopen(owner, root)?)?;
+        let drafts = self.drafts.reopen(owner, root)?;
+        let history = self.draft_history.reopen(owner, root)?;
+        if self.usage.requires_empty_drafts() {
+            require_empty_directory(&drafts)?;
+            require_empty_directory(&history)?;
+        }
         let library = self.library.reopen(owner, root)?;
         match owner.open_owned(&library, c".weftext-workspace.json", Kind::File) {
             Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {}
@@ -161,5 +194,74 @@ impl AndroidOriginalSource {
             }
         }
         self.source.reopen(owner, &library)
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn can_author_draft(&self) -> bool {
+        !self.usage.requires_empty_drafts()
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn draft_source_identity(&self, file: &File) -> io::Result<crate::FileIdentity> {
+        self.require_draft_author()?;
+        require_same_file(file, &self.source.file)?;
+        identity::observe(
+            &self.profile.profile.owner,
+            file,
+            Kind::File,
+            self.source.token,
+        )
+        .map(AndroidExtIdentity::for_original_journal)
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn draft_library(&self) -> io::Result<AndroidOriginalDirectory<'_>> {
+        let owner = &self.profile.profile.owner;
+        self.require_draft_author()?;
+        self.profile.verify()?;
+        let directory = self
+            .library
+            .reopen(owner, &self.profile.profile.directory)?;
+        for marker in [
+            c".weftext-workspace.json",
+            c".weftext-format",
+            c".weftext-mvp-commit.json",
+        ] {
+            match owner.open_owned(&directory, marker, Kind::File) {
+                Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {}
+                Err(error) => return Err(error),
+                Ok(_) => {
+                    return Err(denied(
+                        "Managed Android library requires separate admission",
+                    ));
+                }
+            }
+        }
+        Ok(AndroidOriginalDirectory {
+            directory,
+            owner,
+            token: self.library.token,
+        })
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn draft_directory(&self) -> io::Result<AndroidOriginalDirectory<'_>> {
+        let owner = &self.profile.profile.owner;
+        self.require_draft_author()?;
+        self.profile.verify()?;
+        let directory = self.drafts.reopen(owner, &self.profile.profile.directory)?;
+        Ok(AndroidOriginalDirectory {
+            directory,
+            owner,
+            token: self.drafts.token,
+        })
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    fn require_draft_author(&self) -> io::Result<()> {
+        if !self.can_author_draft() {
+            return Err(denied("Android source has no Draft authority"));
+        }
+        Ok(())
     }
 }

@@ -168,6 +168,11 @@ impl Core {
             fixture.verify_fixture_device_source(path)?;
             return Ok(QualifiedInputScope::DeviceUnassigned);
         }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled() {
+            self.backend.require_android_draft_source(path)?;
+            return Ok(QualifiedInputScope::DeviceUnassigned);
+        }
         let parent = path.parent().ok_or_else(|| {
             CoreError::new(
                 "invalidPath",

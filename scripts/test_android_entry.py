@@ -724,7 +724,9 @@ class AndroidEntryTests(unittest.TestCase):
                            {**fact, "publicationOutcome": "publicationUnconfirmed",
                             "publicationResult": 40 * 4096 + 5},
                            {**fact, "publicationOutcome": "originalJournalFixtureFailed",
-                            "publicationResult": 64 * 4096}):
+                            "publicationResult": 64 * 4096},
+                           {**fact, "publicationOutcome": "originalDraftFixtureFailed",
+                            "publicationResult": 78 * 4096}):
             with self.assertRaisesRegex(ValueError, "exact installed app"):
                 hosted_runner.core_storage_facts(outcome(fabricated), profile, 10210)
 

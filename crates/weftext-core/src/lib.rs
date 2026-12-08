@@ -720,6 +720,19 @@ impl Core {
             ));
         }
         self.check_pending(&session.path)?;
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled() {
+            let (_, bytes, stamp) = self
+                .backend
+                .read_android_original_source(&session.path, Some(&session.root))?;
+            if stamp != session.stamp || bytes != session.bytes {
+                return Err(CoreError::new(
+                    "staleBase",
+                    UiMessage::error_source_object_changed_after_open(),
+                ));
+            }
+            return Ok(());
+        }
         let guard = ParentGuard::acquire(&self.backend, &session.path)?;
         let mut file = guard.open_file(false, false)?;
         if stamp(&file)? != session.stamp || read_source(&mut file)? != session.bytes {
@@ -990,8 +1003,12 @@ impl Core {
         let info = weftext_engine::inspect(&source);
         // Android's exact source admission already proved that the original
         // library has no managed workspace marker, without following paths.
-        let read_only = cfg!(all(target_os = "android", feature = "android-settled-read"));
-        let workspace = if read_only {
+        let android_original = cfg!(all(target_os = "android", feature = "android-settled-read"));
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        let read_only = !self.backend.android_drafts_enabled();
+        #[cfg(not(all(target_os = "android", feature = "android-storage-fixture")))]
+        let read_only = android_original;
+        let workspace = if android_original {
             None
         } else {
             self.workspace(&root)?
@@ -1422,6 +1439,10 @@ impl Core {
                         .is_some_and(|(_, source)| source == &request.source),
             )?;
         }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled() {
+            return Err(backend::android::settled::read_scope());
+        }
         self.check_actor_session(&request.session_id)?;
         valid_operation_id(&request.operation_id)?;
         self.check_attempt_not_cancelled(&request.operation_id)?;
@@ -1778,6 +1799,10 @@ impl Core {
                 "unsupportedPlatform",
                 UiMessage::error_core_backend_descriptor_authority_required(),
             ));
+        }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled() {
+            return Err(backend::android::settled::read_scope());
         }
         self.check_actor_session(&request.session_id)?;
         valid_operation_id(&request.operation_id)?;
@@ -2337,6 +2362,10 @@ fn is_canonical(path: &Path) -> bool {
 }
 fn private_replace(backend: &crate::BackendContext, path: &Path, bytes: &[u8]) -> Result<()> {
     let temp = path.with_extension(format!("{}.tmp", fresh()));
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    if backend.android_drafts_enabled() {
+        return backend.replace_android_draft(path, &temp, bytes);
+    }
     let guard = ParentGuard::acquire(backend, &temp)?;
     let mut file = guard.open_file(true, true)?;
     file.write_all(bytes)?;

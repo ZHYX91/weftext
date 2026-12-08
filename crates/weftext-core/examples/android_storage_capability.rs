@@ -10,7 +10,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use weftext_core::android_storage::{
     AndroidExtIdentity, AndroidFixturePublication, AndroidOriginalDirectory, AndroidPrivateStorage,
-    AndroidPublicationError, AndroidStorageToken, exercise_original_journal,
+    AndroidPublicationError, AndroidStorageToken, exercise_original_draft,
+    exercise_original_journal,
 };
 
 const FIXTURE: &CStr = c"weftext-core-capability-fixture";
@@ -654,8 +655,15 @@ pub unsafe extern "system" fn Java_org_weftext_android_storage_NativeCoreStorage
     if let Err(stage) = exercise_publication(root) {
         return stage;
     }
-    match checked(root.try_clone_to_owned(), 60) {
+    let journal = match checked(root.try_clone_to_owned(), 60) {
         Ok(original) => exercise_original_journal(original),
+        Err(stage) => stage,
+    };
+    if journal != 0 {
+        return journal;
+    }
+    match checked(root.try_clone_to_owned(), 70) {
+        Ok(original) => exercise_original_draft(original),
         Err(stage) => stage,
     }
 }

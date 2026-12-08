@@ -51,6 +51,35 @@ impl SettledRead {
         &self.root
     }
 
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn draft_source(&self) -> Option<&AndroidOriginalSource> {
+        match &self.original {
+            OriginalProfile::Source(source) if source.can_author_draft() => Some(source),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(crate) fn admits_drafts(&self) -> bool {
+        self.draft_source().is_some()
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(crate) fn require_draft_source(&self, path: &Path) -> Result<()> {
+        let source = self.draft_source().ok_or_else(read_scope)?;
+        if path
+            != self
+                .root
+                .join(OsStr::from_bytes(source::LIBRARY.to_bytes()))
+                .join(source.leaf())
+        {
+            return Err(read_scope());
+        }
+        source.draft_library()?.ext_identity()?;
+        source.draft_directory()?.ext_identity()?;
+        Ok(())
+    }
+
     pub(crate) fn read_original_source(
         &self,
         path: &Path,
@@ -135,11 +164,18 @@ fn source_stamp(file: &File, source: &AndroidOriginalSource) -> Result<FileStamp
         })
         .ok_or_else(read_scope)?;
     let (profile_token, source_token) = source.enrollment_tokens();
+    let identity = FileIdentity::AndroidPrivate {
+        profile_token,
+        source_token,
+    };
+    #[cfg(feature = "android-storage-fixture")]
+    let identity = if source.can_author_draft() {
+        source.draft_source_identity(file)?
+    } else {
+        identity
+    };
     Ok(FileStamp {
-        identity: FileIdentity::AndroidPrivate {
-            profile_token,
-            source_token,
-        },
+        identity,
         modified,
         size: metadata.len(),
     })
@@ -217,6 +253,20 @@ impl ParentGuard {
     }
 
     pub(crate) fn open_read_guard_file(&self) -> Result<BoundFile> {
+        #[cfg(feature = "android-storage-fixture")]
+        if self.owner.admits_drafts()
+            && self.coordinates
+                == self
+                    .owner
+                    .root
+                    .join(OsStr::from_bytes(source::DRAFTS.to_bytes()))
+        {
+            self.original_directory()?;
+            let path = self
+                .coordinates
+                .join(OsStr::from_bytes(self.leaf.to_bytes()));
+            return super::draft::open(self.owner.clone(), path);
+        }
         self.open_file(false, false)
     }
 

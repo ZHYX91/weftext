@@ -137,6 +137,14 @@ impl<'owner> HeldWrite<'owner> {
     }
 
     pub(super) fn publish(&mut self, destination: &CStr) -> Result<(), AndroidPublicationError> {
+        self.publish_with_existing_draft(destination, None)
+    }
+
+    pub(super) fn publish_with_existing_draft(
+        &mut self,
+        destination: &CStr,
+        existing: Option<(&File, AndroidExtIdentity)>,
+    ) -> Result<(), AndroidPublicationError> {
         self.verify_at(&self.leaf)
             .map_err(AndroidPublicationError::BeforeRename)?;
         self.write
@@ -146,7 +154,23 @@ impl<'owner> HeldWrite<'owner> {
             .map_err(AndroidPublicationError::BeforeRename)?;
 
         let parent = &self.parent.original.directory;
-        if let Err(error) = rename_noreplace(parent, &self.leaf, destination) {
+        let publish = if let Some((held, expected)) = existing {
+            let qualify = || {
+                let owner = self.parent.original.owner;
+                let token = observed_token(held)?;
+                let current = owner.open_owned(parent, destination, Kind::File)?;
+                require_identity(identity::observe(owner, held, Kind::File, token)?, expected)?;
+                require_identity(
+                    identity::observe(owner, &current, Kind::File, token)?,
+                    expected,
+                )
+            };
+            qualify().map_err(AndroidPublicationError::BeforeRename)?;
+            rename_relative(parent, &self.leaf, destination, 0)
+        } else {
+            rename_noreplace(parent, &self.leaf, destination)
+        };
+        if let Err(error) = publish {
             return Err(if error.raw_os_error() == Some(libc::EEXIST) {
                 AndroidPublicationError::Occupied(error)
             } else {

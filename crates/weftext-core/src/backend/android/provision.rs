@@ -1,5 +1,6 @@
 //! Private first-run activation for the Android app's bounded original reader.
 use super::create::set_token;
+use super::source::OriginalSourceUse;
 use super::*;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
@@ -82,6 +83,15 @@ impl AndroidPrivateStorage {
         initialize: bool,
         input: Option<(&str, &[u8])>,
     ) -> io::Result<AndroidAppOriginal> {
+        self.admit_original(initialize, input, OriginalSourceUse::Read)
+    }
+
+    pub(super) fn admit_original(
+        self,
+        initialize: bool,
+        input: Option<(&str, &[u8])>,
+        usage: OriginalSourceUse,
+    ) -> io::Result<AndroidAppOriginal> {
         let input = input
             .map(|(id, bytes)| {
                 let request =
@@ -130,7 +140,7 @@ impl AndroidPrivateStorage {
                 AndroidStorageToken::from_bytes(enrollment.journal)?,
                 AndroidStorageToken::from_bytes(enrollment.instance)?,
             )?;
-        profile.app_original(enrollment, input)
+        profile.app_original(enrollment, input, usage)
     }
 
     fn initialize_profile(&self) -> io::Result<Enrollment> {
@@ -204,6 +214,7 @@ impl AndroidEmptyJournalProfile {
         self,
         enrollment: Enrollment,
         input: Option<(OriginalReceipt, &[u8])>,
+        usage: OriginalSourceUse,
     ) -> io::Result<AndroidAppOriginal> {
         self.verify()?;
         lock_exclusive(&self.instance)?;
@@ -216,7 +227,9 @@ impl AndroidEmptyJournalProfile {
         ] {
             let directory = owner.open_owned(parent, name, Kind::Directory)?;
             require_original_token(&directory, AndroidStorageToken::from_bytes(token)?)?;
-            require_empty_directory(&directory)?;
+            if usage.requires_empty_drafts() {
+                require_empty_directory(&directory)?;
+            }
         }
         if owner
             .existing(parent, LIBRARY_STAGE, Kind::Directory)?
@@ -259,13 +272,16 @@ impl AndroidEmptyJournalProfile {
             ));
         }
         parent.sync_all()?;
-        let source = self.bind_original_source(AndroidOriginalSourceSelection {
-            leaf: receipt.leaf().into_os_string(),
-            library_token,
-            source_token: AndroidStorageToken::from_bytes(enrollment.source)?,
-            drafts_token: AndroidStorageToken::from_bytes(enrollment.drafts)?,
-            draft_history_token: AndroidStorageToken::from_bytes(enrollment.draft_history)?,
-        })?;
+        let source = self.bind_source(
+            AndroidOriginalSourceSelection {
+                leaf: receipt.leaf().into_os_string(),
+                library_token,
+                source_token: AndroidStorageToken::from_bytes(enrollment.source)?,
+                drafts_token: AndroidStorageToken::from_bytes(enrollment.drafts)?,
+                draft_history_token: AndroidStorageToken::from_bytes(enrollment.draft_history)?,
+            },
+            usage,
+        )?;
         let mut observed = Vec::new();
         source
             .open()?
