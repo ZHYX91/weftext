@@ -7,6 +7,7 @@ import { queryPlanControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
 import { queryRelationControls } from "./query-relation-controls";
 import { initialOccurrenceView, occurrenceViewControls, renderOccurrenceCards } from "./query-result-view";
+import { savedQueryTitleFilter, type SavedQueryTitleFilter } from "./query-title-filter";
 import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { directQueryField, queryResultState } from "./query-panel";
 import { andPredicates, parseQueryParameters, parseQueryPlan, type QueryPlan } from "./query-plan";
@@ -123,6 +124,7 @@ export class HostedQuery {
     private busy = false;
     private result?: HostedQueryResult;
     private resultInput?: string;
+    private savedResultFilter?: SavedQueryTitleFilter;
     private unreadable?: string;
     private message = ui("p", "hint");
     private controls = ui("section");
@@ -145,9 +147,10 @@ export class HostedQuery {
     }
     dependencies(): HostedQueryDependencies { return exactHostedDependencies(this.draft, this.catalog); }
     get version() { return this.inputRevision; }
-    refuseResult(message: UiText) { this.gate.clear(); this.resultGroups.clear(); this.result = undefined; this.resultInput = undefined; setUiText(this.message, message); this.renderResults(); }
+    refuseResult(message: UiText) { this.gate.clear(); this.resultGroups.clear(); this.result = undefined; this.resultInput = undefined; this.savedResultFilter = undefined; setUiText(this.message, message); this.renderResults(); }
     environmentChanged(description: UiText = message("hostedQuery.environmentChanged")) {
         this.resultGroups.clear();
+        this.savedResultFilter = undefined;
         this.tagReadSerial++;
         this.tagTree = undefined;
         this.inputRevision++;
@@ -191,6 +194,7 @@ export class HostedQuery {
         this.busy = false;
         this.result = undefined;
         this.resultInput = undefined;
+        this.savedResultFilter = undefined;
         this.draft = initial();
         this.catalog = { resources: [], definitions: [] };
         this.unreadable = undefined;
@@ -269,6 +273,7 @@ export class HostedQuery {
     }
     private changed() {
         this.resultGroups.clear();
+        this.savedResultFilter = undefined;
         this.inputRevision++;
         this.gate.changed();
         if (this.result)
@@ -636,8 +641,10 @@ export class HostedQuery {
         this.runController = controller;
         const epoch = this.epoch, fingerprint = this.fingerprint(), draft = structuredClone(this.draft), token = this.gate.begin(fingerprint);
         this.busy = true;
+        this.savedResultFilter = undefined;
         setUiText(this.message, message("hostedQuery.runningInputHelp"));
         this.renderControls();
+        this.renderResults();
         try {
             if (draft.scopeDraft)
                 throw new UiError(message("hostedQuery.scopeDecisionRequired"));
@@ -656,6 +663,9 @@ export class HostedQuery {
                 return;
             this.result = decodeHostedQuery(response);
             this.resultInput = fingerprint;
+            const selection = plan.advanced?.call?.selection;
+            if (selection && !plan.group)
+                this.savedResultFilter = { result: this.result, mode: selection.mode, revision: selection.mode === "pinned" ? selection.revision : undefined, value: "" };
             setUiText(this.message, message("hostedQuery.frozenResultsObtained"));
         }
         catch (error) {
@@ -688,6 +698,29 @@ export class HostedQuery {
         for (const diagnostic of queryDiagnostics(result))
             this.results.append(ui("p", "hint", diagnostic));
         this.results.append(occurrenceViewControls(this.view, result.columns, () => this.renderResults()));
+        const rowsHost = ui("div");
+        this.results.append(rowsHost);
+        const state = this.savedResultFilter;
+        const filterCurrent = () => this.savedResultFilter === state && this.result === state?.result
+            && this.resultInput === this.fingerprint() && !result.superseded && !this.busy;
+        const draw = (rows: HostedQueryRow[]) => {
+            rowsHost.replaceChildren();
+            this.renderResultRows(rowsHost, rows, result, current);
+        };
+        const filter = state && filterCurrent() ? savedQueryTitleFilter(state, filterCurrent, draw) : null;
+        if (filter)
+            rowsHost.before(filter);
+        else
+            draw(result.rows);
+        if (result.rows.some(row => row.lifecycle === "trash"))
+            this.results.append(ui("p", "hint", message("hostedQuery.trashReadOnlyHelp")));
+        if (!result.rows.length)
+            this.results.append(ui("p", "hint", current && result.coverage === "complete" && result.freshness === "current" && !result.limited ? message("hostedQuery.completeEmpty") : message("hostedQuery.partialEmpty")));
+        const output = action(message("hostedQuery.outputOffice"), () => this.output(result.queryId, { columns: result.columns, rowCount: result.rows.length, coverage: result.coverage }));
+        output.disabled = !current || this.busy;
+        this.results.append(output);
+    }
+    private renderResultRows(container: HTMLElement, rows: HostedQueryRow[], result: HostedQueryResult, current: boolean): void {
         const table = ui("table");
         setUiAttr(table, "aria-label", message("hostedQuery.resultTableLabel"));
         const head = ui("tr");
@@ -695,7 +728,7 @@ export class HostedQuery {
             head.append(ui("th", "", column));
         head.append(ui("th", "", message("hostedQuery.navigationColumn")));
         table.append(head);
-        for (const row of result.rows) {
+        for (const row of rows) {
             const line = ui("tr");
             for (const column of result.columns) {
                 const cell = row.cells[column], value = ui("td", `cell-${cell?.state ?? "unprojected"}`, text(cell));
@@ -726,9 +759,9 @@ export class HostedQuery {
             table.append(line);
         }
         if (this.view.kind === "table")
-            this.results.append(table);
+            container.append(table);
         else
-            renderOccurrenceCards(this.results, result, this.view, this.resultGroups, original => {
+            renderOccurrenceCards(container, { ...result, rows }, this.view, this.resultGroups, original => {
                 const row = original as HostedQueryRow;
                 if (row.canOpen && row.resource) {
                     const open = action(message("hostedQuery.openBody"), () => this.openRow(row));
@@ -751,23 +784,16 @@ export class HostedQuery {
                 plan = parseQueryPlan(this.draft.plan);
             }
             catch { }
-            for (const row of result.rows) {
+            for (const row of rows) {
                 if (row.readOnly || !row.resource || row.lifecycle === "trash")
                     continue;
                 for (const column of result.columns) {
                     const field = directQueryField(plan, this.catalog.formSchema ?? null, column);
                     if (field && this.fieldActions.canEdit(row.resource, field.id))
-                        this.results.append(action(displayMessage("hostedQuery.editField", { p0: uiDisplayParameter(row.resource), p1: uiDisplayParameter(fieldNames[field.key] ?? field.key) }), () => this.fieldActions!.open(row.resource!, field.id)));
+                        container.append(action(displayMessage("hostedQuery.editField", { p0: uiDisplayParameter(row.resource), p1: uiDisplayParameter(fieldNames[field.key] ?? field.key) }), () => this.fieldActions!.open(row.resource!, field.id)));
                 }
             }
         }
-        if (result.rows.some(row => row.lifecycle === "trash"))
-            this.results.append(ui("p", "hint", message("hostedQuery.trashReadOnlyHelp")));
-        if (!result.rows.length)
-            this.results.append(ui("p", "hint", current && result.coverage === "complete" && result.freshness === "current" && !result.limited ? message("hostedQuery.completeEmpty") : message("hostedQuery.partialEmpty")));
-        const output = action(message("hostedQuery.outputOffice"), () => this.output(result.queryId, { columns: result.columns, rowCount: result.rows.length, coverage: result.coverage }));
-        output.disabled = !current || this.busy;
-        this.results.append(output);
     }
     private async openRow(row: HostedQueryRow) {
         if (row.canOpen !== true || !row.resource || !this.result || this.result.superseded || this.resultInput !== this.fingerprint())

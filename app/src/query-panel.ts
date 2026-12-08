@@ -25,6 +25,7 @@ import { updateQueryChoices, type QueryChoice } from "./query-control-state";
 import { andPredicates, parseQueryPlan, parseQueryParameters, type QueryPlan } from "./query-plan";
 import { extendQueryGroup, supportsAggregate, type AggregateOp } from "./query-grouping";
 import { QueryGroupDisclosure } from "./query-group-disclosure";
+import { savedQueryTitleFilter, type SavedQueryTitleFilter } from "./query-title-filter";
 import { queryExpressionFields } from "./query-expression-fields";
 import { queryPlanControls, queryPlanFields } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
@@ -1170,6 +1171,7 @@ export class QueryPanel {
     private lifecycle: "live" | "trash" = "live";
     private schema: DataSchema | null = null;
     private result: QueryResult | null = null;
+    private savedResultFilter?: SavedQueryTitleFilter;
     private resultPlan: QueryPlan | null = null;
     private resultFormBasis?: CaptureViewDefault["formBasis"];
     private search = "";
@@ -1262,6 +1264,7 @@ export class QueryPanel {
         this.navigationScopeIdentity = null;
         this.schema = null;
         this.result = null;
+        this.savedResultFilter = undefined;
         this.conditions = [];
         this.types = [];
         this.selected = null;
@@ -1446,6 +1449,7 @@ export class QueryPanel {
                 this.generation++;
                 this.loading = true;
                 this.error = null;
+                this.savedResultFilter = undefined;
                 if (this.result)
                     this.result = { ...this.result, freshness: "stale", superseded: true };
                 this.renderResults();
@@ -1520,6 +1524,7 @@ export class QueryPanel {
                         definitionRevision?: string;
                         definition?: SavedQuery;
                         definitionChanged?: boolean;
+                        mode?: SavedSelection["mode"];
                     }>("/api/query/definition/run", { root: intent.root, owner: selection.owner, parameters: intent.parameters, selection: selectedDefinition }, controller.signal);
                     if (!current())
                         return;
@@ -1532,6 +1537,9 @@ export class QueryPanel {
                     if (this.definitionRevision !== previous || response.definitionChanged)
                         this.resultGroups.clear();
                     this.result = decodeLocalQueryResult(response.result);
+                    if (savedPlan && !savedPlan.group && response.mode === selection.mode && response.definition?.key === selection.key
+                        && response.definitionRevision && (selection.mode === "current" || response.definitionRevision === selection.revision))
+                        this.savedResultFilter = { result: this.result, mode: selection.mode, revision: response.definitionRevision, value: "" };
                     this.resultFormBasis = undefined;
                     this.savedPlan = savedPlan;
                     this.resultPlan = savedPlan;
@@ -2460,8 +2468,7 @@ export class QueryPanel {
     }
     private renderResults(): void {
         if (this.closeGuard.frozen) return;
-        this.thumbnailDisposers.forEach(dispose => dispose());
-        this.thumbnailDisposers = [];
+        this.disposeResultThumbnails();
         const scrollTop = this.resultsHost.scrollTop;
         this.resultsHost.replaceChildren();
         this.resultsHost.className = `query-results ${this.preference.density}`;
@@ -2523,24 +2530,44 @@ export class QueryPanel {
         }
         if (!displayResult.rows.length)
             this.resultsHost.append(ui("p", "data-empty", displayResult.coverage === "complete" && displayResult.snapshotMode === "admittedFrozen" ? message("queryStatus.frozenNoMatchingNotes") : displayResult.coverage === "complete" && displayResult.freshness === "current" ? message("queryStatus.currentNoMatchingNotes") : message("queryStatus.partialNoMatchingRows")));
-        const rows = pinEligibleRows(displayResult.rows, this.preference.pinned);
-        if (this.preference.view === "list")
-            this.renderList(rows, this.resultsHost);
-        else if (this.preference.view === "table")
-            this.renderTable(rows, this.resultsHost);
-        else if (this.preference.view === "board")
-            this.renderBoard(rows);
-        else if (this.preference.view === "calendar")
-            this.renderCalendar(rows);
+        const rowsHost = ui("div");
+        this.resultsHost.append(rowsHost);
+        const state = this.savedResultFilter;
+        const current = () => !!state && this.savedResultFilter === state && this.result === state.result
+            && !!this.savedSelection && !this.loading && !this.closeGuard.frozen && !displayResult.superseded;
+        const draw = (matches: QueryRow[]) => {
+            this.disposeResultThumbnails();
+            rowsHost.replaceChildren();
+            this.renderResultRows(pinEligibleRows(matches, this.preference.pinned), rowsHost);
+        };
+        const filter = state && current() ? savedQueryTitleFilter(state, current, draw) : null;
+        if (filter)
+            rowsHost.before(filter);
         else
-            this.renderChart(rows);
+            draw(displayResult.rows);
+        this.resultsHost.scrollTop = scrollTop;
+    }
+    private disposeResultThumbnails(): void {
+        this.thumbnailDisposers.forEach(dispose => dispose());
+        this.thumbnailDisposers = [];
+    }
+    private renderResultRows(rows: QueryRow[], container: HTMLElement): void {
+        if (this.preference.view === "list")
+            this.renderList(rows, container);
+        else if (this.preference.view === "table")
+            this.renderTable(rows, container);
+        else if (this.preference.view === "board")
+            this.renderBoard(rows, container);
+        else if (this.preference.view === "calendar")
+            this.renderCalendar(rows, container);
+        else
+            this.renderChart(rows, container);
         if (!["list", "table"].includes(this.preference.view)) {
             const alternative = ui("details", "query-accessible-table");
             alternative.append(ui("summary", "", message("queryView.equivalentTable")));
             this.renderTable(rows, alternative);
-            this.resultsHost.append(alternative);
+            container.append(alternative);
         }
-        this.resultsHost.scrollTop = scrollTop;
     }
     private rowOpen(row: QueryRow): HTMLButtonElement {
         const button = this.action(rowTitle(row), async () => {
@@ -2738,7 +2765,7 @@ export class QueryPanel {
         scroll.append(table);
         container.append(scroll);
     }
-    private renderBoard(rows: QueryRow[]): void {
+    private renderBoard(rows: QueryRow[], container: HTMLElement): void {
         const column = this.preference.groupField;
         const groups = new Map<string, {
             label: UiText;
@@ -2751,16 +2778,16 @@ export class QueryPanel {
             group.rows.push(row);
             groups.set(key, group);
         }
-        this.resultsHost.append(ui("p", "data-help", displayMessage("queryView.boardHelp", { p0: uiDisplayParameter(fieldNames[column] ?? column) })));
+        container.append(ui("p", "data-help", displayMessage("queryView.boardHelp", { p0: uiDisplayParameter(fieldNames[column] ?? column) })));
         const board = ui("div", "query-board");
         for (const [key, group] of groups) {
             const lane = this.resultGroups.render("query-board-lane", column, key, group.label, group.rows.length);
             this.renderList(group.rows, lane);
             board.append(lane);
         }
-        this.resultsHost.append(board);
+        container.append(board);
     }
-    private renderCalendar(rows: QueryRow[]): void {
+    private renderCalendar(rows: QueryRow[], container: HTMLElement): void {
         const column = this.preference.dateField;
         const days = new Map<string, QueryRow[]>();
         const undated: QueryRow[] = [];
@@ -2772,7 +2799,7 @@ export class QueryPanel {
             else
                 days.set(day, [...(days.get(day) ?? []), row]);
         }
-        this.resultsHost.append(ui("p", "data-help", displayMessage("queryView.calendarHelp", { p0: uiDisplayParameter(fieldNames[column] ?? column) })));
+        container.append(ui("p", "data-help", displayMessage("queryView.calendarHelp", { p0: uiDisplayParameter(fieldNames[column] ?? column) })));
         const calendar = ui("div", "query-calendar");
         for (const [day, items] of [...days].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
             const cell = ui("section", "query-calendar-day");
@@ -2785,16 +2812,16 @@ export class QueryPanel {
                 cell.append(this.rowOpen(row), this.rowControls(row));
             calendar.append(cell);
         }
-        this.resultsHost.append(calendar);
+        container.append(calendar);
         if (undated.length) {
             const other = ui("details", "query-undated");
             other.open = true;
             other.append(ui("summary", "", displayMessage("queryView.undatedCount", { p0: undated.length })));
             this.renderTable(undated, other);
-            this.resultsHost.append(other);
+            container.append(other);
         }
     }
-    private renderChart(rows: QueryRow[]): void {
+    private renderChart(rows: QueryRow[], container: HTMLElement): void {
         const column = this.preference.chartField;
         const samples = rows.flatMap(row => {
             const cell = row.cells[column];
@@ -2806,9 +2833,9 @@ export class QueryPanel {
             const amount = Number(value.value);
             return Number.isFinite(amount) ? [{ row, value, amount }] : [];
         });
-        this.resultsHost.append(ui("p", "data-help", displayMessage("queryView.chartHelp", { p0: uiDisplayParameter(fieldNames[column] ?? column) })));
+        container.append(ui("p", "data-help", displayMessage("queryView.chartHelp", { p0: uiDisplayParameter(fieldNames[column] ?? column) })));
         if (!samples.length) {
-            this.resultsHost.append(ui("p", "data-empty", message("queryView.noPlottableValues")));
+            container.append(ui("p", "data-empty", message("queryView.noPlottableValues")));
             return;
         }
         const max = Math.max(...samples.map(item => Math.abs(item.amount)), 1);
@@ -2824,9 +2851,9 @@ export class QueryPanel {
             row.append(label, track, ui("span", "query-chart-value", formatNativeValue(sample.value)));
             chart.append(row);
         }
-        this.resultsHost.append(chart);
+        container.append(chart);
         if (samples.length !== rows.length)
-            this.resultsHost.append(ui("p", "data-warning", displayMessage("queryView.nonNumericRows", { p0: rows.length - samples.length })));
+            container.append(ui("p", "data-warning", displayMessage("queryView.nonNumericRows", { p0: rows.length - samples.length })));
     }
     private async changeTaskField(row: QueryRow, key: string, value: NativeValue, expectedFieldId = this.schema?.fields.find(field => field.key === key)?.id, applied?: () => void): Promise<void> {
         return this.closeGuard.run(async () => {
