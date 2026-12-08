@@ -154,7 +154,7 @@ impl Drop for Child {
 
 pub(super) async fn spawn(
     authority: Option<Arc<Authority>>,
-    notes_edit: bool,
+    role: super::Role,
 ) -> Result<Child, WorkerFailure> {
     let authority = authority.ok_or_else(|| {
         let mut failure = WorkerFailure::new(Kind::Setup);
@@ -178,10 +178,10 @@ pub(super) async fn spawn(
     let launch = crate::work::spawn_blocking(move || {
         admission.begin_launch();
         match authority.client.launch(
-            if notes_edit {
-                WorkerKind::Notes
-            } else {
-                WorkerKind::Render
+            match role {
+                super::Role::Render => WorkerKind::Render,
+                super::Role::Notes => WorkerKind::Notes,
+                super::Role::DocxInspect => WorkerKind::DocxInspect,
             },
             timeout,
         ) {

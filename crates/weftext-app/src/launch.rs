@@ -1,5 +1,6 @@
 //! The two PE roles share earliest worker dispatch and one owner/service path.
 //! The console owns business CLI output; the default desktop owns native UI.
+use crate::compiler_worker::Role as Worker;
 use crate::host_environment;
 #[cfg(windows)]
 use crate::local_service::{InitialDocument, LocalServiceOptions};
@@ -160,28 +161,18 @@ pub fn default_data_dir() -> io::Result<PathBuf> {
     host_environment::default_data_dir()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Worker {
-    Render,
-    Notes,
-}
 fn worker(arguments: &[OsString]) -> io::Result<Option<Worker>> {
-    let render = arguments.iter().any(|value| value == "--render-worker");
-    let notes = arguments.iter().any(|value| value == "--notes-edit-worker");
-    if !render && !notes {
-        return Ok(None);
-    }
-    if arguments.len() != 1 || render && notes {
+    let role = Worker::ALL
+        .iter()
+        .copied()
+        .find(|role| arguments.iter().any(|value| value == role.argument()));
+    if role.is_some() && arguments.len() != 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "An internal worker accepts exactly its one role flag",
         ));
     }
-    Ok(Some(if render {
-        Worker::Render
-    } else {
-        Worker::Notes
-    }))
+    Ok(role)
 }
 /// Both synchronous executable mains call this before a runtime, path lookup,
 /// artifact discovery, clap business parsing, COM, Core or any GUI side effect.
@@ -193,6 +184,8 @@ pub fn dispatch_worker() -> Option<Result<(), Box<dyn std::error::Error>>> {
             crate::write_render_worker_failure(error, &mut std::io::stdout().lock())
         })),
         Ok(Some(Worker::Notes)) => Some(crate::notes_worker_main()),
+        #[cfg(target_os = "linux")]
+        Ok(Some(Worker::DocxInspect)) => Some(crate::hosted::docx_inspect_worker_main()),
     }
 }
 
@@ -457,8 +450,9 @@ mod tests {
     }
     #[test]
     fn internal_workers_are_exact_earliest_roles() {
-        for flag in ["--render-worker", "--notes-edit-worker"] {
-            assert!(worker(&[flag.into()]).unwrap().is_some());
+        for &role in Worker::ALL {
+            let flag = role.argument();
+            assert_eq!(worker(&[flag.into()]).unwrap(), Some(role));
             for extra in [
                 "--capture",
                 "--data-dir",

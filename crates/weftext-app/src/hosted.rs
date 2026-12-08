@@ -17,6 +17,8 @@ mod navigation;
 mod navigation_registry;
 mod office;
 mod office_import;
+#[cfg(target_os = "linux")]
+pub(crate) use office_import::docx_inspect_worker_main;
 mod owner_backup;
 mod query;
 mod query_providers;

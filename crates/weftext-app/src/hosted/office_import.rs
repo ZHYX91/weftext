@@ -629,18 +629,65 @@ impl Drop for ImportGuard {
         }
     }
 }
+fn inspection_unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "officeImportInspect",
+        UiMessage::error_api_hosted_office_import_word_original_analysis_unavailable(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocxInspection {
+    analysis: Option<weftext_export::docx::DocxImportAnalysis>,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn docx_inspect_worker_main() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{self, Read};
+    // The only input is a bounded JSON string with the original DOCX bytes.
+    // The host sends no paths, runtime names or authority to the worker.
+    const MAX_FRAME: usize = MAX_UPLOAD.div_ceil(3) * 4 + 2;
+    let mut frame = Vec::new();
+    io::stdin()
+        .lock()
+        .take((MAX_FRAME + 1) as u64)
+        .read_to_end(&mut frame)?;
+    if frame.len() > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "DOCX inspection input exceeded its bound",
+        )
+        .into());
+    }
+    let encoded: &str = serde_json::from_slice(&frame)?;
+    let bytes = upload(encoded)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid DOCX inspection input"))?;
+    let analysis = weftext_export::docx::analyze_docx_import(&bytes).ok();
+    let mut stdout = io::stdout().lock();
+    serde_json::to_writer(&mut stdout, &DocxInspection { analysis })?;
+    stdout.flush()?;
+    Ok(())
+}
+
 async fn inspect(
     State(state): State<HostedState>,
     Extension(auth): Extension<Auth>,
-    RequestJson(req): RequestJson<Inspect>,
+    RequestJson(Inspect {
+        resource,
+        format,
+        bytes_base64,
+    }): RequestJson<Inspect>,
 ) -> ApiResult {
-    if req.format != "docx" {
+    if format != "docx" {
         return Err(ApiError::bad(
             UiMessage::error_api_hosted_office_import_caption_analysis_docx_required(),
         ));
     }
-    let bytes = upload(&req.bytes_base64)?;
-    let resource = req.resource;
+    let bytes = upload(&bytes_base64)?;
+    let upload_digest = digest(&bytes);
     let captured = resource.clone();
     let check = auth.clone();
     let (actor, epoch, binding) = locked(&state, move |inner| {
@@ -657,17 +704,39 @@ async fn inspect(
         ))
     })
     .await?;
-    let analysis =
-        crate::work::spawn_blocking(move || weftext_export::docx::analyze_docx_import(&bytes))
-            .await
-            .map_err(|_| unknown())?
-            .map_err(|_| {
-                ApiError::new(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "officeImportInspect",
-                    UiMessage::error_api_hosted_office_import_word_original_analysis_unavailable(),
-                )
-            })?;
+    #[cfg(target_os = "linux")]
+    let analysis = async {
+        drop(bytes);
+        let permit = state.try_render_admission(|| {
+            ApiError::bad(UiMessage::error_api_hosted_office_office_conversion_busy())
+        })?;
+        let result = crate::bounded_compiler_worker(
+            permit,
+            Value::String(bytes_base64),
+            crate::compiler_worker::Role::DocxInspect,
+            state.workers.clone(),
+        )
+        .await;
+        let output = crate::worker_failure::observe_hosted_result(
+            crate::worker_failure::HostedContext::DocxInspect,
+            result,
+        )?;
+        let evidence: DocxInspection = serde_json::from_value(output).map_err(|_| {
+            ApiError::internal(
+                UiMessage::error_api_hosted_office_import_word_original_analysis_unavailable(),
+            )
+        })?;
+        evidence.analysis.ok_or_else(inspection_unavailable)
+    }
+    .await;
+    #[cfg(not(target_os = "linux"))]
+    let analysis: Result<_, ApiError> =
+        Ok(
+            crate::work::spawn_blocking(move || weftext_export::docx::analyze_docx_import(&bytes))
+                .await
+                .map_err(|_| unknown())?
+                .map_err(|_| inspection_unavailable())?,
+        );
     Ok(Json(
         locked(&state, move |inner| {
             if inner.actor(&auth)? != actor || inner.actor_generation(&actor) != epoch {
@@ -679,6 +748,10 @@ async fn inspect(
             }
             let (_, _, target) = slot(inner, &file)?;
             if !available(&target) {
+                return Err(changed());
+            }
+            let analysis = analysis?;
+            if analysis.content_hash != upload_digest {
                 return Err(changed());
             }
             value(analysis)

@@ -1,7 +1,33 @@
-//! Compiler-only process selection. No caller can select an executable or a UID.
+//! Fixed one-shot process selection. No caller can select an executable or a UID.
 #[cfg(not(target_os = "linux"))]
 use crate::worker_failure::Kind;
 use crate::worker_failure::WorkerFailure;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Render,
+    Notes,
+    #[cfg(target_os = "linux")]
+    DocxInspect,
+}
+
+impl Role {
+    pub(crate) const ALL: &'static [Self] = &[
+        Self::Render,
+        Self::Notes,
+        #[cfg(target_os = "linux")]
+        Self::DocxInspect,
+    ];
+
+    pub(crate) fn argument(self) -> &'static str {
+        match self {
+            Self::Render => "--render-worker",
+            Self::Notes => "--notes-edit-worker",
+            #[cfg(target_os = "linux")]
+            Self::DocxInspect => "--docx-inspect-worker",
+        }
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct Transport {
@@ -34,14 +60,14 @@ impl Transport {
             client: Some(std::sync::Arc::new(authority)),
         })
     }
-    pub(crate) async fn spawn(&self, notes_edit: bool) -> Result<Child, WorkerFailure> {
+    pub(crate) async fn spawn(&self, role: Role) -> Result<Child, WorkerFailure> {
         #[cfg(target_os = "linux")]
         {
-            linux::spawn(self.client.clone(), notes_edit).await
+            linux::spawn(self.client.clone(), role).await
         }
         #[cfg(not(target_os = "linux"))]
         {
-            spawn_local(notes_edit).await
+            spawn_local(role).await
         }
     }
 }
@@ -54,7 +80,7 @@ use linux::Child;
 mod linux;
 
 #[cfg(not(target_os = "linux"))]
-async fn spawn_local(notes_edit: bool) -> Result<Child, WorkerFailure> {
+async fn spawn_local(role: Role) -> Result<Child, WorkerFailure> {
     use crate::owned_process::{Command, Stdio};
     #[cfg(test)]
     use std::path::PathBuf;
@@ -78,11 +104,7 @@ async fn spawn_local(notes_edit: bool) -> Result<Child, WorkerFailure> {
         });
     let mut command = Command::new(exe);
     command
-        .arg(if notes_edit {
-            "--notes-edit-worker"
-        } else {
-            "--render-worker"
-        })
+        .arg(role.argument())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

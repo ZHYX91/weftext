@@ -52,6 +52,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum WorkerKind {
     Render,
     Notes,
+    DocxInspect,
     Recognition,
 }
 impl WorkerKind {
@@ -59,6 +60,7 @@ impl WorkerKind {
         match self {
             Self::Render => Ok("--render-worker"),
             Self::Notes => Ok("--notes-edit-worker"),
+            Self::DocxInspect => Ok("--docx-inspect-worker"),
             Self::Recognition => Err(Error::new(
                 ErrorKind::Unavailable,
                 "no approved Linux recognition runtime",
@@ -300,6 +302,10 @@ mod tests {
             }
             .validate()
             .is_ok()
+        );
+        assert_eq!(
+            WorkerKind::DocxInspect.fixed_argument().unwrap(),
+            "--docx-inspect-worker"
         );
         assert!(WorkerKind::Recognition.fixed_argument().is_err());
         assert!(decode::<Cancel>(br#"{"version":1,"cancel":true,"cancel":true}"#).is_err());

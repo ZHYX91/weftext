@@ -1,20 +1,25 @@
-"""Real Core/Hosted Render/Notes probe inside an already owned Linux deployment.
+"""Real Core/Hosted worker probes inside an already owned Linux deployment.
 
 Consumes an administrator-prepared synthetic fixture. It does not provision a
 service, acquire a guest or release HostBudget. No GTK/install/IME qualification.
 """
 import argparse
+import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from zipfile import ZipFile, ZipInfo
 
 from _linux_controlled_serve import RetainedLinuxService, linux_context, launch_linux_controlled_serve
 from package_inputs import parse_json
 
 LIMIT = 16 * 1024 * 1024
+DOCX_INSPECTION_RESOURCE = "ProbeWordImport"
+DOCX_CAPTION = "Controlled DOCX caption"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -109,6 +114,47 @@ def verify_native_endnote(proposal, marker="PROBENATIVEENDNOTE"):
         raise ValueError("The actual writable endnote definition does not bind the new marker")
 
 
+def docx_original():
+    data = io.BytesIO()
+    with ZipFile(data, "w") as archive:
+        archive.writestr(ZipInfo("[Content_Types].xml"),
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Override PartName="/word/document.xml" '
+            'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+            '</Types>')
+        archive.writestr(ZipInfo("_rels/.rels"),
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+            'Target="word/document.xml"/></Relationships>')
+        archive.writestr(ZipInfo("word/document.xml"),
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+            '<w:p><w:fldSimple w:instr=" SEQ Table "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
+            f'<w:r><w:t xml:space="preserve"> {DOCX_CAPTION}</w:t></w:r></w:p>'
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owned fixture</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+            '</w:body></w:document>')
+    return data.getvalue()
+
+
+def verify_docx_inspection(analysis, original):
+    expected = {"contentHash": hashlib.sha256(original).hexdigest(),
+                "captions": [{"blockIndex": 0, "sequence": "Table", "text": "1 " + DOCX_CAPTION,
+                              "suggestedText": DOCX_CAPTION}],
+                "objects": [{"blockIndex": 1, "kind": "table"}]}
+    if analysis != expected:
+        raise ValueError("The DOCX inspection did not bind the original bytes and exact caption/table evidence")
+
+
+def verify_docx_inspection_refusal(base, token, request, status):
+    try:
+        call(base, token, "office/import/inspect", request)
+    except HTTPError as error:
+        if error.code == status and isinstance(error.probe_response, bytes) and len(error.probe_response) <= LIMIT:
+            return
+        raise
+    raise ValueError("The actual Hosted DOCX inspection did not refuse the invalid request")
+
+
 def persist_streams(owner):
     for name, captured in owner.captured_streams().items():
         with (owner.directory / f"original.{name}.bin").open("xb") as output:
@@ -133,12 +179,12 @@ def run(value, *, ready_observer=None, native_stream_evidence=False):
                 failure.add_note(f"Native process stream evidence could not be retained: {capture_error!r}")
         raise
     result = {"kind": "linux-controlled-business-probe/v1", "passed": False,
-              "scope": "Actual Core open, Render and frozen-module Notes proposals; no Save", "checks": [],
+              "scope": "Actual Core open, Render, Notes proposals and read-only DOCX inspection", "checks": [],
               "productAcceptance": False, "gtkDesktopValidated": False, "installationValidated": False,
               "imeValidated": False, "nativeCloseoutAuthorized": False,
               "brokerReleased": False, "cgroupReleased": False, "environmentOwnerReleased": False,
               "nativeWorkerCloseoutValidated": False,
-              "workerRequestsPassed": {"render": False, "notesModuleProposal": False}}
+              "workerRequestsPassed": {"render": False, "notesModuleProposal": False, "docxInspection": False}}
     try:
         if ready_observer is not None:
             ready_observer(owner.ready["base"])
@@ -190,6 +236,22 @@ def run(value, *, ready_observer=None, native_stream_evidence=False):
         if hashlib.sha256(unchanged["source"].encode("utf8")).hexdigest() != value["sourceSha256"]:
             raise ValueError("The unsaved edit proposal changed the original fixture source")
         result["checks"].append("original-source-unchanged-without-Save")
+        original = docx_original()
+        docx_request = {"resource": DOCX_INSPECTION_RESOURCE, "format": "docx",
+                        "bytesBase64": base64.b64encode(original).decode("ascii")}
+        analysis, raw = call(owner.ready["base"], token, "office/import/inspect", docx_request)
+        with (owner.directory / "business-docx-inspection.json").open("xb") as output:
+            output.write(raw)
+        verify_docx_inspection(analysis, original)
+        verify_docx_inspection_refusal(owner.ready["base"], token, {**docx_request, "resource": value["resource"]}, 404)
+        not_a_docx = base64.b64encode(b"not an OOXML package").decode("ascii")
+        verify_docx_inspection_refusal(owner.ready["base"], token, {**docx_request, "bytesBase64": not_a_docx}, 422)
+        repeated, _ = call(owner.ready["base"], token, "office/import/inspect", docx_request)
+        verify_docx_inspection(repeated, original)
+        result["workerRequestsPassed"]["docxInspection"] = True
+        result["checks"].extend(("actual-DOCX-inspection-matches-upload-and-structure",
+                                 "DOCX-inspection-refuses-ungranted-target-and-malformed-original",
+                                 "DOCX-inspection-keeps-the-original-target-available"))
         result["passed"] = True
     except BaseException as error:
         result["failure"] = repr(error)

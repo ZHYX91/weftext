@@ -24,7 +24,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from _linux_controlled_serve import linux_context
 from package_inputs import parse_json
-from probe_linux_controlled_service import NoRedirect, fixture, run as run_probe
+from probe_linux_controlled_service import DOCX_INSPECTION_RESOURCE, NoRedirect, fixture, run as run_probe
 
 
 PYTHON = "/usr/bin/python3"
@@ -254,11 +254,14 @@ def prepare(stage, workers, report):
         "deployment": DEPLOYMENT, "bind": "127.0.0.1:0", "origin": None, "root": str(root / "library"),
         "adminTokenSha256": hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
         "files": {"Probe": {"path": "Probe/Probe.typ", "title": "Probe", "editable": True,
-                            "inputs": ["Notes/*"]}},
+                            "inputs": ["Notes/*"]},
+                  DOCX_INSPECTION_RESOURCE: {"path": "ProbeWordImport/document/document.typ",
+                                             "title": "Owned DOCX inspection target", "editable": True, "importable": True}},
         "resourceCollections": {"Notes": {"owner": "Probe", "expectedOwner": seed["owner"],
                                           "title": "Bundled Notes"}},
         "users": {"author": {"tokenSha256": hashes["author"], "enabled": True,
-                             "grants": {"Probe": {"read": True, "write": True}},
+                             "grants": {"Probe": {"read": True, "write": True},
+                                        DOCX_INSPECTION_RESOURCE: {"read": True, "write": True, "office": {"import": True}}},
                              "resourceCollections": {"Notes": {"read": True}}},
                   "client": {"tokenSha256": hashes["client"], "enabled": True, "grants": {}}},
     }, gid=service["gid"])
@@ -399,7 +402,8 @@ def service_with_witness(stage):
             business = json_file(evidence / "business-probe-result.json")
             lifecycle = json_file(evidence / "lifecycle.json")
             require(business.get("passed") is True and business.get("serviceShutdownVerified") is True
-                    and business["workerRequestsPassed"] == {"render": True, "notesModuleProposal": True}
+                    and business["workerRequestsPassed"] == {"render": True, "notesModuleProposal": True,
+                                                             "docxInspection": True}
                     and lifecycle.get("shutdownVerified") is True, "Incomplete application or service close proof")
             return result["probeDirectory"]
         finally:
@@ -891,7 +895,7 @@ def evidence(stage):
                     and re.fullmatch(r"linux-service-control-[0-9a-f-]{36}", directory.name)):
                 names = ("lifecycle.json", "business-open.json", "business-render.json",
                          "business-notes-map.json", "business-native-notes-proposal.json",
-                         "business-probe-result.json", "business-error.bin")
+                         "business-docx-inspection.json", "business-probe-result.json", "business-error.bin")
                 files.extend(directory / name for name in names)
                 files.extend(path for path in directory.iterdir()
                              if re.fullmatch(r"[a-zA-Z0-9-]+\.(?:stdout|stderr)\.bin", path.name))
