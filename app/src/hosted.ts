@@ -3,7 +3,7 @@ import { createHostedRequestLifecycle, HostedError, type HostedIdentity as Me } 
 import { bindHostedSessionDeparture, createHostedSessionLifecycle } from "./hosted-session-lifecycle";
 import { WorkspaceRibbon, type RibbonTab } from "./workspace-chrome";
 import "./workspace-chrome.css";
-import { parseUiMessage, disposeUiTree } from "./ui-locale";
+import { parseUiMessage, disposeUiTree, replaceUiChildren } from "./ui-locale";
 import { decodeRawDiagnostics, decodeErrorCauses, descriptionUiText } from "./ui-diagnostics";
 import { joinUiText } from "./ui-locale";
 import { InterfaceLocaleControl, hostedLocalePreferences, publicLocalePreferences } from "./ui-locale-settings";
@@ -18,6 +18,7 @@ import { HostedDraftCache } from "./hosted-draft-cache";
 import { connectHostedPanels } from "./hosted-panel-connection";
 import { EverydayNavigation, type EverydayCommand } from "./everyday-navigation";
 import { openEverydayMenu, openEverydayPicker } from "./everyday-ui";
+import { showSavedSourcePreview } from "./source-side-preview";
 import { HostedFields } from "./hosted-fields";
 import { HostedReview } from "./hosted-review";
 import { HostedOffice } from "./hosted-office";
@@ -606,7 +607,7 @@ const { open, installDocument, retain, save, hostedHistoryBasis, publishDocument
         el("comparison").hidden = !required;
         setUiText(el("current"), required ? current : "");
     },
-    documentChanged: () => history.documentChanged(),
+    documentChanged: () => { retireHostedSearchPreview(); history.documentChanged(); },
     hidePreview: () => {
         el<HTMLIFrameElement>("render").srcdoc = "";
         el("render").hidden = true;
@@ -1029,20 +1030,70 @@ async function readHostedBacklinkSource(target: HostedLinksNode, accepts: () => 
     if (!resolved || resolved.readOnly !== true || resolved.canOpen !== true || resolved.resource !== target.resource
         || resolved.reference !== target.reference || resolved.nodeRef?.workspaceId !== workspaceId || resolved.nodeRef?.nodeId !== nodeId)
         throw unavailable();
-    const staged = await requestJson<Doc>("open", { resource: resolved.resource }, { policy: "scoped" });
+    return readHostedSavedSource(resolved.resource, current, target.reference);
+}
+
+/** A source preview may never adopt its temporary session as the author document. */
+async function readHostedSavedSource(resource: string, accepts: () => boolean, expectedReference?: string): Promise<{ title: string; source: string } | undefined> {
+    const captured = sessionAudience(), originSession = doc?.sessionId;
+    const current = () => doc?.sessionId === originSession && sessionAudienceCurrent(captured) && accepts();
+    const unavailable = () => new UiError(uiMessage(expectedReference ? "knowledge.backlinkSourceUnavailable" : "hostedShell.targetUnavailable"));
+    if (!current()) return;
+    const staged = await requestJson<Doc>("open", { resource }, { policy: "scoped" });
     try {
         if (!current()) return;
         if (typeof staged?.sessionId !== "string" || !staged.sessionId || staged.sessionId === originSession
-            || staged.resource !== target.resource || staged.rights?.read !== true
+            || staged.resource !== resource || staged.rights?.read !== true
             || typeof staged.source !== "string" || typeof staged.title !== "string")
             throw unavailable();
-        const reference = await readDocumentReference(staged);
-        if (!current()) return;
-        if (reference !== target.reference) throw unavailable();
+        if (expectedReference) {
+            const reference = await readDocumentReference(staged);
+            if (!current()) return;
+            if (reference !== expectedReference) throw unavailable();
+        }
         return { title: staged.title, source: staged.source };
     } finally {
         if (typeof staged?.sessionId === "string" && staged.sessionId && staged.sessionId !== originSession && staged.sessionId !== doc?.sessionId)
             await closeOwnedSession(staged.sessionId, captured).catch(error => { if (current()) throw error; });
+    }
+}
+
+interface HostedSearchPreview { trigger: HTMLButtonElement; retire?: () => void }
+let hostedSearchPreview: HostedSearchPreview | undefined;
+
+function retireHostedSearchPreview(): void {
+    const preview = hostedSearchPreview;
+    hostedSearchPreview = undefined;
+    preview?.trigger.removeAttribute("aria-busy");
+    preview?.retire?.();
+}
+
+async function previewHostedSearchSource(resource: string, trigger: HTMLButtonElement): Promise<void> {
+    if (busy || hostedSearchPreview || !identity) return;
+    const captured = sessionAudience(), epoch = requestEpoch;
+    const preview: HostedSearchPreview = { trigger };
+    hostedSearchPreview = preview;
+    trigger.setAttribute("aria-busy", "true");
+    const accepts = () => hostedSearchPreview === preview && epoch === requestEpoch && sessionAudienceCurrent(captured)
+        && trigger.isConnected && !trigger.closest("[hidden]");
+    try {
+        const opened = await readHostedSavedSource(resource, accepts);
+        if (!opened || !accepts()) return;
+        const latest = await requestJson<Me>("me", undefined, { policy: "identity" });
+        if (!accepts()) return;
+        if (latest.actor !== captured.actor || latest.deployment !== captured.deployment || latest.generation !== captured.generation) {
+            clearDisplay(uiMessage("hostedShell.authorizationChangedRefreshDocuments"));
+            await confirmIdentity(latest);
+            return;
+        }
+        const title = displayMessage("librarySearch.previewSourceTitle", { p0: uiDisplayParameter(opened.title) });
+        const dialog = showSavedSourcePreview(title, uiMessage("librarySearch.sourceLocationMissing"), opened.source, undefined, trigger);
+        preview.retire = dialog.retire;
+        await dialog.result;
+    } catch (error) {
+        if (accepts()) status(error instanceof Error ? errorUiText(error) : uiMessage("hostedShell.targetUnavailable"));
+    } finally {
+        if (hostedSearchPreview === preview) retireHostedSearchPreview();
     }
 }
 
@@ -1054,6 +1105,7 @@ async function openQueryResource(resource: string) {
     await run(() => open(resource));
 }
 function clearDisplay(message: UiText, clearToken = false) {
+    retireHostedSearchPreview();
     let captureFailure: unknown;
     try {
         hostedCapture?.retireAuthorization();
@@ -1125,7 +1177,7 @@ function clearDisplay(message: UiText, clearToken = false) {
             clearErrors.push(error);
         }
     }
-    el("documents").replaceChildren();
+    replaceUiChildren(el("documents"));
     setUiText(el("title"), uiMessage("hostedShell.selectDocument"));
     setUiText(el("current"), "");
     el("stable-link").hidden = true;
@@ -1443,6 +1495,7 @@ async function connectPanels(selected: Me, epoch: number, credential: string): P
             ? displayMessage("hostedShell.panelsNotReadyRetry", { p0: uiDisplayParameter(joinUiText(failures.map(item => displayMessage("hostedShell.panelNotReady", { p0: uiDisplayParameter(item.label), p1: uiDisplayParameter(item.message) })), "；")) }) : displayMessage("hostedShell.connectedIdentity", { p0: uiDisplayParameter(selected.actor), p1: uiDisplayParameter(selected.version) }));
 }
 async function list(term?: string) {
+    retireHostedSearchPreview();
     const epoch = requestEpoch;
     const rows = term ? (await requestJson<{
         rows: {
@@ -1461,9 +1514,12 @@ async function list(term?: string) {
         return;
     structureDocuments = items;
     structures.setDocuments(items);
-    el("documents").replaceChildren(...items.map(item => { const button = document.createElement("button"); setUiText(button, item.title); button.disabled = busy; button.onclick = () => run(() => open(item.resource)); return button; }));
-    el("documents").querySelectorAll<HTMLButtonElement>("button").forEach((button, index) => {
-        const item = items[index];
+    replaceUiChildren(el("documents"), ...items.map(item => {
+        const button = document.createElement("button");
+        button.type = "button";
+        setUiText(button, item.title);
+        button.disabled = busy;
+        button.onclick = () => run(() => open(item.resource));
         const menu = () => openEverydayMenu(displayMessage("shell.entryActions", { p0: uiDisplayParameter(item.title) }), [{ id: "node-open", label: uiMessage("graph.openNote"), run: () => run(() => open(item.resource)) }], status, false);
         button.oncontextmenu = event => { event.preventDefault(); button.focus(); menu(); };
         button.onkeydown = event => {
@@ -1472,7 +1528,19 @@ async function list(term?: string) {
                 menu();
             }
         };
-    });
+        if (!rows) return button;
+        const row = document.createElement("div"), preview = document.createElement("button");
+        row.className = "hosted-search-result";
+        row.setAttribute("role", "group");
+        setUiAttr(row, "aria-label", item.title);
+        preview.className = "hosted-search-source";
+        preview.type = "button";
+        preview.disabled = busy;
+        setUiText(preview, uiMessage("common.previewSourceAtSide"));
+        preview.onclick = () => { void previewHostedSearchSource(item.resource, preview); };
+        row.append(button, preview);
+        return row;
+    }));
     if (rows)
         status(rows.complete ? displayMessage("hostedShell.accessibleSearchCount", { p0: items.length }) : displayMessage("hostedShell.searchIncompleteCount", { p0: items.length }));
 }
@@ -1544,6 +1612,7 @@ bindHostedSessionDeparture({
     logout: el<HTMLButtonElement>("logout"), credential: el<HTMLInputElement>("token"), page: window,
     clearDisplay, disposeInterfaceLocale: () => interfaceLocale?.dispose(), retain, releaseViewSessions,
 });
+window.addEventListener("pagehide", retireHostedSearchPreview);
 el("refresh").onclick = () => void run(async () => {
     const epoch = requestEpoch, current = await requestJson<Me>("me", undefined, { policy: "identity" });
     if (epoch !== requestEpoch)
@@ -1558,6 +1627,7 @@ el("refresh").onclick = () => void run(async () => {
     await connectPanels(current, requestEpoch, token);
 });
 el<HTMLFormElement>("search").onsubmit = e => { e.preventDefault(); void run(() => list(el<HTMLInputElement>("term").value.trim())); };
+el<HTMLInputElement>("term").oninput = retireHostedSearchPreview;
 el("save").onclick = () => void run(save);
 el("reopen").onclick = () => void run(() => open(doc!.resource));
 el("comparison-reread").onclick = () => void run(rereadDraftComparison);

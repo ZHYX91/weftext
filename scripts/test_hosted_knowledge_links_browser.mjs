@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url), { chromium } = require(process.env.WEFTEXT_PLAYWRIGHT_MODULE || 'playwright'), python = process.env.WEFTEXT_PYTHON;
 assert.ok(python && path.isAbsolute(python), 'Use the generic absolute Python runtime');
 const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = fileURLToPath(new URL('..', import.meta.url));
+const searchOnly = process.argv.includes('--only-search-preview');
 await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], clipboard: 'Injected in-page recorder; no host clipboard access', completed: false };
@@ -54,10 +55,97 @@ function bounded(promise, name) { let timer; return Promise.race([promise, new P
 function held(pattern, { before = false, statuses = [200], predicate = () => true } = {}) { let resume, report, finish; const resumed = new Promise(resolve => resume = resolve), observed = new Promise(resolve => report = resolve), finished = new Promise(resolve => finish = resolve); let selected = false; const handler = async route => { if (selected || !predicate(route.request())) { await route.continue(); return; } selected = true; try { const request = route.request().postDataJSON(); if (before) { report({ request }); await resumed; } const fetched = await route.fetch(), body = await fetched.json(); assert.ok(statuses.includes(fetched.status()), JSON.stringify(body)); if (!before) { report({ request, body }); await resumed; } await route.fulfill({ response: fetched }); } catch (error) { routeErrors.push(pattern + ': ' + String(error)); report({ error }); await route.abort('failed').catch(() => {}); } finally { finish(); } }; const holder = { pattern, handler, get observed() { return bounded(observed, pattern); }, get finished() { return bounded(finished, pattern + ' handler'); }, release: () => resume() }; holders.push(holder); return holder; }
 async function release(holder, target = page) { holder.release(); await holder.finished; await target.unroute(holder.pattern, holder.handler); }
 async function passed(message) { result.cases.push(message); await writeFile(path.join(out, 'progress.json'), stringifyServeJson(result, 2)); console.log(message); }
+async function checkSearchPreview(target) {
+  await connected(target, 'alice');
+  await author('Shared', target);
+  await target.locator('#source .cm-content').press('ControlOrMeta+End');
+  await target.keyboard.insertText('\nSEARCH_SIDE_RETAINS_CURRENT_DRAFT');
+  await target.waitForFunction(() => document.querySelector('#source .cm-content').cmTile.root.view.state.doc.toString().includes('SEARCH_SIDE_RETAINS_CURRENT_DRAFT'));
+  const before = await editorState(target);
+  const term = target.locator('#term');
+  const side = target.getByRole('dialog', {name:'搜索来源 · Other',exact:true});
+  const trigger = target.locator('#documents .hosted-search-result').filter({
+    has: target.getByRole('button',{name:'Other',exact:true}),
+  }).getByRole('button',{name:'在侧边查看来源',exact:true});
+  const search = async text => {
+    const received = response(target, r=>r.url().endsWith('/api/hosted/search') && r.request().postDataJSON()?.text === text);
+    await term.fill(text);
+    await term.press('Enter');
+    const reply = await received;
+    assert.equal(reply.status(),200);
+    const result = await reply.json();
+    await target.waitForFunction(count=>document.querySelectorAll('#documents .hosted-search-result').length===count &&
+      !document.querySelector('#documents button:disabled'),result.rows.length);
+    return result;
+  };
+  assert.ok(!fixture.sources.Other.includes('Other') && fixture.sources.Other.includes('稳定回链'));
+  for (const query of ['Other', '稳定回链']) {
+    const hits = await search(query);
+    assert.deepEqual(hits.rows.find(row=>row.resource === 'Other'),{resource:'Other',title:'Other'});
+    const opened = response(target, r=>r.url().endsWith('/api/hosted/open') && r.request().postDataJSON()?.resource === 'Other');
+    await trigger.press('Enter');
+    const temporary = await (await opened).json();
+    await side.waitFor();
+    assert.equal(await side.locator('pre').textContent(),fixture.sources.Other);
+    assert.equal(await side.locator('mark,[contenteditable="true"]').count(),0);
+    assert.ok((await side.textContent()).includes('这项命中没有可以直接标出的源码位置。'));
+    await api('session/keepalive',{sessionId:temporary.sessionId},'alice',410);
+    await target.keyboard.press('Escape');
+    await side.waitFor({state:'detached'});
+    assert.equal(await trigger.evaluate(button=>button===document.activeElement),true);
+    assert.equal(await term.inputValue(),query);
+    assert.deepEqual(await editorState(target),before);
+  }
+  assert.equal(await savedSource('Shared'),fixture.sources.Shared);
+  await passed('hosted title and source-text search return document identities only; their side view reads saved source without marks, retires its session, and restores the original result, query and writer');
+
+  const old = held('**/api/hosted/open', {predicate: request=>request.postDataJSON()?.resource==='Other'});
+  await target.route(old.pattern,old.handler);
+  await trigger.click();
+  const staged = await old.observed;
+  const released = response(target, r=>r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId===staged.body.sessionId);
+  assert.ok(!(await search('SEARCH_SIDE_NO_MATCHES')).rows.length);
+  await release(old,target);
+  assert.equal((await released).status(),200);
+  assert.equal(await side.count(),0);
+  assert.equal(await term.inputValue(),'SEARCH_SIDE_NO_MATCHES');
+  assert.deepEqual(await editorState(target),before);
+  await passed('a real open response from a replaced hosted search releases its original temporary session and cannot reopen the old result');
+
+  await search('稳定回链');
+  await trigger.click();
+  await side.waitFor();
+  const protectedDialog = await side.elementHandle();
+  const grant = (await api('admin/policy',undefined,'admin')).users.alice.grants.Other;
+  await policy(users=>{ delete users.alice.grants.Other; });
+  await side.waitFor({state:'detached'});
+  assert.equal(await protectedDialog.evaluate(dialog=>dialog.textContent),'');
+  assert.equal(await target.locator('#documents button').count(),0);
+  assert.ok(!(await search('稳定回链')).rows.length);
+  await passed('the hosted authorization observer clears a visible search preview and its old result when the source grant is revoked');
+
+  await policy(users=>{ users.alice.grants.Other = grant; });
+  await target.reload();
+  await ready(target);
+  await search('稳定回链');
+  const revoked = held('**/api/hosted/open', {predicate: request=>request.postDataJSON()?.resource==='Other'});
+  await target.route(revoked.pattern,revoked.handler);
+  await trigger.click();
+  const previous = await revoked.observed;
+  const retired = response(target, r=>r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId===previous.body.sessionId);
+  await policy(users=>{ delete users.alice.grants.Other; });
+  await target.waitForFunction(()=>!document.querySelector('#documents button'));
+  await release(revoked,target);
+  assert.equal((await retired).status(),410);
+  assert.equal(await side.count(),0);
+  assert.ok(!(await search('稳定回链')).rows.length);
+  await passed('a source response delivered after the search audience has retired cannot put authorized-old bytes back on screen, and closes by the original session ID');
+}
 try {
-  fixture = await prepareHostedFixture(python, exe, out, 'knowledge_links'); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
+  fixture = await prepareHostedFixture(python, exe, out, 'knowledge_links'); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,cacheDir:path.join(out,'vite'),server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, observer] = await Promise.all([browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage()), browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage())]);
   for (const target of [page, observer]) { target.setDefaultTimeout(30000); target.on('pageerror', error => result.pageErrors.push(String(error))); target.on('console', message => { if (message.type() === 'error') result.consoleErrors.push(message.text()); }); target.on('dialog', dialog => dialog.accept()); target.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/') && !pathname.startsWith('/api/hosted/')) localCalls++; }); }
+  if (!searchOnly) {
   await connected(page, 'alice'); await author(); const reference = fixture.refs.Other + '#%E7%AB%A0', profile = await readLinks();
   assert.equal(profile.propertyReferences.scope, 'explicitAuthorizedFields'); assert.equal(profile.mentions.scope, 'nativeTitlesAndAuthorizedNameFields'); assert.equal(profile.links.incomingId.length, 1); assert.equal(profile.links.incomingPath.length, 1); assert.ok(profile.mentions.fragments.flatMap(f => f.hits).flatMap(h => h.terms).includes('山南路')); assert.ok(!profile.mentions.fragments.flatMap(f => f.hits).flatMap(h => h.terms).includes('OnlySchemaName')); assert.equal(await authoredRow(reference).getByRole('button', { name: '转换此链接', exact: true }).isDisabled(), true);
   const proposal = await convert(reference); await waitSource(proposal.patch.after); assert.equal(proposal.saved, false); assert.ok(proposal.patch.after.endsWith(fixture.sources.Shared.slice(proposal.patch.range.utf16To))); assert.ok(proposal.patch.after.includes(')[*保持显示😀文字*]')); assert.equal(await savedSource('Shared'), fixture.sources.Shared); await page.locator('#source .cm-content').press('ControlOrMeta+z'); await waitSource(fixture.sources.Shared); await page.locator('#source .cm-content').press('ControlOrMeta+Shift+Z'); await waitSource(proposal.patch.after); await page.locator('#source .cm-content').press('ControlOrMeta+z'); await waitSource(fixture.sources.Shared); await passed('authored/backlinks scan is explicitly scoped; conversion splices only the native destination preserving original display/encoding and outside bytes, uses one shared Undo/Redo and does not save');
@@ -147,6 +235,8 @@ try {
   await click('全部文档'); await author(); await readLinks();
   assert.equal(await backlinkPreview(page).count(), 0);
   await passed('a source response authorized before revocation cannot reappear after the old audience retires, and cleanup uses its original temporary session');
+  }
+  await checkSearchPreview(page);
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
 finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }

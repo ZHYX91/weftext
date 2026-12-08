@@ -91,6 +91,7 @@ test("a Preview waiting for the editor flush only dispatches for its original do
 
 test("logout releases the original document before clearing its credential and all panels", async () => {
   const f = await fixture();
+  let retiredSearchPreviews = 0;
   for (let index = 0; index < 40; index++) {
     f.context.doc = { sessionId: `alice-${index}`, resource: "Shared", rights: { read: true, write: true } };
     f.context.draft = { source: "saved", baseSource: "saved" };
@@ -98,6 +99,8 @@ test("logout releases the original document before clearing its credential and a
     f.context.token = "alice-credential";
     const tab = f.context.documentTabs.ownerDocument.createElement("button");
     tab.textContent = "Alice current note";
+    tab.setAttribute("aria-busy", "true");
+    f.context.hostedSearchPreview = { trigger: tab, retire: () => { retiredSearchPreviews++; } };
     f.context.openDocumentTitles.set("Shared", tab.textContent);
     f.context.openDocumentButtons.set("Shared", tab);
     f.context.documentTabs.append(tab);
@@ -105,6 +108,8 @@ test("logout releases the original document before clearing its credential and a
     await f.context.retryHostedRetirements();
     assert.equal(f.context.doc, undefined); assert.equal(f.context.token, ""); assert.equal(f.context.identity, undefined);
     assert.equal(f.context.openDocumentTitles.size, 0); assert.equal(f.context.openDocumentButtons.size, 0); assert.equal(f.context.documentTabs.children.length, 0);
+    assert.equal(f.context.hostedSearchPreview, undefined);
+    assert.equal(tab.getAttribute("aria-busy"), null);
     assert.equal(f.calls.length, index + 1, "logout must dispatch the owned-session close");
     assert.equal(f.calls[index].url, "/api/hosted/close");
     assert.equal((f.calls[index].options.headers as Record<string, string>).Authorization, "Bearer alice-credential");
@@ -112,6 +117,7 @@ test("logout releases the original document before clearing its credential and a
     assert.equal(f.calls[index].options.keepalive, true);
   }
   assert.equal(f.calls.length, 40); assert.equal(f.cleared.length, 40 * 17);
+  assert.equal(retiredSearchPreviews, 40);
   for (const name of ["latexAuthoring", "diagramAuthoring", "recognitionPanel"]) assert.equal(f.cleared.filter(item => item === name).length, 40);
 });
 
