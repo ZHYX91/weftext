@@ -2,6 +2,7 @@
 """Compile the original Rust LocalService bridge for two installed Apple SDKs."""
 import argparse
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -42,6 +43,42 @@ def bundled_frontend() -> dict:
         if path.is_file():
             files[path.relative_to(dist).as_posix()] = digest(path)
     return files
+
+
+def macos_frontend_entry(html: str, files: dict) -> list[str]:
+    """Bind the macOS WebKit entry's direct Vite inputs to one build inventory."""
+    class Entry(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.references = []
+
+        def handle_starttag(self, tag, attrs):
+            properties = dict(attrs)
+            if tag == "base" and "href" in properties:
+                raise ValueError("The macOS WebKit entry overrides its bundled asset base")
+            if tag == "script" and properties.get("type") == "module":
+                self.references.append(("module", properties.get("src")))
+            if tag == "link":
+                relations = (properties.get("rel") or "").lower().split()
+                for relation in ("modulepreload", "stylesheet"):
+                    if relation in relations:
+                        self.references.append((relation, properties.get("href")))
+
+    entry = Entry()
+    entry.feed(html)
+    entry.close()
+    if not any(kind == "module" for kind, _ in entry.references):
+        raise ValueError("The macOS WebKit entry has no frontend module")
+    startup = []
+    for kind, address in entry.references:
+        match = re.fullmatch(r"(?:/|\./)?(assets/[A-Za-z0-9_-][A-Za-z0-9._-]{0,254})", address or "")
+        path = match[1] if match else ""
+        extensions = (".css",) if kind == "stylesheet" else (".js", ".mjs")
+        member = files.get(path)
+        if not member or not member["bytes"] or not path.endswith(extensions):
+            raise ValueError(f"The macOS WebKit entry has an unavailable {kind} asset: {address!r}")
+        startup.append(path)
+    return startup
 
 
 def compiled_object(payload: bytes, expected_platform: int, minimum: str, executable=False) -> dict:
@@ -230,6 +267,12 @@ def build(state_root: Path, developer_dir: Path, commit: str, swift_link=False, 
         manifest = run / "embedded-frontend.json"
         manifest.write_text(json.dumps(frontend, indent=2) + "\n", encoding="utf-8")
         record["embeddedFrontend"] = {"files": len(frontend), **digest(manifest)}
+        if swift_link:
+            record["swiftLinkProbe"] = {}
+            index = (ROOT / "app" / "dist" / "index.html").read_bytes()
+            if frontend["index.html"] != {"bytes": len(index), "sha256": hashlib.sha256(index).hexdigest()}:
+                raise ValueError("The macOS WebKit frontend entry changed after inventory")
+            record["macosFrontendEntry"] = macos_frontend_entry(index.decode("utf-8"), frontend)
         inputs = ("rust-toolchain.toml", "Cargo.lock", "app/package-lock.json",
                   "platforms/apple/Sources/CWeftextAppleLocalHost/include/weftext_apple_local_host_v1.h")
         record["inputs"] = {name: digest(ROOT / name) for name in inputs}
@@ -245,8 +288,6 @@ def build(state_root: Path, developer_dir: Path, commit: str, swift_link=False, 
         if "host: aarch64-apple-darwin" not in rustc or f"release: {version}" not in rustc:
             raise ValueError("Rust did not use the exact requested Apple Silicon toolchain")
 
-        if swift_link:
-            record["swiftLinkProbe"] = {}
         for target, (sdk, deploy_var, minimum, native_platform) in TARGETS.items():
             sdk_path = command(["/usr/bin/xcrun", "--sdk", sdk, "--show-sdk-path"], target + "-sdk", 60)
             target_env = sdk_environment(env, sdk_path, developer, deploy_var, minimum)
