@@ -474,6 +474,16 @@ Forms write direct TagRefs only. Rename/reparent never inserts ancestors, and di
 
 Hard deletion, merge, bulk dragging, manual ordering and multiple parents are outside the first scope. Reversible hiding requires actual demand and no preallocated shared state machine. Any later hide-from-new-selection action needs separate operation/authorization, retains references/matching, never cascades to descendants, and neither prohibits assignment nor reclaims the 5,000-entry budget. Zero local references cannot prove safe deletion. Hierarchy is connected in the rc.1 working tree; alpha.3 retains its original flat-candidate scope. New implementation and targeted regressions do not replace MVP/ROADMAP final whole-version gates.
 
+### 7.5 Knowledge review with a template and saved Query
+
+An ordinary template provides the document body for a reviewable note. After creating the note from the template, use its typed properties for `review_owner` (a reference to a Person note), `reviewed_on` (the date of the last review), and `review_due` (the next review date). The saved Query uses a civil date chosen by the reader. It shows an unavailable date first when the deadline is missing, null, invalid or unreadable, or the last review date is invalid or unreadable. With a usable deadline, a missing or null last review date means “not reviewed.” A reviewed note is due when its deadline is on or before the selected date. Future deadlines on reviewed notes are omitted.
+
+Run the [executable example](examples/knowledge_review.py) from the repository root with an existing Weftext CLI and an absolute output path whose parent exists. The output path itself must be new. The example creates a synthetic library, saves the checklist at `Library/ReviewChecklist/ReviewChecklist.typ`, and records the Query results for `2026-12-08` in `result.json`.
+
+```text
+python -B docs/design/examples/knowledge_review.py <path-to-weftext-cli> --state-root <new-absolute-output-path>
+```
+
 ## 8. Rich schemas: retained business scope and Query responsibilities
 
 Every type supports necessary multi-values, nesting, time and sources. Central schema defines types/constraints/relations, with short names for ordinary UI/source. Common fields display first and optional detail expands by group. The following reconstructs selected historical capabilities without old per-value Entry/qualifier/nominal Registry versions. SOURCE owns complete field definitions; Features owns Query/view semantics.
