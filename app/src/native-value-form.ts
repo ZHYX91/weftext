@@ -367,6 +367,7 @@ export function labelFor(label: UiText, input: HTMLElement): HTMLLabelElement { 
 const cloneValue = (value: NativeValue): NativeValue => structuredClone(value);
 export const emptyReferences = (): FormReferences => ({ nodes: [], state: "loading", messages: [] });
 const refreshTagPickers = new WeakMap<HTMLElement, () => void>();
+const nodePickerValues = new WeakMap<HTMLSelectElement, () => string>();
 function referenceDescriptions(value:unknown):UiText[] {
     if(!Array.isArray(value)) throw new UiError(uiMessage("error.invalidResponse"));
     return value.map(value=>{const description=decodeCoreDescription(value);if(!description)throw new UiError(uiMessage("error.invalidResponse"));return coreDescriptionUiText(description);});
@@ -402,9 +403,13 @@ export async function loadTagFormReferences(host: PanelHost, root: string, refer
     for (const picker of container.querySelectorAll<HTMLElement>(".data-tag-reference-picker"))
         refreshTagPickers.get(picker)?.();
 }
+function syncReferenceChoice(select: HTMLSelectElement, references: FormReferences): void {
+    const reference = nodePickerValues.get(select)?.();
+    select.value = reference && references.nodes.some(choice => choice.ref === reference) ? reference : "";
+}
+
 function populateReferenceChoices(select: HTMLSelectElement, references: FormReferences): void {
     const choices = references.nodes;
-    const current = select.value;
     select.replaceChildren();
     const option = ui("option", "", references.state === "loading" ? uiMessage("referenceForm.loadingChoices") : choices.length ? uiMessage("referenceForm.chooseActual") : uiMessage("referenceForm.noChoices"));
     option.value = "";
@@ -414,7 +419,7 @@ function populateReferenceChoices(select: HTMLSelectElement, references: FormRef
         item.value = choice.ref;
         select.append(item);
     }
-    select.value = choices.some(choice => choice.ref === current) ? current : "";
+    syncReferenceChoice(select, references);
 }
 function referenceStatus(references: FormReferences): UiText { return ({ loading: uiMessage("referenceForm.loadingHelp"), ready: uiMessage("referenceForm.exactChoiceHelp"), partial: uiMessage("referenceForm.partialHelp"), unavailable: uiMessage("referenceForm.unavailableHelp") })[references.state]; }
 function referenceParent(root: string, path: string | undefined): string | undefined {
@@ -802,11 +807,12 @@ export function valueEditor(shape: Shape, initial: NativeValue, schema: DataSche
         const picker = ui("select", "data-input data-ref-picker");
         bindNativeControl(picker, identity, "node-selection");
         picker.dataset.refKind = scalar;
+        nodePickerValues.set(picker, () => value.kind === "text" && value.value === input.value ? value.value : "");
         populateReferenceChoices(picker, references);
-        picker.value = references.nodes.some(choice => choice.ref === input.value) ? input.value : "";
+        input.addEventListener("input", () => syncReferenceChoice(picker, references));
         setUiAttr(picker, "aria-label", () => displayMessage("nativeEditor.nodePickerLabel", { p0: uiDisplayParameter(uiTextValue(label)) }));
         picker.onchange = () => {
-            if (!picker.value)
+            if (!picker.value || input.isConnected === false)
                 return;
             input.value = picker.value;
             input.dispatchEvent(new Event("input", { bubbles: true }));
