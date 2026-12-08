@@ -1,4 +1,5 @@
 """Android checkout, receipt and manifest checks without SDK/guest side effects."""
+import errno
 import hashlib
 import json
 import os
@@ -288,15 +289,28 @@ class AndroidEntryTests(unittest.TestCase):
         identifier = "a" * 32
         fixture = "weftext-storage-" + identifier
         fields = {"fixture": fixture, "phase": "complete", "mountId": 218, "uid": 10201}
-        seed = {**fields, "stage": "seed", "pid": 55}
-        verified = {**fields, "stage": "verify", "pid": 87, "mountId": 309}
+        directory = {"device": 690, "inode": 123, "errno": 0, "generation": 0}
+        source = {"device": 690, "inode": 124, "errno": 0, "generation": 0xffffffff}
+        seeded_generation = {"filesystemType": "0xef53", "originalDirectory": directory, "originalSource": source,
+                             "replacementDirectory": None, "replacementSource": None}
+        verified_generation = {**seeded_generation,
+                               "replacementDirectory": dict(directory, inode=125, generation=28),
+                               "replacementSource": dict(source, inode=126, errno=errno.ENOTTY, generation=None)}
+        seed = {**fields, "stage": "seed", "pid": 55, "inodeGeneration": seeded_generation}
+        verified = {**fields, "stage": "verify", "pid": 87, "mountId": 309, "inodeGeneration": verified_generation}
         evidence = {"expectedUid": 10201, "passed": False}
         owner = SimpleNamespace(adb_call=Mock(side_effect=["seed", "", "PID\n1\n68", "verify"]))
         shared = SimpleNamespace(_instrumentation=Mock(side_effect=[{"privateStorage": seed}, {"privateStorage": verified}]))
         with patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=identifier)):
             hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
         self.assertEqual(evidence, {"expectedUid": 10201, "passed": True, "seed": seed, "verify": verified,
-                                    "seedProcessAbsentAfterExactPackageStop": True})
+                                    "seedProcessAbsentAfterExactPackageStop": True,
+                                    "inodeGenerationRelations": {
+                                        "directoryAcrossProcesses": "same",
+                                        "sourceAcrossProcesses": "same",
+                                        "directoryOnCopiedTokenReplacement": "different",
+                                        "sourceOnCopiedTokenReplacement": "unavailable",
+                                    }})
         calls = [call.args for call in owner.adb_call.call_args_list]
         self.assertEqual(calls[1], ("storage-stop-original", "shell", "am", "force-stop", "--user", "0", manifest["package"]))
         self.assertEqual(calls[2], ("storage-original-process-readback", "shell", "ps", "-A", "-o", "PID"))
@@ -305,6 +319,23 @@ class AndroidEntryTests(unittest.TestCase):
         for conflicting in ({**verified, "pid": 55}, {**verified, "uid": 10202}):
             with self.assertRaisesRegex(ValueError, "fresh process running as the original app UID"):
                 hosted_runner.storage_reopen_facts({"privateStorage": conflicting}, "verify", fixture, seed)
+
+        for key, fact, error in (
+            ("originalDirectory", dict(directory, inode=212), "original device and inode"),
+            ("replacementDirectory", directory, "distinct inode"),
+            ("replacementSource", dict(source, inode=126, errno=errno.EACCES), "original errno"),
+            ("replacementSource", dict(source, inode=126, generation=None), "32-bit value"),
+        ):
+            with self.subTest(key=key, error=error), self.assertRaisesRegex(ValueError, error):
+                conflicting = dict(verified, inodeGeneration={**verified_generation, key: fact})
+                hosted_runner.storage_reopen_facts({"privateStorage": conflicting}, "verify", fixture, seed)
+
+        equal_generation = dict(directory, inode=125)
+        same = dict(verified, inodeGeneration=dict(verified_generation, replacementDirectory=equal_generation))
+        self.assertEqual(hosted_runner.storage_reopen_facts({"privateStorage": same}, "verify", fixture, seed), same)
+        self.assertEqual(hosted_runner.inode_generation_relation(directory, equal_generation), "same")
+        denied = dict(source, inode=126, generation=None, errno=errno.EACCES)
+        self.assertEqual(hosted_runner.inode_generation_relation(source, denied), "unavailable")
 
         owner.adb_call = Mock(side_effect=["seed", "", "PID\n1\n55"])
         evidence = {"expectedUid": 10201, "passed": False}

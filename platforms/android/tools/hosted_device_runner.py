@@ -416,6 +416,32 @@ def require_device_list(output: str) -> bool:
     return rows[0][1] == "device"
 
 
+def storage_generation_facts(facts: dict, stage: str) -> dict:
+    observed = facts.get("inodeGeneration")
+    keys = ("originalDirectory", "originalSource", "replacementDirectory", "replacementSource")
+    if (not isinstance(observed, dict) or set(observed) != {"filesystemType", *keys} or
+            not re.fullmatch(r"0x[0-9a-f]{1,16}", str(observed["filesystemType"]))):
+        raise ValueError("The storage probe did not report the filesystem and inode generation queries")
+    for key in keys:
+        item = observed[key]
+        if stage == "seed" and key.startswith("replacement"):
+            if item is not None:
+                raise ValueError("The storage seed must precede the token-copy replacements")
+            continue
+        if (not isinstance(item, dict) or set(item) != {"device", "inode", "generation", "errno"} or
+                type(item["device"]) is not int or not 0 <= item["device"] < 2**64 or
+                type(item["inode"]) is not int or not 0 < item["inode"] < 2**64 or
+                type(item["errno"]) is not int or item["errno"] < 0):
+            raise ValueError("An inode generation query lacks exact descriptor facts or errno")
+        value = item["generation"]
+        if item["errno"] == 0:
+            if type(value) is not int or not 0 <= value < 2**32:
+                raise ValueError("A successful inode generation query must report a 32-bit value")
+        elif value is not None:
+            raise ValueError("A failed inode generation query may only report its original errno")
+    return observed
+
+
 def storage_reopen_facts(report: dict, stage: str, fixture: str, previous: dict | None = None) -> dict:
     facts = report["privateStorage"]
     if (facts.get("stage") != stage or facts.get("fixture") != fixture or facts.get("phase") != "complete" or
@@ -423,7 +449,26 @@ def storage_reopen_facts(report: dict, stage: str, fixture: str, previous: dict 
         raise ValueError("The storage probe did not identify its exact phase, fixture, process and mount")
     if previous is not None and (facts["pid"] == previous["pid"] or facts["uid"] != previous["uid"]):
         raise ValueError("Storage readback requires a fresh process running as the original app UID")
+    observed = storage_generation_facts(facts, stage)
+    if previous is not None:
+        initial = previous["inodeGeneration"]
+        if observed["filesystemType"] != initial["filesystemType"]:
+            raise ValueError("Storage readback reported a different filesystem type")
+        for kind in ("Directory", "Source"):
+            key = "original" + kind
+            current, replacement = observed[key], observed["replacement" + kind]
+            if any(current[field] != initial[key][field] for field in ("device", "inode")):
+                raise ValueError("Storage readback did not reopen the seed's original device and inode")
+            if current["device"] != replacement["device"] or current["inode"] == replacement["inode"]:
+                raise ValueError("The copied-token replacement must be a distinct inode on the original device")
     return facts
+
+
+def inode_generation_relation(left: dict, right: dict) -> str:
+    first, second = left["generation"], right["generation"]
+    if first is None or second is None:
+        return "unavailable"
+    return "same" if first == second else "different"
 
 
 class EmulatorRun:
@@ -546,6 +591,14 @@ def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence
             if facts["pid"] in after_seed_stop:
                 raise ValueError("Seed instrumentation process remains present after the exact package stop")
             evidence["seedProcessAbsentAfterExactPackageStop"] = True
+    original, reopened = evidence["seed"]["inodeGeneration"], evidence["verify"]["inodeGeneration"]
+    evidence["inodeGenerationRelations"] = {
+        "directoryAcrossProcesses": inode_generation_relation(original["originalDirectory"], reopened["originalDirectory"]),
+        "sourceAcrossProcesses": inode_generation_relation(original["originalSource"], reopened["originalSource"]),
+        "directoryOnCopiedTokenReplacement": inode_generation_relation(
+            reopened["originalDirectory"], reopened["replacementDirectory"]),
+        "sourceOnCopiedTokenReplacement": inode_generation_relation(reopened["originalSource"], reopened["replacementSource"]),
+    }
     evidence["passed"] = True
 
 
