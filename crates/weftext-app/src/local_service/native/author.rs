@@ -31,6 +31,8 @@ impl Profile {
             Capabilities
                 | DraftPersist
                 | DraftResume
+                | ClientPreferencesRead
+                | ClientPreferencesUpdate
                 | Render
                 | EditorSnapshot
                 | EmbeddedQueryDiscover
@@ -55,7 +57,13 @@ pub(super) fn business_session(
     struct Session {
         session_id: String,
     }
-    if matches!(kind, CallKind::Capabilities | CallKind::OperationSettle) {
+    if matches!(
+        kind,
+        CallKind::Capabilities
+            | CallKind::OperationSettle
+            | CallKind::ClientPreferencesRead
+            | CallKind::ClientPreferencesUpdate
+    ) {
         return Ok(None);
     }
     // The actual router still validates the whole original request. This is
@@ -90,6 +98,14 @@ impl AuthorSurface {
         }
         if kind == CallKind::OperationSettle && self.session.is_some() {
             // The exact original save and digest are checked by the handler.
+            return Ok(false);
+        }
+        if matches!(
+            kind,
+            CallKind::ClientPreferencesRead | CallKind::ClientPreferencesUpdate
+        ) && self.session.is_some()
+        {
+            // This is the original writer surface's private profile setting.
             return Ok(false);
         }
         if session.is_none() || self.session.as_deref() != session {

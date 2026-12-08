@@ -569,6 +569,15 @@ def qualify_gtk_author(stage, group, user, value, source):
     installed = cases[1]["editorSha256"] if managed else original
     require([item["sourceSha256"] for item in cases] == [original, installed, installed]
             and digest(source) == installed, "The supervisor's author-file readback differs")
+    locale = result["interfaceLocale"]
+    require({locale["before"], locale["after"]} == {"zh-CN", "en-US"}
+            and type(locale["revision"]) is int and locale["revision"] > 0 and locale["reopened"] is True
+            and [item["uiLocale"] for item in cases] == [locale["before"], locale["after"], locale["after"]],
+            "The GTK author receipt does not prove switching and reopening the interface language")
+    preferences = json_file(Path(value["dataDir"]) / "device-state/client-preferences.json")
+    require(preferences == {"schemaVersion": 1, "revision": locale["revision"],
+                            "preferences": {"uiLocale": locale["after"]}},
+            "The supervisor's original client preference readback differs")
     if managed:
         from linux_service_enrollment import inspect_identity
 

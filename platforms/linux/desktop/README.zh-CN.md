@@ -12,6 +12,8 @@ GTK 窗口加载 `weftext-bundle://app/index.html`。WebProcess 扩展绑定实�
 
 在命令行末尾追加 `--draft-author` 可为已核验的初始受管笔记打开受控 Draft 编辑窗口。源码编辑和重开使用常规 Core Draft。Ctrl+S 持久化当前草稿，收到匹配的 Core 回执后显示成功。关闭须取得原 Draft 确认，冻结实际编辑器，并由 Rust 复核及退役会话后才关闭 GTK 窗口。无法确认时编辑器保持打开。托管 Ubuntu 已实测无改动关闭、编辑后关闭和重开，恢复获得的草稿字节一致。[GTK Draft 验收](https://github.com/ZHYX91/weftext/actions/runs/46999964615)
 
+已核验的作者窗口可通过 **界面语言** 在简体中文和英语之间切换。原登记 profile 保留已确认的选择，重开时读回。语言选择与 Typst 文档和草稿独立。只读查看器和进入编辑器前的原生恢复窗口各有自己的界面。`draft`、`managed-save`、`installed` 的资格入口会在原作者字节核验中检查语言切换和重开。这些结果须在同一候选的 GTK 实际运行中取得。
+
 受控启动方掌握笔记的真实资料库与节点身份时，可使用 `--draft-author --managed-note WORKSPACE_UUID NODE_UUID` 检查该笔记的原保存操作。两项身份必须是原登记笔记的规范 UUID。原保存操作处于待恢复状态时，先显示 GTK 恢复窗口，其中可对照只读的操作前内容与计划内容。只有当前文件核实为其中一个原始状态时，窗口才提供「保留当前文件」。原操作进入终态后，选择「打开编辑器」会复核同一篇笔记，并继续使用原 App/Core。当前状态无法核实或出现其他修改时，可以刷新恢复记录或关闭窗口。
 
 受管窗口通过核验后，Ctrl+S 提交作者原件保存。交付结果不明时按原操作 ID 核对。托管 Ubuntu 实测了正常保存和重开同一物理文件，也在真实保存中断后从原生恢复窗口进入编辑器。验收范围为一篇已登记笔记。真实输入法和辅助技术单独验收。[GTK 保存](https://github.com/ZHYX91/weftext/actions/runs/47005164066) · [GTK 恢复](https://github.com/ZHYX91/weftext/actions/runs/47006697455)

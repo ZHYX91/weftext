@@ -27,6 +27,7 @@ MARKER = " WEF_GTK_DRAFT_582419"
 EDITOR_NAMES = {"Typst source editor", "Typst 源码编辑器"}
 PREVIEW_READY = {"Draft preview updated", "草稿预览已更新"}
 SAVE_COMPLETE = {"Saved", "已保存"}
+LOCALE_LABELS = {"zh-CN": "界面语言", "en-US": "Interface language"}
 TIMEOUT = 30
 
 
@@ -76,6 +77,25 @@ def editor(pid):
                and node.getState().contains(pyatspi.STATE_EDITABLE)]
     require(len(matches) <= 1, "ambiguous named Source editor")
     return matches[0] if matches else None
+
+
+def locale_control(pid, locale):
+    matches = [node for node in descendants(pid) if node.name == LOCALE_LABELS[locale]
+               and node.getRole() == pyatspi.ROLE_COMBO_BOX and visible(node)]
+    require(len(matches) <= 1, "ambiguous interface language selector")
+    return matches[0] if matches else None
+
+
+def locale_preference(profile):
+    try:
+        record = json.loads((profile / "device-state/client-preferences.json").read_bytes())
+    except FileNotFoundError:
+        return 0, "zh-CN"
+    require(record["schemaVersion"] == 1 and set(record["preferences"]) == {"uiLocale"}
+            and type(record["revision"]) is int and record["revision"] > 0
+            and record["preferences"]["uiLocale"] in LOCALE_LABELS,
+            "invalid original client preferences")
+    return record["revision"], record["preferences"]["uiLocale"]
 
 
 def status_visible(pid, labels):
@@ -213,6 +233,8 @@ def main():
     digest = hashlib.sha256(original).hexdigest()
     edited = source + MARKER
     edited_digest = hashlib.sha256(edited.encode("utf-8")).hexdigest()
+    original_locale = locale_preference(profile)
+    changed_locale = (original_locale[0] + 1, "en-US" if original_locale[1] == "zh-CN" else "zh-CN")
     require(os.geteuid() != 0 and os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"),
             "expected an ordinary UID with owned X11 and D-Bus")
     with ((evidence / "window-manager.stdout").open("xb") as stdout,
@@ -240,12 +262,27 @@ def main():
                     control = wait_for(lambda: editor(app.pid), f"{case}: editable Source unavailable")
                     expect_clipboard(control, edited if case == "reopen" else source,
                                      evidence / f"{case}.clipboard-mismatch.json")
+                    expected_locale = changed_locale if case == "reopen" else original_locale
+                    picker = wait_for(lambda: locale_control(app.pid, expected_locale[1]),
+                                      f"{case}: current interface language not shown")
+                    require(locale_preference(profile) == expected_locale,
+                            f"{case}: original profile language differs")
                     if case == "edit":
                         require(control.queryComponent().grabFocus(), "could not focus Source editor")
                         xdotool("key", "--clearmodifiers", "ctrl+End")
                         xdotool("type", "--clearmodifiers", "--delay", "5", "--", MARKER)
                         expect_clipboard(control, edited, evidence / f"{case}.typed-clipboard-mismatch.json")
                         require(checksum(note) == digest, "uncommitted edit changed the original note")
+                        require(picker.queryComponent().grabFocus(), "could not focus interface language")
+                        direction = "End" if changed_locale[1] == "en-US" else "Home"
+                        xdotool("key", "--clearmodifiers", "--delay", "75", "space", direction, "Return")
+                        wait_for(lambda: locale_control(app.pid, changed_locale[1]),
+                                 "interface language did not switch in the editing window")
+                        wait_for(lambda: locale_preference(profile) == changed_locale,
+                                 "the original Core did not confirm its language preference")
+                        expect_clipboard(wait_for(lambda: editor(app.pid), "Source after locale switch"),
+                                         edited, evidence / "edit.locale-clipboard-mismatch.json")
+                        require(checksum(note) == digest, "switching language changed author bytes")
                         if owner:
                             xdotool("key", "--clearmodifiers", "ctrl+s")
                             wait_for(lambda: checksum(note) == edited_digest, "Save did not write exact source bytes")
@@ -268,14 +305,17 @@ def main():
                 require(checksum(note) == source_digest, f"{case}: author file differs from the expected state")
                 receipt = {"case": case, "pid": app.pid, "exitCode": code,
                            "editorSha256": digest if case == "clean" else edited_digest,
-                           "sourceSha256": source_digest}
+                           "sourceSha256": source_digest,
+                           "uiLocale": expected_locale[1] if case != "edit" else changed_locale[1]}
                 if executing_path is not None:
                     receipt["executingPath"] = executing_path
                 receipts.append(receipt)
         successful = True
         kind = "weftext-gtk-managed-save-window/v1" if owner else "weftext-gtk-author-window/v1"
         proof = "savedSourceExact" if owner else "recoveredDraftExact"
-        print(json.dumps({"kind": kind, "cases": receipts, "originalSourceSha256": digest, proof: True}), flush=True)
+        print(json.dumps({"kind": kind, "cases": receipts, "originalSourceSha256": digest, proof: True,
+                          "interfaceLocale": {"before": original_locale[1], "after": changed_locale[1],
+                                              "revision": changed_locale[0], "reopened": True}}), flush=True)
     finally:
         if successful:
             wm.terminate()

@@ -1140,7 +1140,8 @@ const workspaceTools = new WorkspaceTools({
 
     }),
 });
-const interfaceLocale = linuxControlledAuthor ? undefined : new InterfaceLocaleControl(localLocalePreferences(api), () => nativeSurface.confirmLocale());
+let interfaceLocale = linuxControlledAuthor || linuxControlledViewer ? undefined
+    : new InterfaceLocaleControl(localLocalePreferences(api), () => nativeSurface.confirmLocale());
 document.documentElement.lang = locale.current;
 locale.subscribe(value => { document.documentElement.lang = value; });
 window.addEventListener("pagehide", event => { if (!event.persisted)
@@ -4200,6 +4201,14 @@ async function bootstrap(): Promise<void> {
                     if (linuxManagedSave) headerActions.append(headerSave);
                 }
                 addDocument(result.initialDocument);
+                if (linuxControlledAuthor && !startupError && current && await nativeLocalTransport()?.offers([
+                    { path: "/api/client-preferences/read", kind: "clientPreferencesRead", method: "post" },
+                    { path: "/api/client-preferences/update", kind: "clientPreferencesUpdate", method: "post" },
+                ])) {
+                    // This native surface owns the only writer lease for the profile.
+                    interfaceLocale = new InterfaceLocaleControl(localLocalePreferences(api, { refreshWhileVisible: false }), () => nativeSurface.confirmLocale());
+                    headerActions.prepend(interfaceLocale.element);
+                }
                 if (!linuxControlledAuthor) try {
                     const initialInventory = await api<Inventory>("/api/library/open", { path: result.initialDocument.root });
                     workspaceTools.assertLibraryChange(initialInventory);

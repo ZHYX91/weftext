@@ -52,6 +52,14 @@ const NATIVE_CALLS: &[(CallKind, NativeScope)] = &[
     (CallKind::OperationStatus, NativeScope::Any),
     (CallKind::DraftPersist, NativeScope::Controlled),
     (CallKind::DraftResume, NativeScope::Controlled),
+    (
+        CallKind::ClientPreferencesRead,
+        NativeScope::ControlledAuthor,
+    ),
+    (
+        CallKind::ClientPreferencesUpdate,
+        NativeScope::ControlledAuthor,
+    ),
     (CallKind::EditorSnapshot, NativeScope::Controlled),
     (CallKind::EmbeddedQueryDiscover, NativeScope::Controlled),
     (CallKind::QueryDefinitionPending, NativeScope::Controlled),
@@ -62,11 +70,16 @@ const NATIVE_CALLS: &[(CallKind, NativeScope)] = &[
 enum NativeScope {
     Any,
     Controlled,
+    ControlledAuthor,
 }
 
 impl NativeScope {
-    fn admits(self, controlled: bool) -> bool {
-        matches!(self, Self::Any) || controlled
+    fn admits(self, controlled: bool, author: bool) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Controlled => controlled,
+            Self::ControlledAuthor => controlled && author,
+        }
     }
 }
 
@@ -653,7 +666,8 @@ impl NativeBusinessRequest {
     pub(crate) fn permits_settlement(self, request_kind: &str) -> bool {
         self.controlled
             && NATIVE_CALLS.iter().any(|&(kind, _)| {
-                kind.fence_kind() == Some(request_kind) && operation(kind, self.controlled).is_ok()
+                kind.fence_kind() == Some(request_kind)
+                    && surface_operation(kind, self.controlled, None).is_ok()
             })
     }
 
@@ -818,10 +832,15 @@ fn decode_body(method: &Method, encoded: &str) -> Result<Vec<u8>, DispatchError>
         .map_err(|_| DispatchError::EnvelopeInvalid)
 }
 
-fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchError> {
-    if !NATIVE_CALLS
-        .iter()
-        .any(|&(candidate, scope)| candidate == kind && scope.admits(controlled))
+fn surface_operation(
+    kind: CallKind,
+    controlled: bool,
+    author: Option<author::Profile>,
+) -> Result<SurfaceCall, DispatchError> {
+    if author.is_some_and(|profile| !profile.offers(kind))
+        || !NATIVE_CALLS.iter().any(|&(candidate, scope)| {
+            candidate == kind && scope.admits(controlled, author.is_some())
+        })
     {
         return Err(DispatchError::OperationUnavailable);
     }
@@ -829,17 +848,6 @@ fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchEr
         .native_local_route()
         .ok_or(DispatchError::OperationUnavailable)?;
     Ok(SurfaceCall { kind, method, path })
-}
-
-fn surface_operation(
-    kind: CallKind,
-    controlled: bool,
-    author: Option<author::Profile>,
-) -> Result<SurfaceCall, DispatchError> {
-    if author.is_some_and(|profile| !profile.offers(kind)) {
-        return Err(DispatchError::OperationUnavailable);
-    }
-    operation(kind, controlled)
 }
 
 #[derive(Serialize)]
