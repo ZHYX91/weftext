@@ -10702,6 +10702,10 @@ export interface MessageParamsMap {
   "pdfEvidence.filterExactTextRange": {  };
   "pdfEvidence.noMatchingTextRange": {  };
   "tableClipboard.htmlHeaderUnsupported": {  };
+  "quickCapture.viewProjectDefault": {  };
+  "knowledge.backlinkSourceSectionAtLine": { p0: string; p1: number };
+  "quickCapture.viewTagDefault": {  };
+  "quickCapture.removeViewDefault": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -13638,7 +13642,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "originalCreateRetainedSuffix": 1391,
     "originalInputRetainedSuffix": 1392,
     "viewDefaults": 10696,
-    "createFromView": 10697
+    "createFromView": 10697,
+    "viewProjectDefault": 10701,
+    "viewTagDefault": 10703,
+    "removeViewDefault": 10704
   },
   "definitionProposal": {
     "reservedStatus": 1393,
@@ -17692,7 +17699,14 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
         "p1": "integer"
       }
     ],
-    "noMatchingOrdinaryLinks": 10682
+    "noMatchingOrdinaryLinks": 10682,
+    "backlinkSourceSectionAtLine": [
+      10702,
+      {
+        "p0": "text",
+        "p1": "integer"
+      }
+    ]
   },
   "export": {
     "formatDoc": 3777,

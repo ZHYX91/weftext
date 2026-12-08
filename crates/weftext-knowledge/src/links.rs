@@ -2,7 +2,7 @@ use crate::*;
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
     sync::OnceLock,
 };
@@ -1471,6 +1471,8 @@ pub struct LinkIndex {
     pub outgoing: Vec<LinkEdge>,
     pub incoming_id: Vec<LinkEdge>,
     pub incoming_path: Vec<LinkEdge>,
+    #[serde(skip)]
+    pub qualified_backlink_sources: BTreeSet<NodeRef>,
 }
 
 /// Completeness of an authored-source-only link projection. The exact native
@@ -1589,6 +1591,7 @@ impl LinkResolver<'_> {
             outgoing: vec![],
             incoming_id: vec![],
             incoming_path: vec![],
+            qualified_backlink_sources: BTreeSet::new(),
         };
         let mut scanned = 0usize;
         let mut estimated_bytes = 0usize;
@@ -1608,9 +1611,12 @@ impl LinkResolver<'_> {
             scanned = scanned.saturating_add(scan.links.len());
             estimated_bytes =
                 estimated_bytes.saturating_add(scan.estimated_bytes.saturating_mul(2));
-            if !scan.complete || !source_link_projection_complete(&source.source, &scan.links) {
+            let source_complete =
+                scan.complete && source_link_projection_complete(&source.source, &scan.links);
+            if !source_complete {
                 result.coverage = Coverage::Partial;
             }
+            let mut has_backlink = false;
             for occurrence in scan.links {
                 let resolution = self.resolve(&occurrence.target, source);
                 if matches!(resolution.status.as_str(), "unavailable" | "ambiguous") {
@@ -1625,12 +1631,18 @@ impl LinkResolver<'_> {
                     result.outgoing.push(edge.clone());
                 }
                 if edge.resolution.target.as_ref() == Some(selected) && edge.source != *selected {
+                    has_backlink = true;
                     if edge.resolution.form == Some(LinkForm::Id) {
                         result.incoming_id.push(edge);
                     } else {
                         result.incoming_path.push(edge);
                     }
                 }
+            }
+            if source_complete && has_backlink {
+                result
+                    .qualified_backlink_sources
+                    .insert(source.owner.clone());
             }
             if !scan.complete {
                 break;

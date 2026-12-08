@@ -38,6 +38,7 @@ export interface KnowledgeContext extends KnowledgeBasis {
 export interface KnowledgeLink {
     sourceHash?: string;
     source: KnowledgeNodeRef;
+    sourceSection?: { start: number; line: number; title: string };
     occurrence: {
         from: number;
         to: number;
@@ -1148,7 +1149,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 group.append(element("p", "knowledge-empty", data.coverage === "complete" ? uiMessage("knowledge.scopeHasNoLinks") : uiMessage("knowledge.noneFoundScanIncomplete")));
                 continue;
             }
-            const sourceGroups = new Map<string, HTMLElement>();
+            const sourceGroups = new Map<string, { element: HTMLElement; sections: Map<number, HTMLElement> }>();
             if (!outgoing) {
                 const sources = new Map(entries.map(({ source }) => [nodeIdentity(source), source]));
                 const titleCounts = new Map<string, number>();
@@ -1162,19 +1163,34 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                     sourceGroup.append(element("h4", "", title));
                     if (source.path && (titleCounts.get(uiTextValue(title)) ?? 0) > 1)
                         sourceGroup.append(element("p", "knowledge-address", source.path));
-                    sourceGroups.set(identity, sourceGroup);
+                    sourceGroups.set(identity, { element: sourceGroup, sections: new Map() });
                     group.append(sourceGroup);
                 }
             }
             for (const entry of entries) {
                 const row = element("article", "knowledge-card");
                 const sourceGroup = sourceGroups.get(nodeIdentity(entry.source));
+                const rowGroups = sourceGroup ? [sourceGroup.element] : [];
+                const section = entry.sourceSection;
+                if (sourceGroup && section && Number.isSafeInteger(section.start) && section.start >= 0
+                    && Number.isSafeInteger(section.line) && section.line > 0 && typeof section.title === "string" && section.title) {
+                    let sourceSection = sourceGroup.sections.get(section.start);
+                    if (!sourceSection) {
+                        sourceSection = element("section", "knowledge-backlink-section");
+                        sourceSection.append(element("h5", "", displayMessage("knowledge.backlinkSourceSectionAtLine", {
+                            p0: uiDisplayParameter(section.title), p1: section.line,
+                        })));
+                        sourceGroup.sections.set(section.start, sourceSection);
+                        sourceGroup.element.append(sourceSection);
+                    }
+                    rowGroups.push(sourceSection);
+                }
                 const target = entry.resolution.target;
                 if (target)
                     setUiAttr(row, "title", displayMessage("knowledge.authorizedTitleOriginalBodyText", { p0: uiDisplayParameter(nodeLabel(target)) }));
                 const titleText = outgoing ? target ? nodeLabel(target) : entry.occurrence.target : nodeLabel(entry.source);
                 row.append(action(titleText, () => navigate(outgoing ? entry.occurrence.target : entry.source), "knowledge-link-title"));
-                ordinaryRows.push({ element: row, values: [uiTextValue(titleText), entry.occurrence.target], group: sourceGroup });
+                ordinaryRows.push({ element: row, values: [uiTextValue(titleText), entry.occurrence.target], groups: rowGroups });
                 row.append(element("span", "knowledge-badge", resolutionLabels[entry.resolution.status] ?? entry.resolution.status), element("p", "knowledge-address", entry.occurrence.target));
                 const controls = element("div", "knowledge-actions");
                 controls.append(action(uiMessage("knowledge.copyAddress"), () => copy(entry.occurrence.target)));
@@ -1237,7 +1253,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                         row.append(element("p", "knowledge-help", host.canEditSource?.() === false ? uiMessage("knowledge.readingCanCopyLinks") : uiMessage("knowledge.linkQuickConversionUnavailable")));
                 }
                 row.append(controls);
-                (sourceGroup ?? group).append(row);
+                (rowGroups.at(-1) ?? group).append(row);
             }
         }
         if (ordinaryLinks.firstChild) {

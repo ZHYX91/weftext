@@ -429,6 +429,13 @@ try {
   const fromView = queryPanel.getByRole('button', { name: '从此视图新建', exact: true });
   await fromView.click();
   const capture = page.locator('.capture-dialog[open]');
+  async function closeReadyCapture() {
+    await capture.locator('.quick-capture[aria-busy="false"]').waitFor();
+    await until(() => capture.getByRole('button', { name:'创建并打开', exact:true }).isEnabled());
+    const original = await capture.elementHandle();
+    await click('关闭并保留草稿', capture);
+    await page.waitForFunction(dialog => !dialog.isConnected, original);
+  }
   await capture.getByLabel('笔记类型', { exact: true }).waitFor();
   assert.equal(await capture.getByLabel('笔记类型', { exact: true }).inputValue(), 'tasks/task');
   assert.equal(path.resolve(await capture.getByLabel('保存位置', { exact: true }).inputValue()), root);
@@ -452,7 +459,8 @@ try {
   const typedDoc = createdDocument(await typed.json());
   assert.match(await readOwned(typedDoc.path), /"status": "done"/);
   await capture.getByText('已创建并打开。可继续记录下一条。', { exact: true }).waitFor();
-  await click('关闭并保留草稿', capture);
+  await closeReadyCapture();
+  await click('刷新', queryPanel.locator('.query-heading'));
   await fromView.click();
   await capture.getByLabel('笔记类型', { exact: true }).selectOption('');
   await capture.getByLabel('名称 *', { exact: true }).fill('从视图普通笔记');
@@ -465,11 +473,154 @@ try {
   const ordinarySource = await readOwned(ordinaryDoc.path);
   assert.doesNotMatch(ordinarySource, /types: \("(?:tasks\/)?task"/);
   await capture.getByText('已创建并打开。可继续记录下一条。', { exact: true }).waitFor();
-  await click('关闭并保留草稿', capture);
+  await closeReadyCapture();
   await queryPanel.getByRole('button', {name: '查询', exact: true}).click();
   await until(() => fromView.isVisible());
   assert.doesNotMatch(await queryPanel.locator('.query-results').innerText(), /从视图普通笔记/);
   pass('Capture from a live single-type view allows cancellation and changing the prefill, submits stable field and schema identities, and preserves the original filter when a note falls outside it.');
+
+  phase = 'create-from-project-view';
+  const project = async name => {
+    const created = createdDocument(await api('/api/note/create', {root, parent:root, name, operationId:randomUUID()}));
+    return `weftext-node://${created.workspaceId}/${created.nodeId}`;
+  };
+  const firstProject = await project('视图项目甲'), secondProject = await project('视图项目乙');
+  await api('/api/data/capture', {
+    root, parent:root, name:'现有项目任务', types:['tasks/task'], formBasis:typedBody.formBasis,
+    fields:{ 'tasks/status':{kind:'text',value:'open'}, 'tasks/project':{kind:'text',value:firstProject} },
+    body:'', operationId:randomUUID(),
+  });
+  await click('刷新', queryPanel.locator('.query-heading'));
+  async function selectProjectView(button, withStatus) {
+    const accepted = page.waitForResponse(response => {
+      if (new URL(response.url()).pathname !== '/api/query/run' || response.status() !== 200) return false;
+      const where = response.request().postDataJSON()?.plan?.where ?? '';
+      return where.includes(firstProject) && where.includes('"tasks/status"') === withStatus;
+    });
+    await button.click();
+    await accepted;
+    await queryPanel.locator('.query-results[aria-busy="false"]').waitFor();
+    await fromView.waitFor();
+  }
+  const projectFacet = queryPanel.getByRole('button', {name:`项目：${firstProject} · 1`, exact:true});
+  await selectProjectView(projectFacet, false);
+  const removeProjectFilter = queryPanel.getByRole('button', {name:`项目：${firstProject} ×`, exact:true});
+  await removeProjectFilter.waitFor();
+  const openFacet = queryPanel.getByRole('button', {name:'状态：open · 1', exact:true});
+  await selectProjectView(openFacet, true);
+  const property = () => capture.locator('.capture-property').filter({has:page.getByText('项目', {exact:true})});
+  const value = () => property().getByLabel('项目', {exact:true});
+  const picker = () => property().getByLabel('项目 · 选择实际笔记', {exact:true});
+  await fromView.click();
+  await capture.getByLabel('笔记类型', {exact:true}).waitFor();
+  assert.equal(await capture.getByLabel('笔记类型', {exact:true}).inputValue(), 'tasks/task');
+  assert.equal(await value().count(), 0, 'A combined filter does not become a field suggestion');
+  await closeReadyCapture();
+  await selectProjectView(queryPanel.getByRole('button', {name:'状态：open ×', exact:true}), false);
+  await fromView.click();
+  await picker().waitFor();
+  assert.equal(await value().inputValue(), firstProject);
+  assert.equal(await picker().inputValue(), firstProject);
+  await closeReadyCapture();
+  assert.equal(await capture.count(), 0);
+
+  await fromView.click();
+  await picker().selectOption(secondProject);
+  assert.equal(await value().inputValue(), secondProject);
+  await click('从表单移除', property());
+  assert.equal(await value().count(), 0);
+  assert.equal(await property().getByRole('button', {name:'填写', exact:true}).evaluate(button => document.activeElement === button), true);
+  await click('放弃表单修改', capture);
+  await value().waitFor();
+  assert.equal(await value().inputValue(), firstProject);
+  await capture.getByLabel('名称 *', {exact:true}).fill('从项目视图新任务');
+  const projectSubmit = page.waitForResponse(response => new URL(response.url()).pathname === '/api/data/capture');
+  await click('创建并打开', capture);
+  const projectReceipt = await projectSubmit;
+  assert.equal(projectReceipt.status(), 200, await projectReceipt.text());
+  const projectBody = projectReceipt.request().postDataJSON();
+  assert.deepEqual(projectBody.types, ['tasks/task']);
+  assert.deepEqual(projectBody.fields['tasks/project'], {kind:'text',value:firstProject});
+  assert.deepEqual(projectBody.formBasis, typedBody.formBasis);
+  const projectSource = await readOwned(createdDocument(await projectReceipt.json()).path);
+  assert.ok(projectSource.includes(`"project": "${firstProject}"`));
+  await capture.getByText('已创建并打开。可继续记录下一条。', {exact:true}).waitFor();
+  await closeReadyCapture();
+  await removeProjectFilter.waitFor();
+  pass('An explicit verified Task project facet prefills the exact selectable project, can be changed or removed, and writes the stable field and reference through Core. A combined filter adds no project default.');
+
+  phase = 'create-from-tag-view';
+  const makeTag = async parentRef => {
+    const registry = await api('/api/navigation/tags', {root});
+    const prepared = await api('/api/navigation/create-tag', {root, parentRef, displayName:'视图标签', baseId:registry.baseId, operationId:randomUUID()});
+    const receipt = await api('/api/operations/commit', {operationId:prepared.preview.operationId, planId:prepared.preview.planId});
+    assert.equal(receipt.status, 'committed');
+    return prepared.targetRef;
+  };
+  const exactTag = await makeTag(null), childTag = await makeTag(exactTag);
+  const tagValue = ref => ({kind:'array',value:[{kind:'record',value:[{key:'ref',value:{kind:'text',value:ref}}]}]});
+  await api('/api/data/capture', {
+    root, parent:root, name:'仅子级标签任务', title:'仅子级标签任务', types:['tasks/task'], formBasis:typedBody.formBasis,
+    fields:{'tasks/status':{kind:'text',value:'open'},'core/tags':tagValue(childTag)}, body:'', operationId:randomUUID(),
+  });
+  await removeProjectFilter.click();
+  await queryPanel.getByText('登记标签与目录入口', {exact:true}).click();
+  await click('读取登记标签', queryPanel);
+  async function selectTagView(button, subtree) {
+    const run = page.waitForResponse(response => {
+      if (new URL(response.url()).pathname !== '/api/query/run' || response.status() !== 200) return false;
+      const where = response.request().postDataJSON()?.plan?.where ?? '';
+      return where.includes(exactTag) && where.includes('tagInSubtree') === subtree;
+    });
+    await button.click();
+    await run;
+    await queryPanel.locator('.query-results[aria-busy="false"]').waitFor();
+    await fromView.waitFor();
+  }
+  const tagProperty = capture.locator('.capture-property').filter({has:page.getByText('标签', {exact:true})});
+  const tagPicker = tagProperty.locator('select[data-control-role="tag-selection"]');
+  const tagDefaultHint = tagProperty.getByText('已带入此视图选定的精确标签。可以修改或移除。', {exact:true});
+  await selectTagView(queryPanel.getByRole('button', {name:/视图标签.*此标签及子级$/}), true);
+  await queryPanel.locator('.query-results').getByRole('button', {name:'仅子级标签任务', exact:true}).waitFor();
+  await fromView.click();
+  await capture.getByLabel('笔记类型', {exact:true}).waitFor();
+  assert.equal(await tagDefaultHint.count(), 0, 'Subtree membership does not imply direct assignment');
+  assert.equal(await tagPicker.count(), 0);
+  await closeReadyCapture();
+
+  await selectTagView(queryPanel.getByRole('button', {name:'改为仅此标签', exact:true}), false);
+  assert.equal(await queryPanel.locator('.query-results').getByRole('button', {name:'仅子级标签任务', exact:true}).count(), 0);
+  await fromView.click();
+  await tagDefaultHint.waitFor();
+  assert.equal(await tagPicker.inputValue(), exactTag, 'The exact registry ref wins over a same-name descendant');
+  await closeReadyCapture();
+  await fromView.click();
+  await tagPicker.selectOption(childTag);
+  assert.equal(await tagPicker.inputValue(), childTag);
+  await click('从表单移除', tagProperty);
+  assert.equal(await tagPicker.count(), 0);
+  assert.equal(await tagProperty.getByRole('button', {name:'填写', exact:true}).evaluate(button => document.activeElement === button), true);
+  await click('放弃表单修改', capture);
+  await tagPicker.waitFor();
+  assert.equal(await tagPicker.inputValue(), exactTag);
+  await capture.getByLabel('名称 *', {exact:true}).fill('从精确标签视图新任务');
+  await capture.getByLabel('作者标题（可选）', {exact:true}).fill('从精确标签视图新任务');
+  const taggedSubmit = page.waitForResponse(response => new URL(response.url()).pathname === '/api/data/capture');
+  await click('创建并打开', capture);
+  const tagReceipt = await taggedSubmit;
+  assert.equal(tagReceipt.status(), 200, await tagReceipt.text());
+  const tagBody = tagReceipt.request().postDataJSON();
+  assert.deepEqual(tagBody.fields['core/tags'], tagValue(exactTag));
+  assert.deepEqual(tagBody.formBasis, typedBody.formBasis);
+  const taggedSource = await readOwned(createdDocument(await tagReceipt.json()).path);
+  assert.match(taggedSource, /"tags"\s*:\s*\(\s*\(\s*"ref"\s*:/);
+  assert.ok(taggedSource.includes(exactTag));
+  assert.ok(!taggedSource.includes(childTag));
+  await capture.getByText('已创建并打开。可继续记录下一条。', {exact:true}).waitFor();
+  await closeReadyCapture();
+  await selectTagView(queryPanel.locator('.query-heading').getByRole('button', {name:'刷新', exact:true}), false);
+  await queryPanel.locator('.query-results').getByRole('button', {name:'从精确标签视图新任务', exact:true}).waitFor();
+  pass('A single explicit exact registered tag prefills its original stable reference, even for an empty view. A same-name descendant appears only in the subtree filter; the default is editable and removable, and frozen Core saves the exact native tag record.');
 
   await page.close(); await vite?.close(); vite=undefined; await stop();
 

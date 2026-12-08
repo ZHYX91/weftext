@@ -534,6 +534,23 @@ class LocalFeatures(unittest.TestCase):
         self.api('/api/knowledge/prepare', {'context': context, 'operationId': uid(),
                  'intent': {**intent, 'generation': 'stale'}}, status=409)
 
+    def test_backlink_source_sections_separate_equal_native_headings(self):
+        root, lib = self.library()
+        target = self.note(root, '反链目标', '目标内容\n')
+        ref = f'weftext-node://{lib["workspaceId"]}/{target["nodeId"]}'
+        link = f'#link("{ref}")[连接]'
+        doc = self.note(root, '引用来源',
+                        f'{link}\n\n= 同名\n\n{link}\n\n= 同名\n\n{link}\n\n= *格式标题*\n\n{link}\n')
+        headings = [index + 1 for index, line in enumerate(doc['source'].splitlines()) if line == '= 同名']
+        hits = self.api('/api/knowledge/read', {'context': self.context(target)})['links']['incomingId']
+        self.assertEqual([edge['source']['nodeId'] for edge in hits], [doc['nodeId']] * 4)
+        self.assertNotIn('sourceSection', hits[0])
+        self.assertNotIn('sourceSection', hits[3])
+        sections = [edge['sourceSection'] for edge in hits[1:3]]
+        self.assertEqual([section['line'] for section in sections], headings)
+        self.assertEqual([section['title'] for section in sections], ['同名', '同名'])
+        self.assertLess(sections[0]['start'], sections[1]['start'])
+
     def suggestion(self, doc, needle='原文🌿'):
         start = doc['source'].index(needle)
         context = self.context(doc)

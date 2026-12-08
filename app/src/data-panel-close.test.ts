@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { DataPanel, QuickCapture, type DocumentBasis, type PanelHost } from "./data-panel";
+import { DataPanel, QuickCapture, type CaptureViewDefault, type DocumentBasis, type PanelHost, type SchemaField } from "./data-panel";
 import { emptyReferences, loadFormReferences, loadTagFormReferences, type DataSchema } from "./native-value-form";
 import { ReminderDeviceControl } from "./reminder-device-control";
 import { ProposalCloseGuard } from "./proposal-close-guard";
+import { TagTree } from "./tag-tree";
 import { displayMessage, message, uiTextValue } from "./ui-locale";
 
 /** Bounded DOM surface for the real owner/render/action code; no browser or UI. */
@@ -54,6 +55,41 @@ function testDom(context: { after(callback: () => void): void }) {
 
 const basis: DocumentBasis = { inputId: "test-input", root: "library", path: "note.typ", source: "text", sessionId: "session", serial: 1, baseId: "base" };
 const field = () => ({ value: { kind: "text" as const, value: "draft" }, changed: true, revision: 1, rawInputs: {} as Record<string, string> });
+test("a Capture view default requires the exact available reference, admissible shape and unchanged view form basis", () => {
+    const { owner } = captureOwner(), references = emptyReferences();
+    const project: SchemaField = { id: "tasks/project", key: "project", shape: { kind: "scalar", semantic: "node_ref" }, nullable: false };
+    const schema: DataSchema = { definitions: {}, types: [], aliases: {}, fields: [project] };
+    let current = true;
+    const seed: CaptureViewDefault = { fieldId: "tasks/project", reference: "weftext-node://workspace/target",
+        formBasis: { schemaRef: "weftext-config://workspace/schema", semanticDigest: "a".repeat(64) }, current: () => current };
+    Object.assign(owner, { context: { viewDefault: seed }, references, schemaBasis: seed.formBasis });
+    const fieldDefault = (candidate: SchemaField) => (owner as unknown as { fieldDefault(field: SchemaField, schema: DataSchema): { value: unknown } | undefined }).fieldDefault(candidate, schema)?.value;
+    assert.equal(fieldDefault(project), undefined);
+    references.nodes.push({ ref: seed.reference, label: "Available project" });
+    assert.deepEqual(fieldDefault(project), { kind: "text", value: seed.reference });
+    assert.equal(fieldDefault({ ...project, id: "other/project" }), undefined);
+    assert.equal(fieldDefault({ ...project, shape: { kind: "scalar", semantic: "text" } }), undefined);
+    Object.assign(owner, { schemaBasis: { ...seed.formBasis, semanticDigest: "b".repeat(64) } });
+    assert.equal(fieldDefault(project), undefined);
+    Object.assign(owner, { schemaBasis: seed.formBasis });
+
+    const reference = "weftext-tag://workspace/exact", other = "weftext-tag://workspace/other";
+    const tag: CaptureViewDefault = { ...seed, fieldId: "core/tags", reference };
+    const ref = { shape: { kind: "scalar", semantic: "tag_ref" } as const, required: true, nullable: false };
+    const item = { kind: "record", members: { ref }, unknown: "preserve" } as const;
+    const tagList = { kind: "list", min: 0, max: null, items: item } as const;
+    const tags: SchemaField = { id: "core/tags", key: "tags", shape: tagList, nullable: false };
+    Object.assign(owner, { context: { viewDefault: tag } });
+    assert.equal(fieldDefault(tags), undefined);
+    references.tagTree = new TagTree([{ reference: other, tagId: "other", displayName: "Same label", parentTagId: null }], true);
+    assert.equal(fieldDefault(tags), undefined);
+    references.tagTree = new TagTree([{ reference, tagId: "exact", displayName: "Same label", parentTagId: null }], true);
+    assert.deepEqual(fieldDefault(tags), { kind: "array", value: [{ kind: "record", value: [{ key: "ref", value: { kind: "text", value: reference } }] }] });
+    assert.equal(fieldDefault({ ...tags, shape: { ...tagList, min: 2 } }), undefined);
+    assert.equal(fieldDefault({ ...tags, shape: { ...tagList, items: { ...item, members: { ref, other: ref } } } }), undefined);
+    current = false;
+    assert.equal(fieldDefault(tags), undefined);
+});
 function reminderOwner() {
     const guard = new ProposalCloseGuard(), pending = new Map(), inFlight = new Set();
     const owner = Object.assign(Object.create(ReminderDeviceControl.prototype), { closeGuard: guard, pending, inFlight }) as ReminderDeviceControl;

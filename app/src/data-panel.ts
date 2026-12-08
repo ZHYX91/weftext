@@ -12,7 +12,7 @@ import { readNoteProjection, sameProjectionInput } from "./data-projection-read"
 export { decodeProjection, decodeCell, type Cell, type FieldProjection, type NoteProjection } from "./data-projection";
 import { descriptionUiText, coreDescriptionUiText } from "./ui-diagnostics";
 import { submitOriginal, TerminatedAttempt, type OriginalFact } from "./original-operation";
-import { action, ui, labelFor, emptyReferences, loadFormReferences, fieldNames, typeNames, cellLabels, commonFields, fieldsForTypes, typeConflicts, resolveShape, emptyNativeValue, nativeFormControls, valueEditor, decodeSourcePatch, formatNativeValue, diagnosticText, type NativeValue, type Shape, type DataSchema, type SchemaField, type SchemaRead, type DocumentBasis, type PanelHost, type SourcePatch } from "./native-value-form";
+import { action, ui, labelFor, emptyReferences, loadFormReferences, fieldNames, typeNames, cellLabels, commonFields, fieldsForTypes, typeConflicts, resolveShape, unionVariant, emptyNativeValue, nativeFormControls, valueEditor, decodeSourcePatch, formatNativeValue, diagnosticText, type NativeValue, type Shape, type DataSchema, type SchemaField, type SchemaRead, type DocumentBasis, type PanelHost, type SourcePatch } from "./native-value-form";
 interface FieldDraft {
     value: NativeValue;
     changed: boolean;
@@ -604,9 +604,18 @@ export class DataPanel {
         this.element.append(details);
     }
 }
+export interface CaptureViewAssignment {
+    fieldId: "tasks/project" | "core/tags";
+    reference: string;
+}
+export interface CaptureViewDefault extends CaptureViewAssignment {
+    formBasis: { schemaRef: string; semanticDigest: string };
+    current: () => boolean;
+}
 export interface CaptureContext {
     taskStatus?: string;
     viewTypeId?: string;
+    viewDefault?: CaptureViewDefault;
     root: string;
     parent?: string;
     checkParent?: (path: string) => Promise<void>;
@@ -639,19 +648,26 @@ export class QuickCapture {
         if (this.closeGuard.frozen || this.schema || this.initializing) return;
         const finish = this.closeGuard.begin();
         this.initializing = true;
+        this.element.setAttribute("aria-busy", "true");
         try {
             const result = await this.host.request<SchemaRead & { semanticDigest?: string }>("/api/data/schema", { root: this.context.root });
             this.schemaBasis = result.roleRef && /^[a-f0-9]{64}$/.test(result.semanticDigest ?? "")
                 ? { schemaRef: result.roleRef, semanticDigest: result.semanticDigest! } : null;
             this.schema = result.schema;
+            const available = () => !this.closeGuard.frozen && this.element.isConnected;
+            if (this.context.viewDefault) {
+                await loadFormReferences(this.host, this.context.root, this.references, this.element, available);
+                if (!available()) return;
+            }
             this.render();
-            await loadFormReferences(this.host, this.context.root, this.references, this.element, () => !this.closeGuard.frozen);
+            if (!this.context.viewDefault)
+                await loadFormReferences(this.host, this.context.root, this.references, this.element, () => !this.closeGuard.frozen);
         }
         catch (error) {
             if (this.schema) this.host.notify(error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"), true);
             else this.element.replaceChildren(ui("p", "data-warning", (error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"))), action(uiMessage("common.retry"), () => this.initialize()));
         }
-        finally { this.initializing = false; finish(); }
+        finally { this.initializing = false; finish(); this.element.setAttribute("aria-busy", "false"); }
     }
     updateContext(): void {
         if (this.closeGuard.frozen) return;
@@ -662,6 +678,29 @@ export class QuickCapture {
         const document = this.host.getDocument();
         template.disabled = !this.host.openTemplates || !document?.nodeId || document.root !== this.context.root;
         setUiText(help, template.disabled ? uiMessage("quickCapture.openLibraryNoteForTemplate") : uiMessage("quickCapture.templateWizardHelp"));
+    }
+    private fieldDefault(field: SchemaField, schema: DataSchema): { value: NativeValue; hint: UiText } | undefined {
+        const seed = this.context.viewDefault;
+        if (!seed || field.id !== seed.fieldId || !seed.current() || seed.formBasis.schemaRef !== this.schemaBasis?.schemaRef
+            || seed.formBasis.semanticDigest !== this.schemaBasis?.semanticDigest) return;
+        const shape = resolveShape(field.shape, schema);
+        const reference: NativeValue = { kind: "text", value: seed.reference };
+        if (seed.fieldId === "tasks/project") {
+            if (shape.kind === "scalar" && shape.semantic === "node_ref" && this.references.nodes.some(node => node.ref === seed.reference))
+                return { value: reference, hint: uiMessage("quickCapture.viewProjectDefault") };
+            return;
+        }
+        if (shape.kind !== "list" || shape.min > 1 || shape.max !== null && shape.max < 1
+            || !this.references.tagTree?.byRef.has(seed.reference)) return;
+        const item: NativeValue = { kind: "record", value: [{ key: "ref", value: reference }] };
+        const items = resolveShape(shape.items, schema);
+        const variant = items.kind === "union" ? items.variants[unionVariant(items, item, schema)] : items;
+        const record = variant && resolveShape(variant, schema);
+        if (record?.kind !== "record" || Object.keys(record.members).some(key => key !== "ref" && record.members[key].required)) return;
+        const ref = record.members.ref;
+        const refShape = ref && resolveShape(ref.shape, schema);
+        if (refShape?.kind === "scalar" && refShape.semantic === "tag_ref")
+            return { value: { kind: "array", value: [item] }, hint: uiMessage("quickCapture.viewTagDefault") };
     }
     private render(): void {
         if (this.closeGuard.frozen) return;
@@ -713,24 +752,41 @@ export class QuickCapture {
                 const container = required || commonFields.has(field.key) ? ui("section", "capture-property") : ui("details", "capture-property");
                 const heading = container instanceof HTMLDetailsElement ? ui("summary", "", fieldNames[field.key] ?? field.key) : ui("h3", "", () => `${uiTextValue(fieldNames[field.key] ?? field.key)}${uiTextValue(required ? " *" : "")}`);
                 container.append(heading);
-                const addEditor = (): void => {
+                const suggested = initial && !required && type.value === this.context.viewTypeId ? this.fieldDefault(field, schema) : undefined;
+                const addEditor = (initialValue?: NativeValue): HTMLElement => {
                     if (!initial) this.markInput();
-                    const value: NativeValue = this.context.taskStatus && field.id === "tasks/status" ? { kind: "text", value: this.context.taskStatus }
-                        : field.id === "tasks/reminder" ? newReminder("absolute") : emptyNativeValue(field.shape, schema);
+                    const value: NativeValue = initialValue ?? (this.context.taskStatus && field.id === "tasks/status" ? { kind: "text", value: this.context.taskStatus }
+                        : field.id === "tasks/reminder" ? newReminder("absolute") : emptyNativeValue(field.shape, schema));
                     values.set(field.id, value);
                     const changed = (next: NativeValue): void => { if (this.closeGuard.frozen) return; this.markInput(); values.set(field.id, next); };
                     if (field.id === "tasks/reminder") {
                         const form = reminderForm(value, schema, changed, {fieldId:field.id,path:[]});
                         container.append(form.element);
                         this.reminderDisposers.push(form.dispose);
-                    } else container.append(valueEditor(field.shape, value, schema, changed, fieldNames[field.key] ?? field.key, {fieldId:field.id,path:[]}, 0, this.references));
+                        return form.element;
+                    }
+                    const editor = valueEditor(field.shape, value, schema, changed, fieldNames[field.key] ?? field.key, {fieldId:field.id,path:[]}, 0, this.references);
+                    container.append(editor);
+                    return editor;
                 };
-                if (required || this.context.taskStatus && field.id === "tasks/status")
-                    addEditor();
-                else {
+                const addFill = () => {
                     const add = action(uiMessage("quickCapture.fillField"), () => { add.remove(); addEditor(); });
                     container.append(add);
-                }
+                    return add;
+                };
+                if (suggested) {
+                    if (container instanceof HTMLDetailsElement) container.open = true;
+                    const hint = ui("p", "data-help", suggested.hint), editor = addEditor(suggested.value);
+                    container.append(hint);
+                    const remove = action(uiMessage("quickCapture.removeViewDefault"), () => {
+                        if (this.closeGuard.frozen) return;
+                        this.markInput(); values.delete(field.id); editor.remove(); hint.remove(); remove.remove();
+                        addFill().focus();
+                    });
+                    container.append(remove);
+                } else if (required || this.context.taskStatus && field.id === "tasks/status")
+                    addEditor();
+                else addFill();
                 fields.append(container);
             }
         };

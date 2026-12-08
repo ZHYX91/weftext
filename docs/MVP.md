@@ -106,7 +106,7 @@ In the local desktop interface a live embedded row with a stable note identity c
 
 The local welcome page resolves recently visited notes and notes saved on this device from the current library inventory. Each list retains only stable identifiers. Writing hides the side panes and Research reopens the node and knowledge panes without replacing the current document or its draft.
 
-An existing status lane in a local embedded board offers New task in this column. The ordinary Capture form shows the actual destination and initializes the bound task status. The resulting note opens in the background, and other filters on the board still apply. A local Query result for one declared note type can open the same form from the library or a folder with a stable identity. The folder and type are editable defaults. The resulting note can fall outside the view's filters.
+An existing status lane in a local embedded board offers New task in this column. The ordinary Capture form shows the actual destination and initializes the bound task status. The resulting note opens in the background, and other filters on the board still apply. A local Query result for one declared note type can open the same form from the library or a folder with a stable identity. A task view with one explicitly selected project filter can prefill the optional project field. A single explicitly selected exact registered tag can prefill the optional tag field. Both defaults require the original reference to be available in the picker, and you can change or remove either field default from the form. The resulting note can fall outside the view's filters.
 
 ## Launch and files
 

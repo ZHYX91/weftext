@@ -54560,6 +54560,10 @@
     "quickCapture.createFromView": {"zh-CN": "从此视图新建", "en-US": "Create from this view", "params": {}},
     "pdfEvidence.filterExactTextRange": {"zh-CN": "只显示引用当前所选摘录的笔记", "en-US": "Only show notes citing the selected passage", "params": {}},
     "pdfEvidence.noMatchingTextRange": {"zh-CN": "本页已显示的引用中，没有指向当前这处摘录的结果。", "en-US": "None of the citations shown for this page points to the selected passage.", "params": {}},
-    "tableClipboard.htmlHeaderUnsupported": {"zh-CN": "这张 HTML 表格的表头无法按原结构粘贴。请复制完整的列标题行，或使用纯文本格式。", "en-US": "The HTML table’s header structure cannot be preserved. Copy complete column header rows or use a plain-text format.", "params": {}}
+    "tableClipboard.htmlHeaderUnsupported": {"zh-CN": "这张 HTML 表格的表头无法按原结构粘贴。请复制完整的列标题行，或使用纯文本格式。", "en-US": "The HTML table’s header structure cannot be preserved. Copy complete column header rows or use a plain-text format.", "params": {}},
+    "quickCapture.viewProjectDefault": {"zh-CN": "项目已按本次视图预填，可以更改或移除。", "en-US": "The project comes from this view. You can change or remove it.", "params": {}},
+    "knowledge.backlinkSourceSectionAtLine": {"zh-CN": "源码小节「{p0}」· 第 {p1} 行", "en-US": "Source section “{p0}” · line {p1}", "params": {"p0": "text", "p1": "integer"}},
+    "quickCapture.viewTagDefault": {"zh-CN": "已带入此视图选定的精确标签。可以修改或移除。", "en-US": "This view’s exact tag is prefilled. You can change or remove it.", "params": {}},
+    "quickCapture.removeViewDefault": {"zh-CN": "从表单移除", "en-US": "Remove from form", "params": {}}
   }
 }

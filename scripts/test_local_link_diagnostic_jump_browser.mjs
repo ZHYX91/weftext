@@ -44,9 +44,11 @@ try {
       occurrence: { target, raw, utf16From: start, utf16To: start + (raw ?? target).length },
     });
     const grouped = { ...ordinary, incomingId: [
-      backlink(named, "weftext-node://w/a#first", '<img data-backlink-markup> 只在已获权引用中展示', 1),
+      { ...backlink(named, "weftext-node://w/a#first", '<img data-backlink-markup> 只在已获权引用中展示', 16),
+        sourceSection: { start: 1, line: 2, title: "同名" } },
       backlink(homonym, "weftext-node://w/a", undefined, 6),
-      backlink(named, "weftext-node://w/a#again", "😀".repeat(161), 40),
+      { ...backlink(named, "weftext-node://w/a#again", "😀".repeat(161), 110),
+        sourceSection: { start: 89, line: 17, title: "同名" } },
     ], incomingPath: [backlink(named, "../A/A.typ", undefined, 10)] };
     const snapshot = {
       graph: null, headingStructure: null, links: null, renderedLinks: [], citations: null, mentions: null,
@@ -209,6 +211,11 @@ try {
   const groups = local.locator(".knowledge-backlink-source");
   assert.deepEqual(await groups.locator("h4").allTextContents(), ["Café Étoile", "Café Étoile", "Café Étoile"]);
   assert.equal(await groups.nth(0).locator("article").count(), 2);
+  const sections = groups.nth(0).locator(".knowledge-backlink-section");
+  assert.equal(await sections.count(), 2, "equal native titles retain distinct source groups");
+  assert.match(await sections.nth(0).locator("h5").textContent(), /同名.*2/);
+  assert.match(await sections.nth(1).locator("h5").textContent(), /同名.*17/);
+  assert.equal(await groups.nth(1).locator(".knowledge-backlink-section").count(), 0, "an unqualified heading remains in the note group");
   assert.match(await groups.nth(0).innerText(), /Café\.typ/);
   assert.match(await groups.nth(1).innerText(), /Other\/Café\.typ/);
   assert.equal(await groups.nth(2).locator("article").count(), 1, "path links keep a separate category");
@@ -219,12 +226,14 @@ try {
   const groupedBefore = await page.evaluate(() => window.fixture.requestCounts());
   await nativeInput.fill("#again");
   assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 1);
+  assert.equal(await groups.nth(0).locator(".knowledge-backlink-section:visible").count(), 1);
   assert.equal(await local.locator(".knowledge-filterable-link:visible").count(), 1);
   assert.match(await local.locator(".knowledge-link-filter [role=status]").innerText(), /5 条链接中，有 1 条/);
   await nativeInput.fill("只在已获权引用中展示");
   assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 0, "source excerpts do not expand the ordinary link search");
   await local.getByRole("button", { name: "清除链接筛选", exact: true }).click();
   assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 3);
+  assert.equal(await groups.nth(0).locator(".knowledge-backlink-section:visible").count(), 2);
   assert.equal(await local.locator(".knowledge-filterable-link:visible").count(), 5);
   assert.deepEqual(await page.evaluate(() => window.fixture.requestCounts()), groupedBefore);
   await groups.nth(0).locator("article").last().getByRole("button", { name: "Café Étoile", exact: true }).click();

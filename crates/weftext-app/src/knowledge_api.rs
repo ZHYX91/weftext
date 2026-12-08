@@ -1,5 +1,6 @@
 //! Knowledge adapters consume guarded Core snapshots. Draft patches remain
 //! proposals; all persistent changes enter the existing Core operation journal.
+mod backlink_sections;
 mod library_search;
 mod resource_citations;
 mod review_queue;
@@ -1205,13 +1206,18 @@ async fn read(
             .warnings
             .push(UiMessage::error_api_knowledge_draft_outgoing_syntax_partial().into());
     }
+    let qualified_backlink_sources = std::mem::take(&mut index.qualified_backlink_sources);
     let mut links = value(index)?;
     let mut sources_by_id = BTreeMap::new();
     for node in &bundle.inventory.nodes {
         sources_by_id
-            .entry(node.owner.node_id.as_str())
+            .entry((
+                node.owner.workspace_id.as_str(),
+                node.owner.node_id.as_str(),
+            ))
             .or_insert(node);
     }
+    let mut backlink_sections = BTreeMap::new();
     for group in ["outgoing", "incomingId", "incomingPath"] {
         if let Some(edges) = links[group].as_array_mut() {
             for edge in edges {
@@ -1220,9 +1226,10 @@ async fn read(
                 if let Some(source) = if group == "outgoing" {
                     Some(&bundle.selected)
                 } else {
-                    edge["source"]["nodeId"]
+                    edge["source"]["workspaceId"]
                         .as_str()
-                        .and_then(|node_id| sources_by_id.get(node_id).copied())
+                        .zip(edge["source"]["nodeId"].as_str())
+                        .and_then(|owner| sources_by_id.get(&owner).copied())
                 } && let (Some(from), Some(to)) = (
                     edge["occurrence"]["from"].as_u64(),
                     edge["occurrence"]["to"].as_u64(),
@@ -1237,8 +1244,20 @@ async fn read(
                     } else {
                         from
                     };
-                    if let Some(raw) = source.source.get(start..to) {
-                        edge["occurrence"]["raw"] = json!(raw);
+                    let Some(raw) = source.source.get(start..to) else {
+                        continue;
+                    };
+                    edge["occurrence"]["raw"] = json!(raw);
+                    if group != "outgoing"
+                        && qualified_backlink_sources.contains(&source.owner)
+                        && let Some(section) = backlink_sections
+                            .entry(&source.owner)
+                            .or_insert_with(|| {
+                                backlink_sections::BacklinkSections::new(&source.source)
+                            })
+                            .for_occurrence(from, to)
+                    {
+                        edge["sourceSection"] = json!(section);
                     }
                 }
             }
