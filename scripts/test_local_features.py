@@ -960,12 +960,12 @@ class LocalFeatures(unittest.TestCase):
                       'revision': resource['revision'], 'pageIndex': page_index,
                       'width': page['width'], 'height': page['height'], 'rotation': page['rotation'],
                       'x': 1, 'y': 1, 'rectWidth': 10, 'rectHeight': 10}
-            receipt = self.commit(self.api('/api/knowledge/prepare', {
+            self.commit(self.api('/api/knowledge/prepare', {
                 'context': context, 'operationId': uid(), 'intent': {
                     'kind': 'annotationCreate', 'body': f'材料批注 {page_index + 1}', 'target': target,
                 },
             }), context)
-            doc = receipt['document']
+        self.assertEqual(Path(doc['path']).read_bytes(), source.encode())
         request = {'root': str(root), 'workspaceId': lib['workspaceId']}
         review = '/api/knowledge/review-queue'
         plain = self.api(review, request)
