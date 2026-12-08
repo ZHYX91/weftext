@@ -17,11 +17,25 @@ const deferred = () => {
     return {promise, resolve};
 };
 const digest = value => createHash('sha256').update(value).digest('hex');
+function onePagePdf() {
+    let pdf = '%PDF-1.4\n';
+    const offsets = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 180] /Resources <<>> >>',
+    ].map((body, index) => {
+        const offset = pdf.length;
+        pdf += (index + 1) + ' 0 obj\n' + body + '\nendobj\n';
+        return String(offset).padStart(10, '0') + ' 00000 n \n';
+    });
+    return Buffer.from(pdf + 'xref\n0 4\n0000000000 65535 f \n' + offsets.join('') +
+        'trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
+}
 try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture({targetDraft, mismatchRelease = false, properties = false} = {}) {
+    async function fixture({targetDraft, mismatchRelease = false, properties = false, pdf} = {}) {
         const page = await browser.newPage({locale:'zh-CN',viewport:{width:1100,height:760}});
         page.setDefaultTimeout(10000);
         await page.addInitScript(editable => {
@@ -48,6 +62,8 @@ try {
             return doc;
         };
         const initial = document('A','original-A');
+        const material = 'weftext-resource://library/pdf';
+        const pdfBytes = pdf ? onePagePdf() : null;
         const inventory = {root:'/fixture',workspaceId:'library',status:'ready',complete:true,entries:[],warnings:[]};
         const fieldFor = name => ({id:`fixture/property-${name.toLowerCase()}`,key:`Property ${name}`,shape:{kind:'scalar',semantic:'text'},nullable:false});
         const propertyFields = ['A','B'].map(fieldFor);
@@ -63,6 +79,7 @@ try {
             node(`${name}-title`,'h1',[text(`${name}-title-text`,`Document ${name}`)]),
             ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
             ...[['native-note','Native B'],['path-note','Path B'],['native-fast','Native C'],['external','External'],['#target','Local target'],
+                ...(pdf ? [['native-pdf','Native PDF']] : []),
                 ...(properties ? [['native-back','Native A']] : [])]
                 .map(([href,label])=>node(`${name}-${href}`,'p',[node(`${name}-${label}`,'a',[text(`${name}-${label}-text`,label)],{href})])),
             ...Array.from({length:55},(_,i)=>node(`${name}-p${i}`,'p',[text(`${name}-t${i}`,`Paragraph ${i+1} in ${name}.`)])),
@@ -73,11 +90,15 @@ try {
             'native-fast':{root:'/fixture',entityKey:'weftext-node://library/C'},
             'path-note':{root:'/fixture',path:'/fixture/B/B.typ',fragment:'target'},
             'external':{externalUrl:'https://example.invalid/explicit-link'},
+            ...(pdf ? {'native-pdf':{root:'/fixture',resourceRef:material,ownerEntityKey:'weftext-node://library/A',
+                revision:pdf.revision,fragment:'page=1',resourceFragment:{status:'found',pageIndex:0}}} : {}),
             ...(properties ? {'native-back':{root:'/fixture',entityKey:'weftext-node://library/A',fragment:'target'}} : {}),
         };
         await page.route('**/api/**',async route=>{
             const path = new URL(route.request().url()).pathname, body = route.request().postDataJSON() ?? {};
             const request = {path,body}; requests.push(request);
+            if (pdfBytes && path === '/api/resources/read')
+                return route.fulfill({contentType:'application/pdf',body:pdfBytes});
             const current = sessions.get(body.sessionId) ?? initial;
             const source = body.source ?? current.source, sourceHash = digest(source);
             let value;
@@ -105,6 +126,15 @@ try {
                 '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
                 '/api/navigation/tags':{baseId:'tags',complete:true,tags:[]},
                 '/api/draft':{ok:true,inputRevision:body.inputRevision,evidence:'savedView'},
+                ...(pdf && pdfBytes ? {
+                    '/api/resources/list':{warnings:[],resources:[{resource:material,resourceId:'pdf',nodeId:'A',
+                        revision:pdf.revision,name:'Material.pdf',bytes:pdfBytes.length,contentType:'application/pdf',
+                        annotationReady:true,currentness:'accepted',metadata:{kind:'pdf',
+                            pages:[{width:120,height:180,rotation:0,extractionId:null,extractedScalars:null}]}}]},
+                    '/api/knowledge/resource-citations':{complete:true,hits:[{entityKey:'weftext-node://library/B',
+                        sourceHash:digest('Document B.'),from:0,to:10,label:'Citation Note',excerpt:'Document B',
+                        location:{pageIndex:0}}]},
+                } : {}),
                 ...(properties ? {'/api/data/schema':schemaRead,'/api/data/references':{nodes:[],complete:true,diagnostics:[]}} : {}),
             }[path];
             const gate = gates.find(gate=>!gate.used && gate.matches(request));
@@ -188,6 +218,30 @@ try {
         gate.release.resolve(); await f.idle(); await f.visible('C');
         assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),[]);
         assert.deepEqual(f.requests.filter(request=>request.path === '/api/session/release').map(request=>request.body.sessionId),[original.value.sessionId]);
+        await f.finish();
+    }
+
+    // An open material viewer may retain a result after its registered version changes.
+    {
+        const pdf = {revision:'original'};
+        const f = await fixture({pdf});
+        await f.click('Native PDF');
+        const viewer = f.page.locator('dialog[open]');
+        await viewer.locator('canvas').waitFor();
+        await viewer.locator('summary').filter({hasText:'引用当前位置的笔记'}).click();
+        const citation = viewer.getByRole('button',{name:'Citation Note',exact:true});
+        await citation.waitFor();
+        const listed = f.requests.filter(request=>request.path === '/api/resources/list');
+        assert.equal(listed.length,1);
+        pdf.revision = 'replacement';
+        await citation.click();
+        await viewer.getByRole('status').getByText('资源身份或准确版本已变化，请重新解析链接。',{exact:true}).waitFor();
+        await f.visible('A');
+        assert.equal(await viewer.isVisible(),true);
+        assert.equal(await citation.count(),0);
+        assert.deepEqual(f.requests.filter(request=>request.path === '/api/resources/list').map(request=>request.body),
+            [listed[0].body,listed[0].body]);
+        assert.equal(f.requests.filter(request=>request.path === '/api/knowledge/resource-citations').length,1);
         await f.finish();
     }
 
@@ -332,7 +386,7 @@ try {
         assert.ok(f.requests.some(request=>request.path === '/api/session/release' && request.body.sessionId.startsWith('B-')));
         await f.finish();
     }
-    console.log('Local navigation, exact fragment ownership, and two-tab property ownership checked');
+    console.log('Local navigation, exact fragment ownership, stale PDF citations, and two-tab property ownership checked');
 } finally {
     await browser?.close();
     await server.close();
