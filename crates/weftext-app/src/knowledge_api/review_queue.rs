@@ -12,6 +12,8 @@ pub(super) struct Request {
     root: PathBuf,
     workspace_id: String,
     after: Option<Cursor>,
+    #[serde(default)]
+    include_pdf_materials: bool,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -23,9 +25,17 @@ struct Cursor {
 
 struct NoteLedger {
     node_id: String,
+    source_path: String,
     title: String,
     bytes: Option<Vec<u8>>,
     after: Option<String>,
+}
+
+struct PdfCandidate {
+    index: usize,
+    source_path: String,
+    node_id: String,
+    target: knowledge::AnnotationTarget,
 }
 
 pub(super) async fn read(
@@ -34,6 +44,8 @@ pub(super) async fn read(
 ) -> ApiResult {
     let expected = req.workspace_id;
     let after = req.after;
+    let include_pdf_materials = req.include_pdf_materials;
+    let root = req.root.clone();
     let ((inventory, files, more, complete), _evidence) =
         capture_readonly(&state, move |capture| {
             let inventory = capture.core.inventory(&req.root)?;
@@ -99,6 +111,7 @@ pub(super) async fn read(
                             .and_then(|cursor| cursor.annotation_id.clone());
                         files.push(NoteLedger {
                             node_id: (*id).to_owned(),
+                            source_path: entry.path.clone(),
                             title: entry.title.as_ref().unwrap_or(&entry.name).clone(),
                             bytes,
                             after: skip,
@@ -117,10 +130,131 @@ pub(super) async fn read(
     if inventory.is_none() {
         return Err(ApiError::bad(UiMessage::query_hit_changed()));
     }
-    let page = crate::work::spawn_blocking(move || collect_page(files, more, complete))
+    let (mut page, candidates) = crate::work::spawn_blocking(move || {
+        collect_page(files, more, complete, include_pdf_materials)
+    })
+    .await
+    .map_err(|_| ApiError::internal(UiMessage::error_api_knowledge_body_snapshot_missing()))?;
+    let mut materials_complete = candidates.is_empty();
+    if !candidates.is_empty() {
+        let expected_materials = candidates.len();
+        let paths: Vec<_> = candidates
+            .iter()
+            .map(|row| row.source_path.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if let Ok((resources, evidence)) = capture_readonly(&state, move |capture| {
+            capture.managed_resources(&root, &paths)
+        })
         .await
-        .map_err(|_| ApiError::internal(UiMessage::error_api_knowledge_body_snapshot_missing()))?;
+        {
+            let budget_exhausted = resources.budget_exhausted;
+            let projected = crate::work::spawn_blocking(move || {
+                let _evidence = evidence;
+                project_pdf_materials(candidates, resources)
+            })
+            .await;
+            if let Ok(projected) = projected {
+                materials_complete = !budget_exhausted && projected.len() == expected_materials;
+                for (index, material) in projected {
+                    page["items"][index]["material"] = material;
+                }
+            }
+        }
+    }
+    if include_pdf_materials {
+        page["materialsComplete"] = json!(materials_complete);
+    }
     Ok(Json(page))
+}
+
+fn pdf_coordinates(target: &knowledge::AnnotationTarget) -> Option<(&str, &str, u32)> {
+    match target {
+        knowledge::AnnotationTarget::PdfRegion {
+            resource,
+            revision_id,
+            page_index,
+            ..
+        }
+        | knowledge::AnnotationTarget::PdfTextRange {
+            resource,
+            revision_id,
+            page_index,
+            ..
+        } => Some((resource, revision_id, *page_index)),
+        _ => None,
+    }
+}
+
+fn project_pdf_materials(
+    candidates: Vec<PdfCandidate>,
+    batch: weftext_core::ManagedResourceSnapshotBatch,
+) -> Vec<(usize, Value)> {
+    let wanted: BTreeSet<_> = candidates
+        .iter()
+        .filter_map(|row| {
+            let (resource, revision, _) = pdf_coordinates(&row.target)?;
+            Some((row.node_id.as_str(), resource, revision))
+        })
+        .collect();
+    let mut facts = BTreeMap::new();
+    for resource in batch
+        .entries
+        .into_iter()
+        .filter_map(|(_, entries)| entries.ok())
+        .flatten()
+    {
+        let Some(revision) = resource.revision.as_deref() else {
+            continue;
+        };
+        if resource.identity_status != "admitted"
+            || !wanted.contains(&(
+                resource.node_id.as_str(),
+                resource.resource_ref.as_str(),
+                revision,
+            ))
+        {
+            continue;
+        }
+        let Some(name) = Path::new(&resource.path)
+            .file_name()
+            .and_then(|name| name.to_str())
+        else {
+            continue;
+        };
+        facts
+            .entry((
+                resource.node_id,
+                resource.resource_ref.clone(),
+                revision.to_owned(),
+            ))
+            .or_insert_with(|| {
+                let metadata = crate::media_api::metadata_from_bytes(&resource.bytes);
+                crate::media_api::metadata_facts(&metadata, &resource.resource_ref, revision)
+                    .map(|proof| (name.to_owned(), proof))
+            });
+    }
+    candidates
+        .into_iter()
+        .filter_map(|row| {
+            let (resource, revision, _) = pdf_coordinates(&row.target)?;
+            let (name, proof) = facts
+                .get(&(row.node_id, resource.to_owned(), revision.to_owned()))?
+                .as_ref()?;
+            Some((row.index, pdf_material(&row.target, name, proof)?))
+        })
+        .collect()
+}
+
+fn pdf_material(
+    target: &knowledge::AnnotationTarget,
+    name: &str,
+    proof: &knowledge::ResourceFacts,
+) -> Option<Value> {
+    let (resource, revision, page_index) = pdf_coordinates(target)?;
+    knowledge::validate_resource_target(target, proof).ok()?;
+    Some(json!({"resource":resource,"revision":revision,"pageIndex":page_index,"name":name}))
 }
 
 /// Missing optional ledgers have no bytes. Isolate a failed batch so one
@@ -155,11 +289,18 @@ fn read_ledgers(
     }
 }
 
-fn collect_page(files: Vec<NoteLedger>, more: bool, mut complete: bool) -> Value {
+fn collect_page(
+    files: Vec<NoteLedger>,
+    more: bool,
+    mut complete: bool,
+    include_pdf_materials: bool,
+) -> (Value, Vec<PdfCandidate>) {
     let mut items = Vec::new();
+    let mut candidates = Vec::new();
     let mut next = None;
     for NoteLedger {
         node_id,
+        source_path,
         title,
         bytes,
         after: skip,
@@ -182,7 +323,18 @@ fn collect_page(files: Vec<NoteLedger>, more: bool, mut complete: bool) -> Value
                         .sort_unstable_by(|(a, _), (b, _)| a.annotation_id.cmp(&b.annotation_id));
                     for (record, kind) in threads {
                         if items.len() == ITEMS_PER_PAGE {
-                            return json!({"items":items,"complete":complete,"next":next});
+                            return (
+                                json!({"items":items,"complete":complete,"next":next}),
+                                candidates,
+                            );
+                        }
+                        if include_pdf_materials && pdf_coordinates(&record.target).is_some() {
+                            candidates.push(PdfCandidate {
+                                index: items.len(),
+                                source_path: source_path.clone(),
+                                node_id: node_id.clone(),
+                                target: record.target.clone(),
+                            });
                         }
                         items.push(json!({"nodeId":node_id,"note":title,"id":record.annotation_id,
                             "excerpt":record.body.chars().take(120).collect::<String>(), "kind":kind}));
@@ -200,7 +352,10 @@ fn collect_page(files: Vec<NoteLedger>, more: bool, mut complete: bool) -> Value
             annotation_id: None,
         });
     }
-    json!({"items":items,"complete":complete,"next":if more { next } else { None }})
+    (
+        json!({"items":items,"complete":complete,"next":if more { next } else { None }}),
+        candidates,
+    )
 }
 
 fn pending_kind(record: &knowledge::AnnotationRecord) -> Option<&'static str> {
@@ -232,6 +387,7 @@ mod tests {
     fn note(records: &[Value], after: Option<&str>) -> NoteLedger {
         NoteLedger {
             node_id: "n".into(),
+            source_path: "n/n.typ".into(),
             title: "Research".into(),
             bytes: Some(serde_json::to_vec(&json!({"version":1,"annotations":records})).unwrap()),
             after: after.map(str::to_owned),
@@ -252,7 +408,8 @@ mod tests {
             reply,
             suggestion,
         ];
-        let page = collect_page(vec![note(&rows, None)], false, true);
+        let (page, candidates) = collect_page(vec![note(&rows, None)], false, true, false);
+        assert!(candidates.is_empty());
         let items = page["items"].as_array().unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0]["id"], "open");
@@ -266,15 +423,76 @@ mod tests {
             .rev()
             .map(|i| thread(&format!("t{i:02}"), "open"))
             .collect();
-        let first = collect_page(vec![note(&rows, None)], false, true);
+        let (first, _) = collect_page(vec![note(&rows, None)], false, true, false);
         assert_eq!(first["items"].as_array().unwrap().len(), ITEMS_PER_PAGE);
         assert_eq!(first["next"], json!({"nodeId":"n","annotationId":"t39"}));
         let mut damaged = note(&[], None);
         damaged.bytes = Some(b"broken".to_vec());
-        let last = collect_page(vec![note(&rows, Some("t39")), damaged], false, true);
+        let (last, _) = collect_page(vec![note(&rows, Some("t39")), damaged], false, true, false);
         assert_eq!(last["items"].as_array().unwrap().len(), 3);
         assert_eq!(last["items"][0]["id"], "t40");
         assert!(last["next"].is_null());
         assert_eq!(last["complete"], false);
+    }
+
+    #[test]
+    fn pdf_targets_are_qualified_only_on_request_against_the_exact_resource_revision_and_page() {
+        let reference = "weftext-resource://ws/pdf";
+        let mut pdf = thread("pdf", "open");
+        pdf["target"] = json!({"kind":"pdfRegion","resource":reference,"revisionId":"r1","pageIndex":1,
+            "pageWidth":120.0,"pageHeight":180.0,"rotation":0,"rect":{"x":10.0,"y":20.0,"width":20.0,"height":30.0}});
+        let rows = [pdf, thread("text", "open")];
+        let (plain, candidates) = collect_page(vec![note(&rows, None)], false, true, false);
+        assert!(candidates.is_empty());
+        let (enriched, candidates) = collect_page(vec![note(&rows, None)], false, true, true);
+        assert_eq!(
+            plain, enriched,
+            "unqualified metadata never enters the wire"
+        );
+        assert_eq!(candidates.len(), 1);
+        let supplied = &candidates[0].target;
+        let page = knowledge::PdfPageFacts {
+            width: 120.0,
+            height: 180.0,
+            rotation: 0,
+            extraction_id: None,
+            extracted_scalars: None,
+        };
+        let facts = |resource: &str, revision: &str, pages| knowledge::ResourceFacts::Pdf {
+            resource: resource.into(),
+            revision_id: revision.into(),
+            pages,
+        };
+        assert_eq!(
+            pdf_material(
+                supplied,
+                "Manual.pdf",
+                &facts(reference, "r1", vec![page.clone(), page.clone()])
+            ),
+            Some(json!({"resource":reference,"revision":"r1","pageIndex":1,"name":"Manual.pdf"}))
+        );
+        assert!(
+            pdf_material(
+                supplied,
+                "Manual.pdf",
+                &facts(reference, "r2", vec![page.clone(), page.clone()])
+            )
+            .is_none()
+        );
+        assert!(
+            pdf_material(
+                supplied,
+                "Manual.pdf",
+                &facts(
+                    "weftext-resource://ws/replacement",
+                    "r1",
+                    vec![page.clone(), page.clone()]
+                )
+            )
+            .is_none()
+        );
+        assert!(
+            pdf_material(supplied, "Manual.pdf", &facts(reference, "r1", vec![page])).is_none()
+        );
     }
 }

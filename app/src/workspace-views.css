@@ -46,4 +46,5 @@
 .home-inbox h2 { margin-block-start: 0; }
 .home-inbox-items { padding: 0; list-style: none; }
 .home-inbox-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.home-inbox-items li[hidden] { display: none; }
 .home-inbox-items li button { max-inline-size: 100%; text-align: start; white-space: normal; }

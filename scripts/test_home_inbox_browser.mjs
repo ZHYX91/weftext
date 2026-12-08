@@ -38,7 +38,8 @@ try {
     const replyHit = {...annotationHit, prefix:'Check the ', suffix:' edition', annotation:reply.id};
     const requests = [], errors = [];
     let input, holdRead, unblockRead, holdOpen, unblockOpen, holdSearch, unblockSearch, checkpointInput,
-        checkpointReads = 0, rejectFlush = false, failReviewOpen = false, changeExcerpt = false, refreshedFirstSnippet = false;
+        checkpointReads = 0, rejectFlush = false, failReviewOpen = false, noVerifiedPdf = false,
+        changeExcerpt = false, refreshedFirstSnippet = false;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -46,6 +47,9 @@ try {
         requests.push({path, body});
         if (path === '/api/library/open' && body.path?.startsWith('/unavailable-'))
             return route.fulfill({status:404,json:{error:{code:body.path.slice(1),explanation:{key:'error.unconfirmedAction',params:{}},diagnostics:[],causes:[]}}});
+        if (path === '/api/knowledge/review-queue' && body.includePdfMaterials && noVerifiedPdf)
+            return route.fulfill({json:{items:[{id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion'}],
+                complete:true,materialsComplete:false,next:null}});
         const absent = {status:'absent',text:null,range:null,construct:null,encoding:null};
         const fixtures = {
             '/api/bootstrap':{inventory,initialDocument:null,recoveries:[]},
@@ -54,7 +58,19 @@ try {
             '/api/capture/identity':{id:device,isCurrent:true},
             '/api/capture/draft/read':{version:2,draftId:captureId,revision:1,inputRevision:1,inputCut:'full',pending:null,target:null,currentInput:input,lastMutation:{kind:'create',mutationId:mutation,fingerprint:hash,resultingRevision:1}},
             '/api/capture/draft/flush':{draftId:captureId,recordRevision:1,inputRevision:1,inputCut:'full',lastMutationId:mutation,pendingOperationId:null,recordDigest:hash},
-            '/api/knowledge/review-queue':{items:[{id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion'}],complete:true,next:null},
+            '/api/knowledge/review-queue':body.includePdfMaterials ? body.after ? {items:[
+                {id:'new-revision',nodeId:'node',note:'Doc',excerpt:'Changed edition',kind:'discussion',
+                 material:{resource:'weftext-resource://library/pdf',revision:'r2',pageIndex:0,name:'Manual.pdf'}},
+                {id:'missing',nodeId:'node',note:'Doc',excerpt:'Material no longer available',kind:'discussion'},
+            ],complete:true,materialsComplete:false,next:null} : {items:[
+                {id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion',
+                 material:{resource:'weftext-resource://library/pdf',revision:'r1',pageIndex:0,name:'Manual.pdf'}},
+                {id:'second',nodeId:'node',note:'Doc',excerpt:'Same PDF, second page',kind:'discussion',
+                 material:{resource:'weftext-resource://library/pdf',revision:'r1',pageIndex:1,name:'Manual.pdf'}},
+                {id:'text',nodeId:'node',note:'Doc',excerpt:'Ordinary text target',kind:'discussion'},
+            ],complete:true,materialsComplete:true,next:{nodeId:'node',annotationId:'text'}} : {
+                items:[{id:'review',nodeId:'node',note:'Doc',excerpt:'Which edition?',kind:'discussion'}],complete:true,next:null,
+            },
             '/api/data/open':body.entityKey===longKey ? longDoc : doc,
             '/api/open':body.sessionId===longDoc.sessionId ? longDoc : doc,
             '/api/knowledge/search':{hits:body.needle===needle ? [refreshedFirstSnippet ? {...hits[0],prefix:'重新核对的片段'} : hits[0],
@@ -137,6 +153,39 @@ try {
     await inbox.getByRole('button',{name:'关闭',exact:true}).click();
     await page.getByRole('button',{name:'待处理批注与建议',exact:true}).click();
     const reviews = page.getByRole('dialog',{name:'待处理批注与建议'});
+    await reviews.getByRole('button',{name:'Which edition?'}).waitFor();
+    const filter = reviews.getByRole('combobox',{name:'按 PDF 材料和页筛选本次已加载项',exact:true});
+    assert.equal(await filter.count(),0);
+    assert.deepEqual(requests.filter(r=>r.path==='/api/knowledge/review-queue').map(r=>r.body.includePdfMaterials),[undefined]);
+    await reviews.getByRole('button',{name:'重新读取待审并启用 PDF 筛选',exact:true}).click();
+    await filter.waitFor();
+    const verifiedReads = requests.length;
+    assert.equal(requests.filter(r=>r.path==='/api/knowledge/review-queue' && r.body.includePdfMaterials === true).length,1);
+    await filter.selectOption({label:'Manual.pdf，第 2 页'});
+    assert.equal(await reviews.getByRole('button',{name:'Same PDF, second page'}).count(),1);
+    assert.equal(await reviews.getByRole('button',{name:'Which edition?'}).count(),0);
+    assert.equal(await reviews.getByRole('button',{name:'Ordinary text target'}).count(),0);
+    await reviews.getByText('本次已加载的 3 条结果中，有 1 条符合条件。',{exact:true}).waitFor();
+    await filter.selectOption({label:'全部'});
+    assert.equal(await reviews.getByRole('button',{name:'Which edition?'}).count(),1);
+    assert.equal(await reviews.getByRole('button',{name:'Ordinary text target'}).count(),1);
+    assert.equal(requests.length,verifiedReads);
+    await reviews.getByRole('button',{name:'继续查看',exact:true}).click();
+    await reviews.getByText('部分 PDF 材料位置未能核验。筛选只涵盖本次已核验的待审项。',{exact:true}).waitFor();
+    assert.equal(await reviews.getByRole('button',{name:'Material no longer available'}).count(),1);
+    await filter.selectOption({label:'Manual.pdf · pdf / r2，第 1 页'});
+    assert.equal(await reviews.getByRole('button',{name:'Changed edition'}).count(),1);
+    assert.equal(await reviews.getByRole('button',{name:'Which edition?'}).count(),0);
+    await filter.selectOption({label:'Manual.pdf · pdf / r1，第 1 页'});
+    assert.equal(await reviews.getByRole('button',{name:'Changed edition'}).count(),0);
+    assert.equal(await reviews.getByRole('button',{name:'Which edition?'}).count(),1);
+    await filter.selectOption({label:'全部'});
+    noVerifiedPdf = true;
+    await reviews.getByRole('button',{name:'刷新列表',exact:true}).click();
+    await reviews.getByText('部分 PDF 材料位置未能核验。筛选只涵盖本次已核验的待审项。',{exact:true}).waitFor();
+    assert.equal(await filter.count(),0);
+    assert.equal(await reviews.getByText('本次已加载的待审中，没有按页定位的 PDF 批注。',{exact:true}).count(),0);
+    assert.equal(await reviews.getByRole('button',{name:'Which edition?'}).count(),1);
     failReviewOpen = true;
     await reviews.getByRole('button',{name:'Which edition?'}).click();
     await reviews.getByRole('status').getByText('这处结果现在无法定位。请重新打开搜索或查询结果，再试一次。').waitFor();
