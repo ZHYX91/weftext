@@ -78,6 +78,17 @@ fn qualify_apfs_exclusive_rename(file: &File) -> io::Result<()> {
     Ok(())
 }
 
+fn qualify_apfs_swap_rename(file: &File) -> io::Result<()> {
+    let observed = observe_apfs_descriptor(file, libc::O_RDONLY)?;
+    if observed.interface_capabilities & libc::VOL_CAP_INT_RENAME_SWAP == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "APFS volume did not advertise swap rename",
+        ));
+    }
+    Ok(())
+}
+
 /// Qualifies a read-only directory or singly linked regular file on actual APFS.
 /// The caller retains its original descriptor and the duty to qualify its placement.
 pub fn qualify_apfs_read_descriptor(file: &File) -> io::Result<DarwinApfsReadIdentity> {

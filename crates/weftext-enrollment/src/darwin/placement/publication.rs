@@ -4,7 +4,9 @@ use super::{
     DarwinApfsPersistentIdentity, DarwinApfsProfileDirectory, DarwinApfsReadLease,
     DarwinApfsWriteQualification, changed, exact_entry_id, full_sync, native_leaf, require_private,
 };
-use crate::darwin::{qualify_apfs_exclusive_rename, qualify_apfs_persistent_identity};
+use crate::darwin::{
+    qualify_apfs_exclusive_rename, qualify_apfs_persistent_identity, qualify_apfs_swap_rename,
+};
 use std::ffi::{CStr, OsStr};
 use std::fmt;
 use std::fs::File;
@@ -71,6 +73,10 @@ impl DarwinApfsReadLease {
 }
 
 impl DarwinApfsPrivateWriter {
+    pub fn read_lease(&self) -> &DarwinApfsReadLease {
+        &self.lease
+    }
+
     pub fn open_private_directory(
         &self,
         relative: &[&OsStr],
@@ -102,11 +108,101 @@ impl DarwinApfsPrivateWriter {
     > {
         use DarwinApfsPrivatePublicationError::NotPublished;
 
-        let stage_name = native_leaf(temporary).map_err(NotPublished)?;
-        let target = native_leaf(destination).map_err(NotPublished)?;
-        if stage_name == target {
+        if temporary == destination {
             return Err(NotPublished(changed()));
         }
+        native_leaf(destination).map_err(NotPublished)?;
+        let staged = self.write_stage(directory, temporary, bytes)?;
+        self.publish_private_create(staged, destination)
+    }
+
+    /// Publish a replacement while retaining the checked previous object under
+    /// the stage name. The owner can reconcile both originals after uncertainty.
+    pub fn replace_private_record(
+        &self,
+        directory: &DarwinApfsProfileDirectory,
+        temporary: &OsStr,
+        destination: &OsStr,
+        expected: (
+            (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+            &[u8],
+        ),
+        bytes: &[u8],
+    ) -> Result<
+        (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        DarwinApfsPrivatePublicationError,
+    > {
+        use DarwinApfsPrivatePublicationError::{NotPublished, OutcomeUnknown};
+
+        if temporary == destination {
+            return Err(NotPublished(changed()));
+        }
+        let target = native_leaf(destination).map_err(NotPublished)?;
+        let prior = self
+            .qualify_staged_file(directory, destination)
+            .map_err(NotPublished)?;
+        let verify_prior = || {
+            if prior.recheck()? != expected.0
+                || prior.original.read_bounded(expected.1.len())? != expected.1
+            {
+                return Err(changed());
+            }
+            Ok(())
+        };
+        verify_prior().map_err(NotPublished)?;
+        if expected.1 == bytes {
+            return Ok(expected.0);
+        }
+        let parent = &prior.original.parent.file;
+        qualify_apfs_swap_rename(parent).map_err(NotPublished)?;
+        let staged = self.write_stage(directory, temporary, bytes)?;
+        let identities = staged.recheck().map_err(NotPublished)?;
+        full_sync(&staged.writable).map_err(NotPublished)?;
+        verify_prior().map_err(NotPublished)?;
+        staged.recheck().map_err(NotPublished)?;
+        let unknown = |cause| OutcomeUnknown {
+            cause,
+            parent: identities.0,
+            staged: identities.1,
+        };
+        // SAFETY: both names are single components of the same held directory.
+        // RENAME_SWAP retains the previous destination even if an uncooperative
+        // process changes a name between verification and the system call.
+        let status = unsafe {
+            libc::renameatx_np(
+                parent.as_raw_fd(),
+                staged.original.leaf.as_ptr(),
+                parent.as_raw_fd(),
+                target.as_ptr(),
+                libc::RENAME_SWAP,
+            )
+        };
+        if status != 0 {
+            return Err(unknown(io::Error::last_os_error()));
+        }
+        let verify = || {
+            if staged.recheck_at(&target)? != identities
+                || prior.recheck_at(&staged.original.leaf)? != expected.0
+            {
+                return Err(changed());
+            }
+            Ok(())
+        };
+        verify().map_err(unknown)?;
+        sync_parent_and_file(parent, &staged.writable).map_err(unknown)?;
+        verify().map_err(unknown)?;
+        Ok(identities)
+    }
+
+    fn write_stage<'lease>(
+        &'lease self,
+        directory: &'lease DarwinApfsProfileDirectory,
+        temporary: &OsStr,
+        bytes: &[u8],
+    ) -> Result<DarwinApfsWriteQualification<'lease>, DarwinApfsPrivatePublicationError> {
+        use DarwinApfsPrivatePublicationError::NotPublished;
+
+        let stage_name = native_leaf(temporary).map_err(NotPublished)?;
         self.lease
             .verify_private_directory(directory, false)
             .map_err(NotPublished)?;
@@ -141,7 +237,7 @@ impl DarwinApfsPrivateWriter {
         };
         staged.recheck().map_err(NotPublished)?;
         staged.writable.write_all(bytes).map_err(NotPublished)?;
-        self.publish_private_create(staged, destination)
+        Ok(staged)
     }
 
     /// Publish the same already-open stage at an unused name in its original
@@ -212,15 +308,19 @@ impl DarwinApfsPrivateWriter {
             }
         };
         verify().map_err(unknown)?;
-        // SAFETY: the original directory descriptor remains open and leased.
-        if unsafe { libc::fsync(parent.as_raw_fd()) } != 0 {
-            return Err(unknown(io::Error::last_os_error()));
-        }
-        // F_FULLFSYNC also flushes previously fsynced data on the same device.
-        full_sync(&staged.writable).map_err(unknown)?;
+        sync_parent_and_file(parent, &staged.writable).map_err(unknown)?;
         verify().map_err(unknown)?;
         Ok(identities)
     }
+}
+
+fn sync_parent_and_file(parent: &File, file: &File) -> io::Result<()> {
+    // SAFETY: the original directory descriptor remains open and leased.
+    if unsafe { libc::fsync(parent.as_raw_fd()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // F_FULLFSYNC also flushes previously fsynced data on the same device.
+    full_sync(file)
 }
 
 fn require_absent(parent: &File, name: &CStr) -> io::Result<()> {

@@ -62,6 +62,11 @@ pub struct DarwinApfsWriteQualification<'lease> {
 pub struct DarwinApfsSource<'file>(&'file mut File);
 
 impl DarwinApfsSource<'_> {
+    pub fn size_and_modified(&self) -> io::Result<(u64, u64)> {
+        let metadata = self.0.metadata()?;
+        Ok((metadata.len(), source_modified(&metadata)?))
+    }
+
     pub fn set_len(&self, len: u64) -> io::Result<()> {
         self.0.set_len(len)
     }
@@ -313,9 +318,9 @@ impl DarwinApfsReadLease {
         self.verify_private_directory(directory, false)?;
         require_private(&self.support.file, self.uid, 0o700)?;
         let parent = directory.directories.last().expect("nonempty chain");
-        let result = self.read_qualified_leaf(parent, name, maximum_bytes, None)?;
+        let (identity, bytes, _) = self.read_qualified_leaf(parent, name, maximum_bytes, None)?;
         self.verify_private_directory(directory, false)?;
-        Ok(result)
+        Ok((identity, bytes))
     }
 
     /// Requalify the retained private profile itself as a persistent parent.
@@ -337,13 +342,34 @@ impl DarwinApfsReadLease {
         expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
         maximum_bytes: usize,
     ) -> io::Result<Vec<u8>> {
+        self.read_original_private_source(name, expected, maximum_bytes)
+            .map(|(bytes, _)| bytes)
+    }
+
+    /// Read the original private source and its modification time in ns.
+    pub fn observe_private_source(
+        &self,
+        name: &OsStr,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        maximum_bytes: usize,
+    ) -> io::Result<(Vec<u8>, u64)> {
+        let (bytes, observed) = self.read_original_private_source(name, expected, maximum_bytes)?;
+        Ok((bytes, source_modified(&observed)?))
+    }
+
+    fn read_original_private_source(
+        &self,
+        name: &OsStr,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        maximum_bytes: usize,
+    ) -> io::Result<(Vec<u8>, Metadata)> {
         if self.private_profile_identity()? != expected.0 {
             return Err(changed());
         }
-        let (_, bytes) =
+        let (_, bytes, observed) =
             self.read_qualified_leaf(&self.profile, name, maximum_bytes, Some(expected))?;
         self.check()?;
-        Ok(bytes)
+        Ok((bytes, observed))
     }
 
     /// Return a complete, bounded inventory of private directories and regular
@@ -393,6 +419,7 @@ impl DarwinApfsReadLease {
     ) -> io::Result<(
         (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
         Vec<u8>,
+        Metadata,
     )> {
         let leaf = parent.open_leaf(name, self.directory_entry_budget)?;
         let qualify = || {
@@ -412,11 +439,11 @@ impl DarwinApfsReadLease {
         if expected.is_some_and(|expected| expected != identities) {
             return Err(changed());
         }
-        let bytes = leaf.read_bounded(maximum_bytes)?;
+        let (bytes, metadata) = leaf.read_bounded_with_metadata(maximum_bytes)?;
         if qualify()? != identities {
             return Err(changed());
         }
-        Ok((identities, bytes))
+        Ok((identities, bytes, metadata))
     }
 
     /// Check write access to an existing exact file without creating,
@@ -579,6 +606,11 @@ impl DarwinApfsReadLeaf {
     /// Read from the original open descriptor and check exact placement and
     /// metadata around the read. Other processes may still write or rename.
     pub fn read_bounded(&self, maximum_bytes: usize) -> io::Result<Vec<u8>> {
+        self.read_bounded_with_metadata(maximum_bytes)
+            .map(|(bytes, _)| bytes)
+    }
+
+    fn read_bounded_with_metadata(&self, maximum_bytes: usize) -> io::Result<(Vec<u8>, Metadata)> {
         self.check_placement()?;
         let before = self.file.metadata()?;
         let length = usize::try_from(before.len())
@@ -598,7 +630,7 @@ impl DarwinApfsReadLeaf {
         if read_stamp(&before) != read_stamp(&self.file.metadata()?) {
             return Err(changed());
         }
-        Ok(bytes)
+        Ok((bytes, before))
     }
 
     fn check_placement(&self) -> io::Result<()> {
@@ -814,6 +846,19 @@ fn read_stamp(metadata: &Metadata) -> (u64, u64, u64, u64, i64, i64, i64, i64) {
         metadata.ctime(),
         metadata.ctime_nsec(),
     )
+}
+
+fn source_modified(metadata: &Metadata) -> io::Result<u64> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "APFS source modification time");
+    let seconds = u64::try_from(metadata.mtime()).map_err(|_| invalid())?;
+    let nanos = u64::try_from(metadata.mtime_nsec()).map_err(|_| invalid())?;
+    if nanos >= 1_000_000_000 {
+        return Err(invalid());
+    }
+    seconds
+        .checked_mul(1_000_000_000)
+        .and_then(|seconds| seconds.checked_add(nanos))
+        .ok_or_else(invalid)
 }
 
 fn changed() -> io::Error {

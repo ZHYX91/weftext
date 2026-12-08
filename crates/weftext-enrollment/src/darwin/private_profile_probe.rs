@@ -553,6 +553,38 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
     assert_eq!(created.0, original.0);
     assert_ne!(created.1, original.1);
 
+    let prior = writer
+        .write_private_create(
+            &parent,
+            OsStr::new("DraftCreate.pending"),
+            OsStr::new("Draft.json"),
+            OLD_BYTES,
+        )
+        .map_err(io::Error::other)?;
+    assert!(matches!(
+        writer.replace_private_record(
+            &parent,
+            OsStr::new("InvalidDraft.pending"),
+            OsStr::new("Draft.json"),
+            (created, OLD_BYTES),
+            NEW_BYTES,
+        ),
+        Err(DarwinApfsPrivatePublicationError::NotPublished(error))
+            if error.kind() == io::ErrorKind::InvalidData
+    ));
+    assert_bytes(&bucket, c"Draft.json", OLD_BYTES)?;
+    let replacement = writer
+        .replace_private_record(
+            &parent,
+            OsStr::new("DraftPrevious.pending"),
+            OsStr::new("Draft.json"),
+            (prior, OLD_BYTES),
+            NEW_BYTES,
+        )
+        .map_err(io::Error::other)?;
+    assert_eq!(replacement.0, prior.0);
+    assert_ne!(replacement.1, prior.1);
+
     let staged = writer.qualify_staged_file(&parent, OsStr::new("Original.json"))?;
     rename_exclusive(&journal.file, c"00", c"OriginalBucket")?;
     mkdir_at(&journal.file, c"00")?;
@@ -618,6 +650,14 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
     assert_eq!(
         reopened.read_private_record(&moved, OsStr::new("Created.json"), 1024)?,
         (created, NEW_BYTES.to_vec())
+    );
+    assert_eq!(
+        reopened.read_private_record(&moved, OsStr::new("Draft.json"), 1024)?,
+        (replacement, NEW_BYTES.to_vec())
+    );
+    assert_eq!(
+        reopened.read_private_record(&moved, OsStr::new("DraftPrevious.pending"), 1024)?,
+        (prior, OLD_BYTES.to_vec())
     );
     println!(
         "APFS private publication preserved the collision, published original parent/file {original:?}, refused a replaced parent, and reopened the create-only record {created:?}"
