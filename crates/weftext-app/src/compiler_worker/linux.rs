@@ -418,10 +418,10 @@ mod tests {
     }
     #[tokio::test]
     async fn absent_broker_never_falls_back_to_the_current_executable() {
-        for notes in [false, true] {
-            let error = match spawn(None, notes).await {
+        for &role in crate::compiler_worker::Role::ALL {
+            let error = match spawn(None, role).await {
                 Err(error) => error,
-                Ok(_) => panic!("unqualified worker"),
+                Ok(_) => panic!("unqualified {role:?} worker"),
             };
             assert_eq!(error.kind, Kind::Setup);
             assert!(error.cleanup_confirmed);
