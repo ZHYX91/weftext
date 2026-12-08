@@ -5,7 +5,7 @@ import { DataPanel, QuickCapture, type DocumentBasis, type PanelHost } from "./d
 import { emptyReferences, loadFormReferences, loadTagFormReferences, type DataSchema } from "./native-value-form";
 import { ReminderDeviceControl } from "./reminder-device-control";
 import { ProposalCloseGuard } from "./proposal-close-guard";
-import { message, uiTextValue } from "./ui-locale";
+import { displayMessage, message, uiTextValue } from "./ui-locale";
 
 /** Bounded DOM surface for the real owner/render/action code; no browser or UI. */
 function testDom(context: { after(callback: () => void): void }) {
@@ -18,6 +18,7 @@ function testDom(context: { after(callback: () => void): void }) {
         checked = false;
         id = "";
         className = "";
+        value = "";
         dataset: Record<string, string> = {};
         attributes = new Map<string, string>();
         onclick?: () => void;
@@ -194,6 +195,52 @@ test("reference helpers cannot mutate a frozen owner's state or start requests",
     await loadFormReferences(host, "library", references, container, () => false);
     await loadTagFormReferences(host, "library", references, container, () => false);
     assert.equal(references.state, "ready");
+});
+
+test("same-name reference choices show only available parent paths and retain exact reference values", async context => {
+    const dom = testDom(context), select = dom.create("select");
+    const container = {
+        querySelectorAll: (selector: string) => selector === "select[data-ref-kind]" ? [select] : [],
+    } as unknown as HTMLElement;
+    const references = emptyReferences(), root = String.raw`D:\库`;
+    const ref = (id: string) => `weftext-node://workspace/${id}`;
+    const nodes = [
+        { ref: ref("first"), displayLabel: "同名", path: String.raw`D:\库\深层\甲\同名\同名.typ` },
+        { ref: ref("second"), displayLabel: "同名", path: "D:/库/乙/同名/同名.typ" },
+        { ref: ref("missing"), displayLabel: "同名" },
+        { ref: ref("outside"), displayLabel: "同名", path: "D:/库备份/私有/同名.typ" },
+        { ref: ref("other"), displayLabel: "独立", path: "D:/库/独立/独立.typ" },
+    ];
+    let available = true;
+    const host = { async request(route: string, body: unknown) {
+        assert.deepEqual(body, { root });
+        if (route === "/api/navigation/tags") return { tags: [], complete: true, warnings: [] };
+        assert.equal(route, "/api/data/references");
+        if (!available) throw new Error("Reference list unavailable");
+        return { nodes, complete: true, diagnostics: [] };
+    } } as unknown as PanelHost;
+    const choices = () => select.querySelectorAll("option").slice(1).map(option => [option.value, option.textContent]);
+    const fallback = (name: string) => uiTextValue(displayMessage("referenceForm.filenameFallback", { p0: name }));
+
+    await loadFormReferences(host, root, references, container);
+    assert.deepEqual(choices(), [
+        [ref("first"), `${fallback("同名")} · 甲/同名`],
+        [ref("second"), `${fallback("同名")} · 乙/同名`],
+        [ref("missing"), `${fallback("同名")} · ${ref("missing")}`],
+        [ref("outside"), `${fallback("同名")} · ${ref("outside")}`],
+        [ref("other"), fallback("独立")],
+    ]);
+    assert.equal(select.value, "");
+
+    select.value = ref("second");
+    nodes[1].path = "D:/库/新位置/同名/同名.typ";
+    await loadFormReferences(host, root, references, container);
+    assert.deepEqual(choices()[1], [ref("second"), `${fallback("同名")} · 新位置/同名`]);
+    assert.equal(select.value, ref("second"));
+
+    available = false;
+    await loadFormReferences(host, root, references, container);
+    assert.deepEqual(choices(), []);
 });
 
 test("failed DataPanel reads retain an explicit discard action, blocked while busy and usable after failure", async context => {

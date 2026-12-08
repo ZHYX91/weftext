@@ -21049,8 +21049,8 @@
       "params": {}
     },
     "relationshipDiagnostics.partialScanNoIssues": {
-      "zh-CN": "本次已扫描部分未发现问题；检查尚未完整。",
-      "en-US": "No issues were found in the scanned portion; the check is incomplete.",
+      "zh-CN": "本次返回的结果中没有已知链接问题，检查范围不完整。",
+      "en-US": "The returned results contain no known link issues. The scan scope is incomplete.",
       "params": {}
     },
     "relationshipDiagnostics.propertyOwnerNoExactSource": {
@@ -21075,18 +21075,19 @@
       "en-US": "Open target note only",
       "params": {}
     },
-    "relationshipDiagnostics.ignoreThisIssue": {
-      "zh-CN": "忽略此问题…",
-      "en-US": "Ignore this issue…",
-      "params": {}
+    "relationshipDiagnostics.ignoreIssuesToSameAddress": {
+      "zh-CN": "忽略该笔记中指向同一地址的问题（已知 {p0} 处）…",
+      "en-US": "Ignore this note’s issues pointing to the same address ({p0} known)…",
+      "params": {
+        "p0": "integer"
+      }
     },
     "relationshipDiagnostics.ignoreIssueScopeDescription": {
-      "zh-CN": "范围：来源 {p0}（{p1}）→准确地址 {p2}；本授权范围内此来源的全部相同地址引用。",
-      "en-US": "Scope: source {p0} ({p1}) → exact address {p2}; all references to this same address from this source within the authorized scope.",
+      "zh-CN": "此规则会隐藏笔记「{p0}」中所有指向地址 {p1} 的链接问题。",
+      "en-US": "This rule hides all link issues in the note “{p0}” that point to the address {p1}.",
       "params": {
         "p0": "text",
-        "p1": "text",
-        "p2": "text"
+        "p1": "text"
       }
     },
     "relationshipDiagnostics.ignoredActualConnectionRetained": {
@@ -54543,6 +54544,9 @@
       "zh-CN": "没能打开资料库。请检查所选文件夹是否正确，然后重试。",
       "en-US": "Couldn’t open the library. Check that you selected the right folder, then try again.",
       "params": {}
-    }
+    },
+    "projectRow.previousResult": {"zh-CN": "上一条结果", "en-US": "Previous result", "params": {}},
+    "projectRow.nextResult": {"zh-CN": "下一条结果", "en-US": "Next result", "params": {}},
+    "periodNavigation.prepareCreation": {"zh-CN": "填写新笔记", "en-US": "Fill in new note", "params": {}}
   }
 }

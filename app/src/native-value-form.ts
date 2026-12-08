@@ -417,6 +417,28 @@ function populateReferenceChoices(select: HTMLSelectElement, references: FormRef
     select.value = choices.some(choice => choice.ref === current) ? current : "";
 }
 function referenceStatus(references: FormReferences): UiText { return ({ loading: uiMessage("referenceForm.loadingHelp"), ready: uiMessage("referenceForm.exactChoiceHelp"), partial: uiMessage("referenceForm.partialHelp"), unavailable: uiMessage("referenceForm.unavailableHelp") })[references.state]; }
+function referenceParent(root: string, path: string | undefined): string | undefined {
+    if (!root || typeof path !== "string") return;
+    const windows = /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(root);
+    const folder = (windows ? root.replaceAll("\\", "/") : root).replace(/\/+$/, "");
+    const file = windows ? path.replaceAll("\\", "/") : path;
+    const prefix = `${folder}/`;
+    if (!file.startsWith(prefix)) return;
+    const parts = file.slice(prefix.length).split("/");
+    if (parts.length < 2 || parts.some(part => !part || part === "." || part === "..")) return;
+    return parts.slice(0, -1).join("/");
+}
+
+function nameReferenceContext(parent: string | undefined, peers: readonly (string | undefined)[]): string | undefined {
+    if (!parent) return;
+    const directories = parent.split("/");
+    for (let length = 1; length <= directories.length; length++) {
+        const suffix = directories.slice(-length).join("/");
+        const count = peers.filter(path => path === suffix || path?.endsWith(`/${suffix}`)).length;
+        if (count === 1) return suffix;
+    }
+}
+
 export async function loadFormReferences(host: PanelHost, root: string, references: FormReferences, container: HTMLElement, accepts = (): boolean => true): Promise<void> {
     if (!accepts()) return;
     references.state = "loading";
@@ -424,6 +446,7 @@ export async function loadFormReferences(host: PanelHost, root: string, referenc
             nodes: {
                 ref: string;
                 displayLabel: string;
+                path?: string;
             }[];
             complete: boolean;
             diagnostics: unknown[];
@@ -442,11 +465,28 @@ export async function loadFormReferences(host: PanelHost, root: string, referenc
     references.messages = [];
     references.tagTree = undefined;
     if (results[0].status === "fulfilled") {
-        references.nodes = results[0].value.nodes.map(node => ({ ref: node.ref, label: displayMessage("referenceForm.filenameFallback", { p0: uiDisplayParameter(node.displayLabel) }) }));
-        references.messages.push(...results[0].value.diagnostics);
+        const { nodes, diagnostics } = results[0].value;
+        const candidates = nodes.map(node => ({ ...node, parent: referenceParent(root, node.path) }));
+        const parentPaths = new Map<string, (string | undefined)[]>();
+        for (const { displayLabel, parent } of candidates) {
+            const peers = parentPaths.get(displayLabel);
+            if (peers) peers.push(parent);
+            else parentPaths.set(displayLabel, [parent]);
+        }
+        references.nodes = candidates.map(node => {
+            const name = displayMessage("referenceForm.filenameFallback", { p0: uiDisplayParameter(node.displayLabel) });
+            const peers = parentPaths.get(node.displayLabel)!;
+            const label = peers.length > 1
+                ? joinUiText([name, nameReferenceContext(node.parent, peers) ?? node.ref], " · ")
+                : name;
+            return { ref: node.ref, label };
+        });
+        references.messages.push(...diagnostics);
     }
-    else
+    else {
+        references.nodes = [];
         references.messages.push(uiMessage("referenceForm.nodeListUnavailable"));
+    }
     if (results[1].status === "fulfilled") {
         try {
             references.tagTree = new TagTree(results[1].value.tags.map(tag => ({ ...tag, reference: tag.tagRef })), results[1].value.complete === true);

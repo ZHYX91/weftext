@@ -119,6 +119,51 @@ function htmlCellText(root: Node): string {
     Array.from(root.childNodes).forEach(visit);
     return output;
 }
+const clipboardWrapperAttributes = new Set(["align", "class", "id", "style"]);
+const clipboardWrapperDisplays = new Set(["", "block", "contents", "flex", "flow-root", "grid", "inline", "inline-block", "inline-flex", "inline-grid", "inline-table", "table"]);
+
+function isClipboardEnvelopeNode(node: Node): boolean {
+    return node.nodeType === Node.COMMENT_NODE
+        || node.nodeType === Node.TEXT_NODE && !/[^\t\n\f\r ]/u.test(node.textContent ?? "")
+        || node instanceof Element && node.matches("meta, style, link");
+}
+
+function isTrailingClipboardMarker(root: DocumentFragment, branch: Node, outside: readonly Node[]): boolean {
+    if (branch.parentNode !== root || outside.length !== 1)
+        return false;
+    const marker = outside[0];
+    // Chromium and WebKit can append this boundary to a selection of just the
+    // table. A regular break, extra attributes, or a leading break are content.
+    return marker instanceof Element && marker.tagName === "BR" && marker.attributes.length === 1
+        && marker.getAttribute("class") === "Apple-interchange-newline"
+        && (branch.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
+function clipboardEnvelopeHasFormatting(table: HTMLTableElement, root: DocumentFragment): boolean {
+    let hasFormatting = false;
+    let branch: Node = table;
+    while (branch !== root) {
+        const parent = branch.parentNode;
+        // A textless sibling can still be visible. Check every level of the
+        // table's branch before dropping the surrounding clipboard envelope.
+        if (!parent)
+            throw new UiError(uiMessage("tableClipboard.contentOutsideTable"));
+        const outside = Array.from(parent.childNodes).filter(sibling => sibling !== branch && !isClipboardEnvelopeNode(sibling));
+        if (outside.length && !isTrailingClipboardMarker(root, branch, outside))
+            throw new UiError(uiMessage("tableClipboard.contentOutsideTable"));
+        if (parent !== root) {
+            if (!(parent instanceof HTMLElement) || (parent.tagName !== "DIV" && parent.tagName !== "SPAN")
+                || parent.getAttributeNames().some(name => !clipboardWrapperAttributes.has(name))
+                || !clipboardWrapperDisplays.has(parent.style.display)
+                || !/^(?:normal|none)?$/.test(parent.style.getPropertyValue("content")))
+                throw new UiError(uiMessage("tableClipboard.contentOutsideTable"));
+            hasFormatting ||= parent.matches("[align], [class], [style]");
+        }
+        branch = parent;
+    }
+    return hasFormatting;
+}
+
 export function parseHTMLTable(html: string): ClipboardTable {
     if (html.length > 1000000)
         throw new UiError(uiMessage("tableClipboard.htmlBudgetExceeded"));
@@ -130,11 +175,7 @@ export function parseHTMLTable(html: string): ClipboardTable {
     if (tables.length !== 1)
         throw new UiError(uiMessage("tableClipboard.singleNonNestedTableRequired"));
     const table = tables[0];
-    const outside = template.content.cloneNode(true) as DocumentFragment;
-    outside.querySelector("table")!.remove();
-    outside.querySelectorAll("style,meta,link").forEach(node => node.remove());
-    if (outside.textContent?.trim() || outside.querySelector("img,svg,iframe,object,embed,video,audio,canvas,table"))
-        throw new UiError(uiMessage("tableClipboard.contentOutsideTable"));
+    const envelopeHasFormatting = clipboardEnvelopeHasFormatting(table, template.content);
     if (table.querySelector("script,style,iframe,object,embed,img,svg,math,video,audio,canvas,input,button"))
         throw new UiError(uiMessage("tableClipboard.htmlNonTextObjects"));
     if (Array.from(table.querySelectorAll("*")).some(node => !/^(THEAD|TBODY|TFOOT|TR|TD|TH|BR|P|DIV|SPAN|A|B|STRONG|I|EM|U|S|STRIKE|CODE|PRE|SMALL|SUB|SUP|FONT|COL|COLGROUP)$/.test(node.tagName)))
@@ -168,7 +209,7 @@ export function parseHTMLTable(html: string): ClipboardTable {
     });
     if (rows.length * columns !== occupied.size)
         throw new UiError(uiMessage("tableClipboard.htmlMissingCells"));
-    const losses = table.querySelector("a,b,strong,i,em,u,s,strike,code,small,sub,sup,font,[style],[class],tfoot") || template.content.querySelector("style,link") ? [uiMessage("tableClipboard.htmlFormattingLoss")] : [];
+    const losses = envelopeHasFormatting || table.querySelector("a,b,strong,i,em,u,s,strike,code,small,sub,sup,font,[style],[class],tfoot") || template.content.querySelector("style,link") ? [uiMessage("tableClipboard.htmlFormattingLoss")] : [];
     return { rows: rows.length, columns, cells, losses };
 }
 const escapeHTML = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

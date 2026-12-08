@@ -4133,8 +4133,8 @@ export interface MessageParamsMap {
   "relationshipDiagnostics.locateSource": {  };
   "relationshipDiagnostics.targetExistsFragmentIndependent": {  };
   "relationshipDiagnostics.openTargetNoteOnly": {  };
-  "relationshipDiagnostics.ignoreThisIssue": {  };
-  "relationshipDiagnostics.ignoreIssueScopeDescription": { p0: string; p1: string; p2: string };
+  "relationshipDiagnostics.ignoreIssuesToSameAddress": { p0: number };
+  "relationshipDiagnostics.ignoreIssueScopeDescription": { p0: string; p1: string };
   "relationshipDiagnostics.ignoredActualConnectionRetained": {  };
   "relationshipDiagnostics.visibleCheckedNodeCounts": { p0: number; p1: number };
   "relationshipDiagnostics.filterNoKnownResults": {  };
@@ -10686,6 +10686,9 @@ export interface MessageParamsMap {
   "knowledge.noMatchingOrdinaryLinks": {  };
   "capture.selectLibraryForProperties": {  };
   "shell.openLibraryFailed": {  };
+  "projectRow.previousResult": {  };
+  "projectRow.nextResult": {  };
+  "periodNavigation.prepareCreation": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -12043,7 +12046,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "confirmPreviousCreation": 491,
     "findToday": 10675,
     "todaySeriesRequired": 10676,
-    "todaySeriesUnavailable": 10677
+    "todaySeriesUnavailable": 10677,
+    "prepareCreation": 10687
   },
   "tagNavigation": {
     "disclosure": 492,
@@ -12594,7 +12598,9 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "resultDetails": 795,
     "saveNote": 796,
     "openNote": 797,
-    "draftApplied": 798
+    "draftApplied": 798,
+    "previousResult": 10685,
+    "nextResult": 10686
   },
   "queryPlan": {
     "fileCreated": 839,
@@ -18226,13 +18232,17 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "locateSource": 4129,
     "targetExistsFragmentIndependent": 4130,
     "openTargetNoteOnly": 4131,
-    "ignoreThisIssue": 4132,
+    "ignoreIssuesToSameAddress": [
+      4132,
+      {
+        "p0": "integer"
+      }
+    ],
     "ignoreIssueScopeDescription": [
       4133,
       {
         "p0": "text",
-        "p1": "text",
-        "p2": "text"
+        "p1": "text"
       }
     ],
     "ignoredActualConnectionRetained": 4134,

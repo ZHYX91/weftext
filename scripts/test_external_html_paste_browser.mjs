@@ -1,4 +1,4 @@
-import { workspaceMode } from './_workspace_browser.mjs';
+import { workspaceCommand, workspaceMode } from './_workspace_browser.mjs';
 import { spawnServe, serveReady, stopServe, stringifyServeJson } from './_cli_serve.mjs';
 import { createdDocument } from './_creation_result.mjs';
 // External browser HTML producer: native copy and trusted default paste, without
@@ -70,9 +70,42 @@ try {
   await page.goto(frontend + (hosted ? '/hosted.html' : '/#token=' + token));
   if (hosted) { await page.getByLabel('访问凭据', { exact: true }).fill(hostedToken); await click('连接'); await page.getByRole('button', { name: '外部粘贴文档', exact: true }).waitFor(); await page.waitForLoadState('networkidle'); await click('外部粘贴文档'); await page.locator('#source .cm-content[contenteditable=true]').waitFor(); }
   await verifySource(initial);
+  if (dev) {
+    const envelope = await page.evaluate(async () => {
+      const { parseHTMLTable } = await import('/src/table-clipboard.ts');
+      const table = '<table><tr><td>甲<br>乙</td></tr></table>';
+      const text = html => { const parsed = parseHTMLTable(html); return { text: parsed.cells[0].text, losses: parsed.losses.length }; };
+      const accepted = [
+        text(table),
+        text(' <!--StartFragment--><div><span>' + table + '</span></div><!--EndFragment--> '),
+        text(table + '<br class="Apple-interchange-newline">'),
+        text('<html><head><meta name="Generator" content="Microsoft Excel"><style>td {color: red}</style></head><body><!--StartFragment-->' + table + '<!--EndFragment--></body></html>'),
+        text('<div class="WordSection1" style="page: WordSection1">' + table + '</div>'),
+      ];
+      const mixed = [
+        '<br>' + table + '<hr>',
+        '<br class="Apple-interchange-newline">' + table,
+        table + '<br class="Apple-interchange-newline" id="extra">',
+        '<ol><li></li></ol>' + table,
+        '&nbsp;' + table,
+        '<div><div>' + table + '</div><meter value="0.5"></meter></div>',
+        '<blockquote>' + table + '</blockquote>',
+        '<div role="note">' + table + '</div>',
+        '<div style="display: list-item">' + table + '</div>',
+        '<div style="content: \'extra\'">' + table + '</div>',
+      ];
+      return { accepted, refused: mixed.map(html => {
+        try { parseHTMLTable(html); return ''; }
+        catch (error) { return error.message; }
+      }) };
+    });
+    assert.deepEqual(envelope.accepted, [0, 0, 0, 1, 1].map(losses => ({ text: '甲\n乙', losses })));
+    for (const reason of envelope.refused) assert.match(reason, /请只复制表格范围/);
+    result.cases.push('The inert parser preserves solitary tables, formatting notices and line breaks without accepting visible siblings or semantic wrappers.');
+  }
   await page.evaluate(() => { window.__externalPasteEvents = []; document.addEventListener('paste', event => window.__externalPasteEvents.push({ trusted: event.isTrusted, types: [...event.clipboardData.types], html: event.clipboardData.getData('text/html'), text: event.clipboardData.getData('text/plain') }), true); });
   const producer = await context.newPage();
-  await producer.goto('data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><title>Owned external HTML table</title><table id="external"><tr><td colspan="2">外部甲<br>外部乙</td></tr><tr><td>重复</td><td></td></tr></table>'));
+  await producer.goto('data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><title>Owned external HTML table</title><div id="mixed"><br><table id="external"><tr><td colspan="2">外部甲<br>外部乙</td></tr><tr><td>重复</td><td></td></tr></table><hr></div>'));
   await producer.evaluate(() => { const range = document.createRange(); range.selectNode(document.querySelector('table')); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); window.__copyEvents = []; document.addEventListener('copy', event => window.__copyEvents.push({ trusted: event.isTrusted }), true); });
   await producer.keyboard.press('Control+c');
   result.producer = { url: producer.url(), copyEvents: await producer.evaluate(() => window.__copyEvents) };
@@ -97,9 +130,33 @@ try {
   await page.locator(sourceSelector).press('Control+z'); await verifySource(initial);
   await page.locator(sourceSelector).press('Control+Shift+Z'); await verifySource(pasted);
   result.cases.push('One native paste preserves merged cells, line breaks, empty values and untouched cells; one Undo/Redo restores the exact Draft.');
+  await producer.bringToFront();
+  await producer.evaluate(() => { const range = document.createRange(); range.selectNode(document.querySelector('#mixed')); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); });
+  await producer.keyboard.press('Control+c');
+  await page.bringToFront(); await target(); await surface().getByRole('grid').press('Control+v');
+  await surface().getByRole('alert').filter({ hasText: '请只复制表格范围' }).waitFor();
+  assert.equal(await page.getByRole('dialog', { name: '粘贴表格范围', exact: true }).count(), 0);
+  await verifySource(pasted);
+  await page.locator(sourceSelector).press('Control+End');
+  await mode('可视编辑');
+  await workspaceCommand(page, 'insert', '插入剪贴板表格');
+  const insert = page.getByRole('dialog', { name: '插入剪贴板表格', exact: true });
+  const input = insert.getByLabel('待插入的表格输入', { exact: true });
+  await input.press('Control+v');
+  await insert.getByText('请只复制表格范围', { exact: false }).waitFor();
+  const captured = await input.inputValue();
+  assert.match(captured, /<br[\s/>]/i); assert.match(captured, /<hr[\s/>]/i);
+  await insert.getByRole('button', { name: '插入表格', exact: true }).click();
+  await insert.getByText('请先修正表格输入', { exact: false }).waitFor();
+  assert.equal(await input.inputValue(), captured);
+  await insert.getByRole('button', { name: '取消', exact: true }).click();
+  await verifySource(pasted);
+  await page.locator(sourceSelector).press('Control+z'); await verifySource(initial);
+  result.cases.push('Both table entry points refuse the same real mixed clipboard; the insertion dialog retains the entire original HTML and the Draft and its Undo remain unchanged.');
   result.pasteEvents = await page.evaluate(() => window.__externalPasteEvents);
-  assert.equal(result.pasteEvents.length, 2);
+  assert.equal(result.pasteEvents.length, 4);
   for (const event of result.pasteEvents) { assert.equal(event.trusted, true); assert.ok(event.types.includes('text/html')); assert.match(event.html, /colspan="2"/); assert.match(event.html, /外部甲/); }
+  for (const event of result.pasteEvents.slice(2)) assert.match(event.html, /<hr[\s/>]/i);
   assert.equal(await readFile(doc.path, 'utf8'), initial); assert.deepEqual(result.pageErrors, []);
   result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); if (page) { await page.screenshot({ path: path.join(out, 'failure.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-ui.txt'), await page.locator('body').innerText().catch(() => 'unavailable')); } throw error;
