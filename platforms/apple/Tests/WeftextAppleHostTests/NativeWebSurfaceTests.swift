@@ -115,6 +115,7 @@ private final class HostedFixture {
     private let window: NSWindow
     private let root: NSViewController
     #elseif os(iOS)
+    private static var startedTrustedEntry = false
     private let window: UIWindow
     private let root: UIViewController
     #endif
@@ -171,6 +172,20 @@ private final class HostedFixture {
         // Key/app/scene state is diagnostic: the XCTest runner may own the key window.
         return !window.isHidden && window.alpha > 0
         #endif
+    }
+
+    func loadTrustedEntry() throws -> TimeInterval {
+        try surface.loadTrustedDocument()
+        #if os(iOS)
+        if !Self.startedTrustedEntry {
+            // The first real Simulator navigation launches the WebKit processes.
+            // Keep its deadline separate from the window, callbacks, and later documents.
+            Self.startedTrustedEntry = true
+            print(Self.snapshot(surface, phase: "first-simulator-trusted-entry-requested"))
+            return ProcessInfo.processInfo.systemUptime + 40
+        }
+        #endif
+        return readinessDeadline
     }
 
     static func snapshot(_ surface: NativeWebSurface, phase: String) -> String {
@@ -263,8 +278,8 @@ final class NativeWebSurfaceTests: XCTestCase {
         let surface = fixture.surface
         do {
             try await until("visible native test host", deadline: fixture.readinessDeadline) { _ in fixture.isReady }
-            try surface.loadTrustedDocument()
-            try await requireTrustedPage(fixture)
+            let deadline = try fixture.loadTrustedEntry()
+            try await requireTrustedPage(fixture, deadline: deadline)
         } catch {
             print(HostedFixture.snapshot(surface, phase: "ready-failed: \(error)"))
             throw error
@@ -272,14 +287,14 @@ final class NativeWebSurfaceTests: XCTestCase {
     }
 
     @MainActor
-    private func requireTrustedPage(_ fixture: HostedFixture) async throws {
+    private func requireTrustedPage(_ fixture: HostedFixture, deadline: TimeInterval) async throws {
         let surface = fixture.surface
-        try await until("trusted navigation completion", deadline: fixture.readinessDeadline) { _ in
+        try await until("trusted navigation completion", deadline: deadline) { _ in
             if case .failed(let failure) = surface.loadState { throw failure }
             return surface.loadState == .finished && surface.webView.url == AppleAppOrigin.entry
                 && !surface.webView.isLoading && surface.webView.estimatedProgress >= 1
         }
-        try await until("trusted entry readiness", deadline: fixture.readinessDeadline) { deadline in
+        try await until("trusted entry readiness", deadline: deadline) { deadline in
             try await self.javascript("return document.readyState === 'complete' && typeof window.weftextNative === 'object';",
                                       in: surface, phase: "trusted-ready", deadline: deadline) as? Bool == true
         }
@@ -395,13 +410,13 @@ final class NativeWebSurfaceTests: XCTestCase {
         let surface = fixture.surface
         defer { host.finishPending(); fixture.close() }
         try await until("visible fresh native test host", deadline: fixture.readinessDeadline) { _ in fixture.isReady }
-        try surface.loadTrustedDocument()
+        let deadline = try fixture.loadTrustedEntry()
         let replacement = try XCTUnwrap(surface.trustedNavigation)
         XCTAssertFalse(replacement === original)
         surface.webView(surface.webView, didFail: original, withError: NSError(domain: "WeftextTests.Navigation", code: 17))
         XCTAssertTrue(surface.trustedNavigation === replacement)
         do {
-            try await requireTrustedPage(fixture)
+            try await requireTrustedPage(fixture, deadline: deadline)
         } catch {
             print(HostedFixture.snapshot(surface, phase: "fresh-trusted-entry-failed: \(error)"))
             throw error
