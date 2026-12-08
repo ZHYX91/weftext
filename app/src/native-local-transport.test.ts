@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "./api-error";
-import { isLinuxControlledViewer, nativeLocalTransport } from "./native-local-transport";
+import { isAppleSettledProfileEntry, isLinuxControlledViewer, isMacOSSettledProfileResponse, nativeLocalTransport } from "./native-local-transport";
 import { submitOriginal, TerminatedAttempt } from "./original-operation";
 
 const owner = {
@@ -72,6 +72,35 @@ test("only the exact top-level bundled port opts into the Linux read-only view",
     assert.equal(isLinuxControlledViewer(view), false);
     Object.assign(view, { top: view, location: new URL("http://127.0.0.1:3000/index.html") });
     assert.equal(isLinuxControlledViewer(view), false);
+});
+
+test("the Apple settled-profile entry requires an exact Capabilities-only bundle binding and response", async () => {
+    const bootstrap = { version: "0.7.0-rc.11", platform: "macos", initialDocument: null, initialDocumentError: null, recoveries: [], capabilities: {
+        ordinaryFiles: false, folderNodes: false, sourceEditing: false, boundedRichEditing: false, nativeTypst: false,
+        serverSync: false, officeExport: false, localNoteTimeline: false, embeddedQueryViews: false,
+    } };
+    const localContract = { ...nativeContract, calls: [nativeContract.calls[0]] };
+    const requests: string[] = [];
+    const port = { localContract, call(wire: string) {
+        const request = JSON.parse(Buffer.from(wire, "base64").toString("utf-8")) as Request;
+        requests.push(request.kind);
+        return encoded(JSON.stringify(envelope(request, JSON.stringify(bootstrap))));
+    } };
+    await nativeWindow(apple, { weftextNative: port }, async ({ api }) => {
+        assert.equal(isAppleSettledProfileEntry(), true);
+        assert.deepEqual(requests, []);
+        assert.equal(isMacOSSettledProfileResponse(await api("/api/bootstrap")), true);
+        assert.deepEqual(requests, ["capabilities"]);
+    });
+    for (const [address, bridge] of [[apple, { ...port, localContract: nativeContract }],
+        [apple, { ...port, viewerRole: "linuxControlledReadOnly" }], ["https://example.test/index.html", port]] as const) {
+        const view = { location: new URL(address), weftextNative: bridge } as unknown as Window;
+        Object.assign(view, { top: view });
+        assert.equal(isAppleSettledProfileEntry(view), false);
+    }
+    assert.equal(isMacOSSettledProfileResponse({ ...bootstrap, platform: "ios" }), false);
+    assert.equal(isMacOSSettledProfileResponse({ ...bootstrap, capabilities: { ...bootstrap.capabilities, sourceEditing: true } }), false);
+    assert.equal(isMacOSSettledProfileResponse({ ...bootstrap, initialDocument: {} }), false);
 });
 
 test("native call availability checks the verified binding and the exact path, kind and method", async () => {

@@ -47,6 +47,14 @@ async function observe(target) {
   // off-screen view must not switch mode, edit source or create a new request.
   await target.addInitScript(() => {
     const views = new Map();
+    const notices = new Set();
+    new MutationObserver(() => {
+      for (const toast of document.querySelectorAll('.toast-host [role="alert"], .toast-host [role="status"], .toast-host > *')) {
+        const text = toast.textContent?.trim();
+        if (text) notices.add(text);
+      }
+    }).observe(document, { childList: true, subtree: true });
+    window.weftextAcceptanceNotices = () => [...notices];
     const remember = () => {
       const sessionId = document.querySelector('.workspace-ribbon .document-controls[data-document-owner]')?.dataset.documentOwner;
       const content = document.querySelector('.source-host .cm-content');
@@ -224,7 +232,8 @@ const expectSource = async (value, hosted = false) => until(async () => { assert
 
 const query = label => page.locator(`.embedded-query[data-query-label=${JSON.stringify(label)}]`);
 
-async function more(label) { const details = query(label).locator('.embedded-query-more'); if (!await details.evaluate(element => element.open)) await details.locator('summary').click(); }
+const authorQueryMenu = '.embedded-query-heading > .embedded-query-more';
+async function more(label) { const details = query(label).locator(authorQueryMenu); if (!await details.evaluate(element => element.open)) await details.locator('summary').click(); }
 
 const pass = text => { result.cases.push(text); console.log('PASS', text); };
 
@@ -281,11 +290,41 @@ try {
 
   const taskDocs=[]; phase='fixture-seed';
 
-  for (const [name,status,due] of [['任务甲','open','2026-10-19'],['任务乙','open','2026-10-20'],['任务丙','done',null]]) { const doc=createdDocument(await api('/api/note/create',{root,parent:root,name,operationId:randomUUID()})), date=due ? `, due: datetime(year: ${due.slice(0,4)}, month: ${Number(due.slice(5,7))}, day: ${Number(due.slice(8,10))})` : ''; const native=`#metadata((id: "${doc.nodeId}", types: ("task",), status: "${status}"${date})) <weftext>\n#set document(title: "${name}")\n#title()\n\n正文保留😀\n`; await api('/api/save',{sessionId:doc.sessionId,baseId:doc.baseId,source:native,operationId:randomUUID()}); taskDocs.push({...doc,source:native}); }
+  for (const [name,status,due] of [['任务甲','open','2026-10-19'],['任务乙','open','2026-10-20'],['任务丙','done',null]]) { const doc=createdDocument(await api('/api/note/create',{root,parent:root,name,operationId:randomUUID()})), date=due ? `, due: datetime(year: ${due.slice(0,4)}, month: ${Number(due.slice(5,7))}, day: ${Number(due.slice(8,10))})` : ''; const native=`#metadata((id: "${doc.nodeId}", types: ("task",), status: "${status}"${date})) <weftext>\n#set document(title: "${name}")\n#title()\n\n正文保留😀\n`; await api('/api/save',{sessionId:doc.sessionId,baseId:doc.baseId,source:native,operationId:randomUUID()}); taskDocs.push({...doc,name,source:native}); }
 
   const discovered=await api('/api/query/embedded/discover',{sessionId:rootDoc.sessionId,source:original,serial:0}), tasks=discovered.occurrences.find(item=>item.plan.types.includes('task')), events=discovered.occurrences.find(item=>item.plan.types.includes('event'));
 
-  await click('刷新结果',query(tasks.label)); await until(()=>query(tasks.label).locator('tbody tr').count().then(count=>count===3)); await until(()=>query(events.label).innerText().then(text=>/没有找到匹配结果/.test(text)));
+  await click('刷新结果',query(tasks.label)); await until(()=>query(tasks.label).locator('tbody tr').count().then(count=>count===3));
+  await query(events.label).getByText('已纳管冻结快照范围内的完整空结果；当前性未持续确认。',{exact:true}).waitFor();
+
+  phase='local';
+  const taskRows = query(tasks.label).locator('tbody tr .project-query-row-actions > button:first-child');
+  const [firstTitle, secondTitle] = await taskRows.allTextContents();
+  const preview = page.locator('dialog.project-query-peek');
+  const opens = result.previewOpenRequests = [];
+  const trackPreviewOpen = response => {
+    if (new URL(response.url()).pathname !== '/api/data/open') return;
+    opens.push({ target: response.request().postDataJSON()?.entityKey, status: response.status() });
+  };
+  page.on('response',trackPreviewOpen);
+  await taskRows.first().press('Enter');
+  await preview.getByRole('heading',{name:firstTitle,exact:true}).waitFor();
+  assert.equal(await preview.getByRole('button',{name:'上一条结果',exact:true}).isDisabled(),true);
+  await click('下一条结果',preview);
+  await preview.getByRole('heading',{name:secondTitle,exact:true}).waitFor();
+  await preview.getByText('笔记源码',{exact:true}).click();
+  assert.equal(await preview.locator('pre').textContent(),taskDocs.find(doc=>doc.name===secondTitle).source);
+  await click('上一条结果',preview);
+  await preview.getByRole('heading',{name:firstTitle,exact:true}).waitFor();
+  await page.keyboard.press('Escape'); await preview.waitFor({state:'detached'});
+  page.off('response',trackPreviewOpen);
+  assert.deepEqual(opens,[firstTitle,secondTitle,firstTitle].map(name=>{
+    const note=taskDocs.find(doc=>doc.name===name);
+    return { target:`weftext-node://${note.workspaceId}/${note.nodeId}`,status:200 };
+  }));
+  assert.equal(await taskRows.first().evaluate(button=>document.activeElement===button),true);
+  await expectSource(original); assert.equal(await readOwned(rootPath),original);
+  pass('Continuous embedded Query preview reopens each exact Core note and returns focus to the original result without changing the author draft.');
 
   phase='local'; const personal=query(tasks.label).locator('.embedded-query-view'); await personal.locator('summary').click(); await personal.getByLabel('此查询的个人视图').selectOption('board'); await until(()=>query(tasks.label).locator('.embedded-query-card').count().then(count=>count===3)); assert.equal(await query(tasks.label).locator('.embedded-query-lane').count(),2);
 
@@ -303,7 +342,10 @@ try {
 
   await more(first.label); await click('移除此处 Query',query(first.label)); dialog=page.getByRole('dialog',{name:'移除此处 Query',exact:true}); await click('取消',dialog); await expectSource(original); await more(first.label); await click('移除此处 Query',query(first.label)); dialog=page.getByRole('dialog',{name:'移除此处 Query',exact:true}); await click('确认移除此处',dialog); const removed=original.slice(0,first.range.utf16From)+original.slice(first.range.utf16To); await expectSource(removed); await undo(original); pass('Keyboard-equivalent reorder and confirmed removal preserve exact neighbouring source, cancel safely and each use one Undo.');
 
-  await until(()=>query(tasks.label).getByRole('button',{name:'任务甲',exact:true}).count().then(count=>count===1)); await click('任务甲',query(tasks.label)); await expectSource(taskDocs[0].source); await page.waitForFunction(()=>document.querySelector('.status-right')?.textContent.includes('草稿预览已更新')); await workspaceMode(page, '可视编辑'); await until(async()=>await page.getByRole('button',{name:'可视编辑',exact:true}).getAttribute('aria-pressed')==='true'); await page.waitForFunction(()=>document.querySelector('.status-right')?.textContent.includes('草稿预览已更新')); await workspaceCommand(page, 'knowledge', '属性'); const properties=page.getByRole('complementary',{name:'笔记属性',exact:true}), due=properties.locator('.data-property').filter({has:page.getByRole('heading',{name:'截止日期',exact:true})});
+  await until(()=>query(tasks.label).getByRole('button',{name:'任务甲',exact:true}).count().then(count=>count===1)); await click('任务甲',query(tasks.label));
+  await until(async()=>await preview.isVisible() || (await source())===taskDocs[0].source);
+  if (await preview.isVisible()) await click('在标签页中打开笔记',preview);
+  await expectSource(taskDocs[0].source); await page.waitForFunction(()=>document.querySelector('.status-right')?.textContent.includes('草稿预览已更新')); await workspaceMode(page, '可视编辑'); await until(async()=>await page.getByRole('button',{name:'可视编辑',exact:true}).getAttribute('aria-pressed')==='true'); await page.waitForFunction(()=>document.querySelector('.status-right')?.textContent.includes('草稿预览已更新')); await workspaceCommand(page, 'knowledge', '属性'); const properties=page.getByRole('complementary',{name:'笔记属性',exact:true}), due=properties.locator('.data-property').filter({has:page.getByRole('heading',{name:'截止日期',exact:true})});
 
   await due.getByLabel('截止日期',{exact:true}).fill('2026-'); phase='property-refusal'; await click('应用到草稿',due); await expectSource(taskDocs[0].source); await click('刷新',properties.locator('.data-panel-heading')); await until(()=>due.getByLabel('截止日期',{exact:true}).inputValue().then(value=>value==='2026-')); assert.equal(await readOwned(taskDocs[0].path),taskDocs[0].source);
 
@@ -342,9 +384,42 @@ try {
 
   await click('把这个属性的修改应用到草稿',statusField); dialog=page.locator('dialog.data-confirm-dialog'); await click('应用到草稿',dialog); await until(async()=> (await source()).includes('status: "done"')); assert.equal(await readOwned(taskDocs[0].path),taskDocs[0].source); await undo(taskDocs[0].source); await click('返回',page.getByRole('navigation',{name:'日常导航与命令'})); await until(()=>page.locator('.embedded-query').count().then(n=>n===2)); await expectSource(original); await workspaceCommand(page, 'knowledge', '查询与视图'); pass('A typed direct result-field edit reopens its exact real owner, confirms independently, retains input on cancel and changes only that owner Draft with one Undo.');
 
-  phase='call-edits'; await command('插入内嵌 Query'); dialog=page.getByRole('dialog',{name:'插入内嵌 Query',exact:true}); await dialog.getByLabel('查询名称',{exact:true}).fill('共享UI'); await dialog.getByLabel('查询来源').selectOption('call'); await dialog.getByLabel('定义归属笔记').selectOption(`weftext-node://${rootDoc.workspaceId}/${rootDoc.nodeId}`); await click('读取所选笔记的保存定义',dialog); await until(()=>dialog.getByLabel('复用的保存定义').locator('option').count().then(n=>n===2)); await dialog.getByLabel('复用的保存定义').selectOption(tasks.key); await dialog.getByLabel('复用定义版本方式').selectOption('pinned'); const pinnedRevision=await dialog.getByLabel('复用定义准确固定版本').inputValue(); assert.ok(pinnedRevision); await click('插入查询',dialog); await until(()=>query('weftext-query-共享UI').count().then(n=>n===1)); const withCall=await source(); assert.ok(withCall.includes(tasks.range.raw)&&withCall.includes(events.range.raw)); assert.equal(await readOwned(rootPath),original); await saveAuthor(withCall); await workspaceMode(page, '可视编辑'); const callQuery=query('weftext-query-共享UI'); await click('刷新结果',callQuery); await until(()=>callQuery.locator('tbody tr').count().then(n=>n===3)); await click('查询构建器',callQuery); builder=callQuery.locator('.embedded-query-builder'); await builder.getByLabel('调用定义版本方式').selectOption('current'); await click('应用查询修改',builder); await until(async()=> (await source())!==withCall); assert.equal(await readOwned(rootPath),withCall); await undo(withCall); await undo(original); await saveAuthor(original); pass('Actual shared-definition insertion selects the exact owner/key and pinned revision, normal Save admits the call, current/pinned editing affects only that call, and Undo restores both exact author definitions.');
+  phase='call-edits';
+  await workspaceMode(page,'源码');
+  await page.locator('.source-host .cm-content[contenteditable=true]').press('ControlOrMeta+End');
+  await command('插入内嵌 Query');
+  dialog=page.getByRole('dialog',{name:'插入内嵌 Query',exact:true});
+  await dialog.getByLabel('查询名称',{exact:true}).fill('共享UI');
+  await dialog.getByLabel('查询来源').selectOption('call');
+  await dialog.getByLabel('定义归属笔记').selectOption(`weftext-node://${rootDoc.workspaceId}/${rootDoc.nodeId}`);
+  await click('读取所选笔记的保存定义',dialog);
+  await until(()=>dialog.getByLabel('复用的保存定义').locator('option').count().then(n=>n===2));
+  await dialog.getByLabel('复用的保存定义').selectOption(tasks.key);
+  await dialog.getByLabel('复用定义版本方式').selectOption('pinned');
+  const pinnedRevision=await dialog.getByLabel('复用定义准确固定版本').inputValue();
+  assert.ok(pinnedRevision);
+  await click('插入查询',dialog);
+  await until(async()=> (await source()).includes('weftext-query-共享UI'));
+  const withCall=await source();
+  assert.ok(withCall.includes(tasks.range.raw)&&withCall.includes(events.range.raw));
+  assert.equal(await readOwned(rootPath),original);
+  await saveAuthor(withCall);
+  await workspaceMode(page,'可视编辑');
+  const callQuery=query('weftext-query-共享UI');
+  await click('刷新结果',callQuery);
+  await until(()=>callQuery.locator('tbody tr').count().then(n=>n===3));
+  await click('查询构建器',callQuery);
+  builder=callQuery.locator('.embedded-query-builder');
+  await builder.getByLabel('调用定义版本方式').selectOption('current');
+  await click('应用查询修改',builder);
+  await until(async()=> (await source())!==withCall);
+  assert.equal(await readOwned(rootPath),withCall);
+  await undo(withCall);
+  await undo(original);
+  await saveAuthor(original);
+  pass('Actual shared-definition insertion selects the exact owner/key and pinned revision, normal Save admits the call, current/pinned editing affects only that call, and Undo restores both exact author definitions.');
 
-  await workspaceMode(page, '阅读'); assert.equal(await page.locator('.embedded-query-more').count(),0); assert.equal(await page.locator('.embedded-query-builder').count(),0); await expectSource(original); await page.screenshot({path:path.join(out,'local-queries.png'),fullPage:true});
+  await workspaceMode(page, '阅读'); assert.equal(await page.locator(authorQueryMenu).count(),0); assert.equal(await page.locator('.embedded-query-builder').count(),0); await expectSource(original); await page.screenshot({path:path.join(out,'local-queries.png'),fullPage:true});
 
   await page.close(); await vite?.close(); vite=undefined; await stop();
 
@@ -361,7 +436,7 @@ try {
   const policy=await api('/api/hosted/admin/policy',undefined,'admin'), users=structuredClone(policy.users); users.alice.grants={}; phase='revoked'; await api('/api/hosted/admin/policy',{expectedGeneration:policy.generation,users},'admin');
   // Revocation polling may already have retired the authenticated workspace.
   // Wait for the original clearing facts instead of clicking its hidden toolbar.
-  await until(()=>page.locator('#source .cm-content').count().then(count=>count===0)); assert.equal(await page.locator('.embedded-query-more').count(),0);
+  await until(()=>page.locator('#source .cm-content').count().then(count=>count===0)); assert.equal(await page.locator(authorQueryMenu).count(),0);
   if (await page.getByLabel('访问凭据',{exact:true}).isVisible()) { assert.equal(await page.locator('#workspace').isHidden(),true); result.revocationExitObserved=true; }
   else await workspaceCommand(page, 'file', '退出并清除本页缓存');
 
@@ -381,7 +456,7 @@ try {
   await readerTask.waitFor({state:'visible'});
   await workspaceCommand(page, 'knowledge', '查询'); const readerQuery=page.getByRole('region',{name:'托管高级查询',exact:true}); await readerQuery.waitFor({state:'visible'}); await readerQuery.getByRole('heading',{name:'托管高级 Query',exact:true}).waitFor({state:'visible'}); await readerQuery.getByLabel('查询对象 Task0',{exact:true}).waitFor({state:'visible'});
   await click('运行托管高级查询',readerQuery); const readerResult=readerQuery.getByRole('table',{name:'托管高级查询冻结结果',exact:true}); await readerResult.waitFor({state:'visible'}); await readerResult.getByRole('row').nth(1).waitFor({state:'visible'});
-  assert.equal(await page.locator('.embedded-query-more').count(),0); assert.equal(await page.locator('.embedded-query-builder').count(),0); assert.equal(await page.getByRole('button',{name:/独立字段权限/}).count(),0); await page.screenshot({path:path.join(out,'hosted-reader.png'),fullPage:true}); pass('Revocation clears retained query editors/data, and a reader gains neither source arrangement nor independent result-field writers.');
+  assert.equal(await page.locator(authorQueryMenu).count(),0); assert.equal(await page.locator('.embedded-query-builder').count(),0); assert.equal(await page.getByRole('button',{name:/独立字段权限/}).count(),0); await page.screenshot({path:path.join(out,'hosted-reader.png'),fullPage:true}); pass('Revocation clears retained query editors/data, and a reader gains neither source arrangement nor independent result-field writers.');
 
   await finishObservations(); result.queryCancellationWire=Object.fromEntries(runWire); result.expectedHttpErrors=[]; result.unexpectedHttpErrors=[];
 
@@ -393,6 +468,6 @@ try {
 
   assert.deepEqual(result.pageErrors,[]); assert.deepEqual(result.observerErrors??[],[]); assert.deepEqual(result.unexpectedHttpErrors,[]); result.completed=true;
 
-} catch(error) { result.failure=String(error.stack??error); if(page&&!page.isClosed()) result.failureToasts=await page.locator('.toast-host').innerText().catch(()=>''); if(page&&!page.isClosed()){await page.screenshot({path:path.join(out,'failure.png'),fullPage:true}).catch(()=>{});await writeFile(path.join(out,'failure.html'),await page.content().catch(()=>''));} throw error; }
+} catch(error) { result.failure=String(error.stack??error); if(page&&!page.isClosed()) result.failureToasts=await page.evaluate(()=>window.weftextAcceptanceNotices?.()??[]).catch(()=>[]); if(page&&!page.isClosed()){await page.screenshot({path:path.join(out,'failure.png'),fullPage:true}).catch(()=>{});await writeFile(path.join(out,'failure.html'),await page.content().catch(()=>''));} throw error; }
 
 finally { await browser?.close(); await vite?.close(); await stop(); await writeFile(path.join(out,'results.json'),stringifyServeJson(result, 2)); await writeFile(path.join(out,'server.stderr.log'),stderr); console.log(JSON.stringify({out,completed:result.completed,cases:result.cases.length,failure:result.failure})); }

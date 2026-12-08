@@ -1,7 +1,10 @@
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
-import type { InventoryEntry } from "./types";
+import type { Inventory, InventoryEntry } from "./types";
 import { canonicalNodeSources } from "./file-tree";
+import { quoteTypstString } from "./links";
+import { captureNotes } from "./section-capture";
+import { encodeLiteral } from "./session";
 export type ContentSort = "name" | "path" | "authored";
 export type ContentsSection = "nodes" | "album" | "files";
 export interface ContentsSectionPreference { collapsed: boolean; limit: number; scroll: number }
@@ -49,6 +52,41 @@ export function directContentsEntries(entries: readonly InventoryEntry[], folder
         const source = canonical.get(normalizeContentsPath(entry.path));
         return source?.title ? { ...entry, title: source.title } : entry;
     });
+}
+export function selectedContentsNoteIds(inventory: Inventory, entries: readonly InventoryEntry[], paths: ReadonlySet<string>): string[] {
+    if (!inventory.workspaceId || !inventory.complete)
+        return [];
+    const selectable = new Map(entries.map(entry => [entry.path, entry]));
+    const canonical = canonicalNodeSources(inventory.entries);
+    const admitted = new Map(captureNotes(inventory).map(entry => [entry.nodeId, entry]));
+    const selected = new Set<string>();
+    for (const path of paths) {
+        const entry = selectable.get(path);
+        if (!entry)
+            continue;
+        const note = entry.kind === "directory" ? canonical.get(normalizeContentsPath(entry.path)) : entry;
+        if (note?.nodeId && admitted.get(note.nodeId)?.path === note.path
+            && (entry.kind !== "directory" || note.parentPath === entry.path))
+            selected.add(note.nodeId);
+    }
+    return [...selected];
+}
+
+/** Only a fresh complete inventory may confirm the original stable selection. */
+export function contentsTypstReferences(original: Inventory, fresh: Inventory, selected: readonly string[]): string[] | null {
+    if (!original.workspaceId || !fresh.complete || fresh.workspaceId !== original.workspaceId || fresh.root !== original.root || !selected.length)
+        return null;
+    const byId = new Map(captureNotes(fresh).map(entry => [entry.nodeId, entry]));
+    const references: string[] = [];
+    for (const id of selected) {
+        const note = byId.get(id);
+        if (!note)
+            return null;
+        const address = quoteTypstString(`weftext-node://${original.workspaceId}/${id}`);
+        const label = (note.title || note.name).replace(/\s+/gu, " ").trim() || note.name;
+        references.push(`#link(${address})[${encodeLiteral(label)}]`);
+    }
+    return references;
 }
 /** Preferences belong to an exact library and browsing folder, including ordinary folders. */
 export function contentsPreferenceKey(root: string, workspaceId: string | undefined, folder: string): string {

@@ -31,7 +31,7 @@ function fixture() {
     const source = readFileSync(new URL("./knowledge-panel.ts", import.meta.url), "utf8")
         .replace("assertCloseReady, freezeForClose, thawAfterClose,", "assertCloseReady, freezeForClose, thawAfterClose, testPerform: perform, testInspect: inspectPreparation, testInspectPending: inspectPending, testStrict: () => refresh(true), testPending: () => pendingPlan, testRetry: () => perform(pendingPreparation.title, pendingPreparation.intent, pendingPreparation), testDiscard: discardAuthorProposals,");
     const exports: Record<string, any> = {};
-    class View { clear() {} render() {} closePreviews() {} assertCloseReady() {} freezeForClose() { return true; } thawAfterClose() {} }
+    class View { clear() {} render() {} closePreviews() {} assertCloseReady() {} freezeForClose() { return true; } thawAfterClose() {} invalidateRevisits() {} dispose() {} }
     const graphs: any[] = [];
     class Graph extends View { override render(...args: any[]) { graphs.push(args[1]); } }
     runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {

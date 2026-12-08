@@ -54547,6 +54547,14 @@
     },
     "projectRow.previousResult": {"zh-CN": "上一条结果", "en-US": "Previous result", "params": {}},
     "projectRow.nextResult": {"zh-CN": "下一条结果", "en-US": "Next result", "params": {}},
-    "periodNavigation.prepareCreation": {"zh-CN": "填写新笔记", "en-US": "Fill in new note", "params": {}}
+    "periodNavigation.prepareCreation": {"zh-CN": "填写新笔记", "en-US": "Fill in new note", "params": {}},
+    "queryView.filterLoadedTitles": {"zh-CN": "按标题筛选本次已加载结果", "en-US": "Filter loaded results by title", "params": {}},
+    "queryView.clearLoadedFilter": {"zh-CN": "清除本次筛选", "en-US": "Clear temporary filter", "params": {}},
+    "queryView.loadedFilterCount": {"zh-CN": "本次已加载的 {p1} 条结果中，有 {p0} 条符合条件。", "en-US": "{p0} of the {p1} loaded results match.", "params": {"p0": "integer", "p1": "integer"}},
+    "shell.copySelectedTypstReferences": {"zh-CN": "复制所选笔记的 Typst 引用", "en-US": "Copy Typst references to selected notes", "params": {}},
+    "shell.selectedTypstReferencesUnavailable": {"zh-CN": "目前无法从所选项目确认稳定笔记引用。", "en-US": "No stable note references can be confirmed for the selected items.", "params": {}},
+    "shell.selectedTypstReferencesCopied": {"zh-CN": "已复制 {p0} 条 Typst 引用。", "en-US": "Typst references copied: {p0}.", "params": {"p0": "integer"}},
+    "shell.appleProfileChecking": {"zh-CN": "正在检查本机资料库…", "en-US": "Checking the local library…", "params": {}},
+    "shell.appleProfileVerified": {"zh-CN": "本机资料库已验证。当前入口用于检查连接。", "en-US": "Local library verified. This screen checks the connection.", "params": {}}
   }
 }

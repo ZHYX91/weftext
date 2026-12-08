@@ -8,7 +8,7 @@ import { applySourcePatches, sourceBoundary, type SourcePatch } from "./editor";
 import { diagnosticText, fieldNames, formatNativeValue, type Cell, type DataSchema } from "./data-panel";
 import { queryPlanControls, queryCallControls } from "./query-plan-controls";
 import { queryArgumentControls } from "./query-argument-controls";
-import { initialOccurrenceView, decodeOccurrenceView, occurrenceViewControls, occurrenceProjection, renderOccurrenceCards, type OccurrenceView } from "./query-result-view";
+import { initialOccurrenceView, decodeOccurrenceView, occurrenceViewControls, occurrenceProjection, loadedTitleFilter, renderOccurrenceCards, type LoadedTitleFilter, type OccurrenceView } from "./query-result-view";
 import { QueryGroupDisclosure } from "./query-group-disclosure";
 import { directQueryField, queryResultState, queryRowLifecycle, type QueryResult, type QueryRow } from "./query-panel";
 import { parseQueryParameters, parseQueryPlan, type QueryPlan } from "./query-plan";
@@ -202,6 +202,7 @@ interface QueryPresentation {
     result?: QueryResult;
     resultBasis?: EmbeddedQueryBasis;
     resultPlan?: QueryPlan;
+    resultFilter?: LoadedTitleFilter;
     loading: boolean;
     controller?: AbortController;
     error?: UiText;
@@ -314,17 +315,22 @@ export class EmbeddedQueryController {
         this.discoveryGeneration++;
         for (const state of this.states.values()) {
             state.resultGroups.clear();
+            state.resultFilter = undefined;
             state.controller?.abort();
             state.gate.invalidate();
             state.loading = false;
         }
-        for (const [mount, association] of this.mounts)
+        for (const [mount, association] of this.mounts) {
+            if (association.occurrence && mount.querySelector(".embedded-query-result-filter"))
+                this.renderResultArea(mount, association, this.state(association.occurrence));
             this.renderStatusOnly(mount, association);
+        }
     }
     /** Host-owned execution inputs change independently of native author source. */
     runInputsChanged(): void {
         for (const state of this.states.values()) {
             state.resultGroups.clear();
+            state.resultFilter = undefined;
             state.controller?.abort();
             state.gate.invalidate();
             state.loading = false;
@@ -545,6 +551,7 @@ export class EmbeddedQueryController {
             input.oninput = () => {
                 state.parameters = input.value;
                 state.resultGroups.clear();
+                state.resultFilter = undefined;
                 state.gate.invalidate();
                 state.loading = false;
                 if (state.result) {
@@ -586,7 +593,7 @@ export class EmbeddedQueryController {
             area.append(element("p", "embedded-query-warning", state.error));
         const shown = state.result;
         if (shown)
-            this.renderResult(area, shown, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, state.resultGroups, () => {
+            this.renderResult(area, shown, state.resultPlan ?? null, sameQueryBasis(state.resultBasis ?? null, this.host.basis()), state.view, state.resultGroups, association.unique ? state.resultFilter : undefined, () => {
                 state.view.projection = occurrenceProjection(state.resultPlan ?? null, state.result?.schemaRevision);
                 delete state.view.warning;
                 const key = this.viewKey(item);
@@ -600,7 +607,13 @@ export class EmbeddedQueryController {
                 }
                 this.refreshResult(item);
             }, () => state.result === shown && !state.loading && this.current(association) && sameQueryBasis(state.resultBasis ?? null, this.host.basis()) && !this.closeFrozen,
-            () => { if (state.result === shown) shown.superseded = true; this.refreshResult(item); });
+            () => {
+                if (state.result === shown) {
+                    shown.superseded = true;
+                    state.resultFilter = undefined;
+                }
+                this.refreshResult(item);
+            });
         else
             area.append(element("p", "embedded-query-help", state.loading ? message("embeddedQuery.computing") : message("embeddedQuery.noResultYet")));
         if (state.result?.queryId && this.host.output) {
@@ -630,6 +643,7 @@ export class EmbeddedQueryController {
         const controller = new AbortController();
         state.controller = controller;
         state.loading = true;
+        state.resultFilter = undefined;
         state.error = undefined;
         this.refreshResult(item);
         try {
@@ -639,6 +653,7 @@ export class EmbeddedQueryController {
             state.result = this.host.queryResultScope === "hosted" ? decodeHostedQueryResult(result.result,true) : decodeLocalQueryResult(result.result);
             state.resultBasis = basis;
             state.resultPlan = item.plan ?? undefined;
+            state.resultFilter = { value: "" };
             state.error = undefined;
         }
         catch (error) {
@@ -656,7 +671,7 @@ export class EmbeddedQueryController {
             }
         }
     }
-    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, groups: QueryGroupDisclosure, update: () => void, current: () => boolean, changed: () => void): void {
+    private renderResult(mount: HTMLElement, result: QueryResult, plan: QueryPlan | null, definitionCurrent: boolean, view: OccurrenceView, groups: QueryGroupDisclosure, filter: LoadedTitleFilter | undefined, update: () => void, current: () => boolean, changed: () => void): void {
         const status = element("p", `embedded-query-result-state ${result.coverage} ${result.freshness}`, () => uiTextValue(queryResultState(result)) + uiTextValue((definitionCurrent ? "" : message("embeddedQuery.oldInputSuffix"))));
         status.setAttribute("role", "status");
         mount.append(status);
@@ -682,6 +697,21 @@ export class EmbeddedQueryController {
             mount.append(element("p", "embedded-query-warning", message("embeddedQuery.projectionChanged")));
             view = initialOccurrenceView();
         }
+        const rowsHost = element("div");
+        const drawRows = (rows: QueryRow[]) => {
+            const display = element("div");
+            rowsHost.replaceChildren(display);
+            this.renderResultRows(display, rows, allColumns, result, plan, definitionCurrent, view, groups, current, changed);
+        };
+        const control = filter && definitionCurrent && !result.superseded ? loadedTitleFilter(result.rows, filter, current, drawRows) : null;
+        if (control)
+            mount.append(control);
+        else
+            drawRows(result.rows);
+        mount.append(rowsHost);
+    }
+    private renderResultRows(mount: HTMLElement, rows: QueryRow[], allColumns: string[], result: QueryResult, plan: QueryPlan | null,
+        definitionCurrent: boolean, view: OccurrenceView, groups: QueryGroupDisclosure, current: () => boolean, changed: () => void): void {
         const valid = () => current() && definitionCurrent && !result.superseded && mount.isConnected;
         const previewButtons = new Map<HTMLButtonElement, QueryRow>();
         const peekSequence = async (first: HTMLButtonElement) => {
@@ -735,7 +765,7 @@ export class EmbeddedQueryController {
             return controls;
         };
         if (view.kind !== "table") {
-            renderOccurrenceCards(mount, result, view, groups, openRow, (column, row) => {
+            renderOccurrenceCards(mount, { ...result, rows }, view, groups, openRow, (column, row) => {
                 const statusField = taskRowFields(plan, row, result).find(field => field.column === column && field.id === "tasks/status");
                 const cell = row.cells[column];
                 if (!statusField || !this.host.newBoardTask || !this.host.editable() || !definitionCurrent
@@ -762,7 +792,7 @@ export class EmbeddedQueryController {
         thead.append(header);
         table.append(thead);
         const tbody = element("tbody");
-        for (const row of result.rows) {
+        for (const row of rows) {
             const tr = element("tr"), target = element("td");
             target.append(openRow(row));
             tr.append(target);

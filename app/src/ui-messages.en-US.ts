@@ -10688,5 +10688,13 @@ export const enUS: readonly string[] = [
   "Couldn’t open the library. Check that you selected the right folder, then try again.",
   "Previous result",
   "Next result",
-  "Fill in new note"
+  "Fill in new note",
+  "Filter loaded results by title",
+  "Clear temporary filter",
+  "{p0} of the {p1} loaded results match.",
+  "Copy Typst references to selected notes",
+  "No stable note references can be confirmed for the selected items.",
+  "Typst references copied: {p0}.",
+  "Checking the local library…",
+  "Local library verified. This screen checks the connection."
 ];
