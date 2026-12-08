@@ -10709,5 +10709,9 @@ export const enUS: readonly string[] = [
   "View source at the side",
   "Backlink source · {p0}",
   "The backlink’s source note could not be verified. Refresh the Relationships panel and try again.",
-  "This occurrence’s position could not be verified. The source below is the newly read saved version."
+  "This occurrence’s position could not be verified. The source below is the newly read saved version.",
+  "Reload review items and enable PDF filtering",
+  "Filter loaded items by PDF and page",
+  "There are no PDF annotations with page locations in the loaded review items.",
+  "Some PDF locations could not be verified. The filter covers only the verified review items."
 ];

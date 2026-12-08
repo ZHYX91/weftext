@@ -10710,6 +10710,10 @@ export interface MessageParamsMap {
   "knowledge.backlinkSourceTitle": { p0: string };
   "knowledge.backlinkSourceUnavailable": {  };
   "knowledge.backlinkSourceLocationUnavailable": {  };
+  "home.readReviewMaterials": {  };
+  "home.filterReviewMaterial": {  };
+  "home.noReviewMaterials": {  };
+  "home.reviewMaterialsPartial": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -10724,7 +10728,11 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "emptyReviews": 6,
     "reviewPartial": 7,
     "more": 8,
-    "refresh": 9
+    "refresh": 9,
+    "readReviewMaterials": 10709,
+    "filterReviewMaterial": 10710,
+    "noReviewMaterials": 10711,
+    "reviewMaterialsPartial": 10712
   },
   "librarySearch": {
     "title": 10,

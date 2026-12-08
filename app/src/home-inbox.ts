@@ -1,13 +1,14 @@
 import { action, ui } from "./native-value-form";
-import { disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError } from "./ui-locale";
+import { displayMessage, disposeUiTree, errorUiText, message, replaceUiChildren, setUiAttr, setUiText, UiError } from "./ui-locale";
 import type { CaptureResultIdentity } from "./capture-local";
 import type { CaptureTransport } from "./capture-draft-state";
 import type { CaptureRecoveryPreview, MountedLocalCapture } from "./capture-mount";
 
 interface InboxDraft { id: string; label: string | null; target: string | null; pending: boolean }
-export interface ReviewItem { id: string; nodeId: string; note: string; excerpt: string; kind: "suggestion" | "discussion" }
+interface ReviewMaterial { resource: string; revision: string; pageIndex: number; name: string }
+export interface ReviewItem { id: string; nodeId: string; note: string; excerpt: string; kind: "suggestion" | "discussion"; material?: ReviewMaterial }
 interface ReviewCursor { nodeId: string; annotationId: string | null }
-interface ReviewPage { items: ReviewItem[]; complete: boolean; next: ReviewCursor | null }
+interface ReviewPage { items: ReviewItem[]; complete: boolean; materialsComplete: boolean; next: ReviewCursor | null }
 interface HomePort {
     request: CaptureTransport;
     scope: {root: string; workspaceId: string} | null;
@@ -22,6 +23,14 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 function identity(value: unknown): value is string { return typeof value === "string" && value.length > 0; }
 function badPage(): never { throw new UiError(message("queryHit.changed")); }
+function reviewMaterial(value: unknown): ReviewMaterial | undefined {
+    if (!object(value) || typeof value.resource !== "string" || !/^weftext-resource:\/\/[^/#?]+\/[^/#?]+$/.test(value.resource)
+        || !identity(value.revision) || !identity(value.name) || typeof value.pageIndex !== "number"
+        || !Number.isInteger(value.pageIndex) || value.pageIndex < 0 || value.pageIndex > 0xffff_ffff)
+        return undefined;
+    return { resource: value.resource, revision: value.revision, pageIndex: value.pageIndex, name: value.name };
+}
+const materialKey = (material: ReviewMaterial): string => JSON.stringify([material.resource, material.revision, material.pageIndex]);
 function captureRows(value: unknown): InboxDraft[] {
     if (!Array.isArray(value) || value.length > 128) return badPage();
     const seen = new Set<string>();
@@ -40,12 +49,15 @@ function reviewPage(value: unknown): ReviewPage {
         if (!object(value.next) || !identity(value.next.nodeId) || value.next.annotationId !== null && !identity(value.next.annotationId)) return badPage();
         next = {nodeId: value.next.nodeId, annotationId: value.next.annotationId};
     }
+    let materialsComplete = value.materialsComplete === true;
     const items = value.items.map((row): ReviewItem => {
         if (!object(row) || !identity(row.id) || !identity(row.nodeId) || typeof row.note !== "string" ||
             typeof row.excerpt !== "string" || row.kind !== "suggestion" && row.kind !== "discussion") return badPage();
-        return {id: row.id, nodeId: row.nodeId, note: row.note, excerpt: row.excerpt, kind: row.kind};
+        const material = reviewMaterial(row.material);
+        materialsComplete &&= row.material === undefined || material !== undefined;
+        return {id: row.id, nodeId: row.nodeId, note: row.note, excerpt: row.excerpt, kind: row.kind, material};
     });
-    return {items, complete: value.complete, next};
+    return {items, complete: value.complete, materialsComplete, next};
 }
 
 /** Both lists are explicit reads. The welcome screen does no full-library scanning on startup. */
@@ -56,6 +68,59 @@ export async function showHomeInbox(kind: "capture" | "reviews", port: HomePort)
     const status = ui("p", "data-help"), list = ui("ul", "home-inbox-items");
     status.setAttribute("role", "status");
     let cursor: ReviewCursor | null = null, partial = false, busy = false, openingReview = false;
+    let includePdfMaterials = false, materialsPartial = false;
+    const materialRows: { element: HTMLElement; material?: ReviewMaterial }[] = [];
+    const filter = ui("select", "text-input"), filterStatus = ui("p", "data-help"), materialNotice = ui("p", "data-help");
+    setUiAttr(filter, "aria-label", message("home.filterReviewMaterial"));
+    filterStatus.setAttribute("role", "status");
+    materialNotice.setAttribute("role", "status");
+    filter.hidden = true;
+    filterStatus.hidden = true;
+    materialNotice.hidden = true;
+    function applyMaterialFilter(): void {
+        let count = 0;
+        for (const { element, material } of materialRows) {
+            element.hidden = !!filter.value && (!material || materialKey(material) !== filter.value);
+            if (!element.hidden) count++;
+        }
+        setUiText(filterStatus, filter.value ? displayMessage("queryView.loadedFilterCount", {p0:count,p1:materialRows.length}) : "");
+        filterStatus.hidden = !filter.value;
+    }
+    function updateMaterialOptions(): void {
+        const originalSelection = filter.value;
+        const materials = new Map<string, ReviewMaterial>();
+        for (const { material } of materialRows)
+            if (material) materials.set(materialKey(material), material);
+        const labels = new Map<string, ReviewMaterial[]>();
+        for (const material of materials.values()) {
+            const label = JSON.stringify([material.name, material.pageIndex]);
+            const matches = labels.get(label) ?? [];
+            matches.push(material);
+            labels.set(label, matches);
+        }
+        const shortIdentity = (material: ReviewMaterial) => [material.resource.split("/").at(-1)!.slice(0, 8),
+            material.revision.split(":").at(-1)!.slice(0, 8)].join(" / ");
+        const all = ui("option", "", message("selectionReview.all"));
+        all.value = "";
+        replaceUiChildren(filter, all);
+        for (const [key, material] of materials) {
+            const matches = labels.get(JSON.stringify([material.name, material.pageIndex]))!;
+            let name = material.name;
+            if (matches.length > 1) {
+                const abbreviated = shortIdentity(material);
+                const ambiguous = matches.some(other => other !== material && shortIdentity(other) === abbreviated);
+                name += " · " + (ambiguous ? [material.resource, material.revision].join(" / ") : abbreviated);
+            }
+            const option = ui("option", "", displayMessage("pdfEvidence.label", {name,page:material.pageIndex+1}));
+            option.value = key; filter.append(option);
+        }
+        filter.hidden = !materials.size;
+        filter.value = materials.has(originalSelection) ? originalSelection : "";
+        applyMaterialFilter();
+        materialNotice.hidden = !materialsPartial && materials.size > 0;
+        setUiText(materialNotice, materialsPartial ? message("home.reviewMaterialsPartial") : message("home.noReviewMaterials"));
+    }
+    filter.onchange = applyMaterialFilter;
     const seen = new Set<string>();
     const run = async (op: () => Promise<void>) => {
         if (busy) return;
@@ -65,7 +130,11 @@ export async function showHomeInbox(kind: "capture" | "reviews", port: HomePort)
         finally { busy = false; }
     };
     const load = async (append: boolean) => {
-        if (!append) { cursor = null; partial = false; seen.clear(); replaceUiChildren(list); more.hidden = true; }
+        if (!append) {
+            cursor = null; partial = false; seen.clear(); replaceUiChildren(list); more.hidden = true;
+            materialsPartial = false; materialNotice.hidden = true;
+            materialRows.length = 0; filter.value = ""; filter.hidden = true; filterStatus.hidden = true;
+        }
         setUiText(status, message("home.loading"));
         if (!port.current()) throw new UiError(message("queryHit.changed"));
         if (kind === "capture") {
@@ -84,7 +153,9 @@ export async function showHomeInbox(kind: "capture" | "reviews", port: HomePort)
             }
         } else {
             if (!port.scope) throw new UiError(message("workspaceTools.openLibraryFirst"));
-            const page = reviewPage(await port.request("/api/knowledge/review-queue", {...port.scope, after: cursor}));
+            const page = reviewPage(await port.request("/api/knowledge/review-queue", {
+                ...port.scope, after: cursor, ...(includePdfMaterials ? {includePdfMaterials:true} : {}),
+            }));
             if (!dialog.open) return;
             if (!port.current()) throw new UiError(message("queryHit.changed"));
             partial ||= !page.complete;
@@ -98,25 +169,37 @@ export async function showHomeInbox(kind: "capture" | "reviews", port: HomePort)
                         if (!port.current()) throw new UiError(message("queryHit.changed"));
                         // Keep the close participant until the original open has
                         // finished; a dismissed queue must not navigate later.
-                        openingReview = true; closeButton.disabled = true; list.inert = true;
+                        openingReview = true; closeButton.disabled = true; filter.disabled = true; list.inert = true;
                         try {
                             await port.openReview(item);
                             if (dialog.open) dialog.close();
-                        } finally { openingReview = false; closeButton.disabled = false; list.inert = false; }
+                        } finally { openingReview = false; closeButton.disabled = false; filter.disabled = false; list.inert = false; }
                     })), ui("span", "", item.note));
+                if (includePdfMaterials) materialRows.push({element:row,material:item.material});
                 list.append(row);
             }
             cursor = page.next; more.hidden = !cursor;
+            if (includePdfMaterials) {
+                materialsPartial ||= !page.materialsComplete;
+                updateMaterialOptions();
+            }
         }
         setUiText(status, partial ? message("home.reviewPartial") : list.childElementCount || cursor ? "" :
             kind === "capture" ? message("home.emptyInbox") : message("home.emptyReviews"));
     };
     const more = action(message("home.more"), () => run(() => load(true)));
     const closeButton = action(message("common.close"), () => { if (!openingReview) dialog.close(); });
+    const readMaterials = action(message("home.readReviewMaterials"), () => run(async () => {
+        includePdfMaterials = true;
+        readMaterials.hidden = true;
+        await load(false);
+    }));
     more.hidden = true;
     dialog.addEventListener("cancel", event => { if (openingReview) event.preventDefault(); });
     dialog.append(ui("h2", "", label), closeButton,
-        action(message("home.refresh"), () => run(() => load(false))), status, list, more);
+        action(message("home.refresh"), () => run(() => load(false))));
+    if (kind === "reviews") dialog.append(readMaterials, filter, filterStatus, materialNotice);
+    dialog.append(status, list, more);
     document.body.append(dialog);
     try {
         const closed = new Promise<void>(resolve => dialog.addEventListener("close", () => resolve(), {once: true}));

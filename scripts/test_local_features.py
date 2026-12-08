@@ -951,7 +951,38 @@ class LocalFeatures(unittest.TestCase):
                            'target': resource['resource'] + '#page=3'})
         self.assertEqual(missing['resourceRef'], resource['resource'])
         self.assertEqual(missing['resourceFragment']['status'], 'missing')
-        self.assertEqual(Path(doc['path']).with_name('材料 中文.pdf').read_bytes(), pdf)
+        material_path = Path(doc['path']).with_name('材料 中文.pdf')
+        self.assertEqual(material_path.read_bytes(), pdf)
+
+        for page_index, page in enumerate(resource['metadata']['pages']):
+            context = self.context(doc, serial=page_index + 3)
+            target = {'kind': 'pdfRegion', 'resource': resource['resource'],
+                      'revision': resource['revision'], 'pageIndex': page_index,
+                      'width': page['width'], 'height': page['height'], 'rotation': page['rotation'],
+                      'x': 1, 'y': 1, 'rectWidth': 10, 'rectHeight': 10}
+            receipt = self.commit(self.api('/api/knowledge/prepare', {
+                'context': context, 'operationId': uid(), 'intent': {
+                    'kind': 'annotationCreate', 'body': f'材料批注 {page_index + 1}', 'target': target,
+                },
+            }), context)
+            doc = receipt['document']
+        request = {'root': str(root), 'workspaceId': lib['workspaceId']}
+        review = '/api/knowledge/review-queue'
+        plain = self.api(review, request)
+        self.assertEqual(len(plain['items']), 2)
+        self.assertNotIn('materialsComplete', plain)
+        self.assertTrue(all('material' not in item for item in plain['items']))
+        request['includePdfMaterials'] = True
+        qualified = self.api(review, request)
+        self.assertTrue(qualified['materialsComplete'])
+        self.assertEqual({item['excerpt']: item['material'] for item in qualified['items']}, {
+            f'材料批注 {index + 1}': {'resource': resource['resource'], 'revision': resource['revision'],
+                                    'pageIndex': index, 'name': material_path.name} for index in range(2)
+        })
+        material_path.write_bytes(pdf + b'\n% externally revised\n')
+        stale = self.api(review, request)
+        self.assertFalse(stale.pop('materialsComplete'))
+        self.assertEqual(stale, plain)
 
     def test_17_registered_native_template_copies_real_resource_dependency(self):
         root, lib = self.library()
