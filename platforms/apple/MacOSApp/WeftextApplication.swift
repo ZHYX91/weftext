@@ -1,4 +1,6 @@
 import AppKit
+import CoreFoundation
+import Dispatch
 import Foundation
 import OSLog
 import WebKit
@@ -188,34 +190,62 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        NSApp.terminate(nil)
+        if !closing { NSApp.terminate(nil) }
         return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if closing { return .terminateLater }
+        guard let owner else { return .terminateNow }
+        closing = true
+        #if WEFTEXT_MACOS_APP_QUALIFICATION
+        AppQualification.observe("closeEntered")
+        #endif
         startup?.cancel()
         surface?.retire()
         surface = nil
-        guard let owner else { return .terminateNow }
-        closing = true
         showStatus(NSLocalizedString("ClosingProfile", comment: "Waiting for the original Core"))
-        Task {
-            let drained = await owner.finish()
-            if drained {
-                self.owner = nil
-                log.notice("The original Core stopped admission and drained")
-            } else {
-                log.error("The original Core did not confirm its drain; retaining the owner")
-                showStatus(NSLocalizedString("CloseUnconfirmed", comment: "Core close did not drain"))
-            }
-            closing = false
+        let drain = owner.drainCall()
+        let modalMode = RunLoop.Mode.modalPanel.rawValue
+        #if WEFTEXT_MACOS_APP_QUALIFICATION
+        let reportDrain = AppQualification.drainObserver()
+        AppQualification.observe("drainScheduled")
+        #endif
+        DispatchQueue.global(qos: .userInitiated).async {
             #if WEFTEXT_MACOS_APP_QUALIFICATION
-            AppQualification.observe("drain", ["confirmed": drained])
+            reportDrain?("drainStarted", nil)
             #endif
-            sender.reply(toApplicationShouldTerminate: drained)
+            let drained = drain()
+            #if WEFTEXT_MACOS_APP_QUALIFICATION
+            reportDrain?("drainReturned", drained)
+            #endif
+            // AppKit waits for the original reply in its modal panel run loop.
+            let loop = CFRunLoopGetMain()
+            CFRunLoopPerformBlock(loop, modalMode as CFString) {
+                MainActor.assumeIsolated {
+                    self.completeDrain(drained, owner: owner, application: sender)
+                }
+            }
+            CFRunLoopWakeUp(loop)
         }
         return .terminateLater
+    }
+
+    private func completeDrain(_ drained: Bool, owner: ApplicationOwner, application: NSApplication) {
+        if drained {
+            owner.confirmDrain()
+            self.owner = nil
+            log.notice("The original Core stopped admission and drained")
+        } else {
+            log.error("The original Core did not confirm its drain; retaining the owner")
+            showStatus(NSLocalizedString("CloseUnconfirmed", comment: "Core close did not drain"))
+        }
+        closing = false
+        #if WEFTEXT_MACOS_APP_QUALIFICATION
+        AppQualification.observe("drain", ["confirmed": drained,
+                                          "runLoopMode": RunLoop.current.currentMode?.rawValue ?? "unknown"])
+        #endif
+        application.reply(toApplicationShouldTerminate: drained)
     }
 
     private func showStatus(_ text: String) {
@@ -294,11 +324,13 @@ private final class ApplicationOwner {
         return try RustAppleHostPort(borrowing: weftext_macos_application_binding_v1(handle))
     }
 
-    func finish() async -> Bool {
-        guard let handle else { return true }
+    func drainCall() -> @Sendable () -> Bool {
+        guard let handle else { return { true } }
         let closing = ClosingHandle(value: handle)
-        let drained = await Task.detached { weftext_macos_application_close_v1(closing.value) }.value
-        if drained { self.handle = nil }
-        return drained
+        return { weftext_macos_application_close_v1(closing.value) }
+    }
+
+    func confirmDrain() {
+        handle = nil
     }
 }

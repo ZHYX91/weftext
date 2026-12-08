@@ -207,6 +207,8 @@ def exact_event(event, executable: Path, identity: str, pid=None) -> None:
 
 
 class Window:
+    DRAIN_PHASES = ("closeCommand", "closeEntered", "drainScheduled", "drainStarted", "drainReturned", "drain")
+
     def __init__(self, executable, identity, canary, run, record, label):
         self.executable, self.identity = executable, identity
         self.run, self.record, self.label = run, record, label
@@ -235,17 +237,28 @@ class Window:
             event = json.loads(line)
             exact_event(event, self.executable, self.identity, self.process.pid)
             require(event.get("event") != "failure", f"Original App reported {event.get('reason')}")
-            if event.get("event") == name:
+            event_name = event.get("event")
+            if event_name in self.DRAIN_PHASES:
+                stages = self.observed.setdefault("closeStages", {})
+                require(event_name not in stages, f"Original App repeated close stage {event_name}")
+                stages[event_name] = event
+            if event_name == name:
                 return event
         raise ValueError(f"Timed out waiting for {name} from the original App")
 
     def close(self, drain):
         self.process.stdin.write("close\n")
         self.process.stdin.flush()
+        self.observed["closeCommandSent"] = True
         if drain:
             result = self.event("drain", 30)
             self.observed["drain"] = result
             require(result.get("confirmed") is True, "The original Core did not confirm drain")
+            stages = self.observed.get("closeStages", {})
+            require(tuple(stages) == self.DRAIN_PHASES, "Original App close stages are missing or out of order")
+            require(stages["drainReturned"].get("confirmed") is True
+                    and result.get("runLoopMode") == "NSModalPanelRunLoopMode",
+                    "AppKit did not deliver the original Core drain in the termination run loop")
         require(self.process.wait(timeout=25) == 0, "The original App did not exit normally")
         self.observed["cleanExit"] = True
 
