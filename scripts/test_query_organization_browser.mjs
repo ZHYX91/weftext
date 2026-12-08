@@ -421,6 +421,56 @@ try {
 
   await workspaceMode(page, '阅读'); assert.equal(await page.locator(authorQueryMenu).count(),0); assert.equal(await page.locator('.embedded-query-builder').count(),0); await expectSource(original); await page.screenshot({path:path.join(out,'local-queries.png'),fullPage:true});
 
+  phase = 'create-from-view';
+  await workspaceCommand(page, 'knowledge', '查询与视图');
+  const queryPanel = page.locator('.query-panel');
+  await queryPanel.locator('.query-builder > summary').click();
+  await queryPanel.getByLabel('类型', { exact: true }).selectOption('tasks/task');
+  const fromView = queryPanel.getByRole('button', { name: '从此视图新建', exact: true });
+  await fromView.click();
+  const capture = page.locator('.capture-dialog[open]');
+  await capture.getByLabel('笔记类型', { exact: true }).waitFor();
+  assert.equal(await capture.getByLabel('笔记类型', { exact: true }).inputValue(), 'tasks/task');
+  assert.equal(path.resolve(await capture.getByLabel('保存位置', { exact: true }).inputValue()), root);
+  await click('关闭并保留草稿', capture);
+  assert.equal(await capture.count(), 0);
+  await assert.rejects(access(path.join(root, '从视图新任务')));
+  await fromView.click();
+  await capture.getByLabel('名称 *', { exact: true }).fill('从视图新任务');
+  const captureStatus = capture.locator('.capture-property').filter({ hasText: /^状态/ });
+  const fillField = captureStatus.getByRole('button', { name: '填写', exact: true });
+  if (await fillField.count()) await fillField.click();
+  await captureStatus.getByLabel('状态', { exact: true }).selectOption('done');
+  const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/data/capture');
+  await click('创建并打开', capture);
+  const typed = await created;
+  const typedBody = typed.request().postDataJSON();
+  assert.deepEqual(typedBody.types, ['tasks/task']);
+  assert.deepEqual(typedBody.fields['tasks/status'], { kind: 'text', value: 'done' });
+  assert.match(typedBody.formBasis.semanticDigest, /^[a-f0-9]{64}$/);
+  assert.equal(typed.status(), 200, await typed.text());
+  const typedDoc = createdDocument(await typed.json());
+  assert.match(await readOwned(typedDoc.path), /"status": "done"/);
+  await capture.getByText('已创建并打开。可继续记录下一条。', { exact: true }).waitFor();
+  await click('关闭并保留草稿', capture);
+  await fromView.click();
+  await capture.getByLabel('笔记类型', { exact: true }).selectOption('');
+  await capture.getByLabel('名称 *', { exact: true }).fill('从视图普通笔记');
+  const ordinaryCreated = page.waitForResponse(response => new URL(response.url()).pathname === '/api/data/capture');
+  await click('创建并打开', capture);
+  const ordinary = await ordinaryCreated;
+  assert.deepEqual(ordinary.request().postDataJSON().types, []);
+  assert.equal(ordinary.status(), 200, await ordinary.text());
+  const ordinaryDoc = createdDocument(await ordinary.json());
+  const ordinarySource = await readOwned(ordinaryDoc.path);
+  assert.doesNotMatch(ordinarySource, /types: \("(?:tasks\/)?task"/);
+  await capture.getByText('已创建并打开。可继续记录下一条。', { exact: true }).waitFor();
+  await click('关闭并保留草稿', capture);
+  await queryPanel.getByRole('button', {name: '查询', exact: true}).click();
+  await until(() => fromView.isVisible());
+  assert.doesNotMatch(await queryPanel.locator('.query-results').innerText(), /从视图普通笔记/);
+  pass('Capture from a live single-type view allows cancellation and changing the prefill, submits stable field and schema identities, and preserves the original filter when a note falls outside it.');
+
   await page.close(); await vite?.close(); vite=undefined; await stop();
 
   const files={Home:{path:path.basename(rootPath),title:'普通首页',editable:true},...Object.fromEntries(taskDocs.map((doc,i)=>['Task'+i,{path:path.relative(root,doc.path).replaceAll('\\','/'),title:'任务'+i,editable:true}]))};

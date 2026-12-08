@@ -102,6 +102,46 @@ try {
     assert.deepEqual(envelope.accepted, [0, 0, 0, 1, 1].map(losses => ({ text: '甲\n乙', losses })));
     for (const reason of envelope.refused) assert.match(reason, /请只复制表格范围/);
     result.cases.push('The inert parser preserves solitary tables, formatting notices and line breaks without accepting visible siblings or semantic wrappers.');
+    const headers = await page.evaluate(async () => {
+      const { parseHTMLTable } = await import('/src/table-clipboard.ts');
+      const parse = contents => parseHTMLTable('<table>' + contents + '</table>');
+      const cells = contents => parse(contents).cells.map(({ row, header, rowspan, colspan }) => [row, header, rowspan, colspan]);
+      const body = '<tbody><tr><td>甲</td><td>乙</td></tr></tbody>';
+      const header = '<tr><th scope="COL">行属</th><th>值</th></tr>';
+      const admit = [
+        cells(body),
+        cells('<thead>' + header + '</thead>' + body),
+        cells('<tbody>' + header + '<tr><td>甲</td><td>乙</td></tr></tbody>'),
+        cells('<thead><tr><th colspan="2">小计</th></tr>' + header + '</thead>' + body),
+        cells('<thead><tr><td colspan="2">说明</td></tr></thead>' + body),
+      ];
+      const refuse = [
+        '<tr><th scope="row">成因</th><td>甲</td></tr>',
+        '<thead><tr><th>成因</th><td>值</td></tr></thead>' + body,
+        '<thead>' + header + '<tr><td>组内数据</td><td>值</td></tr></thead>' + body,
+        body + '<tbody>' + header + '</tbody>',
+        '<tbody>' + header + '</tbody><tbody>' + header + '</tbody>' + body,
+        '<colgroup span="2"></colgroup><thead><tr><th scope="colgroup" colspan="2">组</th></tr>' + header + '</thead>' + body,
+        '<thead>' + header + '</thead><tbody><tr><td headers="id">关联</td><td>值</td></tr></tbody>',
+        '<thead><tr><th abbr="短名" colspan="2">完整名称</th></tr></thead>' + body,
+      ];
+      const reason = html => { try { parse(html); return ''; } catch (error) { return error.message; } };
+      return {
+        admit, refuse:refuse.map(reason),
+        crossed:reason('<thead><tr><th rowspan="2">跨行组</th></tr></thead><tbody><tr><td>数据</td></tr></tbody>'),
+        dataOnlyHeadLoss:parse('<thead><tr><td colspan="2">说明</td></tr></thead>' + body).losses.length,
+      };
+    });
+    const ordinary = [0, false, 1, 1], head = [0, true, 1, 1], value = [1, false, 1, 1];
+    assert.deepEqual(headers.admit, [
+      [ordinary, ordinary], [head, head, value, value], [head, head, value, value],
+      [[0, true, 1, 2], [1, true, 1, 1], [1, true, 1, 1], [2, false, 1, 1], [2, false, 1, 1]],
+      [[0, false, 1, 2], value, value],
+    ]);
+    for (const reason of headers.refuse) assert.match(reason, /表头无法按原结构/);
+    assert.match(headers.crossed, /跨格范围无效/);
+    assert.equal(headers.dataOnlyHeadLoss, 1);
+    result.cases.push('The parser preserves complete leading column headings and ordinary data, and refuses mixed, later, cross-group or explicitly related headers.');
   }
   await page.evaluate(() => { window.__externalPasteEvents = []; document.addEventListener('paste', event => window.__externalPasteEvents.push({ trusted: event.isTrusted, types: [...event.clipboardData.types], html: event.clipboardData.getData('text/html'), text: event.clipboardData.getData('text/plain') }), true); });
   const producer = await context.newPage();
@@ -157,6 +197,65 @@ try {
   assert.equal(result.pasteEvents.length, 4);
   for (const event of result.pasteEvents) { assert.equal(event.trusted, true); assert.ok(event.types.includes('text/html')); assert.match(event.html, /colspan="2"/); assert.match(event.html, /外部甲/); }
   for (const event of result.pasteEvents.slice(2)) assert.match(event.html, /<hr[\s/>]/i);
+
+  async function copyTable(html) {
+    await producer.bringToFront();
+    await producer.goto('data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype html><meta charset="utf-8">' + html));
+    await producer.evaluate(() => {
+      const range = document.createRange(), selection = getSelection();
+      range.selectNode(document.querySelector('table')); selection.removeAllRanges(); selection.addRange(range);
+    });
+    await producer.keyboard.press('Control+c');
+    await page.bringToFront();
+  }
+  async function pasteIntoBody() {
+    await page.locator(sourceSelector).press('Control+End');
+    await mode('可视编辑');
+    await surface().locator('.writing-table-tools[aria-busy="false"]').waitFor();
+    await workspaceCommand(page, 'insert', '插入剪贴板表格');
+    await input.press('Control+v');
+  }
+  await copyTable('<table><thead><tr><th scope="col">验列甲</th><th scope="col">验列乙</th></tr></thead><tbody><tr><td>数甲</td><td>数乙</td></tr></tbody></table>');
+  await target(); await surface().getByRole('grid').press('Control+v');
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.locator('table th').allTextContents(), ['验列甲', '验列乙']);
+  assert.deepEqual(await dialog.locator('table td').allTextContents(), ['数甲', '数乙']);
+  await dialog.getByRole('button', { name: '粘贴', exact: true }).click();
+  const refusal = hosted ? '当前原生构造不能安全执行此编辑' : '剪贴板表头与目标不兼容';
+  await surface().getByRole('alert').filter({ hasText: refusal }).waitFor();
+  await verifySource(initial);
+  await pasteIntoBody();
+  await insert.getByText('2 行 × 2 列', { exact:false }).waitFor();
+  const acceptLoss = insert.getByRole('checkbox', { name:'接受以上明确列出的文字化损失' });
+  if (await acceptLoss.isVisible()) await acceptLoss.check();
+  await insert.getByRole('button', { name: '插入表格', exact: true }).click();
+  await insert.waitFor({ state:'detached' });
+  const importedTable = page.locator('.writing-table-surface').filter({ hasText:'验列甲' });
+  await importedTable.locator('th[data-cell-row="0"][data-cell-column="0"]').getByText('验列甲').waitFor();
+  await importedTable.locator('td[data-cell-row="1"][data-cell-column="0"]').getByText('数甲').waitFor();
+  await mode('源码');
+  const withHeader = await source(), insertedHeader = '#table(columns: 2, table.header([验列甲], [验列乙]), [数甲], [数乙])';
+  assert.ok(withHeader.includes(insertedHeader), withHeader);
+  await page.locator(sourceSelector).press('Control+z'); await verifySource(initial);
+  result.headerSource = insertedHeader;
+  result.cases.push('Trusted HTML column headings become native table.header in the body, leave data cells ordinary, refuse an incompatible grid target, and Undo restores the full Draft.');
+
+  await copyTable('<table><colgroup span="2"></colgroup><thead><tr><th scope="colgroup" colspan="2">验组</th></tr><tr><th>验一</th><th>验二</th></tr></thead><tbody><tr><td>值一</td><td>值二</td></tr></tbody></table>');
+  await pasteIntoBody();
+  await insert.getByText('表头无法按原结构', { exact:false }).waitFor();
+  const complex = await input.inputValue();
+  assert.match(complex, /scope="colgroup"/);
+  await insert.getByRole('button', { name: '插入表格', exact: true }).click();
+  await insert.getByText('请先修正表格输入', { exact:false }).waitFor();
+  assert.equal(await input.inputValue(), complex);
+  await insert.getByRole('button', { name: '取消', exact: true }).click();
+  await verifySource(initial);
+  result.headerPasteEvents = await page.evaluate(() => window.__externalPasteEvents.slice(4));
+  assert.equal(result.headerPasteEvents.length, 3);
+  assert.ok(result.headerPasteEvents.every(event => event.trusted && event.types.includes('text/html')));
+  for (const event of result.headerPasteEvents.slice(0, 2)) assert.match(event.html, /scope="col"/);
+  assert.match(result.headerPasteEvents[2].html, /scope="colgroup"/);
+  result.cases.push('A real multi-level column-group header paste retains raw HTML and author bytes and does not guess replacement associations.');
   assert.equal(await readFile(doc.path, 'utf8'), initial); assert.deepEqual(result.pageErrors, []);
   result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); if (page) { await page.screenshot({ path: path.join(out, 'failure.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-ui.txt'), await page.locator('body').innerText().catch(() => 'unavailable')); } throw error;

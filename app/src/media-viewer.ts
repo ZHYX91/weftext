@@ -1,4 +1,5 @@
-import { pdfCitation } from "./pdf-citation";
+import { pdfCitation, type PdfTextRange } from "./pdf-citation";
+import { sourceBoundary } from "./editor";
 import { disposeUiTree, joinUiText } from "./ui-locale";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
@@ -36,7 +37,8 @@ export interface MediaViewerHost {
     list(sessionId: string): Promise<ResourceList>;
     read(sessionId: string, resource: string, revision: string): Promise<Blob>;
     insertCitation?(source: string): Promise<void>;
-    pageChanged?(pageIndex: number): void;
+    pageChanged?(pageIndex: number | undefined): void;
+    pdfTextSelectionChanged?(pageIndex: number, range: PdfTextRange | null): void;
     importResource?(file: File, sessionId: string): Promise<void>;
     notify(message: UiText, error?: boolean): void;
 }
@@ -525,6 +527,7 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
         controls.append(pageField);
         const renderPage = async (index: number): Promise<void> => {
             const pageTicket = ++pageGeneration;
+            host.pageChanged?.(undefined);
             rendering?.cancel();
             preview.replaceChildren();
             controls.replaceChildren(pageField);
@@ -567,6 +570,11 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
                 panel.append(text);
                 let textReady = false, textStarted = false;
                 const valid = () => active(ticket) && pageTicket === pageGeneration;
+                const selectedText = (): PdfTextRange | null => {
+                    const from = text.selectionStart, to = text.selectionEnd;
+                    return panel.open && textReady && from < to && sourceBoundary(text.value, from) && sourceBoundary(text.value, to) ? { from, to } : null;
+                };
+                const publishSelection = () => { if (valid()) host.pdfTextSelectionChanged?.(index, selectedText()); };
                 const pageText = async () => {
                     if (textStarted || !valid()) return;
                     textStarted = true;
@@ -591,25 +599,31 @@ export function mountMediaViewer(container: HTMLElement, host: MediaViewerHost, 
                         text.value = chunks.join("");
                         textReady = true;
                         if (anchor) {
-                            if (anchor.to > text.value.length) throw new UiError(uiMessage("mediaSelection.exactPdfPageUnavailable"));
+                            if (!sourceBoundary(text.value, anchor.from) || !sourceBoundary(text.value, anchor.to))
+                                throw new UiError(uiMessage("mediaSelection.exactPdfPageUnavailable"));
                             text.focus();
                             text.setSelectionRange(anchor.from, anchor.to);
                         }
+                        publishSelection();
                     } finally { cancelDecoding.delete(cancel); cancel(); }
                 };
-                panel.ontoggle = () => { if (panel.open) void pageText().catch(e => { if (valid()) report(message(e), true); }); };
+                text.addEventListener("selectionchange", publishSelection);
+                text.addEventListener("select", publishSelection);
+                panel.ontoggle = () => {
+                    if (panel.open) void pageText().catch(e => { if (valid()) report(message(e), true); });
+                    publishSelection();
+                };
                 preview.append(panel);
                 if (anchor) panel.open = true;
                 if (allowCite) {
                     const cite = (insert: boolean) => async () => {
                         if (!valid() || !item.revision) return;
-                        const from = text.selectionStart, to = text.selectionEnd;
-                        const hasText = panel.open && textReady && from < to;
+                        const textRange = selectedText();
                         const rect = current?.rectWidth && current.rectHeight && current.x !== undefined && current.y !== undefined
                             && !validateMediaRegion(current) ? {x: current.x, y: current.y, rectWidth: current.rectWidth, rectHeight: current.rectHeight} : undefined;
                         const label = uiTextValue(displayMessage("pdfEvidence.label", {name:item.name, page:index + 1}));
                         const source = pdfCitation({resource:item.resource, revision:item.revision, pageIndex:index, label,
-                            ...(hasText ? {textRange:{from,to},excerpt:text.value.slice(from,to)} : {rectangle:rect})});
+                            ...(textRange ? {textRange,excerpt:text.value.slice(textRange.from,textRange.to)} : {rectangle:rect})});
                         try {
                             if (insert && host.insertCitation) await host.insertCitation(source);
                             else await navigator.clipboard.writeText(source);

@@ -68,7 +68,7 @@ In a local embedded Query, select a note that supports preview and use Previous 
 
 The property panel and direct fields in the local advanced query use the same typed editors; applying changes the actual note Draft, with separate Save. Invalid unfinished input survives refresh or return to the original note. Changed field identity/shape retains the input for explicit review rather than binding a same-name replacement; delayed old forms cannot modify a newly opened note. Composition defers panel replacement and application. Relation selection uses the existing authorized-object picker rather than guessed text. Hosted query catalogs disclose only the minimal form schema covered by independent field-read grants. Result editing separately requires actual field-write authority; body/query reads grant no field writes, and revocation clears retained content.
 
-In local property forms, same-name relation choices show parent folders within the library that distinguish them. When the folder cannot be confirmed, the choice shows its exact note reference.
+In local property forms, same-name relation choices show parent folders within the library that distinguish them. When the folder cannot be confirmed, the choice shows its exact note reference. Open enumerations suggest the values declared by the current schema and accept a custom value.
 
 The local node contents menu copies Typst references to admitted notes in selection order. It checks the original library and note identities before copying. On returning to the same open note, you can revisit and locate findings from the previous whole-note proofread when the draft, personal rules and current authorized library fingerprint match. Run proofreading again before adding a finding to annotations.
 
@@ -94,7 +94,7 @@ Final-candidate real-system IME and the original 0.6.1 candidate-K cross-view Un
 
 For a local body search in list view, expand a result to see exact source matches. Opening an excerpt verifies the note version and current draft before selecting the matching text. Token or rendered-text matches may have no identical source phrase.
 
-Opening a resource from a local draft keeps the draft in place. A PDF page, scan rectangle or text excerpt can be cited using a native Typst link bound to the resource revision. Reopening verifies the page and location. In source and styled editing, the citation can be inserted at the original draft position. The material viewer can also list saved notes with authored links to the resource.
+Opening a resource from a local draft keeps the draft in place. A PDF page, scan rectangle or text excerpt can be cited using a native Typst link bound to the resource revision. Reopening verifies the page and location. In source and styled editing, the citation can be inserted at the original draft position. The material viewer lists saved notes with authored links to the resource. Select a passage to narrow the citations already loaded for this page to its exact text range. Jumping to a citation rechecks the source note and its saved bytes.
 
 After following a link in a local document, switching notes or choosing another link supersedes the earlier navigation. Leaving and returning to the same note does not revive it. Late resolution results cannot open an old target or external-link prompt. A fragment applies only to the target actually opened by that navigation, and an already open note retains its draft.
 
@@ -106,7 +106,7 @@ In the local desktop interface a live embedded row with a stable note identity c
 
 The local welcome page resolves recently visited notes and notes saved on this device from the current library inventory. Each list retains only stable identifiers. Writing hides the side panes and Research reopens the node and knowledge panes without replacing the current document or its draft.
 
-An existing status lane in a local embedded board offers New task in this column. The ordinary Capture form shows the actual destination and initializes the bound task status; the resulting note opens in the background. Other filters on the board still apply.
+An existing status lane in a local embedded board offers New task in this column. The ordinary Capture form shows the actual destination and initializes the bound task status. The resulting note opens in the background, and other filters on the board still apply. A local Query result for one declared note type can open the same form from the library or a folder with a stable identity. The folder and type are editable defaults. The resulting note can fall outside the view's filters.
 
 ## Launch and files
 

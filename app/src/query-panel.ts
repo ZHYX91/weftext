@@ -1666,6 +1666,7 @@ export class QueryPanel {
         this.controlsHost.append(heading, savedNotice, copy, exactNotice, searchForm, scopeRow, chips, presentation);
         this.controlUpdates.push(reset => {
             capture.disabled = !this.workspaceId;
+            setUiText(capture, message(this.viewCaptureType() ? "quickCapture.createFromView" : "queryCapture.title"));
             const selected = this.savedSelection;
             savedNotice.hidden = copy.hidden = !selected;
             setUiText(savedNotice, selected ? displayMessage("queryPanel.savedSelectionSummary", { p0: uiDisplayParameter(selected.mode === "pinned" ? message("queryPanel.pinnedDefinition") : message("queryPanel.currentDefinition")), p1: uiDisplayParameter(selected.label), p2: uiDisplayParameter(this.definitionRevision ? ` · ${this.definitionRevision}` : "") }) : "");
@@ -1711,6 +1712,7 @@ export class QueryPanel {
         const builder = ui("details", "query-builder");
         builder.append(ui("summary", "", message("queryFilter.disclosure")));
         const type = selectControl([], "");
+        setUiAttr(type, "aria-label", message("queryFilter.typeLabel"));
         type.onchange = () => {
             const definition = this.schema?.types.find(item => item.id === type.value);
             if (!definition || !this.schema)
@@ -2907,6 +2909,16 @@ export class QueryPanel {
         document.body.append(dialog); dialog.showModal();
         await capture.initialize();
     }
+    private viewCaptureType(): string | undefined {
+        const plan = this.resultPlan;
+        if (this.loading || this.error || !this.result || this.result.superseded || this.captureDialog
+            || !plan || plan.scope.lifecycle !== "live" || plan.advanced || plan.group || plan.unnest || plan.types.length !== 1
+            || this.lifecycle !== "live" || this.types.length !== 1 || plan.types[0] !== this.types[0]
+            || plan.scope.directory !== (this.scopeIdentity ?? this.directory ?? undefined)
+            || this.directory && !this.scopeIdentity) return;
+        const id = this.schema?.aliases[plan.types[0]] ?? plan.types[0];
+        return this.schema?.types.find(type => type.id === id)?.id;
+    }
     private async showCapture(): Promise<void> {
         return this.closeGuard.run(async () => {
             if (!this.root || !this.workspaceId)
@@ -2916,23 +2928,46 @@ export class QueryPanel {
                 this.captureDialog.showModal();
                 return;
             }
-            if (this.scopeIdentity) {
+            const root = this.root, workspaceId = this.workspaceId, generation = this.generation;
+            const viewTypeId = this.viewCaptureType(), directoryRef = this.scopeIdentity;
+            if (directoryRef) {
                 try {
-                    await this.resolveScopeLocator(this.generation);
+                    await this.resolveScopeLocator(generation);
                 }
                 catch (error) {
                     this.host.notify(error instanceof Error ? errorUiText(error) : message("error.invalidResponse"), true);
                     return;
                 }
             }
+            if (generation !== this.generation || root !== this.root || workspaceId !== this.workspaceId || this.captureDialog) return;
             const dialog = ui("dialog", "capture-dialog");
             this.closeGuard.bind(dialog);
             this.captureDialog = dialog;
             this.captureDialogs.set(this.root, dialog);
             const captureHost: PanelHost = { ...this.host, ...(this.host.openTemplates ? { openTemplates: async () => { dialog.close(); await this.host.openTemplates!(); } } : {}) };
-            const capture = new QuickCapture(captureHost, { root: this.root, parent: this.directory ?? this.root });
+            const parent = this.directory ?? root;
+            const checkParent = async (path: string) => {
+                const current = () => this.root === root && this.workspaceId === workspaceId && dialog.open;
+                if (path === parent && directoryRef) {
+                    const target = await this.host.request<NavigationTarget>("/api/navigation/resolve", { root, targetRef: directoryRef });
+                    if (target.status !== "managed" || target.targetRef !== directoryRef || target.path !== parent)
+                        throw new UiError(message("shell.creationTargetChanged"));
+                }
+                if (!current()) throw new UiError(message("shell.creationTargetChanged"));
+            };
+            const capture = new QuickCapture(captureHost, { root, parent, viewTypeId, checkParent });
             this.captureForms.set(this.root, capture);
             dialog.append(this.action(message("capture.closeRetained"), () => { dialog.close(); }, "data-button capture-close"), capture.element);
+            dialog.addEventListener("close", () => {
+                if (dialog.open) return;
+                try { capture.assertCloseReady(); } catch { return; }
+                if (this.captureDialog === dialog) this.captureDialog = null;
+                this.captureDialogs.delete(root);
+                this.captureForms.delete(root);
+                capture.dispose();
+                dialog.remove();
+                this.renderControls();
+            });
             document.body.append(dialog);
             dialog.showModal();
             await capture.initialize();

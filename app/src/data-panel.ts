@@ -606,8 +606,10 @@ export class DataPanel {
 }
 export interface CaptureContext {
     taskStatus?: string;
+    viewTypeId?: string;
     root: string;
     parent?: string;
+    checkParent?: (path: string) => Promise<void>;
 }
 export class QuickCapture {
     readonly element = ui("section", "quick-capture");
@@ -615,6 +617,7 @@ export class QuickCapture {
     private pending: Record<string, unknown> | null = null;
     private pendingRevision: number | null = null;
     private schema: DataSchema | null = null;
+    private schemaBasis: { schemaRef: string; semanticDigest: string } | null = null;
     private references = emptyReferences();
     private reminderDisposers: (() => void)[] = [];
     private readonly closeGuard = new ProposalCloseGuard();
@@ -637,10 +640,10 @@ export class QuickCapture {
         const finish = this.closeGuard.begin();
         this.initializing = true;
         try {
-            const result = await this.host.request<DataSchema | {
-                schema: DataSchema;
-            }>("/api/data/schema", { root: this.context.root });
-            this.schema = "schema" in result ? result.schema : result;
+            const result = await this.host.request<SchemaRead & { semanticDigest?: string }>("/api/data/schema", { root: this.context.root });
+            this.schemaBasis = result.roleRef && /^[a-f0-9]{64}$/.test(result.semanticDigest ?? "")
+                ? { schemaRef: result.roleRef, semanticDigest: result.semanticDigest! } : null;
+            this.schema = result.schema;
             this.render();
             await loadFormReferences(this.host, this.context.root, this.references, this.element, () => !this.closeGuard.frozen);
         }
@@ -668,6 +671,7 @@ export class QuickCapture {
         const schema = this.schema;
         const form = ui("form", "capture-form");
         form.append(ui("h2", "", uiMessage("quickCapture.title")));
+        if (this.context.viewTypeId) form.append(ui("p", "data-help", uiMessage("quickCapture.viewDefaults")));
         const template = action(uiMessage("quickCapture.openTemplateWizard"), async () => {
             if (this.closeGuard.frozen) return;
             const finish = this.closeGuard.begin();
@@ -696,7 +700,7 @@ export class QuickCapture {
         const ordinary = ui("option", "", uiMessage("dataPanel.ordinaryNote"));
         ordinary.value = "";
         type.append(ordinary);
-        schema.types.forEach(item => { const alias = Object.entries(schema.aliases).find(([, id]) => id === item.id)?.[0] ?? item.id; const option = ui("option", "", typeNames[alias] ?? alias); option.value = alias; type.append(option); });
+        schema.types.forEach(item => { const alias = Object.entries(schema.aliases).find(([, id]) => id === item.id)?.[0] ?? item.id; const option = ui("option", "", typeNames[alias] ?? alias); option.value = item.id; type.append(option); });
         form.append(labelFor(uiMessage("queryPlan.noteTypes"), type), type);
         const fields = ui("div", "capture-fields");
         let values = new Map<string, NativeValue>();
@@ -713,8 +717,8 @@ export class QuickCapture {
                     if (!initial) this.markInput();
                     const value: NativeValue = this.context.taskStatus && field.id === "tasks/status" ? { kind: "text", value: this.context.taskStatus }
                         : field.id === "tasks/reminder" ? newReminder("absolute") : emptyNativeValue(field.shape, schema);
-                    values.set(field.key, value);
-                    const changed = (next: NativeValue): void => { if (this.closeGuard.frozen) return; this.markInput(); values.set(field.key, next); };
+                    values.set(field.id, value);
+                    const changed = (next: NativeValue): void => { if (this.closeGuard.frozen) return; this.markInput(); values.set(field.id, next); };
                     if (field.id === "tasks/reminder") {
                         const form = reminderForm(value, schema, changed, {fieldId:field.id,path:[]});
                         container.append(form.element);
@@ -732,7 +736,7 @@ export class QuickCapture {
         };
         type.onchange = () => populateFields();
         if (this.context.taskStatus) {
-            const task = [...type.options].find(option => option.value === "tasks/task" || schema.aliases[option.value] === "tasks/task");
+            const task = [...type.options].find(option => option.value === "tasks/task");
             if (!task) throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
             type.value = task.value;
             type.disabled = true;
@@ -741,6 +745,11 @@ export class QuickCapture {
             const statusShape = resolveShape(status.shape, schema);
             if (statusShape.kind !== "enum" || !statusShape.values.includes(this.context.taskStatus))
                 throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
+            populateFields(true);
+        } else if (this.context.viewTypeId) {
+            if (!schema.types.some(item => item.id === this.context.viewTypeId))
+                throw new UiError(uiMessage("queryEdit.fieldIdentityChanged"));
+            type.value = this.context.viewTypeId;
             populateFields(true);
         }
         form.append(labelFor(uiMessage("quickCapture.bodyHeading"), body), body);
@@ -768,10 +777,18 @@ export class QuickCapture {
                 discard.disabled = true;
                 let receiptReceived = false;
                 try {
-                    this.operationId ??= crypto.randomUUID();
                     if (!this.pending) {
-                        this.pending = structuredClone({ root: this.context.root, parent: parent.value, name: name.value, title: title.value || undefined, types: type.value ? [type.value] : [], fields: Object.fromEntries(values), body: body.value, operationId: this.operationId });
-                        this.pendingRevision = this.inputRevision;
+                        const originalParent = parent.value;
+                        const originalInput = this.inputRevision;
+                        await this.context.checkParent?.(originalParent);
+                        if (this.closeGuard.frozen || originalInput !== this.inputRevision)
+                            throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+                        const types = type.value ? [type.value] : [];
+                        if ((types.length || values.size) && !this.schemaBasis)
+                            throw new UiError(uiMessage("capture.rawRetained"));
+                        this.operationId ??= crypto.randomUUID();
+                        this.pending = structuredClone({ root: this.context.root, parent: originalParent, name: name.value, title: title.value || undefined, types, fields: Object.fromEntries(values), body: body.value, ...(types.length ? { formBasis: this.schemaBasis } : {}), operationId: this.operationId });
+                        this.pendingRevision = originalInput;
                     }
                     const submitted = this.pending;
                     const submittedRevision = this.pendingRevision;
@@ -803,8 +820,10 @@ export class QuickCapture {
                         title.value = "";
                         body.value = "";
                         values.clear();
-                        if (this.context.taskStatus) populateFields(true);
-                        else { type.value = ""; fields.replaceChildren(); }
+                        if (this.context.taskStatus || this.context.viewTypeId) {
+                            type.value = this.context.taskStatus ? "tasks/task" : this.context.viewTypeId!;
+                            populateFields(true);
+                        } else { type.value = ""; fields.replaceChildren(); }
                     }
                     feedback.className = "data-help";
                     setUiText(feedback, unchanged ? uiMessage("quickCapture.createdOpened") : uiMessage("quickCapture.createdWithNewInput"));

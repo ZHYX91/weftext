@@ -140,7 +140,7 @@ fn collect_citations(
             if resolution.resource.as_deref() != Some(resource.key.as_str()) {
                 continue;
             }
-            if let Some(index) = page_index {
+            let location = if let Some(index) = page_index {
                 let location = resource_fragment_metadata(
                     metadata,
                     resolution.fragment.as_deref(),
@@ -149,7 +149,10 @@ fn collect_citations(
                 if location["status"] != "found" || location["pageIndex"] != index {
                     continue;
                 }
-            }
+                Some(location)
+            } else {
+                None
+            };
             if hits.len() == 100 {
                 return json!({"complete":false,"hits":hits});
             }
@@ -168,7 +171,7 @@ fn collect_citations(
                 source[link.to..end].trim()
             );
             hits.push(json!({"entityKey":format!("weftext-node://{}/{}",node.owner.workspace_id,node.owner.node_id),"sourceHash":source_hash.get_or_init(|| weftext_engine::source_hash(source)),"label":node.title,
-                    "excerpt":excerpt,"from":link.utf16_from,"to":link.utf16_to,"target":link.target}));
+                    "excerpt":excerpt,"from":link.utf16_from,"to":link.utf16_to,"target":link.target,"location":location}));
         }
     }
     json!({"complete":complete,"hits":hits})
@@ -261,6 +264,7 @@ mod tests {
             "page=1",
             "page=1&rev=r1",
             "page=1&rev=r1&text=2,7",
+            "page=1&rev=r1&text=8,12",
             "page=1&rev=r1&rect=2,4,20,30",
         ];
         let invalid = [
@@ -300,6 +304,9 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         let units: Vec<_> = source.encode_utf16().collect();
+        assert!(hits[0]["location"].get("textRange").is_none());
+        assert_eq!(hits[2]["location"]["textRange"], json!({"from":2,"to":7}));
+        assert_eq!(hits[3]["location"]["textRange"], json!({"from":8,"to":12}));
         for hit in hits {
             assert_eq!(
                 hit["entityKey"],

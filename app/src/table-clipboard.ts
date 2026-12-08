@@ -181,7 +181,7 @@ export function parseHTMLTable(html: string): ClipboardTable {
     if (Array.from(table.querySelectorAll("*")).some(node => !/^(THEAD|TBODY|TFOOT|TR|TD|TH|BR|P|DIV|SPAN|A|B|STRONG|I|EM|U|S|STRIKE|CODE|PRE|SMALL|SUB|SUP|FONT|COL|COLGROUP)$/.test(node.tagName)))
         throw new UiError(uiMessage("tableClipboard.htmlUnsupportedStructure"));
     const cells: ClipboardCell[] = [], occupied = new Set<string>();
-    let columns = 0;
+    let columns = 0, headerRows = 0;
     const rows = Array.from(table.rows);
     if (!rows.length || rows.length > LIMIT)
         throw new UiError(uiMessage("tableClipboard.htmlEmptyOrOversized"));
@@ -191,8 +191,15 @@ export function parseHTMLTable(html: string): ClipboardTable {
             while (occupied.has(`${r}:${c}`))
                 c++;
             const rowspan = Number(cell.getAttribute("rowspan") ?? 1), colspan = Number(cell.getAttribute("colspan") ?? 1);
-            if (!Number.isSafeInteger(rowspan) || !Number.isSafeInteger(colspan) || rowspan < 1 || colspan < 1 || r + rowspan > rows.length || colspan > LIMIT)
+            if (!Number.isSafeInteger(rowspan) || !Number.isSafeInteger(colspan) || rowspan < 1 || colspan < 1
+                || rowspan !== cell.rowSpan || colspan !== cell.colSpan || rows[r + rowspan - 1]?.parentElement !== row.parentElement)
                 throw new UiError(uiMessage("tableClipboard.htmlSpanInvalid"));
+            const header = cell.tagName === "TH", scope = cell.getAttribute("scope");
+            if (cell.hasAttribute("headers") || header && cell.hasAttribute("abbr")
+                || scope !== null && (!header || scope.toLowerCase() !== "col"))
+                throw new UiError(uiMessage("tableClipboard.htmlHeaderUnsupported"));
+            if (header)
+                headerRows = Math.max(headerRows, r + rowspan);
             for (let rr = r; rr < r + rowspan; rr++)
                 for (let cc = c; cc < c + colspan; cc++) {
                     const key = `${rr}:${cc}`;
@@ -202,14 +209,25 @@ export function parseHTMLTable(html: string): ClipboardTable {
                     if (occupied.size > LIMIT)
                         throw new UiError(uiMessage("tableClipboard.htmlCellBudgetExceeded"));
                 }
-            cells.push({ row: r, column: c, rowspan, colspan, text: htmlCellText(cell), header: cell.tagName === "TH" });
+            cells.push({ row: r, column: c, rowspan, colspan, text: htmlCellText(cell), header });
             c += colspan;
             columns = Math.max(columns, c);
         }
     });
     if (rows.length * columns !== occupied.size)
         throw new UiError(uiMessage("tableClipboard.htmlMissingCells"));
-    const losses = envelopeHasFormatting || table.querySelector("a,b,strong,i,em,u,s,strike,code,small,sub,sup,font,[style],[class],tfoot") || template.content.querySelector("style,link") ? [uiMessage("tableClipboard.htmlFormattingLoss")] : [];
+    // The native table editor can represent one leading band of complete
+    // column header rows. HTML can express independent associations and groups.
+    if (headerRows) {
+        const group = rows[0].parentElement;
+        if (rows[headerRows - 1].parentElement !== group || group?.tagName === "TFOOT"
+            || group?.tagName === "THEAD" && rows[headerRows]?.parentElement === group
+            || table.querySelectorAll("thead").length > 1
+            || cells.some(cell => cell.header !== (cell.row < headerRows)))
+            throw new UiError(uiMessage("tableClipboard.htmlHeaderUnsupported"));
+    }
+    const unrepresentedGroup = !headerRows && table.querySelector("thead");
+    const losses = envelopeHasFormatting || unrepresentedGroup || table.querySelector("a,b,strong,i,em,u,s,strike,code,small,sub,sup,font,[style],[class],tfoot") || template.content.querySelector("style,link") ? [uiMessage("tableClipboard.htmlFormattingLoss")] : [];
     return { rows: rows.length, columns, cells, losses };
 }
 const escapeHTML = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

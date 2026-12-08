@@ -54555,6 +54555,11 @@
     "shell.selectedTypstReferencesUnavailable": {"zh-CN": "目前无法从所选项目确认稳定笔记引用。", "en-US": "No stable note references can be confirmed for the selected items.", "params": {}},
     "shell.selectedTypstReferencesCopied": {"zh-CN": "已复制 {p0} 条 Typst 引用。", "en-US": "Typst references copied: {p0}.", "params": {"p0": "integer"}},
     "shell.appleProfileChecking": {"zh-CN": "正在检查本机资料库…", "en-US": "Checking the local library…", "params": {}},
-    "shell.appleProfileVerified": {"zh-CN": "本机资料库已验证。当前入口用于检查连接。", "en-US": "Local library verified. This screen checks the connection.", "params": {}}
+    "shell.appleProfileVerified": {"zh-CN": "本机资料库已验证。当前入口用于检查连接。", "en-US": "Local library verified. This screen checks the connection.", "params": {}},
+    "quickCapture.viewDefaults": {"zh-CN": "已按当前视图填入类型和位置。你可以修改它们，创建的笔记可能不在当前筛选结果里。", "en-US": "The type and folder come from this view. You can change them, and the created note may fall outside the current filters.", "params": {}},
+    "quickCapture.createFromView": {"zh-CN": "从此视图新建", "en-US": "Create from this view", "params": {}},
+    "pdfEvidence.filterExactTextRange": {"zh-CN": "只显示引用当前所选摘录的笔记", "en-US": "Only show notes citing the selected passage", "params": {}},
+    "pdfEvidence.noMatchingTextRange": {"zh-CN": "本页已显示的引用中，没有指向当前这处摘录的结果。", "en-US": "None of the citations shown for this page points to the selected passage.", "params": {}},
+    "tableClipboard.htmlHeaderUnsupported": {"zh-CN": "这张 HTML 表格的表头无法按原结构粘贴。请复制完整的列标题行，或使用纯文本格式。", "en-US": "The HTML table’s header structure cannot be preserved. Copy complete column header rows or use a plain-text format.", "params": {}}
   }
 }

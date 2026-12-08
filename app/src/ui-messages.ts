@@ -10697,6 +10697,11 @@ export interface MessageParamsMap {
   "shell.selectedTypstReferencesCopied": { p0: number };
   "shell.appleProfileChecking": {  };
   "shell.appleProfileVerified": {  };
+  "quickCapture.viewDefaults": {  };
+  "quickCapture.createFromView": {  };
+  "pdfEvidence.filterExactTextRange": {  };
+  "pdfEvidence.noMatchingTextRange": {  };
+  "tableClipboard.htmlHeaderUnsupported": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -13631,7 +13636,9 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "createdOpened": 1389,
     "createdWithNewInput": 1390,
     "originalCreateRetainedSuffix": 1391,
-    "originalInputRetainedSuffix": 1392
+    "originalInputRetainedSuffix": 1392,
+    "viewDefaults": 10696,
+    "createFromView": 10697
   },
   "definitionProposal": {
     "reservedStatus": 1393,
@@ -15100,7 +15107,9 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "insert": 2139,
     "inserted": 2140,
     "copied": 2141,
-    "alreadyInserted": 2142
+    "alreadyInserted": 2142,
+    "filterExactTextRange": 10698,
+    "noMatchingTextRange": 10699
   },
   "hostedMedia": {
     "resourcePickerAria": 2173,
@@ -24479,7 +24488,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "htmlSpansOverlap": 8997,
     "htmlCellBudgetExceeded": 8998,
     "htmlMissingCells": 8999,
-    "htmlFormattingLoss": 9000
+    "htmlFormattingLoss": 9000,
+    "htmlHeaderUnsupported": 10700
   },
   "writingState": {
     "nativeMapMissing": 9001,
