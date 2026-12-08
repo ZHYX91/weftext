@@ -1,3 +1,4 @@
+use crate::DarwinApfsPersistentIdentity;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io;
@@ -56,16 +57,6 @@ pub struct DarwinApfsReadIdentity {
     pub volume_uuid: [u8; 16],
     pub object_id: u64,
     pub kind: DarwinApfsDescriptorKind,
-}
-
-/// Physical identity from an APFS volume that advertises non-recycled IDs.
-/// Serialized identities are observations to compare after reopening the exact
-/// object. They confer no authority on their own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DarwinApfsPersistentIdentity {
-    volume_uuid: [u8; 16],
-    object_id: u64,
 }
 
 struct DescriptorObservation {

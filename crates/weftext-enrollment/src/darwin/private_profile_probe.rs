@@ -521,6 +521,18 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
         original
     );
 
+    let created = writer
+        .write_private_create(
+            &parent,
+            OsStr::new("Created.pending"),
+            OsStr::new("Created.json"),
+            NEW_BYTES,
+        )
+        .map_err(io::Error::other)?;
+    assert_bytes(&bucket, c"Created.json", NEW_BYTES)?;
+    assert_eq!(created.0, original.0);
+    assert_ne!(created.1, original.1);
+
     let staged = writer.qualify_staged_file(&parent, OsStr::new("Original.json"))?;
     rename_exclusive(&journal.file, c"00", c"OriginalBucket")?;
     mkdir_at(&journal.file, c"00")?;
@@ -529,6 +541,16 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
         matches!(replaced, Err(DarwinApfsPrivatePublicationError::NotPublished(error))
                     if error.kind() == io::ErrorKind::InvalidData)
     );
+    assert!(matches!(
+        writer.write_private_create(
+            &parent,
+            OsStr::new("Refused.pending"),
+            OsStr::new("Refused.json"),
+            NEW_BYTES,
+        ),
+        Err(DarwinApfsPrivatePublicationError::NotPublished(error))
+            if error.kind() == io::ErrorKind::InvalidData
+    ));
     let original_bucket = journal.entry(c"OriginalBucket", DarwinApfsDescriptorKind::Directory)?;
     assert_bytes(&original_bucket, c"Original.json", NEW_BYTES)?;
     let replacement_bucket = journal.entry(c"00", DarwinApfsDescriptorKind::Directory)?;
@@ -543,8 +565,25 @@ fn private_profile_observes_original_lock_and_exclusive_publication() -> io::Res
         .kind(),
         io::ErrorKind::NotFound
     );
+    assert!(
+        exact_entry_id(
+            &replacement_bucket.file,
+            c"Refused.pending",
+            libc::DT_REG,
+            ENTRY_LIMIT
+        )
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    );
+    drop(writer);
+    let reopened = support.lease_existing_profile(profile_name, ENTRY_LIMIT)?;
+    let moved =
+        reopened.open_private_directory(&[OsStr::new("Journal"), OsStr::new("OriginalBucket")])?;
+    assert_eq!(
+        reopened.read_private_record(&moved, OsStr::new("Created.json"), 1024)?,
+        (created, NEW_BYTES.to_vec())
+    );
     println!(
-        "APFS private publication preserved the collision, published original parent/file {original:?} and refused a replaced parent"
+        "APFS private publication preserved the collision, published original parent/file {original:?}, refused a replaced parent, and reopened the create-only record {created:?}"
     );
     Ok(())
 }

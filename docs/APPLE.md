@@ -90,4 +90,12 @@ The existing native probe also checks write qualification for a regular file imm
 
 The private publication primitive retains that lease and the original parent and staged file descriptors. It flushes an existing stage, uses `RENAME_EXCL` to publish at an unused name in the same parent, synchronizes the parent, and checks the resulting placement. It preserves collisions and reports an uncertain outcome if it cannot confirm an attempted publication. The probe exercises the original stage, an occupied destination and a replaced parent. Product Save and recovery require separate acceptance. [Darwin exclusive rename](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/rename.2#L1326-L1339) · [Darwin full synchronization](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2#L2601-L2624)
 
+Core's durable `darwinApfs` identity carries the qualified volume UUID and full 64-bit object number. Recovery information serializes the object number as a decimal string for JSON clients. A reopened identity must match a newly qualified descriptor and directory placement under the original profile lease. The Core journal fixture uses the existing APFS probe's synthetic directory and publishes an ordinary Save Plan with the original bucket layout and encoding. After reacquiring the lease, it confirms the commit is absent, publishes the same operation's no-op commit, and checks the original bytes and identity after a collision. The App still opens its read-only profile. Author content writes, drafts, complete recovery and signed application acceptance remain separate steps.
+
+```sh
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/absolute/path/to/probe-output" cargo test --locked -p weftext-core --lib \
+  journal::apple_private_tests::original_journal_plan_and_noop_commit_survive_apfs_lease_reopen \
+  -- --exact --ignored --nocapture
+```
+
 References: [WebKit reply messages](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply), [frame origins](https://developer.apple.com/documentation/webkit/wkframeinfo), [Apple directory capabilities](https://developer.apple.com/documentation/uikit/providing-access-to-directories), [Xcode Swift packages](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode).

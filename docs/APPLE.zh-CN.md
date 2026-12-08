@@ -90,4 +90,12 @@ macOS enrollment 可从已获准的 APFS 目录描述符取得只读租约。它
 
 私有发布原语保持同一租约以及原父目录和暂存文件描述符。它先同步现存暂存文件，通过 `RENAME_EXCL` 发布到同一父目录的空闲名称，再同步父目录并复核原对象位置。它保留已占用的目标，无法确认已尝试的发布时报告结果未知。探针核对原暂存对象、已占用目标和替换父目录。产品保存和恢复仍须分别验收。 [Darwin 排他重命名](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/rename.2#L1326-L1339) · [Darwin 完整同步](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2#L2601-L2624)
 
+Core 的持久身份格式用 `darwinApfs` 标签保存经过资格核验的卷 UUID 和完整 64 位对象编号。面向 JSON 客户端的恢复信息把编号写成十进制字符串。读回身份须与原租约下重新核验的描述符和目录位置一致。Core 日志夹具沿用现有 APFS 探针的合成目录，以原分桶和编码发布普通 Save 的 Plan。重新取得租约后先验证提交记录缺失，再为正文无需改动的同号操作发布 commit，并复查碰撞保留的原字节和身份。App 仍使用只读入口。实写正文、草稿、完整恢复与签名应用验收各自推进。
+
+```sh
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-core --lib \
+  journal::apple_private_tests::original_journal_plan_and_noop_commit_survive_apfs_lease_reopen \
+  -- --exact --ignored --nocapture
+```
+
 依据：[WebKit 带回复消息](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply)、[页面来源](https://developer.apple.com/documentation/webkit/wkframeinfo)、[Apple 目录能力](https://developer.apple.com/documentation/uikit/providing-access-to-directories)、[Xcode 的 Swift package](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode)。

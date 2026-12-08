@@ -17,12 +17,31 @@ pub enum PhysicalIdentity {
         handle_type: i32,
         handle: Vec<u8>,
     },
+    DarwinApfs(DarwinApfsPersistentIdentity),
     /// Transient identity inside an app-private Android read lease only.
     #[serde(skip)]
     AndroidPrivate {
         profile_token: [u8; 16],
         source_token: [u8; 16],
     },
+}
+
+/// APFS volume UUID and a persistent, non-recycled object ID. A decoded
+/// identity must be compared with a qualified descriptor before use.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DarwinApfsPersistentIdentity {
+    volume_uuid: [u8; 16],
+    object_id: u64,
+}
+impl DarwinApfsPersistentIdentity {
+    pub fn volume_uuid(&self) -> [u8; 16] {
+        self.volume_uuid
+    }
+
+    pub fn object_id(&self) -> u64 {
+        self.object_id
+    }
 }
 impl PhysicalIdentity {
     #[cfg(windows)]
@@ -91,9 +110,9 @@ mod darwin;
     all(target_os = "ios", feature = "apple-apfs-read")
 ))]
 pub use darwin::{
-    DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsPrivatePublicationError,
-    DarwinApfsPrivateWriter, DarwinApfsProfileDirectory, DarwinApfsReadDirectory,
-    DarwinApfsReadIdentity, DarwinApfsReadLeaf, DarwinApfsReadLease, DarwinApfsWriteQualification,
+    DarwinApfsDescriptorKind, DarwinApfsPrivatePublicationError, DarwinApfsPrivateWriter,
+    DarwinApfsProfileDirectory, DarwinApfsReadDirectory, DarwinApfsReadIdentity,
+    DarwinApfsReadLeaf, DarwinApfsReadLease, DarwinApfsWriteQualification,
     qualify_apfs_read_descriptor,
 };
 

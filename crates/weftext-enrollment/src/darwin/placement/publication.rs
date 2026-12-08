@@ -8,9 +8,9 @@ use crate::darwin::{qualify_apfs_exclusive_rename, qualify_apfs_persistent_ident
 use std::ffi::{CStr, OsStr};
 use std::fmt;
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::mem::MaybeUninit;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd};
 
 /// The original APFS profile and advisory instance lock, authorized to publish
 /// existing private stages beneath the retained directory. It has no author
@@ -86,6 +86,62 @@ impl DarwinApfsPrivateWriter {
         name: &OsStr,
     ) -> io::Result<DarwinApfsWriteQualification<'lease>> {
         self.lease.qualify_file_for_write(Some(directory), name)
+    }
+
+    /// Write one complete private record through its create-only descriptor.
+    /// A refused or unconfirmed publication leaves surviving originals intact.
+    pub fn write_private_create(
+        &self,
+        directory: &DarwinApfsProfileDirectory,
+        temporary: &OsStr,
+        destination: &OsStr,
+        bytes: &[u8],
+    ) -> Result<
+        (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        DarwinApfsPrivatePublicationError,
+    > {
+        use DarwinApfsPrivatePublicationError::NotPublished;
+
+        let stage_name = native_leaf(temporary).map_err(NotPublished)?;
+        let target = native_leaf(destination).map_err(NotPublished)?;
+        if stage_name == target {
+            return Err(NotPublished(changed()));
+        }
+        self.lease
+            .verify_private_directory(directory, false)
+            .map_err(NotPublished)?;
+        require_private(&self.lease.support.file, self.lease.uid, 0o700).map_err(NotPublished)?;
+        let parent = directory.directories.last().expect("nonempty chain");
+        qualify_apfs_persistent_identity(&parent.0.file, libc::O_RDONLY, parent.0.identity)
+            .map_err(NotPublished)?;
+        qualify_apfs_exclusive_rename(&parent.0.file).map_err(NotPublished)?;
+        // SAFETY: the retained parent is open, and the exclusive relative
+        // create accepts only the validated, NUL-terminated single component.
+        let fd = unsafe {
+            libc::openat(
+                parent.0.file.as_raw_fd(),
+                stage_name.as_ptr(),
+                libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_int,
+            )
+        };
+        if fd < 0 {
+            return Err(NotPublished(io::Error::last_os_error()));
+        }
+        // SAFETY: openat returned one new owned descriptor.
+        let writable = unsafe { File::from_raw_fd(fd) };
+        let original = parent
+            .open_leaf(temporary, self.lease.directory_entry_budget)
+            .map_err(NotPublished)?;
+        let mut staged = DarwinApfsWriteQualification {
+            lease: &self.lease,
+            directory: Some(directory),
+            original,
+            writable,
+        };
+        staged.recheck().map_err(NotPublished)?;
+        staged.writable.write_all(bytes).map_err(NotPublished)?;
+        self.publish_private_create(staged, destination)
     }
 
     /// Publish the same already-open stage at an unused name in its original

@@ -295,6 +295,12 @@ pub enum RecoveryIdentity {
         handle_type: i32,
         handle: Vec<u8>,
     },
+    DarwinApfs {
+        #[serde(rename = "volumeUuid")]
+        volume_uuid: [u8; 16],
+        #[serde(rename = "objectId")]
+        object_id: String,
+    },
     #[serde(skip)]
     AndroidPrivate,
 }
@@ -318,6 +324,10 @@ impl From<&FileIdentity> for RecoveryIdentity {
                 filesystem: *filesystem,
                 handle_type: *handle_type,
                 handle: handle.clone(),
+            },
+            FileIdentity::DarwinApfs(identity) => Self::DarwinApfs {
+                volume_uuid: identity.volume_uuid(),
+                object_id: identity.object_id().to_string(),
             },
             FileIdentity::AndroidPrivate { .. } => Self::AndroidPrivate,
         }
@@ -376,6 +386,18 @@ struct CommitRecord {
     #[serde(rename = "savedAtUnixMs")]
     _saved_at_unix_ms: Option<u64>,
     commit_sequence: u64,
+}
+
+fn encode_original_commit(plan: &Plan, sequence: u64, saved_at: Option<u64>) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&serde_json::json!({
+        "operationId": plan.operation_id,
+        "fingerprint": plan.fingerprint,
+        "receipt": plan.receipt,
+        "fileSave": plan.file_save,
+        "storageProfile": STORAGE_PROFILE,
+        "savedAtUnixMs": saved_at,
+        "commitSequence": sequence,
+    }))?)
 }
 
 fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
@@ -576,10 +598,7 @@ impl Iterator for JournalEntries<'_> {
 }
 impl Core {
     pub(crate) fn journal_path(&self, id: &str, suffix: &str) -> PathBuf {
-        self.data_dir
-            .join("journal")
-            .join(journal_bucket(id))
-            .join(format!("{id}.{suffix}.json"))
+        journal_record_path(&self.data_dir, id, suffix)
     }
     /// One-time relocation under the original Core instance lock. Rename
     /// preserves source file objects and exact bytes. An interrupted conversion
@@ -1002,10 +1021,9 @@ impl Core {
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
             .and_then(|duration| u64::try_from(duration.as_millis()).ok());
-        let published = self.create_private_record(&self.journal_path(&plan.operation_id, "commit"),
-            &serde_json::to_vec(
-                &serde_json::json!({"operationId":plan.operation_id,"fingerprint":plan.fingerprint,"receipt":plan.receipt,"fileSave":plan.file_save,"storageProfile":STORAGE_PROFILE,"savedAtUnixMs":saved_at,"commitSequence":sequence}),
-            )?,
+        let published = self.create_private_record(
+            &self.journal_path(&plan.operation_id, "commit"),
+            &encode_original_commit(plan, sequence, saved_at)?,
         );
         if published.is_ok() {
             self.committed_sequence
@@ -1791,7 +1809,7 @@ fn publish_private_record(
     path: &Path,
     bytes: &[u8],
 ) -> Result<()> {
-    let temporary = path.with_extension(format!("{}.pending", fresh()));
+    let temporary = private_record_stage_path(path);
     let guard = ParentGuard::acquire(backend, &temporary)?;
     let mut file = guard.open_file(true, true)?;
     file.write_all(bytes)?;
@@ -1811,9 +1829,41 @@ fn publish_private_record(
     Ok(())
 }
 
+fn journal_record_path(profile: &Path, id: &str, suffix: &str) -> PathBuf {
+    profile
+        .join("journal")
+        .join(journal_bucket(id))
+        .join(format!("{id}.{suffix}.json"))
+}
+
+fn private_record_stage_path(path: &Path) -> PathBuf {
+    path.with_extension(format!("{}.pending", fresh()))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod apple_private_tests;
+
 #[cfg(test)]
 mod description_tests {
     use super::*;
+
+    #[test]
+    fn apfs_recovery_identity_preserves_the_object_number_for_json_clients() {
+        let identity: FileIdentity = serde_json::from_value(serde_json::json!({
+            "platform": "darwinApfs",
+            "volumeUuid": vec![3u8; 16],
+            "objectId": u64::MAX,
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(RecoveryIdentity::from(&identity)).unwrap(),
+            serde_json::json!({
+                "platform": "darwinApfs",
+                "volumeUuid": vec![3u8; 16],
+                "objectId": u64::MAX.to_string(),
+            }),
+        );
+    }
 
     fn original_file_commit_plan() -> Plan {
         let mut plan = Plan::file(

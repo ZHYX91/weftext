@@ -265,6 +265,43 @@ impl DarwinApfsReadLease {
         Ok(bytes)
     }
 
+    /// Read one bounded record in a retained private directory and return its
+    /// durable parent and file identities, in that order.
+    pub fn read_private_record(
+        &self,
+        directory: &DarwinApfsProfileDirectory,
+        name: &OsStr,
+        maximum_bytes: usize,
+    ) -> io::Result<(
+        (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        Vec<u8>,
+    )> {
+        self.verify_private_directory(directory, false)?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let parent = directory.directories.last().expect("nonempty chain");
+        let leaf = parent.open_leaf(name, self.directory_entry_budget)?;
+        let qualify = || {
+            require_private(&self.support.file, self.uid, 0o700)?;
+            require_private(&leaf.file, self.uid, 0o600)?;
+            leaf.check_placement()?;
+            Ok::<_, io::Error>((
+                qualify_apfs_persistent_identity(
+                    &parent.0.file,
+                    libc::O_RDONLY,
+                    parent.0.identity,
+                )?,
+                qualify_apfs_persistent_identity(&leaf.file, libc::O_RDONLY, leaf.identity)?,
+            ))
+        };
+        let identities = qualify()?;
+        let bytes = leaf.read_bounded(maximum_bytes)?;
+        if qualify()? != identities {
+            return Err(changed());
+        }
+        self.verify_private_directory(directory, false)?;
+        Ok((identities, bytes))
+    }
+
     /// Check write access to an existing exact file without creating,
     /// truncating, or modifying it. The lease's own instance lock is reserved.
     pub fn qualify_existing_file_for_write(

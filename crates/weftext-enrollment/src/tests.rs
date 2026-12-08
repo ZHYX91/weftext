@@ -25,6 +25,29 @@ fn physical_identity_requires_one_strict_platform_tag() {
 }
 
 #[test]
+fn durable_apfs_identity_codec_retains_exact_volume_and_full_object_number() {
+    let apple = r#"{"platform":"darwinApfs","volumeUuid":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16],"objectId":18446744073709551615}"#;
+    let identity = serde_json::from_str::<PhysicalIdentity>(apple).unwrap();
+    assert_eq!(serde_json::to_string(&identity).unwrap(), apple);
+    let PhysicalIdentity::DarwinApfs(identity) = identity else {
+        panic!("expected the APFS identity");
+    };
+    assert_eq!(
+        identity.volume_uuid(),
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    );
+    assert_eq!(identity.object_id(), u64::MAX);
+    for malformed in [
+        apple.replace("\"objectId\":", "\"objectId\":1,\"objectId\":"),
+        apple.replace("\"objectId\":", "\"device\":1,\"objectId\":"),
+        apple.replace(",16]", "]"),
+        apple.replace("18446744073709551615", "18446744073709551616"),
+    ] {
+        assert!(serde_json::from_str::<PhysicalIdentity>(&malformed).is_err());
+    }
+}
+
+#[test]
 fn android_private_identity_cannot_enter_durable_records() {
     let identity = PhysicalIdentity::AndroidPrivate {
         profile_token: [1; 16],
