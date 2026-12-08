@@ -727,6 +727,9 @@ async fn bootstrap(
     // The launch document is a locator, never a reusable source/Draft snapshot.
     // A browser reload must observe Core's current original identity and Draft.
     let launch = state.initial.clone();
+    let private_author = author
+        .as_ref()
+        .is_some_and(|request| request.is_private_probe());
     let (recovery, reopened) = core_call(&state, move |core| {
         let recovery = core.recoveries()?;
         let reopened = launch.as_ref().map(|original| {
@@ -781,13 +784,18 @@ async fn bootstrap(
         ),
         None => (None, None),
     };
-    Ok(bootstrap_reply(
+    let has_initial = initial.is_some();
+    let mut reply = bootstrap_reply(
         initial,
         initial_error,
         recovery,
-        !native.is_some_and(|axum::Extension(request)| request.controlled),
-        true,
-    ))
+        !private_author && !native.is_some_and(|axum::Extension(request)| request.controlled),
+        !private_author,
+    );
+    if private_author {
+        reply.0["capabilities"]["sourceEditing"] = json!(has_initial);
+    }
+    Ok(reply)
 }
 
 fn bootstrap_reply(
@@ -956,8 +964,10 @@ async fn save(
     let id = req.operation_id.clone();
     let session = req.session_id.clone();
     let input_revision = req.input_revision;
-    let managed_author = author.is_some();
-    if managed_author && input_revision.is_none() {
+    let managed_author = author
+        .as_ref()
+        .is_some_and(|request| !request.is_private_probe());
+    if author.is_some() && input_revision.is_none() {
         return Err(knowledge_api::native_save_scope_error());
     }
     let request = SaveRequest {

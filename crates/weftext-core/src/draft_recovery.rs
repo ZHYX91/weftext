@@ -840,7 +840,11 @@ impl Core {
         let path = self.object_draft_path(identity, &draft.scope)?;
         // Inspect metadata before replacing the one current record.
         let original = self.read_draft_record(&path, &draft.scope, &draft.identity)?;
-        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
         if let Some(fixture) = self.backend.author_fixture() {
             return fixture.store_fixture_draft(
                 &path,
@@ -859,7 +863,11 @@ impl Core {
     ) -> Result<Option<(Draft, Vec<u8>)>> {
         #[cfg(all(test, windows))]
         QUALIFIED_DRAFT_READ_CALLS.with(|count| count.set(count.get() + 1));
-        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
         if let Some(fixture) = self.backend.author_fixture() {
             return match fixture.read_fixture_draft(path, MAX_DRAFT_RECORD_BYTES) {
                 Ok(bytes) => self.read_qualified_draft_record(

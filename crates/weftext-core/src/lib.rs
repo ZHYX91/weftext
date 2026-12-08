@@ -10,6 +10,8 @@ pub use author_order::{
     feature = "apple-settled-read"
 ))]
 pub use weftext_enrollment::DarwinApfsReadLease;
+#[cfg(all(target_os = "macos", feature = "apple-private-author-probe"))]
+pub use weftext_enrollment::{DarwinApfsPersistentIdentity, DarwinApfsReadDirectory};
 mod capture_draft;
 mod compile_dependencies;
 mod query_product_index;
@@ -734,8 +736,28 @@ impl Core {
             return Ok(());
         }
         let guard = ParentGuard::acquire(&self.backend, &session.path)?;
-        let mut file = guard.open_file(false, false)?;
-        if stamp(&file)? != session.stamp || read_source(&mut file)? != session.bytes {
+        let observe_open_source = || {
+            let mut file = guard.open_file(false, false)?;
+            Ok::<_, CoreError>(
+                stamp(&file)? == session.stamp && read_source(&mut file)? == session.bytes,
+            )
+        };
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
+        let matches = match guard.read_fixture_source()? {
+            Some((bytes, stamp)) => stamp == session.stamp && bytes == session.bytes,
+            None => observe_open_source()?,
+        };
+        #[cfg(not(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        )))]
+        let matches = observe_open_source()?;
+        if !matches {
             return Err(CoreError::new(
                 "staleBase",
                 UiMessage::error_source_object_changed_after_open(),
@@ -809,6 +831,21 @@ impl Core {
     ))]
     pub fn open_apple_settled(original: DarwinApfsReadLease) -> Result<(Self, PathBuf)> {
         let backend = BackendContext::apple_settled(original)?;
+        let path = backend.apple_profile_coordinates().to_path_buf();
+        let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
+        Ok((core, path))
+    }
+
+    /// Open the one ordinary source and operation selected by the native APFS probe.
+    #[cfg(all(target_os = "macos", feature = "apple-private-author-probe"))]
+    pub fn open_apple_author_probe(
+        original: DarwinApfsReadLease,
+        operation_id: &str,
+        source: &std::ffi::OsStr,
+        identities: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+    ) -> Result<(Self, PathBuf)> {
+        let backend =
+            BackendContext::apple_author_fixture(original, operation_id, source, identities)?;
         let path = backend.apple_profile_coordinates().to_path_buf();
         let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
         Ok((core, path))
@@ -951,7 +988,11 @@ impl Core {
         self.backend.check_path(&root)?;
         self.actor_library_for_root(&root)?;
         let guard = ParentGuard::acquire(&self.backend, path)?;
-        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
         if let Some((bytes, observed)) = guard.read_fixture_source()? {
             return Ok((root, bytes, observed));
         }
@@ -1429,7 +1470,11 @@ impl Core {
         input_revision: Option<(u64, String)>,
         guarded_parent: Option<ParentGuard>,
     ) -> Result<SaveOutcome> {
-        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
         if let Some(fixture) = self.backend.author_fixture() {
             fixture.verify_fixture_save(
                 &request.operation_id,
@@ -1799,7 +1844,11 @@ impl Core {
         request: SaveAsRequest,
         input_revision: Option<u64>,
     ) -> Result<SaveOutcome> {
-        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
         if self.backend.author_fixture().is_some() {
             return Err(CoreError::new(
                 "unsupportedPlatform",
@@ -2162,7 +2211,11 @@ enum SaveTarget<'guard> {
         file: backend::BoundFile,
         _parent: &'guard ParentGuard,
     },
-    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    #[cfg(all(
+        any(test, feature = "apple-private-author-probe"),
+        target_os = "macos",
+        feature = "apple-settled-read"
+    ))]
     DarwinFixture {
         file: weftext_enrollment::DarwinApfsWriteQualification<'guard>,
         identities: (
@@ -2174,7 +2227,11 @@ enum SaveTarget<'guard> {
 
 impl<'guard> SaveTarget<'guard> {
     fn open(parent: &'guard ParentGuard) -> Result<Self> {
-        #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+        #[cfg(all(
+            any(test, feature = "apple-private-author-probe"),
+            target_os = "macos",
+            feature = "apple-settled-read"
+        ))]
         if let Some((file, identities)) = parent.open_fixture_source_writer()? {
             return Ok(Self::DarwinFixture { file, identities });
         }
@@ -2187,7 +2244,11 @@ impl<'guard> SaveTarget<'guard> {
     fn read_original(&mut self) -> Result<(Vec<u8>, FileStamp)> {
         match self {
             Self::Open { file, .. } => Ok((read_source(file)?, stamp(file)?)),
-            #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+            #[cfg(all(
+                any(test, feature = "apple-private-author-probe"),
+                target_os = "macos",
+                feature = "apple-settled-read"
+            ))]
             Self::DarwinFixture { file, identities } => {
                 let leaf = identities.1;
                 file.with_original_contents(*identities, |file| {
@@ -2216,7 +2277,11 @@ impl<'guard> SaveTarget<'guard> {
     fn write(&mut self, bytes: &[u8]) -> Result<()> {
         match self {
             Self::Open { file, .. } => write_source(file, bytes),
-            #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+            #[cfg(all(
+                any(test, feature = "apple-private-author-probe"),
+                target_os = "macos",
+                feature = "apple-settled-read"
+            ))]
             Self::DarwinFixture { file, identities } => {
                 file.with_original_contents(*identities, |file| {
                     write_source_contents(file, bytes, |file, len| {
@@ -2232,7 +2297,11 @@ impl<'guard> SaveTarget<'guard> {
     fn stamp(&mut self) -> Result<FileStamp> {
         match self {
             Self::Open { file, .. } => stamp(file),
-            #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+            #[cfg(all(
+                any(test, feature = "apple-private-author-probe"),
+                target_os = "macos",
+                feature = "apple-settled-read"
+            ))]
             Self::DarwinFixture { file, identities } => {
                 let leaf = identities.1;
                 file.with_original_contents(*identities, |file| {

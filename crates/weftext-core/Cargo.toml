@@ -8,6 +8,7 @@ license = "AGPL-3.0-or-later"
 android-settled-read = []
 android-storage-fixture = ["android-settled-read"]
 apple-settled-read = ["weftext-enrollment/apple-apfs-read"]
+apple-private-author-probe = ["apple-settled-read"]
 
 [dependencies]
 weftext-messages = { path = "../weftext-messages" }

@@ -7,7 +7,7 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
 use weftext_enrollment::{
     DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsPrivatePublicationError,
     DarwinApfsPrivateWriter, DarwinApfsWriteQualification,
@@ -19,13 +19,13 @@ pub(crate) struct SettledRead {
     root: PathBuf,
     lease: ProfileLease,
     directories: BTreeMap<PathBuf, DarwinApfsProfileDirectory>,
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     fixture: Option<JournalFixture>,
 }
 
 enum ProfileLease {
     Read(DarwinApfsReadLease),
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     Author {
         writer: DarwinApfsPrivateWriter,
         operation_id: String,
@@ -36,13 +36,13 @@ impl ProfileLease {
     fn reader(&self) -> &DarwinApfsReadLease {
         match self {
             Self::Read(lease) => lease,
-            #[cfg(all(test, target_os = "macos"))]
+            #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
             Self::Author { writer, .. } => writer.read_lease(),
         }
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
 struct JournalFixture {
     bucket: PathBuf,
     source: OsString,
@@ -72,7 +72,7 @@ impl SettledRead {
             root,
             lease,
             directories,
-            #[cfg(all(test, target_os = "macos"))]
+            #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
             fixture: None,
         })
     }
@@ -87,7 +87,7 @@ impl SettledRead {
         Self::retain_fixture(ProfileLease::Read(lease), bucket, source, identities)
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn admit_author_fixture(
         lease: DarwinApfsReadLease,
         operation_id: &str,
@@ -106,7 +106,7 @@ impl SettledRead {
         )
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     fn retain_fixture(
         lease: ProfileLease,
         bucket: &str,
@@ -135,12 +135,12 @@ impl SettledRead {
         Ok(owner)
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn is_author_fixture(&self) -> bool {
         matches!(self.lease, ProfileLease::Author { .. })
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn verify_fixture_save(&self, id: &str, ordered_original: bool) -> Result<()> {
         if ordered_original
             && matches!(&self.lease, ProfileLease::Author { operation_id, .. } if operation_id == id)
@@ -151,7 +151,7 @@ impl SettledRead {
         }
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn verify_fixture_device_source(&self, path: &Path) -> Result<()> {
         let fixture = self.fixture.as_ref().ok_or_else(read_scope)?;
         if !self.is_author_fixture() || path != self.root.join(&fixture.source) {
@@ -168,7 +168,7 @@ impl SettledRead {
         Ok(())
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     fn require_absent_private_marker(&self, name: &OsStr) -> Result<()> {
         match self.lease.reader().read_leaf(name, 0) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -176,7 +176,7 @@ impl SettledRead {
         }
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn read_fixture_draft(&self, path: &Path, maximum: usize) -> Result<Vec<u8>> {
         let (directory, name) = self.fixture_draft_location(path)?;
         let (_, bytes) = self
@@ -186,7 +186,7 @@ impl SettledRead {
         Ok(bytes)
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     fn fixture_draft_location<'a>(
         &self,
         path: &'a Path,
@@ -209,7 +209,7 @@ impl SettledRead {
         Ok((self.directories.get(&drafts).ok_or_else(read_scope)?, name))
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn store_fixture_draft(
         &self,
         path: &Path,
@@ -238,7 +238,7 @@ impl SettledRead {
         Ok(())
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn has_fixture_bucket(&self, path: &Path) -> bool {
         self.is_author_fixture()
             && self
@@ -247,7 +247,7 @@ impl SettledRead {
                 .is_some_and(|fixture| fixture.bucket == path)
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn publish_fixture_journal(
         &self,
         path: &Path,
@@ -313,7 +313,7 @@ impl SettledRead {
         Ok(())
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn read_fixture_record(
         &self,
         path: &Path,
@@ -407,7 +407,7 @@ impl SettledRead {
     }
 
     fn requires_empty_journal(&self) -> bool {
-        #[cfg(all(test, target_os = "macos"))]
+        #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
         if self.fixture.is_some() {
             return false;
         }
@@ -415,7 +415,7 @@ impl SettledRead {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
 fn fixture_publication_error(error: DarwinApfsPrivatePublicationError) -> CoreError {
     match error {
         DarwinApfsPrivatePublicationError::NotPublished(cause) => cause.into(),
@@ -453,7 +453,7 @@ impl ParentGuard {
         &self,
         _limit: usize,
     ) -> Result<(Vec<(OsString, EntryMetadata)>, bool)> {
-        #[cfg(all(test, target_os = "macos"))]
+        #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
         if let Some(fixture) = &self.owner.fixture
             && (self.owner.is_journal(&self.coordinates) || self.coordinates == fixture.bucket)
         {
@@ -545,7 +545,7 @@ impl ParentGuard {
     }
 
     pub fn directory_identity(&self) -> Result<FileIdentity> {
-        #[cfg(all(test, target_os = "macos"))]
+        #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
         if self.fixture_source().is_some() {
             self.owner.check_path(&self.coordinates)?;
             return Ok(FileIdentity::DarwinApfs(
@@ -555,7 +555,7 @@ impl ParentGuard {
         Err(read_scope())
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     fn fixture_source(&self) -> Option<&JournalFixture> {
         self.owner
             .fixture
@@ -563,7 +563,7 @@ impl ParentGuard {
             .filter(|fixture| self.coordinates == self.owner.root() && self.leaf == fixture.source)
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn read_fixture_source(&self) -> Result<Option<(Vec<u8>, super::FileStamp)>> {
         let Some(fixture) = self.fixture_source() else {
             return Ok(None);
@@ -582,7 +582,7 @@ impl ParentGuard {
         Ok(Some((bytes, stamp)))
     }
 
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "apple-private-author-probe"), target_os = "macos"))]
     pub(crate) fn open_fixture_source_writer(
         &self,
     ) -> Result<

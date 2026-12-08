@@ -104,4 +104,12 @@ WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/absolute/path/to/probe-output" cargo test --l
   -- --exact --ignored --nocapture
 ```
 
+Use `test/apple-apfs-core-native-author-*` to select the opt-in native owner probe on macOS. It routes an ordinary private Typst file through `NativeLocalHost`, verifies the original Draft and Save replies, then closes with the current acknowledged input and drains the owner. A cold reopen checks the committed operation and the newer unsaved Draft under the same APFS identities. The probe rejects other operations, library access and controlled workers. The normal AppKit and UIKit profiles use their existing read-only entry. The App crate embeds the current frontend. Run `npm --prefix app ci --ignore-scripts` and `npm --prefix app run build` before invoking the native owner probe directly.
+
+```sh
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/absolute/path/to/probe-output" cargo test --locked -p weftext-app --features apple-private-author-probe --lib \
+  local_service::native::tests::apple_private_author::apple_private_author_replies_close_and_reopen_under_the_original_lease \
+  -- --exact --ignored --nocapture
+```
+
 References: [WebKit reply messages](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply), [frame origins](https://developer.apple.com/documentation/webkit/wkframeinfo), [Apple directory capabilities](https://developer.apple.com/documentation/uikit/providing-access-to-directories), [Xcode Swift packages](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode).

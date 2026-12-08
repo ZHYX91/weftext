@@ -104,4 +104,12 @@ WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --loc
   -- --exact --ignored --nocapture
 ```
 
+使用 `test/apple-apfs-core-native-author-*` 可单独选择 macOS 原生所有者探针。探针通过 `NativeLocalHost` 打开应用私有的普通 Typst 文件，核验原 Draft 和 Save 回执，以当前确认的输入关闭并排空所有者。冷重开在同一 APFS 身份下核对原提交号及其后保留的未保存 Draft。探针拒绝其他操作号、资料库入口和受管 Worker。正常 AppKit 和 UIKit profile 继续沿现有只读入口启动。 App crate 嵌入当前前端。直接运行原生所有者探针前，先执行 `npm --prefix app ci --ignore-scripts` 和 `npm --prefix app run build`。
+
+```sh
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-app --features apple-private-author-probe --lib \
+  local_service::native::tests::apple_private_author::apple_private_author_replies_close_and_reopen_under_the_original_lease \
+  -- --exact --ignored --nocapture
+```
+
 依据：[WebKit 带回复消息](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply)、[页面来源](https://developer.apple.com/documentation/webkit/wkframeinfo)、[Apple 目录能力](https://developer.apple.com/documentation/uikit/providing-access-to-directories)、[Xcode 的 Swift package](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode)。

@@ -409,7 +409,10 @@ async fn controlled_host_requires_explicit_administrator_coordinates_before_open
     assert!(!profile.exists());
 }
 
-#[cfg(windows)]
+#[cfg(any(
+    windows,
+    all(target_os = "macos", feature = "apple-private-author-probe")
+))]
 fn call(
     host: &NativeLocalHost,
     surface: &NativeSurface,
@@ -420,7 +423,10 @@ fn call(
     host.dispatch(surface, wire.as_bytes()).unwrap()
 }
 
-#[cfg(windows)]
+#[cfg(any(
+    windows,
+    all(target_os = "macos", feature = "apple-private-author-probe")
+))]
 async fn json_reply(original: NativeCall) -> (u16, Value) {
     let reply = original.reply().await.unwrap();
     let envelope: Value = serde_json::from_slice(reply.as_bytes()).unwrap();
@@ -1292,3 +1298,6 @@ async fn native_host_owns_one_real_core_and_preserves_the_dropped_save_result() 
         Some(DispatchError::SurfaceUnavailable)
     );
 }
+
+#[cfg(all(target_os = "macos", feature = "apple-private-author-probe"))]
+mod apple_private_author;

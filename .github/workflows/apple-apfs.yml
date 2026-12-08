@@ -58,7 +58,19 @@ jobs:
             darwin::private_profile_probe::private_profile_observes_original_lock_and_exclusive_publication \
             -- --exact --ignored --nocapture 2>&1 | tee "$output-private-profile.log"
           grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored' "$output-private-profile.log"
-      - name: Reopen the original Core Plan, changed source and commit on APFS
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: startsWith(github.ref, 'refs/heads/test/apple-apfs-core-native-author-')
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build the bundled frontend required by the native host crate
+        if: startsWith(github.ref, 'refs/heads/test/apple-apfs-core-native-author-')
+        shell: bash
+        run: |
+          npm --prefix app ci --ignore-scripts
+          npm --prefix app run build
+      - name: Observe the original Core or native author transaction on APFS
         if: inputs.core_journal_probe || startsWith(github.ref, 'refs/heads/test/apple-apfs-core-')
         shell: bash
         timeout-minutes: 30
@@ -72,11 +84,17 @@ jobs:
           export WEFTEXT_APFS_PRIVATE_PROFILE_RUN
           export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$output-cargo"
           df -Pk "$CARGO_TARGET_DIR" | tee "$output-core-journal.log"
+          package=weftext-core
+          feature=apple-settled-read
           test_name=journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen
-          if [[ "$GITHUB_REF" == refs/heads/test/apple-apfs-core-author-* ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/test/apple-apfs-core-native-author-* ]]; then
+            package=weftext-app
+            feature=apple-private-author-probe
+            test_name=local_service::native::tests::apple_private_author::apple_private_author_replies_close_and_reopen_under_the_original_lease
+          elif [[ "$GITHUB_REF" == refs/heads/test/apple-apfs-core-author-* ]]; then
             test_name=journal::apple_private_tests::scoped_apfs_ordered_save_reopens_original_draft_and_receipt
           fi
-          cargo test --locked -p weftext-core --features apple-settled-read --lib \
+          cargo test --locked -p "$package" --features "$feature" --lib \
             "$test_name" -- --exact --ignored --nocapture 2>&1 | tee -a "$output-core-journal.log"
           grep -F 'APFS Core journal original operation ' "$output-core-journal.log"
           grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored' "$output-core-journal.log"

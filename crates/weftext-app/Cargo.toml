@@ -29,6 +29,7 @@ native-asset-tool = []
 linux-gtk-desktop = []
 android-settled-read = ["weftext-core/android-settled-read"]
 apple-settled-read = ["weftext-core/apple-settled-read"]
+apple-private-author-probe = ["apple-settled-read", "weftext-core/apple-private-author-probe"]
 
 [dependencies]
 weftext-core = { path = "../weftext-core" }
