@@ -13,6 +13,7 @@ import { LibraryCloseActivity } from "./library-native-close";
 import { LocalBodyClose } from "./local-body-close";
 import { LocalOpenedSessions } from "./local-opened-sessions";
 import { createLibraryModal } from "./local-library-modal";
+import { savedOccurrenceRange, showSavedSourcePreview } from "./source-side-preview";
 import { sourceDigest } from "./data-projection-read";
 import { adoptResolvedDocument, loadNavigationDocument, selectLocalDocument, LocalNavigation, type NavigationAttempt, type NavigationOutcome, type ResolvedNavigationReceipt, type SavedDocumentNavigation } from "./local-navigation";
 import { fileTreeEntries } from "./file-tree";
@@ -451,19 +452,7 @@ function previewSavedSource(entityKey: string, options: {
         }
         if (!available()) return;
         options.releaseFocus?.();
-        await modal<void>(options.title(basename(opened.path)), range ? "" : options.locationUnavailable, form => {
-            const pre = el("pre");
-            if (range) {
-                const { from, to } = range;
-                const match = el("mark", "", opened.source.slice(from, to));
-                pre.append(opened.source.slice(0, from), match, opened.source.slice(to));
-                requestAnimationFrame(() => {
-                    const dialog = match.closest("dialog");
-                    if (dialog?.open) dialog.scrollTop += match.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientHeight / 3;
-                });
-            } else pre.textContent = opened.source;
-            form.append(pre);
-        }, { trigger: options.trigger });
+        await showSavedSourcePreview(options.title(basename(opened.path)), options.locationUnavailable, opened.source, range, options.trigger).result;
     });
 }
 
@@ -1015,14 +1004,8 @@ const workspaceTools = new WorkspaceTools({
         unavailable: uiMessage("knowledge.backlinkSourceUnavailable"),
         locationUnavailable: uiMessage("knowledge.backlinkSourceLocationUnavailable"),
         range: async text => {
-            const { utf16From: from, utf16To: to, raw } = occurrence;
-            if (raw && sourceHash && Number.isSafeInteger(from) && Number.isSafeInteger(to) && from < to
-                && sourceBoundary(text, from) && sourceBoundary(text, to) && sourceHash === await sourceDigest(text)) {
-                const matched = text.slice(from, to);
-                if (raw === matched) return { from, to };
-                else if (occurrence.kind === "native" && from > 0 && text[from - 1] === "#" && raw === `#${matched}`)
-                    return { from: from - 1, to };
-            }
+            if (occurrence.raw && sourceHash && sourceHash === await sourceDigest(text))
+                return savedOccurrenceRange(text, occurrence, occurrence.raw);
         },
     }),
     previewLibrarySearch: (hit, needle, releaseFocus, accepts) => previewSavedSource(hit.entityKey, {
