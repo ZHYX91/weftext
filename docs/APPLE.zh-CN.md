@@ -62,6 +62,8 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 [macOS 应用工作流](../.github/workflows/apple-macos-application.yml) 从同一份源码构建 AppKit bundle、Rust Core 和嵌入前端。显式推送 `test/apple-macos-app-*` 候选可在 arm64 macOS 上运行。工作流临时签名 App Sandbox 应用，再从原生入口打开。WebView 显示已结算只读资料库的 Core 原始 Capabilities 调用结果。验收还核对窗口打开时独立进程无法取得同一租约、正常退出及原所有者排空，以及重新启动后取得原租约。构建和运行回执分别保留。
 
+关闭窗口、退出菜单和系统退出请求都走同一个 AppKit 退出入口。原 Core 在主线程以外排空。结果经 AppKit 的模态事件循环送达后，应用答复原退出请求。排空失败时，原所有者和应用继续保留。验收记录原进程收到关闭命令、进入关闭、调度并完成原生排空以及 AppKit 收到结果的各个阶段。 [AppKit 退出请求](https://developer.apple.com/documentation/appkit/nsapplication/terminatereply/terminatelater)
+
 macOS App Sandbox 签名包含客户端出站能力，供系统 WebKit 初始化。应用页加载已验证的本地包，页面的 `connect-src 'none'` 拒绝出站请求。签名验收要求原 WebView 实际发出对应的策略拒绝事件，并核对沙箱拒绝读取外部测试文件。 [WebKit 能力检查](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/Shared/EntryPointUtilities/Cocoa/XPCService/XPCServiceEntryPoint.mm)
 
 Darwin／iOS 写入及恢复资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及分发安装仍须验收。外部 picker 或 bookmark 授予具体文件能力。Core 单独核定物理文件身份和事务后端。保留原件，导入和导出使用原操作记录。未交付能力不显示为可用。

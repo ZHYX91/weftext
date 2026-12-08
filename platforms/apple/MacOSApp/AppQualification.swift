@@ -112,6 +112,7 @@ enum AppQualification {
                 failure("closeCommand")
                 return
             }
+            observe("closeCommand")
             window.performClose(nil)
         }
     }
@@ -196,7 +197,14 @@ enum AppQualification {
         if observing { report(event, details) }
     }
 
-    private static func report(_ event: String, _ details: [String: Any]) {
+    static func drainObserver() -> (@Sendable (String, Bool?) -> Void)? {
+        guard observing else { return nil }
+        return { event, confirmed in
+            report(event, confirmed.map { ["confirmed": $0] } ?? [:])
+        }
+    }
+
+    private nonisolated static func report(_ event: String, _ details: [String: Any]) {
         var payload = details
         payload["event"] = event
         payload["pid"] = Int(getpid())

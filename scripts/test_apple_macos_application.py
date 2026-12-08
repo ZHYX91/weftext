@@ -70,6 +70,33 @@ class MacOSApplicationTests(unittest.TestCase):
         self.assertFalse(window.observed["cleanExit"])
         window.process.wait.assert_not_called()
 
+    def test_drain_requires_original_close_stages_and_the_appkit_termination_mode(self):
+        phases = ("closeCommand", "closeEntered", "drainScheduled", "drainStarted", "drainReturned", "drain")
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary).resolve() / "Weftext"
+            identity = "org.weftext.qa.macos." + "d" * 32
+            for events, mode, error in ((phases, "NSModalPanelRunLoopMode", None),
+                                        (phases[1:], "NSModalPanelRunLoopMode", "missing or out of order"),
+                                        (phases, "kCFRunLoopDefaultMode", "termination run loop")):
+                with self.subTest(events=events, mode=mode):
+                    window = object.__new__(app.Window)
+                    window.executable, window.identity = executable, identity
+                    window.process = Mock(pid=72, stdin=io.StringIO())
+                    window.process.wait.return_value = 0
+                    window.observed = {"cleanExit": False}
+                    reports = [{"event": event, "pid": 72, "bundleIdentifier": identity, "executable": str(executable),
+                                "confirmed": True, "runLoopMode": mode} for event in events]
+                    window.reader = io.BytesIO("".join(json.dumps(item) + "\n" for item in reports).encode())
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            window.close(drain=True)
+                        window.process.wait.assert_not_called()
+                    else:
+                        window.close(drain=True)
+                        window.process.wait.assert_called_once_with(timeout=25)
+                    self.assertEqual(tuple(window.observed["closeStages"]), events)
+                    self.assertEqual(window.observed["cleanExit"], error is None)
+
     def test_exact_build_uses_the_product_archive_and_only_qualifies_the_disposable_source(self):
         for identity in (None, "org.weftext.qa.macos." + "a" * 32):
             with self.subTest(identity=identity), tempfile.TemporaryDirectory() as temporary:
