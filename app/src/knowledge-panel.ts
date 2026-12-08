@@ -360,9 +360,22 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
     function invalidateRead(): void { gate.invalidate(); reads.invalidate(); }
     const graph = new RelationshipGraphView();
     let graphSession = "";
-    const proofreading = new ProofreadingPanel({ resultScope: "local", context: host.context, scan: (context, options) => host.proofread ? host.proofread(context, options) : Promise.reject(new UiError(uiMessage("knowledge.proofreadingApiUnavailable"))), perform, selectSource: host.selectSource, beforeAction: host.beforeAction, processingDefaults: host.processingDefaults, notify: message => host.notify(message, true) });
     let snapshot: KnowledgeSnapshot | null = null;
     let snapshotBasis: KnowledgeContext | null = null;
+    const proofreading = new ProofreadingPanel({
+        resultScope: "local", context: host.context,
+        localReadGeneration: context => {
+            const links = snapshot?.links;
+            if (loading || !snapshotBasis || !sameKnowledgeBasis(snapshotBasis, context) || snapshotBasis.root !== context.root
+                || snapshotBasis.workspaceId !== context.workspaceId || snapshotBasis.nodeId !== context.nodeId
+                || snapshot?.errors?.length || links?.coverage !== "complete" || typeof links.generation !== "string")
+                return null;
+            // Core's generation includes the selected draft and the admitted library and style facts.
+            return links.generation;
+        },
+        scan: (context, options) => host.proofread ? host.proofread(context, options) : Promise.reject(new UiError(uiMessage("knowledge.proofreadingApiUnavailable"))),
+        perform, selectSource: host.selectSource, beforeAction: host.beforeAction, processingDefaults: host.processingDefaults, notify: message => host.notify(message, true),
+    });
     let tab = "links";
     let enabled = localStorage.getItem("weftext-potential-links") === "true";
     let problemHints = localStorage.getItem("weftext-link-problem-hints") === "true", composing = false;
@@ -2181,6 +2194,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
     /** Library sidecars, settings and other notes can change with equal Draft bytes. */
     function environmentChanged(root: string): void {
         if (closeGuard.frozen || disposed) return;
+        proofreading.invalidateRevisits();
         const coordinate = (value: string): string => value.replaceAll("\\", "/").replace(/\/$/, "").toLowerCase();
         if (![host.context()?.root, reads.current?.context.root, snapshotBasis?.root].some(value => value !== undefined && coordinate(value) === coordinate(root))) return;
         retireLinkFilter();
@@ -2247,6 +2261,6 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 surface.classList.add("knowledge-surface");
             drawOverlay();
         },
-        dispose() { assertCloseReady(); disposed = true; invalidateRead(); graph.clear(); rules.closePreviews(); clearOverlay(); mediaController?.dispose(); snapshot = null; snapshotBasis = null; window.removeEventListener("resize", resize); window.removeEventListener("keydown", escape); window.removeEventListener("compositionstart", compositionStart); window.removeEventListener("compositionend", compositionEnd); container.removeEventListener("focusout", onBlur); container.removeEventListener("input", authoredInput, true); container.removeEventListener("change", authoredInput, true); disposeUiTree(container); container.replaceChildren(); },
+        dispose() { assertCloseReady(); disposed = true; invalidateRead(); graph.clear(); rules.closePreviews(); clearOverlay(); mediaController?.dispose(); proofreading.dispose(); snapshot = null; snapshotBasis = null; window.removeEventListener("resize", resize); window.removeEventListener("keydown", escape); window.removeEventListener("compositionstart", compositionStart); window.removeEventListener("compositionend", compositionEnd); container.removeEventListener("focusout", onBlur); container.removeEventListener("input", authoredInput, true); container.removeEventListener("change", authoredInput, true); disposeUiTree(container); container.replaceChildren(); },
     };
 }

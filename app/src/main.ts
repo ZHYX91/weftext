@@ -34,6 +34,7 @@ import { fileSaveReceipt, fileSaveFailure } from "./file-save-result";
 import { LazyRecognitionPanel } from "./lazy-recognition-panel";
 import { api, apiBlob, queryApi, ApiError, operationId } from "./api";
 import { mountNodeContents } from "./node-contents";
+import { contentsTypstReferences, selectedContentsNoteIds } from "./node-contents-state";
 import { SourceEditor, applySourcePatches, sourceBoundary, type SourceSelection } from "./editor";
 import { countSourceCodePoints } from "./source-statistics";
 import { readingAppearanceControls } from "./reading-appearance";
@@ -388,22 +389,36 @@ async function openAdmittedNote(nodeId: string, root: string, workspaceId: strin
 async function withBackgroundNote<T>(root: string, entityKey: string, contextCurrent: () => boolean,
     action: (target: LiveDocument, available: () => boolean) => Promise<T>): Promise<T> {
     const opened = await api<OpenedDocument>("/api/data/open", { root, entityKey, lifecycle: "live" });
+    let refreshed: OpenedDocument | undefined;
     try {
         if (!contextCurrent() || opened.kind !== "managed" || !opened.nodeId || !opened.workspaceId
             || opened.workspaceId !== inventory?.workspaceId || normalize(opened.root) !== normalize(root)
             || entityKey !== `weftext-node://${opened.workspaceId}/${opened.nodeId}`)
             throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
         const existing = documents.find(item => !readOnlySource(item) && item.session.opened.nodeId === opened.nodeId && item.session.opened.workspaceId === opened.workspaceId);
-        if (existing && (existing.session.baseSource !== opened.source || existing.session.baseId !== opened.baseId
-            || normalize(existing.session.path) !== normalize(opened.path)))
-            throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+        if (existing) {
+            const session = existing.session, sessionId = session.opened.sessionId;
+            if (session.baseSource !== opened.source || normalize(session.path) !== normalize(opened.path) || saveBusy(existing) || pendingSave(existing))
+                throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+            // Independent opens mint independent bases. Ask Core to recheck the
+            // retained writer before using its draft, without adopting a replacement.
+            refreshed = await api<OpenedDocument>("/api/open", { sessionId });
+            if (!contextCurrent() || !documents.includes(existing) || session.opened.sessionId !== sessionId
+                || refreshed.sessionId !== sessionId || refreshed.baseId !== session.baseId || refreshed.source !== opened.source
+                || refreshed.nodeId !== opened.nodeId || refreshed.workspaceId !== opened.workspaceId || refreshed.kind !== "managed"
+                || normalize(refreshed.path) !== normalize(opened.path) || refreshed.recoveredDraftConflict)
+                throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
+        }
         const target = existing ?? addDocument(opened, false);
         const available = () => documents.includes(target) && contextCurrent() && !bodyCloseParticipant.frozen && target.session.opened.nodeId === opened.nodeId
             && target.session.opened.workspaceId === opened.workspaceId && !readOnlySource(target) && !target.sourceTrashed
             && !target.session.opened.recoveredDraftConflict && !target.comparisonTarget && !target.externalSource
             && !saveBusy(target) && !pendingSave(target) && sourceConsumersAvailable(target) && !target.writing.retainInput && !target.editor.composing;
         return await action(target, available);
-    } finally { if (!openedSessions.owns(opened.sessionId)) await openedSessions.release(opened.sessionId); }
+    } finally {
+        for (const id of new Set([opened.sessionId, refreshed?.sessionId]))
+            if (id && !openedSessions.owns(id)) await openedSessions.release(id);
+    }
 }
 
 async function appendMaterial(): Promise<void> {
@@ -1517,7 +1532,8 @@ function browseFolder(path: string | null): void {
     renderNodeBrowser();
     dock.reveal("nodes");
 }
-function nodeMenu(entries: InventoryEntry[], folder?: string): void {
+let nodeReferenceCopy = 0;
+function nodeMenu(entries: InventoryEntry[], folder?: string, originalInventory?: Inventory): void {
     const selected = entries.filter(entry => entry.path.toLowerCase().endsWith(".typ")), root = inventory?.root, workspaceId = inventory?.workspaceId;
     const commands: EverydayCommand[] = [
         { id: "node-open", label: uiMessage("shell.openSelectedNote"), unavailable: !selected.length || !root ? uiMessage("shell.selectedItemMainFileUnavailable") : undefined, run: async () => libraryCloseActivity.run(async () => {
@@ -1532,6 +1548,28 @@ function nodeMenu(entries: InventoryEntry[], folder?: string): void {
                 await openInventoryEntry(selected[0], root!, workspaceId); await workspaceTools.show("knowledge"); workspaceTools.selectKnowledgeTab("files");
             }) },
     ];
+    if (originalInventory) {
+        const noteIds = selectedContentsNoteIds(originalInventory, entries, contentSelections);
+        const owner = nodesView.ownerDocument.defaultView;
+        commands.splice(2, 0, {
+            id: "node-copy-reference", label: uiMessage("shell.copySelectedTypstReferences"),
+            unavailable: noteIds.length ? undefined : uiMessage("shell.selectedTypstReferencesUnavailable"),
+            run: () => libraryCloseActivity.run(async () => {
+                const copy = ++nodeReferenceCopy;
+                if (inventory !== originalInventory || !owner || owner.closed)
+                    throw new UiError(uiMessage("knowledge.readBasisChanged"));
+                const fresh = await api<Inventory>("/api/library/open", { path: originalInventory.root });
+                if (copy !== nodeReferenceCopy)
+                    return;
+                const references = contentsTypstReferences(originalInventory, fresh, noteIds);
+                if (!references || inventory !== originalInventory || owner.closed)
+                    throw new UiError(uiMessage("knowledge.readBasisChanged"));
+                await owner.navigator.clipboard.writeText(references.join("\n"));
+                if (copy === nodeReferenceCopy && inventory === originalInventory)
+                    toast(displayMessage("shell.selectedTypstReferencesCopied", { p0: references.length }));
+            }),
+        });
+    }
     if (folder)
         commands.unshift({ id: "node-browse", label: uiMessage("shell.browseNodeContents"), run: () => browseFolder(folder) });
     openEverydayMenu(entries.length === 1 ? displayMessage("shell.entryActions", { p0: uiDisplayParameter(entries[0].title || entries[0].name) }) : displayMessage("shell.selectedItemActions", { p0: entries.length }), commands, toast, false);
@@ -1670,7 +1708,7 @@ function renderNodeContents(host: HTMLElement, folder: string): void {
     setUiAttr(panel, "aria-label", uiMessage("shell.nodeContents"));
     host.append(panel);
     nodeContents = mountNodeContents(panel, selected, folder, nodeQuery, contentSelections, {
-        request: api, readBlob: apiBlob, browse: browseFolder, menu: nodeMenu, preview: previewNodes, notify: toast,
+        request: api, readBlob: apiBlob, browse: browseFolder, menu: (entries, path) => nodeMenu(entries, path, selected), preview: previewNodes, notify: toast,
         resource: entry => openInventoryResource(selected.root, folder, entry.path),
         open: entry => entry.kind === "directory" ? browseFolder(entry.path) : openInventoryEntry(entry, selected.root, selected.workspaceId),
         changed: async () => libraryCloseActivity.run(async () => {

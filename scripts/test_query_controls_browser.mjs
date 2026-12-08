@@ -549,7 +549,7 @@ try {
     assert.equal(await page.evaluate(() => window.fixture.focusRelationPlan.advanced.related.relation), 'project');
     await assertFocus(relation);
   });
-  await check('embedded preview follows visible rows of a partial result, restores focus and fences retirement without editing the main draft', async () => {
+  await check('embedded results support a temporary title filter and continuous preview without changing query inputs, output or the main draft', async () => {
     await page.evaluate(async () => {
       const [{ EmbeddedQueryController }, { showProjectRow }, { SourceEditor }, { localQueryResult }, { locale, uiTextValue }] = await Promise.all([
         import('/src/embedded-query.ts'), import('/src/project-query-row.ts'), import('/src/editor.ts'),
@@ -560,7 +560,7 @@ try {
       const label = 'weftext-query-preview';
       const declaration = '#metadata((kind: "weftext.query")) <' + label + '>';
       let draftSerial = 0, queryRuns = 0;
-      const reads = [], effects = [], errors = [];
+      const reads = [], runBodies = [], outputs = [], effects = [], errors = [];
       const unexpected = name => () => { effects.push(name); throw Error('Unexpected preview effect ' + name); };
       const editor = new SourceEditor(declaration + '\n\n主稿：', () => { draftSerial++; }, unexpected('save main note'));
       root.append(editor.view.dom);
@@ -589,11 +589,13 @@ try {
         async runQuery(route, body) {
           if (route !== '/api/query/embedded/run' || body.occurrenceId !== occurrence.id) return unexpected(route)();
           queryRuns++;
+          runBodies.push(structuredClone(body));
           return { serial:body.serial, source:body.source, sourceHash:'fixture-source', occurrenceId:occurrence.id, draftPreview:true,
             result:localQueryResult({ queryId:'peek-result', coverage:'partial', limited:true, columns:['title','status'], rows, totalKnown:rows.length }) };
         },
         prepareEdit:unexpected('prepareEdit'), apply:unexpected('apply'), reveal:() => false, closeReveal() {},
         openRow:unexpected('open row'), openOwner:unexpected('open owner'),
+        output(query, result) { outputs.push({ query, rows:result.rows.map(row => row.key) }); },
         async peekRow(row, plan, result, current, field, navigation) {
           const destination = targets.get(row.entityKey);
           if (!current() || !destination || destination.path !== row.path || destination.revision !== row.revision)
@@ -616,6 +618,7 @@ try {
           root.append(mount);
         },
         read() { return { draft:draft(), selection:editor.selection, queryRuns, reads, effects, errors }; },
+        queryEvidence() { return { runBodies, outputs, selections:controller.outputSelections() }; },
         retire() { controller.runInputsChanged(); },
         dispose() { controller.dispose(); editor.destroy(); root.remove(); },
       };
@@ -635,6 +638,40 @@ try {
     const initial = await read();
     assert.match(initial.draft.source, /主稿：本次未保存的正文😀$/);
     assert.equal(initial.queryRuns, 1);
+
+    const filter = fixture.getByRole('searchbox', { name:'按标题筛选本次已加载结果', exact:true });
+    const filterStatus = fixture.locator('.embedded-query-result-filter').getByRole('status');
+    const clearFilter = fixture.getByRole('button', { name:'清除本次筛选', exact:true });
+    const filterCount = count => filterStatus.filter({ hasText:'本次已加载的 4 条结果中，有 ' + count + ' 条符合条件' }).waitFor();
+    const queryEvidence = () => page.evaluate(() => window.fixture.sequence.queryEvidence());
+    const beforeFilter = await queryEvidence();
+    await filter.fill('展开分组');
+    await filterCount(0);
+    assert.equal(await fixture.locator('.embedded-query-card').count(), 0, 'A group field is not a title');
+    await filter.fill(' 预览乙 ');
+    await filterCount(1);
+    assert.equal(await fixture.locator('.embedded-query-card').count(), 1);
+    await disclosure.getByRole('combobox').first().selectOption('table');
+    assert.equal(await filter.inputValue(), ' 预览乙 ');
+    assert.equal(await fixture.locator('.embedded-query-table tbody tr').count(), 1);
+    await fixture.locator('[data-query-output]').click();
+    const filtered = await queryEvidence();
+    assert.deepEqual(filtered, { ...beforeFilter, outputs:[{
+      query:{ queryId:'peek-result', label:'weftext-query-preview', rowCount:4, coverage:'partial', freshness:'current', limited:true },
+      rows:['first', 'folded', 'second', 'last'],
+    }] });
+    await disclosure.getByRole('combobox').first().selectOption('board');
+    await filter.fill('预览隐藏');
+    await filterCount(1);
+    const folded = fixture.locator('.embedded-query-lane').filter({ hasText:'折叠分组' });
+    assert.equal(await folded.evaluate(lane => lane.open), false);
+    await clearFilter.click();
+    assert.equal(await filter.inputValue(), '');
+    assert.equal(await filter.evaluate(control => control === document.activeElement), true);
+    assert.equal(await fixture.locator('.embedded-query-card').count(), 4);
+    assert.equal(await folded.evaluate(lane => lane.open), false);
+    await filter.fill('预览');
+    await filterCount(4);
 
     const first = fixture.getByRole('button', { name: '预览甲', exact: true });
     const modal = page.locator('dialog.project-query-peek[open]');
@@ -691,12 +728,19 @@ try {
     await modal.getByRole('status').filter({ hasText: '现在打开的笔记和所选结果对不上' }).waitFor();
     await title('预览甲');
     await page.keyboard.press('Escape'); await modal.waitFor({ state: 'detached' });
+    assert.equal(await filter.count(), 0);
     const final = await read();
     assert.deepEqual(final, { ...initial, reads:beforeRetire.reads });
     assert.deepEqual(final.effects, []);
     assert.deepEqual(final.errors, []);
     result.previewSequence = { openedTargets:reopened.reads, queryRuns:final.queryRuns, draftPreserved:true,
       closedFocusRestored:true, rapidKeyboardReopen:true, reopenedBeforeCloseEvent:true, overlapPreservedDialog:true, retiredStepRefused:true };
+    await fixture.locator('[data-query-run]').click(); await filter.waitFor();
+    assert.equal(await filter.inputValue(), '');
+    assert.deepEqual(await queryEvidence(), { ...filtered, runBodies:[beforeFilter.runBodies[0], beforeFilter.runBodies[0]] });
+    assert.deepEqual(await read(), { ...final, queryRuns:2 });
+    result.loadedTitleFilter = { searchScope:'returned titles from the current embedded result', originalRowsExported:4,
+      filterPreservedAcrossDisplays:true, foldedLanePreserved:true, filterRetiredAndCleared:true, noExtraRunOrAuthorChange:true };
     await page.evaluate(() => window.fixture.sequence.dispose());
   });
   result.requests = await page.evaluate(() => window.fixture.calls);

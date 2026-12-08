@@ -10689,6 +10689,14 @@ export interface MessageParamsMap {
   "projectRow.previousResult": {  };
   "projectRow.nextResult": {  };
   "periodNavigation.prepareCreation": {  };
+  "queryView.filterLoadedTitles": {  };
+  "queryView.clearLoadedFilter": {  };
+  "queryView.loadedFilterCount": { p0: number; p1: number };
+  "shell.copySelectedTypstReferences": {  };
+  "shell.selectedTypstReferencesUnavailable": {  };
+  "shell.selectedTypstReferencesCopied": { p0: number };
+  "shell.appleProfileChecking": {  };
+  "shell.appleProfileVerified": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -11897,6 +11905,15 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       10678,
       {
         "p0": "text",
+        "p1": "integer"
+      }
+    ],
+    "filterLoadedTitles": 10688,
+    "clearLoadedFilter": 10689,
+    "loadedFilterCount": [
+      10690,
+      {
+        "p0": "integer",
         "p1": "integer"
       }
     ]
@@ -16231,7 +16248,17 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "recoveryStatusResolved": 10586,
     "recoveryStatusReview": 10587,
     "viewErrorDetails": 10589,
-    "openLibraryFailed": 10684
+    "openLibraryFailed": 10684,
+    "copySelectedTypstReferences": 10691,
+    "selectedTypstReferencesUnavailable": 10692,
+    "selectedTypstReferencesCopied": [
+      10693,
+      {
+        "p0": "integer"
+      }
+    ],
+    "appleProfileChecking": 10694,
+    "appleProfileVerified": 10695
   },
   "hostedShell": {
     "bodyCannotSave": 2865,

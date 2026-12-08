@@ -70,6 +70,30 @@ function contract(value: unknown): Contract {
     return { binding, calls };
 }
 
+export function isAppleSettledProfileEntry(view: Window = window): boolean {
+    const port = (view as Window & { weftextNative?: BundlePort }).weftextNative;
+    if (view.top !== view || view.location.href !== "weftext-bundle://app/index.html" || !port
+        || port.viewerRole !== undefined || typeof port.call !== "function") return false;
+    try {
+        const { calls } = contract(port.localContract);
+        const bootstrap = calls.get("/api/bootstrap");
+        return calls.size === 1 && bootstrap?.kind === "capabilities" && bootstrap.method === "get";
+    } catch {
+        return false;
+    }
+}
+
+const settledFlags = ["ordinaryFiles", "folderNodes", "sourceEditing", "boundedRichEditing", "nativeTypst",
+    "serverSync", "officeExport", "localNoteTimeline", "embeddedQueryViews"] as const;
+
+export function isMacOSSettledProfileResponse(value: unknown): boolean {
+    return fields(value, ["version", "platform", "initialDocument", "initialDocumentError", "recoveries", "capabilities"])
+        && value.platform === "macos" && typeof value.version === "string" && value.version.length > 0
+        && value.initialDocument === null && value.initialDocumentError === null
+        && Array.isArray(value.recoveries) && value.recoveries.length === 0
+        && fields(value.capabilities, settledFlags) && Object.values(value.capabilities).every(flag => flag === false);
+}
+
 function encodeBase64(bytes: Uint8Array): string {
     const parts: string[] = [], chunk = 0x6000; // Multiple of three. Only the last block can be padded.
     for (let at = 0; at < bytes.length; at += chunk)

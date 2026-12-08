@@ -47,12 +47,29 @@ export interface ProcessingDefaultsSuggestion {
 interface Host {
     resultScope: "local" | "hosted";
     context(): KnowledgeContext | null;
+    localReadGeneration?(context: KnowledgeContext): string | null;
     scan(context: KnowledgeContext, options: ProofreadOptions): Promise<ProofreadResult>;
     perform(label: UiText, intent: KnowledgeIntent): Promise<boolean>;
     processingDefaults?(): Promise<ProcessingDefaultsSuggestion>;
     selectSource?(from: number, to: number): void;
     beforeAction?(): Promise<void>;
     notify(message: UiText): void;
+}
+interface RevisitReport {
+    basis: KnowledgeContext;
+    readGeneration: string;
+    result: ProofreadResult;
+}
+const revisitLimit = 4;
+const revisitSizeLimit = 512_000;
+
+function sameProofreadBasis(a: KnowledgeContext | null, b: KnowledgeContext | null): boolean {
+    return !!a && !!b && sameKnowledgeBasis(a, b) && a.root === b.root && a.workspaceId === b.workspaceId
+        && a.nodeId === b.nodeId && a.inputRevision === b.inputRevision && a.dirty === b.dirty;
+}
+
+function scanSummary(result: ProofreadResult): UiText {
+    return displayMessage("proofreading.scanSummary", { p0: result.checkedCharacters, p1: result.findings.length, p2: uiDisplayParameter(result.coverage === "complete" ? "" : uiMessage("proofreading.partialScopeSuffix")) });
 }
 const categories: Record<string, UiText> = { character: uiMessage("proofreading.categoryCharacter"), typo: uiMessage("proofreading.categoryTypo"), pair: uiMessage("proofreading.categoryPair"), sensitive: uiMessage("proofreading.categorySensitive") };
 export function decodeProofreadingOptions(input: unknown): ProofreadOptions {
@@ -107,13 +124,17 @@ export class ProofreadingPanel {
     private options: ProofreadOptions = { characters: true, typos: true, pairs: true, sensitive: true, rules: [], allowlist: [], scopedAllowlist: [], processing: defaultProcessingSettings(), selection: null };
     private result: ProofreadResult | null = null;
     private basis: KnowledgeContext | null = null;
+    private readonly revisits = new Map<string, RevisitReport>();
+    private revisited: RevisitReport | null = null;
     private checkedOptions: ProofreadOptions | null = null;
     private selected = new Set<string>();
     private category = "all";
     private annotationLocale: UiLocale = DEFAULT_CONTENT_LOCALE;
     private scope = "document";
     private busy = false;
+    private scanning: { basis: KnowledgeContext } | null = null;
     private generation = 0;
+    private revisitEpoch = 0;
     private container: HTMLElement | null = null;
     private message: UiText = "";
     private suggestion: ProcessingDefaultsSuggestion | null = null;
@@ -127,6 +148,9 @@ export class ProofreadingPanel {
         return this.busy || JSON.stringify(this.options) !== JSON.stringify(this.savedOptions)
             || JSON.stringify(this.ruleDraft) !== JSON.stringify(emptyRuleDraft())
             || this.allowDraft !== null || this.languagesDraft !== null;
+    }
+    private get busyHere(): boolean {
+        return this.busy || sameProofreadBasis(this.scanning?.basis ?? null, this.host.context());
     }
     assertCloseReady(): void { this.closeGuard.assertReady(this.unresolved); }
     freezeForClose(): boolean { return this.closeGuard.freeze(this.unresolved); }
@@ -148,7 +172,8 @@ export class ProofreadingPanel {
     }
     private save(): boolean {
         this.closeGuard.assertMutable();
-        this.result = null;
+        this.clearResult();
+        this.revisits.clear();
         this.generation++;
         try {
             // Session-only settings remain this owner's volatile author input.
@@ -164,87 +189,127 @@ export class ProofreadingPanel {
     }
     private discardInput(): void {
         this.closeGuard.assertMutable();
-        if (this.busy) return;
+        if (this.busyHere) return;
         this.options = structuredClone(this.savedOptions);
         this.ruleDraft = emptyRuleDraft();
         this.ruleDraftId = null;
         this.allowDraft = null;
         this.languagesDraft = null;
-        this.result = null;
+        this.clearResult();
+        this.revisits.clear();
         this.generation++;
         this.message = "";
         this.draw();
     }
-    dispose(): void { this.generation++; this.lifetime++; if (this.container) replaceUiChildren(this.container); this.container = null; this.result = null; this.basis = null; this.checkedOptions = null; this.selected.clear(); this.message = ""; this.busy = false; }
+    dispose(): void { this.generation++; this.lifetime++; if (this.container) replaceUiChildren(this.container); this.container = null; this.scanning = null; this.revisits.clear(); this.clearResult(); this.message = ""; this.busy = false; }
     render(container: HTMLElement): void { this.closeGuard.assertMutable(); this.closeGuard.bind(container); this.container = container; this.draw(); }
+
+    /** A library-side change invalidates the read basis even when input bytes match. */
+    invalidateRevisits(): void {
+        this.revisitEpoch++;
+        this.revisits.clear();
+    }
+
+    private clearResult(): void {
+        this.result = this.basis = this.checkedOptions = this.revisited = null;
+        this.selected.clear();
+    }
+
+    private readGeneration(context: KnowledgeContext): string | null {
+        if (this.host.resultScope !== "local" || this.scope !== "document" || this.options.processingOrigin
+            || !context.sessionId || !context.inputId || !context.baseId || !context.root || !context.workspaceId || !context.nodeId)
+            return null;
+        return this.host.localReadGeneration?.(context) ?? null;
+    }
+
+    private remember(context: KnowledgeContext, readGeneration: string | null, result: ProofreadResult): void {
+        if (!readGeneration || this.readGeneration(context) !== readGeneration || result.processingOrigin
+            || context.source.length + JSON.stringify(result).length > revisitSizeLimit)
+            return;
+        this.revisits.delete(context.sessionId);
+        this.revisits.set(context.sessionId, { basis: context, readGeneration, result });
+        if (this.revisits.size > revisitLimit) this.revisits.delete(this.revisits.keys().next().value!);
+    }
+
+    private revisitMatches(report: RevisitReport, context: KnowledgeContext | null): boolean {
+        return !!context && this.revisits.get(context.sessionId) === report && sameProofreadBasis(report.basis, context)
+            && this.readGeneration(context) === report.readGeneration;
+    }
+
+    private syncDisplayedReport(): void {
+        const context = this.host.context();
+        if (this.result && sameProofreadBasis(this.basis, context) && (!this.revisited || this.revisitMatches(this.revisited, context))) return;
+        if (this.result) {
+            this.clearResult();
+            this.message = "";
+        }
+        const report = context && this.revisits.get(context.sessionId);
+        if (report && !this.busyHere && this.revisitMatches(report, context)) {
+            this.revisits.delete(report.basis.sessionId);
+            this.revisits.set(report.basis.sessionId, report);
+            this.revisited = report;
+            this.basis = report.basis;
+            this.result = report.result;
+            this.message = scanSummary(report.result);
+        }
+    }
     private async run(): Promise<void> {
         return this.closeGuard.run(async () => {
-            if (this.busy)
-                return;
-            const lifetime = this.lifetime;
-            this.busy = true;
+            const initial = this.host.context();
+            if (this.busyHere || !initial) return;
+            const attempt = { basis: structuredClone(initial) };
+            this.scanning = attempt;
+            const generation = this.generation;
+            const ownsAttempt = (): boolean => this.scanning === attempt && generation === this.generation;
             try {
-                const beforeActionGeneration = this.generation;
-                try {
-                    await this.host.beforeAction?.();
-                }
-                catch (error) {
-                    if (beforeActionGeneration !== this.generation) return;
-                    this.message = error instanceof Error ? errorUiText(error) : String(error);
-                    this.draw();
-                    return;
-                }
-                if (beforeActionGeneration !== this.generation) return;
+                await this.host.beforeAction?.();
                 const context = this.host.context();
-                if (!context)
-                    return;
+                // Flushing the same draft may acknowledge its existing input.
+                if (!ownsAttempt() || !context || !sameProofreadBasis({ ...attempt.basis, inputRevision: context.inputRevision }, context)) return;
+                attempt.basis = structuredClone(context);
                 const options = structuredClone(this.options);
                 if (this.scope === "selection") {
                     const s = context.selection;
                     if (!s || s.from >= s.to) {
                         this.message = uiMessage("proofreading.selectionRequired");
-                        this.draw();
                         return;
                     }
                     const encoder = new TextEncoder();
                     options.selection = [encoder.encode(context.source.slice(0, s.from)).length, encoder.encode(context.source.slice(0, s.to)).length];
                 }
-                this.result = null;
-                this.basis = null;
-                this.checkedOptions = null;
-                this.selected.clear();
-                const generation = ++this.generation;
-                this.message = uiMessage("proofreading.scanning");
+                this.revisits.delete(context.sessionId);
+                this.clearResult();
+                this.message = "";
+                const readGeneration = this.readGeneration(context);
+                const revisitEpoch = this.revisitEpoch;
                 this.draw();
-                try {
-                    const raw = await this.host.scan(context, options);
-                    if (generation !== this.generation) return;
-                    if (!sameKnowledgeBasis(context, this.host.context())) {
-                        this.message = uiMessage("proofreading.scanBasisChanged");
-                        return;
-                    }
-                    const result = decodeProofreadResult(raw, this.host.resultScope);
-                    this.result = result;
-                    this.basis = context;
-                    this.checkedOptions = options;
-                    this.selected = new Set(result.findings.filter(f => f.sourceRange && !result.existing.includes(f.id)).map(f => f.id));
-                    this.message = displayMessage("proofreading.scanSummary", { p0: result.checkedCharacters, p1: result.findings.length, p2: uiDisplayParameter(result.coverage === "complete" ? "" : uiMessage("proofreading.partialScopeSuffix")) });
-                }
-                catch (error) {
-                    if (generation === this.generation && sameKnowledgeBasis(context, this.host.context())) this.message = errorUiText(error);
-                }
-                }
-            finally {
-                if (lifetime === this.lifetime) { this.busy = false; this.draw(); }
+                const raw = await this.host.scan(attempt.basis, options);
+                if (!ownsAttempt() || !sameProofreadBasis(attempt.basis, this.host.context())) return;
+                const result = decodeProofreadResult(raw, this.host.resultScope);
+                this.result = result;
+                this.basis = attempt.basis;
+                this.checkedOptions = options;
+                this.selected = new Set(result.findings.filter(f => f.sourceRange && !result.existing.includes(f.id)).map(f => f.id));
+                this.message = scanSummary(result);
+                if (revisitEpoch === this.revisitEpoch) this.remember(attempt.basis, readGeneration, result);
             }
-            });
+            catch (error) {
+                if (ownsAttempt() && sameProofreadBasis(attempt.basis, this.host.context())) this.message = errorUiText(error);
+            }
+            finally {
+                if (this.scanning === attempt) {
+                    this.scanning = null;
+                    if (sameProofreadBasis(attempt.basis, this.host.context())) this.draw();
+                }
+            }
+        });
     }
     private async add(ignore: boolean): Promise<void> {
         return this.closeGuard.run(async () => {
-            if (this.busy)
+            if (this.busyHere)
                 return;
             const context = this.host.context();
-            if (!this.result || !this.checkedOptions || !sameKnowledgeBasis(this.basis, context)) {
+            if (!this.result || this.revisited || !this.checkedOptions || !sameProofreadBasis(this.basis, context)) {
                 this.message = uiMessage("proofreading.annotationBasisChanged");
                 this.draw();
                 return;
@@ -286,6 +351,8 @@ export class ProofreadingPanel {
         const root = this.container;
         if (!root)
             return;
+        this.syncDisplayedReport();
+        const busy = this.busyHere;
         replaceUiChildren(root);
         root.append(el("h3", this.preferences.title), el("p", uiMessage("proofreading.help")));
         const processing = this.options.processing ?? defaultProcessingSettings();
@@ -293,7 +360,7 @@ export class ProofreadingPanel {
         const savedLanguages = processing.languages.map(processingLanguageTag).join(", ");
         languages.value = this.languagesDraft ?? savedLanguages;
         setUiAttr(languages, "placeholder", uiMessage("proofreading.languagesPlaceholder"));
-        languages.disabled = this.busy;
+        languages.disabled = busy;
         languages.oninput = () => { this.closeGuard.assertMutable(); this.languagesDraft = languages.value === savedLanguages ? null : languages.value; };
         languages.onchange = () => {
             this.closeGuard.assertMutable();
@@ -313,7 +380,7 @@ export class ProofreadingPanel {
         root.append(field(uiMessage("proofreading.languagesLabel"), languages), el("p", uiMessage("proofreading.languageIndependenceHelp")));
         if (this.host.processingDefaults) {
             const load = this.action(uiMessage("proofreading.loadSharedSuggestions"), () => this.closeGuard.run(async () => {
-                if (this.busy)
+                if (this.busyHere)
                     return;
                 const lifetime = this.lifetime;
                 this.busy = true;
@@ -331,7 +398,7 @@ export class ProofreadingPanel {
                     if (lifetime === this.lifetime) { this.busy = false; this.draw(); }
                 }
             }));
-            load.disabled = this.busy;
+            load.disabled = busy;
             root.append(load);
         }
         if (this.suggestion?.processing) {
@@ -347,7 +414,7 @@ export class ProofreadingPanel {
                 }
                 this.draw();
             });
-            adopt.disabled = this.busy;
+            adopt.disabled = busy;
             details.append(adopt);
             root.append(details);
         }
@@ -355,8 +422,8 @@ export class ProofreadingPanel {
             const check = el("input");
             check.type = "checkbox";
             check.checked = this.options[key];
-            check.disabled = this.busy;
-            check.onchange = () => { this.closeGuard.assertMutable(); this.options[key] = check.checked; this.save(); };
+            check.disabled = busy;
+            check.onchange = () => { this.closeGuard.assertMutable(); this.options[key] = check.checked; this.save(); this.draw(); };
             root.append(field(label, check));
         }
         const settings = el("details");
@@ -365,10 +432,10 @@ export class ProofreadingPanel {
         const file = el("input");
         file.type = "file";
         file.accept = ".json,application/json";
-        file.disabled = this.busy;
+        file.disabled = busy;
         file.onchange = () => {
             this.closeGuard.assertMutable();
-            if (this.busy) return;
+            if (this.busyHere) return;
             void this.closeGuard.run(async () => {
                 const lifetime = this.lifetime;
                 const generation = this.generation;
@@ -450,67 +517,87 @@ export class ProofreadingPanel {
         for (const entry of (this.options.scopedAllowlist ?? []).filter(e => !e.scope.universal))
             settings.append(el("p", displayMessage("proofreading.scopedAllowlistEntry", { p0: uiDisplayParameter(entry.text), p1: uiDisplayParameter(scopeLabel(entry.scope)) })));
         const discard = this.action(uiMessage("processingSettings.discardInput"), () => this.discardInput());
-        discard.disabled = this.busy;
+        discard.disabled = busy;
         settings.append(discard);
         root.append(settings);
         const scope = select({ document: uiMessage("proofreading.scopeDocument"), selection: uiMessage("proofreading.scopeSelection") });
         scope.value = this.scope;
-        scope.onchange = () => { this.closeGuard.assertMutable(); this.scope = scope.value; };
-        const start = this.action(this.busy ? uiMessage("proofreading.scanBusy") : uiMessage("proofreading.startScan"), () => this.run());
-        start.disabled = this.busy;
+        scope.disabled = busy;
+        scope.onchange = () => {
+            this.closeGuard.assertMutable();
+            if (this.busyHere || this.scope === scope.value) return;
+            this.scope = scope.value;
+            this.clearResult();
+            this.message = "";
+            this.draw();
+        };
+        const start = this.action(busy ? uiMessage("proofreading.scanBusy") : uiMessage("proofreading.startScan"), () => this.run());
+        start.disabled = busy;
         root.append(field(uiMessage("queryPanel.scopeLabel"), scope), start);
-        const message = el("p", this.message);
+        const message = el("p", sameProofreadBasis(this.scanning?.basis ?? null, this.host.context()) ? uiMessage("proofreading.scanning") : this.message);
         message.setAttribute("role", "status");
         root.append(message);
-        if (!this.result)
-            return;
-        for (const warning of this.result.warnings)
+        const result = this.result;
+        if (!result) return;
+        const revisited = this.revisited;
+        if (revisited) root.append(el("p", uiMessage("documentNotes.readOnly")));
+        for (const warning of result.warnings)
             root.append(el("p", warning));
-        if (this.result.fragments?.length) {
+        if (result.fragments?.length) {
             const details = el("details");
             details.append(el("summary", uiMessage("proofreading.languageCoverageTitle")));
-            for (const fragment of this.result.fragments)
+            for (const fragment of result.fragments)
                 details.append(el("p", displayMessage("proofreading.languageCoverageEntry", { p0: uiDisplayParameter(fragment.language ? processingLanguageTag(fragment.language) : uiMessage("proofreading.languageRegionUnknown")), p1: uiDisplayParameter(fragment.nativeLanguage ? processingLanguageTag(fragment.nativeLanguage) : uiMessage("common.unknown")), p2: uiDisplayParameter(({ original: uiMessage("proofreading.languageOriginSource"), explicit: uiMessage("proofreading.languageOriginExplicit"), explicitMixed: uiMessage("proofreading.languageOriginExplicitMixed"), unknown: uiMessage("common.unknown") } as Record<string, UiText>)[fragment.source] ?? fragment.source), p3: uiDisplayParameter(fragment.checkedRules.join("、") || uiMessage("proofreading.universalBuiltinRules")), p4: uiDisplayParameter(fragment.skippedRules.length ? joinUiText(fragment.skippedRules.map(([id, reason]) => () => `${id}（${uiTextValue(processingMatchUiText(reason))}）`), "、") : uiMessage("proofreading.noDictionaryScopeExclusions")) })));
             root.append(details);
         }
-        if (!sameKnowledgeBasis(this.basis, this.host.context()))
-            root.append(el("p", uiMessage("proofreading.oldResultsHelp")));
         const filter = select({ all: uiMessage("proofreading.allCategories"), ...categories });
         filter.value = this.category;
         filter.onchange = () => { this.closeGuard.assertMutable(); this.category = filter.value; this.draw(); };
         root.append(filter);
-        root.append(contentLanguageControl("annotation", this.annotationLocale, value => { this.closeGuard.assertMutable(); this.annotationLocale = value; }));
-        const shown = this.result.findings.filter(f => this.category === "all" || f.category === this.category);
-        root.append(this.action(uiMessage("proofreading.selectLocatedCategoryResults"), () => {
-            for (const f of shown)
-                if (f.sourceRange && !this.result!.existing.includes(f.id))
-                    this.selected.add(f.id);
-            this.draw();
-        }), this.action(uiMessage("proofreading.clearSelection"), () => { this.selected.clear(); this.draw(); }), this.action(uiMessage("proofreading.annotateSelected"), () => this.add(false)), this.action(uiMessage("proofreading.ignoreSelected"), () => this.add(true)));
+        const shown = result.findings.filter(f => this.category === "all" || f.category === this.category);
+        if (!revisited) {
+            root.append(contentLanguageControl("annotation", this.annotationLocale, value => { this.closeGuard.assertMutable(); this.annotationLocale = value; }));
+            root.append(this.action(uiMessage("proofreading.selectLocatedCategoryResults"), () => {
+                if (this.result !== result) return;
+                for (const f of shown)
+                    if (f.sourceRange && !result.existing.includes(f.id))
+                        this.selected.add(f.id);
+                this.draw();
+            }), this.action(uiMessage("proofreading.clearSelection"), () => { this.selected.clear(); this.draw(); }),
+            this.action(uiMessage("proofreading.annotateSelected"), () => { if (this.result === result) return this.add(false); }),
+            this.action(uiMessage("proofreading.ignoreSelected"), () => { if (this.result === result) return this.add(true); }));
+        }
         for (const f of shown) {
             const row = el("article");
             row.className = "knowledge-card";
-            const check = el("input");
-            check.type = "checkbox";
-            check.checked = this.selected.has(f.id);
-            check.disabled = !f.sourceRange || this.result.existing.includes(f.id);
-            check.onchange = () => {
-                this.closeGuard.assertMutable();
-                if (check.checked)
-                    this.selected.add(f.id);
-                else
-                    this.selected.delete(f.id);
-            };
-            row.append(field(() => `${uiTextValue(categories[f.category])}：${uiTextValue(f.excerpt)}`, check), el("p", proofreadFindingUiText(f)));
+            const findingLabel = (): string => `${uiTextValue(categories[f.category])}：${uiTextValue(f.excerpt)}`;
+            if (revisited) row.append(el("p", findingLabel));
+            else {
+                const check = el("input");
+                check.type = "checkbox";
+                check.checked = this.selected.has(f.id);
+                check.disabled = !f.sourceRange || result.existing.includes(f.id);
+                check.onchange = () => {
+                    this.closeGuard.assertMutable();
+                    if (this.result !== result) return;
+                    if (check.checked)
+                        this.selected.add(f.id);
+                    else
+                        this.selected.delete(f.id);
+                };
+                row.append(field(findingLabel, check));
+            }
+            row.append(el("p", proofreadFindingUiText(f)));
             if (f.replacement !== null)
                 row.append(el("p", displayMessage("proofreading.replacementSuggestion", { p0: uiDisplayParameter(f.excerpt), p1: uiDisplayParameter(f.replacement), p2: uiDisplayParameter(f.executable ? "" : uiMessage("proofreading.manualFormattingReviewSuffix")) })));
-            if (this.result.existing.includes(f.id))
+            if (!revisited && result.existing.includes(f.id))
                 row.append(el("p", uiMessage("proofreading.findingRecorded")));
             if (!f.sourceRange)
                 row.append(el("p", uiMessage("proofreading.findingLocationUnavailable")));
             else
                 row.append(this.action(uiMessage("proofreading.locateFinding"), () => {
-                    if (sameKnowledgeBasis(this.basis, this.host.context()))
+                    const current = this.host.context();
+                    if (this.result === result && sameProofreadBasis(this.basis, current) && (!revisited || this.revisitMatches(revisited, current)))
                         this.host.selectSource?.(f.sourceRange!.utf16From, f.sourceRange!.utf16To);
                     else
                         this.host.notify(uiMessage("proofreading.findingExpired"));
