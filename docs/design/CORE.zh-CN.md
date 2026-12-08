@@ -601,9 +601,13 @@ Save／另存为首次响应及原号状态共用同一文件保存交付信封�
 
 备份对 Plan、带作用域的 Draft／actor 首部、CaptureDraft 及无 Plan 预约，均先按明确原 workspace 身份路由，再看定位路径。A 的整物理库根保留移走、旧路径独立准入新 B 后，A 的外库记录会被排除，不读其正文，也不阻挡 B 的合法备份。同 workspace 却物理根不同，或同一物理根被矛盾 workspace 声称，仍报 scopeChanged；未知／畸形首部、有界预算和选中记录的严格 reader 继续保守拒绝。
 
-文件保存使用原 Plan 的必需 `fileSave {version:4,sessionId,baseId?,scope}` 参与者；普通 Save 保原 session/base，SaveAs 保原 session 并在 stage 前冻结目标归属。path 与 after 只存于原 Plan，完整参与者和 scope 纳入同一指纹、同一 commit。`QualifiedInputScope` 只有明确 `deviceUnassigned` 或 `library {binding:{root,rootIdentity,workspaceId}}`，库 WorkspaceId 非可选。Open 检查真实祖先的已准入库，即便普通嵌套文件默认 UI root 只是直接父目录，也不能误归为设备输入。缺控制证明、损坏或读取失败不降为设备输入。Save 承原 Session 的 scope，SaveAs 取目标 scope；原号重试／查询不根据当前路径重算归属。
+文件保存使用原 Plan 的必需参与者 `fileSave {version:5,sessionId,baseId?,scope,parentIdentity}`。普通 Save 保留原 session 和 base，SaveAs 保留原 session 并在 stage 前冻结目标归属。两者均从打开或创建目标时持有的同一个目录守卫取得直接父目录的物理身份。path 与 after 只存于原 Plan，完整参与者纳入同一指纹和同一 commit。
 
-Session、当前文件 Draft 共用同一 scope，Draft 必需原 FI，唯一主键为 `(FI,scope)`。旧 Session 的后续输入仍归原库，即使旧根路径已属于另一库；不得重新标记为当前库。已提交的同对象移动只在同 scope 下更新主记录 path，先归档准确旧字节；删除旧路径槽／空归属合并和 consumed 迁移协议。旧缺 scope 的 Draft 或缺必需参与者／版本的 file-save 原件保持，报告 unsupported，不自动补证、升级或提供正常写入／备份双轨。原历史 commit 不能因此被解释为无效果。
+`QualifiedInputScope` 只接受明确的 `deviceUnassigned` 或 `library {binding:{root,rootIdentity,workspaceId}}`。即使普通嵌套文件以直接父目录作为界面根目录，Open 仍沿真实祖先检查已准入库。确认设备归属需要完整的祖先检查。Save 沿用原 Session 的 scope，SaveAs 取经核验的目标 scope，原号重试和查询沿用 Plan 记录的归属。
+
+通用恢复和受管笔记恢复先核对未决操作原直接父目录，再打开当前叶文件。原路径下即使仍是原文件对象，或者 SaveAs 目标在两个目录中均不存在，父目录换成其他对象也会拒绝结算。原父目录移走或消失后，已提交回执仍可按原号查询。
+
+Session 与当前文件 Draft 共用同一 scope。Draft 必须记录原 FI，唯一主键为 `(FI,scope)`。即使另一库复用了旧根路径，旧 Session 的后续输入仍归原库。已提交的同对象移动只更新同一 scope 内的主记录 path，并先归档原字节。Draft 主键取代旧路径槽、空归属合并和 consumed 迁移协议。当前读取器拒绝缺失必需字段或参与者版本过时的开发记录，保留其原字节。拒读历史记录不能证明操作未产生效果。
 
 备份、历史／修订、同步安装戳和托管原操作读取共用原 Plan 资格。普通 Save、SaveAs、未准入普通文件及未提交私有提案都按原 scope 分类；不保留路径回退或临时 Birth 推导索引。actor 的 Server 配置 namespace 是独立权限域，可是普通目录或子目录，不能当文件归属；file-save actor 记录复用同 Plan 分类与原权限记录。Capture 保留设备／已绑定生命周期和原 volume-GUID 坐标首部；其 shape 校验不等于 file-save 原 scope 证明，不能把缺失 WorkspaceId 的权限目录当成已绑定库。若消费者需要转换，须经 Core 原准入事实取得稳定 locator，不直接复用坐标字符串。
 

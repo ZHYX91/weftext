@@ -944,17 +944,18 @@ impl Core {
         };
         #[cfg(all(test, windows))]
         definition_test_failpoint("actorSaveDurable")?;
-        self.freeze_definition_save_reservations(&request, &record)?;
+        let parent = self.freeze_definition_save_reservations(&request, &record)?;
+        let input_revision = request
+            .input_revision
+            .map(|revision| (revision, request.source.clone()));
         let save_request = SaveRequest {
             session_id: request.session_id,
             base_id: request.base_id,
             source: request.source,
             operation_id: record.core_operation_id,
         };
-        let outcome = match request.input_revision {
-            Some(revision) => self.save_ordered(save_request, revision),
-            None => self.save(save_request),
-        }?;
+        let outcome =
+            self.save_with_restore_revision(save_request, None, input_revision, parent)?;
         let mut status = self
             .actor_save_status(resource, &request.operation_id)?
             .ok_or_else(|| {

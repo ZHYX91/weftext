@@ -1495,9 +1495,30 @@ impl Core {
                 None,
             ));
         }
-        let guard = match ParentGuard::acquire(&self.backend, Path::new(&plan.path)) {
+        let file_save = matches!(plan.kind.as_str(), "save" | "saveAs");
+        if file_save {
+            self.validate_file_save_plan(plan)?;
+        }
+        let guard = ParentGuard::acquire(&self.backend, Path::new(&plan.path)).and_then(|guard| {
+            if file_save {
+                file_save_scope::validate_parent(&guard, plan.file_save.as_ref().unwrap())?;
+            }
+            Ok(guard)
+        });
+        let guard = match guard {
             Ok(g) => g,
-            Err(e) => return Ok(Self::recovery_info(plan, "unavailable", e, None)),
+            Err(error) => {
+                let status = if file_save && error.code == "scopeChanged" {
+                    "thirdState"
+                } else {
+                    "unavailable"
+                };
+                let mut info = Self::recovery_info(plan, status, error, None);
+                if file_save {
+                    info.allowed_actions.clear();
+                }
+                return Ok(info);
+            }
         };
         let mut file = match guard.open_file(false, false) {
             Ok(f) => f,
@@ -1555,6 +1576,21 @@ impl Core {
         if inspected.status == "committed" {
             return Ok(inspected);
         }
+        let _parent =
+            if inspected.status != "resolved" && matches!(plan.kind.as_str(), "save" | "saveAs") {
+                let guard = ParentGuard::acquire(&self.backend, Path::new(&plan.path))?;
+                file_save_scope::validate_parent(&guard, plan.file_save.as_ref().unwrap())?;
+                if !inspected
+                    .allowed_actions
+                    .iter()
+                    .any(|allowed| allowed == action)
+                {
+                    return Err(file_save_scope::parent_changed());
+                }
+                Some(guard)
+            } else {
+                None
+            };
         // Resolution records only; no path write, delete, rollback, retirement or re-execution.
         self.resolve_record(operation_id, action)?;
         let mut result = inspected;
@@ -1600,6 +1636,7 @@ impl Core {
             return Err(changed());
         }
         let guard = ParentGuard::acquire(&self.backend, Path::new(&plan.path))?;
+        file_save_scope::validate_parent(&guard, plan.file_save.as_ref().ok_or_else(changed)?)?;
         let mut file = guard.open_file(false, false)?;
         let observed = stamp(&file)?;
         if plan.identity.as_ref() != Some(&observed.identity)
@@ -1793,6 +1830,11 @@ mod description_tests {
             Some(fresh()),
             QualifiedInputScope::DeviceUnassigned,
             fresh(),
+            FileIdentity::Windows {
+                volume: 12,
+                index: 57,
+                created: 91,
+            },
         ));
         plan
     }

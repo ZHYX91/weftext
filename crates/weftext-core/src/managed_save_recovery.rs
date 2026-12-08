@@ -74,6 +74,23 @@ impl Core {
             return Err(wrong_owner());
         }
         let guard = ParentGuard::acquire(&self.backend, &path)?;
+        let parent = guard.directory_identity()?;
+        // A pending plan for this location can forbid opening the leaf even
+        // when the leaf would no longer qualify as a recovery candidate.
+        for plan in self.operations.values().filter(|plan| {
+            plan.kind == "save"
+                && plan
+                    .file_save
+                    .as_ref()
+                    .is_some_and(|data| data.scope == scope && data.parent_identity != parent)
+        }) {
+            if backend::namespace_path_compare(Path::new(&plan.path), &path)? == Ordering::Equal
+                && !self.committed(&plan.operation_id)?
+                && !self.resolved(&plan.operation_id)?
+            {
+                return Err(file_save_scope::parent_changed());
+            }
+        }
         let file = guard.open_file(false, false)?;
         let observed = stamp(&file)?;
         let facts = operations::QualifiedReadObservation::read(self)?;
@@ -379,6 +396,91 @@ mod tests {
         assert_eq!(
             fs::read(retained).unwrap(),
             b"Partial original without its metadata header"
+        );
+    }
+
+    #[test]
+    fn original_leaf_in_replaced_parent_cannot_be_reviewed_or_settled() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("private");
+        let root = temp.path().join("library");
+        let mut core = Core::new(&data).unwrap();
+        core.create_library(&root).unwrap();
+        let note = core.create_note_fixture(&root, &root, "Note").unwrap();
+        let committed = fresh();
+        let outcome = save(&mut core, &note, &committed, "Committed input", 1).unwrap();
+        let current = core.reopen_local_session(&note.session_id).unwrap();
+        let pending = fresh();
+        hosted::set_test_failpoint("saveStaged");
+        assert_eq!(
+            save(&mut core, &current, &pending, "Pending input", 2)
+                .unwrap_err()
+                .code,
+            "injectedFailure"
+        );
+        let reviewed = core.inspect_recovery(&pending).unwrap();
+        assert_eq!(reviewed.status, "before");
+        let plan = &core.operations[&pending];
+        let original_parent = plan.file_save.as_ref().unwrap().parent_identity.clone();
+        let original_leaf = plan.identity.clone().unwrap();
+        let plan_path = core.journal_path(&pending, "plan");
+        let original_plan = fs::read(&plan_path).unwrap();
+        let resolution = core.journal_path(&pending, "resolution");
+        let path = Path::new(&note.path);
+        let original_bytes = fs::read(path).unwrap();
+        drop(core);
+
+        let parent = path.parent().unwrap();
+        let displaced = root.join("OriginalParent");
+        fs::rename(parent, &displaced).unwrap();
+        fs::create_dir(parent).unwrap();
+        fs::rename(displaced.join(path.file_name().unwrap()), path).unwrap();
+        let mut core = Core::new(&data).unwrap();
+        {
+            let guard = ParentGuard::acquire(&core.backend, path).unwrap();
+            assert_ne!(guard.directory_identity().unwrap(), original_parent);
+            let file = guard.open_file(false, false).unwrap();
+            assert_eq!(stamp(&file).unwrap().identity, original_leaf);
+        }
+        let status = core.inspect_recovery(&pending).unwrap();
+        assert_eq!(status.status, "thirdState");
+        assert!(status.current_source.is_none() && status.allowed_actions.is_empty());
+        assert_eq!(
+            core.resolve_recovery(&pending, "keepCurrent")
+                .unwrap_err()
+                .code,
+            "scopeChanged"
+        );
+        let owner = note_ref(&note);
+        assert_eq!(
+            core.managed_note_save_candidates(&root, path, &owner, Some(&pending))
+                .unwrap_err()
+                .code,
+            "scopeChanged"
+        );
+        assert_eq!(
+            core.resolve_managed_save_keep_current(&root, path, &owner, &reviewed)
+                .unwrap_err()
+                .code,
+            "scopeChanged"
+        );
+        assert_eq!(fs::read(path).unwrap(), original_bytes);
+        assert_eq!(fs::read(plan_path).unwrap(), original_plan);
+        assert!(!resolution.exists());
+        assert_eq!(
+            core.local_operation_status(&committed).unwrap()["status"],
+            "committed"
+        );
+        drop(core);
+
+        fs::rename(parent, root.join("ChangedParent")).unwrap();
+        let core = Core::new(data).unwrap();
+        let fact = core.local_operation_status(&committed).unwrap();
+        assert_eq!(fact["status"], "committed");
+        assert_eq!(fact["baseId"], outcome.receipt.base_id);
+        assert_eq!(
+            core.inspect_recovery(&committed).unwrap().status,
+            "committed"
         );
     }
 }

@@ -77,7 +77,7 @@ impl Core {
             .file_save
             .as_ref()
             .ok_or_else(file_save_scope::unsupported_scope)?;
-        if data.version != 4 {
+        if data.version != file_save_scope::FILE_SAVE_VERSION {
             return Err(file_save_scope::unsupported_scope());
         }
         let canonical_digest = data.author_input_digest.as_ref().is_some_and(|digest| {
