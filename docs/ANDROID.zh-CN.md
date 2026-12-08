@@ -86,7 +86,7 @@ Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份
 
 API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`5c85456` 的 App 桥接夹具另在 Android 核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
 
-在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。构建作业在同一检出执行 `ci-local-host-jni-build --application`，传递 `:local-host` instrumentation APK、启动器 APK、配对的 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
+在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。选中此入口后，`ci-local-host-jni-build --application` 复用同一运行机、同一构建尝试中常规宿主构建已成功准备的 Gradle home，并在编译两种 Rust ABI 前解析启动器和 JNI 的 Gradle 任务图。常规宿主与启动器各自保留构建回执和设备包。本作业传递 `:local-host` instrumentation APK、启动器 APK、配对的 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
 
 原两项仪器用例核对实际 JNI 注册与未获权句柄拒绝、同一所有者的 Capabilities 和一份私有原稿的只读 Open。回包必须包含准确原稿和原会话。其他路径或根、会话重开、Save、Draft 持久化都要拒绝，原稿与草稿证据须保全。`af10b16` 和 `87ad145` 通过了原两个用例。新增 Activity 用例以自身完成回执为准。待验范围包括生产资料库设立、系统选稿接线、WebView、编辑、保存、系统输入法与真机。 [原集成验收](https://github.com/ZHYX91/weftext/actions/runs/47010117615) · [主线原用例](https://github.com/ZHYX91/weftext/actions/runs/48091247333)
 

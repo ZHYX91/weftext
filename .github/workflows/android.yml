@@ -53,8 +53,12 @@ jobs:
   android-host-compile:
     name: AAR, lint, JVM tests and two-ABI instrumentation compile
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-'))) && 215 || 45 }}
+    outputs:
+      host_fixture: ${{ steps.host_fixture.outcome }}
+      local_host_fixture: ${{ steps.local_host_fixture.outcome }}
     env:
+      ANDROID_LOCAL_HOST_JNI_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-')) }}
       ANDROID_EMULATOR_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-emulator-')) }}
     steps:
       - &android_checkout
@@ -102,6 +106,7 @@ jobs:
             --allow-dependency-downloads "${fixture_args[@]}"
       - run: python -B scripts/check_ci_checkout.py
       - name: Transfer exact test input to the opted-in emulator job
+        id: host_fixture
         if: env.ANDROID_EMULATOR_OPT_IN == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -117,6 +122,57 @@ jobs:
           path: |
             ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
             ${{ runner.temp }}/weftext-android-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/gradle.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Provision the selected Rust compiler and Android targets
+        if: env.ANDROID_LOCAL_HOST_JNI_OPT_IN == 'true'
+        run: &android_rust_install |
+          export RUSTUP_HOME="$RUNNER_TEMP/weftext-android-rustup-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$RUSTUP_HOME"
+          rustup toolchain install 1.99.1 --profile minimal --target x86_64-linux-android --target aarch64-linux-android
+          cargo="$(rustup which --toolchain 1.99.1 cargo)"
+          printf 'WEFTEXT_ANDROID_RUST_BIN=%s\n' "$(dirname "$cargo")" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: env.ANDROID_LOCAL_HOST_JNI_OPT_IN == 'true'
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build the same-checkout App frontend
+        if: env.ANDROID_LOCAL_HOST_JNI_OPT_IN == 'true'
+        run: |
+          npm --prefix app ci --ignore-scripts
+          npm --prefix app run build
+      - name: Compile the original App Host fixture and paired launcher APKs
+        if: env.ANDROID_LOCAL_HOST_JNI_OPT_IN == 'true'
+        run: |
+          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -B scripts/android.py ci-local-host-jni-build \
+            --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" \
+            --ndk "$tools/sdk/ndk/28.2.13676358" --rust-bin "$WEFTEXT_ANDROID_RUST_BIN" \
+            --state-root "$RUNNER_TEMP/weftext-android-local-host-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --application --retain-device-fixture --allow-dependency-downloads
+      - name: Verify the App Host fixture and launcher checkout
+        if: env.ANDROID_LOCAL_HOST_JNI_OPT_IN == 'true'
+        run: python -B scripts/check_ci_checkout.py
+      - name: Transfer the exact fixture, launcher pair and receipt
+        id: local_host_fixture
+        if: env.ANDROID_LOCAL_HOST_JNI_OPT_IN == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-local-host-jni-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/weftext-android-local-host-${{ github.run_id }}-${{ github.run_attempt }}/device-fixture/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Preserve App Host JNI build facts and logs
+        if: always() && env.ANDROID_LOCAL_HOST_JNI_OPT_IN == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-local-host-jni-compile-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-android-local-host-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
+            ${{ runner.temp }}/weftext-android-local-host-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/*.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -143,12 +199,7 @@ jobs:
           npm --prefix app run build
       - &android_rust
         name: Provision the selected Rust compiler and Android targets
-        run: |
-          export RUSTUP_HOME="$RUNNER_TEMP/weftext-android-rustup-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir "$RUSTUP_HOME"
-          rustup toolchain install 1.99.1 --profile minimal --target x86_64-linux-android --target aarch64-linux-android
-          cargo="$(rustup which --toolchain 1.99.1 cargo)"
-          printf 'WEFTEXT_ANDROID_RUST_BIN=%s\n' "$(dirname "$cargo")" >> "$GITHUB_ENV"
+        run: *android_rust_install
       - name: Check the portable FFI contract
         run: |
           set -o pipefail
@@ -235,57 +286,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  android-local-host-jni-compile:
-    name: Android App Host JNI, launcher and original two-ABI fixture
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 170
-    steps:
-      - *android_checkout
-      - *android_python
-      - *android_java
-      - *android_tools
-      - *android_rust
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: '24.19.0'
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - name: Build the same-checkout App frontend
-        run: |
-          npm --prefix app ci --ignore-scripts
-          npm --prefix app run build
-      - name: Compile the original App Host fixture and paired launcher APKs
-        run: |
-          tools="$RUNNER_TEMP/weftext-android-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          python -B scripts/android.py ci-local-host-jni-build \
-            --gradle-home "$tools/gradle-8.13" --sdk "$tools/sdk" --java-home "$JAVA_HOME" \
-            --ndk "$tools/sdk/ndk/28.2.13676358" --rust-bin "$WEFTEXT_ANDROID_RUST_BIN" \
-            --state-root "$RUNNER_TEMP/weftext-android-local-host-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --application --retain-device-fixture --allow-dependency-downloads
-      - run: python -B scripts/check_ci_checkout.py
-      - name: Transfer the exact fixture, launcher pair and receipt
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: android-local-host-jni-input-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/weftext-android-local-host-${{ github.run_id }}-${{ github.run_attempt }}/device-fixture/
-          if-no-files-found: error
-          retention-days: 1
-      - name: Preserve App Host JNI build facts and logs
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: android-local-host-jni-compile-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/weftext-android-local-host-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/result.json
-            ${{ runner.temp }}/weftext-android-local-host-${{ github.run_id }}-${{ github.run_attempt }}/runs/*/*.log
-          if-no-files-found: ignore
-          retention-days: 7
-
   android-host-emulator:
     name: Android API 35 x86_64 host probes on KVM
     needs: android-host-compile
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-emulator-'))
+    if: ${{ !cancelled() && needs.android-host-compile.outputs.host_fixture == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -425,8 +429,8 @@ jobs:
 
   android-local-host-jni-emulator:
     name: App Host JNI and read-only launcher on the owned API 35 x86_64 AVD
-    needs: android-local-host-jni-compile
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-'))
+    needs: android-host-compile
+    if: ${{ !cancelled() && needs.android-host-compile.outputs.local_host_fixture == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

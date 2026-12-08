@@ -265,6 +265,31 @@ def github_compile_state(value: str, *, prefix: str = "weftext-android") -> tupl
     return state, revision
 
 
+def prepared_host_gradle(state: Path, record: dict) -> tuple[Path, str]:
+    if os.environ.get("GITHUB_JOB") != "android-host-compile":
+        raise ValueError("Android App Host JNI must build on the same runner as its standard host build")
+    host_state = state.parent / f"weftext-android-{record['workflowRunId']}-{record['workflowRunAttempt']}"
+    runs, home = host_state / "runs", host_state / "gradle-user-home"
+    if any(path.is_symlink() or not path.is_dir() for path in (host_state, runs, home)):
+        raise ValueError("The standard Android Gradle home is missing from this workflow attempt")
+    receipts = list(runs.glob("*/result.json"))
+    if len(receipts) != 1:
+        raise ValueError("Expected one standard Android compile receipt from this workflow attempt")
+    receipt = receipts[0]
+    if receipt.parent.is_symlink() or receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_size > 1024 * 1024:
+        raise ValueError("The standard Android compile receipt must be an original regular file")
+    data = receipt.read_bytes()
+    original = json.loads(data)
+    bound_fields = ("sourceCommit", "workflowRunId", "workflowRunAttempt", "sources", "entrySha256", "repository",
+                    "gradleHome", "sdk", "javaHome", "ndk")
+    required = {key: record[key] for key in bound_fields}
+    required.update(kind="androidHostedCompile", scope="hostLibraryCompileOnly", runDirectory=str(receipt.parent),
+                    state="passed", exitCode=0, compiled=True, sourcesUnchanged=True, tasks=TASKS)
+    if any(original.get(key) != value for key, value in required.items()):
+        raise ValueError("The standard Android build receipt does not match this checkout, tools and workflow attempt")
+    return home, hashlib.sha256(data).hexdigest()
+
+
 def windows_build_state(module, workspace: Path, value: str) -> Path:
     state = module.owned_build_path(workspace, value, exists=False)
     state.mkdir(parents=True, exist_ok=True)
@@ -438,17 +463,31 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     with (run / "gradle.log").open("xb") as output:
         try:
-            if engine_builder:
-                engine_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
-                                            environment, record, arguments.allow_dependency_downloads,
-                                            run_github_compile)
-            if example_builder:
-                engine_tools = device_module("engine_build")
-                example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
-                                             environment, record, arguments.allow_dependency_downloads,
-                                             run_github_compile, engine_tools, example)
-            code = (run_github_compile(command, environment, output, record) if hosted else
-                    run_owned_windows_tree(command, environment, output, record, report))
+            code = 0
+            if hosted and profile == "local-host":
+                gradle_user_home, base_receipt_sha = prepared_host_gradle(state, record)
+                environment["GRADLE_USER_HOME"] = str(gradle_user_home)
+                preflight = [*command, "--dry-run"]
+                log = run / "gradle-preflight.log"
+                record["gradlePreflight"] = {"argv": preflight, "hostCompileReceiptSha256": base_receipt_sha}
+                with log.open("xb") as preflight_output:
+                    code = run_github_compile(preflight, environment, preflight_output, record, timeout=600,
+                                              pid_field="gradlePreflightPid")
+                record["gradlePreflight"].update(exitCode=code, logSha256=digest(log))
+                if code:
+                    record["failure"] = "gradleTaskGraph"
+            if code == 0:
+                if engine_builder:
+                    engine_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                                environment, record, arguments.allow_dependency_downloads,
+                                                run_github_compile)
+                if example_builder:
+                    engine_tools = device_module("engine_build")
+                    example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                                 environment, record, arguments.allow_dependency_downloads,
+                                                 run_github_compile, engine_tools, example)
+                code = (run_github_compile(command, environment, output, record) if hosted else
+                        run_owned_windows_tree(command, environment, output, record, report))
         except BaseException as error:
             record.update(state="failed", compiled=False, failureType=type(error).__name__, failure=str(error))
             report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -80,6 +80,38 @@ class AndroidEntryTests(unittest.TestCase):
             with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), self.assertRaisesRegex(ValueError, "GitHub-hosted"):
                 android.github_compile_state(str(attempt))
 
+    def test_local_host_gradle_home_requires_the_same_successful_standard_build(self):
+        standard = self.root / "weftext-android-18-2"
+        launcher = self.root / "weftext-android-local-host-18-2"
+        run = standard / "runs" / "fixture-id"
+        run.mkdir(parents=True)
+        home = standard / "gradle-user-home"
+        home.mkdir()
+        receipt = run / "result.json"
+        expected = {"sourceCommit": "a" * 40, "workflowRunId": "18", "workflowRunAttempt": "2",
+                    "sources": {"platforms/android/AndroidManifest.xml": "exact"},
+                    "entrySha256": "entry", "repository": "exact checkout",
+                    "gradleHome": "pinned Gradle", "sdk": "pinned SDK", "javaHome": "pinned Java",
+                    "ndk": {"clangSha256": "exact compiler"}}
+        record = {**expected, "kind": "androidHostedCompile", "scope": "hostLibraryCompileOnly",
+                  "runDirectory": str(run), "tasks": android.TASKS, "state": "passed",
+                  "exitCode": 0, "compiled": True, "sourcesUnchanged": True}
+        receipt.write_text(json.dumps(record), encoding="utf-8")
+        with patch.dict(os.environ, {"GITHUB_JOB": "unrelated-runner"}):
+            with self.assertRaisesRegex(ValueError, "same runner"):
+                android.prepared_host_gradle(launcher, expected)
+        with patch.dict(os.environ, {"GITHUB_JOB": "android-host-compile"}):
+            self.assertEqual(android.prepared_host_gradle(launcher, expected), (home, android.digest(receipt)))
+            for altered in ({"workflowRunAttempt": "1"}, {"sourceCommit": "b" * 40},
+                            {"state": "failed"}, {"entrySha256": "changed entry"},
+                            {"ndk": {"clangSha256": "other compiler"}}):
+                with self.subTest(altered=altered):
+                    receipt.write_text(json.dumps({**record, **altered}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "does not match"):
+                        android.prepared_host_gradle(launcher, expected)
+            with self.assertRaisesRegex(ValueError, "missing from this workflow attempt"):
+                android.prepared_host_gradle(launcher, {**expected, "workflowRunAttempt": "3"})
+
     def test_build_result_requires_origin_checkout_and_exact_instrumentation_role(self):
         run = self.workspace / "runtime" / "build" / "android" / "run"
         run.mkdir(parents=True)
