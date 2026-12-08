@@ -49,6 +49,7 @@ interface PeriodLookup {
 }
 /** Period creation is a separate explicit Core action after actual resolution. */
 export class PeriodNavigator {
+    private static nextSeriesOptionsId = 0;
     // query-child-close-ownership-v1
     private readonly closeGuard = new ProposalCloseGuard();
     private lookupDraft = JSON.stringify({ seriesKey: "", kind: "day", key: "" });
@@ -65,6 +66,7 @@ export class PeriodNavigator {
     private creationInput(): string { return JSON.stringify({ parent: this.parent.value, name: this.name.value, title: this.title.value, body: this.body.value }); }
     readonly element = ui("details", "query-period-navigation");
     private readonly series = ui("input", "data-input");
+    private readonly seriesOptions = ui("datalist");
     private readonly kind = selectControl([["day", message("periodNavigation.day")], ["week", message("periodNavigation.week")], ["month", message("periodNavigation.month")], ["quarter", message("periodNavigation.quarter")], ["year", message("periodNavigation.year")]], "day");
     private readonly key = ui("input", "data-input");
     private readonly todayButton = action(message("periodNavigation.findToday"), () => this.findToday(), "data-button compact");
@@ -73,6 +75,9 @@ export class PeriodNavigator {
     private readonly name = ui("input", "data-input");
     private readonly title = ui("input", "data-input");
     private readonly body = ui("textarea", "data-input");
+    private readonly creation = ui("details", "period-create-form");
+    private readonly uniqueSeriesHelp = ui("p", "data-help", message("periodNavigation.uniqueSeriesHelp"));
+    private readonly prepareCreationButton = action(message("periodNavigation.prepareCreation"), () => this.prepareCreation(), "data-button compact");
     private readonly createButton: HTMLButtonElement;
     private result: PeriodLookup | null = null;
     private pending: Record<string, unknown> | null = null;
@@ -86,16 +91,19 @@ export class PeriodNavigator {
         this.element.append(ui("summary", "", message("periodNavigation.disclosure")));
         setUiAttr(this.series, "placeholder", message("periodNavigation.seriesPlaceholder"));
         setUiAttr(this.series, "aria-label", message("periodNavigation.seriesLabel"));
+        const seriesOptionsId = `period-series-${++PeriodNavigator.nextSeriesOptionsId}`;
+        this.seriesOptions.setAttribute("id", seriesOptionsId);
+        this.series.setAttribute("list", seriesOptionsId);
         setUiAttr(this.key, "placeholder", message("periodNavigation.keyPlaceholder"));
         setUiAttr(this.key, "aria-label", message("periodNavigation.keyLabel"));
         const lookup = ui("form", "period-lookup-form");
         const submit = ui("button", "data-button", message("periodNavigation.lookup"));
         submit.type = "submit";
-        lookup.append(labeled(message("periodNavigation.series"), this.series), labeled(message("periodNavigation.kind"), this.kind), labeled(message("periodNavigation.key"), this.key), submit, this.todayButton, action(message("periodNavigation.previous"), () => this.lookup(-1), "data-button compact"), action(message("periodNavigation.next"), () => this.lookup(1), "data-button compact"));
+        lookup.append(labeled(message("periodNavigation.series"), this.series), this.seriesOptions, labeled(message("periodNavigation.kind"), this.kind), labeled(message("periodNavigation.key"), this.key), submit, this.todayButton, action(message("periodNavigation.previous"), () => this.lookup(-1), "data-button compact"), action(message("periodNavigation.next"), () => this.lookup(1), "data-button compact"));
         lookup.onsubmit = event => { event.preventDefault(); void this.lookup(); };
+        this.schemaMessage.hidden = true;
         this.element.append(lookup, ui("p", "data-help", message("periodNavigation.explicitPeriodHelp")), this.schemaMessage, this.resultHost);
-        const creation = ui("details", "period-create-form");
-        creation.append(ui("summary", "", message("periodNavigation.createDisclosure")));
+        this.creation.append(ui("summary", "", message("periodNavigation.createDisclosure")));
         this.parent.value = scope();
         setUiAttr(this.parent, "aria-label", message("periodNavigation.parentLabel"));
         setUiAttr(this.name, "placeholder", message("periodNavigation.namePlaceholder"));
@@ -104,9 +112,9 @@ export class PeriodNavigator {
         this.body.rows = 4;
         setUiAttr(this.body, "aria-label", message("periodNavigation.bodyLabel"));
         this.createButton = action(message("periodNavigation.createOpen"), () => this.create(), "data-button primary");
-        this.createButton.disabled = true;
-        creation.append(labeled(message("periodNavigation.parent"), this.parent), labeled(message("periodNavigation.requiredName"), this.name), labeled(message("periodNavigation.optionalTitle"), this.title), labeled(message("periodNavigation.nativeBody"), this.body), this.createButton, ui("p", "data-help", message("periodNavigation.uniqueSeriesHelp")));
-        this.element.append(creation);
+        this.updateCreationActions();
+        this.creation.append(labeled(message("periodNavigation.parent"), this.parent), labeled(message("periodNavigation.requiredName"), this.name), labeled(message("periodNavigation.optionalTitle"), this.title), labeled(message("periodNavigation.nativeBody"), this.body), this.createButton, this.uniqueSeriesHelp);
+        this.element.append(this.creation);
         // Authored raw values live in this owner even when validation rejects them.
         this.lookupBaseline = this.lookupDraft = this.lookupInput();
         this.creationBaseline = this.creationDraft = this.creationInput();
@@ -124,19 +132,46 @@ export class PeriodNavigator {
     }
     setSchemaAvailable(available: boolean, seriesPolicies?: DataSchema["series_policies"]): void {
         if (this.closeGuard.frozen) return;
+        const nextPolicies = available ? seriesPolicies : undefined;
+        if (this.schemaAvailable === available && this.seriesPolicies === nextPolicies) return;
         this.schemaAvailable = available;
-        this.seriesPolicies = available ? seriesPolicies : undefined;
+        if (this.seriesPolicies !== nextPolicies) {
+            this.seriesPolicies = nextPolicies;
+            this.seriesOptions.replaceChildren(...(nextPolicies ?? []).map(policy => {
+                const option = ui("option");
+                option.value = policy.key;
+                return option;
+            }));
+        }
         this.schemaMessage.hidden = available;
         setUiText(this.schemaMessage, available ? "" : message("periodNavigation.schemaUnavailable"));
+        if (this.result || this.loading) this.invalidateLookup();
     }
     private retainLookup(): void {
         if (this.closeGuard.frozen) return;
         this.todayButton.hidden = this.kind.value !== "day";
         this.lookupDraft = this.lookupInput();
+        this.invalidateLookup();
+    }
+    private invalidateLookup(): void {
         this.lookupGeneration++;
         this.result = null;
-        this.createButton.disabled = this.loading || !this.pending;
+        this.updateCreationActions();
         this.resultHost.replaceChildren(ui("p", "data-help", message("periodNavigation.changedLookup")));
+    }
+    private canStartCreation(): boolean {
+        return this.schemaAvailable && this.result?.coverage === "complete" && this.result.canCreate;
+    }
+    private updateCreationActions(): void {
+        const canStart = this.canStartCreation();
+        this.createButton.disabled = this.loading || (!this.pending && !canStart);
+        this.prepareCreationButton.disabled = this.loading || !canStart || this.pending !== null;
+        this.uniqueSeriesHelp.hidden = this.result?.policy.multiplicity !== "unique";
+    }
+    private prepareCreation(): void {
+        if (this.closeGuard.frozen || this.loading || this.pending || !this.canStartCreation()) return;
+        this.creation.open = true;
+        (this.parent.value ? this.name : this.parent).focus();
     }
     private async findToday(): Promise<void> {
         if (this.closeGuard.frozen || this.loading || this.kind.value !== "day") return;
@@ -179,7 +214,7 @@ export class PeriodNavigator {
             const generation = ++this.lookupGeneration;
             const basis = { seriesKey: this.series.value, kind: this.kind.value, key: this.key.value };
             this.loading = true;
-            this.createButton.disabled = true;
+            this.updateCreationActions();
             this.resultHost.replaceChildren(ui("p", "data-help", message("periodNavigation.resolving")));
             try {
                 const result = await this.host.request<PeriodLookup>("/api/data/period/resolve", { root: this.root, ...basis, ...(steps ? { steps } : {}) });
@@ -217,19 +252,19 @@ export class PeriodNavigator {
                 result.diagnostics?.forEach(item => this.resultHost.append(ui("p", "data-warning", diagnosticText(item))));
                 if (!result.matches.length)
                     this.resultHost.append(ui("p", "data-help", result.coverage === "complete" ? message("periodNavigation.completeNoMatch") : message("periodNavigation.partialNoMatch")));
-                this.createButton.disabled = !result.canCreate && !this.pending;
+                if (this.canStartCreation() && !this.pending)
+                    this.resultHost.append(this.prepareCreationButton);
             }
             catch (error) {
                 if (!this.closeGuard.frozen && generation === this.lookupGeneration) {
                     this.result = null;
                     this.resultHost.replaceChildren(ui("p", "data-warning", error instanceof Error ? errorUiText(error) : message("error.invalidResponse")));
-                    this.createButton.disabled = !this.pending;
                 }
             }
             finally {
                 if (!this.closeGuard.frozen) {
                     this.loading = false;
-                    this.createButton.disabled = !this.pending && !this.result?.canCreate;
+                    this.updateCreationActions();
                 }
             }
         } finally { endClose(); }
@@ -242,9 +277,9 @@ export class PeriodNavigator {
                 this.host.notify(message("periodNavigation.definitionUnavailable"), true);
                 return;
             }
-            if ((!this.result?.canCreate && !this.pending) || this.loading)
+            if ((!this.canStartCreation() && !this.pending) || this.loading)
                 return;
-        if (!this.pending && (!this.name.value || !this.parent.value)) {
+            if (!this.pending && (!this.name.value || !this.parent.value)) {
                 this.host.notify(message("periodNavigation.creationLocationRequired"), true);
                 return;
             }
@@ -254,7 +289,7 @@ export class PeriodNavigator {
             const submitted = this.pending;
             let receiptReceived = false;
             this.loading = true;
-            this.createButton.disabled = true;
+            this.updateCreationActions();
             try {
                 const result = await submitOriginal<OriginalFact & {
                     document?: OpenedDocument;
@@ -300,7 +335,7 @@ export class PeriodNavigator {
             finally {
                 if (!this.closeGuard.frozen) {
                     this.loading = false;
-                    this.createButton.disabled = !this.pending && !this.result?.canCreate;
+                    this.updateCreationActions();
                     setUiText(this.createButton, this.pending ? message("periodNavigation.confirmPreviousCreation") : message("periodNavigation.createOpen"));
                 }
             }

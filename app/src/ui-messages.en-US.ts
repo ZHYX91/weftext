@@ -4128,13 +4128,13 @@ export const enUS: readonly string[] = [
   "No filter results.",
   "Empty scope: no authorized notes.",
   "No link issues were found in this scope.",
-  "No issues were found in the scanned portion; the check is incomplete.",
+  "The returned results contain no known link issues. The scan scope is incomplete.",
   "Property {p0}; only the note can be opened, without an exact source location",
   "Locate source",
   "The target node exists; fragment status is independent.",
   "Open target note only",
-  "Ignore this issue…",
-  "Scope: source {p0} ({p1}) → exact address {p2}; all references to this same address from this source within the authorized scope.",
+  "Ignore this note’s issues pointing to the same address ({p0} known)…",
+  "This rule hides all link issues in the note “{p0}” that point to the address {p1}.",
   "Ignored (actual connections are retained)",
   "Currently visible: {p0} / Nodes checked: {p1}. No incoming links and actual isolation are shown separately; counts are known lower bounds only.",
   "No known results for this filter.",
@@ -10685,5 +10685,8 @@ export const enUS: readonly string[] = [
   "{p0} of the {p1} links in this view match.",
   "None of the links in this view match. Try a different search term.",
   "Choose a library to see the properties you can fill in here.",
-  "Couldn’t open the library. Check that you selected the right folder, then try again."
+  "Couldn’t open the library. Check that you selected the right folder, then try again.",
+  "Previous result",
+  "Next result",
+  "Fill in new note"
 ];

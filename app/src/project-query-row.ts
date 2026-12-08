@@ -37,8 +37,14 @@ export interface ProjectRowTarget {
     dirty(): boolean;
 }
 
+export interface ProjectRowNavigation {
+    previous?: () => void;
+    next?: () => void;
+    focus?: "previous" | "next";
+}
+
 export async function showProjectRow(row: QueryRow, plan: QueryPlan | null, result: QueryResult, schema: SchemaRead,
-    target: ProjectRowTarget, current: () => boolean, focus?: RowFieldAction): Promise<boolean> {
+    target: ProjectRowTarget, current: () => boolean, focus?: RowFieldAction, navigation?: ProjectRowNavigation): Promise<boolean> {
     const original = target.basis();
     const available = () => {
         const live = target.basis();
@@ -49,6 +55,7 @@ export async function showProjectRow(row: QueryRow, plan: QueryPlan | null, resu
     const projection = eligible.length && schema.revision === result.schemaRevision
         ? await readNoteProjection(target.request, original, schema) : null;
     if (!current() || !available()) throw new UiError(message("queryEdit.documentIdentityMismatch"));
+    if (document.querySelector("dialog.project-query-peek[open]")) return false;
     const dialog = ui("dialog", "project-query-peek"), title = ui("h2"), error = ui("p", "data-warning");
     error.setAttribute("role", "status");
     const name = row.cells.title;
@@ -56,6 +63,31 @@ export async function showProjectRow(row: QueryRow, plan: QueryPlan | null, resu
     const dismiss = action(message("common.close"), () => dialog.close());
     dialog.append(title, dismiss);
     let edited = false, saving = false, openFull = false, appliedInputId: string | null = null;
+    let fieldInputChanged = false;
+    const navigationButtons = new Map<"previous" | "next", HTMLButtonElement>();
+    const stopNavigation = () => {
+        fieldInputChanged = true;
+        for (const button of navigationButtons.values()) button.disabled = true;
+    };
+    if (navigation) {
+        const controls = ui("div", "project-query-navigation");
+        for (const direction of ["previous", "next"] as const) {
+            const step = navigation[direction];
+            const button = action(message(direction === "previous" ? "projectRow.previousResult" : "projectRow.nextResult"), () => {
+                if (!step || saving || fieldInputChanged || !dialog.open) return;
+                if (!current() || !available()) {
+                    setUiText(error, message("queryEdit.documentIdentityMismatch"));
+                    return;
+                }
+                step();
+                dialog.close();
+            });
+            button.disabled = !step;
+            navigationButtons.set(direction, button);
+            controls.append(button);
+        }
+        dialog.append(controls);
+    }
     const close = new Promise<void>(resolve => dialog.addEventListener("close", () => { dialog.remove(); resolve(); }, { once: true }));
     const fields = ui("fieldset", "project-query-fields");
     if (target.writable() && projection && !projection.readOnly && projection.qualification === "qualified") {
@@ -66,9 +98,10 @@ export async function showProjectRow(row: QueryRow, plan: QueryPlan | null, resu
             const section = ui("section"), label = fieldNames[field.key] ?? field.key;
             let next: NativeValue | undefined;
             const initial = actual.cell.state === "value" ? actual.cell.value : emptyNativeValue(field.shape, schema.schema);
-            const editor = valueEditor(field.shape, initial, schema.schema, value => { next = value; }, label, { fieldId: field.id, path: [] });
+            const editor = valueEditor(field.shape, initial, schema.schema, value => { next = value; stopNavigation(); }, label, { fieldId: field.id, path: [] });
             const submit = async (value: NativeValue) => {
                 if (saving || edited) return;
+                stopNavigation();
                 saving = true; fields.disabled = true; dismiss.disabled = true;
                 try {
                     if (!current() || !available()) throw new UiError(message("queryEdit.documentIdentityMismatch"));
@@ -112,6 +145,10 @@ export async function showProjectRow(row: QueryRow, plan: QueryPlan | null, resu
     dialog.append(source, error, save, action(message("projectRow.openNote"), () => { if (!saving) { openFull = true; dialog.close(); } }));
     dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
     document.body.append(dialog); dialog.showModal();
+    if (navigation?.focus) {
+        const button = navigationButtons.get(navigation.focus);
+        if (button && !button.disabled) button.focus({ preventScroll: true });
+    }
     dialog.querySelector<HTMLElement>("[data-field-focus] input, [data-field-focus] select")?.focus({ preventScroll: true });
     await close;
     if (openFull) await target.open();

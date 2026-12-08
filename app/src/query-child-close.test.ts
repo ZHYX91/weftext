@@ -9,7 +9,9 @@ import { message, uiTextValue } from "./ui-locale";
 class EventElement extends TestElement {
   inert = false;
   returnValue = "";
+  focusRequested = false;
   private readonly listeners = new Map<string, { run: (event: Event) => void; capture: boolean }[]>();
+  focus(): void { this.focusRequested = true; }
   override addEventListener(type?: string, run?: (event: Event) => void, options?: boolean | AddEventListenerOptions): void {
     if (!type || !run) return;
     const listeners = this.listeners.get(type) ?? [];
@@ -78,8 +80,9 @@ function host(request: (path: string, body: unknown) => Promise<unknown>, extra:
 }
 
 type PeriodOwner = {
-  series: EventElement; kind: EventElement; key: EventElement; name: EventElement; parent: EventElement; body: EventElement;
+  series: EventElement; seriesOptions: EventElement; kind: EventElement; key: EventElement; name: EventElement; parent: EventElement; body: EventElement;
   todayButton: EventElement; findToday(): Promise<void>;
+  creation: EventElement; resultHost: EventElement; prepareCreationButton: EventElement; uniqueSeriesHelp: EventElement;
   createButton: EventElement; pending: Record<string, unknown> | null;
   result: unknown; loading: boolean; schemaAvailable: boolean;
   lookup(steps?: number): Promise<void>; create(): Promise<void>;
@@ -136,6 +139,77 @@ test("Find today reads the selected Gregorian daily series for the local date an
   assert.equal(owner.body.value, "unsaved body");
   assert.equal(owner.createButton.disabled, false);
   assert.equal(owner.pending, null);
+});
+
+test("installed period choices use the current schema without replacing typed input", t => {
+  const doc = environment(t);
+  const { panel, owner } = period(doc, host(async () => assert.fail("unexpected request")));
+  const second = period(doc, host(async () => assert.fail("unexpected request"))).owner;
+  input(owner.series, "user-typed-series");
+  panel.setSchemaAvailable(true, [
+    { key: "journal", kinds: ["day"], rule: "iso8601", scope: { kind: "library" }, multiplicity: "unique" },
+    { key: "work-log", kinds: ["week"], rule: "iso8601", scope: { kind: "node_subtree" }, multiplicity: "many" },
+  ]);
+  assert.equal(owner.series.getAttribute("list"), owner.seriesOptions.getAttribute("id"));
+  assert.notEqual(owner.series.getAttribute("list"), second.series.getAttribute("list"));
+  assert.deepEqual(owner.seriesOptions.children.map(child => child.value), ["journal", "work-log"]);
+  panel.setSchemaAvailable(false);
+  assert.equal(owner.seriesOptions.children.length, 0);
+  assert.equal(owner.series.value, "user-typed-series");
+});
+
+test("a complete period result opens its creation form without changing input or sending a write", async t => {
+  const doc = environment(t);
+  let requests = 0;
+  const { panel, owner } = period(doc, host(async path => {
+    assert.equal(path, "/api/data/period/resolve");
+    requests++;
+    return resolved("2026-10-24");
+  }));
+  input(owner.series, "journal"); input(owner.key, "2026-10-24");
+  input(owner.parent, "/library/manual-parent"); input(owner.body, "existing draft");
+  await owner.lookup();
+  assert.equal(owner.creation.open, false);
+  assert.equal(owner.resultHost.children.includes(owner.prepareCreationButton), true);
+  assert.equal(owner.uniqueSeriesHelp.hidden, false);
+  owner.prepareCreationButton.emit("click");
+  assert.equal(owner.creation.open, true);
+  assert.equal(owner.name.focusRequested, true);
+  assert.equal(owner.parent.value, "/library/manual-parent");
+  assert.equal(owner.name.value, "");
+  assert.equal(owner.body.value, "existing draft");
+  assert.equal(owner.pending, null);
+  assert.equal(requests, 1);
+
+  panel.setSchemaAvailable(false);
+  assert.equal(owner.resultHost.children.includes(owner.prepareCreationButton), false);
+  assert.equal(owner.createButton.disabled, true);
+  assert.equal(owner.body.value, "existing draft");
+  assert.equal(owner.uniqueSeriesHelp.hidden, true);
+});
+
+test("a many-note period series does not show the unique-series help", async t => {
+  const doc = environment(t);
+  const { owner } = period(doc, host(async path => {
+    assert.equal(path, "/api/data/period/resolve");
+    return { ...resolved("2026-10-24"), policy: { multiplicity: "many" } };
+  }));
+  input(owner.series, "journal"); input(owner.key, "2026-10-24");
+  await owner.lookup();
+  assert.equal(owner.resultHost.children.includes(owner.prepareCreationButton), true);
+  assert.equal(owner.uniqueSeriesHelp.hidden, true);
+});
+
+test("partial period results cannot start creation", async t => {
+  const doc = environment(t);
+  const { owner } = period(doc, host(async path => {
+    assert.equal(path, "/api/data/period/resolve");
+    return { ...resolved("2026-10-24"), coverage: "partial" };
+  }));
+  input(owner.series, "journal"); input(owner.key, "2026-10-24");
+  await owner.lookup();
+  assert.equal(owner.resultHost.children.includes(owner.prepareCreationButton), false);
+  assert.equal(owner.createButton.disabled, true);
 });
 
 test("Find today leaves a non-Gregorian series and its manually entered date alone", async t => {

@@ -179,6 +179,11 @@ export class RelationshipDiagnosticsView {
             section.append(el("p", uiMessage("relationshipDiagnostics.notScannedRefresh")));
             return;
         }
+        const knownIssueCounts = new Map<string, number>();
+        for (const issue of data.issues) {
+            const key = issueRuleKey(issue);
+            knownIssueCounts.set(key, (knownIssueCounts.get(key) ?? 0) + 1);
+        }
         section.append(el("p", displayMessage("relationshipDiagnostics.scanScopeSummary", { p0: uiDisplayParameter(data.coverage === "complete" ? uiMessage("relationshipDiagnostics.declaredScopeComplete") : uiMessage("relationshipDiagnostics.scanIncompleteIsolationUnproven")), p1: data.scannedNodes })));
         const tabs = el("div");
         tabs.className = "relationship-tabs";
@@ -192,8 +197,14 @@ export class RelationshipDiagnosticsView {
                 const all = data.issues.filter(i => this.showIgnored || !ruleMatches(this.rules.rules, "issue", issueRuleKey(i)));
                 const issues = all.filter(i => (!this.query || `${uiTextValue(i.source.title)} ${uiTextValue(i.source.path ?? "")} ${uiTextValue(i.address)} ${uiTextValue(statusNames[i.status] ?? i.status)}`.includes(this.query)) && (this.filter === "all" || i.status === this.filter));
                 results.append(el("p", displayMessage("relationshipDiagnostics.visibleKnownIssueCounts", { p0: issues.length, p1: data.issues.length })));
-                if (!issues.length)
-                    results.append(el("p", this.query ? uiMessage("relationshipDiagnostics.searchNoMatch") : this.filter !== "all" || all.length !== data.issues.length ? uiMessage("relationshipDiagnostics.filterNoResults") : data.scannedNodes === 0 ? uiMessage("relationshipDiagnostics.emptyAuthorizedScope") : data.coverage === "complete" ? uiMessage("relationshipDiagnostics.noLinkIssuesInScope") : uiMessage("relationshipDiagnostics.partialScanNoIssues")));
+                if (!issues.length) {
+                    const emptyMessage = this.query ? uiMessage("relationshipDiagnostics.searchNoMatch")
+                        : this.filter !== "all" || all.length !== data.issues.length ? uiMessage("relationshipDiagnostics.filterNoResults")
+                        : data.coverage === "partial" ? uiMessage("relationshipDiagnostics.partialScanNoIssues")
+                        : data.scannedNodes === 0 ? uiMessage("relationshipDiagnostics.emptyAuthorizedScope")
+                        : uiMessage("relationshipDiagnostics.noLinkIssuesInScope");
+                    results.append(el("p", emptyMessage));
+                }
                 for (const [, group] of diagnosticGroups(issues, this.grouping)) {
                     const container = el("section");
                     container.append(el("h4", this.grouping === "source" ? group[0].source.title : group[0].target?.title ?? group[0].address));
@@ -204,7 +215,14 @@ export class RelationshipDiagnosticsView {
                         if (issue.target)
                             row.append(el("span", uiMessage("relationshipDiagnostics.targetExistsFragmentIndependent")), button(uiMessage("relationshipDiagnostics.openTargetNoteOnly"), () => this.navigate(issue.target!).catch(this.report)));
                         const key = issueRuleKey(issue);
-                        row.append(button(uiMessage("relationshipDiagnostics.ignoreThisIssue"), () => this.rules.preview({ kind: "issue", value: key }, displayMessage("relationshipDiagnostics.ignoreIssueScopeDescription", { p0: uiDisplayParameter(issue.source.title), p1: uiDisplayParameter(issue.source.key), p2: uiDisplayParameter(issue.address) }), data.issues.filter(i => issueRuleKey(i) === key).length, repaint)));
+                        const matches = knownIssueCounts.get(key)!;
+                        row.append(button(displayMessage("relationshipDiagnostics.ignoreIssuesToSameAddress", { p0: matches }), () => {
+                            const scope = displayMessage("relationshipDiagnostics.ignoreIssueScopeDescription", {
+                                p0: uiDisplayParameter(issue.source.title),
+                                p1: uiDisplayParameter(issue.address),
+                            });
+                            this.rules.preview({ kind: "issue", value: key }, scope, matches, repaint);
+                        }));
                         if (ruleMatches(this.rules.rules, "issue", key))
                             row.append(el("span", uiMessage("relationshipDiagnostics.ignoredActualConnectionRetained")));
                         container.append(row);

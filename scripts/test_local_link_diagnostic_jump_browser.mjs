@@ -37,6 +37,17 @@ try {
       outgoing: [{ ...item, occurrence: { ...item.occurrence, target: "Folder/Agenda.typ", raw: "PROOF_HIDDEN_SOURCE_TEXT" },
         resolution: { status: "resolved", target: { workspaceId: "w", nodeId: "d", title: "Study notes", path: "Agenda.typ" } } }],
       incomingId: [{ ...item, source: named }], incomingPath: [] };
+    const homonym = { ...named, nodeId: "other", path: "Other/Café.typ" };
+    const backlink = (ref, target, raw, start) => ({
+      source: ref,
+      resolution: { status: "resolved", target: item.source },
+      occurrence: { target, raw, utf16From: start, utf16To: start + (raw ?? target).length },
+    });
+    const grouped = { ...ordinary, incomingId: [
+      backlink(named, "weftext-node://w/a#first", '<img data-backlink-markup> 只在已获权引用中展示', 1),
+      backlink(homonym, "weftext-node://w/a", undefined, 6),
+      backlink(named, "weftext-node://w/a#again", "😀".repeat(161), 40),
+    ], incomingPath: [backlink(named, "../A/A.typ", undefined, 10)] };
     const snapshot = {
       graph: null, headingStructure: null, links: null, renderedLinks: [], citations: null, mentions: null,
       annotations: [], annotationStatus: "valid", templates: [], trash: [], warnings: [], errors: [],
@@ -47,7 +58,7 @@ try {
     };
     let context = { ...owner }, held, next = null;
     const selected = [], notices = [], navigated = [];
-    let localReads = 0;
+    let localReads = 0, showGrouped = false;
     const naturalDigest = crypto.subtle.digest.bind(crypto.subtle);
     crypto.subtle.digest = (algorithm, bytes) => {
       if (!next) return naturalDigest(algorithm, bytes);
@@ -56,7 +67,7 @@ try {
     };
     const panel = mountKnowledgePanel(document.querySelector("#knowledge"), {
       context: () => context, sourceInsertionRange: () => undefined,
-      load: async () => { localReads++; return { ...snapshot, links: context.sessionId === "A" ? ordinary : null }; },
+      load: async () => { localReads++; return { ...snapshot, links: context.sessionId === "A" ? (showGrouped ? grouped : ordinary) : null }; },
       navigate: value => navigated.push(value),
       notify: () => notices.push(context.sessionId), selectSource: (from, to) => selected.push({ session: context.sessionId, from, to }),
       prepare: async () => { throw Error("Unexpected write"); }, commit: async () => { throw Error("Unexpected write"); },
@@ -97,6 +108,7 @@ try {
       requestCounts() { return { localReads, hostedRequests: hostedRequests.length, navigated }; },
       invalidateLocal() { panel.environmentChanged(context.root); },
       reopenLocal() { context = { ...owner }; return panel.refresh(); },
+      groupBacklinks() { showGrouped = true; return panel.refresh(); },
       revokeHosted() { hostedContext = null; hosted.clear(); },
     };
     await panel.refresh();
@@ -192,6 +204,32 @@ try {
   await page.evaluate(() => window.fixture.revokeHosted());
   assert.equal(await hostedInput.count(), 0);
   assert.equal(await page.locator("#hosted .knowledge-filterable-link").count(), 0);
+  await page.evaluate(() => window.fixture.groupBacklinks());
+  const local = page.locator("#knowledge");
+  const groups = local.locator(".knowledge-backlink-source");
+  assert.deepEqual(await groups.locator("h4").allTextContents(), ["Café Étoile", "Café Étoile", "Café Étoile"]);
+  assert.equal(await groups.nth(0).locator("article").count(), 2);
+  assert.match(await groups.nth(0).innerText(), /Café\.typ/);
+  assert.match(await groups.nth(1).innerText(), /Other\/Café\.typ/);
+  assert.equal(await groups.nth(2).locator("article").count(), 1, "path links keep a separate category");
+  assert.equal(await groups.nth(0).locator(".knowledge-excerpt").first().textContent(), '<img data-backlink-markup> 只在已获权引用中展示');
+  assert.equal(await groups.nth(0).locator(".knowledge-excerpt").last().textContent(), "😀".repeat(160) + "…");
+  assert.equal(await groups.locator("[data-backlink-markup]").count(), 0, "the supplied excerpt is plain text");
+  assert.equal(await groups.nth(1).locator(".knowledge-excerpt").count(), 0, "missing authorized excerpt stays absent");
+  const groupedBefore = await page.evaluate(() => window.fixture.requestCounts());
+  await nativeInput.fill("#again");
+  assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 1);
+  assert.equal(await local.locator(".knowledge-filterable-link:visible").count(), 1);
+  assert.match(await local.locator(".knowledge-link-filter [role=status]").innerText(), /5 条链接中，有 1 条/);
+  await nativeInput.fill("只在已获权引用中展示");
+  assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 0, "source excerpts do not expand the ordinary link search");
+  await local.getByRole("button", { name: "清除链接筛选", exact: true }).click();
+  assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 3);
+  assert.equal(await local.locator(".knowledge-filterable-link:visible").count(), 5);
+  assert.deepEqual(await page.evaluate(() => window.fixture.requestCounts()), groupedBefore);
+  await groups.nth(0).locator("article").last().getByRole("button", { name: "Café Étoile", exact: true }).click();
+  assert.deepEqual((await page.evaluate(() => window.fixture.requestCounts())).navigated.at(-1),
+    { workspaceId: "w", nodeId: "c", title: "Café Étoile", path: "Café.typ" });
   assert.deepEqual(errors, []);
-  console.log("Repeated source ranges and diagnostic delivery checked; Local and Hosted link filters checked scope, focus, no requests, and retirement");
+  console.log("Repeated source ranges and diagnostic delivery checked; Local and Hosted link filters checked scope, focus, no requests, and retirement; Local backlinks grouped by exact source with authorized text and preserved row actions");
 } finally { await browser.close(); await vite.close(); }

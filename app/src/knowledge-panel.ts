@@ -1135,20 +1135,46 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 group.append(element("p", "knowledge-empty", data.coverage === "complete" ? uiMessage("knowledge.scopeHasNoLinks") : uiMessage("knowledge.noneFoundScanIncomplete")));
                 continue;
             }
+            const sourceGroups = new Map<string, HTMLElement>();
+            if (!outgoing) {
+                const sources = new Map(entries.map(({ source }) => [nodeIdentity(source), source]));
+                const titleCounts = new Map<string, number>();
+                for (const source of sources.values()) {
+                    const title = uiTextValue(nodeLabel(source));
+                    titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+                }
+                for (const [identity, source] of sources) {
+                    const sourceGroup = element("section", "knowledge-backlink-source");
+                    const title = nodeLabel(source);
+                    sourceGroup.append(element("h4", "", title));
+                    if (source.path && (titleCounts.get(uiTextValue(title)) ?? 0) > 1)
+                        sourceGroup.append(element("p", "knowledge-address", source.path));
+                    sourceGroups.set(identity, sourceGroup);
+                    group.append(sourceGroup);
+                }
+            }
             for (const entry of entries) {
                 const row = element("article", "knowledge-card");
+                const sourceGroup = sourceGroups.get(nodeIdentity(entry.source));
                 const target = entry.resolution.target;
                 if (target)
                     setUiAttr(row, "title", displayMessage("knowledge.authorizedTitleOriginalBodyText", { p0: uiDisplayParameter(nodeLabel(target)) }));
                 const titleText = outgoing ? target ? nodeLabel(target) : entry.occurrence.target : nodeLabel(entry.source);
                 row.append(action(titleText, () => navigate(outgoing ? entry.occurrence.target : entry.source), "knowledge-link-title"));
-                ordinaryRows.push({ element: row, values: [uiTextValue(titleText), entry.occurrence.target] });
+                ordinaryRows.push({ element: row, values: [uiTextValue(titleText), entry.occurrence.target], group: sourceGroup });
                 row.append(element("span", "knowledge-badge", resolutionLabels[entry.resolution.status] ?? entry.resolution.status), element("p", "knowledge-address", entry.occurrence.target));
                 const controls = element("div", "knowledge-actions");
                 controls.append(action(uiMessage("knowledge.copyAddress"), () => copy(entry.occurrence.target)));
                 const raw = entry.occurrence.raw ?? (snapshotBasis && entry.source.nodeId === snapshotBasis.nodeId ? snapshotBasis.source.slice(entry.occurrence.utf16From, entry.occurrence.utf16To) : undefined);
                 if (raw !== undefined)
                     controls.append(action(uiMessage("knowledge.copyCompleteLink"), () => copy(raw)));
+                const authored = entry.occurrence.raw;
+                if (!outgoing && authored && authored !== entry.occurrence.target) {
+                    const limit = 160;
+                    const excerpt = Array.from(authored.slice(0, limit * 2 + 1));
+                    const text = excerpt.length > limit ? excerpt.slice(0, limit).join("") + "…" : authored;
+                    row.append(element("p", "knowledge-excerpt", text));
+                }
                 if (outgoing) {
                     const format = select(Object.entries(formLabels));
                     setUiAttr(format, "aria-label", uiMessage("knowledge.linkConversionForm"));
@@ -1198,7 +1224,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                         row.append(element("p", "knowledge-help", host.canEditSource?.() === false ? uiMessage("knowledge.readingCanCopyLinks") : uiMessage("knowledge.linkQuickConversionUnavailable")));
                 }
                 row.append(controls);
-                group.append(row);
+                (sourceGroup ?? group).append(row);
             }
         }
         if (ordinaryLinks.firstChild) {

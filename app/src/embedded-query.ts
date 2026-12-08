@@ -1,4 +1,4 @@
-import { taskRowFields, type RowFieldAction } from "./project-query-row";
+import { taskRowFields, type ProjectRowNavigation, type RowFieldAction } from "./project-query-row";
 import { uiDisplayParameter } from "./ui-locale";
 import { displayMessage } from "./ui-locale";
 import { decodeHostedQueryResult, decodeLocalQueryResult, queryDiagnostics } from "./query-result";
@@ -233,7 +233,7 @@ export interface EmbeddedQueryHost {
     closeReveal(): void;
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
     newBoardTask?(status: string, current: () => boolean): Promise<void>;
-    peekRow?(row: QueryRow, plan: QueryPlan | null, result: QueryResult, current: () => boolean, field?: RowFieldAction): Promise<boolean>;
+    peekRow?(row: QueryRow, plan: QueryPlan | null, result: QueryResult, current: () => boolean, field?: RowFieldAction, navigation?: ProjectRowNavigation): Promise<boolean>;
     canEditRowField?(row: QueryRow, field: RowFieldAction): boolean;
     /** Hosted targets carry independent navigation authority, without local paths. */
     canOpenRow?(row: QueryRow, plan: QueryPlan | null): boolean;
@@ -682,24 +682,53 @@ export class EmbeddedQueryController {
             mount.append(element("p", "embedded-query-warning", message("embeddedQuery.projectionChanged")));
             view = initialOccurrenceView();
         }
+        const valid = () => current() && definitionCurrent && !result.superseded && mount.isConnected;
+        const previewButtons = new Map<HTMLButtonElement, QueryRow>();
+        const peekSequence = async (first: HTMLButtonElement) => {
+            let selected = first;
+            let direction: ProjectRowNavigation["focus"];
+            while (valid()) {
+                const visible = [...previewButtons.keys()].filter(button => button.isConnected && !button.closest("details:not([open]), [hidden]"));
+                const index = visible.indexOf(selected), row = previewButtons.get(selected);
+                if (index === -1 || !row) break;
+                let destination: HTMLButtonElement | undefined;
+                const choose = (button: HTMLButtonElement, step: NonNullable<ProjectRowNavigation["focus"]>) => () => {
+                    destination = button;
+                    direction = step;
+                };
+                const previous = visible[index - 1], next = visible[index + 1];
+                const edited = await this.host.peekRow!(row, plan, result, valid, undefined, {
+                    focus: direction,
+                    previous: previous && choose(previous, "previous"),
+                    next: next && choose(next, "next"),
+                });
+                if (edited) { changed(); return; }
+                if (!destination) return;
+                selected = destination;
+            }
+            throw new UiError(message("queryEdit.documentIdentityMismatch"));
+        };
         const openRow = (row: QueryRow): HTMLElement => {
             const title = row.cells.title?.state === "value" ? formatNativeValue(row.cells.title.value) : row.path?.replaceAll("\\", "/").split("/").at(-1) ?? (row as {
                 resource?: string;
             }).resource ?? message("queryValue.generatedRowFallback");
             const controls = element("span", "project-query-row-actions");
             const canOpen = this.host.canOpenRow ? this.host.canOpenRow(row, plan) : row.path && queryRowLifecycle(row, plan);
-            const valid = () => current() && definitionCurrent && !result.superseded && mount.isConnected;
-            const peek = async (field?: RowFieldAction) => {
-                if (!valid() || field && (!this.host.editable() || this.host.canEditRowField?.(row, field) === false))
+            const peekField = async (field: RowFieldAction) => {
+                if (!valid() || !this.host.editable() || this.host.canEditRowField?.(row, field) === false)
                     throw new UiError(message("queryEdit.documentIdentityMismatch"));
                 if (await this.host.peekRow!(row, plan, result, valid, field)) changed();
             };
             const peekTitle = this.host.queryResultScope === "local" && this.host.peekRow && row.entityKey && queryRowLifecycle(row, plan) === "live" && definitionCurrent && !result.superseded;
-            controls.append(canOpen ? action(title, () => peekTitle ? peek() : this.host.openRow(row, plan), this.host) : element("span", "", title));
+            if (canOpen) {
+                const button = action(title, () => peekTitle ? peekSequence(button) : this.host.openRow(row, plan), this.host);
+                if (peekTitle) previewButtons.set(button, row);
+                controls.append(button);
+            } else controls.append(element("span", "", title));
             if (this.host.peekRow && this.host.editable() && definitionCurrent && !result.superseded)
                 for (const field of taskRowFields(plan, row, result)) {
                     if (this.host.canEditRowField?.(row, field) === false) continue;
-                    const button = action(field.id === "tasks/status" ? message("field.status") : message("field.due"), () => peek(field), this.host);
+                    const button = action(field.id === "tasks/status" ? message("field.status") : message("field.due"), () => peekField(field), this.host);
                     button.dataset.projectField = field.id;
                     controls.append(button);
                 }

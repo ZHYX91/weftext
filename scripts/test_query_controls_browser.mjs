@@ -1,4 +1,4 @@
-// Real QueryPanel controls in an owned headless browser with a bounded host.
+// Real QueryPanel and embedded Query controls in an owned browser with bounded hosts.
 // This checks UI/request integration, not Core query evaluation or native input.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -13,10 +13,10 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-group-disclosure.ts', 'app/src/query-result-view.ts', 'app/src/data-view.css', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/embedded-query.ts', 'app/src/project-query-row.ts', 'app/src/editor.ts', 'app/src/query-result.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-group-disclosure.ts', 'app/src/query-result-view.ts', 'app/src/data-view.css', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
-const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel component', developmentOnly: true,
-  limits: ['Bounded host returns schema, registry and a strict local Query result; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
+const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel and embedded Query components', developmentOnly: true,
+  limits: ['Bounded hosts return schema, registry, local Query results and exact preview targets; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
   cases: [], pageErrors: [], completed: false, sourceBefore: await inventory() };
 const { createServer } = await import(pathToFileURL(path.join(repo, 'app/node_modules/vite/dist/node/index.js')).href);
 let server, browser;
@@ -548,6 +548,156 @@ try {
     await activate(relation.getByRole('button', { name: 'Add a hop' }));
     assert.equal(await page.evaluate(() => window.fixture.focusRelationPlan.advanced.related.relation), 'project');
     await assertFocus(relation);
+  });
+  await check('embedded preview follows visible rows of a partial result, restores focus and fences retirement without editing the main draft', async () => {
+    await page.evaluate(async () => {
+      const [{ EmbeddedQueryController }, { showProjectRow }, { SourceEditor }, { localQueryResult }, { locale, uiTextValue }] = await Promise.all([
+        import('/src/embedded-query.ts'), import('/src/project-query-row.ts'), import('/src/editor.ts'),
+        import('/src/query-result.test-support.ts'), import('/src/ui-locale.ts'),
+      ]);
+      locale.set('zh-CN');
+      const root = document.createElement('section'); root.id = 'query-preview-fixture'; document.body.append(root);
+      const label = 'weftext-query-preview';
+      const declaration = '#metadata((kind: "weftext.query")) <' + label + '>';
+      let draftSerial = 0, queryRuns = 0;
+      const reads = [], effects = [], errors = [];
+      const unexpected = name => () => { effects.push(name); throw Error('Unexpected preview effect ' + name); };
+      const editor = new SourceEditor(declaration + '\n\n主稿：', () => { draftSerial++; }, unexpected('save main note'));
+      root.append(editor.view.dom);
+      const draft = () => ({ sessionId: 'main-note', source: editor.source, serial: draftSerial, inputId: editor.authorInputId });
+      const plan = { scope: { descendants: true, lifecycle: 'live' }, types: [], select: [], order: [] };
+      const occurrence = { id:'preview', key:'preview', label, kind:'definition', callFrom:1, writable:true, builderSupported:true, runnable:true,
+        range:{ from:0, to:declaration.length, utf16From:0, utf16To:declaration.length, raw:declaration, writable:true },
+        plan, binding:null, call:null, reason:null, controlKind:null, controlReason:null, controlDiagnostics:[] };
+      const node = { key:'peek-node', kind:'tag', tag:null, text:null, attrs:{'data-weftext-query-label':label}, children:[], writable:false,
+        origin:{ path:'main.typ', from:1, to:declaration.length, utf16From:1, utf16To:declaration.length,
+          raw:declaration.slice(1), isMain:true, syntaxKind:'FuncCall' } };
+      const cell = value => ({ state:'value', value:{ kind:'text', value } });
+      const rows = [['first','预览甲','展开分组'], ['folded','预览隐藏','折叠分组'], ['second','预览乙','展开分组'], ['last','预览丙','展开分组']]
+        .map(([key,title,status]) => ({ key, entityKey:'node-' + key, path:key + '.typ', revision:'revision-' + key, readOnly:true,
+          cells:{ title:cell(title), status:cell(status) } }));
+      const targets = new Map(rows.map(({ key, entityKey, path, revision }) => [entityKey, {
+        path, revision, basis:{ sessionId:'preview-' + key, inputId:'input-' + key, baseId:revision, serial:0, source:'源于 ' + path },
+      }]));
+      const schema = { revision:'schema', schema:{ definitions:{}, aliases:{}, types:[], fields:[] } };
+      const controller = new EmbeddedQueryController({
+        queryResultScope:'local', basis:draft, mode:() => 'write', editable:() => true,
+        async request(route, body) {
+          if (route !== '/api/query/embedded/discover') return unexpected(route)();
+          return { serial:body.serial, source:body.source, sourceHash:'fixture-source', syntaxValid:true, occurrences:[occurrence] };
+        },
+        async runQuery(route, body) {
+          if (route !== '/api/query/embedded/run' || body.occurrenceId !== occurrence.id) return unexpected(route)();
+          queryRuns++;
+          return { serial:body.serial, source:body.source, sourceHash:'fixture-source', occurrenceId:occurrence.id, draftPreview:true,
+            result:localQueryResult({ queryId:'peek-result', coverage:'partial', limited:true, columns:['title','status'], rows, totalKnown:rows.length }) };
+        },
+        prepareEdit:unexpected('prepareEdit'), apply:unexpected('apply'), reveal:() => false, closeReveal() {},
+        openRow:unexpected('open row'), openOwner:unexpected('open owner'),
+        async peekRow(row, plan, result, current, field, navigation) {
+          const destination = targets.get(row.entityKey);
+          if (!current() || !destination || destination.path !== row.path || destination.revision !== row.revision)
+            throw Error('Expected the exact current preview target');
+          reads.push(destination.path);
+          return showProjectRow(row, plan, result, schema, {
+            basis:() => destination.basis, available:() => true, writable:() => false, dirty:() => false,
+            request:unexpected('preview write request'), apply:unexpected('preview apply'), save:unexpected('preview save'), open:unexpected('preview opens tab'),
+          }, current, field, navigation);
+        },
+        notify(text) { errors.push(uiTextValue(text)); },
+      });
+      window.fixture.sequence = {
+        async mount() {
+          const basis = draft();
+          if (!await controller.discover(basis)) throw Error('Embedded query not discovered');
+          controller.beginProjection(node, basis);
+          const mount = controller.forNode(node);
+          if (!mount) throw Error('Embedded query not mounted');
+          root.append(mount);
+        },
+        read() { return { draft:draft(), selection:editor.selection, queryRuns, reads, effects, errors }; },
+        retire() { controller.runInputsChanged(); },
+        dispose() { controller.dispose(); editor.destroy(); root.remove(); },
+      };
+    });
+    const fixture = page.locator('#query-preview-fixture');
+    const editor = fixture.locator('.cm-content');
+    await editor.press('Control+End');
+    await page.keyboard.insertText('本次未保存的正文😀');
+    await page.evaluate(() => window.fixture.sequence.mount());
+    const read = () => page.evaluate(() => window.fixture.sequence.read());
+    const disclosure = fixture.locator('.embedded-query-view');
+    await disclosure.locator('summary').click();
+    await disclosure.getByRole('combobox').first().selectOption('board');
+    await fixture.locator('.embedded-query-lane').filter({ hasText: '折叠分组' }).locator('summary').click();
+    await fixture.getByRole('button', { name: '预览隐藏', exact: true }).waitFor({ state: 'hidden' });
+    await fixture.locator('.embedded-query-result-state.partial').waitFor();
+    const initial = await read();
+    assert.match(initial.draft.source, /主稿：本次未保存的正文😀$/);
+    assert.equal(initial.queryRuns, 1);
+
+    const first = fixture.getByRole('button', { name: '预览甲', exact: true });
+    const modal = page.locator('dialog.project-query-peek[open]');
+    const title = name => modal.getByRole('heading', { name, exact: true }).waitFor();
+    const back = modal.getByRole('button', { name: '上一条结果', exact: true });
+    const next = modal.getByRole('button', { name: '下一条结果', exact: true });
+    await first.press('Enter'); await title('预览甲');
+    assert.equal(await back.isDisabled(), true);
+    await next.press('Enter'); await title('预览乙');
+    assert.equal(await next.evaluate(button => button === document.activeElement), true);
+    const sourcePreview = modal.locator('details').filter({ hasText: '笔记源码' });
+    await sourcePreview.locator('summary').click();
+    assert.equal(await sourcePreview.locator('pre').innerText(), '源于 second.typ');
+    await back.press('Enter'); await title('预览甲');
+    await next.press('Enter'); await title('预览乙');
+    await next.press('Enter'); await title('预览丙');
+    assert.equal(await next.isDisabled(), true);
+
+    await first.evaluate(button => {
+      window.fixture.sequence.restoredFocus = false;
+      button.addEventListener('focus', () => { window.fixture.sequence.restoredFocus = true; }, { once:true });
+    });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await title('预览甲');
+    assert.equal(await page.evaluate(() => window.fixture.sequence.restoredFocus), true);
+
+    // The real keystrokes above do not control when Chromium delivers "close".
+    // Exercise the same handoff within one browser task to pin the race.
+    const handoff = await first.evaluate(button => {
+      const previous = document.querySelector('dialog.project-query-peek[open]');
+      let closeDelivered = false;
+      previous.addEventListener('close', () => { closeDelivered = true; }, { once:true });
+      previous.close();
+      const witness = { previousOpen:previous.open, closeDelivered, returnedToRow:document.activeElement === button };
+      button.click();
+      return witness;
+    });
+    assert.deepEqual(handoff, { previousOpen:false, closeDelivered:false, returnedToRow:true });
+    await title('预览甲');
+    const reopened = await read();
+    assert.deepEqual(reopened, { ...initial, reads:['first.typ', 'second.typ', 'first.typ', 'second.typ', 'last.typ', 'first.typ', 'first.typ'] });
+    const soleDialog = await fixture.getByRole('button', { name:'预览乙', exact:true }).evaluate(async button => {
+      const existing = document.querySelector('dialog.project-query-peek[open]');
+      button.click();
+      await Promise.resolve();
+      const visible = document.querySelectorAll('dialog.project-query-peek[open]');
+      return visible.length === 1 && visible[0] === existing;
+    });
+    assert.equal(soleDialog, true);
+    const beforeRetire = await read();
+    await page.evaluate(() => window.fixture.sequence.retire());
+    await next.press('Enter');
+    await modal.getByRole('status').filter({ hasText: '现在打开的笔记和所选结果对不上' }).waitFor();
+    await title('预览甲');
+    await page.keyboard.press('Escape'); await modal.waitFor({ state: 'detached' });
+    const final = await read();
+    assert.deepEqual(final, { ...initial, reads:beforeRetire.reads });
+    assert.deepEqual(final.effects, []);
+    assert.deepEqual(final.errors, []);
+    result.previewSequence = { openedTargets:reopened.reads, queryRuns:final.queryRuns, draftPreserved:true,
+      closedFocusRestored:true, rapidKeyboardReopen:true, reopenedBeforeCloseEvent:true, overlapPreservedDialog:true, retiredStepRefused:true };
+    await page.evaluate(() => window.fixture.sequence.dispose());
   });
   result.requests = await page.evaluate(() => window.fixture.calls);
   result.notifications = await page.evaluate(() => window.fixture.notifications);

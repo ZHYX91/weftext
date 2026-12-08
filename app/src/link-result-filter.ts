@@ -3,6 +3,7 @@ import { displayMessage, message, setUiAttr, setUiText, uiTextNode } from "./ui-
 export interface VisibleLinkRow {
     element: HTMLElement;
     values: readonly string[];
+    group?: HTMLElement;
 }
 
 function normalized(value: string): string {
@@ -11,9 +12,12 @@ function normalized(value: string): string {
 
 /** Operate on the ordinary link rows already rendered by the authorized view. */
 export function linkResultFilter(rows: readonly VisibleLinkRow[], query: string, onQuery: (value: string) => void): HTMLElement {
-    const fields = rows.map(({ element, values }) => {
+    const groups = new Set<HTMLElement>();
+    const fields = rows.map(({ element, values, group }) => {
         element.classList.add("knowledge-filterable-link");
-        return { element, values: values.map(normalized) };
+        if (group)
+            groups.add(group);
+        return { element, values: values.map(normalized), group };
     });
     const control = document.createElement("div");
     control.className = "knowledge-link-filter";
@@ -35,13 +39,19 @@ export function linkResultFilter(rows: readonly VisibleLinkRow[], query: string,
 
     function apply(): void {
         const term = normalized(input.value.trim());
+        const visibleGroups = new Set<HTMLElement>();
         let count = 0;
-        for (const { element, values } of fields) {
+        for (const { element, values, group } of fields) {
             const matches = !term || values.some(value => value.includes(term));
             element.hidden = !matches;
-            if (matches)
+            if (matches) {
                 count++;
+                if (group)
+                    visibleGroups.add(group);
+            }
         }
+        for (const group of groups)
+            group.hidden = !visibleGroups.has(group);
         clear.disabled = !input.value;
         setUiText(status, !term ? "" : count
             ? displayMessage("knowledge.filteredOrdinaryLinkCount", { p0: count, p1: fields.length })

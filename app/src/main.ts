@@ -3352,7 +3352,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
                 doc.queries.runInputsChanged();
             });
         }),
-        peekRow: (row, plan, result, valid, field) => libraryCloseActivity.run(async () => {
+        peekRow: (row, plan, result, valid, field, navigation) => libraryCloseActivity.run(async () => {
             const root = session.opened.root;
             if (!valid() || current !== doc || !row.entityKey || !inventory || normalize(inventory.root) !== normalize(root))
                 throw new UiError(uiMessage("queryEdit.documentIdentityMismatch"));
@@ -3371,7 +3371,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
                         renderTabs();
                     },
                     save: () => saveDocument(target), dirty: () => target.session.dirty, open: () => activateDocument(target),
-                }, valid, field);
+                }, valid, field, navigation);
             });
         }),
         openRow: async (row, plan) => libraryCloseActivity.run(async () => {
