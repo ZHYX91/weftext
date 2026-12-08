@@ -56,7 +56,7 @@ export async function showProjectRow(row: QueryRow, plan: QueryPlan | null, resu
         ? await readNoteProjection(target.request, original, schema) : null;
     if (!current() || !available()) throw new UiError(message("queryEdit.documentIdentityMismatch"));
     if (document.querySelector("dialog.project-query-peek[open]")) return false;
-    const dialog = ui("dialog", "project-query-peek"), title = ui("h2"), error = ui("p", "data-warning");
+    const dialog = ui("dialog", "project-query-peek source-side-preview"), title = ui("h2"), error = ui("p", "data-warning");
     error.setAttribute("role", "status");
     const name = row.cells.title;
     setUiText(title, name?.state === "value" ? formatNativeValue(name.value) : row.path?.split(/[\\/]/).at(-1) ?? message("queryColumn.note"));

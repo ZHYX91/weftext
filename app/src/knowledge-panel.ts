@@ -235,6 +235,7 @@ export interface KnowledgeHost {
     prepare(intent: KnowledgeIntent, context: KnowledgeContext, operationId: string): Promise<KnowledgePlan>;
     commit(plan: KnowledgePlan, context: KnowledgeContext): Promise<KnowledgeReceipt>;
     navigate(target: string | KnowledgeNodeRef): void | Promise<void>;
+    previewBacklink?(source: KnowledgeNodeRef, occurrence: KnowledgeLink["occurrence"], sourceHash: string | undefined, trigger: HTMLButtonElement, accepts: () => boolean): Promise<void>;
     notify(message: UiText, error?: boolean): void;
     inspectOperation?(operationId: string, context: KnowledgeContext): Promise<KnowledgeReceipt>;
     previewTemplate?(id: string, parameters: Record<string, KnowledgeTemplateValue>, context: KnowledgeContext): Promise<KnowledgeTemplatePreview>;
@@ -1142,6 +1143,7 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         }
         const ordinaryLinks = element("div", "knowledge-normal-links");
         const ordinaryRows: VisibleLinkRow[] = [];
+        const previewBacklink = host.previewBacklink;
         for (const [title, entries, outgoing] of (relationFilter === "all" || relationFilter === "links" ? [[uiMessage("knowledge.outgoingLinks"), data.outgoing, true], [uiMessage("knowledge.idBacklinks"), data.incomingId, false], [uiMessage("knowledge.currentPathResolvedIncoming"), data.incomingPath, false]] as const : [])) {
             const group = section(title);
             ordinaryLinks.append(group);
@@ -1193,6 +1195,21 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 ordinaryRows.push({ element: row, values: [uiTextValue(titleText), entry.occurrence.target], groups: rowGroups });
                 row.append(element("span", "knowledge-badge", resolutionLabels[entry.resolution.status] ?? entry.resolution.status), element("p", "knowledge-address", entry.occurrence.target));
                 const controls = element("div", "knowledge-actions");
+                if (!outgoing && previewBacklink) {
+                    const result = snapshot, basis = snapshotBasis;
+                    const preview = action(uiMessage("knowledge.previewBacklinkSource"), async () => {
+                        const accepts = () => !disposed && preview.isConnected && !row.hidden && snapshot === result
+                            && sameKnowledgeBasis(basis, host.context());
+                        if (!accepts()) return;
+                        const owner = nodeIdentity(entry.source), occurrence = entry.occurrence;
+                        const targetKey = basis && `${basis.workspaceId}/${basis.nodeId}`;
+                        const hash = result?.graph?.edges.find(edge => !edge.derived && !edge.fieldId
+                            && edge.authorSource === owner && edge.source === owner && edge.target === targetKey
+                            && edge.range?.utf16From === occurrence.utf16From && edge.range?.utf16To === occurrence.utf16To)?.sourceHash;
+                        await previewBacklink(entry.source, occurrence, hash, preview, accepts);
+                    });
+                    controls.append(preview);
+                }
                 controls.append(action(uiMessage("knowledge.copyAddress"), () => copy(entry.occurrence.target)));
                 const raw = entry.occurrence.raw ?? (snapshotBasis && entry.source.nodeId === snapshotBasis.nodeId ? snapshotBasis.source.slice(entry.occurrence.utf16From, entry.occurrence.utf16To) : undefined);
                 if (raw !== undefined)

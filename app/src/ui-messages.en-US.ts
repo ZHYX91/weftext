@@ -10705,5 +10705,9 @@ export const enUS: readonly string[] = [
   "The project comes from this view. You can change or remove it.",
   "Source section “{p0}” · line {p1}",
   "This view’s exact tag is prefilled. You can change or remove it.",
-  "Remove from form"
+  "Remove from form",
+  "View source at the side",
+  "Backlink source · {p0}",
+  "The backlink’s source note could not be verified. Refresh the Relationships panel and try again.",
+  "This occurrence’s position could not be verified. The source below is the newly read saved version."
 ];

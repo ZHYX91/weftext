@@ -11,16 +11,18 @@ export function createLibraryModal(host: {
         title: UiText,
         description: UiText,
         build: (form: HTMLFormElement, close: (value: T | null) => void) => void,
+        side?: { trigger: HTMLElement },
     ): Promise<T | null> {
         return host.closeActivity.run(async () => {
-            const trigger = host.document.activeElement as HTMLElement | null;
-            const dialog = host.element("dialog", "modal");
+            const trigger = side?.trigger ?? host.document.activeElement as HTMLElement | null;
+            const dialog = host.element("dialog", side ? "modal source-side-preview" : "modal");
             setUiAttr(dialog, "aria-label", title);
             const closeButton = host.closeButton(() => close(null));
             setUiAttr(closeButton, "aria-label", displayMessage("shell.closeDocument", { p0: uiDisplayParameter(title) }));
             const heading = host.element("div", "modal-heading");
             heading.append(host.element("h2", "", title), closeButton);
-            dialog.append(heading, host.element("p", "modal-description", description));
+            dialog.append(heading);
+            if (description !== "") dialog.append(host.element("p", "modal-description", description));
             const form = host.element("form", "modal-form");
             dialog.append(form);
             host.document.body.append(dialog);

@@ -50,6 +50,12 @@ try {
       { ...backlink(named, "weftext-node://w/a#again", "😀".repeat(161), 110),
         sourceSection: { start: 89, line: 17, title: "同名" } },
     ], incomingPath: [backlink(named, "../A/A.typ", undefined, 10)] };
+    const exact = grouped.incomingId[2].occurrence;
+    const previewEdge = { key: "body:w/c:110", source: "w/c", target: "w/a", authorSource: "w/c", relation: "正文链接",
+      direction: "directed", derived: false, itemPath: [], sourceHash: digest,
+      range: {utf16From: exact.utf16From, utf16To: exact.utf16To} };
+    const previewGraph = { generation: "same-read", scope: "authorizedNativeSourcesAndTypedReferences", coverage: "partial",
+      root: "w/a", truncated: false, nodes: [], edges: [{ ...previewEdge, target: "w/other", sourceHash: "0".repeat(64) }, previewEdge] };
     const snapshot = {
       graph: null, headingStructure: null, links: null, renderedLinks: [], citations: null, mentions: null,
       annotations: [], annotationStatus: "valid", templates: [], trash: [], warnings: [], errors: [],
@@ -59,7 +65,7 @@ try {
       ] },
     };
     let context = { ...owner }, held, next = null;
-    const selected = [], notices = [], navigated = [];
+    const selected = [], notices = [], navigated = [], previews = [];
     let localReads = 0, showGrouped = false;
     const naturalDigest = crypto.subtle.digest.bind(crypto.subtle);
     crypto.subtle.digest = (algorithm, bytes) => {
@@ -69,8 +75,12 @@ try {
     };
     const panel = mountKnowledgePanel(document.querySelector("#knowledge"), {
       context: () => context, sourceInsertionRange: () => undefined,
-      load: async () => { localReads++; return { ...snapshot, links: context.sessionId === "A" ? (showGrouped ? grouped : ordinary) : null }; },
+      load: async () => { localReads++; return { ...snapshot, graph: showGrouped ? previewGraph : null, links: context.sessionId === "A" ? (showGrouped ? grouped : ordinary) : null }; },
       navigate: value => navigated.push(value),
+      previewBacklink: async (ref, occurrence, sourceHash, trigger, accepts) => {
+        previews.push({ nodeId: ref.nodeId, target: occurrence.target, sourceHash: sourceHash ?? null,
+          exactGraphHash: sourceHash === digest, matchesTrigger: trigger === document.activeElement, accepts: accepts() });
+      },
       notify: () => notices.push(context.sessionId), selectSource: (from, to) => selected.push({ session: context.sessionId, from, to }),
       prepare: async () => { throw Error("Unexpected write"); }, commit: async () => { throw Error("Unexpected write"); },
     });
@@ -111,6 +121,7 @@ try {
       invalidateLocal() { panel.environmentChanged(context.root); },
       reopenLocal() { context = { ...owner }; return panel.refresh(); },
       groupBacklinks() { showGrouped = true; return panel.refresh(); },
+      previewCalls() { return previews; },
       revokeHosted() { hostedContext = null; hosted.clear(); },
     };
     await panel.refresh();
@@ -229,12 +240,22 @@ try {
   assert.equal(await groups.nth(0).locator(".knowledge-backlink-section:visible").count(), 1);
   assert.equal(await local.locator(".knowledge-filterable-link:visible").count(), 1);
   assert.match(await local.locator(".knowledge-link-filter [role=status]").innerText(), /5 条链接中，有 1 条/);
+  const preview = local.getByRole("button", { name: "在侧边查看来源", exact: true });
+  assert.equal(await preview.count(), 1);
+  await preview.focus();
+  await preview.press("Enter");
+  const [verified] = await page.evaluate(() => window.fixture.previewCalls());
+  assert.equal(verified.nodeId, "c");
+  assert.equal(verified.target, "weftext-node://w/a#again");
+  assert.equal(verified.exactGraphHash && verified.matchesTrigger && verified.accepts, true);
   await nativeInput.fill("只在已获权引用中展示");
   assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 0, "source excerpts do not expand the ordinary link search");
   await local.getByRole("button", { name: "清除链接筛选", exact: true }).click();
   assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 3);
   assert.equal(await groups.nth(0).locator(".knowledge-backlink-section:visible").count(), 2);
   assert.equal(await local.locator(".knowledge-filterable-link:visible").count(), 5);
+  await groups.nth(1).getByRole("button", { name: "在侧边查看来源", exact: true }).click();
+  assert.equal((await page.evaluate(() => window.fixture.previewCalls())).at(-1).sourceHash, null);
   assert.deepEqual(await page.evaluate(() => window.fixture.requestCounts()), groupedBefore);
   await groups.nth(0).locator("article").last().getByRole("button", { name: "Café Étoile", exact: true }).click();
   assert.deepEqual((await page.evaluate(() => window.fixture.requestCounts())).navigated.at(-1),

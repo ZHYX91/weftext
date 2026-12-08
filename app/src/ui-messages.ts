@@ -10706,6 +10706,10 @@ export interface MessageParamsMap {
   "knowledge.backlinkSourceSectionAtLine": { p0: string; p1: number };
   "quickCapture.viewTagDefault": {  };
   "quickCapture.removeViewDefault": {  };
+  "knowledge.previewBacklinkSource": {  };
+  "knowledge.backlinkSourceTitle": { p0: string };
+  "knowledge.backlinkSourceUnavailable": {  };
+  "knowledge.backlinkSourceLocationUnavailable": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -17706,7 +17710,16 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
         "p0": "text",
         "p1": "integer"
       }
-    ]
+    ],
+    "previewBacklinkSource": 10705,
+    "backlinkSourceTitle": [
+      10706,
+      {
+        "p0": "text"
+      }
+    ],
+    "backlinkSourceUnavailable": 10707,
+    "backlinkSourceLocationUnavailable": 10708
   },
   "export": {
     "formatDoc": 3777,
