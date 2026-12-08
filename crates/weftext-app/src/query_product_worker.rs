@@ -110,7 +110,7 @@ pub(super) async fn run(
         owned_compiler_worker(
             permit,
             payload,
-            false,
+            compiler_worker::Role::Render,
             compiler_worker::Transport::default(),
         )
     })
