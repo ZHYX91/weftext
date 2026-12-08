@@ -37,7 +37,7 @@ async function stop() { await stopServe(server); server = undefined; }
 
 async function api(route, body, actor, expected = 200) { const response = await fetch(base + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + tokens[actor] } : { 'X-Weftext-Token': token }) }, body: body === undefined ? undefined : JSON.stringify(body) }); const value = await response.json(); assert.equal(response.status, expected, JSON.stringify(value)); return value; }
 
-async function frontend(hosted = false) { if (!process.env.WEFTEXT_DEV_FRONTEND) return base; await vite?.close(); const app = path.resolve(import.meta.dirname, '../app'); const { createServer } = await import(pathToFileURL(path.join(app, 'node_modules/vite/dist/node/index.js')).href); const proxy = { target: base, changeOrigin: true, configure(instance) { instance.on('proxyReq', (request, incoming) => { if (incoming.headers.origin) request.setHeader('Origin', base); }); } }; vite = await createServer({ root: app, configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] }, proxy: { '/api': proxy, '/fonts': proxy } } }); await vite.listen(); return 'http://127.0.0.1:' + vite.httpServer.address().port + (hosted ? '/hosted.html' : ''); }
+async function frontend(hosted = false) { if (!process.env.WEFTEXT_DEV_FRONTEND) return base; await vite?.close(); const app = path.resolve(import.meta.dirname, '../app'); const { createServer } = await import(pathToFileURL(path.join(app, 'node_modules/vite/dist/node/index.js')).href); const proxy = { target: base, changeOrigin: true, configure(instance) { instance.on('proxyReq', (request, incoming) => { if (incoming.headers.origin) request.setHeader('Origin', base); }); } }; vite = await createServer({ root: app, configFile: false, cacheDir: path.join(out, 'vite-cache'), server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] }, proxy: { '/api': proxy, '/fonts': proxy } } }); await vite.listen(); return 'http://127.0.0.1:' + vite.httpServer.address().port + (hosted ? '/hosted.html' : ''); }
 
 const pendingObservations = new Set();
 const runWire = new Map();
@@ -421,6 +421,41 @@ try {
 
   await workspaceMode(page, '阅读'); assert.equal(await page.locator(authorQueryMenu).count(),0); assert.equal(await page.locator('.embedded-query-builder').count(),0); await expectSource(original); await page.screenshot({path:path.join(out,'local-queries.png'),fullPage:true});
 
+  phase = 'saved-title-filter-local';
+  await workspaceCommand(page, 'knowledge', '查询与视图');
+  const savedPanel = page.locator('.query-panel');
+  await savedPanel.getByText('保存的查询和历史版本', {exact:true}).click();
+  await click('读取当前笔记的保存定义', savedPanel);
+  const taskDefinition = savedPanel.locator('.saved-query-row').filter({has: page.getByRole('heading', {name:tasks.label.replace(/^weftext-query-/, ''),exact:true})});
+  const localFilter = savedPanel.getByRole('searchbox', {name:'按标题筛选本次已加载结果',exact:true});
+  const savedReply = page.waitForResponse(response => new URL(response.url()).pathname === '/api/query/definition/run'
+    && response.request().postDataJSON()?.selection?.key === tasks.key && response.status() === 200);
+  await click('打开并查询', taskDefinition);
+  const loadedCount = (await (await savedReply).json()).result.rows.length;
+  assert.ok(loadedCount >= taskDocs.length);
+  await localFilter.waitFor();
+  await savedPanel.locator('.embedded-query-result-filter').getByText('当前定义（每次读取当前数据）', {exact:true}).waitFor();
+  await localFilter.fill('任务乙');
+  await savedPanel.getByText('本次已加载的 '+loadedCount+' 条结果中，有 1 条符合条件。', {exact:true}).waitFor();
+  const localRows = savedPanel.locator('.query-results');
+  assert.equal(await localRows.getByRole('button', {name:'任务甲',exact:true}).count(), 0);
+  await localRows.getByRole('button', {name:'任务乙',exact:true}).waitFor();
+  await click('清除本次筛选', localRows);
+  await localRows.getByRole('button', {name:'任务甲',exact:true}).waitFor();
+  await taskDefinition.getByRole('combobox').selectOption('pinned');
+  await localFilter.fill('任务丙');
+  await click('打开并查询', taskDefinition);
+  await savedPanel.locator('.embedded-query-result-filter').getByText(/^固定定义 /).waitFor();
+  assert.equal(await localFilter.inputValue(), '');
+  assert.equal(await readOwned(rootPath), original);
+  pass('Local saved current and exact pinned results offer an isolated, clearable title filter and preserve author bytes.');
+  await page.close(); await vite?.close(); vite=undefined; await stop();
+  await start(['--open',rootPath,'--root',root]);
+  page=await browser.newPage({viewport:{width:1440,height:1100}});
+  await observe(page);
+  await page.goto((await frontend()) + '/#token=' + token);
+  await expectSource(original);
+
   phase = 'create-from-view';
   await workspaceCommand(page, 'knowledge', '查询与视图');
   const queryPanel = page.locator('.query-panel');
@@ -657,6 +692,33 @@ try {
   await readerTask.waitFor({state:'visible'});
   await workspaceCommand(page, 'knowledge', '查询'); const readerQuery=page.getByRole('region',{name:'托管高级查询',exact:true}); await readerQuery.waitFor({state:'visible'}); await readerQuery.getByRole('heading',{name:'托管高级 Query',exact:true}).waitFor({state:'visible'}); await readerQuery.getByLabel('查询对象 Task0',{exact:true}).waitFor({state:'visible'});
   await click('运行托管高级查询',readerQuery); const readerResult=readerQuery.getByRole('table',{name:'托管高级查询冻结结果',exact:true}); await readerResult.waitFor({state:'visible'}); await readerResult.getByRole('row').nth(1).waitFor({state:'visible'});
+  const hostedFilter = readerQuery.getByRole('searchbox', {name:'按标题筛选本次已加载结果',exact:true});
+  assert.equal(await hostedFilter.count(), 0);
+  await readerQuery.getByText('保存定义 · current / pinned / 调用', {exact:true}).click();
+  await readerQuery.getByLabel('保存查询定义对象', {exact:true}).selectOption('Home');
+  await readerQuery.getByLabel('保存查询定义', {exact:true}).selectOption(tasks.key);
+  await readerQuery.getByLabel('保存定义读取方式', {exact:true}).selectOption('pinned');
+  await click('以此保存定义创建临时调用', readerQuery);
+  for (const resource of ['Task0', 'Task1', 'Task2'])
+    await readerQuery.getByLabel('查询对象 '+resource, {exact:true}).check();
+  for (const product of ['title', 'types'])
+    await readerQuery.getByLabel('获权语义产品 '+product, {exact:true}).check();
+  await click('运行托管高级查询', readerQuery);
+  await hostedFilter.waitFor();
+  await readerQuery.locator('.embedded-query-result-filter').getByText(/^固定定义 /).waitFor();
+  await hostedFilter.fill('任务乙');
+  await readerQuery.getByText('本次已加载的 3 条结果中，有 1 条符合条件。', {exact:true}).waitFor();
+  assert.equal(await readerResult.getByRole('row').count(), 2);
+  await click('清除本次筛选', readerQuery);
+  assert.equal(await readerResult.getByRole('row').count(), 4);
+  await hostedFilter.fill('任务甲');
+  await readerQuery.getByLabel('保存定义读取方式', {exact:true}).selectOption('current');
+  await click('以此保存定义创建临时调用', readerQuery);
+  await click('运行托管高级查询', readerQuery);
+  await readerQuery.locator('.embedded-query-result-filter').getByText('当前定义（每次读取当前数据）', {exact:true}).waitFor();
+  assert.equal(await hostedFilter.inputValue(), '');
+  assert.equal(await readOwned(rootPath), original);
+  pass('Hosted exact pinned and current results narrow only loaded authorized title rows; clearing or rerunning restores the view.');
   assert.equal(await page.locator(authorQueryMenu).count(),0); assert.equal(await page.locator('.embedded-query-builder').count(),0); assert.equal(await page.getByRole('button',{name:/独立字段权限/}).count(),0); await page.screenshot({path:path.join(out,'hosted-reader.png'),fullPage:true}); pass('Revocation clears retained query editors/data, and a reader gains neither source arrangement nor independent result-field writers.');
 
   await finishObservations(); result.queryCancellationWire=Object.fromEntries(runWire); result.expectedHttpErrors=[]; result.unexpectedHttpErrors=[];

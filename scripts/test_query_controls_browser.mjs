@@ -13,7 +13,7 @@ const repo = path.resolve(import.meta.dirname, '..'), out = path.resolve(process
 const relativeOutput = path.relative(repo, out);
 assert.ok(path.isAbsolute(relativeOutput) || relativeOutput === '..' || relativeOutput.startsWith('..' + path.sep), 'Keep private evidence outside the product repository');
 await mkdir(out, { recursive: false });
-const inputs = ['app/src/query-panel.ts', 'app/src/embedded-query.ts', 'app/src/project-query-row.ts', 'app/src/editor.ts', 'app/src/query-result.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-group-disclosure.ts', 'app/src/query-result-view.ts', 'app/src/data-view.css', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
+const inputs = ['app/src/query-panel.ts', 'app/src/embedded-query.ts', 'app/src/project-query-row.ts', 'app/src/editor.ts', 'app/src/query-result.ts', 'app/src/query-predicate.ts', 'app/src/query-grouping.ts', 'app/src/query-group-disclosure.ts', 'app/src/query-result-view.ts', 'app/src/query-title-filter.ts', 'app/src/data-view.css', 'app/src/query-expression-fields.ts', 'app/src/query-plan-controls.ts', 'app/src/query-argument-controls.ts', 'app/src/query-relation-controls.ts', 'app/src/query-relative-date-controls.ts', 'app/src/query-result-stage.ts', 'app/src/query-plan.ts', 'app/src/native-value-form.ts', 'app/src/query-refresh.ts', 'app/src/query-control-state.ts', 'app/src/tag-tree.ts', 'app/src/query-result.test-support.ts', 'app/src/ui-locale.ts', 'app/src/ui-messages.ts', 'app/src/ui-messages.en-US.ts', 'app/src/ui-messages.zh-CN.ts', 'app/src/ui-locale-default.ts', 'app/package.json', 'app/package-lock.json', 'scripts/test_query_controls_browser.mjs'];
 const inventory = async () => Promise.all(inputs.map(async name => { const bytes = await readFile(path.join(repo, name)); return { path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }; }));
 const result = { startedUtc: new Date().toISOString(), frontend: 'current Vite source, isolated QueryPanel and embedded Query components', developmentOnly: true,
   limits: ['Bounded hosts return schema, registry, local Query results and exact preview targets; no Core query evaluation or persisted author operation.', 'No native desktop, OS IME, assistive technology, performance or whole-product acceptance.'],
@@ -22,12 +22,12 @@ const { createServer } = await import(pathToFileURL(path.join(repo, 'app/node_mo
 let server, browser;
 async function check(name, run) { const entry = { name, passed: false }; result.cases.push(entry); await run(); entry.passed = true; }
 try {
-  server = await createServer({ root: path.join(repo, 'app'), configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] } }, plugins: [{ name: 'query-controls-fixture', configureServer(server) { server.middlewares.use('/__query_controls_check', (_request, response) => {
+  server = await createServer({ root: path.join(repo, 'app'), configFile: false, cacheDir: path.join(out, 'vite-cache'), server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/*'] } }, plugins: [{ name: 'query-controls-fixture', configureServer(server) { server.middlewares.use('/__query_controls_check', (_request, response) => {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/src/data-view.css"><style>html,body{height:100%;margin:0;font:14px sans-serif}main{height:100%;display:flex}.query-panel{flex:1;min-height:0}</style><main></main><script type="module">
       import '/src/ui-locale-default.ts';
       import {QueryPanel} from '/src/query-panel.ts';import {locale,prepareUiLocale,uiTextValue} from '/src/ui-locale.ts';import {localQueryResult} from '/src/query-result.test-support.ts';
-      const calls=[],notifications=[],root='D:/query-component',workspaceId='query-fixture',tagRef='weftext-tag://query-fixture/root',tagLabel='研究 😀';
+      const calls=[],notifications=[],outputs=[],root='D:/query-component',workspaceId='query-fixture',tagRef='weftext-tag://query-fixture/root',tagLabel='研究 😀';
       const schema={definitions:{},aliases:{},types:[],fields:[{id:'tags-field',key:'tags',shape:{kind:'list',items:{kind:'scalar',semantic:'tag_ref'},min:0,max:null},nullable:false}]};
       const host={getDocument:()=>null,async applyPatch(){throw Error('No author writer in this component check')},async openDocument(){throw Error('No author navigation in this component check')},notify(text,error){notifications.push({text:uiTextValue(text),error:!!error})},async runQuery(route,body){ return this.request(route,body); },async request(route,body){
         // Model the actual JSON transport boundary, retaining the original body.
@@ -38,13 +38,14 @@ try {
           return {definitions:[window.fixture.savedDefinition],ownerRevision:'current-revision'};
         if(route==='/api/query/definition/run' && window.fixture.savedDefinition) {
           if(!body.parameters.wanted)throw Error('The required parameter is missing');
-          return {definition:window.fixture.savedDefinition,definitionRevision:'retained-revision',result:localQueryResult({cutId:'saved-cut',columns:['title'],rows:[],totalKnown:0})};
+          const rows=['Alpha','Beta'].map(title=>({key:title,entityKey:title,path:root+'/'+title+'.typ',revision:'owned-revision',readOnly:true,cells:{title:{state:'value',value:{kind:'text',value:title}}}}));
+          return {definition:window.fixture.savedDefinition,definitionRevision:'retained-revision',mode:body.selection.mode,result:localQueryResult({cutId:'saved-cut',queryId:'saved-result',columns:['title'],rows,totalKnown:2})};
         }
         if(route==='/api/query/run'){const n=calls.filter(call=>call.route===route).length;return localQueryResult({cutId:'component-cut-'+n,columns:['title','count'],rows:[{key:'row',entityKey:null,path:null,revision:null,readOnly:true,cells:{title:{state:'value',value:{kind:'text',value:'Component result'}},count:{state:'value',value:{kind:'int',value:'12'}}}}],totalKnown:1});}
         throw Error('Unexpected component route '+route);
       }};
-      locale.set('zh-CN');const panel=new QueryPanel(host);document.querySelector('main').append(panel.element);
-      window.fixture={panel,locale,prepareUiLocale,calls,notifications,tagRef,tagLabel};panel.setLibrary({root,workspaceId});window.fixtureReady=true;
+      locale.set('zh-CN');const panel=new QueryPanel(host,query=>{outputs.push(query);});document.querySelector('main').append(panel.element);
+      window.fixture={panel,locale,prepareUiLocale,calls,notifications,outputs,tagRef,tagLabel};panel.setLibrary({root,workspaceId});window.fixtureReady=true;
     </script>`);
   }); } }] });
   await server.listen();
@@ -385,6 +386,16 @@ try {
     assert.equal(actual.route, '/api/query/definition/run');
     assert.deepEqual(actual.body.parameters, parameters);
     assert.deepEqual(actual.body.selection, routes[0].body.selection);
+    const beforeFilter = await page.evaluate(() => window.fixture.calls.length);
+    const filteredResults = panel.locator('.query-results');
+    await filteredResults.getByRole('searchbox', {name:'按标题筛选本次已加载结果',exact:true}).fill('beta');
+    await filteredResults.getByText('本次已加载的 2 条结果中，有 1 条符合条件。', {exact:true}).waitFor();
+    await filteredResults.getByRole('button', {name:'输出本次查询结果',exact:true}).click();
+    const afterFilter = await page.evaluate(() => ({calls:window.fixture.calls.length, outputs:window.fixture.outputs}));
+    assert.equal(afterFilter.calls, beforeFilter);
+    assert.equal(afterFilter.outputs.length, 1);
+    assert.equal(afterFilter.outputs[0].queryId, 'saved-result');
+    assert.equal(afterFilter.outputs[0].rowCount, 2);
   });
   await check('group edits preserve authored columns and use typed metrics, ordered keys and chosen null placement', async () => {
     await page.evaluate(async () => {
@@ -549,6 +560,17 @@ try {
     assert.equal(await page.evaluate(() => window.fixture.focusRelationPlan.advanced.related.relation), 'project');
     await assertFocus(relation);
   });
+  await check('saved result title filtering requires a stable note and text title in every loaded row', async () => {
+    const eligibility = await page.evaluate(async () => {
+      const { savedQueryTitleFilter } = await import('/src/query-title-filter.ts');
+      const note = { entityKey:'owned-note', cells:{title:{state:'value', value:{kind:'text', value:'Owned title'}}} };
+      const offer = rows => !!savedQueryTitleFilter({result:{rows},mode:'current',value:''}, () => true, () => {});
+      return [offer([note]), offer([]), offer([note,{...note,entityKey:null}]),
+        offer([note,{...note,cells:{}}]), offer([note,{...note,cells:{title:{state:'unavailable'}}}])];
+    });
+    assert.deepEqual(eligibility, [true, false, false, false, false]);
+  });
+
   await check('embedded results support a temporary title filter and continuous preview without changing query inputs, output or the main draft', async () => {
     await page.evaluate(async () => {
       const [{ EmbeddedQueryController }, { showProjectRow }, { SourceEditor }, { localQueryResult }, { locale, uiTextValue }] = await Promise.all([
