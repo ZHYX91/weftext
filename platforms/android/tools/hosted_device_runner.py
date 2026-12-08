@@ -37,12 +37,13 @@ ENGINE_WORKER_BUDGET_MILLIS = 30_000
 
 
 def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
-                     sources: dict, entry_sha: str, shared, engine=None, storage=None, storage_sources=None):
+                     sources: dict, entry_sha: str, shared, engine=None, example_builder=None,
+                     example=None, example_sources=None):
     receipt = fixture / "result.json"
     apk = fixture / "fixture.apk"
     if any(path.is_symlink() or not path.is_file() for path in (receipt, apk)):
         raise ValueError("The compile artifact must contain the two original regular files")
-    engine_fixture = engine is not None and storage is None
+    engine_fixture = engine is not None and example is None
     apk_limit = engine.MAX_INSTRUMENTATION_APK if engine_fixture else 256 * 1024 * 1024
     if receipt.stat().st_size > 1024 * 1024 or apk.stat().st_size > apk_limit:
         raise ValueError("Hosted fixture input exceeds its expected size budget")
@@ -51,8 +52,8 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
     kind, scope, role_name = (("androidHostedCompile", "hostLibraryCompileOnly", "osInstrumentation")
                               if engine is None else
                               ("androidHostedEngineCompile", "isolatedEngineCompileOnly", "engineInstrumentation"))
-    if storage:
-        kind, scope, role_name = storage.KIND, storage.SCOPE, storage.ROLE
+    if example:
+        kind, scope, role_name = example.kind, example.scope, example.role
     required = {"kind": kind, "scope": scope, "state": "passed", "exitCode": 0,
                 "sourceCommit": revision, "workflowRunId": run_id, "workflowRunAttempt": attempt,
                 "sourcesUnchanged": True, "sources": sources, "entrySha256": entry_sha, "runtimeValidated": False}
@@ -68,15 +69,16 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
         raise ValueError("Hosted instrumentation manifest differs from compile evidence")
     observed = {"apkSha256": actual_sha, "compileReceiptSha256": hashlib.sha256(data).hexdigest(),
                 "fixtureRole": role_name}
-    if storage:
-        if (not storage_sources or manifest["package"] != storage.PACKAGE
-                or build.get("storageSources") != storage_sources):
-            raise ValueError("Core capability fixture differs from its package or exact Cargo source")
-        libraries = storage.verify_packaged(apk, build.get("storageNative", {}), engine)
-        if libraries != build.get("storageApkLibraries"):
-            raise ValueError("Core capability APK ABI readback differs from compile evidence")
-        observed["storageLibraries"] = libraries
-        observed["storageSources"] = storage_sources
+    if example:
+        prefix = example.receipt_prefix
+        if (not example_sources or manifest["package"] != example.app_package
+                or build.get(prefix + "Sources") != example_sources):
+            raise ValueError("Android JNI fixture differs from its package or exact Cargo source")
+        libraries = example_builder.verify_packaged(apk, build.get(prefix + "Native", {}), engine, profile=example)
+        if libraries != build.get(prefix + "ApkLibraries"):
+            raise ValueError("Android JNI fixture APK ABI readback differs from compile evidence")
+        observed[prefix + "Libraries"] = libraries
+        observed[prefix + "Sources"] = example_sources
     elif engine is None:
         if shared.instrumentation_probe_libraries(apk) != build.get("storageProbeLibraries"):
             raise ValueError("Hosted storage ABI roles differ from compile evidence")
@@ -103,22 +105,22 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
     return apk, manifest, observed
 
 
-def installed_storage_uid(text: str, package: str) -> int:
+def installed_fixture_uid(text: str, package: str) -> int:
     identity = re.fullmatch(r"package:" + re.escape(package) + r" uid:([0-9]+)", text)
     if identity is None or not 10000 <= int(identity[1]) <= 19999:
-        raise ValueError("No unique application UID for the installed Core storage fixture")
+        raise ValueError("No unique application UID for the installed instrumentation fixture")
     return int(identity[1])
 
 
 def core_storage_facts(report: dict, storage, expected_uid: int) -> dict:
-    if report["testNames"] != [storage.TEST_NAME]:
+    if report["testNames"] != list(storage.test_names):
         raise ValueError("Instrumentation did not exercise the reviewed Core capability case")
     observations = [json.loads(status["values"]["weftextAndroidCoreCapability"]) for status in report["statusEvents"]
                     if status["code"] == 2 and "weftextAndroidCoreCapability" in status["values"]]
     if len(observations) != 1 or not isinstance(observations[0], dict):
         raise ValueError("Instrumentation did not report one Core capability observation")
     fact = observations[0]
-    expected = {"result": 0, "package": storage.PACKAGE, "uid": expected_uid, "api": 35, "abi": "x86_64",
+    expected = {"result": 0, "package": storage.app_package, "uid": expected_uid, "api": 35, "abi": "x86_64",
                 "publicationOutcome": "verified", "publicationResult": 0}
     if (set(fact) != {*expected, "pid", "hardLinkOutcome", "hardLinkErrno"} or any(
             type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
@@ -128,6 +130,56 @@ def core_storage_facts(report: dict, storage, expected_uid: int) -> dict:
     if (type(error) is not int or not ((outcome == "coreRejected" and error == 0)
                                       or (outcome == "platformDenied" and error in (errno.EACCES, errno.EPERM)))):
         raise ValueError("Core capability test lacks an exact hard-link outcome and errno")
+    return fact
+
+
+def local_host_jni_facts(report: dict, profile, expected_uid: int) -> dict:
+    if report["testNames"] != sorted(profile.test_names):
+        raise ValueError("Instrumentation did not run the exact Android local host JNI cases")
+    observations = [json.loads(status["values"]["weftextAndroidLocalHostJni"]) for status in report["statusEvents"]
+                    if status["code"] == 2 and "weftextAndroidLocalHostJni" in status["values"]]
+    expected = {"package": profile.app_package, "api": 35, "abi": "x86_64", "uid": expected_uid,
+                "unissuedIssue": 0, "unissuedRetire": 1, "unissuedBinding": "androidLocalSurfaceUnavailable",
+                "unissuedContract": "androidLocalSurfaceUnavailable", "unissuedCapabilities": "androidLocalSurfaceUnavailable",
+                "unissuedSave": "androidLocalIntentRejected", "hostFailure": "androidLocalOwnerUnavailable",
+                "closePermitted": False}
+    if len(observations) != 1 or not isinstance(observations[0], dict):
+        raise ValueError("Instrumentation did not report one original Android local host JNI observation")
+    fact = observations[0]
+    if (set(fact) != {*expected, "pid"} or any(
+            type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
+            or type(fact["pid"]) is not int or fact["pid"] <= 1):
+        raise ValueError("Android local host JNI capability or process proof differs from the reviewed case")
+    return fact
+
+
+def local_host_settled_facts(report: dict, profile, registration: dict) -> dict:
+    observations = [json.loads(status["values"]["weftextAndroidSettledCore"]) for status in report["statusEvents"]
+                    if status["code"] == 2 and "weftextAndroidSettledCore" in status["values"]]
+    expected = {"package": profile.app_package, "api": 35, "abi": "x86_64",
+                "uid": registration["uid"], "pid": registration["pid"],
+                "wrongOriginalToken": -20, "preheldOriginalLock": -26, "activeOriginalLockErrno": errno.EAGAIN,
+                "releasedOriginalLock": 0, "originalReopened": True, "nonemptyJournal": -21,
+                "originalSourceRead": True,
+                "actualAppStatus": 200, "boundReply": True, "capabilityCount": 9,
+                "ordinaryFileAuthority": False, "writeAuthority": False, "closePermitted": True,
+                "staleAfterBindingDrop": 1}
+    if len(observations) != 1 or not isinstance(observations[0], dict):
+        raise ValueError("Instrumentation did not report one original settled Core observation")
+    fact = observations[0]
+    if (set(fact) != {*expected, "version", "originalOpen"} or any(
+            type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
+            or not isinstance(fact["version"], str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?", fact["version"])):
+        raise ValueError("Android settled Core ownership or bootstrap proof differs from the reviewed case")
+    opened = fact["originalOpen"]
+    expected_denials = dict.fromkeys(
+        ("sameBytesAlternatePath", "foreignRoot", "missingRoot", "pathAlias", "sessionReopen"), "outsideRoot")
+    expected_denials.update(save="androidLocalIntentRejected", draftPersist="androidLocalIntentRejected")
+    expected_open = {"appStatus": 200, "boundSession": True, "originalBytesRetained": True,
+                     "draftEvidenceRetained": True, "closePermitted": True, "denials": expected_denials}
+    if (not isinstance(opened, dict) or opened.keys() != expected_open.keys() or any(
+            type(opened[key]) is not type(value) or opened[key] != value for key, value in expected_open.items())):
+        raise ValueError("Android original source Open proof differs from the reviewed case")
     return fact
 
 
@@ -404,9 +456,9 @@ def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence
 
 def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, fixture: Path,
         current_sources: dict, entry_sha: str, shared, test_class: str, test_count: int, engine=None,
-        storage=None, storage_sources=None) -> int:
+        example_builder=None, example=None, example_sources=None) -> int:
     state.mkdir(exist_ok=False)
-    scope = "androidCoreReadAndFixturePublicationOnly" if storage else "hostLibraryOsMechanismsOnly" if engine is None else "isolatedEngineWorkerOnly"
+    scope = example.runtime_scope if example else "hostLibraryOsMechanismsOnly" if engine is None else "isolatedEngineWorkerOnly"
     record = {"schemaVersion": 1, "kind": "androidHostedEmulator",
               "scope": scope,
               "sourceCommit": revision, "state": "failed", "runtimeValidated": False, "productCoreValidated": False}
@@ -417,7 +469,7 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
         record["kvmApiVersion"] = check_kvm()
         apk, manifest, receipt = fixture_identity(fixture, revision, os.environ["GITHUB_RUN_ID"],
                                                  os.environ["GITHUB_RUN_ATTEMPT"], current_sources, entry_sha,
-                                                 shared, engine, storage, storage_sources)
+                                                 shared, engine, example_builder, example, example_sources)
         record.update(receipt)
         metadata = {path: shared._properties(sdk / path / "source.properties") for path in SDK_REVISIONS}
         if {path: properties.get("Pkg.Revision") for path, properties in metadata.items()} != SDK_REVISIONS:
@@ -478,16 +530,23 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
         if not re.search(r"(?m)^Success\s*$", owner.adb_call("install", "install", "--no-streaming", "-t", str(apk), seconds=90)):
             raise ValueError("Exact hosted instrumentation APK install was not observed")
         try:
-            if storage:
-                record["storagePackageUid"] = installed_storage_uid(
+            if example:
+                prefix = example.receipt_prefix
+                record[prefix + "PackageUid"] = installed_fixture_uid(
                     owner.adb_call("package-uid", "shell", "cmd", "package", "list", "packages",
-                                   "-U", "--user", "0", storage.PACKAGE), storage.PACKAGE)
+                                   "-U", "--user", "0", example.app_package), example.app_package)
             report = owner.adb_call("instrument", "shell", "am", "instrument", "-w", "-r", "-e", "class", test_class,
                                     manifest["package"] + "/" + manifest["runner"], seconds=300)
-            if storage:
+            if example:
                 record["tests"] = shared._instrumentation_events(report, test_class, test_count)
-                record["storageCapabilityObservation"] = core_storage_facts(
-                    record["tests"], storage, record["storagePackageUid"])
+                if example == example_builder.LOCAL_HOST:
+                    record["localHostJniObservation"] = local_host_jni_facts(
+                        record["tests"], example, record["localHostPackageUid"])
+                    record["localHostSettledObservation"] = local_host_settled_facts(
+                        record["tests"], example, record["localHostJniObservation"])
+                else:
+                    record["storageCapabilityObservation"] = core_storage_facts(
+                        record["tests"], example, record["storagePackageUid"])
             elif engine is None:
                 record["tests"] = shared._instrumentation(report, test_class, test_count)
                 storage_reopen = {"scope": "sameUidFreshProcessStorageMechanisms", "package": manifest["package"],

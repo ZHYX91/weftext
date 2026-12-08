@@ -78,6 +78,10 @@ Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份
 
 API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`5c85456` 的 App 桥接夹具另在 Android 核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
 
+在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。`ci-local-host-jni-build` 从同一检出构建真实 App 前端与两种 ABI，只将夹具 JNI 放入 `:local-host` 的 instrumentation APK。运行作业从同次构建回执核对包、ABI 和精确库字节，在独占 API 35 x86_64 模拟器读取已安装包的 UID，并确认卸载和进程清退。
+
+两项仪器用例核对实际 JNI 注册与未获权句柄拒绝、同一所有者的 Capabilities 和一份私有原稿的只读 Open。回包必须包含准确原稿和原会话。其他路径或根、会话重开、Save、Draft 持久化都要拒绝，原稿与草稿证据须保全。独立候选 `af10b16` 已通过这条链路。新候选须使用自身的回执。此入口的运行证据限于 instrumentation APK 中的只读调用，待验范围包括产品 WebView、编辑、保存、系统输入法与真机。 [原集成验收](https://github.com/ZHYX91/weftext/actions/runs/47010117615)
+
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 
 Windows SDK 本身仍读取当前用户已初始化的通用 console token 与 ADB user key；这些路径不能靠 `ANDROID_USER_HOME` 或伪造 `USERPROFILE` 搬迁。入口只取文件属性，绑定卷/文件 ID、长度与修改时间，以 `FILE_READ_ATTRIBUTES` / `FILE_SHARE_READ` 持现存 handle 跨整个 owned Job，禁止本轮写入或删除共享，结束再核元数据。凭据内容只允许同一官方 SDK 内部只读，不进入模型、日志或计划；缺失、空、reparse 或改变则停止，不自动初始化或放宽共享。全局 `adbkey.pub` 与 `adb_known_hosts.pb` 必须前后均不存在；本轮不配对、连接或信任其他设备。

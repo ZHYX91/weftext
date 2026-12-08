@@ -294,67 +294,131 @@ class AndroidEntryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "APK digest mismatch"):
             hosted_runner.fixture_identity(fixture, "a" * 40, "17", "2", sources, "entry", shared)
 
-    def test_core_storage_apk_binds_both_original_libraries_and_exact_cargo_source(self):
-        fixture = self.root / "core-fixture"
+    def test_native_example_apks_bind_both_original_libraries_and_exact_cargo_source(self):
+        for profile in (storage_build.STORAGE, storage_build.LOCAL_HOST):
+            with self.subTest(profile=profile.gradle_module):
+                self.assert_example_apk_identity(profile)
+
+    def assert_example_apk_identity(self, profile):
+        fixture = self.root / profile.gradle_module
         fixture.mkdir()
         apk = fixture / "fixture.apk"
         expected = {}
         with zipfile.ZipFile(apk, "w") as archive:
             for abi, (target, machine) in engine_build.ABIS.items():
                 header = b"\x7fELF\x02\x01\x01" + b"\0" * 9 + struct.pack("<HH", 3, machine) + b"\0" * 44
-                archive.writestr(f"lib/{abi}/{storage_build.LIBRARY}", header)
+                archive.writestr(f"lib/{abi}/{profile.library}", header)
                 expected[abi] = {"target": target, "machine": machine, "api": 30, "exitCode": 0,
-                                 "exports": sorted(storage_build.EXPORTS), "bytes": len(header),
+                                 "exports": sorted(profile.exports), "bytes": len(header),
                                  "sha256": hashlib.sha256(header).hexdigest()}
         apk_sha = android.digest(apk)
-        manifest = {"package": storage_build.PACKAGE}
+        manifest = {"package": profile.app_package}
         libraries = {abi: item["sha256"] for abi, item in expected.items()}
         android_sources = {"platforms/android/example": "digest"}
-        cargo_sources = {"crates/weftext-core/src/backend/android.rs": "core-digest"}
-        build = {"kind": storage_build.KIND, "scope": storage_build.SCOPE, "state": "passed", "exitCode": 0,
+        cargo_sources = {profile.sources[-1]: "cargo-digest"}
+        prefix = profile.receipt_prefix
+        build = {"kind": profile.kind, "scope": profile.scope, "state": "passed", "exitCode": 0,
                  "sourceCommit": "b" * 40, "workflowRunId": "17", "workflowRunAttempt": "2", "sourcesUnchanged": True,
                  "sources": android_sources, "entrySha256": "entry", "runtimeValidated": False,
-                 "artifactRoles": {storage_build.ROLE: {"path": "build/fixture.apk", "sha256": apk_sha}},
+                 "artifactRoles": {profile.role: {"path": "build/fixture.apk", "sha256": apk_sha}},
                  "artifacts": {"build/fixture.apk": apk_sha}, "instrumentationManifest": manifest,
-                 "storageSources": cargo_sources, "storageNative": expected, "storageApkLibraries": libraries}
+                 prefix + "Sources": cargo_sources, prefix + "Native": expected, prefix + "ApkLibraries": libraries}
         (fixture / "result.json").write_text(json.dumps(build), encoding="utf-8")
         shared = SimpleNamespace(_sha=android.digest, instrumentation_manifest=lambda _: manifest)
-        arguments = (fixture, "b" * 40, "17", "2", android_sources, "entry", shared, engine_build, storage_build)
-        _, _, proof = hosted_runner.fixture_identity(*arguments, storage_sources=cargo_sources)
-        self.assertEqual(proof["storageLibraries"], libraries)
+        arguments = (fixture, "b" * 40, "17", "2", android_sources, "entry", shared,
+                     engine_build, storage_build, profile)
+        _, _, proof = hosted_runner.fixture_identity(*arguments, example_sources=cargo_sources)
+        self.assertEqual(proof[prefix + "Libraries"], libraries)
         with self.assertRaisesRegex(ValueError, "exact Cargo source"):
-            hosted_runner.fixture_identity(*arguments, storage_sources={"wrong": "source"})
+            hosted_runner.fixture_identity(*arguments, example_sources={"wrong": "source"})
+        aar = fixture / "fixture.aar"
+        with zipfile.ZipFile(aar, "w") as archive:
+            archive.writestr(f"jni/x86_64/{profile.library}", b"fixture-only JNI")
+        with self.assertRaisesRegex(ValueError, "instrumentation-only"):
+            storage_build.verify_packaged(apk, expected, engine_build, aar=aar, profile=profile)
         with zipfile.ZipFile(apk, "a") as archive:
             archive.writestr("lib/x86_64/foreign.so", b"foreign")
         with self.assertRaisesRegex(ValueError, "Unexpected or duplicate"):
-            storage_build.verify_packaged(apk, expected, engine_build)
+            storage_build.verify_packaged(apk, expected, engine_build, profile=profile)
+
+    def test_local_host_jni_registration_preserves_exact_deny_outcomes(self):
+        profile = storage_build.LOCAL_HOST
+        fact = {"package": profile.app_package, "api": 35, "abi": "x86_64", "pid": 315, "uid": 10210,
+                "unissuedIssue": 0, "unissuedRetire": 1, "unissuedBinding": "androidLocalSurfaceUnavailable",
+                "unissuedContract": "androidLocalSurfaceUnavailable", "unissuedCapabilities": "androidLocalSurfaceUnavailable",
+                "unissuedSave": "androidLocalIntentRejected", "hostFailure": "androidLocalOwnerUnavailable",
+                "closePermitted": False}
+
+        names = sorted(profile.test_names)
+
+        def outcome(value, test_names=names):
+            return {"testNames": test_names,
+                    "statusEvents": [{"code": 2, "values": {"weftextAndroidLocalHostJni": json.dumps(value)}}]}
+
+        self.assertEqual(hosted_runner.local_host_jni_facts(outcome(fact), profile, 10210), fact)
+        for invalid in ({**fact, "uid": 10211}, {**fact, "unissuedRetire": 2},
+                        {**fact, "unissuedIssue": False}, {**fact, "closePermitted": True}):
+            with self.assertRaisesRegex(ValueError, "differs from the reviewed case"):
+                hosted_runner.local_host_jni_facts(outcome(invalid), profile, 10210)
+        with self.assertRaisesRegex(ValueError, "exact Android local host JNI case"):
+            hosted_runner.local_host_jni_facts(outcome(fact, list(storage_build.STORAGE.test_names)), profile, 10210)
+
+    def test_local_host_settled_core_binds_locks_original_process_and_reduced_response(self):
+        profile = storage_build.LOCAL_HOST
+        registration = {"uid": 10210, "pid": 315}
+        denials = dict.fromkeys(
+            ("sameBytesAlternatePath", "foreignRoot", "missingRoot", "pathAlias", "sessionReopen"), "outsideRoot")
+        denials.update(save="androidLocalIntentRejected", draftPersist="androidLocalIntentRejected")
+        original_open = {"appStatus": 200, "boundSession": True, "originalBytesRetained": True,
+                         "draftEvidenceRetained": True, "closePermitted": True, "denials": denials}
+        fact = {"package": profile.app_package, "api": 35, "abi": "x86_64", **registration,
+                "wrongOriginalToken": -20, "preheldOriginalLock": -26, "activeOriginalLockErrno": 11,
+                "releasedOriginalLock": 0, "originalReopened": True, "nonemptyJournal": -21,
+                "originalSourceRead": True,
+                "actualAppStatus": 200, "boundReply": True, "capabilityCount": 9,
+                "ordinaryFileAuthority": False, "writeAuthority": False, "closePermitted": True,
+                "staleAfterBindingDrop": 1, "version": "0.7.0-rc.11", "originalOpen": original_open}
+
+        def outcome(value):
+            return {"statusEvents": [{"code": 2, "values": {"weftextAndroidSettledCore": json.dumps(value)}}]}
+
+        self.assertEqual(hosted_runner.local_host_settled_facts(outcome(fact), profile, registration), fact)
+        for invalid in ({**fact, "pid": 316}, {**fact, "activeOriginalLockErrno": 13},
+                        {**fact, "releasedOriginalLock": False}, {**fact, "writeAuthority": True},
+                        {**fact, "nonemptyJournal": 0}, {**fact, "actualAppStatus": 500},
+                        {**fact, "originalSourceRead": False},
+                        {**fact, "originalOpen": {**original_open, "boundSession": 1}},
+                        {**fact, "originalOpen": {**original_open, "denials": {**denials, "draftPersist": "accepted"}}}):
+            with self.assertRaisesRegex(ValueError, "differs from the reviewed case"):
+                hosted_runner.local_host_settled_facts(outcome(invalid), profile, registration)
 
     def test_core_storage_facts_require_exact_test_and_installed_application_uid(self):
-        package = storage_build.PACKAGE
-        self.assertEqual(hosted_runner.installed_storage_uid(f"package:{package} uid:10210", package), 10210)
+        profile = storage_build.STORAGE
+        package = profile.app_package
+        self.assertEqual(hosted_runner.installed_fixture_uid(f"package:{package} uid:10210", package), 10210)
         for text in (f"package:{package} uid:99001", f"package:{package}.foreign uid:10210",
                      f"package:{package} uid:10210\npackage:foreign uid:10211"):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "No unique application UID"):
-                hosted_runner.installed_storage_uid(text, package)
+                hosted_runner.installed_fixture_uid(text, package)
         fact = {"package": package, "api": 35, "abi": "x86_64", "pid": 302, "uid": 10210, "result": 0,
                 "hardLinkOutcome": "coreRejected", "hardLinkErrno": 0,
                 "publicationOutcome": "verified", "publicationResult": 0}
 
-        def outcome(value, name=storage_build.TEST_NAME):
+        def outcome(value, name=profile.test_names[0]):
             return {"testNames": [name],
                     "statusEvents": [{"code": 2, "values": {"weftextAndroidCoreCapability": json.dumps(value)}}]}
 
-        self.assertEqual(hosted_runner.core_storage_facts(outcome(fact), storage_build, 10210), fact)
+        self.assertEqual(hosted_runner.core_storage_facts(outcome(fact), profile, 10210), fact)
         for error in (1, 13):
             denied = {**fact, "hardLinkOutcome": "platformDenied", "hardLinkErrno": error}
-            self.assertEqual(hosted_runner.core_storage_facts(outcome(denied), storage_build, 10210), denied)
+            self.assertEqual(hosted_runner.core_storage_facts(outcome(denied), profile, 10210), denied)
         for label, error in (("coreRejected", 13), ("platformDenied", 0), ("platformDenied", 95),
                              ("platformDenied", True)):
             invalid = {**fact, "hardLinkOutcome": label, "hardLinkErrno": error}
             with self.assertRaisesRegex(ValueError, "exact hard-link outcome"):
-                hosted_runner.core_storage_facts(outcome(invalid), storage_build, 10210)
+                hosted_runner.core_storage_facts(outcome(invalid), profile, 10210)
         with self.assertRaisesRegex(ValueError, "reviewed Core capability case"):
-            hosted_runner.core_storage_facts(outcome(fact, "other"), storage_build, 10210)
+            hosted_runner.core_storage_facts(outcome(fact, "other"), profile, 10210)
         for fabricated in ({**fact, "uid": 10211}, {**fact, "abi": "arm64-v8a"}, {**fact, "result": False},
                            {**fact, "publicationResult": False},
                            {**fact, "publicationOutcome": "renameFailedOriginalsPreserved",
@@ -362,7 +426,7 @@ class AndroidEntryTests(unittest.TestCase):
                            {**fact, "publicationOutcome": "publishedParentSyncUnconfirmed",
                             "publicationResult": 40 * 4096 + 5}):
             with self.assertRaisesRegex(ValueError, "exact installed app"):
-                hosted_runner.core_storage_facts(outcome(fabricated), storage_build, 10210)
+                hosted_runner.core_storage_facts(outcome(fabricated), profile, 10210)
 
     def test_engine_device_entry_uses_the_hosted_runtime_test_inventory(self):
         arguments = SimpleNamespace(profile="engine", state_root=str(self.root / "state"),
