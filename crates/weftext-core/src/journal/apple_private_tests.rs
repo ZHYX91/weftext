@@ -1,7 +1,7 @@
 //! Original Core journal encoding and name rules on a leased private APFS fixture.
 use super::*;
 use std::ffi::OsStr;
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use weftext_enrollment::{
