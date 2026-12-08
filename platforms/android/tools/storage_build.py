@@ -1,7 +1,8 @@
-"""Build and qualify the test JNI linked to the actual Android Core dependency."""
+"""Build and qualify JNI examples linked to the original Android Rust packages."""
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
@@ -10,31 +11,81 @@ import struct
 import subprocess
 import zipfile
 
-LIBRARY = "libandroid_storage_capability.so"
-EXPORTS = {"Java_org_weftext_android_storage_NativeCoreStorageCapability_exercise",
-           "Java_org_weftext_android_storage_NativeCoreStorageCapability_exercisePublication"}
-PACKAGE = "org.weftext.android.storage.test"
-KIND = "androidHostedStorageCapabilityCompile"
-SCOPE = "androidCoreReadAndFixturePublicationCompileOnly"
-ROLE = "storageCapabilityInstrumentation"
-TEST_CLASS = "org.weftext.android.storage.AndroidCoreStorageCapabilityTest"
-TEST_NAME = "qualifiesTheFrameworkRootAndFixturePublication"
-BUILD_PREFIX = "weftext-android-storage"
-DEVICE_PREFIX = "weftext-android-storage-device"
-TASKS = [":storage:assembleDebug", ":storage:lintDebug", ":storage:compileDebugAndroidTestKotlin",
-         ":storage:assembleDebugAndroidTest"]
-SOURCE_PATHS = ("Cargo.lock", "Cargo.toml", "crates/weftext-core/Cargo.toml",
-                "crates/weftext-core/src/lib.rs", "crates/weftext-core/src/backend.rs",
-                "crates/weftext-core/src/backend/android.rs",
-                "crates/weftext-core/examples/android_storage_capability.rs")
+@dataclass(frozen=True)
+class NativeExample:
+    package: str
+    example: str
+    exports: frozenset[str]
+    sources: tuple[str, ...]
+    gradle_module: str
+    gradle_property: str
+    receipt_prefix: str
+    kind: str
+    scope: str
+    runtime_scope: str
+    role: str
+    app_package: str
+    test_class: str
+    test_names: tuple[str, ...]
+    build_prefix: str
+    device_prefix: str
+    features: tuple[str, ...] = ()
+
+    @property
+    def library(self) -> str:
+        return f"lib{self.example}.so"
+
+    @property
+    def jni_directory(self) -> str:
+        return f"{self.gradle_module}-jni"
+
+    @property
+    def tasks(self) -> list[str]:
+        return [f":{self.gradle_module}:{task}" for task in (
+            "assembleDebug", "lintDebug", "compileDebugAndroidTestKotlin", "assembleDebugAndroidTest")]
 
 
-def source_sha256(root: Path, digest) -> dict:
-    return {relative: digest(root / relative) for relative in SOURCE_PATHS}
+STORAGE = NativeExample(
+    "weftext-core", "android_storage_capability",
+    frozenset({"Java_org_weftext_android_storage_NativeCoreStorageCapability_exercise",
+               "Java_org_weftext_android_storage_NativeCoreStorageCapability_exercisePublication"}),
+    ("Cargo.lock", "Cargo.toml", "crates/weftext-core/Cargo.toml",
+     "crates/weftext-core/src/lib.rs", "crates/weftext-core/src/backend.rs",
+     "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/examples/android_storage_capability.rs"),
+    "storage", "weftextStorageJniRoot", "storage", "androidHostedStorageCapabilityCompile",
+    "androidCoreReadAndFixturePublicationCompileOnly", "androidCoreReadAndFixturePublicationOnly",
+    "storageCapabilityInstrumentation", "org.weftext.android.storage.test",
+    "org.weftext.android.storage.AndroidCoreStorageCapabilityTest", ("qualifiesTheFrameworkRootAndFixturePublication",),
+    "weftext-android-storage", "weftext-android-storage-device",
+)
+LOCAL_HOST = NativeExample(
+    "weftext-android-local-host-ffi", "android_local_host_fixture", frozenset({"JNI_OnLoad"}),
+    ("Cargo.lock", "Cargo.toml", "crates/weftext-android-local-host-ffi/Cargo.toml",
+     "crates/weftext-android-local-host-ffi/build.rs", "crates/weftext-android-local-host-ffi/src/lib.rs",
+     "crates/weftext-android-local-host-ffi/src/android_jni.c",
+     "crates/weftext-android-local-host-ffi/examples/android_local_host_fixture.rs",
+     "crates/weftext-android-local-host-ffi/examples/android_local_host_fixture/settled.rs",
+     "crates/weftext-android-local-host-ffi/examples/settled_fixture_jni.c", "crates/weftext-core/Cargo.toml",
+     "crates/weftext-core/src/lib.rs", "crates/weftext-core/src/backend.rs",
+     "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/src/backend/android/settled.rs",
+     "crates/weftext-core/src/backend/android/source.rs",
+     "crates/weftext-app/Cargo.toml", "crates/weftext-app/src/lib.rs", "crates/weftext-app/src/local_service/native.rs"),
+    "local-host", "weftextLocalHostJniRoot", "localHost", "androidHostedLocalHostJniCompile",
+    "androidLocalHostJniSettledReadCompileOnly", "androidLocalHostJniSettledReadOnly",
+    "localHostJniInstrumentation", "org.weftext.android.localhost.test",
+    "org.weftext.android.localhost.AndroidLocalHostRegistrationTest",
+    ("dispatchesCapabilitiesThroughOriginalSettledCore", "registersRealBridgeAndRejectsUnissuedHandles"),
+    "weftext-android-local-host", "weftext-android-local-host-device",
+    features=("instrumentation-fixture",),
+)
+
+
+def source_sha256(root: Path, digest, profile=STORAGE) -> dict:
+    return {relative: digest(root / relative) for relative in profile.sources}
 
 
 def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment: dict,
-                 record: dict, allow_downloads: bool, run_compile, engine_tools) -> None:
+                 record: dict, allow_downloads: bool, run_compile, engine_tools, profile=STORAGE) -> None:
     digest, abis = engine_tools.digest, engine_tools.ABIS
     cargo, rustc = rust_bin / "cargo", rust_bin / "rustc"
     ar, reader = clang.with_name("llvm-ar"), clang.with_name("llvm-readelf")
@@ -47,12 +98,17 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
     cargo_home = run / "cargo-home"
     cargo_home.mkdir(exist_ok=False)
     native_root = run / "cargo-target"
-    jni_root = run / "storage-jni"
+    jni_root = run / profile.jni_directory
     jni_root.mkdir(exist_ok=False)
-    record["storageCompiler"] = {"rustc": compiler, "tools": {
+    prefix = profile.receipt_prefix
+    record[prefix + "Compiler"] = {"rustc": compiler, "tools": {
         str(path): digest(path) for path in (rustc, cargo, clang, ar, reader)}}
-    record["storageSources"] = source_sha256(root, digest)
-    record["storageNative"] = {}
+    record[prefix + "Sources"] = source_sha256(root, digest, profile)
+    original_native = {}
+    record[prefix + "Native"] = original_native
+    if profile == LOCAL_HOST:
+        from package_inputs import inventory, snapshot
+        record["localHostFrontend"] = inventory(snapshot(root / "app/dist"))
     for abi, (target, machine) in abis.items():
         target_key = target.replace("-", "_")
         native_env = {key: value for key, value in environment.items()
@@ -68,22 +124,24 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
                            f"CARGO_TARGET_{target_key.upper()}_LINKER": str(clang)})
         command = [
             str(cargo), "build", "--locked", "--release", "--manifest-path", str(root / "Cargo.toml"),
-            "--package", "weftext-core", "--example", "android_storage_capability",
+            "--package", profile.package, "--example", profile.example,
             "--target-dir", str(native_root), "--target", target,
         ]
+        if profile.features:
+            command.extend(("--features", ",".join(profile.features)))
         if not allow_downloads:
             command.append("--offline")
         facts = {"target": target, "api": 30, "argv": command}
-        record["storageNative"][abi] = facts
+        original_native[abi] = facts
         log_path = run / f"cargo-{abi}.log"
         with log_path.open("xb") as log:
             code = run_compile(command, native_env, log, facts, timeout=3600, pid_field="cargoPid")
         facts.update(exitCode=code, logSha256=digest(log_path))
         if code != 0:
-            raise ValueError(f"Core storage Cargo fixture failed to compile for {abi}")
-        library = native_root / target / "release/examples" / LIBRARY
+            raise ValueError(f"Android Cargo example {profile.example} failed to compile for {abi}")
+        library = native_root / target / "release/examples" / profile.library
         if library.is_symlink() or not library.is_file() or not 64 <= library.stat().st_size <= engine_tools.MAX_LIBRARY:
-            raise ValueError("The exact bounded Core JNI artifact is absent")
+            raise ValueError("The exact bounded Android JNI artifact is absent")
         with library.open("rb") as stream:
             require_elf(stream.read(64), machine)
         symbols = subprocess.run([str(reader), "--dyn-syms", "--wide", str(library)], env=native_env,
@@ -92,61 +150,66 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
         with symbol_log.open("xb") as log:
             log.write(symbols.stdout)
             log.write(symbols.stderr)
-        if symbols.returncode != 0 or engine_tools.exports(symbols.stdout.decode("utf-8", errors="strict")) != EXPORTS:
-            raise ValueError("Core fixture lacks its exact JNI export")
+        if symbols.returncode != 0 or engine_tools.exports(symbols.stdout.decode("utf-8", errors="strict")) != profile.exports:
+            raise ValueError("Android fixture lacks its exact JNI exports")
         facts.update(bytes=library.stat().st_size, sha256=digest(library), machine=machine,
-                     exports=sorted(EXPORTS), symbolLogSha256=digest(symbol_log))
-        destination = jni_root / abi / LIBRARY
+                     exports=sorted(profile.exports), symbolLogSha256=digest(symbol_log))
+        destination = jni_root / abi / profile.library
         destination.parent.mkdir(exist_ok=False)
         with library.open("rb") as original, destination.open("xb") as staged:
             shutil.copyfileobj(original, staged)
         if digest(destination) != facts["sha256"]:
-            raise ValueError("Staged Core JNI bytes differ from the original")
+            raise ValueError("Staged Android JNI bytes differ from the original")
 
 
 def require_elf(header: bytes, machine: int) -> None:
     if len(header) != 64 or header[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", header, 16) != (3, machine):
-        raise ValueError("Core JNI must be the expected Android shared-object architecture")
+        raise ValueError("Fixture JNI must be the expected Android shared-object architecture")
 
 
-def verify_packaged(apk: Path, expected: dict, engine_tools, aar: Path | None = None) -> dict:
+def verify_packaged(apk: Path, expected: dict, engine_tools, aar: Path | None = None, profile=STORAGE) -> dict:
     if aar is not None:
         with zipfile.ZipFile(aar) as archive:
             if any(entry.filename.endswith(".so") for entry in archive.infolist()):
-                raise ValueError("Core storage JNI is instrumentation-only")
+                raise ValueError("Fixture JNI is instrumentation-only")
     abis = engine_tools.ABIS
     if not isinstance(expected, dict) or set(expected) != set(abis) or any(
             not isinstance(expected[abi], dict)
             or expected[abi].get("target") != target or expected[abi].get("machine") != machine
             or expected[abi].get("api") != 30 or expected[abi].get("exitCode") != 0
-            or expected[abi].get("exports") != sorted(EXPORTS)
+            or expected[abi].get("exports") != sorted(profile.exports)
             for abi, (target, machine) in abis.items()):
-        raise ValueError("Core storage receipt does not qualify both original native ABIs")
+        raise ValueError("The fixture receipt does not qualify both original native ABIs")
     actual = {}
     with zipfile.ZipFile(apk) as archive:
         for entry in archive.infolist():
             if not entry.filename.startswith("lib/") or not entry.filename.endswith(".so"):
                 continue
-            match = re.fullmatch(rf"lib/([^/]+)/{re.escape(LIBRARY)}", entry.filename)
+            match = re.fullmatch(rf"lib/([^/]+)/{re.escape(profile.library)}", entry.filename)
             if match is None or match[1] not in abis or match[1] in actual:
-                raise ValueError("Unexpected or duplicate Core storage native library")
+                raise ValueError("Unexpected or duplicate Android fixture library")
             abi = match[1]
             if entry.file_size != expected[abi].get("bytes") or not 64 <= entry.file_size <= engine_tools.MAX_LIBRARY:
-                raise ValueError("Packaged Core storage library length differs")
+                raise ValueError("Packaged Android fixture library length differs")
             with archive.open(entry) as stream:
                 require_elf(stream.read(64), abis[abi][1])
             with archive.open(entry) as stream:
                 actual[abi] = hashlib.file_digest(stream, "sha256").hexdigest()
             if actual[abi] != expected[abi].get("sha256"):
-                raise ValueError("Packaged Core storage bytes differ from the original")
+                raise ValueError("Packaged Android fixture bytes differ from the original")
     if actual.keys() != abis.keys():
-        raise ValueError("Both qualified Core storage ABIs must be present")
+        raise ValueError("Both qualified Android fixture ABIs must be present")
     return actual
 
 
-def unchanged(root: Path, record: dict, digest) -> bool:
+def unchanged(root: Path, record: dict, digest, profile=STORAGE) -> bool:
     from check_ci_checkout import main as check_checkout
 
-    return (not check_checkout() and source_sha256(root, digest) == record["storageSources"]
+    prefix = profile.receipt_prefix
+    if profile == LOCAL_HOST:
+        from package_inputs import inventory, snapshot
+        if inventory(snapshot(root / "app/dist")) != record["localHostFrontend"]:
+            return False
+    return (not check_checkout() and source_sha256(root, digest, profile) == record[prefix + "Sources"]
             and all(digest(Path(path)) == checksum
-                    for path, checksum in record["storageCompiler"]["tools"].items()))
+                    for path, checksum in record[prefix + "Compiler"]["tools"].items()))

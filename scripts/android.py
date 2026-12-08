@@ -294,17 +294,18 @@ def run_github_compile(command: list[str], environment: dict[str, str], output, 
 
 def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str = "host") -> int:
     engine = profile == "engine"
-    storage = device_module("storage_build") if profile == "storage" else None
+    example_builder = device_module("storage_build") if profile in ("storage", "local-host") else None
+    example = (example_builder.STORAGE if profile == "storage" else example_builder.LOCAL_HOST) if example_builder else None
     if not hosted and os.name != "nt":
         raise ValueError("This build requires the Windows owned-tree supervisor")
     checked = check()
     module = device_module()
     if hosted:
-        prefix = storage.BUILD_PREFIX if storage else "weftext-android-engine" if engine else "weftext-android"
+        prefix = example.build_prefix if example else "weftext-android-engine" if engine else "weftext-android"
         state, revision = github_compile_state(arguments.state_root, prefix=prefix)
         workspace = None
         host_tag, suffix, gradle_leaf = "linux-x86_64", "", "gradle"
-        kind = storage.KIND if storage else "androidHostedEngineCompile" if engine else "androidHostedCompile"
+        kind = example.kind if example else "androidHostedEngineCompile" if engine else "androidHostedCompile"
     else:
         workspace = module.workspace_for(ROOT)
         host_tag, suffix, gradle_leaf = "windows-x86_64", ".exe", "gradle.bat"
@@ -351,9 +352,9 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         engine_builder = device_module("engine_build")
         command.extend(("-PweftextEngineJniRoot=" + str(run / "engine-jni"),
                         "-PweftextEngineFixtureRoot=" + str(run / "engine-fixtures")))
-    if storage:
-        tasks = storage.TASKS
-        command.append("-PweftextStorageJniRoot=" + str(run / "storage-jni"))
+    if example:
+        tasks = example.tasks
+        command.append(f"-P{example.gradle_property}=" + str(run / example.jni_directory))
     if not arguments.allow_dependency_downloads:
         command.append("--offline")
     command.extend(tasks)
@@ -382,7 +383,7 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
               "sdk": str(sdk), "gradleHome": str(gradle), "runDirectory": str(run), "tasks": tasks,
               "dependencyDownloads": arguments.allow_dependency_downloads, "state": "starting"}
     if hosted:
-        record.update(scope=storage.SCOPE if storage else "isolatedEngineCompileOnly" if engine else "hostLibraryCompileOnly",
+        record.update(scope=example.scope if example else "isolatedEngineCompileOnly" if engine else "hostLibraryCompileOnly",
                       sourceCommit=revision, workflowRunId=os.environ["GITHUB_RUN_ID"],
                       workflowRunAttempt=os.environ["GITHUB_RUN_ATTEMPT"])
     record["entrySha256"] = digest(Path(__file__).resolve())
@@ -394,11 +395,11 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
                 engine_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
                                             environment, record, arguments.allow_dependency_downloads,
                                             run_github_compile)
-            if storage:
+            if example_builder:
                 engine_tools = device_module("engine_build")
-                storage.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
-                                     environment, record, arguments.allow_dependency_downloads,
-                                     run_github_compile, engine_tools)
+                example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                             environment, record, arguments.allow_dependency_downloads,
+                                             run_github_compile, engine_tools, example)
             code = (run_github_compile(command, environment, output, record) if hosted else
                     run_owned_windows_tree(command, environment, output, record, report))
         except BaseException as error:
@@ -410,8 +411,8 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         record["sourcesUnchanged"] = checked["sources"] == check()["sources"] and record["entrySha256"] == digest(Path(__file__).resolve())
         if engine_builder:
             record["sourcesUnchanged"] = record["sourcesUnchanged"] and engine_builder.unchanged(ROOT, record)
-        if storage and code == 0:
-            record["sourcesUnchanged"] = record["sourcesUnchanged"] and storage.unchanged(ROOT, record, digest)
+        if example_builder and code == 0:
+            record["sourcesUnchanged"] = record["sourcesUnchanged"] and example_builder.unchanged(ROOT, record, digest, example)
         if not record["sourcesUnchanged"]:
             code = 2
             record.update(state="failed", exitCode=code, compiled=False, failure="sourceChangedDuringBuild")
@@ -437,18 +438,19 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         if code == 0 and (len(apks) != 1 or len(built) != 2):
             code = 2
             record.update(state="failed", exitCode=code, compiled=False, failure="ambiguousAarOrInstrumentationArtifact")
-        fixture_role = storage.ROLE if storage else "engineInstrumentation" if engine else "osInstrumentation"
+        fixture_role = example.role if example else "engineInstrumentation" if engine else "osInstrumentation"
         record["artifactRoles"] = {} if len(apks) != 1 else {
             fixture_role: {"path": apks[0].relative_to(run).as_posix(), "sha256": digest(apks[0])}}
         if code == 0:
             record["instrumentationManifest"] = (
                 module.instrumentation_manifest(apks[0], max_apk_bytes=engine_builder.MAX_INSTRUMENTATION_APK)
                 if engine_builder else module.instrumentation_manifest(apks[0]))
-            if storage:
-                if record["instrumentationManifest"]["package"] != storage.PACKAGE:
-                    raise ValueError("Core capability fixture differs from its fixed instrumentation identity")
-                record["storageApkLibraries"] = storage.verify_packaged(
-                    apks[0], record["storageNative"], engine_tools, aar=built[0])
+            if example_builder:
+                if record["instrumentationManifest"]["package"] != example.app_package:
+                    raise ValueError("Android JNI fixture differs from its fixed instrumentation identity")
+                prefix = example.receipt_prefix
+                record[prefix + "ApkLibraries"] = example_builder.verify_packaged(
+                    apks[0], record[prefix + "Native"], engine_tools, aar=built[0], profile=example)
             elif engine_builder:
                 record["engineAarLibraries"] = engine_builder.verify_packaged(built[0], "jni", record["engineNative"])
                 record["engineApkLibraries"] = engine_builder.verify_packaged(apks[0], "lib", record["engineNative"])
@@ -496,8 +498,9 @@ def device_module(name: str = "device_runner"):
 
 def run_hosted_device(arguments: argparse.Namespace) -> int:
     engine = arguments.profile == "engine"
-    storage = device_module("storage_build") if arguments.profile == "storage" else None
-    prefix = storage.DEVICE_PREFIX if storage else "weftext-android-engine-device" if engine else "weftext-android-device"
+    example_builder = device_module("storage_build") if arguments.profile in ("storage", "local-host") else None
+    example = (example_builder.STORAGE if arguments.profile == "storage" else example_builder.LOCAL_HOST) if example_builder else None
+    prefix = example.device_prefix if example else "weftext-android-engine-device" if engine else "weftext-android-device"
     state, revision = github_compile_state(arguments.state_root, prefix=prefix)
     module = device_module()
     fixture = module._path(arguments.fixture)
@@ -507,10 +510,11 @@ def run_hosted_device(arguments: argparse.Namespace) -> int:
     hosted = device_module("hosted_device_runner")
     return hosted.run(state=state, revision=revision, sdk=sdk, java=java, avdmanager=avdmanager, fixture=fixture,
                       current_sources=check()["sources"], entry_sha=digest(Path(__file__)), shared=module,
-                      test_class=storage.TEST_CLASS if storage else ENGINE_TEST_CLASS if engine else TEST_CLASS,
-                      test_count=1 if storage else len(hosted.ENGINE_TESTS) if engine else TEST_COUNT,
-                      engine=device_module("engine_build") if engine or storage else None,
-                      storage=storage, storage_sources=storage.source_sha256(ROOT, digest) if storage else None)
+                      test_class=example.test_class if example else ENGINE_TEST_CLASS if engine else TEST_CLASS,
+                      test_count=len(example.test_names) if example else len(hosted.ENGINE_TESTS) if engine else TEST_COUNT,
+                      engine=device_module("engine_build") if engine or example else None,
+                      example_builder=example_builder, example=example,
+                      example_sources=example_builder.source_sha256(ROOT, digest, example) if example else None)
 
 
 def prepare_device(arguments: argparse.Namespace) -> int:
@@ -574,7 +578,9 @@ def main() -> int:
                                  help="Compile and qualify the isolated Android Engine fixture on GitHub-hosted x64 Linux")
     storage = commands.add_parser("ci-storage-capability-build",
                                   help="Compile the actual Core read capability fixture on GitHub-hosted x64 Linux")
-    for target in (compiler, hosted, engine, storage):
+    local_host = commands.add_parser("ci-local-host-jni-build",
+                                     help="Compile the actual App Host JNI fixture on GitHub-hosted x64 Linux")
+    for target in (compiler, hosted, engine, storage, local_host):
         for name in ("gradle-home", "sdk", "java-home", "ndk", "state-root"):
             target.add_argument("--" + name, required=True)
         target.add_argument("--allow-dependency-downloads", action="store_true")
@@ -583,10 +589,12 @@ def main() -> int:
     engine.add_argument("--retain-device-fixture", action="store_true")
     storage.add_argument("--rust-bin", required=True)
     storage.add_argument("--retain-device-fixture", action="store_true")
+    local_host.add_argument("--rust-bin", required=True)
+    local_host.add_argument("--retain-device-fixture", action="store_true")
     hosted_device = commands.add_parser("ci-device", help="Run the exact CI instrumentation fixture inside a private hosted VM namespace")
     for name in ("sdk", "java-home", "avdmanager", "fixture", "state-root"):
         hosted_device.add_argument("--" + name, required=True)
-    hosted_device.add_argument("--profile", choices=("host", "engine", "storage"), default="host")
+    hosted_device.add_argument("--profile", choices=("host", "engine", "storage", "local-host"), default="host")
     planner = commands.add_parser("device-plan", help="Prepare exact isolated OS-probe commands without starting a device")
     for name in ("sdk", "java-home", "state-root", "build-result"):
         planner.add_argument("--" + name, required=True)
@@ -603,6 +611,7 @@ def main() -> int:
         if arguments.command == "ci-build": return build(arguments, hosted=True)
         if arguments.command == "ci-engine-build": return build(arguments, hosted=True, profile="engine")
         if arguments.command == "ci-storage-capability-build": return build(arguments, hosted=True, profile="storage")
+        if arguments.command == "ci-local-host-jni-build": return build(arguments, hosted=True, profile="local-host")
         if arguments.command == "ci-device": return run_hosted_device(arguments)
         if arguments.command == "device-plan": return prepare_device(arguments)
         if arguments.command == "device-run": return run_device(arguments)

@@ -11,3 +11,6 @@ if (providers.gradleProperty("weftextEngineJniRoot").isPresent) {
 if (providers.gradleProperty("weftextStorageJniRoot").isPresent) {
     include(":storage")
 }
+if (providers.gradleProperty("weftextLocalHostJniRoot").isPresent) {
+    include(":local-host")
+}
