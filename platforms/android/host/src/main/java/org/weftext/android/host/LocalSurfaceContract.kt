@@ -32,6 +32,15 @@ private val CALL_PATH = Regex("/api/(?:[a-z-]+/)*[a-z-]+")
 private const val MAX_CALLS = 64
 private const val MAX_PATH_LENGTH = 512
 
+internal fun requireLocalBinding(guard: SurfaceGuard, opened: NativeLocalSurface) {
+    val contract = opened.localContract
+    require(guard.current() && opened.generation == guard.generation && contract.schemaVersion == 1 &&
+        contract.binding == opened.issuedBinding &&
+        with(opened.issuedBinding) {
+            listOf(ownerId, ownerGeneration, surfaceId, surfaceEpoch).all(UUID_V4::matches)
+        }) { "nativeLocalBindingInvalid" }
+}
+
 internal class LocalContractPublication private constructor(
     val detailJson: String,
     private val readySignal: String,
@@ -67,11 +76,7 @@ internal class LocalContractPublication private constructor(
     companion object {
         fun prepare(guard: SurfaceGuard, opened: NativeLocalSurface): LocalContractPublication {
             val contract = opened.localContract
-            require(guard.current() && opened.generation == guard.generation && contract.schemaVersion == 1 &&
-                contract.binding == opened.issuedBinding &&
-                with(opened.issuedBinding) {
-                    listOf(ownerId, ownerGeneration, surfaceId, surfaceEpoch).all(UUID_V4::matches)
-                }) { "nativeLocalBindingInvalid" }
+            requireLocalBinding(guard, opened)
 
             val calls = contract.calls.toList()
             require(calls.size in 1..MAX_CALLS) { "nativeLocalCallsInvalid" }

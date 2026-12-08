@@ -14,10 +14,12 @@ import shutil
 import signal
 import subprocess
 import sys
+import tomllib
 import uuid
 import time
 import xml.etree.ElementTree as ET
 import importlib.util
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = ROOT / "platforms" / "android"
@@ -28,6 +30,8 @@ TASKS = [":host:assembleDebug", ":host:lintDebug", ":host:testDebugUnitTest", ":
          ":host:assembleDebugAndroidTest"]
 ENGINE_TASKS = [":engine:assembleDebug", ":engine:lintDebug", ":engine:compileDebugAndroidTestKotlin",
                 ":engine:assembleDebugAndroidTest"]
+APPLICATION_TASKS = [":application:assembleDebug", ":application:lintDebug"]
+APPLICATION_TEST_TASKS = [":application:compileDebugAndroidTestKotlin", ":application:assembleDebugAndroidTest"]
 TEST_CLASS = "org.weftext.android.host.FrozenWorkerBoundaryTest"
 TEST_COUNT = 7
 ENGINE_TEST_CLASS = "org.weftext.android.engine.IsolatedEngineWorkerTest"
@@ -292,6 +296,41 @@ def run_github_compile(command: list[str], environment: dict[str, str], output, 
             raise
 
 
+def gradle_apks(outputs: Path, expected_package: str | None = None) -> list[Path]:
+    apks = []
+    for metadata in outputs.rglob("output-metadata.json"):
+        actual = json.loads(metadata.read_text(encoding="utf-8"))
+        if actual.get("artifactType", {}).get("type") != "APK":
+            continue
+        if expected_package is not None and actual.get("applicationId") != expected_package:
+            raise ValueError("Unexpected Gradle APK package")
+        for element in actual.get("elements", []):
+            name = element.get("outputFile", "")
+            if not isinstance(name, str) or Path(name).name != name or Path(name).suffix != ".apk":
+                raise ValueError("Invalid actual Gradle APK output metadata")
+            apk = metadata.parent / name
+            if not apk.is_file():
+                raise ValueError("Declared Gradle APK is absent")
+            apks.append(apk)
+    return apks
+
+
+def application_roles(run: Path, fixture_jni: bool) -> dict:
+    output = run / "build" / "application" / "outputs" / "apk"
+    launcher = gradle_apks(output / "debug", "org.weftext.android")
+    tests = gradle_apks(output / "androidTest" / "debug", "org.weftext.android.test")
+    if len(launcher) != 1 or len(tests) != int(fixture_jni):
+        raise ValueError("Expected the launcher APK and its separately requested instrumentation APK")
+    with zipfile.ZipFile(launcher[0]) as archive:
+        if any(member.startswith("lib/") and member.endswith(".so") for member in archive.namelist()):
+            raise ValueError("The launcher must not package instrumentation JNI")
+    roles = {"androidApplicationDebug": launcher[0]}
+    if fixture_jni:
+        roles["androidApplicationInstrumentation"] = tests[0]
+    return {role: {"path": path.relative_to(run).as_posix(), "sha256": digest(path)}
+            for role, path in roles.items()}
+
+
 def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str = "host") -> int:
     engine = profile == "engine"
     example_builder = device_module("storage_build") if profile in ("storage", "local-host") else None
@@ -355,6 +394,14 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
     if example:
         tasks = example.tasks
         command.append(f"-P{example.gradle_property}=" + str(run / example.jni_directory))
+    include_application = getattr(arguments, "application", False)
+    application_fixture = include_application and profile == "local-host"
+    if include_application:
+        version = tomllib.loads((ROOT / "crates/weftext-app/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+        command.extend(("-PweftextBuildApplication=true", f"-PweftextApplicationVersion={version}"))
+        tasks = tasks + APPLICATION_TASKS
+        if application_fixture:
+            tasks += APPLICATION_TEST_TASKS
     if not arguments.allow_dependency_downloads:
         command.append("--offline")
     command.extend(tasks)
@@ -422,17 +469,7 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         # Only final task outputs: recursively scanning AGP dex transforms can hit Windows path limits.
         outputs = run / "build" / profile / "outputs"
         built = list((outputs / "aar").glob("*.aar"))
-        apks = []
-        for metadata in outputs.rglob("output-metadata.json"):
-            actual = json.loads(metadata.read_text(encoding="utf-8"))
-            if actual.get("artifactType", {}).get("type") != "APK": continue
-            for element in actual.get("elements", []):
-                name = element.get("outputFile", "")
-                if not isinstance(name, str) or Path(name).name != name or Path(name).suffix != ".apk":
-                    raise ValueError("Invalid actual Gradle APK output metadata")
-                apk = metadata.parent / name
-                if not apk.is_file(): raise ValueError("Declared Gradle APK is absent")
-                apks.append(apk)
+        apks = gradle_apks(outputs)
         built.extend(apks)
         record["artifacts"] = {path.relative_to(run).as_posix(): digest(path) for path in sorted(built)}
         if code == 0 and (len(apks) != 1 or len(built) != 2):
@@ -460,6 +497,16 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
                     "path": built[0].relative_to(run).as_posix(), "sha256": digest(built[0])}
             else:
                 record["storageProbeLibraries"] = module.instrumentation_probe_libraries(apks[0], built[0])
+            if include_application:
+                applications = application_roles(run, application_fixture)
+                record["artifactRoles"].update(applications)
+                record["artifacts"].update({role["path"]: role["sha256"] for role in applications.values()})
+                application = {"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False}
+                record["androidApplication"] = application
+                if application_fixture:
+                    test_apk = run / applications["androidApplicationInstrumentation"]["path"]
+                    application["instrumentationLibraries"] = example_builder.verify_packaged(
+                        test_apk, record["localHostNative"], engine_tools, profile=example)
         record["logSha256"] = digest(run / "gradle.log")
     except BaseException as error:
         record.update(state="failed", exitCode=2, compiled=False, failure="postBuildCollection",
@@ -475,6 +522,16 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         shutil.copyfile(apks[0], selected)
         if digest(selected) != record["artifactRoles"][fixture_role]["sha256"]:
             raise ValueError("Staged instrumentation artifact differs from the compile receipt")
+        if include_application:
+            selected_roles = {"androidApplicationDebug": "launcher.apk"}
+            if application_fixture:
+                selected_roles["androidApplicationInstrumentation"] = "launcher-test.apk"
+            for role, filename in selected_roles.items():
+                original = record["artifactRoles"][role]
+                destination = fixture / filename
+                shutil.copyfile(run / original["path"], destination)
+                if digest(destination) != original["sha256"]:
+                    raise ValueError("Staged application artifact differs from the compile receipt")
     print(json.dumps({"schemaVersion": 1, "kind": kind, "exitCode": code,
                       "report": str(report), "runtimeValidated": False}, ensure_ascii=False))
     return code
@@ -584,6 +641,8 @@ def main() -> int:
         for name in ("gradle-home", "sdk", "java-home", "ndk", "state-root"):
             target.add_argument("--" + name, required=True)
         target.add_argument("--allow-dependency-downloads", action="store_true")
+    for target in (compiler, hosted, local_host):
+        target.add_argument("--application", action="store_true", help="Also build the read-only launcher APK")
     hosted.add_argument("--retain-device-fixture", action="store_true")
     engine.add_argument("--rust-bin", required=True)
     engine.add_argument("--retain-device-fixture", action="store_true")

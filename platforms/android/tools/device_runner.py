@@ -278,7 +278,8 @@ def _strings(data: bytes, offset: int, size: int, header: int) -> list[str]:
     return result
 
 
-def instrumentation_manifest(apk: Path, *, max_apk_bytes: int = 256 * 1024 * 1024) -> dict[str, str | int]:
+def instrumentation_manifest(apk: Path, *, max_apk_bytes: int = 256 * 1024 * 1024,
+                             target_package: str | None = None) -> dict[str, str | int]:
     """Pure bounded preview only; aapt2 independently verifies it in the driver."""
     if apk.stat().st_size > max_apk_bytes:
         raise ValueError("Instrumentation APK budget exceeded")
@@ -350,7 +351,9 @@ def instrumentation_manifest(apk: Path, *, max_apk_bytes: int = 256 * 1024 * 102
     runner = instruments[0].get("name", "")
     runner = package + runner if runner.startswith(".") else runner if "." in runner else package + "." + runner
     target = instruments[0].get("targetPackage", "")
-    if not _IDENTIFIER.fullmatch(runner) or target != package:
+    if not _IDENTIFIER.fullmatch(runner) or target != (target_package if target_package is not None else package):
+        if target_package is not None:
+            raise ValueError("Instrumentation targets a different Android application")
         raise ValueError("This library OS test requires a self-targeting instrumentation APK")
     if sdk_versions != _INSTRUMENTATION_SDK:
         raise ValueError("Instrumentation APK requires minimum SDK 30 and target SDK 35")

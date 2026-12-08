@@ -15,6 +15,14 @@ translation_status: source
 
 单独接纳的原件读取范围为一份 App 私有 Typst 稿件提供只读 Open。Core 要求先前已选择的准确路径和明确的根目录、原描述符所绑定的文件，以及原 Draft 目录为空。会话只在内存中使用 Android 身份。持久 journal 和 Draft 身份格式拒绝序列化它。`b2fad3b` 在独占 API 35 x86_64 模拟器上通过了实际 Kotlin/JNI/App/Core Open，回包包含准确原稿和新会话。其他路径、其他根目录以及会话重开均被拒绝。Save 和 Draft 持久化均拒绝，原稿和 Draft 证据保留，包及原进程均完成清退。两个 ABI 均已构建。[原件 Open 设备验收](https://github.com/ZHYX91/weftext/actions/runs/47005587224/job/143921162438)
 
+## Android 只读启动入口
+
+`:application` 是可独立构建的 Android 开发启动器。首次启动时，如果应用进程没有已经接纳的本机所有者，Activity 会显示原因。启动 Intent 中的路径、`content:` URI 或数值句柄均不参与 Core 准入。现有 SAF 能力用于下面的原件与交付流程；生产资料库设立和系统选稿接线仍待完成。
+
+在进程内接入原所有者后，Activity 通过现有 JNI 表面读取真实 `Capabilities`，仅在同一所有者已经限定原稿时发出准确的 Open。界面显示只读 Typst 源码。打开请求、回包与表面身份经同一桥核对，源码和会话不会进入 Activity 的恢复 Bundle。关闭由应用所有者确认排空，Activity 退役不会把未确认关闭显示为完成。产品 WebView、编辑与保存各自验收。
+
+使用现有 `scripts/android.py build` 或 `ci-build` 的参数并加 `--application`，可生成 `androidApplicationDebug` APK。使用 `ci-local-host-jni-build --application` 时，同批还会生成 `androidApplicationInstrumentation`。它指向 `androidApplicationDebug` 的准确包名，携带与原 App Host 用例相同的 JNI 夹具。启动器 APK 本身不含测试 JNI。设备用例 `org.weftext.android.ReadOnlyStartupActivityTest` 在实际安装的启动 Activity 上验证无准入 Intent 被拒绝、准确显示获准原稿、由原所有者确认关闭，以及原租约可以重新取得。
+
 ## WebView 与生命周期
 
 `NativeHostActivity` 要求 Application 的实际 composition root 提供 `NativeSurfaceHost`。每次创建或进程恢复都产生新 surface generation 和新的消息对象，旧 WebView 历史、Core Session、授权、作者字节和结果回执不会塞入 Android Bundle。Bundle 仅保存滚动位置；草稿恢复必须来自原 Core 的持久记录。返回操作等待实际 owner 的草稿保留/关闭资格；Activity 退役只撤 UI 回包能力，不能取消 Core 已接受的作者提交。`onStop` 通知 owner，系统栏与真实 IME insets 由系统回调调整。
@@ -78,9 +86,9 @@ Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份
 
 API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、父目录同步和原物理对象重开。拒绝覆盖后，已占用目标和暂存文件均保全原字节与身份。`5c85456` 的 App 桥接夹具另在 Android 核实 Kotlin 和实际 JNI 库拒绝未签发的宿主和表面。 [原子存储](https://github.com/ZHYX91/weftext/actions/runs/46984129722/attempts/2) · [JNI 注册](https://github.com/ZHYX91/weftext/actions/runs/46991623157)
 
-在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。`ci-local-host-jni-build` 从同一检出构建真实 App 前端与两种 ABI，只将夹具 JNI 放入 `:local-host` 的 instrumentation APK。运行作业从同次构建回执核对包、ABI 和精确库字节，在独占 API 35 x86_64 模拟器读取已安装包的 UID，并确认卸载和进程清退。
+在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。构建作业在同一检出执行 `ci-local-host-jni-build --application`，传递 `:local-host` instrumentation APK、启动器 APK、配对的 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
 
-两项仪器用例核对实际 JNI 注册与未获权句柄拒绝、同一所有者的 Capabilities 和一份私有原稿的只读 Open。回包必须包含准确原稿和原会话。其他路径或根、会话重开、Save、Draft 持久化都要拒绝，原稿与草稿证据须保全。独立候选 `af10b16` 已通过这条链路。新候选须使用自身的回执。此入口的运行证据限于 instrumentation APK 中的只读调用，待验范围包括产品 WebView、编辑、保存、系统输入法与真机。 [原集成验收](https://github.com/ZHYX91/weftext/actions/runs/47010117615)
+原两项仪器用例核对实际 JNI 注册与未获权句柄拒绝、同一所有者的 Capabilities 和一份私有原稿的只读 Open。回包必须包含准确原稿和原会话。其他路径或根、会话重开、Save、Draft 持久化都要拒绝，原稿与草稿证据须保全。`af10b16` 和 `87ad145` 通过了原两个用例。新增 Activity 用例以自身完成回执为准。待验范围包括生产资料库设立、系统选稿接线、WebView、编辑、保存、系统输入法与真机。 [原集成验收](https://github.com/ZHYX91/weftext/actions/runs/47010117615) · [主线原用例](https://github.com/ZHYX91/weftext/actions/runs/48091247333)
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。
 

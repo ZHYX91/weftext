@@ -14,9 +14,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    sourceSets.getByName("androidTest").jniLibs.setSrcDirs(
-        listOf(file(providers.gradleProperty("weftextLocalHostJniRoot").get()))
-    )
+    sourceSets.getByName("androidTest").apply {
+        java.srcDir("../testing/local-host")
+        jniLibs.setSrcDirs(listOf(file(providers.gradleProperty("weftextLocalHostJniRoot").get())))
+    }
     packaging.jniLibs.keepDebugSymbols += "**/libandroid_local_host_fixture.so"
     lint {
         abortOnError = true
