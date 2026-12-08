@@ -1,0 +1,63 @@
+name: macOS linked application runtime
+
+on:
+  push:
+    branches: ['test/apple-macos-app-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-macos-application
+  cancel-in-progress: false
+
+jobs:
+  application:
+    if: github.repository == 'ZHYX91/weftext' && !github.event.deleted && github.sha == github.event.after
+    runs-on: macos-15
+    timeout-minutes: 115
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.after }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Check the portable macOS build and readback contracts
+        run: python -B scripts/test_apple_macos_application.py
+      - name: Build the AppKit and Rust application with the same embedded frontend
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = arm64
+          toolchain=$(python -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          identity=$(python -c 'import uuid; print("org.weftext.qa.macos." + uuid.uuid4().hex)')
+          python -B scripts/apple_macos_application.py build --commit "$GITHUB_SHA" --developer-dir "$DEVELOPER_DIR" \
+            --state-root "$RUNNER_TEMP/weftext-macos-build" --qualification-id "$identity"
+      - name: Sign the disposable App and observe the real Core opening and closing
+        run: |
+          python -B scripts/apple_macos_application.py qualify --commit "$GITHUB_SHA" \
+            --build "$RUNNER_TEMP/weftext-macos-build" --state-root "$RUNNER_TEMP/weftext-macos-qualification"
+      - run: python -B scripts/check_ci_checkout.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: macos-application-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/weftext-macos-build/result.json
+            ${{ runner.temp }}/weftext-macos-build/*.log
+            ${{ runner.temp }}/weftext-macos-build/Weftext.entitlements
+            ${{ runner.temp }}/weftext-macos-qualification/result.json
+            ${{ runner.temp }}/weftext-macos-qualification/*.log
+            ${{ runner.temp }}/weftext-macos-qualification/Weftext-QA.app.tar.gz
+          retention-days: 7

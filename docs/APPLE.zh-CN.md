@@ -58,7 +58,11 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 2026-12-03，`2b97ca4` 的临时 App Sandbox bundle 把原只读 Application Support 描述符交给 NativeLocalHost 使用的同一个 Rust Core。夹具拒绝目录不完整的 profile、非空日志和独立的租约持有者。实际 Swift 桥只公开 Capabilities，返回原响应，并在解码请求体前拒绝 Save。原所有者排空后，夹具重新取得租约。该结果验证测试宿主上有界的 macOS 只读模式。 [签名 macOS 原运行](https://github.com/ZHYX91/weftext/actions/runs/47001232282)
 
-正式 Core 的 Darwin／iOS 存储资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及安装流程仍未接齐。外部 picker／bookmark 只能授予具体文件能力，不能冒充 Core 的物理文件身份或事务后端；原件必须保留，导入／导出需原操作记录。未交付能力不显示为可用。
+### macOS 应用入口
+
+[macOS 应用工作流](../.github/workflows/apple-macos-application.yml) 从同一份源码构建 AppKit bundle、Rust Core 和嵌入前端。显式推送 `test/apple-macos-app-*` 候选可在 arm64 macOS 上运行。工作流临时签名 App Sandbox 应用，再从原生入口打开。WebView 显示已结算只读资料库的 Core 原始 Capabilities 调用结果。验收还核对窗口打开时独立进程无法取得同一租约、正常退出及原所有者排空，以及重新启动后取得原租约。构建和运行回执分别保留。
+
+Darwin／iOS 写入及恢复资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及分发安装仍须验收。外部 picker 或 bookmark 授予具体文件能力。Core 单独核定物理文件身份和事务后端。保留原件，导入和导出使用原操作记录。未交付能力不显示为可用。
 
 ## APFS 存储探针
 

@@ -58,7 +58,11 @@ On 2026-12-03, the disposable signed macOS bundle on `0077489` passed the origin
 
 On 2026-12-03, the disposable App Sandbox bundle built from `2b97ca4` supplied its original read-only Application Support descriptor to the same Rust Core used by NativeLocalHost. The fixture refused an incomplete profile, a nonempty journal and an independent lease holder. Through the actual Swift bridge, its only published call returned the original Capabilities reply and refused Save before decoding its body. The original owner drained and the fixture reacquired the lease. This qualifies the bounded macOS read mode on the test host. [Original signed macOS run](https://github.com/ZHYX91/weftext/actions/runs/47001232282)
 
-Formal Darwin/iOS Core storage qualification, the common Host C ABI, system file capabilities, macOS sandboxed XPC frozen workers, iOS WebContent/Wasm Engine, application lifecycle/input preservation, notifications and installation remain unconnected. An external picker/bookmark grants a particular file capability, not Core physical identity or a transactional backend. Preserve originals and use original-operation records for imports/exports. Undelivered capabilities must not appear available.
+### macOS application entry
+
+The [macOS application workflow](../.github/workflows/apple-macos-application.yml) builds the AppKit bundle, Rust Core and embedded frontend from the same checkout. An explicit `test/apple-macos-app-*` candidate runs the workflow on arm64 macOS. It signs a disposable App Sandbox bundle and opens it through the native application entry point. The WebView displays the result of the original Core Capabilities call for the settled read-only profile. Qualification also checks an independent attempt to acquire the same lease while the window is open, normal exit and owner drain, and a fresh app launch that reacquires the lease. Build and runtime receipts are retained separately.
+
+Formal Darwin/iOS write and recovery qualification, the common Host C ABI, system file capabilities, macOS sandboxed XPC frozen workers, iOS WebContent/Wasm Engine, application lifecycle/input preservation, notifications and distribution installation remain open. An external picker or bookmark grants access to a particular file. Core qualifies its physical identity and transaction backend separately. Preserve originals and use original-operation records for imports and exports. Undelivered capabilities must not appear available.
 
 ## APFS storage probe
 

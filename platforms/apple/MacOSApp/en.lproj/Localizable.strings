@@ -1,0 +1,6 @@
+"QuitWeftext" = "Quit Weftext";
+"OpeningProfile" = "Opening the local Weftext profile…";
+"ProfileUnavailable" = "The app could not open a qualified local Weftext profile.";
+"ResourcesUnavailable" = "The packaged Weftext page could not start.";
+"ClosingProfile" = "Closing the local Weftext profile…";
+"CloseUnconfirmed" = "The local profile did not finish closing. You can try closing it again.";
