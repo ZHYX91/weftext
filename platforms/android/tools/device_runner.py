@@ -27,7 +27,7 @@ _IMAGE = "system-images;android-35;google_apis;x86_64"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_$][A-Za-z_0-9$]*)+")
 _MAX_LOG = 16 * 1024 * 1024
 _ANDROID_NS = "http://schemas.android.com/apk/res/android"
-_INSTRUMENTATION_SDK = {"minSdkVersion": 30, "targetSdkVersion": 35}
+_INSTRUMENTATION_SDK = {"minSdkVersion": 30, "targetSdkVersion": 36}
 _PROBE_LIBRARY = "libweftext_storage_probe.so"
 _PROBE_ELF_MACHINES = {"arm64-v8a": 183, "x86_64": 62}
 _ENVIRONMENT_UNSET = (
@@ -356,7 +356,7 @@ def instrumentation_manifest(apk: Path, *, max_apk_bytes: int = 256 * 1024 * 102
             raise ValueError("Instrumentation targets a different Android application")
         raise ValueError("This library OS test requires a self-targeting instrumentation APK")
     if sdk_versions != _INSTRUMENTATION_SDK:
-        raise ValueError("Instrumentation APK requires minimum SDK 30 and target SDK 35")
+        raise ValueError("Instrumentation APK requires minimum SDK 30 and target SDK 36")
     return {"package": package, "runner": runner, "targetPackage": target, **sdk_versions}
 
 

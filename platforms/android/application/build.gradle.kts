@@ -3,12 +3,12 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 val productionJni = providers.gradleProperty("weftextAndroidApplicationJniRoot").get()
 android {
     namespace = "org.weftext.android"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "org.weftext.android"
         minSdk = 30
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = providers.gradleProperty("weftextApplicationVersion").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

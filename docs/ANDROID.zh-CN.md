@@ -62,13 +62,13 @@ python scripts/android.py check
 python scripts/android.py build --gradle-home <绝对Gradle8.13目录> --sdk <绝对SDK目录> --java-home <绝对JDK目录> --ndk <绝对NDK-r28c目录> --state-root <本工作区runtime/build下独占目录>
 ```
 
-默认离线；首次依赖下载须显式加 `--allow-dependency-downloads`。要求 SDK 35、build-tools 35.0.0、JDK 21、Gradle 8.13 和 NDK r28c（28.2.13676358）；固定 AGP 8.13.2、Kotlin 2.3.21、AndroidX Webkit 1.14.0，minSdk 30。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
+默认离线。首次依赖下载须显式加 `--allow-dependency-downloads`。应用与夹具使用 SDK Platform 36 编译，目标 API 为 36，最低 API 为 30。构建使用 Build Tools 35.0.0、JDK 21、Gradle 8.13、NDK r28c（28.2.13676358）、AGP 8.13.2、Kotlin 2.3.21 和 AndroidX Webkit 1.14.0。入口不安装 SDK/NDK/目标、不接受许可证。Gradle 用户缓存、项目缓存、Kotlin 数据、临时文件和产物归独占 state，不借其他项目环境。
 
 Windows 构建和设备入口接受工作区 `repos/weftext` 主检出或 Git 双向登记指向它的 linked worktree。状态、构建回执和设备计划归该工作区的 `runtime/build`。计划使用当前同一检出的成功 Windows 构建回执，并核对其源码和 APK 摘要。
 
-实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`。最后两项编制 OS instrumentation fixture APK。构建核验实际 APK 的 `minSdkVersion=30`、`targetSdkVersion=35`、instrumentation 身份及 x86_64／arm64-v8a NDK 库，且核对宿主 AAR 未包含该探针。设备入口在安装前用固定 SDK 的 `aapt2` 独立复核清单。
+实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`。最后两项编制 OS instrumentation fixture APK。构建核验实际 APK 的 `minSdkVersion=30`、`targetSdkVersion=36`、instrumentation 身份及 x86_64／arm64-v8a NDK 库，且核对宿主 AAR 未包含该探针。设备入口在安装前用固定 SDK 的 `aapt2` 独立复核清单。设备作业使用 API 35 x86_64 AVD，分别核对实际系统 API 和 APK 目标 API。
 
-GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产物检查。它核对 `GITHUB_SHA` 的干净检出，使用每次尝试的新 `RUNNER_TEMP` 目录、通过 SHA-256 核验的 Gradle 8.13、Temurin 21.0.10+7、Android Platform 35 revision 2、build-tools 35.0.0 和 NDK r28c。独立验证 Android 候选时，将包含 Android 工作流路径变更的准确提交推到 `test/android-host-*` 分支，回执绑定该次 push 的 `GITHUB_SHA`。回执和日志记录 AAR、JVM、lint 与双 ABI instrumentation 编译。设备验收仍走独立 Windows 原生设备入口。
+GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产物检查。它核对 `GITHUB_SHA` 的干净检出，使用每次尝试的新 `RUNNER_TEMP` 目录、通过 SHA-256 核验的 Gradle 8.13、Temurin 21.0.10+7、Android Platform 36 revision 2、Build Tools 35.0.0 和 NDK r28c。独立验证 Android 候选时，将包含 Android 工作流路径变更的准确提交推到 `test/android-host-*` 分支，回执绑定该次 push 的 `GITHUB_SHA`。回执和日志记录 AAR、JVM、lint 与双 ABI instrumentation 编译。设备验收仍走独立 Windows 原生设备入口。
 
 [Android 工作流](../.github/workflows/android.yml) 有单独的 Engine 编译任务。通过手动运行的 `build_engine` 选项启用，或把包含工作流关注路径变更的准确候选推送到 `test/android-engine-*`。任务先构建同检出的前端并运行可移植 FFI 测试，再调用 `ci-engine-build`。该入口增加 `--rust-bin`，要求安装 Rust 1.99.1 及 `x86_64-linux-android`、`aarch64-linux-android` 目标。状态根为本次独占的 `RUNNER_TEMP/weftext-android-engine-<run>-<attempt>`。入口绑定 NDK Clang、Cargo 锁定源与原前端资源，编译两份 Android API 30 ELF 动态库。它用 NDK 工具核两份库的架构及 `JNI_OnLoad`、`weftext_frozen_worker_v1`，再从 AAR 和 APK 读回原库摘要与测试用的样式、笔记模块字节。新 Cargo 缓存首次需要明确允许依赖下载。默认 OS 门禁保持原入口。
 

@@ -80,6 +80,31 @@ class AndroidEntryTests(unittest.TestCase):
             with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), self.assertRaisesRegex(ValueError, "GitHub-hosted"):
                 android.github_compile_state(str(attempt))
 
+    def test_compile_sdk_metadata_requires_platform_36_and_the_hosted_revision(self):
+        sdk = self.root / "sdk"
+        platform = sdk / "platforms/android-36"
+        build_tools = sdk / "build-tools/35.0.0/source.properties"
+        build_tools.parent.mkdir(parents=True)
+        build_tools.write_text("Pkg.Revision=35.0.0\n", encoding="utf-8")
+        (sdk / "platforms/android-35").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "Installed SDK Platform 36"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+        platform.mkdir()
+        (platform / "android.jar").touch()
+        properties = platform / "source.properties"
+        properties.write_text("AndroidVersion.ApiLevel=35\nPkg.Revision=2\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Actual SDK Platform 36"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+        properties.write_text("AndroidVersion.ApiLevel=36\nPkg.Revision=1\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Platform 36 revision 2"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+        properties.write_text("AndroidVersion.ApiLevel=36\nPkg.Revision=2\n", encoding="utf-8")
+        self.assertEqual(android.compile_sdk_info(sdk, runner, hosted=True),
+                         {"AndroidVersion.ApiLevel": "36", "Pkg.Revision": "2"})
+        build_tools.write_text("Pkg.Revision=36.0.0\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Build Tools 35.0.0"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+
     def test_local_host_gradle_home_requires_the_same_successful_standard_build(self):
         standard = self.root / "weftext-android-18-2"
         launcher = self.root / "weftext-android-local-host-18-2"
@@ -152,21 +177,21 @@ class AndroidEntryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact SHA256"):
             runner.validate_plan(plan, original_sha, allow_supervisor_files=True)
 
-    def test_aapt2_manifest_observation_requires_target_sdk_35(self):
+    def test_aapt2_manifest_observation_requires_target_sdk_36(self):
         aapt = '''  E: manifest (line=2)
     A: package="org.weftext.android.host.test" (Raw: "org.weftext.android.host.test")
       E: uses-sdk (line=5)
         A: http://schemas.android.com/apk/res/android:minSdkVersion(0x0101020c)=30
-        A: http://schemas.android.com/apk/res/android:targetSdkVersion(0x01010270)=35
+        A: http://schemas.android.com/apk/res/android:targetSdkVersion(0x01010270)=36
       E: instrumentation (line=11)
         A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.test.runner.AndroidJUnitRunner"
         A: http://schemas.android.com/apk/res/android:targetPackage(0x01010021)="org.weftext.android.host.test"
 '''
         expected = {"package": "org.weftext.android.host.test", "runner": "androidx.test.runner.AndroidJUnitRunner",
-                    "targetPackage": "org.weftext.android.host.test", "minSdkVersion": 30, "targetSdkVersion": 35}
+                    "targetPackage": "org.weftext.android.host.test", "minSdkVersion": 30, "targetSdkVersion": 36}
         runner._verify_dump(aapt, expected)
         with self.assertRaisesRegex(ValueError, "Manifest observation disagrees"):
-            runner._verify_dump(aapt.replace("=35", "=30"), expected)
+            runner._verify_dump(aapt.replace("=36", "=35"), expected)
 
     def test_native_probe_artifact_roles_verify_both_elf_machines_and_exclude_aar(self):
         apk = self.root / "fixture.apk"
@@ -378,7 +403,7 @@ class AndroidEntryTests(unittest.TestCase):
                  prefix + "Sources": cargo_sources, prefix + "Native": expected, prefix + "ApkLibraries": libraries}
         launcher_manifest = {"package": "org.weftext.android.test", "targetPackage": "org.weftext.android",
                              "runner": "androidx.test.runner.AndroidJUnitRunner", "minSdkVersion": 30,
-                             "targetSdkVersion": 35}
+                             "targetSdkVersion": 36}
         if profile == storage_build.LOCAL_HOST:
             launcher = fixture / "launcher.apk"
             production = storage_build.APPLICATION
@@ -432,10 +457,12 @@ class AndroidEntryTests(unittest.TestCase):
 
     def test_launcher_runtime_binds_activity_evidence_to_the_installed_target_uid(self):
         badging = ("package: name='org.weftext.android' versionCode='1'\n"
-                   "minSdkVersion:'30'\ntargetSdkVersion:'35'\n"
+                   "minSdkVersion:'30'\ntargetSdkVersion:'36'\n"
                    "launchable-activity: name='org.weftext.android.MainActivity' label='Weftext'\n"
                    "native-code: 'arm64-v8a' 'x86_64'")
         hosted_runner.verify_launcher_badging(badging)
+        with self.assertRaisesRegex(ValueError, "original APK must be"):
+            hosted_runner.verify_launcher_badging(badging.replace("targetSdkVersion:'36'", "targetSdkVersion:'35'"))
         for field in ("MainActivity", "targetSdkVersion", "org.weftext.android"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "original APK must be"):
                 hosted_runner.verify_launcher_badging(badging.replace(field, "other"))

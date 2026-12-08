@@ -154,7 +154,7 @@ def verify_launcher_badging(text: str) -> None:
     architectures = re.findall(r"(?m)^native-code:\s*(.+)$", text)
     if (re.findall(r"(?m)^package: name='([^']+)'", text) != [LAUNCHER_PACKAGE]
             or re.findall(r"(?m)^minSdkVersion:'([^']+)'", text) != ["30"]
-            or re.findall(r"(?m)^targetSdkVersion:'([^']+)'", text) != ["35"]
+            or re.findall(r"(?m)^targetSdkVersion:'([^']+)'", text) != ["36"]
             or re.findall(r"(?m)^launchable-activity: name='([^']+)'", text) != [LAUNCHER_PACKAGE + ".MainActivity"]
             or len(architectures) != 1 or set(re.findall(r"'([^']+)'", architectures[0])) != {"arm64-v8a", "x86_64"}
             or re.search(r"(?m)^instrumentation:", text)):

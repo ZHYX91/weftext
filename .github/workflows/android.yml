@@ -88,7 +88,7 @@ jobs:
           cp -a "$ANDROID_HOME/licenses" "$tools/sdk/licenses"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" --sdk_root="$tools/sdk" --channel=0 --install \
-            'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' </dev/null
+            'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358' </dev/null
           archive="$tools/gradle-8.13-bin.zip"
           curl --fail --silent --show-error --location --retry 2 \
             https://services.gradle.org/distributions/gradle-8.13-bin.zip --output "$archive"

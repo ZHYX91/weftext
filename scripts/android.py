@@ -354,6 +354,19 @@ def application_roles(run: Path) -> dict:
             for role, path in roles.items()}
 
 
+def compile_sdk_info(sdk: Path, module, *, hosted: bool) -> dict[str, str]:
+    platform = sdk / "platforms/android-36"
+    build_tools = sdk / "build-tools/35.0.0/source.properties"
+    if not all(path.is_file() for path in (platform / "android.jar", platform / "source.properties", build_tools)):
+        raise ValueError("Installed SDK Platform 36 and Build Tools 35.0.0 are required")
+    info = module._properties(platform / "source.properties")
+    if info.get("AndroidVersion.ApiLevel") != "36" or module._properties(build_tools).get("Pkg.Revision") != "35.0.0":
+        raise ValueError("Actual SDK Platform 36 and Build Tools 35.0.0 metadata are required")
+    if hosted and info.get("Pkg.Revision") != "2":
+        raise ValueError("Hosted compile requires SDK Platform 36 revision 2")
+    return info
+
+
 def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str = "host") -> int:
     engine = profile == "engine"
     example_builder = device_module("storage_build") if profile in ("storage", "local-host") else None
@@ -380,22 +393,17 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
     if not clang.is_file() or module._properties(ndk / "source.properties").get("Pkg.Revision") != NDK_REVISION:
         raise ValueError(f"Installed NDK {NDK_REVISION} with the selected host Clang is required")
     gradle_binary = gradle / "bin" / gradle_leaf
-    sdk_platform = sdk / "platforms/android-35"
-    sdk_build_tools = sdk / "build-tools/35.0.0"
-    required = [gradle_binary, gradle / f"lib/gradle-launcher-{GRADLE_VERSION}.jar", sdk_platform / "android.jar",
-                sdk_build_tools / "source.properties", java / f"bin/java{suffix}"]
+    required = [gradle_binary, gradle / f"lib/gradle-launcher-{GRADLE_VERSION}.jar", java / f"bin/java{suffix}"]
     if not all(path.is_file() for path in required):
-        raise ValueError("Pinned Gradle 8.13, SDK 35/build-tools 35.0.0 and JDK are required; no auto-install")
-    platform_info = module._properties(sdk_platform / "source.properties")
+        raise ValueError("Pinned Gradle 8.13 and JDK are required")
+    platform_info = compile_sdk_info(sdk, module, hosted=hosted)
     java_release = module._properties(java / "release")
-    if (platform_info.get("AndroidVersion.ApiLevel") != "35" or
-            module._properties(sdk_build_tools / "source.properties").get("Pkg.Revision") != "35.0.0" or
-            java_release.get("JAVA_VERSION", "").strip('"').split(".")[0] != "21"):
-        raise ValueError("Actual SDK API 35/build-tools 35.0.0 and JDK 21 metadata are required")
+    if java_release.get("JAVA_VERSION", "").strip('"').split(".")[0] != "21":
+        raise ValueError("Actual JDK 21 metadata is required")
     if hosted:
         runtime_version = java_release.get("JAVA_RUNTIME_VERSION", "").strip('"').removesuffix("-LTS")
-        if runtime_version != HOSTED_JAVA_VERSION or platform_info.get("Pkg.Revision") != "2":
-            raise ValueError("Hosted compile requires the pinned JDK and SDK Platform 35 revision 2")
+        if runtime_version != HOSTED_JAVA_VERSION:
+            raise ValueError("Hosted compile requires the pinned JDK")
         state.mkdir(exist_ok=False)
     else:
         state = windows_build_state(module, workspace, arguments.state_root)
