@@ -8,6 +8,8 @@ translation_status: synced
 
 # Android native host
 
+The Android workflow runs the selected build for pushes to `test/android-engine-*` and `test/android-storage-capability-*`. General Android checks run on the default branch, pull requests, and host candidates.
+
 `platforms/android/host` is the Kotlin and system WebView host library. The separate `:engine` module connects isolated JNI execution to the shared Engine. The `weftext-android-local-host-ffi` adapter lets the composition library bind an Activity to its already-admitted Rust `NativeLocalHost`. Its initial contract offers only `Capabilities`. The host revokes delivery when the originating native binding or Activity surface retires. Android still needs a qualified production profile, application integration and device acceptance for offline editing. AAR compilation and library tests establish their own scope.
 
 The opt-in `android-settled-read` admission opens the same Core over a fixed private profile held by original Android descriptors. It requires the existing profile, empty journal, private directories and exact instance lock. It checks them without creating or converting a profile, then exposes only the reduced Capabilities response. Document opening, recovery and authored changes require separate qualified lifecycle support.

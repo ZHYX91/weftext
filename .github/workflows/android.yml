@@ -53,6 +53,10 @@ concurrency:
 jobs:
   android-host-compile:
     name: AAR, lint, JVM tests and two-ABI instrumentation compile
+    if: >-
+      github.event_name != 'push' ||
+      (!startsWith(github.ref, 'refs/heads/test/android-engine-') &&
+       !startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-'))) && 215 || 45 }}
     outputs:

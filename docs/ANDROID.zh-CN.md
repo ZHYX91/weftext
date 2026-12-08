@@ -7,6 +7,8 @@ translation_status: source
 
 # Android 原生宿主
 
+Android 工作流在 `test/android-engine-*` 和 `test/android-storage-capability-*` 的推送上运行对应的专项构建。主线、草稿评审和普通宿主候选继续执行通用 Android 检查。
+
 `platforms/android/host` 是 Kotlin／系统 WebView 的原生宿主库。单独的 `:engine` 模块连接共同 Engine 的隔离 JNI 执行。`weftext-android-local-host-ffi` 让组合库把 Activity 绑定到自己已接纳的 Rust `NativeLocalHost`。初始合同仅提供 `Capabilities`。原绑定或 Activity 表面退役时，宿主撤销交付。Android 离线编辑仍须接齐已核验的生产 profile、应用入口和设备验收。AAR 编译和库测试各自证明其覆盖范围。
 
 可选的 `android-settled-read` 准入使用 Android 原描述符持有固定私有 profile，并打开同一个 Core。它要求已有 profile、空日志、私有目录和准确实例锁，核验时不创建或转换 profile，随后只提供缩减的 Capabilities 返回。打开文档、恢复和作者变更仍须各自接通已核验的生命周期。
