@@ -13,12 +13,14 @@ import { RelationshipGraphView } from "./relationship-graph-view";
 import { HeadingStructureView } from "./heading-structure-view";
 import type { StructureHeading } from "./heading-structure-state";
 import { linkResultFilter, type VisibleLinkRow } from "./link-result-filter";
+import { savedOccurrenceRange, showSavedSourcePreview } from "./source-side-preview";
 export interface HostedKnowledgeLinksHost {
     context(): HostedLinksContext | null;
     identity(): HostedLinksIdentity | null;
     flush(): Promise<void>;
     apply(patches: SourcePatch[], basis: EmbeddedQueryBasis, event: string): Promise<void>;
     navigate(reference: string): Promise<void>;
+    readBacklinkSource?(node: HostedLinksNode, accepts: () => boolean): Promise<{ title: string; source: string } | undefined>;
     select(from: number, to: number): void;
     revealRendered?(heading: StructureHeading): boolean;
     authorizationChanged(message: UiText, identity: {
@@ -36,6 +38,7 @@ export class HostedKnowledgeLinks {
     private stale = false;
     private composing = false;
     private deferredPaint = false;
+    private sourcePreview?: { retire?: () => void };
     private controller?: AbortController;
     private profile?: HostedLinksProfile;
     private captured?: HostedLinksContext;
@@ -76,7 +79,7 @@ export class HostedKnowledgeLinks {
     private readonly content = ui("div");
     private readonly message = ui("p", "hint");
     private readonly refresh = action(uiMessage("hostedLinks.readLinksMentions"), () => this.run(() => this.read()));
-    private readonly stop = action(uiMessage("hostedLinks.stopWaitingForScan"), () => { this.epoch++; this.controller?.abort(); this.controller = undefined; this.busy = false; this.profile = undefined; this.content.replaceChildren(); this.refresh.disabled = false; this.stop.disabled = true; setUiText(this.message, uiMessage("hostedLinks.scanWaitStopped")); });
+    private readonly stop = action(uiMessage("hostedLinks.stopWaitingForScan"), () => { this.retireSourcePreview(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.busy = false; this.profile = undefined; this.content.replaceChildren(); this.refresh.disabled = false; this.stop.disabled = true; setUiText(this.message, uiMessage("hostedLinks.scanWaitStopped")); });
     constructor(private readonly host: HTMLElement, private readonly request: HostedJsonRequest, private readonly owner: HostedKnowledgeLinksHost) {
         this.clear();
         host.addEventListener("compositionstart", () => { this.composing = true; });
@@ -88,7 +91,7 @@ export class HostedKnowledgeLinks {
             }
         });
     }
-    clear(): void { this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.linkQuery = ""; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
+    clear(): void { this.retireSourcePreview(); this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.linkQuery = ""; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
     connect(): void { this.clear(); this.documentChanged(); }
     async showStructure(kind: "graph" | "headings"): Promise<void> {
         if (!this.profile)
@@ -101,6 +104,7 @@ export class HostedKnowledgeLinks {
         }
     }
     documentChanged(): void {
+        this.retireSourcePreview();
         this.linkQuery = "";
         if (this.viewSession !== (this.owner.context()?.sessionId ?? "")) {
             this.viewSession = this.owner.context()?.sessionId ?? "";
@@ -126,7 +130,7 @@ export class HostedKnowledgeLinks {
     }
     environmentChanged(): void { this.documentChanged(); }
     private async run(work: () => Promise<void>): Promise<void> {
-        if (this.busy)
+        if (this.busy || this.sourcePreview)
             return;
         this.busy = true;
         const epoch = this.epoch;
@@ -268,6 +272,38 @@ export class HostedKnowledgeLinks {
                     await this.owner.navigate(resolution.reference!);
             })));
     }
+    private retireSourcePreview(): void {
+        const preview = this.sourcePreview;
+        this.sourcePreview = undefined;
+        preview?.retire?.();
+    }
+    private async previewSource(edge: HostedLinksEdge, trigger: HTMLButtonElement): Promise<void> {
+        if (this.busy || this.sourcePreview || !edge.source.canOpen || !this.owner.readBacklinkSource) return;
+        const preview: { retire?: () => void } = {};
+        this.sourcePreview = preview;
+        trigger.setAttribute("aria-busy", "true");
+        let accepts = () => this.sourcePreview === preview && trigger.isConnected;
+        try {
+            const { context, epoch, profile } = this.current();
+            accepts = () => this.sourcePreview === preview && trigger.isConnected && !trigger.closest("[hidden]")
+                && this.profile === profile && this.accepts(context, epoch) && sameHostedLinksIdentity(context, this.owner.identity());
+            if (!await this.audience(context, epoch) || !accepts()) return;
+            const opened = await this.owner.readBacklinkSource(edge.source, accepts);
+            if (!opened || !accepts()) return;
+            const range = edge.sourceHash && edge.raw && await nodeSourceHash(opened.source) === edge.sourceHash
+                ? savedOccurrenceRange(opened.source, edge.occurrence, edge.raw) : undefined;
+            if (!accepts() || !await this.audience(context, epoch) || !accepts()) return;
+            const title = displayMessage("knowledge.backlinkSourceTitle", { p0: uiDisplayParameter(opened.title) });
+            const dialog = showSavedSourcePreview(title, uiMessage("knowledge.backlinkSourceLocationUnavailable"), opened.source, range, trigger);
+            preview.retire = dialog.retire;
+            await dialog.result;
+        } catch (error) {
+            if (accepts()) setUiText(this.message, error instanceof Error ? errorUiText(error) : uiMessage("knowledge.backlinkSourceUnavailable"));
+        } finally {
+            trigger.removeAttribute("aria-busy");
+            if (this.sourcePreview === preview) this.sourcePreview = undefined;
+        }
+    }
     private edge(edge: HostedLinksEdge, outgoing: boolean): HTMLElement {
         const row = ui("div", "query-result-row");
         row.append(ui("p", "", outgoing ? edge.occurrence.target : `${edge.source.title} · ${edge.occurrence.target}`));
@@ -280,6 +316,10 @@ export class HostedKnowledgeLinks {
             }));
             open.disabled = !edge.source.canOpen;
             row.append(open);
+            if (edge.source.canOpen && this.owner.readBacklinkSource) {
+                const preview = action(uiMessage("common.previewSourceAtSide"), () => this.previewSource(edge, preview));
+                row.append(preview);
+            }
             return row;
         }
         row.append(action(uiMessage("hostedLinks.selectSourceOccurrence"), () => this.run(async () => { this.current(); this.owner.select(edge.occurrence.utf16From, edge.occurrence.utf16To); })));

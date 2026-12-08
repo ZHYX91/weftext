@@ -52,6 +52,7 @@ import { decodeProcessingDocument } from "./processing-settings-panel";
 import type { StructureReceipt, StructureRequest } from "./hosted-structure-state";
 import { nodeFragmentOrigin, nodeReferenceParts, nodeSourceHash, nodeTargetDraft, sameHostedNodeAudience, type HostedNodeAudience, type HostedNodeBasis, type HostedNodeFragmentResult, type HostedNodeResolution } from "./hosted-navigation-state";
 import type { HostedQueryRow } from "./hosted-query-state";
+import type { HostedLinksNode } from "./hosted-knowledge-links-state";
 import { LazyRecognitionPanel } from "./lazy-recognition-panel";
 import { bindHostedDraftReference, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft, type HostedDocument as Doc } from "./hosted-state";
 // Only an actual install establishes adoption of the reviewed recovery primary.
@@ -630,6 +631,7 @@ async function refreshOpenSession() {
         if (error instanceof HostedError && error.http === 410 && error.code === "sessionExpired") {
             expiredSessionId = selected.sessionId;
             compareRequired = true;
+            knowledgeAuthorChanged();
             clearTimeout(draftTimer);
             try {
                 retain();
@@ -666,6 +668,7 @@ const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJs
     flush: async () => { await source.historyBasis(true); },
     apply: async (patches, basis, event) => { retain(); await source.applyQueryPatches(patches, basis, event); },
     navigate: reference => reference.startsWith("weftext-resource://") ? navigateResource(reference) : navigateReference(reference),
+    readBacklinkSource: readHostedBacklinkSource,
     select: (from, to) => source.selectSourceRange(from, to),
     revealRendered: heading => source.revealRendered(heading.key, heading),
     authorizationChanged: (message, current) => { clearDisplay(message); void confirmIdentity({ ...identity!, ...current }).catch(error => status(errorUiText(error))); },
@@ -1011,7 +1014,38 @@ async function navigateReference(reference: string) {
             await closeOwnedSession(staged.sessionId, captured);
     }
 }
-/** Read only the staged session. No producer, draft or visible owner is changed. */
+async function readHostedBacklinkSource(target: HostedLinksNode, accepts: () => boolean): Promise<{ title: string; source: string } | undefined> {
+    const captured = sessionAudience(), originSession = doc?.sessionId;
+    const current = () => doc?.sessionId === originSession && sessionAudienceCurrent(captured) && accepts();
+    const unavailable = () => new UiError(uiMessage("knowledge.backlinkSourceUnavailable"));
+    if (!current()) return;
+    const { workspaceId, nodeId } = target.nodeRef;
+    if (!target.canOpen || !target.resource || !workspaceId || !nodeId || target.reference !== `weftext-node://${workspaceId}/${nodeId}`)
+        throw unavailable();
+    const resolved = await requestJson<HostedNodeResolution & { readOnly: boolean; nodeRef: HostedLinksNode["nodeRef"] }>(
+        "navigation/resolve", { reference: target.reference }, { policy: "scoped" },
+    );
+    if (!current()) return;
+    if (!resolved || resolved.readOnly !== true || resolved.canOpen !== true || resolved.resource !== target.resource
+        || resolved.reference !== target.reference || resolved.nodeRef?.workspaceId !== workspaceId || resolved.nodeRef?.nodeId !== nodeId)
+        throw unavailable();
+    const staged = await requestJson<Doc>("open", { resource: resolved.resource }, { policy: "scoped" });
+    try {
+        if (!current()) return;
+        if (typeof staged?.sessionId !== "string" || !staged.sessionId || staged.sessionId === originSession
+            || staged.resource !== target.resource || staged.rights?.read !== true
+            || typeof staged.source !== "string" || typeof staged.title !== "string")
+            throw unavailable();
+        const reference = await readDocumentReference(staged);
+        if (!current()) return;
+        if (reference !== target.reference) throw unavailable();
+        return { title: staged.title, source: staged.source };
+    } finally {
+        if (typeof staged?.sessionId === "string" && staged.sessionId && staged.sessionId !== originSession && staged.sessionId !== doc?.sessionId)
+            await closeOwnedSession(staged.sessionId, captured).catch(error => { if (current()) throw error; });
+    }
+}
+
 async function openQueryResource(resource: string) {
     const epoch = requestEpoch;
     await source.flush();

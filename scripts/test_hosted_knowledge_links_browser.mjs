@@ -34,6 +34,17 @@ async function waitSource(source, resource = 'Shared', target = page) { await ta
 const panel = (target = page) => target.locator('#knowledge-links');
 function outgoing(target = page) { return panel(target).locator('section').filter({ has: target.getByRole('heading', { name: '出链', exact: true }) }); }
 function authoredRow(address, target = page) { return outgoing(target).locator('.query-result-row').filter({ has: target.getByText(address, { exact: true }) }); }
+function backlinkPreview(target) {
+  const backlinks = panel(target).locator('section').filter({has: target.getByRole('heading', {name:'稳定 ID 反链',exact:true})});
+  return backlinks.getByRole('button', {name:'在侧边查看来源',exact:true});
+}
+function sourceSide(target) { return target.getByRole('dialog', {name:'反链来源 · Other',exact:true}); }
+function editorState(target) {
+  return target.locator('#source .cm-content').evaluate(element => {
+    const { doc, selection } = element.cmTile.root.view.state;
+    return { source:doc.toString(), selection:selection.main.toJSON() };
+  });
+}
 async function sourceIdle(target = page) { const rendered = response(target, r => r.url().endsWith('/api/hosted/editor/render') && r.status() === 200); await workspaceCommand(target, 'view', '更新写作预览'); await rendered; await target.waitForFunction(() => document.querySelector('#source [role="status"]')?.textContent === '预览对应当前草稿；编辑仍须明确保存。'); }
 async function readLinksAction(target = page) { await workspaceCommand(target, 'knowledge', '知识链接'); await panel(target).getByRole('button', { name: '读取链接与潜在提及', exact: true }).click(); }
 async function readLinks(target = page) { await sourceIdle(target); const received = response(target, r => r.url().endsWith('/api/hosted/knowledge-links/read')); await readLinksAction(target); const reply = await received; assert.equal(reply.status(), 200, await reply.text()); const profile = await reply.json(); await writeFile(path.join(out, `links-profile-${Date.now()}.json`), JSON.stringify(profile, null, 2)); await panel(target).getByRole('heading', { name: '潜在提及', exact: true }).waitFor(); return profile; }
@@ -80,6 +91,62 @@ try {
   await readLinks(); const modalRevoke = held('**/api/hosted/me', {before:true, statuses:[401,410]}); await page.route(modalRevoke.pattern,modalRevoke.handler); await readLinksAction(); await modalRevoke.observed;
   await panel().getByRole('region',{name:'关系诊断',exact:true}).getByRole('button',{name:/^忽略该笔记中指向同一地址的问题/}).first().click(); await page.getByRole('dialog',{name:'个人关系规则预览',exact:true}).waitFor();
   await policy(users=>{users.reader.enabled=false;}); await release(modalRevoke); await page.getByRole('button',{name:'连接',exact:true}).waitFor(); assert.equal(await page.getByRole('dialog',{name:'个人关系规则预览',exact:true}).count(),0); await passed('revoking the actor while a personal-rule preview is open removes its protected titles, scope and controls without saving a rule');
+
+  await connected(observer, 'alice'); await author('Shared', observer);
+  const authorSource = observer.locator('#source .cm-content');
+  await authorSource.press('ControlOrMeta+End'); await observer.keyboard.insertText('\nSIDE_DRAFT_RETAINS_ORIGINAL_WRITER');
+  await observer.waitForFunction(() => document.querySelector('#source .cm-content').cmTile.root.view.state.doc.toString().includes('SIDE_DRAFT_RETAINS_ORIGINAL_WRITER'));
+  const backlinks = await readLinks(observer), beforeSide = await editorState(observer);
+  const edge = backlinks.links.incomingId[0], trigger = backlinkPreview(observer), side = sourceSide(observer);
+  let previewSessionId;
+  const openedSource = response(observer, r => r.url().endsWith('/api/hosted/open') && r.request().postDataJSON()?.resource === 'Other')
+    .then(async reply => { assert.equal(reply.status(), 200); const opened = await reply.json(); previewSessionId = opened.sessionId; return opened; });
+  const releasedSource = response(observer, r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === previewSessionId);
+  await trigger.press('Enter'); await side.waitFor();
+  const independent = await openedSource, released = await releasedSource;
+  assert.notEqual(independent.sessionId, backlinks.basis.sessionId);
+  assert.equal(independent.rights.read, true); assert.equal(independent.rights.write, false);
+  assert.equal(released.status(), 200); assert.equal(released.request().postDataJSON().sessionId, independent.sessionId);
+  assert.equal(await side.locator('pre').textContent(), fixture.sources.Other);
+  const marked = side.locator('pre mark');
+  assert.equal(await marked.textContent(), edge.raw);
+  assert.ok([edge.occurrence.utf16From, edge.occurrence.utf16From - 1].includes(await marked.evaluate(mark => mark.previousSibling.textContent.length)));
+  assert.deepEqual(await editorState(observer), beforeSide);
+  await observer.screenshot({path:path.join(out, 'authorized-backlink-side.png'),fullPage:true});
+  await observer.keyboard.press('Escape'); await side.waitFor({state:'detached'});
+  assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
+  assert.deepEqual(await editorState(observer), beforeSide);
+  assert.equal((await readLinks(observer)).basis.sessionId, backlinks.basis.sessionId);
+  await passed('an ordinary backlink reads and releases its independently authorized read-only source, marks the exact raw occurrence, and returns to the original result with the primary author draft, selection and session preserved');
+
+  const grantReader = users => { users.reader.enabled = true; users.reader.grants.Other = {read:true,write:false}; };
+  const revokeReaderSource = users => { delete users.reader.grants.Other; };
+  await policy(grantReader); await connected(page, 'reader'); await author(); await readLinks();
+  await backlinkPreview(page).click(); const readerSide = sourceSide(page); await readerSide.waitFor();
+  const renderedSide = await readerSide.elementHandle();
+  await policy(revokeReaderSource);
+  await readerSide.waitFor({state:'detached'});
+  assert.equal(await renderedSide.evaluate(dialog => dialog.textContent), '');
+  assert.deepEqual(await editorState(observer), beforeSide);
+  await click('全部文档'); await author(); const afterRevoke = await readLinks();
+  assert.equal(afterRevoke.links.incomingId.length, 0);
+  assert.equal(await backlinkPreview(page).count(), 0);
+  await passed('the existing hosted authorization observer removes an already-visible source preview when an administrator revokes that exact source; the separate authorized actor keeps the original author Draft');
+
+  await policy(grantReader); await page.reload(); await ready(); await author(); await readLinks();
+  const oldSource = held('**/api/hosted/open', {predicate: request => request.postDataJSON()?.resource === 'Other'});
+  await page.route(oldSource.pattern, oldSource.handler);
+  await backlinkPreview(page).click(); const stagedBeforeRevoke = await oldSource.observed;
+  assert.equal(stagedBeforeRevoke.body.source, fixture.sources.Other);
+  const lateClose = response(page, r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === stagedBeforeRevoke.body.sessionId);
+  await policy(revokeReaderSource);
+  await page.waitForFunction(() => !document.querySelector('#source .cm-content'));
+  await release(oldSource);
+  assert.equal((await lateClose).status(), 410, 'The old actor session was already retired by the Core policy transition');
+  assert.equal(await readerSide.count(), 0);
+  await click('全部文档'); await author(); await readLinks();
+  assert.equal(await backlinkPreview(page).count(), 0);
+  await passed('a source response authorized before revocation cannot reappear after the old audience retires, and cleanup uses its original temporary session');
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
 finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }
