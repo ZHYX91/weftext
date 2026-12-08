@@ -29,6 +29,7 @@ pkg-config --exists 'gtk4 >= 4.14' 'glib-2.0 >= 2.74' 'webkitgtk-6.0 >= 2.48' \
   'webkitgtk-web-process-extension-6.0 >= 2.48' gmodule-2.0
 npm --prefix app ci --ignore-scripts
 npm --prefix app run build
+mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"
 mkdir -- "$output/web-process-extensions"
 
