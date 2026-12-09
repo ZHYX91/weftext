@@ -14,6 +14,8 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
     private var closing = false
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
+    private enum CloseTrigger: String { case button, background }
+
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let controller = UIViewController()
@@ -50,12 +52,12 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
         backgroundTask = application.beginBackgroundTask(withName: "Close Weftext profile") { [weak self] in
             Task { @MainActor in self?.endBackgroundTask() }
         }
-        closeProfile()
+        closeProfile(trigger: .background)
     }
 
     @objc private func toggleProfile() {
         if owner == nil { startProfile() }
-        else { closeProfile() }
+        else { closeProfile(trigger: .button) }
     }
 
     private func startProfile() {
@@ -161,7 +163,7 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
             && view.window === window && !view.isHidden && !view.bounds.isEmpty
     }
 
-    private func closeProfile() {
+    private func closeProfile(trigger: CloseTrigger) {
         guard let owner, !closing else { return }
         closing = true
         startup?.cancel()
@@ -171,10 +173,11 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
             if owner.privateAuthorOperation != nil {
                 // UIKit's button and background closure both require the
                 // current WebKit author cut before detaching its delivery.
-                guard let surface, let receipt = await surface.confirmAuthorClose() else {
+                var rejection: NativeWebSurface.AuthorCloseRejection = .surfaceUnavailable
+                guard let surface, let receipt = await surface.confirmAuthorClose(onRejection: { rejection = $0 }) else {
                     closing = false
                     action.isEnabled = true
-                    reportFailure("authorCloseUnconfirmed")
+                    reportFailure("authorCloseUnconfirmed", closeStage: rejection, closeTrigger: trigger)
                     endBackgroundTask()
                     return
                 }
@@ -230,10 +233,14 @@ final class WeftextApplication: UIResponder, UIApplicationDelegate {
         NSLocalizedString(key, comment: "iOS local profile")
     }
 
-    private func reportFailure(_ reason: String) {
-        NSLog("Weftext could not open the local profile page: %@", reason)
+    private func reportFailure(_ reason: String, closeStage: NativeWebSurface.AuthorCloseRejection? = nil,
+                               closeTrigger: CloseTrigger? = nil) {
+        NSLog("Weftext local profile failure: %@", reason)
         #if WEFTEXT_IOS_APP_QUALIFICATION
-        IOSApplicationQualification.report("failure", ["reason": reason])
+        var facts = ["reason": reason]
+        if let closeStage { facts["closeStage"] = closeStage.rawValue }
+        if let closeTrigger { facts["closeTrigger"] = closeTrigger.rawValue }
+        IOSApplicationQualification.report("failure", facts)
         #endif
     }
 }

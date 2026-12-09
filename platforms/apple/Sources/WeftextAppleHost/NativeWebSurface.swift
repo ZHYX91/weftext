@@ -282,39 +282,79 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
         }
     }
 
+    public enum AuthorCloseRejection: String {
+        case surfaceUnavailable
+        case prepareControlUnavailable
+        case prepareBlocked
+        case ownerProofUnavailable
+        case ownerProofInvalid
+        case preparedReceiptMissing
+        case prepareRevisionMissing
+        case freezeControlUnavailable
+        case freezeBlocked
+        case freezeRevisionChanged
+        case ownershipChanged
+        case ownerRetirementRefused
+    }
+
     private final class AuthorCloseAttempt {
         let id = UUID().uuidString.lowercased()
         var preparing = false
+        var prepareRejection: AuthorCloseRejection?
         var receipt: Data?
     }
 
     /// Called while the actual toolkit window is still visible. The original
     /// frontend flushes and freezes its real editor before Rust retires it.
-    public func confirmAuthorClose() async -> Data? {
+    public func confirmAuthorClose(
+        onRejection: ((AuthorCloseRejection) -> Void)? = nil
+    ) async -> Data? {
         guard loadState == .finished, webView.url == AppleAppOrigin.entry,
               let document = ownerDocument, let endpoint = document.authorClose,
-              authorAttempt == nil else { return nil }
+              authorAttempt == nil else {
+            onRejection?(.surfaceUnavailable)
+            return nil
+        }
         let attempt = AuthorCloseAttempt()
         authorAttempt = attempt
         let binding = document.localContract.binding
-        var request = ["closeAttemptId": attempt.id, "surfaceId": binding.surfaceId, "surfaceEpoch": binding.surfaceEpoch]
+        let identity = ["closeAttemptId": attempt.id, "surfaceId": binding.surfaceId, "surfaceEpoch": binding.surfaceEpoch]
         defer { if authorAttempt === attempt { authorAttempt = nil } }
-        request["type"] = "prepare-close"
-        if let prepared = await authorControl(request, document: document),
-           prepared["type"] as? String == "close-prepared", let receipt = attempt.receipt,
-           let editRevision = prepared["surfaceEditRevision"] as? Int {
-            request["type"] = "commit-close"
-            if let frozen = await authorControl(request, document: document),
-               frozen["type"] as? String == "close-frozen",
-               frozen["surfaceEditRevision"] as? Int == editRevision,
-               ownerDocument === document, authorAttempt === attempt,
-               await endpoint.retire() {
-                return receipt
-            }
+
+        @MainActor func reject(_ reason: AuthorCloseRejection) async -> Data? {
+            var request = identity
+            request["type"] = "close-cancelled"
+            _ = await authorControl(request, document: document)
+            onRejection?(reason)
+            return nil
         }
-        request["type"] = "close-cancelled"
-        _ = await authorControl(request, document: document)
-        return nil
+
+        var request = identity
+        request["type"] = "prepare-close"
+        guard let prepared = await authorControl(request, document: document) else {
+            return await reject(attempt.prepareRejection ?? .prepareControlUnavailable)
+        }
+        guard prepared["type"] as? String == "close-prepared" else {
+            return await reject(attempt.prepareRejection ?? .prepareBlocked)
+        }
+        guard let receipt = attempt.receipt else { return await reject(.preparedReceiptMissing) }
+        guard let revision = prepared["surfaceEditRevision"] as? Int else {
+            return await reject(.prepareRevisionMissing)
+        }
+
+        request["type"] = "commit-close"
+        guard let frozen = await authorControl(request, document: document) else {
+            return await reject(.freezeControlUnavailable)
+        }
+        guard frozen["type"] as? String == "close-frozen" else { return await reject(.freezeBlocked) }
+        guard frozen["surfaceEditRevision"] as? Int == revision else {
+            return await reject(.freezeRevisionChanged)
+        }
+        guard ownerDocument === document, authorAttempt === attempt else {
+            return await reject(.ownershipChanged)
+        }
+        guard await endpoint.retire() else { return await reject(.ownerRetirementRefused) }
+        return receipt
     }
 
     private func authorControl(_ request: [String: String], document: any AppleHostDocument) async -> [String: Any]? {
@@ -370,7 +410,13 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
                 reply(nil, AppleHostFailure.retiredSurface.rawValue)
                 return
             }
-            guard let result, let receipt = try? JSONSerialization.jsonObject(with: result) as? [String: Any] else {
+            guard let result else {
+                attempt.prepareRejection = .ownerProofUnavailable
+                reply(nil, AppleHostFailure.unknownCall.rawValue)
+                return
+            }
+            guard let receipt = try? JSONSerialization.jsonObject(with: result) as? [String: Any] else {
+                attempt.prepareRejection = .ownerProofInvalid
                 reply(nil, AppleHostFailure.unknownCall.rawValue)
                 return
             }

@@ -178,6 +178,32 @@ def read_author_storage(profile: Path, operation: str, *, journal: bool) -> dict
     return evidence
 
 
+_AUTHOR_CLOSE_FAILURE_STAGES = frozenset({
+    "surfaceUnavailable", "prepareControlUnavailable", "prepareBlocked",
+    "ownerProofUnavailable", "ownerProofInvalid", "preparedReceiptMissing",
+    "prepareRevisionMissing", "freezeControlUnavailable", "freezeBlocked",
+    "freezeRevisionChanged", "ownershipChanged", "ownerRetirementRefused",
+})
+_AUTHOR_CLOSE_FAILURE_PHASES = (
+    "authorReady", "authorSaved", "authorDirty", "authorDrain", "authorReopened",
+    "authorReopenedDrain",
+)
+
+
+def author_close_failure_summary(value, phase):
+    if value.get("reason") != "authorCloseUnconfirmed":
+        return None
+    stage = value.get("closeStage")
+    if not isinstance(stage, str) or stage not in _AUTHOR_CLOSE_FAILURE_STAGES:
+        stage = "unclassified"
+    if phase not in _AUTHOR_CLOSE_FAILURE_PHASES:
+        phase = "unclassified"
+    trigger = value.get("closeTrigger")
+    if trigger not in ("button", "background"):
+        trigger = "unclassified"
+    return f"Original UIKit author close unconfirmed: phase={phase} trigger={trigger} stage={stage}"
+
+
 def run_application(run, base, udid, fixture, test_env, command, record):
     import fcntl
 
@@ -241,13 +267,22 @@ def run_application(run, base, udid, fixture, test_env, command, record):
                 observed["cleanupFailure"] = f"{type(failure).__name__}: {failure}"
                 if original_failure is None:
                     raise
+            finally:
+                if original_failure is not None and phase in ("privateAuthor", "privateAuthorReopen"):
+                    result = "gone" if observed.get("originalPidGone") else "unconfirmed"
+                    print(f"Original UIKit author process exit: phase={phase} pid={pid} result={result}", flush=True)
 
     def accept(nonce, event, expected, label=None):
         label = label or event
         value, raw = read_event(support, nonce, event, expected)
         if value["event"] == "failure":
+            summary = author_close_failure_summary(value, label)
+            if summary is not None:
+                print(summary, flush=True)
             with (evidence / (label + "-failure.json")).open("xb") as original:
                 original.write(raw)
+            if summary is not None:
+                raise ValueError("Original UIKit App reported authorCloseUnconfirmed")
             reason = value.get("reason")
             explanation = value.get("explanation")
             raise ValueError(f"Original UIKit App reported {reason}" + (f" ({explanation})" if explanation else ""))

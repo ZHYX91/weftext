@@ -8,7 +8,9 @@ import unittest
 from unittest.mock import patch
 
 from apple import build
-from apple_ios_application import build_application, read_event, verify_author_drain, verify_author_editor
+from apple_ios_application import (
+    author_close_failure_summary, build_application, read_event, verify_author_drain, verify_author_editor,
+)
 from apple_linked_simulator import CAPABILITIES, IDENTITIES, launch_pid, owned_container, qualify_application_receipt
 from apple_rust_bridge import compiled_object
 
@@ -91,6 +93,25 @@ class LinkedSimulatorEvidence(unittest.TestCase):
             verify_author_drain(event, "beta")
         with self.assertRaisesRegex(ValueError, "original close ACK"):
             verify_author_drain({"confirmed": True}, "gamma")
+
+    def test_uikit_author_close_transcript_only_carries_the_allowed_phase_and_stage(self):
+        failure = {"reason": "authorCloseUnconfirmed", "closeTrigger": "button", "closeStage": "ownerProofUnavailable",
+                   "source": "private text", "originalAckBase64": "original-ack", "explanation": "/private/path"}
+        self.assertEqual(
+            author_close_failure_summary(failure, "authorDrain"),
+            "Original UIKit author close unconfirmed: phase=authorDrain trigger=button stage=ownerProofUnavailable",
+        )
+        self.assertEqual(
+            author_close_failure_summary({**failure, "closeTrigger": "background",
+                                          "closeStage": "ownerRetirementRefused"}, "authorReopenedDrain"),
+            "Original UIKit author close unconfirmed: phase=authorReopenedDrain trigger=background stage=ownerRetirementRefused",
+        )
+        self.assertEqual(
+            author_close_failure_summary({**failure, "closeStage": {"source": "private text"},
+                                          "closeTrigger": "/private/path"}, "/private/path"),
+            "Original UIKit author close unconfirmed: phase=unclassified trigger=unclassified stage=unclassified",
+        )
+        self.assertIsNone(author_close_failure_summary({**failure, "reason": "navigationFailed"}, "authorDrain"))
 
     def test_uikit_product_receipt_requires_the_original_process_and_challenge(self):
         expected = {"pid": 742, "bundle": "org.weftext.qa.ios.fixture", "nonce": "current", "executable": "/original/Weftext"}

@@ -68,7 +68,7 @@ macOS App Sandbox 签名包含客户端出站能力，供系统 WebKit 初始化
 
 ### iOS 应用入口
 
-UIKit 入口从系统授予的 Application Support 目录打开同一种已结算资料库。无法打开合格的本机资料库时，窗口显示原因。资料库获接纳后，应用装载同批构建的 WebKit 资源，显示 iOS Core 原始 Capabilities 调用结果。关闭资料库会先撤销 WebKit 交付，再排空原所有者。[iOS Simulator 工作流](../.github/workflows/apple-simulator.yml) 可用 `ios_application` 或 `test/apple-simulator-product-*` 候选增跑这一检查。工作流保留宿主 XCTest 和已安装的链接夹具，再在同一台已核验设备上单独安装 UIKit 应用。验收回执须记录两个实际窗口、原导航和 Core 结果、租约拒绝、按钮关闭排空、原租约重取及原进程退出。真机安装和作者写入仍须分别验收。
+UIKit 入口从系统授予的 Application Support 目录打开同一种已结算资料库。无法打开合格的本机资料库时，窗口显示原因。资料库获接纳后，应用装载同批构建的 WebKit 资源，显示 iOS Core 原始 Capabilities 调用结果。关闭资料库会先撤销 WebKit 交付，再排空原所有者。[iOS Simulator 工作流](../.github/workflows/apple-simulator.yml) 可用 `ios_application` 或 `test/apple-simulator-product-*` 候选增跑这一检查。工作流保留宿主 XCTest 和已安装的链接夹具，再在同一台已核验设备上单独安装 UIKit 应用。验收回执须记录两个实际窗口、原导航和 Core 结果、租约拒绝、按钮关闭排空、原租约重取及原进程退出。真机安装和作者写入仍须分别验收。私有作者关闭失败时，原作业日志会在上传前记录验收阶段、按钮或后台触发、受限的关闭失败类别及原进程退出结果。原文件和原 ACK 继续由制品归档保全。
 
 Darwin／iOS 写入及恢复资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及分发安装仍须验收。外部 picker 或 bookmark 授予具体文件能力。Core 单独核定物理文件身份和事务后端。保留原件，导入和导出使用原操作记录。未交付能力不显示为可用。
 
