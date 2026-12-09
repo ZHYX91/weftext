@@ -1,6 +1,8 @@
 """Instrumentation-only runtime for the isolated GitHub-hosted Ubuntu job."""
 from __future__ import annotations
 
+import base64
+import binascii
 import errno
 import hashlib
 import json
@@ -294,6 +296,58 @@ def launcher_reopen_facts(report: dict, original: dict) -> dict:
             or type(observed["pid"]) is not int or observed["pid"] <= 1 or observed["pid"] == original["pid"]):
         raise ValueError("The launcher reopened a different original or did not use a new process")
     return observed
+
+
+def launcher_picker_evidence(output: str, state: Path, expected_uid: int) -> dict | None:
+    def values(key: str) -> list[str]:
+        prefix = f"INSTRUMENTATION_STATUS: {key}="
+        return [line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
+
+    readings = values("weftextAndroidPickerEvidence")
+    images = values("weftextAndroidPickerImage")
+    if not readings and not images:
+        return None
+    if len(readings) != 1 or len(readings[0]) > 64 * 1024 or len(images) > 1:
+        raise ValueError("Unexpected picker diagnostic count or size")
+    evidence = json.loads(readings[0])
+    if (not isinstance(evidence, dict) or evidence.get("package") != LAUNCHER_PACKAGE
+            or evidence.get("uid") != expected_uid or type(evidence.get("pid")) is not int
+            or evidence["pid"] <= 1):
+        raise ValueError("Picker evidence does not belong to the installed launcher")
+    name = evidence.get("expectedName", "")
+    media = re.fullmatch(r"content://media/external_primary/downloads/([1-9][0-9]*)",
+                         str(evidence.get("mediaStoreUri", "")))
+    if (not re.fullmatch(r"weftext-[0-9a-f]{12}\.typ", str(name)) or media is None
+            or evidence.get("documentId") != f"msf:{media[1]}"
+            or evidence.get("documentUri") != f"content://com.android.providers.downloads.documents/document/msf%3A{media[1]}"):
+        raise ValueError("Picker evidence does not identify the exact synthetic download")
+    if images:
+        if (evidence.get("activeWindowPackage") not in {"com.android.documentsui", "com.google.android.documentsui"}
+                or len(images[0]) > 128 * 1024 or not evidence.get("failure")):
+            raise ValueError("Picker picture is outside the synthetic failure scope")
+        try:
+            jpeg = base64.b64decode(images[0], validate=True)
+        except binascii.Error as exc:
+            raise ValueError("Picker picture is not valid base64") from exc
+        if not jpeg.startswith(b"\xff\xd8") or not jpeg.endswith(b"\xff\xd9") or len(jpeg) > 96 * 1024:
+            raise ValueError("Picker picture is not a bounded JPEG")
+        picture = state / "picker-failure.jpg"
+        with picture.open("xb") as file:
+            file.write(jpeg)
+        evidence["picture"] = {"name": picture.name, "bytes": len(jpeg), "sha256": hashlib.sha256(jpeg).hexdigest()}
+    return evidence
+
+
+def require_launcher_picker_grant(picker: dict | None, original: dict) -> None:
+    if (picker is None or picker.get("phase") != "verified" or picker.get("pid") != original["pid"]
+            or picker.get("displayName") != picker["expectedName"]
+            or type(picker.get("pending")) is not int or picker["pending"] != 0
+            or picker.get("relativePath") != "Download/" or picker.get("downloadsRootSelected") is not True
+            or picker.get("grantedBeforeSelection") is not False or picker.get("grantedAfterSelection") is not True
+            or picker.get("mediaStoreLength") != original["originalLength"]
+            or picker.get("mediaStoreSha256") != original["originalSha256"]
+            or picker.get("grantedSha256") != original["originalSha256"]):
+        raise ValueError("Picker grant or source bytes do not match the reopened original")
 
 
 def engine_worker_facts(report: dict) -> list[dict]:
@@ -712,8 +766,16 @@ def exercise_launcher(owner, fixture: Path, shared, evidence: dict) -> None:
         report = owner.adb_call("instrument-launcher", "shell", "am", "instrument", "-w", "-r", "-e", "class",
                                 LAUNCHER_TEST_CLASS + "#" + LAUNCHER_TEST_NAME,
                                 manifest["package"] + "/" + manifest["runner"], seconds=300)
+        picker = None
+        try:
+            picker = launcher_picker_evidence(report, owner.state, evidence["packageUid"])
+            if picker is not None:
+                evidence["pickerEvidence"] = picker
+        except (OSError, ValueError) as exc:
+            evidence["pickerEvidenceError"] = str(exc)
         evidence["tests"] = shared._instrumentation_events(report, LAUNCHER_TEST_CLASS, 1)
         evidence["activityObservation"] = launcher_facts(evidence["tests"], evidence["packageUid"])
+        require_launcher_picker_grant(picker, evidence["activityObservation"])
         owner.adb_call("stop-launcher", "shell", "am", "force-stop", "--user", "0", LAUNCHER_PACKAGE)
         processes = owner.adb_call("launcher-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
         if (not processes or processes[0].strip() != "PID"

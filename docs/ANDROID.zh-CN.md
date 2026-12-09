@@ -102,6 +102,8 @@ API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、�
 
 一次性 `:local-host` 测试包还通过 JNI 驱动 Rust 的 `AuthorSurface`，对系统私有无备份目录内一份合成 Typst 原稿验证草稿确认、有序保存和原操作号查询、关闭证明、所有者排空，以及新 Core 所有者重开原日志后恢复最新未保存草稿。设备回执单独记录作者链路，并绑定到原夹具进程和操作号。启动器包使用自身只读的 Kotlin／WebView 路径。
 
+独立的启动器测试在 Downloads 发布一份合成 Typst 文件，按 MediaStore URI 核对显示名和字节。经系统文件选择器选中后，它检查启动器已获得该 Downloads 文档 ID 的显式读取授权，再读回同样的字节。如果选稿失败且系统选择器仍处于前台，作业会保全可见的无障碍控件和有大小上限的画面。
+
 原两项仪器用例核对实际 JNI 注册与未获权句柄拒绝、同一所有者的 Capabilities 和一份私有原稿的只读 Open。回包必须包含准确原稿和原会话。其他路径或根、会话重开、Save、Draft 持久化都要拒绝，原稿与草稿证据须保全。`af10b16` 和 `87ad145` 通过了原两个用例。启动器门禁核对系统选稿、取消、准确保留 Unicode 和 CRLF、系统返回及新进程重开。API 35 AVD 的系统返回必须关闭原所有者，再次启动时由新所有者读取同一原稿。原进程退出后按实际应用 UID 核对原请求号、inode、长度和摘要。启动器门禁以自身完成回执为准。待验范围包括受管资料库设立、WebView、编辑、保存、系统输入法与真机。 [原集成验收](https://github.com/ZHYX91/weftext/actions/runs/47010117615) · [主线原用例](https://github.com/ZHYX91/weftext/actions/runs/48091247333)
 
 `device-plan --sdk ... --java-home ... --state-root ... --build-result <本次result.json>` 从成功构建的实际 APK 角色/摘要生成新独占计划，只预览。核过计划后，`device-run --plan <绝对plan路径> --plan-sha256 <准确摘要>` 才在同一 owned Job 中运行。系统镜像必须已经安装，AVD/Android 用户目录均为本次新路径，私有 ADB server 使用 5047、设备 console/ADB 使用 5580/5581；不连接系统 5037 或其他项目 AVD。纯 OS probe 不证明完整 App、Core 或真实 IME 已通过。

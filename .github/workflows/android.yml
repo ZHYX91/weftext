@@ -379,6 +379,7 @@ jobs:
           path: |
             ${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/result.json
             ${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+            ${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/picker-failure.jpg
             !${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/keygen.log
             !${{ runner.temp }}/${{ env.ANDROID_RUNTIME_STATE_DIR }}-${{ github.run_id }}-${{ github.run_attempt }}/adb-sdk.log
           if-no-files-found: ignore

@@ -1,4 +1,5 @@
 """Android checkout, receipt and manifest checks without SDK/guest side effects."""
+import base64
 import errno
 import hashlib
 import json
@@ -638,6 +639,48 @@ class AndroidEntryTests(unittest.TestCase):
                                            "uninstall-launcher.apk", "after-launcher.apk"])
         self.assertEqual(evidence["packagesRemoved"], {"org.weftext.android.test": True, "org.weftext.android": True})
         self.assertEqual(packages, set())
+
+    def test_launcher_picker_binds_evidence_to_its_download_and_read_grant(self):
+        name = "weftext-abcdef789012.typ"
+        contents = b"synthetic Typst bytes"
+        digest = hashlib.sha256(contents).hexdigest()
+        uid = 10210
+        published = {"package": hosted_runner.LAUNCHER_PACKAGE, "uid": uid, "pid": 42,
+                     "expectedName": name, "displayName": name, "relativePath": "Download/", "pending": 0,
+                     "mediaStoreUri": "content://media/external_primary/downloads/71",
+                     "documentId": "msf:71",
+                     "documentUri": "content://com.android.providers.downloads.documents/document/msf%3A71",
+                     "mediaStoreLength": len(contents), "mediaStoreSha256": digest, "downloadsRootSelected": True}
+        completed = {**published, "phase": "verified", "grantedBeforeSelection": False,
+                     "grantedAfterSelection": True, "grantedSha256": digest}
+        original = {"pid": 42, "originalLength": len(contents), "originalSha256": digest}
+
+        def output(evidence):
+            return "INSTRUMENTATION_STATUS: weftextAndroidPickerEvidence=" + json.dumps(evidence) + "\n"
+
+        path = self.root / "picker-failure.jpg"
+        facts = hosted_runner.launcher_picker_evidence(output(completed), self.root, uid)
+        self.assertEqual(facts, completed)
+        hosted_runner.require_launcher_picker_grant(facts, original)
+        self.assertFalse(path.exists())
+        for invalid in ({**facts, "grantedAfterSelection": False}, {**facts, "grantedSha256": "0" * 64},
+                        {**facts, "pid": 43}):
+            with self.assertRaisesRegex(ValueError, "do not match"):
+                hosted_runner.require_launcher_picker_grant(invalid, original)
+        with self.assertRaisesRegex(ValueError, "exact synthetic download"):
+            hosted_runner.launcher_picker_evidence(output({**completed, "documentId": "msf:72"}), self.root, uid)
+
+        jpeg = b"\xff\xd8synthetic\xff\xd9"
+        image = "INSTRUMENTATION_STATUS: weftextAndroidPickerImage=" + base64.b64encode(jpeg).decode() + "\n"
+        failure = {**published, "phase": "select", "failure": "fixture filename not visible",
+                   "activeWindowPackage": "com.google.android.documentsui", "controls": []}
+        with self.assertRaisesRegex(ValueError, "outside the synthetic failure scope"):
+            hosted_runner.launcher_picker_evidence(output({**failure, "activeWindowPackage": "other"}) + image,
+                                                   self.root, uid)
+        self.assertFalse(path.exists())
+        evidence = hosted_runner.launcher_picker_evidence(output(failure) + image, self.root, uid)
+        self.assertEqual(evidence["picture"]["sha256"], hashlib.sha256(jpeg).hexdigest())
+        self.assertEqual(path.read_bytes(), jpeg)
 
     def test_local_host_jni_registration_preserves_exact_deny_outcomes(self):
         profile = storage_build.LOCAL_HOST
