@@ -168,6 +168,16 @@ export class SourceEditor {
                     ...historyKeymap.map(binding => ({ ...binding, run: binding.run === undo ? () => this.requestHistory("undo", true) : binding.run === redo ? () => this.requestHistory("redo", true) : binding.run })), ...sourceSearchKeymap, indentWithTab]),
                 EditorView.contentAttributes.of({ spellcheck: "false" }),
                 Prec.highest(EditorView.domEventHandlers({
+                    keydown: event => {
+                        // CodeMirror tries the unshifted binding first when a shifted key reports lowercase z.
+                        if (event.key !== "z" || !event.shiftKey || event.altKey || event.ctrlKey === event.metaKey)
+                            return false;
+                        const apple = /^(Mac|iPad|iPhone|iPod)/.test(navigator.platform);
+                        if (!(apple ? event.metaKey : event.ctrlKey))
+                            return false;
+                        this.requestHistory("redo", true);
+                        return true;
+                    },
                     beforeinput: (event, view) => {
                         const command = event.inputType === "historyUndo" ? "undo" : event.inputType === "historyRedo" ? "redo" : null;
                         if (!command)

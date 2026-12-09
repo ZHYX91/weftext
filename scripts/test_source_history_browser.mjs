@@ -60,6 +60,21 @@ function finalDom(insert = 'bu') {
   const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
 }
 window.fixture = {
+  async prepareKeyboardRedo() {
+    await reset();
+    editor.apply(editor.source.length, editor.source.length, '第二处编辑😀');
+    const expected = editor.source;
+    editor.styleMode(true);
+    editor.undo(); editor.undo(); editor.redo();
+    const host = document.querySelector('#host');
+    host.replaceChildren();
+    editor.styleMode(false);
+    editor.mount(host);
+    editor.view.focus();
+    dispatches = [];
+    return { expected, before: snapshot() };
+  },
+  keyboardSnapshot: snapshot,
   async longText() {
     controller?.dispose(); editor?.destroy(); document.querySelector('#host').replaceChildren();
     const initial = '前😀\\n', long = 'A'.repeat(1024 * 1024), full = long + '😀\\n';
@@ -139,6 +154,24 @@ try {
   const golden = ordinary.before.source, withoutChinese = golden.replace('[合并格中文]', '[合并格]'), withBu = golden.replace('[合并格中文]', '[合并格中文bu]');
   assert.equal(ordinary.prevented, true); assert.equal(ordinary.immediate.source, withoutChinese); assert.deepEqual(historyEvents(ordinary.after), ['undo']);
   await passed('Ordinary native history remains synchronous and uses the shared CodeMirror Undo.');
+
+  const keyboard = await page.evaluate(() => window.fixture.prepareKeyboardRedo());
+  const primary = await page.evaluate(() => /^(Mac|iPad|iPhone|iPod)/.test(navigator.platform) ? 'Meta' : 'Control');
+  await page.keyboard.press(primary + '+Shift+z');
+  keyboard.redone = await page.evaluate(() => window.fixture.keyboardSnapshot());
+  await page.keyboard.press(primary + '+Shift+z');
+  keyboard.exhausted = await page.evaluate(() => window.fixture.keyboardSnapshot());
+  await page.keyboard.press(primary + '+z');
+  keyboard.undone = await page.evaluate(() => window.fixture.keyboardSnapshot());
+  await page.keyboard.press(primary + '+Shift+Z');
+  keyboard.uppercase = await page.evaluate(() => window.fixture.keyboardSnapshot());
+  await writeFile(path.join(out, 'keyboard-redo.json'), JSON.stringify(keyboard, null, 2));
+  assert.equal(keyboard.before.source, golden);
+  assert.equal(keyboard.redone.source, keyboard.expected); assert.deepEqual(historyEvents(keyboard.redone), ['redo']);
+  assert.equal(keyboard.exhausted.source, keyboard.expected); assert.deepEqual(historyEvents(keyboard.exhausted), ['redo']);
+  assert.equal(keyboard.undone.source, golden); assert.deepEqual(historyEvents(keyboard.undone), ['redo', 'undo']);
+  assert.equal(keyboard.uppercase.source, keyboard.expected); assert.deepEqual(historyEvents(keyboard.uppercase), ['redo', 'undo', 'redo']);
+  await passed('A shifted lowercase Z redoes the remaining edit after a source remount, never falls through to Undo, and preserves the ordinary Undo and uppercase Redo shortcuts.');
 
   const commit = await observe('commit'); waiting(commit);
   assert.equal(commit.pending.source, golden); assert.equal(commit.pending.domSource, withBu);
