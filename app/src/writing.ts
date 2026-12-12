@@ -726,6 +726,9 @@ export function groupWritingEmptySlots(tree: RenderNode, map: WritingMap, source
 export class WritingController {
     private mapBasis: MapBasis | null = null;
     private active: LiteralInput | null = null;
+    // Blur retires the textarea. Its last unmappable selection must still
+    // prevent a command from falling back to an older CodeMirror selection.
+    private selectionUnproven = false;
     private running: Promise<void> | null = null;
     private literalRevision = 0;
     private timer?: ReturnType<typeof setTimeout>;
@@ -764,6 +767,8 @@ export class WritingController {
     }>();
     constructor(private host: WritingHost) {
         this.stopObserve = host.editor.observe(event => {
+            if (event.kind === "source" || event.kind === "selection")
+                this.selectionUnproven = false;
             if (event.kind === "source" && !this.installing) {
                 this.mapBasis = null;
                 if (this.active && this.active.text !== this.active.acceptedText)
@@ -802,6 +807,7 @@ export class WritingController {
         await this.flush();
         if (this.host.actionAvailable?.() === false)
             throw new UiError(uiMessage("writingState.noteChangedOldOperationNotOpened"));
+        this.checkSelection();
         if (this.currentMap())
             return;
         const basis = this.host.basis();
@@ -1166,7 +1172,7 @@ export class WritingController {
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
-                let selected = result.selection;
+                let selected = result.selection, selectionUnproven = false;
                 if (next.length === 1) {
                     // Selection can move while the native request is running without a
                     // text input event. Use that latest selection only when it still
@@ -1175,8 +1181,11 @@ export class WritingController {
                     const from = literalSourceOffset(next[0].range.raw, submitted, acceptedCaret.from), to = literalSourceOffset(next[0].range.raw, submitted, acceptedCaret.to);
                     if (from != null && to != null)
                         selected = { from: next[0].range.utf16From + from, to: next[0].range.utf16From + to };
+                    else
+                        selectionUnproven = true;
                 }
                 this.apply(basis, result, active.compositionCommit ? "input.compose" : "input.type", active.compositionCommit, selected, personalText);
+                this.selectionUnproven = selectionUnproven;
                 if (personalText)
                     active.acknowledgePersonal?.(personalText);
                 active.compositionCommit = false;
@@ -1310,27 +1319,32 @@ export class WritingController {
         const compositionstart = () => { capture(); composition = { tracker: tracker.copy(), from: input.selectionStart, to: input.selectionEnd }; this.compositionStart(); };
         const compositionend = (event: CompositionEvent) => { capture(event); composition = undefined; this.compositionEnd(); };
         const blur = () => {
-            if (this.active?.input === input && !this.active.composing)
+            if (this.active?.input === input && !this.active.composing) {
+                // A pointer can move a collapsed caret without a select event.
+                if (this.active.selection.from !== input.selectionStart || this.active.selection.to !== input.selectionEnd)
+                    select();
                 void this.flush().then(() => {
                     if (this.active?.input === input && this.active.text === this.active.acceptedText && typeof document !== "undefined" && document.activeElement !== input) {
                         this.active = null;
                         this.notify();
                     }
                 }).catch(() => undefined);
+            }
         };
         const select = () => {
             const active = this.active?.input === input ? this.active : null;
-            const current = active?.region ?? binding.region;
-            if (active)
-                active.selection = { from: input.selectionStart, to: input.selectionEnd };
-            if (!this.currentMap())
+            if (!active)
                 return;
-            if (active && active.text !== active.acceptedText)
+            active.selection = { from: input.selectionStart, to: input.selectionEnd };
+            if (active.text !== active.acceptedText)
                 return;
-            const text = active?.acceptedText ?? current.text;
+            const current = active.region, text = active.acceptedText;
             const from = literalSourceOffset(current.range.raw, text, input.selectionStart), to = literalSourceOffset(current.range.raw, text, input.selectionEnd);
-            if (from == null || to == null)
+            if (!this.currentMap() || !binding.valid || from == null || to == null) {
+                this.selectionUnproven = true;
                 return;
+            }
+            this.selectionUnproven = false;
             this.host.editor.select(current.range.utf16From + from, current.range.utf16From + to, false);
         };
         const keydown = (event: KeyboardEvent) => {
@@ -1425,10 +1439,17 @@ export class WritingController {
         return matches.length === 1 ? matches[0] : null;
     }
     structure(kind?: string): WritingStructure | null {
+        if (this.selectionUnproven)
+            return null;
         const selection = this.host.editor.selection;
         return this.map?.structures.filter(item => (!kind || item.kind === kind) && item.range.utf16From <= selection.from && item.range.utf16To >= selection.to).sort((a, b) => a.range.utf16To - a.range.utf16From - (b.range.utf16To - b.range.utf16From))[0] ?? null;
     }
+    private checkSelection(): void {
+        if (this.selectionUnproven)
+            throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
+    }
     selectionRange(options?: { allowCaret: boolean }): WritingRange {
+        this.checkSelection();
         const basis = this.requireMap();
         let selection = this.host.editor.selection;
         if (this.active && this.active.basis.source === basis.source) {
@@ -1442,6 +1463,7 @@ export class WritingController {
         return writingRange(basis.source, selection.from, selection.to);
     }
     insertionPoint(): number {
+        this.checkSelection();
         const { source, map } = this.requireMap();
         if (!map.syntaxValid || map.unavailableReason)
             throw new UiError(map.unavailableReason ? descriptionUiText(map.unavailableReason) : uiMessage("writingState.safeBodyInsertionMissing"));

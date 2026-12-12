@@ -268,25 +268,14 @@ export class HostedEditor {
             throw new UiError(uiMessage("hostedEditor.sourceOccurrenceExactRangeMissing"));
         this.restoredView = undefined;
         this.queryHost?.beforeLocation?.();
-        this.mode = "source";
-        this.editor.clearReveal();
-        this.editor.readOnly(this.blocked);
-        this.paint(true);
+        this.applyMode(this.editor, "source");
         this.editor.select(from, to);
-        this.queryHost?.modeChanged?.();
     }
     locateNodeFragment(origin: Origin, basis: EmbeddedQueryBasis): void {
         if (!this.editor || this.writing?.state.composing || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis) || origin.isMain !== true || origin.path !== `resource:${this.resource}` || !sourceBoundary(basis.source, origin.utf16From) || !sourceBoundary(basis.source, origin.utf16To) || basis.source.slice(origin.utf16From, origin.utf16To) !== origin.raw)
             throw new UiError(uiMessage("hostedEditor.targetDraftChangedDuringLocation"));
         // Selecting the actual native author range changes neither source nor Undo.
-        this.restoredView = undefined;
-        this.queryHost?.beforeLocation?.();
-        this.mode = "source";
-        this.editor.clearReveal();
-        this.editor.readOnly(this.blocked);
-        this.paint(true);
-        this.editor.select(origin.utf16From, origin.utf16To);
-        this.queryHost?.modeChanged?.();
+        this.selectSourceRange(origin.utf16From, origin.utf16To);
     }
     set disabled(value: boolean) {
         this.editor?.readOnly(value || this.mode === "read" || this.paused && this.mode !== "source");
@@ -705,6 +694,9 @@ export class HostedEditor {
         await writing.settleForSessionChange();
         if (this.editor !== editor)
             return;
+        this.applyMode(editor, mode);
+    }
+    private applyMode(editor: SourceEditor, mode: ViewMode): void {
         editor.clearReveal();
         this.mode = mode;
         editor.readOnly(this.blocked || mode === "read" || this.paused && mode !== "source");
@@ -724,12 +716,10 @@ export class HostedEditor {
         if (this.mode === "focus") {
             if (!this.editor.reveal({ from: construct.utf16From, to: construct.utf16To, raw: construct.raw }))
                 return;
+            this.paint(true);
         }
-        else {
-            this.mode = "source";
-            this.editor.clearReveal();
-        }
-        this.paint(true);
+        else
+            this.applyMode(this.editor, "source");
         this.editor.select(origin.utf16From, origin.utf16To);
     }
     private current(): boolean { return !!this.editor && this.projection?.source === this.editor.source && this.projection?.serial === this.editor.generation; }

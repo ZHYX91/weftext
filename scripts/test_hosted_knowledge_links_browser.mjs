@@ -391,7 +391,16 @@ async function checkOverlayLocation(target) {
   const canvas = target.locator('.hosted-canvas');
   const original = (await editorState(target)).source;
   await editor.press('ControlOrMeta+End');
-  await target.keyboard.insertText('\n\n= 窄窗定位\n#heading(level: 2)[生成定位]');
+  const fragment = fixture.refs.Shared + '#same-note';
+  await target.keyboard.insertText(`\n\n= 窄窗定位\n#heading(level: 2)[生成定位]\n\n= 同篇标题 <same-note>\n\n#link("${fragment}")[同篇片段]`);
+  const styled = editor.locator('.cm-source-heading-layout');
+  const assertPlain = async range => {
+    assert.ok(await target.locator('#source .hosted-editor-body.mode-source').isVisible());
+    assert.equal(await editor.locator('.cm-source-heading-layout,.cm-source-appearance-rendered,.cm-rendered-heading').count(), 0);
+    const state = await editorState(target);
+    assert.equal(state.source, before.source);
+    assert.deepEqual(state.selection, {anchor:range.utf16From,head:range.utf16To});
+  };
   await target.setViewportSize({width:375,height:740});
   const trigger = await workspaceCommand(target, 'file', '结构');
   const close = inspector.locator('.hosted-inspector-header button');
@@ -428,10 +437,21 @@ async function checkOverlayLocation(target) {
   assert.ok(await inspector.isVisible());
   assert.ok(await headings.evaluate(element => element.open && element.contains(document.activeElement)));
   assert.deepEqual(await editorState(target), before);
+  await close.click();
+  await workspaceMode(target, 'V02 带样式源码');
+  await styled.first().waitFor();
+  await readLinks(target);
   await jump('窄窗定位');
   await inspector.waitFor({state:'hidden'});
   assert.ok(await editor.evaluate(element => element === document.activeElement));
-  assert.deepEqual((await editorState(target)).selection, {anchor:range.utf16From, head:range.utf16To});
+  await assertPlain(range);
+  await workspaceMode(target, 'V02 带样式源码');
+  await styled.first().waitFor();
+  const located = response(target, r => r.url().endsWith('/api/hosted/navigation/fragment'));
+  await target.locator(`#source .hosted-flow a[title="${fragment}"]`).click();
+  const {origin} = (await (await located).json()).fragment;
+  await target.locator('#node-navigation').filter({hasText:'唯一定位标签'}).waitFor();
+  await assertPlain(origin);
   await workspaceMode(target, 'V05 阅读');
   const rendered = await readLinks(target);
   const key = rendered.headingStructure.items.find(item => item.text === '生成定位').key;
@@ -443,6 +463,7 @@ async function checkOverlayLocation(target) {
   await editor.press('ControlOrMeta+z');
   await waitSource(original, 'Shared', target);
   const delayedHistory = held('**/api/hosted/history/list');
+  await passed('Styled heading and same-document fragment jumps clear decorations, select exact source and preserve one Undo');
   await target.route(delayedHistory.pattern, delayedHistory.handler);
   await workspaceCommand(target, 'review', '保存历史');
   await delayedHistory.observed;

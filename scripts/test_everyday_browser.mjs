@@ -80,7 +80,7 @@ try{
   await start();await api('/api/library/create',{path:root,operationId:randomUUID()});
   const schema=await api('/api/data/schema',{root}),schemaOp=randomUUID(),plan=await api('/api/data/schema/prepare',{root,source:schema.source,beforeSource:schema.source,beforeRevision:schema.revision,operationId:schemaOp});await api('/api/data/schema/install',{operationId:schemaOp,planId:plan.planId});
   const a=createdDocument(await api('/api/note/create',{root,parent:root,name:'TEST-A',operationId:randomUUID()})),b=createdDocument(await api('/api/note/create',{root,parent:root,name:'TEST-B',operationId:randomUUID()}));
-  const originalA=a.source+'\n\n= 甲标题\n\n甲正文😀\n\n尾段甲\n\n甲\\#乙\\u{23}丙\n\n'+Array.from({length:80},(_,index)=>'TEST 滚动样本 '+index).join('\n\n'),originalB=b.source+'\n\n= 乙标题\n\n乙正文';
+  const originalA=a.source+'\n\n= 甲标题\n\n甲正文😀\n\n尾段甲\n\n甲\\#乙\\u{23}丙\n\n= 空行测试\n\n甲\r\n\r\n乙\n\n= 后文\n\n'+Array.from({length:80},(_,index)=>'TEST 滚动样本 '+index).join('\n\n'),originalB=b.source+'\n\n= 乙标题\n\n乙正文';
   for(const[doc,source]of[[a,originalA],[b,originalB]])await api('/api/save',{sessionId:doc.sessionId,baseId:doc.baseId,source,operationId:randomUUID()});
   // The current node's own author file is not a selectable child.
   for (const name of ['TEST-child', 'TEST-sibling'])
@@ -239,6 +239,31 @@ try{
     await page.keyboard.press('Control+z');await expectSource(draftA);
     assert.equal(await readOwnedFile(a.path),originalA);
     pass('One visual selection links two body paragraphs without rewriting the label. Preview keeps both paragraphs and Undo removes just the link.');
+  }
+  {
+    const raw='甲\r\n\r\n乙', visible='甲\n\n乙';
+    await viewMode('可视编辑');
+    const input=page.locator('.mode-write textarea.literal-input[data-source-from="'+draftA.indexOf(raw)+'"]');
+    assert.equal(await input.inputValue(),visible);
+    await input.press('Control+Home');
+    await input.press('Shift+ArrowRight');
+    assert.equal(await input.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),'甲');
+    await input.press('ArrowDown');
+    assert.deepEqual(await input.evaluate(node=>[node.selectionStart,node.selectionEnd]),[2,2]);
+    const panel=await ribbonTab('插入');
+    await click('链接',panel);
+    const refused=page.locator('.toast').filter({hasText:'无法确认这段文字在源码里的位置。'});
+    await refused.first().waitFor();
+    assert.equal(await linkDialog.count(),0);
+    await input.press('Control+End');
+    await input.press('Shift+ArrowLeft');
+    assert.equal(await input.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),'乙');
+    await click('链接',panel);
+    assert.equal(await display.inputValue(),'乙');
+    await click('取消',linkDialog);
+    await viewMode('源码');await expectSource(draftA);
+    assert.equal(await readOwnedFile(a.path),originalA);
+    pass('An unmappable blank-line caret refuses the old selection after ribbon blur. A fresh visual selection opens the correct link label.');
   }
   async function visualLabel(input,replace,text){
     const panel=await ribbonTab('插入');

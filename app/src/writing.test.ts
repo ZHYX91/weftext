@@ -499,6 +499,45 @@ test("in-flight input replays only on the exact fresh returned slot and preserve
   assert.equal(editor.source, "甲丙乙"); assert.equal(calls.length, 2); assert.deepEqual(editor.selection, { from: 2, to: 2 }); controller.dispose();
 });
 
+test("an unmappable visual caret cannot reuse an earlier selection after blur, map refresh or command settlement", async () => {
+  const raw = "甲\r\n\r\n乙", text = "甲\n\n乙", current = map(raw, 0, raw.length, text);
+  const fixture = textareaFixture(), { editor, controller, calls } = harness(raw);
+  const error = { message: uiTextValue(message("writingState.selectionSourceUnproven")) };
+  try {
+    controller.installMap(current, raw, 0);
+    const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+    input.setSelectionRange(0, 1); input.dispatchEvent(new Event("select"));
+    assert.equal(controller.selectionRange().raw, "甲");
+    input.setSelectionRange(2, 2); input.dispatchEvent(new Event("keyup"));
+    assert.throws(() => controller.selectionRange({ allowCaret: true }), error);
+    input.blur(); await controller.settleForSessionChange();
+    controller.installMap(current, raw, 0);
+    assert.deepEqual(editor.selection, { from: 0, to: 1 });
+    await assert.rejects(controller.prepareCommand(), error);
+    assert.throws(() => controller.insertionPoint(), error);
+    await assert.rejects(controller.execute(() => ({ kind: "setInline", range: controller.selectionRange(), format: "strong" })), error);
+    assert.equal(calls.length, 0);
+    editor.select(5, 6); await controller.prepareCommand();
+    assert.equal(controller.selectionRange().raw, "乙");
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
+test("blur captures a pointer-only caret and ignores a delayed select on the retired input", async () => {
+  const raw = "甲\r\n\r\n乙", fixture = textareaFixture(), { editor, controller } = harness(raw);
+  try {
+    controller.installMap(map(raw, 0, raw.length, "甲\n\n乙"), raw, 0);
+    const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+    input.setSelectionRange(1, 1); input.dispatchEvent(new Event("keyup"));
+    assert.equal(controller.insertionPoint(), utf8Offset(raw, 1));
+    input.setSelectionRange(2, 2); input.blur(); await controller.flush();
+    input.setSelectionRange(0, 0); input.dispatchEvent(new Event("select"));
+    assert.deepEqual(editor.selection, { from: 1, to: 1 });
+    assert.throws(() => controller.insertionPoint(), { message: uiTextValue(message("writingState.selectionSourceUnproven")) });
+    input.focus(); input.setSelectionRange(3, 3); input.dispatchEvent(new Event("keyup")); input.blur(); await controller.flush();
+    assert.equal(controller.insertionPoint(), utf8Offset(raw, 5));
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("a selection moved during a slow visual write transfers the latest exact escaped source range when leaving the view", async () => {
   let complete!: (value: WritingResult) => void;
   const fixture = textareaFixture(), { editor, controller } = harness("原文", () => new Promise(resolve => { complete = resolve; }));
