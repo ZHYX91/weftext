@@ -830,6 +830,36 @@ test("opening a draft rejects an IndexedDB operation with the same ID and a diff
   assert.equal(c.doc, f.original); assert.deepEqual(f.producers, []);
 });
 
+test("cross-page evidence guards both original lookup and terminal delivery even without local records", async () => {
+  for (const phase of ["before", "during", "settling"] as const) {
+    const f = await navigationReferenceFixture(), c = f.context, resource = f.opened.resource, operationId = "original";
+    const audience = c.verifiedPersonalAudience;
+    c.doc = undefined; c.draft = undefined;
+    const draft = { source: "later text", baseSource: "base", pending: { operationId, resource, source: "submitted" } };
+    c.draftCache.write(resource, draft);
+    const other = new PersonalInputRecovery(f.proposalBackend);
+    await other.open(audience);
+    const conflict = () => other.update(audience, [{ id: "input", owner: { kind: "body", resource },
+      origin: { baseLength: 0, pieces: [{ text: "own text" }], detached: [], revision: 1 },
+      pending: { operationId, resource: phase === "before" ? "Alias-B" : resource, status: "cancelled" } }]);
+    if (phase === "before") await conflict();
+    const prior = c.requestJson, lookups: string[] = [], settled: string[] = [];
+    c.source.settlePersonalSave = (id: string) => settled.push(id);
+    c.requestJson = async (path: string, data: any, options: any) => {
+      if (path !== "operation" && path !== "operation/settle") return prior(path, data, options);
+      lookups.push(path);
+      if (phase === "settling" && path === "operation") return { operationId, status: "notRegistered" };
+      if (phase !== "before") await conflict();
+      return { resource, operationId, status: "committed", baseId: "new-base" };
+    };
+    f.reply.resolve({ resource, reference: f.reference });
+    await assert.rejects(c.open(resource), new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch")));
+    assert.deepEqual(lookups, phase === "before" ? [] : phase === "during" ? ["operation"] : ["operation", "operation/settle"]);
+    assert.deepEqual(c.draftCache.read(resource), draft);
+    assert.deepEqual(settled, []); assert.equal(c.doc, undefined);
+  }
+});
+
 test("a pending Draft left after a durable terminal receipt cannot create a cancellation on reopen", async () => {
   for (const terminal of ["committed", "cancelled", "resolved"] as const) {
     for (const missing of ["notRegistered", "notCommitted"] as const) {

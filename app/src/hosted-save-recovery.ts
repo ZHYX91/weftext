@@ -104,6 +104,11 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
     async function lookupOriginalSave(operationId: string, resource: string, current: () => boolean): Promise<SaveStatus | undefined> {
         const observed = originalSaveRecords(operationId, resource).map(record => record.pending!);
         const audience = personalAudience()!;
+        observed.push(...await host.personalInputs().storedSaveEvidence(audience, operationId));
+        if (!current() || personalAudience() !== audience) return;
+        observed.push(...originalSaveRecords(operationId, resource).map(record => record.pending!));
+        if (observed.some(fact => fact.resource !== resource))
+            throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
         const query = { resource, operationId };
         const status = await requestJson<SaveStatus>("operation", query, { policy: "scoped" });
         if (!current()) return;
@@ -126,11 +131,21 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         if (!audience || typeof receipt.resource !== "string" || receipt.status !== terminal)
             throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
         checkedSaveStatus(receipt, operationId, receipt.resource);
+        const checkAuthority = () => {
+            if (personalAudience() !== audience || epoch !== state.authorizationEpoch || credential !== state.token)
+                throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
+        };
+        // A page with just a session draft has no local row to protect it via CAS.
+        const durable = await host.personalInputs().storedSaveEvidence(audience, operationId);
+        checkAuthority();
+        checkSaveEvidence(durable, receipt.resource, terminal);
         const records = originalSaveRecords(operationId, receipt.resource);
         checkSaveEvidence(records.map(record => record.pending!), receipt.resource, terminal);
-        await Promise.all(records.map(record => observePersonalWrite(host.personalInputs().settle(audience, record, terminal), audience)));
-        if (personalAudience() !== audience || epoch !== state.authorizationEpoch || credential !== state.token)
-            throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
+        if (records.length) {
+            await Promise.all(records.map(record => observePersonalWrite(host.personalInputs().settle(audience, record, terminal), audience)));
+            checkAuthority();
+            checkSaveEvidence(originalSaveRecords(operationId, receipt.resource).map(record => record.pending!), receipt.resource, terminal);
+        }
         host.editor().settlePersonalSave(operationId, terminal === "committed");
     }
     async function verifyPersonalIdentity(audience: string, epoch: number): Promise<void> {
