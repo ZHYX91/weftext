@@ -398,9 +398,9 @@ fn safe_standard_node(node: &SyntaxNode) -> bool {
     false
 }
 
-/// Only the native link writers' two shapes qualify: `link("…")[#"…"]` and
-/// `link(<label>)[#"…"]`. The caller checks every preceding root node, so
-/// neither link nor metadata can have been rebound at this call.
+/// Ordinary links use escaped markup, while stable links quote the whole body.
+/// The caller checks every preceding root node to exclude rebinding either
+/// link or metadata. Neither destination nor body can execute user code.
 fn static_query_prefix_link(call: ast::FuncCall<'_>) -> bool {
     if !matches!(call.callee(), ast::Expr::Ident(id) if id.get() == "link") {
         return false;
@@ -411,15 +411,15 @@ fn static_query_prefix_link(call: ast::FuncCall<'_>) -> bool {
     let Some(block) = body.cast::<ast::ContentBlock>() else {
         return false;
     };
+    let markup = block.body().to_untyped();
     open.kind() == SyntaxKind::LeftParen
         && matches!(target.kind(), SyntaxKind::Str | SyntaxKind::Label)
         && close.kind() == SyntaxKind::RightParen
-        && block
-            .body()
-            .to_untyped()
-            .children()
-            .map(SyntaxNode::kind)
-            .eq([SyntaxKind::Hash, SyntaxKind::Str])
+        && (simple_markup(markup)
+            || markup
+                .children()
+                .map(SyntaxNode::kind)
+                .eq([SyntaxKind::Hash, SyntaxKind::Str]))
 }
 
 /// Certify a unique direct-root application metadata role without evaluating

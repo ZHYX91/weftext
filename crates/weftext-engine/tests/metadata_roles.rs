@@ -22,7 +22,15 @@ fn native_links_preserve_the_following_query_metadata_binding_in_typst() {
     let cross = insert_native_cross_link(base, &hash, base.len(), "section", "章节").unwrap();
     let dir = TempDir::new().unwrap();
     let engine = Engine::new_with_system_fonts(false).unwrap();
-    for (linked, text) in [(note.source, "速记"), (cross.source, "章节")] {
+    for (linked, text) in [
+        (note.source, "速记"),
+        (cross.source, "章节"),
+        (r#"#link("https://example.org")[资料]"#.into(), "资料"),
+        (
+            r#"#link("../note.typ")[速记 \] \#panic(\"literal\")]"#.into(),
+            "速记",
+        ),
+    ] {
         let source = format!(
             "{METADATA}\n{linked}\n\n{QUERY}\n#context title(query(<weftext-query-writing>).first().value.kind)"
         );
@@ -56,7 +64,8 @@ fn query_link_exception_rejects_programs_and_non_writer_shapes() {
         "#link(\"doc\")[#let x = 1; #x]",
         "#link(\"doc\")[#\"text\"#title()]",
         "#link(\"doc\")[#str(1)]",
-        "#link(\"doc\")[text]",
+        "#link(\"doc\")[text #title()]",
+        "#link(\"doc\")[*text #metadata(1)*]",
         "#strong[#link(\"doc\")[#\"text\"]]",
     ] {
         let source = format!("{METADATA}\n{prefix}\n\n{QUERY}");
