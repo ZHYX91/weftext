@@ -121,6 +121,22 @@ test("a recovered note opens a stable independent copy and Finish accepts only t
     assert.deepEqual(f.recovery.current(audience, original), original);
 }));
 
+test("successive edits to an independent copy survive Finish and a fresh recovery instance", () => fixture(async f => {
+    await f.context.editPersonalCopy(f.original, audience);
+    const editor = f.context.personalCopyEditor;
+    for (const text of ["丙", "丁"]) {
+        f.insert(editor.textarea, text);
+        await f.recovery.flush(audience);
+    }
+    await f.context.finishPersonalCopy(editor);
+    const reopened = new PersonalInputRecovery(f.backend);
+    await reopened.open(audience);
+    const copies = reopened.list(audience).filter(isPersonalCopy);
+    assert.equal(copies.length, 1);
+    assert.equal(personalInputText(copies[0]), personalInputText(f.original) + "丙丁");
+    assert.deepEqual(reopened.current(audience, f.original), f.original);
+}));
+
 test("native composition and pending paste leases cannot Finish a copy", () => fixture(async f => {
     await f.context.editPersonalCopy(f.original, audience);
     const editor = f.context.personalCopyEditor, textarea = editor.textarea as Element;
