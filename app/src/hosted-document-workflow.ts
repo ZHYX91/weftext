@@ -71,7 +71,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         host.showStableReference(reference);
         controls();
     }
-    async function open(resource: string, navigation?: { current(): boolean; opened(): void }) {
+    async function open(resource: string, navigation?: { current(): boolean; opened?(): void }) {
         const source = host.editor();
         source.checkNavigationCapacity(resource);
         if (!navigation) clearNodeNavigation();
@@ -94,7 +94,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         if (!current())
             return;
         retain();
-        status(uiMessage("hostedShell.verifyingTargetKeepDraftUndo"));
+        if (!navigation) status(uiMessage("hostedShell.verifyingTargetKeepDraftUndo"));
         const currentIdentity = await requestJson<HostedIdentity>("me", undefined, { policy: "identity" });
         if (!sameIdentity())
             return;
@@ -159,7 +159,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             // the former session uses its captured actor and cannot clear the new view.
             installDocument(opened, targetDraft, reference, recoveredSave, true, alias);
             adopted = true;
-            navigation?.opened();
+            navigation?.opened?.();
             if (alias)
                 scheduleCurrentDraft();
             if (prior)

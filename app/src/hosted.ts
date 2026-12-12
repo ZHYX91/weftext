@@ -959,6 +959,7 @@ function nodeNavigationMessage(reference: string, message: UiText, onlyOpen = fa
         button.onclick = () => { void navigateReference(base).catch(error => status(error instanceof Error ? errorUiText(error) : uiMessage("hostedShell.targetUnavailable"))); };
         host.append(button);
     }
+    return text;
 }
 async function navigateResource(reference: string, navigation?: HostedLinkNavigation) {
     const epoch = authorizationEpoch, activation = panelActivation.signal, original = doc;
@@ -972,24 +973,34 @@ async function navigateResource(reference: string, navigation?: HostedLinkNaviga
     inspectorBody.scrollTop = 0;
     await media.openReference(reference);
 }
-async function navigateReference(reference: string, navigation?: HostedLinkNavigation) {
+async function prepareHostedNavigation(navigation?: HostedLinkNavigation) {
     if (busy)
         throw new UiError(uiMessage("hostedShell.operationCheckingKeepLinkDraft"));
-    const epoch = requestEpoch, action = actionVersion;
-    const active = () => !navigation || action === actionVersion && !busy && navigation.current();
-    await source.flush();
-    if (epoch !== requestEpoch || !active())
+    const epoch = requestEpoch, action = actionVersion, activation = panelActivation.signal;
+    const active = () => !activation.aborted && epoch === requestEpoch && action === actionVersion && !busy
+        && (!navigation || navigation.current());
+    try { await source.flush(); }
+    catch (error) { if (active()) throw error; return; }
+    if (!active())
         return;
     retain();
     clearNodeNavigation();
     const captured = nodeAudience();
     const current = () => active() && sameHostedNodeAudience(captured, nodeAudience());
+    return { captured, current, activation };
+}
+async function navigateReference(reference: string, navigation?: HostedLinkNavigation) {
+    const intent = await prepareHostedNavigation(navigation);
+    if (!intent?.current()) return;
+    const { captured, current, activation } = intent;
     const failed = (message: UiText, onlyOpen = false) => {
         if (navigation) navigation.failed(message, onlyOpen);
         else nodeNavigationMessage(reference, message, onlyOpen);
     };
     let staged: Doc | undefined, adopted = false, adoptedAudience: ReturnType<typeof nodeAudience> | undefined;
-    if (!navigation) nodeNavigationMessage(reference, uiMessage("hostedShell.resolvingAuthorizedLink"));
+    const pending = !navigation && nodeNavigationMessage(reference, uiMessage("hostedShell.resolvingAuthorizedLink"));
+    const retire = () => { if (pending && pending.isConnected) clearNodeNavigation(); };
+    activation.addEventListener("abort", retire, { once: true });
     try {
         const parts = nodeReferenceParts(reference), resolved = await requestJson<HostedNodeResolution>("navigation/resolve", { reference }, { policy: "scoped" });
         if (!current())
@@ -999,8 +1010,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         if (parts.fragment === undefined) {
             if (resolved.canOpen !== true)
                 throw new UiError(uiMessage("hostedShell.stableLinkTargetUnavailable"));
-            if (navigation) await open(resolved.resource, { current, opened: navigation.opened });
-            else await run(() => open(resolved.resource));
+            await open(resolved.resource, { current, opened: navigation?.opened });
             return;
         }
         source.checkNavigationCapacity(resolved.resource);
@@ -1057,10 +1067,6 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             failed(displayMessage("hostedShell.fragmentFailureBodyUndoRetained", { p0: uiDisplayParameter(reason) }), true);
             return;
         }
-        if (busy) {
-            failed(uiMessage("hostedShell.fragmentLateRangeNotAdopted"), true);
-            return;
-        }
         if (!currentTarget) {
             await retain();
             if (!current())
@@ -1078,16 +1084,20 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         status(uiMessage("hostedShell.fragmentLocatedBodyUnsaved"));
     }
     catch (error) {
-        if ((adoptedAudience || active()) && sameHostedNodeAudience(adoptedAudience ?? captured, nodeAudience())) {
+        if (adoptedAudience ? sameHostedNodeAudience(adoptedAudience, nodeAudience()) : current()) {
             const message = displayMessage("hostedShell.fragmentFailureCurrentBodyRetained", { p0: uiDisplayParameter(error instanceof Error ? errorUiText(error) : uiMessage("hostedShell.fragmentLocationIncomplete")) });
             failed(message, reference.includes("#"));
             status(message);
         }
     }
     finally {
+        activation.removeEventListener("abort", retire);
+        retire();
         // Never send an old actor's temporary session to the newly connected actor.
-        if (staged && !adopted)
-            await closeOwnedSession(staged.sessionId, captured);
+        if (staged && !adopted) {
+            try { await closeOwnedSession(staged.sessionId, captured); }
+            catch (error) { if (current()) throw error; }
+        }
     }
 }
 async function readHostedBacklinkSource(target: HostedLinksNode, accepts: () => boolean): Promise<{ title: string; source: string } | undefined> {
@@ -1173,11 +1183,10 @@ async function previewHostedSearchSource(resource: string, trigger: HTMLButtonEl
 }
 
 async function openQueryResource(resource: string) {
-    const epoch = requestEpoch;
-    await source.flush();
-    if (epoch !== requestEpoch)
-        return;
-    await run(() => open(resource));
+    const intent = await prepareHostedNavigation();
+    if (!intent?.current()) return;
+    try { await open(resource, intent); }
+    catch (error) { if (intent.current()) throw error; }
 }
 function clearDisplay(message: UiText, clearToken = false) {
     closeNavigationDrawer();

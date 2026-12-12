@@ -16,6 +16,37 @@ const searchOnly = process.argv.includes('--only-search-preview');
 const mediaOnly = process.argv.includes('--only-media-navigation');
 await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const httpErrors = [], errorReads = [], consoleLocations = [];
+const interrupted = new WeakSet(), closing = new Set();
+function interrupt(route) { interrupted.add(route.request()); return route.abort(); }
+function observeFailures(target) {
+  target.on('request', request => {
+    if (request.url().endsWith('/api/hosted/close')) closing.add(request.postDataJSON().sessionId);
+  });
+  target.on('response', reply => {
+    if (reply.status() < 400) return;
+    const entry = {path:new URL(reply.url()).pathname,status:reply.status()};
+    const route = entry.path.replace(/^\/api\/hosted\//,'');
+    const retiring = route.startsWith('editor/') && closing.has(reply.request().postDataJSON().sessionId);
+    httpErrors.push(entry);
+    errorReads.push(reply.json().then(body => {
+      entry.code = body.error?.code;
+      if (entry.status === 404 && entry.code === 'unavailable' && route === 'office/legacy-capabilities') entry.reason = 'optional Office capability';
+      if (entry.status === 404 && entry.code === 'unavailable' && route === 'media/resolve' && mediaOnly) entry.reason = 'hidden media fixture';
+      if (entry.status === 429 && entry.code === 'busy' && ['preview','editor/render','editor/map'].includes(route)) entry.reason = 'compiler busy';
+      if (entry.status === 410 && entry.code === 'sessionExpired' && (route === 'close' || retiring)) entry.reason = 'retired session';
+      if (entry.status === 409 && entry.code === 'stale_draft' && route === 'editor/render') entry.reason = 'superseded render';
+    }).catch(() => {}));
+  });
+  target.on('requestfailed', request => {
+    httpErrors.push({path:new URL(request.url()).pathname,failure:request.failure()?.errorText,reason:interrupted.has(request) ? 'injected interruption' : undefined});
+  });
+  target.on('console', message => {
+    if (message.type() !== 'error') return;
+    const url = message.location().url;
+    consoleLocations.push(url?.startsWith('http') ? new URL(url).pathname : '');
+  });
+}
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], clipboard: 'Injected in-page recorder; no host clipboard access', completed: false };
 
 let fixture, server, browser, page, observer, base, uiBase, vite, stderr = '', localCalls = 0; const routeErrors = [], holders = [];
@@ -132,7 +163,7 @@ async function checkNavigationDrawer(target) {
   await toggle.click();
   const shared = navigation.getByRole('button', {name:'Shared',exact:true});
   const failed = target.waitForEvent('requestfailed', request => request.url().endsWith('/api/hosted/open'));
-  await target.route('**/api/hosted/open', route => route.abort(), {times:1});
+  await target.route('**/api/hosted/open', interrupt, {times:1});
   await shared.click();
   await failed;
   await target.locator('#documents button:enabled').first().waitFor();
@@ -242,23 +273,18 @@ async function checkPanelLifetime(target) {
   assert.deepEqual(await editorState(target), before);
   await passed('Covered and reopened backlink panels retire old previews, release their original sessions, and preserve a fresh request on the same trigger');
 }
-async function checkRelationNavigation(target) {
-  const wide = target.viewportSize();
-  await target.setViewportSize({width:375,height:740});
-  const before = await editorState(target);
-  await readLinks(target);
-  const plain = '../Other/Other.typ', fragment = fixture.refs.Other + '#%E7%AB%A0';
-  const go = address => authoredRow(address,target).getByRole('button',{name:'打开获权目标',exact:true}).click();
-  for (const [step,address] of [['navigation/resolve',plain],['open',plain],['open',fragment],['navigation/fragment',fragment]]) {
+async function checkRetiredNavigation(target, step, go) {
+    const before = await editorState(target);
     const delayed = held('**/api/hosted/' + step);
     await target.route(delayed.pattern, delayed.handler);
-    await go(address);
+    await go();
     const {request,body} = await delayed.observed;
-    assert.ok(await target.locator('#reopen').isEnabled(), 'Relation navigation must not lock the shell');
+    assert.ok(await target.locator('#reopen').isEnabled(), 'Navigation must not lock the shell');
     const session = step === 'open' ? body.sessionId : request.sessionId;
     const closed = session && response(target,r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === session);
     await workspaceCommand(target, 'home', '属性');
     await target.locator('#fields').waitFor();
+    assert.ok(await target.locator('#node-navigation').isHidden());
     await release(delayed, target);
     if (closed) {
       assert.equal((await closed).status(),200);
@@ -267,11 +293,69 @@ async function checkRelationNavigation(target) {
     assert.ok(await target.locator('#fields').isVisible());
     assert.equal(await target.locator('#title').textContent(),'Shared');
     assert.deepEqual(await editorState(target),before);
+}
+async function checkBodyNavigation(target) {
+  const wide = target.viewportSize(), editor = target.locator('#source .cm-content');
+  const original = (await editorState(target)).source;
+  const plain = fixture.refs.Other, fragment = plain + '#%E7%AB%A0';
+  const go = address => target.locator(`#source .hosted-flow a[title="${address}"]`).first().click();
+  await editor.press('ControlOrMeta+End');
+  await target.keyboard.insertText(`\n#link("${plain}")[正文普通切换]\n`);
+  await sourceIdle(target);
+  const before = await editorState(target);
+  await target.setViewportSize({width:375,height:740});
+  await workspaceMode(target,'V05 阅读');
+  for (const [step,address] of [['navigation/resolve',plain],['open',plain],['navigation/resolve',fragment],['open',fragment],['navigation/fragment',fragment]]) {
+    await checkRetiredNavigation(target,step,() => go(address));
+    await target.locator('.hosted-inspector-header button').click();
+  }
+  await workspaceCommand(target,'knowledge','查询');
+  await target.getByLabel('查询对象 Secret',{exact:true}).check();
+  await target.getByLabel('托管完整查询计划（JSON）',{exact:true}).fill(JSON.stringify({select:[{name:'label',expr:'"test"'}]}));
+  const queried = response(target,r => r.url().endsWith('/api/hosted/query'));
+  await click('运行托管高级查询',target);
+  const rows = (await (await queried).json()).result.rows;
+  const index = rows.findIndex(row => row.resource === 'Secret' && row.canOpen);
+  assert.ok(index >= 0);
+  const queryOpen = target.getByRole('table',{name:'托管高级查询冻结结果'}).locator('tr').nth(index+1).getByRole('button',{name:'打开获权正文',exact:true});
+  await checkRetiredNavigation(target,'open',() => queryOpen.click());
+  await target.locator('.hosted-inspector-header button').click();
+  await passed('Reading links and query rows yield to a newer inspector during resolution, opening and fragment location, releasing every temporary session');
+  const back = async () => {
+    await target.waitForFunction(() => document.querySelector('#title').textContent === 'Other');
+    await target.locator('.hosted-navigation-toggle').click();
+    await author('Shared',target);
+    assert.deepEqual(await editorState(target),before);
+  };
+  await go(plain + '#lost');
+  await target.getByRole('button',{name:'仅打开笔记，不定位原片段',exact:true}).click();
+  await back();
+  await workspaceMode(target,'V05 阅读');
+  await go(plain);
+  await back();
+  await workspaceMode(target,'V05 阅读');
+  await go(fragment);
+  await target.locator('#node-navigation').filter({hasText:'唯一定位标签'}).waitFor();
+  await back();
+  await target.setViewportSize(wide);
+  await editor.press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  await passed('Missing fragments offer a whole-note retry. Subsequent direct links and precise fragments open without changing the retained author draft');
+}
+async function checkRelationNavigation(target) {
+  const wide = target.viewportSize();
+  await target.setViewportSize({width:375,height:740});
+  const before = await editorState(target);
+  await readLinks(target);
+  const plain = '../Other/Other.typ', fragment = fixture.refs.Other + '#%E7%AB%A0';
+  const go = address => authoredRow(address,target).getByRole('button',{name:'打开获权目标',exact:true}).click();
+  for (const [step,address] of [['navigation/resolve',plain],['open',plain],['open',fragment],['navigation/fragment',fragment]]) {
+    await checkRetiredNavigation(target,step,() => go(address));
     await workspaceCommand(target, 'knowledge', '知识链接');
   }
   const message = panel(target).locator(':scope > p.hint');
   const old = await message.textContent();
-  await target.route('**/api/hosted/navigation/resolve', route => route.abort(), {times:1});
+  await target.route('**/api/hosted/navigation/resolve', interrupt, {times:1});
   await go(plain);
   await target.waitForFunction(text => document.querySelector('#knowledge-links > p.hint').textContent !== text, old);
   assert.ok(await message.evaluate(el => !el.closest('[hidden],[inert]') && el.getBoundingClientRect().bottom <= innerHeight));
@@ -617,6 +701,7 @@ async function checkSearchPreview(target) {
   });
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
+  await checkBodyNavigation(target);
   await checkSourceLocation(target);
   await checkRelationNavigation(target);
   await checkLateRestore(target);
@@ -731,6 +816,9 @@ try {
   fixture = await prepareHostedFixture(python, exe, out, mediaOnly ? 'media' : 'knowledge_links'); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,cacheDir:path.join(out,'vite'),server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, observer] = await Promise.all([browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage()), browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage())]);
   for (const target of [page, observer]) { target.setDefaultTimeout(30000); target.on('pageerror', error => result.pageErrors.push(String(error))); target.on('console', message => { if (message.type() === 'error') result.consoleErrors.push(message.text()); }); target.on('dialog', dialog => dialog.accept()); target.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/') && !pathname.startsWith('/api/hosted/')) localCalls++; }); }
+  result.httpErrors = httpErrors;
+  result.consoleLocations = consoleLocations;
+  for (const target of [page, observer]) observeFailures(target);
   if (!searchOnly && !mediaOnly) {
   await connected(page, 'alice'); await author(); const reference = fixture.refs.Other + '#%E7%AB%A0', profile = await readLinks();
   assert.equal(profile.propertyReferences.scope, 'explicitAuthorizedFields'); assert.equal(profile.mentions.scope, 'nativeTitlesAndAuthorizedNameFields'); assert.equal(profile.links.incomingId.length, 1); assert.equal(profile.links.incomingPath.length, 1); assert.ok(profile.mentions.fragments.flatMap(f => f.hits).flatMap(h => h.terms).includes('山南路')); assert.ok(!profile.mentions.fragments.flatMap(f => f.hits).flatMap(h => h.terms).includes('OnlySchemaName')); assert.equal(await authoredRow(reference).getByRole('button', { name: '转换此链接', exact: true }).isDisabled(), true);
@@ -824,6 +912,14 @@ try {
   }
   if (mediaOnly) await checkMediaNavigation(page);
   else await checkSearchPreview(page);
+  await Promise.all(errorReads);
+  result.unexpectedHttp = httpErrors.filter(entry => !entry.reason);
+  result.unexpectedConsole = result.consoleErrors.filter((message,index) => !message.startsWith('Failed to load resource:') ||
+    !(consoleLocations[index] === '/favicon.ico' && message.includes('404') || httpErrors.some(entry => entry.path === consoleLocations[index] && entry.reason)));
+  if (searchOnly || mediaOnly) {
+    assert.deepEqual(result.unexpectedHttp, []);
+    assert.deepEqual(result.unexpectedConsole, []);
+  }
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
 finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }
