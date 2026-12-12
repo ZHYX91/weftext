@@ -51,8 +51,11 @@ function observe(target){
   });
   target.on('requestfinished',request=>inFlight.delete(request));
   target.on('requestfailed',request=>{
-    if(!inFlight.delete(request))return;
     const route=new URL(request.url()).pathname;
+    if(!inFlight.delete(request)){
+      (result.resourceFailures??=[]).push({route,error:request.failure()?.errorText,retired:retiredPages.has(target)});
+      return;
+    }
     (result.requestFailures??=[]).push({route,error:request.failure()?.errorText,
       injected:intentionalLoss.has(request),retired:retiredPages.has(target)});
   });
@@ -94,7 +97,17 @@ try{
   // Undo may restore the block selection. Place a caret in ordinary text for insertion.
   await findText('甲正文😀');await page.keyboard.press('ArrowRight');
   await command('插入章节标题');await page.getByRole('textbox',{name:'新内容',exact:true}).fill('未应用提案');await click('取消',page.getByRole('dialog',{name:'添加内容',exact:true}));await expectSource(draftA);
-  await sourceElement().focus();await page.keyboard.press('Control+End');await command('插入内嵌 Query');const queryDialog=page.getByRole('dialog',{name:'插入内嵌 Query',exact:true});await queryDialog.getByLabel('查询名称',{exact:true}).fill('资料列表');let loseFirst=true,releaseSecond;const secondReply=new Promise(resolve=>{releaseSecond=resolve;});const proposals=[];await page.route('**/api/query/definition/draft',async route=>{const response=await route.fetch();const proposal=await response.json();proposals.push({operationId:route.request().postDataJSON().operationId,key:proposal.key});if(loseFirst){loseFirst=false;intentionalLoss.add(route.request());await route.abort('failed');}else{if(proposals.length===2)await secondReply;await route.fulfill({response});}});await click('插入查询',queryDialog);await queryDialog.getByRole('alert').waitFor();assert.equal(await queryDialog.getByLabel('查询名称',{exact:true}).inputValue(),'资料列表');assert.equal(await readOwnedFile(a.path),originalA);await click('插入查询',queryDialog);await until(()=>proposals.length===2);await queryDialog.getByLabel('查询名称',{exact:true}).fill('更新资料列表');releaseSecond();await queryDialog.getByRole('alert').filter({hasText:'输入已变化'}).waitFor();await expectSource(draftA);await click('插入查询',queryDialog);await until(()=>latestSource.includes('"weftext.query"'));await page.unroute('**/api/query/definition/draft');assert.equal(proposals.length,3);assert.deepEqual(proposals[0],proposals[1]);assert.deepEqual(proposals[0],proposals[2]);result.queryLostReplyProof=proposals;const queryDraft=latestSource;assert.ok(queryDraft.includes('weftext-query-更新资料列表'));
+  await sourceElement().focus();await page.keyboard.press('Control+End');await command('插入内嵌 Query');const queryDialog=page.getByRole('dialog',{name:'插入内嵌 Query',exact:true});
+  const queryName=queryDialog.getByLabel('查询名称',{exact:true});
+  for (const invalid of ['daily.log', 'daily:log']) {
+    await queryName.fill(invalid);
+    await click('插入查询',queryDialog);
+    await queryDialog.getByRole('alert').filter({hasText:'空格会转为连字符'}).waitFor();
+    assert.equal(await queryName.inputValue(),invalid);
+    await expectSource(draftA);
+  }
+  await queryName.fill('资料列表');
+  let loseFirst=true,releaseSecond;const secondReply=new Promise(resolve=>{releaseSecond=resolve;});const proposals=[];await page.route('**/api/query/definition/draft',async route=>{const response=await route.fetch();const proposal=await response.json();proposals.push({operationId:route.request().postDataJSON().operationId,key:proposal.key});if(loseFirst){loseFirst=false;intentionalLoss.add(route.request());await route.abort('failed');}else{if(proposals.length===2)await secondReply;await route.fulfill({response});}});await click('插入查询',queryDialog);await queryDialog.getByRole('alert').waitFor();assert.equal(await queryDialog.getByLabel('查询名称',{exact:true}).inputValue(),'资料列表');assert.equal(await readOwnedFile(a.path),originalA);await click('插入查询',queryDialog);await until(()=>proposals.length===2);await queryDialog.getByLabel('查询名称',{exact:true}).fill('更新资料列表');releaseSecond();await queryDialog.getByRole('alert').filter({hasText:'输入已变化'}).waitFor();await expectSource(draftA);await click('插入查询',queryDialog);await until(()=>latestSource.includes('"weftext.query"'));await page.unroute('**/api/query/definition/draft');assert.equal(proposals.length,3);assert.deepEqual(proposals[0],proposals[1]);assert.deepEqual(proposals[0],proposals[2]);result.queryLostReplyProof=proposals;const queryDraft=latestSource;assert.ok(queryDraft.includes('weftext-query-更新资料列表'));
   assert.equal(await readOwnedFile(a.path),originalA);await sourceElement().click();await page.keyboard.press('Control+z');await expectSource(draftA);await page.keyboard.press('Control+y');await expectSource(queryDraft);await click('保存',page.locator('.top-actions'));await until(async()=>(await readOwnedFile(a.path))===queryDraft);pass('Canceled/changed proposals preserve Draft and new form input; lost-reply retry, Query Undo/Redo and ordinary Save consume the same original Core key reservation.');
   await page.getByRole('button',{name:'仅浏览 TEST-A 文件夹',exact:true}).click();
   const contents=page.getByRole('region',{name:'节点内容',exact:true});
@@ -130,6 +143,7 @@ try{
   assert.deepEqual(result.requestFailures?.map(({route,injected,retired})=>({route,injected,retired})),
     [{route:'/api/query/definition/draft',injected:true,retired:false}]);
   assert.deepEqual(result.retiredObservations??[],[]);
+  assert.deepEqual((result.resourceFailures??[]).filter(item=>!item.retired),[]);
   result.expectedHttpStates=[];result.unexpectedHttpErrors=[];for(const event of result.httpErrors){let code,explanationKey;try{const error=JSON.parse(event.body).error;code=error?.code;explanationKey=error?.explanation?.key;}catch{}const cancelled=event.route==='/api/query/embedded/run' && event.status===409 &&
     code==='queryCancelled' && explanationKey==='error.api.data.queryCancelled' && cancelledRuns.has(event.queryRun);
     const expected=cancelled||(event.phase==='ordinary-tasks'&&event.route==='/api/query/embedded/run'&&event.status===409&&code==='stale_draft'&&explanationKey==='error.api.writing.editorBasisExpired')||(event.status===409&&code==='stale_draft'&&['/api/render','/api/knowledge/read','/api/hosted/editor/render'].includes(event.route))||((['/api/hosted/editor/render','/api/hosted/query/embedded/discover'].includes(event.route)&&event.status===410&&code==='sessionExpired')||(event.route==='/api/hosted/editor/render'&&event.status===429&&code==='busy'))||(event.route==='/api/hosted/office/legacy-capabilities'&&event.status===404&&code==='unavailable')||(event.phase==='policy-revocation'&&event.route==='/api/hosted/close'&&event.status===410&&code==='sessionExpired');(expected?result.expectedHttpStates:result.unexpectedHttpErrors).push({...event,code});}assert.deepEqual(result.unexpectedHttpErrors,[]);assert.deepEqual(result.pageErrors,[]);assert.deepEqual(result.observerErrors??[],[]);result.completed=true;

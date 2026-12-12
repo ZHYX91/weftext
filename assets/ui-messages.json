@@ -12940,8 +12940,8 @@
       "params": {}
     },
     "shell.queryNameCharacters": {
-      "zh-CN": "名称请使用文字、数字、连字符、下划线或句点。",
-      "en-US": "Use letters, numbers, hyphens, underscores, or periods in the name.",
+      "zh-CN": "查询名称请使用文字、数字、连字符或下划线。空格会转为连字符。",
+      "en-US": "Use letters, numbers, hyphens or underscores in the query name. Spaces become hyphens.",
       "params": {}
     },
     "shell.querySelectExactDefinitionVersion": {
@@ -40854,8 +40854,8 @@
       "params": {}
     },
     "error.data.query.savedQueryBindingUnavailable": {
-      "zh-CN": "已保存 Query 的绑定不可用。",
-      "en-US": "Saved Query binding unavailable",
+      "zh-CN": "无法确认查询定义。请检查查询标签是否重复，或将查询放在表格、图片和自定义代码之前的普通正文中。",
+      "en-US": "Cannot verify the query definition. Check for duplicate query labels or place the query in ordinary text before tables, images and custom code.",
       "params": {}
     },
     "error.data.query.queryCallMissing": {

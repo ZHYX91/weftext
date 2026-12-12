@@ -707,7 +707,7 @@ async function insertEverydayQuery(): Promise<void> {
                         throw new UiError(uiMessage("shell.querySourceChangedDuringConfirmation"));
                     const nameValue = label.value, conditionValue = condition.value, selected = selection();
                     const nativeName = nameValue.trim().replace(/\s+/g, "-");
-                    if (!/^[\p{L}\p{N}_.:-]+$/u.test(nativeName))
+                    if (!/^[\p{L}\p{N}_-]+$/u.test(nativeName))
                         throw new UiError(uiMessage("shell.queryNameCharacters"));
                     let plan: import("./query-plan").QueryPlan = { scope: { descendants: true, lifecycle: "live" }, types: [], ...(conditionValue ? { where: conditionValue } : {}), select: [{ name: "title", expr: "title" }], order: [], take: 100 };
                     if (kind.value === "call") {
