@@ -61,6 +61,7 @@ export interface HostedEditorQueryHost {
     modeChanged?(): void;
     beforeLocation?(): void;
     focusRevision?(): number;
+    filterFocused?(): boolean;
     showHeadingStructure?(): void | Promise<void>;
     navigateReference?(reference: string): Promise<void>;
     navigateResource?(reference: string): Promise<void>;
@@ -362,6 +363,11 @@ export class HostedEditor {
     }
     open(sessionId: string, resource: string, source: string, inputId?: string): void {
         this.checkNavigationCapacity(resource);
+        // A filter may already own focus by the time the new session arrives.
+        const captureFocus = () => {
+            const revision = this.queryHost?.focusRevision?.(), editingFilter = this.queryHost?.filterFocused?.();
+            return () => !editingFilter && revision === this.queryHost?.focusRevision?.();
+        };
         if (this.personalInput.reference(resource) === undefined)
             throw new UiError(uiMessage("hostedShell.noteAuthorizedStableIdentityMissing"));
         this.writing?.detachSettledInputs();
@@ -399,6 +405,7 @@ export class HostedEditor {
                 this.editor = new SourceEditor(source, () => { this.queries?.invalidate(); this.changed(); this.schedule(); }, this.save, () => this.queryHost?.personalInputChanged?.(), inputId);
                 const editor = this.editor, identity = this.personalInput.mount(editor, resource);
                 this.writing = new WritingController({ editor,
+                    captureFocus,
                     authorInputs: () => {
                         const sessionId = this.sessionId, resource = identity.resource;
                         return this.queryHost?.authorInputs?.({ kind: "body", resource, reference: this.personalInput.reference(resource) }, () => this.editor === editor && this.sessionId === sessionId && this.resource === resource && identity.resource === resource && !this.paused, undefined, () => editor.generation);
@@ -483,10 +490,10 @@ export class HostedEditor {
             // focus before watching for subsequent user navigation.
             void Promise.resolve().then(() => {
                 if (this.restoredView !== pending) return;
-                const focus = this.queryHost?.focusRevision?.();
+                const canFocus = captureFocus();
                 const surface = this.scrollHost.scrollTop, flow = this.flow.scrollTop, sourceScroll = editor.view.scrollDOM.scrollTop;
                 pending.current = () => this.editor === editor && this.sessionId === sessionId && this.mode === mode
-                    && focus === this.queryHost?.focusRevision?.() && this.scrollHost.scrollTop === surface
+                    && canFocus() && this.scrollHost.scrollTop === surface
                     && this.flow.scrollTop === flow && editor.view.scrollDOM.scrollTop === sourceScroll;
             });
             if (mode === "write") this.writing?.restoreNavigationFocus(focus => { pending.focusInput = focus; });

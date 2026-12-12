@@ -153,7 +153,12 @@ const toggleNavigation = document.createElement("button");
 const canvas = document.createElement("div");
 // A late result must not take focus back after the user has moved elsewhere.
 let focusRevision = 0;
-document.addEventListener("focusin", () => { focusRevision++; });
+for (const event of ["focusin", "beforeinput", "compositionstart"])
+    document.addEventListener(event, () => { focusRevision++; }, true);
+function hostedFilterFocused(): boolean {
+    const active = document.activeElement;
+    return active instanceof HTMLInputElement && (active.type === "text" || active.type === "search");
+}
 const inspector = document.createElement("aside");
 inspector.className = "hosted-inspector";
 inspector.hidden = true;
@@ -505,6 +510,7 @@ const source: HostedEditor = new HostedEditor(el("source"), { request: requestJs
     modeChanged: () => { queries.authorChanged(); knowledgeAuthorChanged(); },
     beforeLocation: revealHostedCanvas,
     focusRevision: () => focusRevision,
+    filterFocused: hostedFilterFocused,
     showHeadingStructure: () => showHostedStructure("headings"),
     navigateReference,
     navigateResource,
@@ -668,9 +674,11 @@ const { open, installDocument, retain, save, hostedHistoryBasis, publishDocument
     },
     documentChanged: () => {
         retireHostedSearchPreview();
-        revealHostedCanvas();
+        if (!hostedFilterFocused()) {
+            revealHostedCanvas();
+            closeNavigationDrawer();
+        }
         history.documentChanged();
-        closeNavigationDrawer();
     },
     hidePreview: () => {
         el<HTMLIFrameElement>("render").srcdoc = "";
@@ -738,7 +746,7 @@ const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJs
     captureLocation: () => {
         const action = actionVersion, notice = statusRevision;
         const current = source.captureLocation();
-        return () => actionVersion === action && statusRevision === notice && current();
+        return () => actionVersion === action && statusRevision === notice && !hostedFilterFocused() && current();
     },
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
@@ -1109,6 +1117,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         }
         adoptedAudience = nodeAudience();
         navigation?.opened();
+        if (hostedFilterFocused()) return;
         source.locateNodeFragment(origin, { sessionId: target.sessionId, source: basis.source, serial: basis.serial, inputId });
         nodeNavigationMessage(reference, displayMessage("hostedShell.fragmentExactlyLocatedInDraft", { p0: uiDisplayParameter(result.fragment.label) }));
         status(uiMessage("hostedShell.fragmentLocatedBodyUnsaved"));

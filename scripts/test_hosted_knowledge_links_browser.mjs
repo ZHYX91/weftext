@@ -503,6 +503,44 @@ async function checkFragmentQuota(target) {
   await sourceIdle(target);
   await passed('Exact fragment navigation reports a failed first target cache write, releases the target session and preserves the current draft, selection and undo');
 }
+async function checkFilterBeforeOpen(target) {
+  const wide = target.viewportSize(), term = target.locator('#term');
+  const toggle = target.locator('.hosted-navigation-toggle');
+  const editor = target.locator('#source .cm-content');
+  await editor.press('ControlOrMeta+End');
+  const before = await editorState(target);
+  for (const step of ['open','navigation/ref']) {
+    await author('Other',target);
+    await sourceIdle(target);
+    if (step==='navigation/ref') {
+      await target.setViewportSize({width:375,height:740});
+      await toggle.click();
+    }
+    const delayed = held('**/api/hosted/'+step);
+    await target.route(delayed.pattern,delayed.handler);
+    await target.locator('#documents').getByRole('button',{name:'Shared',exact:true}).click();
+    assert.equal((await delayed.observed).body.resource,'Shared');
+    await term.fill('now');
+    const render = response(target,r=>r.url().endsWith('/api/hosted/editor/render') && r.status()===200 &&
+      r.request().postDataJSON()?.source===before.source);
+    await release(delayed,target);
+    await render;
+    await target.waitForFunction(()=>document.querySelector('#title').textContent==='Shared' && !document.querySelector('#reopen').disabled &&
+      document.querySelector('#source [role="status"]')?.textContent==='预览对应当前草稿；编辑仍须明确保存。');
+    await target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.ok(await term.evaluate(el=>document.activeElement===el),'search focus must survive '+step);
+    await target.keyboard.type('x');
+    assert.equal(await term.inputValue(),'nowx');
+    assert.deepEqual(await editorState(target),before);
+    await term.clear();
+    if (step==='navigation/ref') {
+      assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+      await term.press('Escape');
+      await target.setViewportSize(wide);
+    }
+  }
+  await passed('Search input during open or reference lookup keeps focus and the narrow drawer through retained source restoration');
+}
 async function checkVisualNavigation(target) {
   const original = (await editorState(target)).source;
   const paragraph = target.getByRole('textbox',{name:'编辑段落文字',exact:true}).first();
@@ -1155,6 +1193,7 @@ async function checkSearchPreview(target) {
   await checkNavigationDrawer(target);
   await checkComposingLayout(target);
   await checkFragmentQuota(target);
+  await checkFilterBeforeOpen(target);
   await checkVisualNavigation(target);
   await checkBodyNavigation(target);
   await checkSourceLocation(target);

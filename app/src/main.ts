@@ -320,12 +320,6 @@ let renderedNodeFolder = "";
 let renderedNodeQuery = "";
 let sidebarComposing = false;
 let sidebarRefreshPending = false;
-let sidebarInputAttempt: NavigationAttempt | undefined;
-for (const event of ["focusin", "input", "compositionstart"])
-    document.addEventListener(event, e => {
-        if (e.target instanceof HTMLInputElement && e.target.matches("#library-search,.node-browser-filter"))
-            sidebarInputAttempt = localNavigation.active;
-    }, true);
 const contentSelections = new Set<string>();
 let nodeContents: {
     dispose(): void;
@@ -1352,18 +1346,26 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
 let visualFocusRevision = 0;
 for (const event of ["focusin", "beforeinput", "compositionstart"])
     document.addEventListener(event, () => { visualFocusRevision++; }, true);
+function filterHasFocus(element: Element): boolean {
+    return element instanceof HTMLInputElement && (element.type === "text" || element.type === "search");
+}
+function captureVisualFocus(): () => boolean {
+    const revision = visualFocusRevision, navigation = localNavigation.active;
+    const editingFilter = document.activeElement && filterHasFocus(document.activeElement);
+    return () => !editingFilter && revision === visualFocusRevision && navigation === localNavigation.active
+        && !sidebarComposing && !bodyCloseParticipant.frozen;
+}
 function restoreVisualCaret(doc: LiveDocument): void {
     // The tab is interactive before its refreshed projection binds a textarea.
     // A later focus or input must win even if the control has since disappeared.
-    const revision = visualFocusRevision, navigation = localNavigation.active;
+    const canFocus = captureVisualFocus();
     doc.writing.restoreNavigationFocus(focus => requestAnimationFrame(() => {
-        if (current === doc && doc.mode === "write" && localNavigation.active === navigation
-            && revision === visualFocusRevision && !sidebarComposing && !doc.writing.state.composing && !bodyCloseParticipant.frozen)
+        if (current === doc && doc.mode === "write" && canFocus() && !doc.writing.state.composing)
             focus();
     }));
 }
 function finishDocumentNavigation(doc: LiveDocument): void {
-    if (sidebarComposing || (document.activeElement?.matches("#library-search,.node-browser-filter") && sidebarInputAttempt === localNavigation.active))
+    if (sidebarComposing || (document.activeElement && filterHasFocus(document.activeElement)))
         return;
     // A composing drawer can still refuse dismissal. Keep its focus in that case.
     if (dock.dismissDrawer() && (doc.mode === "source" || doc.mode === "styled"))
@@ -3561,6 +3563,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     const preference = localStorage.getItem("weftext-view");
     const mode = boundedNativeAuthor ? "source" : linuxControlledViewer ? "read" : modes.some(m => m.id === preference) ? preference as ViewMode : "styled";
     const writing = new WritingController({
+        captureFocus: captureVisualFocus,
         actionAvailable: () => !bodyCloseParticipant.frozen && current === doc,
         refreshMap: basis => api<unknown>("/api/editor-map", basis).then(value => decodeEditorMapResponse(value, basis.serial)),
         editor, basis: () => ({ sessionId: session.opened.sessionId, source: session.source, serial: session.serial }),
@@ -3739,9 +3742,8 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
                 current.scroll[current.mode] = flowScroll.scrollTop;
             if (saved) navigationContexts.set(target, saved);
             current = target;
-            const editingFilter = document.activeElement?.matches("#library-search,.node-browser-filter") && sidebarInputAttempt === attempt;
-            restoreNavigation(target, query !== initialQuery || (editingFilter && document.activeElement?.id === "library-search"));
-            if (target.mode === "write" && !editingFilter)
+            restoreNavigation(target, query !== initialQuery || document.activeElement?.id === "library-search");
+            if (target.mode === "write")
                 restoreVisualCaret(target);
             activeSourceOrigin = null;
             renderSidebar();

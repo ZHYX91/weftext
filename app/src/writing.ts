@@ -358,6 +358,7 @@ export interface WritingState {
     mapCurrent: boolean;
 }
 export interface WritingHost {
+    captureFocus?(): () => boolean;
     authorInputs?(): AuthorInputSession | undefined;
     actionAvailable?(): boolean;
     refreshMap?(basis: WritingBasis): Promise<WritingMap>;
@@ -409,6 +410,10 @@ function pendingLiteral(input: LiteralInput): boolean {
 function queueLiteralCommit(input: LiteralInput, composition: boolean): void {
     if (!input.recoveryOnly && input.text !== (input.commits.at(-1)?.text ?? input.acceptedText))
         input.commits.push({ text: input.text, selection: { ...input.selection }, personalText: input.personalText, composition });
+}
+function hasCompositionInput(input: LiteralInput): boolean {
+    return input.commits.some(item => item.composition)
+        || !!input.composing && input.text !== input.composing.initialText;
 }
 interface InputBinding {
     input: HTMLTextAreaElement;
@@ -792,7 +797,7 @@ export class WritingController {
     }[] = [];
     private failure: Error | null = null;
     private bindings = new Set<InputBinding>();
-    private focusSelection: boolean | ((focus: () => void) => void) = false;
+    private focusSelection: false | { current?: () => boolean } | ((focus: () => void) => void) = false;
     private closeGuards = new Set<() => boolean>();
     private closeFrozen = false;
     private closeWork = 0;
@@ -840,7 +845,7 @@ export class WritingController {
                         binding.valid = false;
                         binding.input.readOnly = true;
                         if (typeof document !== "undefined" && document.activeElement === binding.input) {
-                            this.focusSelection = true;
+                            this.focusSelection = { current: this.host.captureFocus?.() };
                             binding.input.blur();
                         }
                     }
@@ -1056,7 +1061,7 @@ export class WritingController {
                 const input = this.active?.input;
                 this.active = null;
                 if (input && typeof document !== "undefined" && document.activeElement === input) {
-                    this.focusSelection = true;
+                    this.focusSelection = { current: this.host.captureFocus?.() };
                     input.blur();
                 }
             }
@@ -1221,9 +1226,9 @@ export class WritingController {
         if (active && !active.composing) {
             clearTimeout(this.compositionTimer);
             this.authorRevision++;
-            // Preserve ordinary typing before preedit, except a trailing
-            // Enter that could retire this field before the next word.
-            if (!active.text.endsWith("\n"))
+            // A transient deletion or trailing Enter could retire this
+            // field before the next word. Keep it in the live value.
+            if (active.text && !active.text.endsWith("\n"))
                 queueLiteralCommit(active, false);
             active.composing = { initialText: active.text };
             clearTimeout(this.timer);
@@ -1329,6 +1334,12 @@ export class WritingController {
                     queueLiteralCommit(active, false);
                 const basis = active.basis;
                 const { text: submitted, selection: caret, personalText, composition } = active.commits[0];
+                if (submitted === active.acceptedText) {
+                    // Skipping a transient proposal can leave a composition
+                    // that merely restored the original text.
+                    active.commits.shift();
+                    continue;
+                }
                 const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: active.append ? { kind: "insertBlock", at: active.region.range.from, block: { kind: "paragraph", text: submitted } } : { kind: "replaceLiteral", range: active.region.range, text: submitted } });
                 // Match a fresh native slot by its exact replacement interval. Equal
                 // text elsewhere (e.g. two table cells) is never a targeting fallback.
@@ -1336,13 +1347,10 @@ export class WritingController {
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
-                // A plain trailing Enter may already be in flight. If a
-                // completed IME has filled that paragraph, discard the
-                // uninstalled split and qualify the complete text instead.
-                const completed = active.commits[1];
-                if (!composition && !next.length && (active.append || active.region.role === "body")
-                    && submitted.endsWith("\n\n") && completed?.composition
-                    && completed.text.startsWith(submitted) && completed.text.length > submitted.length) {
+                // A plain edit may already be in flight. If installing it
+                // would retire a field with newer IME input, qualify the
+                // replacement against the unchanged draft instead.
+                if (!composition && next.length !== 1 && hasCompositionInput(active)) {
                     active.commits.shift();
                     continue;
                 }
@@ -1403,7 +1411,7 @@ export class WritingController {
                             if (binding.input === active.input)
                                 binding.valid = false;
                         if (typeof document !== "undefined" && document.activeElement === active.input)
-                            this.focusSelection = !!selectedSlot;
+                            this.focusSelection = selectedSlot ? { current: this.host.captureFocus?.() } : false;
                         active.input.readOnly = true;
                         active.input.blur();
                     }
@@ -1628,7 +1636,7 @@ export class WritingController {
             this.restoreLiteralFocus(binding, this.focusSelection);
         return () => { this.bindings.delete(binding); input.removeEventListener("focus", focus); input.removeEventListener("input", capture); input.removeEventListener("compositionstart", compositionstart); input.removeEventListener("compositionend", compositionend); input.removeEventListener("blur", blur); input.removeEventListener("select", select); input.removeEventListener("click", select); input.removeEventListener("keyup", select); input.removeEventListener("keydown", keydown); input.removeEventListener("beforeinput", beforeinput); };
     }
-    private restoreLiteralFocus(binding: InputBinding, schedule: true | ((focus: () => void) => void)): void {
+    private restoreLiteralFocus(binding: InputBinding, schedule: Exclude<WritingController["focusSelection"], false>): void {
         const { input, region } = binding, { range } = region, selected = this.host.editor.selection;
         if (selected.from < range.utf16From || selected.to > range.utf16To)
             return;
@@ -1644,7 +1652,8 @@ export class WritingController {
         const snapshot = this.snapshot;
         const focusInput = () => {
             const now = this.host.editor.selection, map = this.currentMap()?.map;
-            if (this.focusSelection !== schedule || this.literalSlot !== slot || this.selectionUnproven
+            if (this.focusSelection !== schedule || (typeof schedule !== "function" && schedule.current?.() === false)
+                || this.literalSlot !== slot || this.selectionUnproven
                 || !input.isConnected || !binding.valid || !this.bindings.has(binding)
                 || !map || !this.isSnapshotCurrent(snapshot) || !exactWritingRange(snapshot.source, range)
                 || now.from !== selected.from || now.to !== selected.to)

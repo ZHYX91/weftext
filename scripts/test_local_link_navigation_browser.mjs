@@ -105,7 +105,7 @@ try {
             ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
             ...[['native-note','Native B'],['path-note','Path B'],['native-fast','Native C'],['external','External'],['#target','Local target'],
                 ...(pdf ? [['native-pdf','Native PDF']] : []),
-                ...(properties ? [['native-back','Native A']] : [])]
+                ...(properties || visualCaret ? [['native-back','Native A']] : [])]
                 .map(([href,label])=>node(`${name}-${href}`,'p',[node(`${name}-${label}`,'a',[text(`${name}-${label}-text`,label)],{href})])),
             ...Array.from({length:55},(_,i)=>node(`${name}-p${i}`,'p',[text(`${name}-t${i}`,`Paragraph ${i+1} in ${name}.`)])),
             node(`${name}-target`,'p',[text(`${name}-target-text`,`${name} target`)],{id:'target'}),
@@ -126,7 +126,7 @@ try {
             'external':{externalUrl:'https://example.invalid/explicit-link'},
             ...(pdf ? {'native-pdf':{root:'/fixture',resourceRef:material,ownerEntityKey:'weftext-node://library/A',
                 revision:pdf.revision,fragment:'page=1',resourceFragment:{status:'found',pageIndex:0}}} : {}),
-            ...(properties ? {'native-back':{root:'/fixture',entityKey:'weftext-node://library/A',fragment:'target'}} : {}),
+            ...(properties || visualCaret ? {'native-back':{root:'/fixture',entityKey:'weftext-node://library/A',fragment:'target'}} : {}),
         };
         await page.route('**/api/**',async route=>{
             const path = new URL(route.request().url()).pathname, body = route.request().postDataJSON() ?? {};
@@ -292,6 +292,23 @@ try {
         await page.setViewportSize({width:1280,height:760});
         const paragraph = page.locator('.mode-write [data-node-key="body-text"]');
         const search = page.locator('#library-search');
+        for (const path of ['/api/data/open','/api/open']) {
+            await paragraph.press('Home');
+            await paragraph.press('ArrowRight');
+            await f.click('Native B');
+            await f.visible('B'); await f.idle();
+            const open = f.hold(r=>r.path===path && (r.body.entityKey==='weftext-node://library/A' || r.body.sessionId==='original-A'));
+            await f.click('Native A');
+            await open.entered.promise;
+            await search.fill('now');
+            open.release.resolve();
+            await paragraph.waitFor(); await f.idle();
+            assert.ok(await search.evaluate(el=>document.activeElement===el),'visual return after '+path+' must yield to a newer filter');
+            await page.keyboard.type('x');
+            assert.equal(await search.inputValue(),'nowx');
+            assert.equal(await paragraph.inputValue(),'Document A.');
+            await search.clear();
+        }
         for (const action of ['untouched','search','composition','blur']) {
             await paragraph.press('Home');
             await paragraph.press('ArrowRight');

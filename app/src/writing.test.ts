@@ -240,6 +240,33 @@ function textareaFixture() {
   };
 }
 
+test("a delayed Undo projection restores text focus only while the writer owns it", async () => {
+  for (const moved of ["never", "before render", "before frame"]) {
+    const fixture = textareaFixture(), editor = new Buffer("甲");
+    let focus = 0;
+    const controller = new WritingController({
+      editor, editable: () => true, debounceMs: 60000,
+      basis: () => ({ sessionId: "test", source: editor.source, serial: editor.generation }),
+      captureFocus: () => { const revision = focus; return () => revision === focus; },
+      request: async () => result("甲", 1, 1, "乙"),
+    });
+    try {
+      controller.installMap(map("甲"), "甲", editor.generation);
+      const field = fixture.input(), search = fixture.input(), next = fixture.input();
+      controller.bindLiteral(field, controller.map!.literalRegions[0]);
+      field.focus(); field.type("甲乙"); await controller.flush();
+      await controller.undo();
+      assert.equal(editor.source, "甲");
+      if (moved === "before render") { focus++; search.focus(); }
+      controller.installMap(map("甲"), "甲", editor.generation);
+      controller.bindLiteral(next, controller.map!.literalRegions[0]);
+      if (moved === "before frame") { focus++; search.focus(); }
+      fixture.frames();
+      assert.equal(fixture.documentState.activeElement, moved === "never" ? next : search);
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
 test("a current projection installs after grid Undo and Redo without requiring its idle grid or toolbar to blur", async () => {
   const fixture = textareaFixture(), h = harness("原文"), grid = {}, button = {}, deferred = new DeferredPaint();
   class Surface extends EventTarget { isConnected = true; contains(element: unknown) { return element === grid || element === button; } }
@@ -874,6 +901,53 @@ test("ordinary input before IME remains independently undoable across debounce, 
       await controller.undo(); assert.equal(editor.source, "甲");
       await controller.redo(); assert.equal(editor.source, "甲A");
       if (composed) { await controller.redo(); assert.equal(editor.source, "甲A中"); }
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
+test("deleting the last paragraph before IME never installs a transient map without its writer", async () => {
+  for (const timing of ["debounced", "preedit", "committed", "restored"]) {
+    const prefix = "= 标题\n\n", source = prefix + "甲";
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const fixture = textareaFixture(), { controller, editor, calls } = harness(source, async request => {
+      assert.equal(request.intent.kind, "replaceLiteral");
+      const text = request.intent.text;
+      const reply = result(request.source, prefix.length, request.source.length, text);
+      if (!text) {
+        await gate;
+        // The native map retains the heading and body insertion, not an
+        // empty writable body literal at the deleted paragraph's position.
+        reply.map = map(prefix, 2, 4);
+        reply.map.literalRegions[0].role = "heading";
+      }
+      return reply;
+    });
+    try {
+      controller.installMap(map(source, prefix.length), source, 0);
+      const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]);
+      input.focus(); input.type("");
+      const pending = timing === "debounced" ? undefined : controller.flush();
+      input.dispatchEvent(new Event("compositionstart"));
+      input.type(timing === "restored" ? "甲" : "乙");
+      if (timing === "preedit") {
+        release(); await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(controller.state.composing, true); assert.equal(editor.source, source);
+        assert.equal(controller.state.error, null); assert.equal(controller.recoverySource(), prefix + "乙");
+      }
+      input.dispatchEvent(new Event("compositionend")); release();
+      await Promise.all([pending, controller.flush()]);
+      assert.equal(controller.state.error, null); assert.equal(controller.state.pending, false);
+      assert.equal(fixture.documentState.activeElement, input); assert.equal(input.readOnly, false);
+      if (timing === "restored") {
+        assert.equal(calls.length, 1); assert.equal(editor.source, source); assert.equal(undoDepth(editor.state), 0);
+        continue;
+      }
+      assert.deepEqual(calls.map(call => call.source), pending ? [source, source] : [source]);
+      assert.equal(editor.source, prefix + "乙"); assert.equal(undoDepth(editor.state), 1);
+      input.type("乙续"); await controller.settleForCommand(); assert.equal(editor.source, prefix + "乙续");
+      await controller.undo(); assert.equal(editor.source, prefix + "乙");
+      await controller.undo(); assert.equal(editor.source, source);
     } finally { controller.dispose(); fixture.restore(); }
   }
 });
