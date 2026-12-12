@@ -258,6 +258,66 @@ try {
         await f.finish();
     }
 
+    // Restoring a dock from a drawer must rebind its active consumers, once
+    // even when a single resize crosses both breakpoints.
+    {
+        const f = await fixture({properties:true});
+        const {page} = f;
+        const resize = async width => {
+            await page.setViewportSize({width,height:760});
+            await f.idle();
+        };
+        const data = page.locator('#workspace-view-data');
+        const property = name => data.getByRole('textbox',{name:`Property ${name}`,exact:true});
+        const projects = () => f.requests.filter(item => item.path === '/api/data/project').map(item => item.body.sessionId);
+        await workspaceCommand(page,'knowledge','属性');
+        await property('A').waitFor();
+        await f.idle();
+        await resize(990);
+        assert.ok(await data.isHidden());
+        await f.click('Path B');
+        await f.visible('B');
+        await f.idle();
+        const before = projects();
+        const pending = f.hold(({path,body}) => path === '/api/data/project' && body.sessionId === 'B-1');
+        await page.setViewportSize({width:1280,height:760});
+        await data.locator('[aria-busy="true"]').first().waitFor();
+        assert.equal(await data.locator('[data-field-key="Property A"]').count(),0,'old A actions survive while B is loading');
+        pending.release.resolve();
+        await property('B').waitFor();
+        assert.equal(await property('A').count(),0);
+        assert.deepEqual(projects(),[...before,'B-1']);
+
+        const input = property('B');
+        await input.focus();
+        await input.dispatchEvent('compositionstart');
+        await input.fill('B retained composition');
+        await resize(480);
+        assert.ok(await input.evaluate(el=>el===document.activeElement && !el.closest('[hidden],[inert]')));
+        await resize(1280);
+        assert.equal(await input.inputValue(),'B retained composition');
+        await resize(480);
+        await input.dispatchEvent('compositionend');
+        await data.waitFor({state:'hidden'});
+        assert.deepEqual(projects(),[...before,'B-1']);
+        await resize(1280);
+        await property('B').waitFor();
+        assert.equal(await property('B').inputValue(),'B retained composition');
+        assert.deepEqual(projects(),[...before,'B-1','B-1']);
+
+        await resize(480);
+        await page.reload();
+        await f.visible('A');
+        await f.idle();
+        assert.ok(await data.isHidden());
+        const cold = projects();
+        await resize(1280);
+        await property('A').waitFor();
+        assert.equal(await property('A').inputValue(),'A stored property');
+        assert.deepEqual(projects(),[...cold,'original-A']);
+        await f.finish();
+    }
+
     for (const stage of ['schema','project']) {
         const f = await fixture({properties:true});
         const panel = f.page.getByRole('complementary',{name:'笔记属性',exact:true});

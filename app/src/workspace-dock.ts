@@ -14,7 +14,7 @@ export interface WorkspaceDockOptions {
     document?: Document;
     storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
     notify?: (message: UiText) => void;
-    /** Called after requested reveal or newly visible activation, never during registration, resize or paint. */
+    /** Called after requested reveal or newly visible activation, including breakpoint restoration, never on registration or repaint. */
     onActivate?: (id: string) => void;
 }
 export interface DockMoveTarget { side: DockSide; groupId?: string; position?: "before" | "after" | "center" }
@@ -39,8 +39,8 @@ export class WorkspaceDock {
     private readonly compositionOwners = new Set<EventTarget>();
     private state: DockState = defaultDockState([]);
     // Drawers are transient. Preserve the inline layout across viewport changes.
-    private readonly compact: MediaQueryList | undefined;
-    private readonly floatingInspector: MediaQueryList | undefined;
+    private compact: boolean;
+    private floatingInspector: boolean;
     private drawer: DockSide | null = null;
     private context: string | null = null;
     private persistenceReported = false;
@@ -52,14 +52,24 @@ export class WorkspaceDock {
     constructor(private readonly options: WorkspaceDockOptions = {}) {
         this.document = options.document ?? document;
         const view = this.document.defaultView;
-        this.compact = view?.matchMedia?.("(max-width: 780px)");
-        this.floatingInspector = view?.matchMedia?.("(max-width: 1000px)");
-        for (const query of [this.compact, this.floatingInspector]) {
-            query?.addEventListener("change", () => {
-                this.drawer = null;
-                this.render();
-            }, { signal: this.lifetime.signal });
-        }
+        const compact = view?.matchMedia?.("(max-width: 780px)");
+        const inspector = view?.matchMedia?.("(max-width: 1000px)");
+        this.compact = !!compact?.matches;
+        this.floatingInspector = !!inspector?.matches;
+        // Track the applied breakpoints. Both media queries may have changed
+        // before either callback runs, and composition can defer both changes.
+        const syncViewport = () => {
+            const nextCompact = !!compact?.matches, nextInspector = !!inspector?.matches;
+            if (this.destroyed || (this.compact === nextCompact && this.floatingInspector === nextInspector)) return;
+            if (this.composing()) return;
+            const before = new Set(this.visibleActive());
+            this.compact = nextCompact;
+            this.floatingInspector = nextInspector;
+            this.drawer = null;
+            this.render();
+            this.notifyActivation(this.visibleActive().filter(id => !before.has(id)));
+        };
+        for (const query of [compact, inspector]) query?.addEventListener("change", syncViewport, { signal: this.lifetime.signal });
         let storage = options.storage;
         if (storage === undefined) {
             try { storage = this.document.defaultView?.localStorage ?? null; }
@@ -80,7 +90,11 @@ export class WorkspaceDock {
             this.empties.set(side, empty);
             host.append(empty);
             host.addEventListener("compositionstart", event => { if (event.target) this.compositionOwners.add(event.target); }, { signal: this.lifetime.signal });
-            host.addEventListener("compositionend", event => { if (event.target) this.compositionOwners.delete(event.target); }, { signal: this.lifetime.signal });
+            host.addEventListener("compositionend", event => {
+                if (event.target) this.compositionOwners.delete(event.target);
+                // Allow the final input event to reach the original focused control.
+                view?.requestAnimationFrame(syncViewport);
+            }, { signal: this.lifetime.signal });
             host.addEventListener("dragover", event => {
                 if (!this.draggedId || event.defaultPrevented) return;
                 event.preventDefault();
@@ -108,10 +122,13 @@ export class WorkspaceDock {
     private reportPersistence(): void {
         if (!this.persistenceReported) { this.persistenceReported = true; this.options.notify?.(uiMessage("navigationLayout.preferenceNotPersistent")); }
     }
+    private composing(): boolean {
+        for (const owner of this.compositionOwners) if (!(owner instanceof Node) || !owner.isConnected) this.compositionOwners.delete(owner);
+        return this.compositionOwners.size > 0;
+    }
     private available(): boolean {
         if (this.destroyed) return false;
-        for (const owner of this.compositionOwners) if (!(owner instanceof Node) || !owner.isConnected) this.compositionOwners.delete(owner);
-        if (!this.compositionOwners.size) return true;
+        if (!this.composing()) return true;
         this.options.notify?.(uiMessage("workspaceDock.waitComposition"));
         return false;
     }
@@ -156,7 +173,7 @@ export class WorkspaceDock {
         catch { this.reportPersistence(); }
     }
     private floating(side: DockSide): boolean {
-        return (side === "left" ? this.compact : this.floatingInspector)?.matches === true;
+        return side === "left" ? this.compact : this.floatingInspector;
     }
     private sideHidden(side: DockSide): boolean {
         return this.floating(side) ? this.drawer !== side : this.state[`${side}Hidden`];
@@ -235,7 +252,7 @@ export class WorkspaceDock {
             state = revealDockView(state, "nodes", this.definitions());
             state = revealDockView(state, "knowledge", this.definitions());
         }
-        this.update(state, true, layout === "writing" ? null : this.compact?.matches ? "left" : "right");
+        this.update(state, true, layout === "writing" ? null : this.compact ? "left" : "right");
     }
     reset(): void {
         if (!this.available()) return;

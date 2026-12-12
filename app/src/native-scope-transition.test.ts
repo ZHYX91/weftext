@@ -546,6 +546,19 @@ test("activateDocument publishes an admitted file context without another writer
   assert.deepEqual(f.released, []); assert.equal(f.effects.includes("focus"), true);
 });
 
+test("reselecting the visible writer dismisses its drawer, superseded navigation does not", async () => {
+  const f = fixture(), { doc } = f.target();
+  f.context.current = doc;
+  await f.context.activateDocument(doc);
+  assert.deepEqual(f.effects, ["dismiss-drawer"]);
+  const outcome = await f.context.runLocalNavigation(async () => {
+    f.context.localNavigation.begin();
+    return doc;
+  });
+  assert.equal(outcome.kind, "superseded");
+  assert.deepEqual(f.effects, ["dismiss-drawer"]);
+});
+
 test("replacing a comparison retires only unowned result Sessions and keeps the writer", async () => {
   const f = fixture(), { doc, prior } = f.target();
   const first = { ...prior, sessionId: "old-comparison", source: "external-before" };

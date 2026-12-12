@@ -1306,7 +1306,9 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
         }
         if (!inventory || inventory.workspaceId !== opened.workspaceId || normalize(inventory.root) !== normalize(opened.root))
             throw new UiError(uiMessage("shell.creationTargetChanged"));
-        addDocument(opened, attempt?.isCurrent() ?? false);
+        const foreground = attempt?.isCurrent() ?? false;
+        addDocument(opened, foreground);
+        if (foreground) dock.dismissDrawer();
         const adopted = documents.find(item => item.session.opened.sessionId === opened.sessionId);
         if (adopted) adopted.adoptedCreationId = operationId;
         await refreshInventory();
@@ -1316,7 +1318,10 @@ function runLocalNavigation(
     navigate: (attempt: NavigationAttempt) => Promise<LiveDocument | undefined>,
     onAdopted?: (doc: LiveDocument) => void,
 ): Promise<NavigationOutcome<LiveDocument>> {
-    return libraryCloseActivity.run(() => localNavigation.run(navigate, onAdopted));
+    return libraryCloseActivity.run(() => localNavigation.run(navigate, doc => {
+        dock.dismissDrawer();
+        onAdopted?.(doc);
+    }));
 }
 function acceptResolvedDocument(opened: OpenedDocument): Promise<NavigationOutcome<LiveDocument>> {
     return runLocalNavigation(attempt => resolveNavigation(attempt, opened));
@@ -3523,7 +3528,6 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     workspaceTools.assertLibraryChange(inventory);
     documents.push(doc);
     if (activate) {
-        dock.dismissDrawer();
         current = doc;
         activeSourceOrigin = null;
         renderSidebar();
@@ -3554,7 +3558,6 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
             if (flowScroll && flowHasProjection && current)
                 current.scroll[current.mode] = flowScroll.scrollTop;
             if (saved) navigationContexts.set(target, saved);
-            dock.dismissDrawer();
             current = target;
             restoreNavigation(target);
             if (target.mode === "write")
