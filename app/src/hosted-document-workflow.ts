@@ -72,7 +72,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         host.showStableReference(reference);
         controls();
     }
-    async function open(resource: string, navigation?: { current(): boolean; opened?(): void }) {
+    async function open(resource: string, navigation?: { current(): boolean; opened?(): void; expectedReference?: string }) {
         const source = host.editor();
         source.checkNavigationCapacity(resource);
         if (!navigation) clearNodeNavigation();
@@ -129,6 +129,8 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             const reference = await readDocumentReference(opened);
             if (!current() || !await authority() || !current())
                 return;
+            if (navigation?.expectedReference !== undefined && reference !== navigation.expectedReference)
+                throw new UiError(uiMessage("hostedShell.stagedTargetAuthorizedMismatch"));
             let targetDraft = draftCache.read(resource) ?? hostedDocumentDraft(opened);
             let alias = false, recoveredSave = false;
             if (prior && state.draft?.reference && source.pausedSession && prior.resource !== resource) {

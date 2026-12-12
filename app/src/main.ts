@@ -4355,7 +4355,7 @@ async function navigateLink(target: string): Promise<void> {
     await runLocalNavigation(async attempt => {
         const stillCurrent = () => current === originatingDocument && attempt.isCurrent();
         if (target.startsWith("#")) {
-            const anchor = renderHost?.querySelector(`#${CSS.escape(`native-${target.slice(1)}`)}`);
+            const anchor = renderHost && previewAnchor(renderHost, target.slice(1));
             if (anchor) {
                 originatingDocument.readingReturn = undefined;
                 anchor.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -4417,6 +4417,13 @@ async function navigateLink(target: string): Promise<void> {
         scrollFragment(doc);
     });
 }
+function previewAnchor(host: HTMLElement, fragment: string): Element | null {
+    const find = (name: string) => host.querySelector(`#${CSS.escape(`native-${name}`)}`);
+    const exact = find(fragment);
+    if (exact || !fragment.includes("%")) return exact;
+    try { return find(decodeURIComponent(fragment)); }
+    catch { return null; }
+}
 function scrollFragment(doc: LiveDocument): void {
     const pending = doc.pendingFragment;
     if (!pending) return;
@@ -4434,13 +4441,7 @@ function scrollFragment(doc: LiveDocument): void {
     }
     doc.pendingFragment = undefined;
     if (pending.scroll !== undefined && pending.scroll !== flowScroll.scrollTop) return;
-    const { fragment } = pending;
-    let decoded = fragment;
-    try {
-        decoded = decodeURIComponent(fragment);
-    }
-    catch { /* Exact invalid escape remains identifiable. */ }
-    const target = renderHost.querySelector(`#${CSS.escape(`native-${fragment}`)}`) ?? renderHost.querySelector(`#${CSS.escape(`native-${decoded}`)}`);
+    const target = previewAnchor(renderHost, pending.fragment);
     if (target) {
         doc.readingReturn = undefined;
         target.scrollIntoView({ block: "center" });

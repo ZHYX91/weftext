@@ -281,6 +281,29 @@ async function navigationReferenceFixture() {
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
 }
 
+test("a stable link rejects a reassigned resource before installing the new document", async () => {
+  for (const matches of [false, true]) {
+    const f = await navigationReferenceFixture(), c = f.context, input = c.source.authorInputId;
+    let installed = false;
+    const pending = c.open(f.opened.resource, { current: () => true, expectedReference: f.reference, opened: () => { installed = true; } });
+    await f.started.promise;
+    f.reply.resolve({ resource: f.opened.resource, reference: matches ? f.reference : "weftext-node://workspace/reassigned" });
+    if (matches) await pending;
+    else {
+      await assert.rejects(pending, /暂存目标与获权对象不符/);
+      assert.equal(c.draft, f.originalDraft);
+      assert.equal(c.source.value, "unsaved draft");
+      assert.equal(c.source.authorInputId, input);
+      assert.equal(c.draftCache.read(f.opened.resource), undefined);
+    }
+    assert.equal(installed, matches);
+    assert.equal(c.doc, matches ? f.opened : f.original);
+    assert.equal(f.producers.length, matches ? 1 : 0);
+    assert.equal(f.calls.length, 1);
+    assert.equal(JSON.parse(f.calls[0].options.body as string).sessionId, matches ? f.original.sessionId : f.opened.sessionId);
+  }
+});
+
 test("a direct visual switch accepts exact writebacks but never advances a stale navigation", async () => {
   for (const change of ["writeback", "multiple", "reopen", "later text", "ABA", "another navigation", "session", "authorization", "paused", "source mode", "link", "no writeback", "no new input ID"] as const) {
     const f = await navigationReferenceFixture(), c = f.context;

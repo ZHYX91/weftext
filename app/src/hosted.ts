@@ -1049,7 +1049,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         if (parts.fragment === undefined) {
             if (resolved.canOpen !== true)
                 throw new UiError(uiMessage("hostedShell.stableLinkTargetUnavailable"));
-            await open(resolved.resource, { current, opened: navigation?.opened });
+            await open(resolved.resource, { current, opened: navigation?.opened, expectedReference: parts.base });
             return;
         }
         source.checkNavigationCapacity(resolved.resource);

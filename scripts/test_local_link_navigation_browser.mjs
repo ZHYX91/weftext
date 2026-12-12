@@ -43,7 +43,7 @@ try {
             window.linkScrolls = [];
             const scroll = Element.prototype.scrollIntoView;
             Element.prototype.scrollIntoView = function(...args) {
-                if (this.id === 'native-target') window.linkScrolls.push(this.dataset.documentNodeKey);
+                if (this.id === 'native-target' || this.id === 'native-中文') window.linkScrolls.push(this.dataset.documentNodeKey);
                 return scroll.apply(this,args);
             };
         }, linkMode ?? (tree ? 'source' : properties || visualCaret ? 'write' : 'read'));
@@ -111,11 +111,13 @@ try {
             ])] : []),
             ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
             ...[['native-note','Native B'],['path-note','Path B'],['native-fast','Native C'],['external','External'],['#target','Local target'],
+                ['#%E4%B8%AD%E6%96%87','Encoded anchor'],
                 ...(pdf ? [['native-pdf','Native PDF']] : []),
                 ...(properties || visualCaret ? [['native-back','Native A']] : [])]
                 .map(([href,label])=>node(`${name}-${href}`,'p',[node(`${name}-${label}`,'a',[text(`${name}-${label}-text`,label)],{href})])),
             ...Array.from({length:55},(_,i)=>node(`${name}-p${i}`,'p',[text(`${name}-t${i}`,`Paragraph ${i+1} in ${name}.`)])),
             node(`${name}-target`,'p',[text(`${name}-target-text`,`${name} target`)],{id:'target'}),
+            node(`${name}-zh`,'p',[text(`${name}-zh-text`,'中文')],{id:'中文'}),
         ]);
         const editorMap = (nodeId,source) => {
             const sourceHash = digest(source);
@@ -708,6 +710,8 @@ try {
         await f.click('Local target'); gate.release.resolve(); await f.idle();
         await f.visible('A');
         assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['A-target']);
+        await f.click('Encoded anchor'); await f.idle();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),['A-target','A-zh']);
         assert.equal(f.requests.some(request=>request.path === '/api/data/open'),false);
         await f.finish();
     }
@@ -780,7 +784,7 @@ try {
         await f.click('Native B');
         const {value} = await late.entered.promise;
         assert.equal(await missing.count(),0);
-        delete value.tree.children.at(-1).attrs.id;
+        delete value.tree.children.find(child => child.attrs?.id === 'target').attrs.id;
         late.release.resolve();
         await f.visible('B'); await f.idle();
         assert.equal(await missing.count(),1);
