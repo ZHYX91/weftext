@@ -305,6 +305,7 @@ let navigatingHistory = false;
 const localNavigation = new LocalNavigation<LiveDocument>({
     current: () => current,
     live: doc => documents.includes(doc),
+    published: finishDocumentNavigation,
     owns: id => openedSessions.owns(id),
     release: id => openedSessions.release(id),
 });
@@ -1344,7 +1345,7 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
     } finally { openedSessions.retireUnowned(opened.sessionId); finishNativeActivity(); }
 }
 function finishDocumentNavigation(doc: LiveDocument): void {
-    // A mounted editor stays inert until the navigation owner confirms adoption.
+    // A composing drawer can still refuse dismissal. Keep its focus in that case.
     if (dock.dismissDrawer() && (doc.mode === "source" || doc.mode === "styled"))
         doc.editor.view.focus();
 }
@@ -1368,10 +1369,7 @@ function runLocalNavigation(
             if (unchanged()) attempt.guardInput(unchanged);
         }
         return navigate(attempt);
-    }, doc => {
-        finishDocumentNavigation(doc);
-        onAdopted?.(doc);
-    }));
+    }, onAdopted));
 }
 function acceptResolvedDocument(opened: OpenedDocument): Promise<NavigationOutcome<LiveDocument>> {
     return runLocalNavigation(attempt => resolveNavigation(attempt, opened));

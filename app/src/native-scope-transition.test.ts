@@ -102,6 +102,7 @@ function fixture() {
   vm.createContext(context); vm.runInContext(compiled, context);
   context.localNavigation = new LocalNavigation({
     current: () => context.current, live: doc => context.documents.includes(doc),
+    published: context.finishDocumentNavigation,
     owns: id => openedSessions.owns(id), release: id => openedSessions.release(id),
   });
   const workspace: any = new context.WorkspaceScopePort();

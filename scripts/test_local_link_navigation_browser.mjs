@@ -526,6 +526,37 @@ try {
         await f.finish();
     }
 
+    // A stable link reuses B's source writer while releasing a spare session.
+    // Actions taken after B appears must survive that release.
+    {
+        const f = await fixture();
+        const {page} = f;
+        await f.click('Path B'); await f.visible('B'); await f.idle();
+        await page.locator('.workspace-ribbon [role="tab"][data-tab="view"]').click();
+        await page.getByRole('tabpanel',{name:'视图',exact:true}).getByRole('button',{name:'源码',exact:true}).click();
+        const editor = page.locator('.mode-source .cm-content');
+        await editor.waitFor();
+        const search = page.locator('#library-search');
+        for (const width of [480,1280]) {
+            await f.backToA(); await f.idle();
+            await page.setViewportSize({width,height:760});
+            const late = f.hold(r=>r.path==='/api/session/release');
+            await f.click('Native B');
+            await late.entered.promise;
+            assert.ok((await editor.innerText()).includes('Document B.'));
+            assert.ok(await editor.evaluate(e=>document.activeElement===e));
+            if (width===480) await page.locator('.header-sidebar-toggle').click();
+            await search.fill('now');
+            late.release.resolve(); await f.idle();
+            assert.ok(await search.isVisible());
+            assert.ok(await search.evaluate(e=>document.activeElement===e));
+            await page.keyboard.type('B');
+            assert.equal(await search.inputValue(),'nowB');
+            if (width===480) await page.keyboard.press('Escape');
+        }
+        await f.finish();
+    }
+
     // Restoring a dock from a drawer must rebind its active consumers, once
     // even when a single resize crosses both breakpoints.
     {

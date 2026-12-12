@@ -22,7 +22,8 @@ interface Document {
     pendingSave?: boolean;
 }
 
-function fixture(initial = opened("A")) {
+function fixture(initial = opened("A"), beforeRelease?: () => Promise<void>) {
+    const published: Document[] = [];
     const documents: Document[] = [], released: string[] = [], fragments: [Document, string][] = [];
     const releaseErrors = new Map<string, Error>(), releaseAlerts: [string, Error][] = [];
     const activity = new LibraryCloseActivity();
@@ -37,9 +38,11 @@ function fixture(initial = opened("A")) {
     const navigation = new LocalNavigation({
         current: () => current,
         live: doc => documents.includes(doc),
+        published: doc => { published.push(doc); },
         owns: id => documents.some(doc => doc.session.opened.sessionId === id || doc.comparison?.sessionId === id),
         release: async id => {
             released.push(id);
+            await beforeRelease?.();
             const error = releaseErrors.get(id);
             if (error) {
                 releaseAlerts.push([id, error]);
@@ -72,8 +75,26 @@ function fixture(initial = opened("A")) {
             const doc = await load(attempt);
             if (doc) return adoptResolvedDocument(attempt, doc, ports);
         }, doc => { if (fragment) fragments.push([doc, fragment]); }));
-    return { activity, add, documents, released, fragments, releaseErrors, releaseAlerts, navigation, ports, origin, open, current: () => current };
+    return { activity, add, documents, published, released, fragments, releaseErrors, releaseAlerts, navigation, ports, origin, open, current: () => current };
 }
+
+test("publication precedes spare cleanup while fragment delivery rechecks navigation after cleanup", async () => {
+    for (const supersede of [false, true]) {
+        const entered = deferred<void>(), resume = deferred<void>();
+        const f = fixture(opened("A"), () => { entered.resolve(); return resume.promise; });
+        const writer = f.add(opened("writer-B", "B"));
+        const pending = f.open(async () => opened("spare-B", "B"), "target");
+        await entered.promise;
+        assert.deepEqual(f.published, [writer]);
+        assert.deepEqual(f.fragments, []);
+        if (supersede) f.navigation.begin();
+        resume.resolve();
+        assert.equal((await pending).kind, supersede ? "superseded" : "adopted");
+        assert.deepEqual(f.published, [writer]);
+        assert.deepEqual(f.released, ["spare-B"]);
+        assert.deepEqual(f.fragments, supersede ? [] : [[writer, "target"]]);
+    }
+});
 
 test("native close waits through document adoption", async () => {
     const f = fixture(), entered = deferred<void>(), resume = deferred<void>();

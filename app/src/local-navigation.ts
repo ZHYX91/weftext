@@ -51,6 +51,7 @@ export class LocalNavigation<Document> {
     constructor(private readonly host: {
         current(): Document | null;
         live(document: Document): boolean;
+        published?(document: Document): void;
         owns(sessionId: string): boolean;
         /** The host reports a failed release for the original session before rejecting. */
         release(sessionId: string): Promise<void>;
@@ -68,13 +69,19 @@ export class LocalNavigation<Document> {
     ): Promise<NavigationOutcome<Document>> {
         const attempt = this.begin();
         let document: Document | undefined;
-        try { document = await navigate(attempt); }
+        const published = (doc: Document) => this.host.current() === doc && this.host.live(doc);
+        try {
+            document = await navigate(attempt);
+            // Finish the visible transition before yielding to session cleanup.
+            // Input during cleanup belongs to the newly visible workspace.
+            if (document && this.active === attempt && published(document)) this.host.published?.(document);
+        }
         finally { await attempt.releaseUnowned(this.host.owns, this.host.release); }
         // A returned document has already been published. Its own input or
         // session may have changed during release; only a newer navigation
         // can supersede that publication.
         if (this.active !== attempt || (!document && !attempt.isCurrent())) return { kind: "superseded" };
-        if (!document || this.host.current() !== document || !this.host.live(document)) return { kind: "no-document" };
+        if (!document || !published(document)) return { kind: "no-document" };
         onAdopted?.(document);
         return { kind: "adopted", document };
     }
