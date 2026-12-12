@@ -19,6 +19,15 @@ async function withTransport(fetch: typeof globalThis.fetch, run: (api: typeof i
     finally { for (const [name, descriptor] of saved) if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globals[name]; }
 }
 
+test("a damaged local reply keeps its HTTP status without accepting the body", async () => {
+    for (const status of [200, 413, 503]) {
+        await withTransport(async () => new Response("not a JSON response", { status }), async ({api}) => {
+            await assert.rejects(api("/api/edit", {}), (error: unknown) =>
+                error instanceof ApiError && error.code === "invalidResponse" && error.httpStatus === status);
+        });
+    }
+});
+
 test("the actual local HTTP transport rejects duplicate fields before decoding and preserves safe message integers", async () => {
     const globals = globalThis as unknown as Record<string, unknown>;
     const saved = new Map(["location", "sessionStorage", "fetch"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));

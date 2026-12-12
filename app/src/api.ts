@@ -28,9 +28,9 @@ async function send(path: string, body?: unknown, runId?: string): Promise<Respo
   }
 }
 
-async function json(response: Pick<Response, "text">): Promise<unknown> {
+async function json(response: Pick<Response, "text" | "status">): Promise<unknown> {
   try { return await readStrictJsonResponse(response); }
-  catch (error) { throw new ApiError("invalidResponse", message("error.invalidResponse"), error instanceof StrictJsonError ? [] : [{ origin: "json", text: error instanceof Error ? error.message : String(error) }]); }
+  catch (error) { throw new ApiError("invalidResponse", message("error.invalidResponse"), error instanceof StrictJsonError ? [] : [{ origin: "json", text: error instanceof Error ? error.message : String(error) }], undefined, [], response.status); }
 }
 
 function responseError(data: unknown, status: number): ApiError {
@@ -66,7 +66,7 @@ async function apiRequest<T>(path: string, body?: unknown, runId?: string): Prom
     const local = nativeLocalTransport();
     if (local) {
       const reply = await local.request(path, body);
-      return jsonResult(await json({ text: async () => decodeNativeLocalText(reply.bytes) }), reply.status);
+      return jsonResult(await json({ status: reply.status, text: async () => decodeNativeLocalText(reply.bytes) }), reply.status);
     }
     const native = nativeDraftRequest(path, body);
     if (native) {
@@ -87,7 +87,7 @@ export async function apiBlob(path: string, body: unknown): Promise<Blob> {
     const local = nativeLocalTransport();
     if (local) {
       const reply = await local.request(path, body);
-      if (!succeeded(reply.status)) throw responseError(await json({ text: async () => decodeNativeLocalText(reply.bytes) }), reply.status);
+      if (!succeeded(reply.status)) throw responseError(await json({ status: reply.status, text: async () => decodeNativeLocalText(reply.bytes) }), reply.status);
       return new Blob([reply.bytes], { type: reply.contentType ?? "" });
     }
   const response = await send(path, body);

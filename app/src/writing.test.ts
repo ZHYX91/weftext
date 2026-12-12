@@ -895,7 +895,11 @@ test("a same-session retry preserves every unapplied composition and never repla
 });
 
 test("typing after a transient failure retains prior compositions through Undo and Redo", async () => {
-  for (const failure of [new TypeError("offline"), new ApiError("busy", message("error.nativeLocalBusy"), [], undefined, [], 429)]) {
+  for (const failure of [
+    new TypeError("offline"),
+    new ApiError("busy", message("error.nativeLocalBusy"), [], undefined, [], 429),
+    ...[undefined, 200, 503].map(status => new ApiError("invalidResponse", message("error.invalidResponse"), [], undefined, [], status)),
+  ]) {
     let first = true;
     const { controller, editor } = harness("甲", async request => {
       if (first) { first = false; throw failure; }

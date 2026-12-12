@@ -411,8 +411,10 @@ function pendingLiteral(input: LiteralInput): boolean {
 function retryQueuedInput(error: unknown, input: LiteralInput): boolean {
     if (error instanceof ApiError) {
         const status = error.httpStatus;
-        return error.code === "networkRequest" || error.code === "busy" ||
-            status === 408 || status === 429 || (status !== undefined && status >= 500);
+        // A missing or unreadable receipt is not a rejection of the text.
+        if (status === 408 || status === 429 || (status !== undefined && status >= 500)) return true;
+        return status !== 400 && status !== 413 && status !== 422 &&
+            error.code !== "unsupported_edit" && error.code !== "invalid_request";
     }
     // A fetch failure may arrive without a structured API response.
     return !(error instanceof UiError) && input.commits.some(item => item.composition);
