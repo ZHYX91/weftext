@@ -538,6 +538,23 @@ test("blur captures a pointer-only caret and ignores a delayed select on the ret
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("a slow write cannot substitute the native default caret for a later unmappable visual caret", async () => {
+  const raw = "甲\r\n\r\n乙", text = "甲\n\n乙", next = raw + "新";
+  let complete!: (value: WritingResult) => void;
+  const fixture = textareaFixture(), { editor, controller } = harness(raw, () => new Promise(resolve => { complete = resolve; }));
+  try {
+    controller.installMap(map(raw, 0, raw.length, text), raw, 0);
+    const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus(); input.type(text + "新");
+    const writing = controller.flush();
+    input.setSelectionRange(2, 2); input.blur();
+    const reply = result(raw, raw.length, raw.length, "新");
+    reply.map = map(next, 0, next.length, text + "新");
+    complete(reply); await writing; await controller.settleForSessionChange();
+    assert.equal(editor.source, next);
+    assert.throws(() => controller.insertionPoint(), { message: uiTextValue(message("writingState.selectionSourceUnproven")) });
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("a selection moved during a slow visual write transfers the latest exact escaped source range when leaving the view", async () => {
   let complete!: (value: WritingResult) => void;
   const fixture = textareaFixture(), { editor, controller } = harness("原文", () => new Promise(resolve => { complete = resolve; }));
