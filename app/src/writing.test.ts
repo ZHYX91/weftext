@@ -719,6 +719,107 @@ test("a failed follow-up edit leaves the newest complete proposal after ordinary
   } finally { controller.dispose(); }
 });
 
+test("a stable reply commits only the earlier IME while the next preedit and waiting command remain live", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const fixture = textareaFixture(), { controller, editor, calls } = harness("甲", async request => {
+    assert.equal(request.intent.kind, "replaceLiteral");
+    if (request.source === "甲") await gate;
+    return result(request.source, 0, request.source.length, request.intent.text);
+  });
+  try {
+    const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+    input.dispatchEvent(new Event("compositionstart")); input.type("甲乙"); input.dispatchEvent(new Event("compositionend"));
+    const writing = controller.flush();
+    let ready = false;
+    const command = controller.settleForCommand().then(() => { ready = true; });
+    await Promise.resolve();
+    input.dispatchEvent(new Event("compositionstart")); input.type("甲乙丙拼");
+    release(); await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(editor.source, "甲乙"); assert.equal(undoDepth(editor.state), 1);
+    assert.equal(calls.length, 1); assert.equal(ready, false);
+    assert.equal(controller.state.error, null); assert.equal(controller.state.composing, true);
+    assert.equal(controller.recoverySource(), "甲乙丙拼"); assert.equal(controller.pendingText, "甲乙丙拼");
+    assert.equal(fixture.documentState.activeElement, input); assert.equal(input.readOnly, false);
+    assert.equal(input.value, "甲乙丙拼"); assert.equal(input.selectionStart, 4); assert.equal(input.selectionEnd, 4);
+    input.type("甲乙丙"); input.dispatchEvent(new Event("compositionend"));
+    await Promise.all([writing, command]);
+    assert.equal(ready, true); assert.equal(controller.state.error, null); assert.equal(controller.pendingText, null);
+    assert.deepEqual(calls.map(call => call.source), ["甲", "甲乙"]);
+    assert.equal(editor.source, "甲乙丙"); assert.equal(undoDepth(editor.state), 2);
+    await controller.undo(); assert.equal(editor.source, "甲乙");
+    await controller.undo(); assert.equal(editor.source, "甲");
+    await controller.redo(); assert.equal(editor.source, "甲乙");
+    await controller.redo(); assert.equal(editor.source, "甲乙丙");
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
+test("rapid IME commits retain each boundary before the timer and while earlier replies are in flight", async () => {
+  for (const delayed of [false, true]) {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const { controller, editor, calls } = harness("甲", async request => {
+      assert.equal(request.intent.kind, "replaceLiteral"); await gate;
+      return result(request.source, 0, request.source.length, request.intent.text);
+    });
+    try {
+      const range = controller.map!.literalRegions[0].range;
+      controller.stageLiteral(range, "甲", "甲");
+      const commit = (text: string) => {
+        controller.compositionStart();
+        controller.stageLiteral(range, "甲", text + "拼");
+        controller.stageLiteral(range, "甲", text);
+        controller.compositionEnd();
+      };
+      commit("甲乙");
+      const first = delayed ? controller.flush() : undefined;
+      commit("甲乙丙"); commit("甲乙丙"); commit("甲");
+      assert.equal(controller.state.pending, true);
+      assert.equal(calls.length, delayed ? 1 : 0);
+      release(); await Promise.all([first, controller.flush()]);
+      assert.deepEqual(calls.map(call => call.source), ["甲", "甲乙", "甲乙丙"]);
+      assert.equal(controller.state.error, null); assert.equal(controller.state.pending, false);
+      assert.equal(editor.source, "甲"); assert.equal(undoDepth(editor.state), 3);
+      for (const text of ["甲乙丙", "甲乙", "甲"]) {
+        await controller.undo(); assert.equal(editor.source, text);
+      }
+    } finally { controller.dispose(); }
+  }
+});
+
+test("a plain trailing Enter followed by IME keeps the complete paragraph writable before or after dispatch", async () => {
+  for (const dispatched of [false, true]) {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const fixture = textareaFixture(), { controller, editor, calls } = harness("甲", async request => {
+      assert.equal(request.intent.kind, "replaceLiteral");
+      const text = request.intent.text;
+      if (text === "甲\n\n") {
+        await gate;
+        const reply = result("甲", 1, 1, "\n\n");
+        reply.map = map(reply.source, 0, 1, "甲");
+        return reply;
+      }
+      return result(request.source, 0, request.source.length, text);
+    });
+    try {
+      const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+      input.type("甲\n\n");
+      const split = dispatched ? controller.flush() : undefined;
+      input.dispatchEvent(new Event("compositionstart")); input.type("甲\n\n乙"); input.dispatchEvent(new Event("compositionend"));
+      release(); await Promise.all([split, controller.flush()]);
+      assert.deepEqual(calls.map(call => call.source), dispatched ? ["甲", "甲"] : ["甲"]);
+      assert.equal(controller.state.error, null); assert.equal(controller.state.pending, false);
+      assert.equal(editor.source, "甲\n\n乙"); assert.equal(undoDepth(editor.state), 1);
+      assert.equal(fixture.documentState.activeElement, input); assert.equal(input.readOnly, false);
+      input.type("甲\n\n乙续"); await controller.flush();
+      assert.equal(editor.source, "甲\n\n乙续");
+      await controller.undo(); assert.equal(editor.source, "甲\n\n乙");
+      await controller.undo(); assert.equal(editor.source, "甲");
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
 test("a late paragraph reply cannot retire a writer during a new composition", async () => {
   let complete!: (value: WritingResult) => void;
   const fixture = textareaFixture(), { editor, controller } = harness("甲", () => new Promise(resolve => { complete = resolve; }));

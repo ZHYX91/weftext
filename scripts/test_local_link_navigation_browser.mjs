@@ -209,16 +209,17 @@ try {
     }
 
     // A newer sidebar edit owns the filter and keyboard, but not the pending tab.
-    {
+    for (const nodes of [false, true]) {
         const f = await fixture({tree:true});
         const {page} = f;
         await page.setViewportSize({width:1280,height:760});
         const editor = page.locator('.mode-source .cm-content');
         const tab = name => page.locator('.document-tab').filter({hasText:name+'.typ'}).click();
-        const search = page.locator('#library-search');
+        const search = page.locator(nodes ? '.node-browser-filter' : '#library-search');
         await page.locator('.tree-row').filter({hasText:'B.typ'}).click();
         await editor.filter({hasText:'Document B.'}).waitFor();
-        await search.fill('old');
+        if (nodes) await page.locator('[data-dock-tab="nodes"]').click();
+        else await search.fill('old');
         for (const composing of [false,true]) {
             await tab('A'); await f.idle();
             assert.equal(await search.inputValue(),'');

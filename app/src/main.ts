@@ -1835,10 +1835,19 @@ function renderNodeBrowser(): void {
     }
     const focused = document.activeElement === existingFilter;
     const selection = focused ? [existingFilter?.selectionStart, existingFilter?.selectionEnd] : null;
+    // An inventory reread replaces the rows, but the same folder still owns
+    // the active filter and its native undo stack.
+    const keptFilter = focused && inventory && renderedNodeInventory?.root === inventory.root
+        && renderedNodeInventory.workspaceId === inventory.workspaceId && renderedNodeFolder === folder
+        && existingFilter?.value === nodeQuery ? existingFilter : null;
     nodeContents?.dispose(); nodeContents = undefined;
     renderedNodeInventory = inventory; renderedNodeFolder = folder; renderedNodeQuery = nodeQuery;
     nodesView.dataset.follow = String(followDocument);
-    disposeUiTree(nodesView); nodesView.replaceChildren();
+    for (const child of [...nodesView.children]) {
+        if (child === keptFilter) continue;
+        disposeUiTree(child);
+        child.remove();
+    }
     const toolbar = el("div", "node-browser-toolbar");
     const follow = button(followDocument ? uiMessage("workspaceViews.followDocument") : uiMessage("workspaceViews.pinnedFolder"), () => {
         rememberNodeFolder(); followDocument = !followDocument; persistNodeBrowse(); renderNodeBrowser();
@@ -1848,7 +1857,7 @@ function renderNodeBrowser(): void {
     graph.disabled = !current || !inventory || normalize(current.session.opened.root) !== normalize(inventory.root);
     if (current) setUiAttr(graph, "title", current.session.path);
     toolbar.append(follow, graph);
-    nodesView.append(toolbar);
+    nodesView.insertBefore(toolbar, keptFilter);
     if (!inventory) { nodesView.append(el("p", "sidebar-empty", uiMessage("workspaceViews.chooseNode"))); return; }
     const path = el("div", "node-browser-path");
     path.append(button(basename(inventory.root), () => browseFolder(inventory!.root), "text-button"));
@@ -1858,6 +1867,11 @@ function renderNodeBrowser(): void {
         setUiAttr(path.querySelectorAll("button")[1], "aria-label", uiMessage("workspaceViews.parentFolder"));
     }
     setUiAttr(path, "title", folder);
+    if (keptFilter) {
+        nodesView.insertBefore(path, keptFilter);
+        renderNodeContents(nodesView, folder, folderViews.get(normalize(folder))?.scroll ?? 0);
+        return;
+    }
     const filter = el("input", "node-browser-filter");
     setUiAttr(filter, "aria-label", uiMessage("workspaceViews.nodeSearch"));
     setUiAttr(filter, "placeholder", uiMessage("workspaceViews.nodeSearch"));

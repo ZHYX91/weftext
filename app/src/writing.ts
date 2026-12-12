@@ -377,15 +377,19 @@ interface MapBasis extends WritingBasis {
     generation: number;
     map: WritingMap;
 }
+interface LiteralCommit {
+    text: string;
+    selection: SourceSelection;
+    personalText?: PersonalText;
+}
 interface LiteralInput {
     basis: MapBasis;
     region: WritingLiteral;
     text: string;
     acceptedText: string;
     selection: SourceSelection;
-    generation: number;
     composing: boolean;
-    compositionCommit: boolean;
+    commits: LiteralCommit[];
     input?: HTMLTextAreaElement;
     failure: Error | null;
     append: boolean;
@@ -397,6 +401,9 @@ interface LiteralInput {
         range: WritingRange;
         gaps?: { prefix: string; suffix: string };
     };
+}
+function pendingLiteral(input: LiteralInput): boolean {
+    return input.commits.length > 0 || input.text !== input.acceptedText;
 }
 interface InputBinding {
     input: HTMLTextAreaElement;
@@ -807,7 +814,7 @@ export class WritingController {
             if (event.kind === "source" && !this.installing) {
                 this.authorRevision++;
                 this.mapBasis = null;
-                if (this.active && this.active.text !== this.active.acceptedText)
+                if (this.active && pendingLiteral(this.active))
                     this.report(new UiError(uiMessage("writingState.sourceChangedCopyBeforeMerge")));
                 else {
                     this.active = null;
@@ -826,12 +833,12 @@ export class WritingController {
                 }
             }
             this.notify();
-            if (!event.composing && !this.active?.composing)
+            if (!this.installing && !event.composing && !this.active?.composing)
                 void this.drainDeferred();
         });
     }
     get map(): WritingMap | null { return this.currentMap()?.map ?? null; }
-    get state(): WritingState { return { pending: !!this.active && this.active.text !== this.active.acceptedText, busy: !!this.running, composing: this.host.editor.composing || !!this.active?.composing, error: this.failure ? errorUiText(this.failure) : this.active?.failure ? errorUiText(this.active.failure) : null, mapCurrent: !!this.currentMap() }; }
+    get state(): WritingState { return { pending: !!this.active && pendingLiteral(this.active), busy: !!this.running, composing: this.host.editor.composing || !!this.active?.composing, error: this.failure ? errorUiText(this.failure) : this.active?.failure ? errorUiText(this.active.failure) : null, mapCurrent: !!this.currentMap() }; }
     get pendingText(): string | null { return this.state.pending ? this.active!.text : null; }
     get activeRange(): WritingRange | null { return this.active?.region.range ?? null; }
     get sourceSelection(): SourceSelection { return this.host.editor.selection; }
@@ -1160,7 +1167,7 @@ export class WritingController {
             const matches = append && insertion?.writable && insertion.utf16From === range.utf16From && insertion.raw === range.raw ? [bodyInsertionLiteral(insertion)] : basis.map.literalRegions.filter(region => region.range.writable && region.text === initialText && region.range.utf16From === range.utf16From && region.range.utf16To === range.utf16To && region.range.raw === range.raw);
             if (matches.length !== 1 || !exactWritingRange(basis.source, range))
                 throw new UiError(uiMessage("writingState.uniqueNativeTextRangeMissing"));
-            this.active = { basis, region: matches[0], text: initialText, acceptedText: initialText, selection, generation: 0, composing: false, compositionCommit: false, input, failure: null, append };
+            this.active = { basis, region: matches[0], text: initialText, acceptedText: initialText, selection, composing: false, commits: [], input, failure: null, append };
         }
         const active = this.active;
         if (input && active.input && active.input !== input)
@@ -1173,7 +1180,6 @@ export class WritingController {
             this.authorRevision++;
         active.text = text;
         active.selection = selection;
-        active.generation++;
         if (!active.recoveryOnly) {
             active.failure = null;
             this.failure = null;
@@ -1196,9 +1202,14 @@ export class WritingController {
         }
     }
     compositionEnd(): void {
-        if (this.active) {
-            this.active.composing = false;
-            this.active.compositionCommit = true;
+        const active = this.active;
+        if (active) {
+            active.composing = false;
+            // A new preedit can start before even the zero-delay timer runs.
+            // Only completed compositions create boundaries. An ordinary
+            // trailing Enter alone would retire the field before the next word.
+            if (!active.recoveryOnly && active.text !== (active.commits.at(-1)?.text ?? active.acceptedText))
+                active.commits.push({ text: active.text, selection: { ...active.selection }, personalText: active.personalText });
         }
         this.notify();
         // A trailing input can replace the ordinary debounce. It must not
@@ -1243,7 +1254,7 @@ export class WritingController {
         this.appendSelection = undefined;
         this.literalSlot = undefined;
         active.selection = { from: input.selectionStart, to: input.selectionEnd };
-        if (active.text !== active.acceptedText)
+        if (active.composing || pendingLiteral(active))
             return;
         const current = active.region, text = active.acceptedText;
         const from = literalSourceOffset(current.range.raw, text, input.selectionStart), to = literalSourceOffset(current.range.raw, text, input.selectionEnd);
@@ -1270,36 +1281,46 @@ export class WritingController {
         this.syncLiteralSelection();
         if (this.running) {
             await this.running;
-            if (this.active && this.active.text !== this.active.acceptedText)
+            if (this.active?.composing)
+                await this.deferUntilCompositionEnds(() => this.flush());
+            else if (this.active && pendingLiteral(this.active))
                 await this.flush();
             return;
         }
-        if (!this.active || this.active.text === this.active.acceptedText)
+        if (!this.active || !pendingLiteral(this.active))
             return;
         const active = this.active;
         const run = (async () => {
-            while (this.active === active && active.text !== active.acceptedText) {
+            while (this.active === active && pendingLiteral(active)) {
                 if (active.composing)
                     return;
                 if (active.recoveryOnly)
                     throw new UiError(uiMessage("writingState.laterInputRetainedStructureChanged"));
                 if (!this.unchanged(active.basis))
                     throw new UiError(uiMessage("writingState.sourceChangedDuringWriteback"));
-                const submitted = active.text, inputGeneration = active.generation, caret = { ...active.selection }, basis = active.basis, personalText = active.personalText && { ...active.personalText };
+                const basis = active.basis, commit = active.commits[0];
+                const { text: submitted, selection: caret, personalText } = commit ?? active;
                 const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: active.append ? { kind: "insertBlock", at: active.region.range.from, block: { kind: "paragraph", text: submitted } } : { kind: "replaceLiteral", range: active.region.range, text: submitted } });
                 // Match a fresh native slot by its exact replacement interval. Equal
                 // text elsewhere (e.g. two table cells) is never a targeting fallback.
                 const patches = validateWritingResult(basis.source, result);
-                // An edit reply is a proposal. Do not retire or rebind the IME's
-                // live field. Composition end will submit the current text.
-                if (this.state.composing)
-                    throw new UiError(uiMessage("writingState.compositionPendingTextRetained"));
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
+                // A plain trailing Enter may already be in flight. If a
+                // completed IME has filled that paragraph, discard the
+                // uninstalled split and qualify the complete text instead.
+                const completed = active.commits[0]?.text;
+                if (!commit && !next.length && (active.append || active.region.role === "body")
+                    && submitted.endsWith("\n\n") && completed?.startsWith(submitted) && completed.length > submitted.length)
+                    continue;
+                // A stable successor updates only the accepted buffer and the
+                // binding. Never retire a live IME or touch its textarea value.
+                if (this.host.editor.composing || active.composing && next.length !== 1)
+                    throw new UiError(uiMessage("writingState.compositionPendingTextRetained"));
                 // The caret can move without an input event while the request is in flight.
                 this.syncLiteralSelection();
-                const acceptedCaret = active.text === submitted ? active.selection : caret;
+                const acceptedCaret = !active.composing && active.commits.length <= 1 && active.text === submitted ? active.selection : caret;
                 // Enter at the end of a paragraph leaves its trailing break outside
                 // the new literal. Only the exact surviving prefix can own a selection.
                 const candidates = !next.length && active.region.role === "body" && submitted.endsWith("\n\n")
@@ -1323,15 +1344,16 @@ export class WritingController {
                     && selected.from === end && selected.to === end && slot?.writable
                     && slot.utf16From === end && slot.utf16To === end && exactWritingRange(result.source, slot))
                     selectedSlot = bodyInsertionLiteral(slot);
-                this.apply(basis, result, active.compositionCommit ? "input.compose" : "input.type", active.compositionCommit, selected, personalText);
+                this.apply(basis, result, commit ? "input.compose" : "input.type", !!commit, selected, personalText);
                 this.selectionUnproven = !selectedSlot;
                 this.literalSlot = active.text === submitted ? selectedSlot : undefined;
                 if (personalText)
                     active.acknowledgePersonal?.(personalText);
-                active.compositionCommit = false;
+                if (active.commits[0]?.text === submitted)
+                    active.commits.shift();
                 active.acceptedText = submitted;
                 if (next.length !== 1) {
-                    if (active.generation !== inputGeneration && active.text !== submitted) {
+                    if (active.text !== submitted) {
                         const current = this.currentMap()!;
                         const gaps = active.append ? bodyGaps(basis.source, active.region.range.utf16From) : undefined;
                         active.recoveryOnly = { basis: current, range: writingRange(result.source, from, end), gaps };
@@ -1383,6 +1405,7 @@ export class WritingController {
             await run;
         }
         catch (error) {
+            active.commits.length = 0;
             active.failure = this.report(error);
             throw active.failure;
         }
@@ -1390,6 +1413,10 @@ export class WritingController {
             this.running = null;
             this.notify();
         }
+        // The accepted prefix is already undoable, but an awaiting command
+        // cannot proceed until the newer composition has settled too.
+        if (this.active?.composing)
+            await this.deferUntilCompositionEnds(() => this.flush());
     }
     /** Native text input: multiline typing, source selection, shared undo, IME. */
     bindLiteral(input: HTMLTextAreaElement, region: WritingLiteral, append = false): () => void {
@@ -1462,7 +1489,7 @@ export class WritingController {
                 select();
                 return;
             }
-            if (previous && (this.running || previous.composing || previous.text !== previous.acceptedText)) {
+            if (previous && (this.running || previous.composing || pendingLiteral(previous))) {
                 // The next field may gain focus and a caret before the previous
                 // one settles. Keep it selectable but do not accept edits yet.
                 input.readOnly = true;
