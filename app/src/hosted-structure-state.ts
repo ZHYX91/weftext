@@ -106,7 +106,7 @@ export interface StructureReceipt {
     commitAllowed: boolean;
     result?: {
         resource: string;
-        nodeRef: {
+        nodeRef?: {
             workspaceId: string;
             nodeId: string;
         };

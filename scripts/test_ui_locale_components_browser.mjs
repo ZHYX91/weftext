@@ -196,7 +196,7 @@ try {
     const literal=hosted.writing.host.onPersonalInput;
     check(typeof literal==='function','the actual writing controller exposes its installed pending-input callback');
     literal('component-literal','old alias input',1);
-    const beforeAlias=recovered.length;hosted.pauseSession();hosted.rebindResourceAlias('A-new');hosted.open('A3','A-new',source);hosted.disabled=false;await hosted.changeMode('write');
+    const beforeAlias=recovered.length;hosted.pauseSession();hosted.rebindResourceAlias('A-new','A');hosted.open('A3','A-new',source);hosted.disabled=false;await hosted.changeMode('write');
     const alias=await mountQuery();type(where(alias.mount),' alias input');
     check(inputOwners.at(-1).resource==='A-new' && recovered.slice(beforeAlias).some(record=>record.context.owner.resource==='A-new'),'alias rebind creates new input producers for the freshly authorized resource');
     {literal('component-literal','new alias input',2);const personal=hosted.personalInputRecords().filter(record=>record.slot==='literal-pending');check(personal.some(record=>record.owner.resource==='A' && record.origin.detached.some(piece=>piece.text==='old alias input')) && personal.some(record=>record.owner.resource==='A-new' && record.origin.detached.some(piece=>piece.text==='new alias input')),'new literal input after alias rebind does not rewrite earlier personal records');}

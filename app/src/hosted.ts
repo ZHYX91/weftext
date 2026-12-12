@@ -895,8 +895,8 @@ const structures = new HostedStructure(el("structure"), requestJson, {
     },
     changed: async (receipt, intent) => {
         const epoch = requestEpoch;
-        if (intent.source && receipt.result && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
-            const node = receipt.result.nodeRef;
+        const node = receipt.result?.nodeRef;
+        if (intent.source && node && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
             source.pauseRetainedAlias(intent.source, `weftext-node://${node.workspaceId}/${node.nodeId}`);
         }
         if (doc && draft && !source.pausedSession && intent.source === doc.resource && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
@@ -925,7 +925,7 @@ const structures = new HostedStructure(el("structure"), requestJson, {
     open: openStructureResult,
 });
 async function openStructureResult(result: NonNullable<StructureReceipt["result"]>, intent: StructureRequest): Promise<void> {
-    if (!result.canOpen)
+    if (!result.canOpen || !result.nodeRef)
         throw new UiError(uiMessage("hostedShell.structureResultNoBodyRead"));
     if (!["rename", "move", "restore"].includes(intent.kind)) {
         await openQueryResource(result.resource);
