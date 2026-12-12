@@ -729,11 +729,15 @@ export class WritingController {
     // Blur retires the textarea. Its last unmappable selection must still
     // prevent a command from falling back to an older CodeMirror selection.
     private selectionUnproven = false;
+    // An empty new paragraph can share its source offset with the end of a
+    // heading or list item. Preserve its origin across ordinary toolbar blur.
+    private appendSelection?: { snapshot: WritingSnapshot; at: number };
     private running: Promise<void> | null = null;
     private authorRevision = 0;
     /** New literal or source input, excluding application of the writer's own pending result. */
     get inputRevision(): number { return this.authorRevision; }
     private timer?: ReturnType<typeof setTimeout>;
+    private compositionTimer?: ReturnType<typeof setTimeout>;
     private installing = false;
     private disposed = false;
     private stopObserve: () => void;
@@ -769,8 +773,10 @@ export class WritingController {
     }>();
     constructor(private host: WritingHost) {
         this.stopObserve = host.editor.observe(event => {
-            if (event.kind === "source" || event.kind === "selection")
+            if (event.kind === "source" || event.kind === "selection") {
                 this.selectionUnproven = false;
+                this.appendSelection = undefined;
+            }
             if (event.kind === "source" && !this.installing) {
                 this.authorRevision++;
                 this.mapBasis = null;
@@ -1071,6 +1077,7 @@ export class WritingController {
         const state = this.state;
         if (state.pending || state.composing || state.busy)
             throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
+        this.appendSelection = undefined;
         this.active = null;
         for (const binding of this.bindings) {
             binding.valid = false;
@@ -1083,13 +1090,21 @@ export class WritingController {
     deferUntilCompositionEnds(run: () => void | Promise<void>): Promise<void> {
         if (this.disposed || this.closeFrozen)
             return Promise.reject(new UiError(uiMessage("writingState.sessionClosed")));
+        const deferred = this.state.composing;
         this.closeWork++;
         const invoke = () => {
             if (this.disposed || this.closeFrozen) throw new UiError(uiMessage("writingState.sessionClosed"));
+            if (deferred && this.host.actionAvailable?.() === false)
+                throw new UiError(uiMessage("writingState.sessionClosedPendingActionNotApplied"));
             return run();
         };
-        const result = !this.state.composing ? Promise.resolve().then(invoke) : new Promise<void>((resolve, reject) => { this.afterInput.push({ run: invoke, resolve, reject }); });
+        const result = !deferred ? Promise.resolve().then(invoke) : new Promise<void>((resolve, reject) => { this.afterInput.push({ run: invoke, resolve, reject }); });
         return result.finally(() => { this.closeWork--; });
+    }
+    cancelDeferred(error: unknown = new UiError(uiMessage("writingState.sessionClosedPendingActionNotApplied"))): void {
+        clearTimeout(this.compositionTimer);
+        for (const action of this.afterInput.splice(0))
+            action.reject(error);
     }
     private async drainDeferred(): Promise<void> {
         if (this.state.composing || this.disposed)
@@ -1142,6 +1157,7 @@ export class WritingController {
     }
     compositionStart(): void {
         if (this.active) {
+            clearTimeout(this.compositionTimer);
             this.authorRevision++;
             this.active.composing = true;
             clearTimeout(this.timer);
@@ -1154,8 +1170,17 @@ export class WritingController {
             this.active.compositionCommit = true;
         }
         this.notify();
-        // final input may follow compositionend in the host; capture it first.
-        this.timer = setTimeout(() => { void this.flush().then(() => this.drainDeferred()).catch(error => this.report(error)); }, 0);
+        // A trailing input can replace the ordinary debounce. It must not
+        // strand waiting commands or replay them after a failed writeback.
+        clearTimeout(this.compositionTimer);
+        const timer = setTimeout(() => {
+            void this.flush().then(() => this.drainDeferred(), error => {
+                this.cancelDeferred(error);
+                this.report(error);
+            });
+        }, 0);
+        if (this.afterInput.length) this.compositionTimer = timer;
+        else this.timer = timer;
     }
     recoverySource(): string | null {
         const active = this.active;
@@ -1183,6 +1208,7 @@ export class WritingController {
             return;
         if (!binding && input.selectionStart === active.selection.from && input.selectionEnd === active.selection.to)
             return;
+        this.appendSelection = undefined;
         active.selection = { from: input.selectionStart, to: input.selectionEnd };
         if (active.text !== active.acceptedText)
             return;
@@ -1200,6 +1226,8 @@ export class WritingController {
         const start = current.range.utf16From + from, end = current.range.utf16From + to;
         if (selected.from !== start || selected.to !== end)
             this.host.editor.select(start, end, false);
+        if (active.append)
+            this.appendSelection = { snapshot: this.snapshot, at: current.range.from };
     }
     async flush(): Promise<void> {
         clearTimeout(this.timer);
@@ -1458,7 +1486,7 @@ export class WritingController {
             if (typeof schedule === "function") schedule(focusInput);
             else requestAnimationFrame(focusInput);
         }
-        return () => { this.bindings.delete(binding); input.removeEventListener("focus", focus); input.removeEventListener("input", capture); input.removeEventListener("compositionstart", compositionstart); input.removeEventListener("compositionend", compositionend); input.removeEventListener("blur", blur); input.removeEventListener("select", select); input.removeEventListener("keyup", select); input.removeEventListener("keydown", keydown); input.removeEventListener("beforeinput", beforeinput); };
+        return () => { this.bindings.delete(binding); input.removeEventListener("focus", focus); input.removeEventListener("input", capture); input.removeEventListener("compositionstart", compositionstart); input.removeEventListener("compositionend", compositionend); input.removeEventListener("blur", blur); input.removeEventListener("select", select); input.removeEventListener("click", select); input.removeEventListener("keyup", select); input.removeEventListener("keydown", keydown); input.removeEventListener("beforeinput", beforeinput); };
     }
     bindBodyInput(input: HTMLTextAreaElement): () => void {
         const range = this.requireMap().map.bodyInsertion;
@@ -1506,6 +1534,15 @@ export class WritingController {
             throw new UiError(uiMessage("writingState.selectTextBeforeFormatting"));
         return writingRange(basis.source, selection.from, selection.to);
     }
+    isBodyInsertionSelection(range: WritingRange): boolean {
+        const selected = this.appendSelection;
+        if (!selected) return false;
+        const slot = this.requireMap().map.bodyInsertion;
+        if (!this.isSnapshotCurrent(selected.snapshot) || !slot?.writable || slot.from !== selected.at
+            || range.from !== selected.at || range.to !== selected.at)
+            throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
+        return true;
+    }
     insertionPoint(): number {
         this.checkSelection();
         const { source, map } = this.requireMap();
@@ -1522,8 +1559,6 @@ export class WritingController {
         this.bindings.clear();
         this.surfaces.clear();
         this.closeGuards.clear();
-        const error = new UiError(uiMessage("writingState.sessionClosedPendingActionNotApplied"));
-        for (const action of this.afterInput.splice(0))
-            action.reject(error);
+        this.cancelDeferred();
     }
 }

@@ -4211,6 +4211,7 @@ async function insertLink(): Promise<void> {
         const snapshot = doc.writing.snapshot, inputId = doc.session.inputId;
         const selection = doc.editor.selection;
         const range = mode === "write" ? doc.writing.selectionRange({ allowCaret: true }) : null;
+        const append = range !== null && doc.writing.isBodyInsertionSelection(range);
         // Source mode treats the selection as literal input. Visual mode shows
         // the decoded label and delegates unchanged text to the native writer.
         const selectedText = range ? visualLinkText(doc.writing, range) : snapshot.source.slice(selection.from, selection.to);
@@ -4277,6 +4278,8 @@ async function insertLink(): Promise<void> {
         if (range) {
             await doc.writing.execute(() => {
                 checkBasis();
+                if (append)
+                    return { kind: "insertBlock", at: range.from, block: { kind: "link", target: target.target, text: target.label } };
                 return { kind: "setLink", range, target: target.target,
                     ...(range.from === range.to || target.label !== selectedText ? { text: target.label } : {}) };
             });

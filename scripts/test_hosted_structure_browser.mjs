@@ -115,6 +115,11 @@ async function lateCommittedRename() {
   }, marker);
   const pending = (await cache('draft', 'Renamed')).source;
   assert.equal(pending, original + marker);
+  // The mode command must wait for the composition. Retirement cancels
+  // that old command without dropping the writer's latest literal.
+  const queuedMode = await workspaceMode(page, 'V01 源码');
+  assert.equal(await queuedMode.getAttribute('aria-pressed'), 'false');
+  assert.ok(await input.isVisible());
   await api('close', { sessionId: oldSession });
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
@@ -144,6 +149,9 @@ async function lateCommittedRename() {
   page.on('request', observe);
   assert.ok((await input.inputValue()).endsWith(marker));
   await input.evaluate((node, data) => node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data })), marker);
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+  assert.equal(await queuedMode.getAttribute('aria-pressed'), 'false');
+  assert.equal((await cache('draft', 'Renamed')).source, pending);
   await explicitOpen('Late');
   page.off('request', observe);
   assert.deepEqual(stale, []);
@@ -161,7 +169,7 @@ async function lateCommittedRename() {
   assert.equal(await rendered(), pending);
   await waitSource(pending, 'Late');
   await ended();
-  await passed('late committed rename during composition rebinds the same editor and exact draft with Undo/Redo, without revisiting the closed writer or modifying the original');
+  await passed('late committed rename during composition cancels a queued mode switch and rebinds the same editor and exact draft with Undo/Redo, without revisiting the closed writer or modifying the original');
   return pending;
 }
 try {

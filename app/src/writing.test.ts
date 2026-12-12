@@ -499,6 +499,33 @@ test("in-flight input replays only on the exact fresh returned slot and preserve
   assert.equal(editor.source, "甲丙乙"); assert.equal(calls.length, 2); assert.deepEqual(editor.selection, { from: 2, to: 2 }); controller.dispose();
 });
 
+test("the new paragraph slot survives toolbar blur but never follows a shared byte offset alone", async () => {
+  const source = "= 标题", fixture = textareaFixture(), { controller, editor } = harness(source);
+  const current = map(source, 2), end = current.bodyInsertion!;
+  const append = fixture.input(), heading = fixture.input();
+  const isAppend = () => controller.isBodyInsertionSelection(controller.selectionRange({ allowCaret: true }));
+  try {
+    controller.installMap(current, source, 0);
+    controller.bindLiteral(append, { range: end, text: "", role: "bodyInsertion", paragraphBreaks: [] }, true);
+    controller.bindLiteral(heading, current.literalRegions[0]);
+    editor.select(source.length, source.length);
+    assert.equal(isAppend(), false);
+    append.focus(); assert.equal(isAppend(), true);
+    append.blur(); await controller.prepareCommand(); assert.equal(isAppend(), true);
+    heading.setSelectionRange(2, 2); heading.focus();
+    assert.deepEqual(controller.selectionRange({ allowCaret: true }), end);
+    assert.equal(isAppend(), false);
+    heading.blur(); await controller.prepareCommand();
+    append.focus(); append.blur(); await controller.prepareCommand();
+    editor.select(source.length, source.length); assert.equal(isAppend(), false);
+    append.focus(); append.blur(); await controller.prepareCommand();
+    controller.installMap({ ...current, bodyInsertion: null }, source, 0);
+    assert.throws(isAppend, { message: uiTextValue(message("writingState.selectionSourceUnproven")) });
+    controller.installMap(current, source, 0);
+    controller.detachSettledInputs(); assert.equal(isAppend(), false);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("an unmappable visual caret cannot reuse an earlier selection after blur, map refresh or command settlement", async () => {
   const raw = "甲\r\n\r\n乙", text = "甲\n\n乙", current = map(raw, 0, raw.length, text);
   const fixture = textareaFixture(), { editor, controller, calls } = harness(raw);
@@ -640,6 +667,59 @@ test("synthetic composition state defers commands and emits one shared undo unit
   await assert.rejects(controller.flush(), { message: uiTextValue(message("writingState.compositionPendingTextRetained")) }); assert.equal(switched, false); assert.equal(calls.length, 0);
   controller.compositionEnd(); await new Promise(resolve => setTimeout(resolve, 10)); await switching;
   assert.equal(editor.source, "甲你好"); assert.equal(switched, true); assert.equal(undoDepth(editor.state), 1); await controller.undo(); assert.equal(editor.source, "甲"); controller.dispose();
+});
+
+test("a failed composition writeback rejects every waiting command and releases the local recovery barrier", async () => {
+  const failure = new Error("old writer unavailable");
+  const { controller, editor, calls } = harness("甲", async () => { throw failure; });
+  const range = writingRange("甲", 0, 1);
+  let invoked = false;
+  try {
+    controller.stageLiteral(range, "甲", "甲");
+    controller.compositionStart();
+    controller.stageLiteral(range, "甲", "甲新");
+    const actions = Promise.all([
+      assert.rejects(controller.deferUntilCompositionEnds(() => { invoked = true; }), failure),
+      assert.rejects(controller.settleForCommand(), failure),
+    ]);
+    controller.compositionEnd();
+    controller.stageLiteral(range, "甲", "甲新字");
+    await actions;
+    assert.equal(calls.length, 1);
+    assert.equal(controller.recoverySource(), "甲新字");
+    controller.settleRetiredInput("session");
+    controller.detachSettledInputs();
+    assert.equal(editor.source, "甲新字");
+    editor.undo(); assert.equal(editor.source, "甲");
+    assert.equal(invoked, false);
+  } finally { controller.dispose(); }
+});
+
+test("retiring a writer cancels queued mode and flush actions without discarding the composition", async () => {
+  const { controller, editor, calls } = harness("甲");
+  const range = writingRange("甲", 0, 1);
+  let invoked = false;
+  try {
+    controller.stageLiteral(range, "甲", "甲");
+    controller.compositionStart();
+    controller.stageLiteral(range, "甲", "甲新");
+    const actions = Promise.all([
+      assert.rejects(controller.deferUntilCompositionEnds(() => { invoked = true; }), UiError),
+      assert.rejects(controller.settleForCommand(), UiError),
+    ]);
+    controller.cancelDeferred();
+    await actions;
+    assert.throws(() => controller.settleRetiredInput("session"), UiError);
+    controller.stageLiteral(range, "甲", "甲新字");
+    controller.compositionEnd();
+    controller.settleRetiredInput("session");
+    controller.detachSettledInputs();
+    assert.equal(editor.source, "甲新字");
+    editor.undo(); assert.equal(editor.source, "甲");
+    editor.redo(); assert.equal(editor.source, "甲新字");
+    assert.equal(calls.length, 0);
+    assert.equal(invoked, false);
+  } finally { controller.dispose(); }
 });
 
 test("structural output is one shared undo unit and stale dialog snapshots are distinguishable", async () => {

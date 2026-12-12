@@ -250,6 +250,7 @@ export class HostedEditor {
             this.paused = true;
             clearTimeout(this.timer);
             this.generation++;
+            this.writing?.cancelDeferred();
             this.queries?.invalidate();
         }
         if (this.retiring)

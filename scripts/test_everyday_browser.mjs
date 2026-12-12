@@ -302,6 +302,52 @@ try{
     assert.equal(await readOwnedFile(a.path),originalA);
     pass('A direct click on the link tool inserts at the live pointer caret without replacing the previous selection.');
   }
+  {
+    const append=page.locator('.mode-write textarea.append-input');
+    for(const [tail,kind] of [['= 标题','direct'],['- 事项','tab'],['= 行内标题','inline']]){
+      const before=draftA+'\n\n'+tail;
+      await sourceElement().press('Control+End');await page.keyboard.insertText('\n\n'+tail);
+      await expectSource(before);
+      await viewMode('可视编辑');
+      const panel=await ribbonTab('插入');
+      await append.click();
+      assert.equal(await append.inputValue(),'');
+      assert.equal(await append.getAttribute('data-source-from'),String(before.length));
+      if(kind==='tab'){
+        await append.press('Tab');
+        assert.equal(await append.evaluate(node=>document.activeElement===node),false);
+      }
+      if(kind==='inline'){
+        const earlier=page.locator('.mode-write textarea.literal-input:not(.append-input)[data-source-to="'+before.length+'"]');
+        await earlier.press('Control+End');
+        assert.equal(await earlier.evaluate(node=>node.selectionStart===node.value.length),true);
+      }
+      await click('链接',panel);
+      assert.equal(await display.inputValue(),'');
+      await linkDialog.getByLabel('目标地址',{exact:true}).fill('B.typ');
+      await display.fill('资料');
+      const edited=page.waitForResponse(r=>r.url().endsWith('/api/edit')&&['setLink','insertBlock'].includes(r.request().postDataJSON().intent.kind));
+      await click('插入',linkDialog);
+      const reply=await edited, {intent}=reply.request().postDataJSON();
+      assert.equal(reply.status(),200);
+      const actual=(await reply.json()).source;
+      (result.appendLinks??=[]).push({tail,kind,intent,actual:actual.slice(draftA.length)});
+      if(kind==='inline'){
+        assert.equal(intent.kind,'setLink');
+        assert.equal(intent.range.raw,'');
+        assert.equal(intent.range.utf16From,before.length);
+      }else{
+        assert.deepEqual(intent,{kind:'insertBlock',at:Buffer.byteLength(before),block:{kind:'link',target:'B.typ',text:'资料'}});
+      }
+      const gap=kind==='inline'?'':before.includes('\r\n')?'\r\n\r\n':'\n\n';
+      assert.equal(actual,before+gap+'#link("B.typ")[资料]');
+      await viewMode('源码');await expectSource(actual);
+      await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(before);
+      await page.keyboard.press('Control+z');await expectSource(draftA);
+      assert.equal(await readOwnedFile(a.path),originalA);
+    }
+    pass('The new paragraph slot and the preceding literal end keep distinct link positions at the same source offset.');
+  }
   async function visualLabel(input,replace,text){
     const panel=await ribbonTab('插入');
     await input.press('Control+Home');
