@@ -46,8 +46,6 @@ export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputR
     }
     for (const record of recovery.list(audience)) {
         const row = document.createElement("section"), input = document.createElement("textarea"), status = document.createElement("p"), details = document.createElement("div");
-        const unknownOriginalRoute = record.pending?.route === "unknownOriginalRoute";
-        const unresolvedOriginalRoute = unknownOriginalRoute && record.pending?.status === "unresolved";
         input.value = personalInputText(record);
         input.readOnly = true;
         input.rows = 5;
@@ -85,21 +83,10 @@ export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputR
             row.append(operation);
             appendDetails(row, displayMessage("personalInput.originalSaveSummary", { p0: operationId, p1: saveStatus }));
         }
-        if (unresolvedOriginalRoute) {
-            const reason = document.createElement("p");
-            setUiText(reason, uiMessage("personalInput.unknownOriginalRoute"));
-            row.append(reason);
-        }
-        if (record.pending?.status === "unresolved") {
-            const resolve = action(uiMessage("personalInput.resolveOriginalSave"), () => actions.operation(record));
-            resolve.disabled = unknownOriginalRoute;
-            row.append(resolve);
-        }
-        if (record.owner.kind === "body" && !isPersonalCopy(record)) {
-            const restore = action(uiMessage("personalInput.restoreDraft"), () => actions.restore(record));
-            restore.disabled = unresolvedOriginalRoute;
-            row.append(restore);
-        }
+        if (record.pending?.status === "unresolved")
+            row.append(action(uiMessage("personalInput.resolveOriginalSave"), () => actions.operation(record)));
+        if (record.owner.kind === "body" && !isPersonalCopy(record))
+            row.append(action(uiMessage("personalInput.restoreDraft"), () => actions.restore(record)));
         const remove = action(uiMessage("personalInput.removeRetrieved"), async () => { await recovery.remove(audience, record); row.remove(); });
         remove.disabled = record.pending?.status === "unresolved" || actions.editingCopy(record);
         row.append(remove, status, details);

@@ -740,6 +740,27 @@ fn stale_and_retry_input_are_distinct_from_commit() {
 }
 
 #[test]
+fn save_as_rejects_an_unreadable_commit_before_creating_the_target() {
+    let mut f = Fixture::new("before");
+    let doc = f.open();
+    let operation_id = fresh();
+    let target = f.temp.path().join("new.typ");
+    let result = f.core.save_as(SaveAsRequest {
+        session_id: doc.session_id,
+        path: format!("{}{}new.typ", f.temp.path().display(), "\\".repeat(33_000)),
+        source: "copy".into(),
+        operation_id: operation_id.clone(),
+    });
+    assert!(result.is_err());
+    assert!(!target.exists());
+    assert!(!f.core.journal_path(&operation_id, "plan").exists());
+    assert!(!f.core.journal_path(&operation_id, "commit").exists());
+    drop(f.core);
+    let mut reopened = Core::new(&f.data).unwrap();
+    assert_eq!(reopened.open(&f.path, None).unwrap().source, "before");
+}
+
+#[test]
 fn create_only_save_as_preserves_original_and_existing_target() {
     let mut f = Fixture::new("before");
     let doc = f.open();

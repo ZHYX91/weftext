@@ -1445,7 +1445,7 @@ export interface MessageParamsMap {
   "definitionProposal.originalRequestMissing": {  };
   "definitionProposal.insertedUnsaved": {  };
   "definitionProposal.originalCheckedNotApplied": {  };
-  "personalInput.unknownOriginalRoute": {  };
+  "personalInput.invalidRecord": {  };
   "personalInput.title": {  };
   "personalInput.help": {  };
   "personalInput.textLabel": {  };
@@ -13747,7 +13747,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "originalCheckedNotApplied": 1443
   },
   "personalInput": {
-    "unknownOriginalRoute": 1444,
+    "invalidRecord": 1444,
     "title": 1445,
     "help": 1446,
     "textLabel": 1447,

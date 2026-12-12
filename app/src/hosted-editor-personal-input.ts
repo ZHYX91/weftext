@@ -77,7 +77,7 @@ export class HostedEditorPersonalInput {
             const route = identity.saveRoute;
             if (!route?.resource || route.operationId !== input.candidate.operationId)
                 throw new UiError(message("hostedEditor.draftOrSessionChanged"));
-            return { ...record, pending: { operationId: route.operationId, route: "known", resource: route.resource, status: "unresolved" } };
+            return { ...record, pending: { operationId: route.operationId, resource: route.resource, status: "unresolved" } };
         });
         for (const { recordId, inputId, resource, text, revision } of this.literals.values()) {
             records.push({

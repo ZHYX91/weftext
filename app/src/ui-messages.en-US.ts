@@ -1445,7 +1445,7 @@ export const enUS: readonly string[] = [
   "Without the original request, only the original ID can be queried; new retry input cannot be manufactured.",
   "The new definition proposal was inserted into the current body draft with shared Undo. It has not been saved; the original key is allocated only once.",
   "The original definition proposal was checked. The current basis or session differs; compare explicitly before recovery. It was not automatically pasted into the body.",
-  "We can’t tell which note the last save was meant for. Your text is still here and you can copy it. Check where it was going before saving to the same note again.",
+  "The input record could not be read in full. The original stored content is unchanged.",
   "Recover my typing",
   "This keeps the text you typed and the information needed to recover it. To restore a draft, open the original note if you have access. If the note or the original text doesn’t match, you can still copy what you typed. Some text may already have been used or undone.",
   "Text I typed",

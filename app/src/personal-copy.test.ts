@@ -29,7 +29,7 @@ function originalInput(text: string) {
     id: "original-input", owner: originalOwner, baseHash: "a".repeat(64),
     origin: { baseLength: 4, pieces: [{ base: 0, length: 4 }, ...(text ? [{ text }] : [])], detached: [], revision: 1 },
     candidate: { operationId: "original-save", baseHash: "b".repeat(64), origin: { baseLength: 4, pieces: [{ base: 0, length: 4 }, { text: "CANDIDATE_ONLY_NOT_A_COPY_SEED" }], detached: [], revision: 2 } },
-    pending: { operationId: "original-save", route: "known" as const, resource: "Original-route", status: "unresolved" as const },
+    pending: { operationId: "original-save", resource: "Original-route", status: "unresolved" as const },
   };
 }
 async function prepare(text = "本人种子😀\ud800\0\udc00") {

@@ -2,7 +2,7 @@
 // database while inspecting privacy or recovery evidence in an owned browser.
 export async function personalInputSnapshot(page) {
   return page.evaluate(async () => {
-    const name = 'weftext-personal-input-v3';
+    const name = 'weftext-personal-input';
     if (!(await indexedDB.databases()).some(database => database.name === name)) {
       throw Error('Expected personal-input database has not been created');
     }
@@ -33,7 +33,7 @@ export async function abortPersonalInputWrites(page) {
     window.personalInputWriteAborts = 0;
     IDBDatabase.prototype.transaction = function (...args) {
       const transaction = original.apply(this, args);
-      if (this.name === 'weftext-personal-input-v3' && args[1] === 'readwrite') {
+      if (this.name === 'weftext-personal-input' && args[1] === 'readwrite') {
         queueMicrotask(() => { transaction.abort(); window.personalInputWriteAborts++; });
       }
       return transaction;

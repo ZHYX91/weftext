@@ -6987,9 +6987,9 @@
       "en-US": "The original definition proposal was checked. The current basis or session differs; compare explicitly before recovery. It was not automatically pasted into the body.",
       "params": {}
     },
-    "personalInput.unknownOriginalRoute": {
-      "zh-CN": "还不能确认上次要保存到哪篇笔记。你的文字还在，可以复制。确认保存位置前，请不要对同一篇笔记重复保存。",
-      "en-US": "We can’t tell which note the last save was meant for. Your text is still here and you can copy it. Check where it was going before saving to the same note again.",
+    "personalInput.invalidRecord": {
+      "zh-CN": "无法完整读取输入记录。原件保留，未覆盖已存内容。",
+      "en-US": "The input record could not be read in full. The original stored content is unchanged.",
       "params": {}
     },
     "personalInput.title": {

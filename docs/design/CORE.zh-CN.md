@@ -127,7 +127,7 @@ Windows Compound 在取得完整命名空间保护时，一次捕获各保留目
 
 正常获权编辑用一次完整 input 原子持久化其本人证据。唯一原记录持久标明 inputCut 为 full 或 authorOnly，既有 lastMutation 明确封闭命令种类。显式本人检查点不能确认完整表单、冻结或发起新作者效果，也不能给完整表单关闭证明；目标选择和中性检查点保留原 cut。重启时若无 full cut，仅本人片段可取回为 copyOnly，不以 RAM 标记或旧私有候选恢复 formReady。完整请求响应未知时先按同一原 mutation／expectedRevision／规范完整 digest 查询，浏览器 transport 不存该候选，绝不另写 pure mutation 覆盖可能成功的结果。只有重新获权的完整输入 mutation 才建立 full。digest-only reader 必须核原命令确为 Input，其他真实命令的 digest 也不能冒充完整输入 ACK。新修订中的空本人文字仍是明确删除证据。
 
-前端只使用一份 Records v4 纯输入恢复存储与单一 IndexedDB transaction-CAS。捕获项按 deployment／本人 actor／真实 draftId／producer 隔离，同一项分别保 current 本人 UTF-16 输入和待确认 mutation 的冻结本人 cut／expectedRevision／原号／指纹；旧 A 丢响应时的新 B 不能被 A 的 ACK 删除。它不保存 Schema、default、template、target、typed candidate、私有完整 raw 或 frozen 作者效果 wire，不另建 Capture raw ledger。浏览器 stage/flush/ACK 仅证明 transport proposal，不能冒充 Core ACK、完整表单持久化或关闭许可。真实结构选择及 typed candidate 未得到 Core ACK 时仍阻止提交／关闭。IndexedDB 故障保内存与原磁盘项；同 origin 的正常浏览器进程恢复不能自动外推不同随机端口或 Core 进程的恢复。v3 的一次性转换先保留原 metadata、UTF-16 文字及 commit；原件备份不参与活跃提案合并或授权，移除已取回恢复项不等于擦除这份迁移原件。正文 owner 和原保存路由的独立事实及缺证处理见 EDITOR §2。
+前端只使用一份 Records v4 纯输入恢复存储与单一 IndexedDB transaction-CAS。捕获项按 deployment／本人 actor／真实 draftId／producer 隔离，同一项分别保 current 本人 UTF-16 输入和待确认 mutation 的冻结本人 cut／expectedRevision／原号／指纹；旧 A 丢响应时的新 B 不能被 A 的 ACK 删除。它不保存 Schema、default、template、target、typed candidate、私有完整 raw 或 frozen 作者效果 wire，不另建 Capture raw ledger。浏览器 stage/flush/ACK 仅证明 transport proposal，不能冒充 Core ACK、完整表单持久化或关闭许可。真实结构选择及 typed candidate 未得到 Core ACK 时仍阻止提交／关闭。IndexedDB 故障保内存与原磁盘项；同 origin 的正常浏览器进程恢复不能自动外推不同随机端口或 Core 进程的恢复。只读取当前 Records v4 格式。遇到无法识别的记录或版本时，保留持久原件并提示读取失败，后续输入仅保存在内存中。正文 owner 和原保存路由的独立事实见 EDITOR §2。
 
 明确处置未知 private input mutation 必须先查原 mutation。只有同一记录 revision 仍等于其原 expectedRevision，才可用独立稳定原号做 `checkpoint_capture_input`：只 CAS 前进记录修订并耐久发布，不改 currentInput、inputRevision 或真正 frozen 创建 pending。旧 input 先提交则 checkpoint 冲突并查询真实原结果；checkpoint 先提交则迟到旧 expectedRevision 永久拒绝。checkpoint 自身丢 ACK 仍查原号，不盲换号／rebase 旧请求；浏览器项只在确认原 mutation 或 checkpoint 原记录后明确处置。该 fence 不是作者操作终结或完整 Form ACK。
 
@@ -658,7 +658,7 @@ HTTP 与原生 Draft 写入必须携带同一活动 producer 递增的 `inputRev
 
 每项原 Plan、commit、观测、fence 与保留的未知证据按原 operation ID 前两个规范十六进制字符进入按需创建的 `journal/00..ff/` 桶中唯一物理位置，文件名与原始字节不改变。启动时拒绝桶外记录，保留原件和路径。每个桶完整枚举最多 5000 项，新增事务先预留结算容量；达到额度须在作者效果前明确拒绝，不能截断当完整或删除旧原件。CommitSequence 仅在进程内从全部原 commit 重新核验重建后递增，不新建持久账本；未知发布阻断后续编号直到重新核原件。历史、同步、owner backup、提醒与恢复消费者使用相同分桶读取。全量读取仍须本机故障注入验证。
 
-文件保存 Plan 按同一上限编码和回读。写入前核对完整 JSON 长度，每份正文按最多 2 MiB、每字节最多 4 个 JSON 字符计，另留 64 KiB 元数据空间。普通保存计入前后两份正文，附带同步发布时再计入一份发布正文。超限时拒绝写入。普通保存还须在写入前按原件读取规则验证 fileSave 与 identity 的有序元数据，每个字段最多 2048 字节，前缀最多 4096 字节。启动、恢复、历史和所有者备份共用保存记录校验。
+文件保存 Plan 按同一上限编码和回读。写入前核对完整 JSON 长度，每份正文按最多 2 MiB、每字节最多 4 个 JSON 字符计，另留 64 KiB 元数据空间。普通保存计入前后两份正文，附带同步发布时再计入一份发布正文。超限时拒绝写入。普通保存还须在写入前按原件读取规则验证 fileSave 与 identity 的有序元数据，每个字段最多 2048 字节，前缀最多 4096 字节。启动、恢复、历史和所有者备份共用保存记录校验。写入 Plan 前按最长提交序号和时间戳预检完整 commit（含转义后的回执路径），预检、发布和回读的上限均为 64 KiB。
 
 分桶容量从原 pending Plan 的固定记录族与文件／目录参与者计算，并在每次私有 journal 写入时保留尚未结算的空间；不另建持久预留账本。Linux 的完整准入只对明确配置的私有 profile 的准确 journal 路径单独计入最多 256 个桶，作者目录的同名路径没有扩容资格；原所有权、无符号链接与 enrollment 检查不变。
 

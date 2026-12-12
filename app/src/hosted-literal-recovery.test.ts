@@ -144,7 +144,7 @@ test("the same editor keeps its first personal owner across an alias while each 
     await begin("operation-B");
     await update(inputs.records([editor]));
     const pending = store.list(audience)[0];
-    assert.deepEqual(pending.pending, { route: "known", resource: "B", operationId: "operation-B", status: "unresolved" });
+    assert.deepEqual(pending.pending, { resource: "B", operationId: "operation-B", status: "unresolved" });
     assert.deepEqual(pending.owner, personalOwner);
     adopt("C");
     await assert.rejects(begin("operation-B"), UiError);
@@ -155,11 +155,11 @@ test("the same editor keeps its first personal owner across an alias while each 
 
     const recovered = (await reopen()).list(audience)[0];
     assert.deepEqual(recovered.owner, personalOwner);
-    assert.deepEqual(recovered.pending, { route: "known", resource: "B", operationId: "operation-B", status: "committed" });
+    assert.deepEqual(recovered.pending, { resource: "B", operationId: "operation-B", status: "committed" });
     assert.equal(personalInputText(recovered), text);
     await begin("operation-C");
     inputs.settleSave([editor], "operation-B", true);
-    assert.deepEqual(inputs.records([editor])[0].pending, { route: "known", resource: "C", operationId: "operation-C", status: "unresolved" });
+    assert.deepEqual(inputs.records([editor])[0].pending, { resource: "C", operationId: "operation-C", status: "unresolved" });
     assert.equal(store.list(audience)[0].pending?.operationId, "operation-B");
 });
 
@@ -191,6 +191,6 @@ test("an alias during the first save hash cannot relabel a candidate collected b
     assert.equal(inputs.records([editor])[0].pending, undefined);
     const retained = store.list(audience)[0];
     assert.deepEqual(retained.owner, { kind: "body", resource: "A", reference });
-    assert.deepEqual(retained.pending, { route: "known", resource: "A", operationId: "operation-A", status: "unresolved" });
+    assert.deepEqual(retained.pending, { resource: "A", operationId: "operation-A", status: "unresolved" });
     assert.equal(personalInputText(retained), "", "protected Base bytes are not copied into personal recovery");
 });

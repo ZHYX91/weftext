@@ -25,8 +25,8 @@ interface HostedDocumentWorkflowHost {
     editor(): Pick<HostedEditor, "value" | "pausedSession" | "authorInputId" | "disabled" | "checkNavigationCapacity" | "flush" |
         "personalInputReference" | "rebindResourceAlias" | "open" | "historyBasis" | "beginPersonalSave" | "settlePersonalSave" | "refreshQueries">;
     session: Pick<ReturnType<typeof createHostedSessionLifecycle>, "sessionAudienceCurrent" | "closeOwnedSession" | "persistHostedDraft" | "acknowledgedHostedInput">;
-    recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "personalAudience" | "persistPersonalInputs" | "unresolvedPersonalSave" |
-        "qualifyPersonalOriginalRoute" | "finishPersonalOperation">;
+    recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" |
+        "originalSaveRecords" | "finishPersonalOperation">;
     requestJson: HostedJsonRequest;
     draftCache: Pick<HostedDraftCache, "read" | "write">;
     readDocumentReference(selected: HostedDocument): Promise<string>;
@@ -52,7 +52,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
     const { state, requestJson, draftCache, nodeAudience, clearNodeNavigation, authorizationsChanged, list, readDocumentReference,
         scheduleCurrentDraft, status, controls } = host;
     const { sessionAudienceCurrent, closeOwnedSession, persistHostedDraft, acknowledgedHostedInput } = host.session;
-    const { personalAudience, persistPersonalInputs, unresolvedPersonalSave, qualifyPersonalOriginalRoute, finishPersonalOperation } = host.recovery;
+    const { persistPersonalInputs, unresolvedPersonalSave, originalSaveRecords, finishPersonalOperation } = host.recovery;
 
     function retain(): Promise<BrowserProposalAck | undefined> {
         const source = host.editor();
@@ -125,12 +125,9 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             }
             if (targetDraft.pending) {
                 const originalResource = targetDraft.pending.resource;
-                const audience = personalAudience();
-                if (targetDraft.pending.request && audience) {
-                    await qualifyPersonalOriginalRoute({ kind: "hostedDraft", audience, pending: { operationId: targetDraft.pending.operationId, resource: originalResource, request: targetDraft.pending.request } });
-                    if (!current())
-                        return;
-                }
+                if (targetDraft.pending.request && targetDraft.pending.request.operationId !== targetDraft.pending.operationId)
+                    throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
+                originalSaveRecords(targetDraft.pending.operationId, originalResource);
                 let outcome = await requestJson<SaveStatus>("operation", { resource: originalResource, operationId: targetDraft.pending.operationId }, { policy: "scoped" });
                 if (!current())
                     return;

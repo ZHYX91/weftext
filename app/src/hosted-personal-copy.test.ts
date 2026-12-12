@@ -61,7 +61,7 @@ async function fixture(run: (f: Awaited<ReturnType<typeof setup>>) => Promise<vo
         await recovery.open(audience); await recovery.open(bob);
         await recovery.update(audience, [{ id: "note-input", owner: { kind: "body", resource: "Shared", reference: "weftext-node://workspace/node" }, slot: "notes:memo:body",
             origin: { baseLength: 1000, pieces: [], detached: [{ id: "note-input", revision: 1, text: "甲乙😀\ud800" }], revision: 1 },
-            pending: { operationId: "original-note-operation", status: "unresolved", route: "known", resource: "Shared" } }]);
+            pending: { operationId: "original-note-operation", status: "unresolved", resource: "Shared" } }]);
         const original = recovery.list(audience)[0], panel = document.createElement("section"), list = document.createElement("div"), mount = document.createElement("section");
         document.body.append(panel);
         const requests: { path: string; body: unknown }[] = [], messages: unknown[] = [];

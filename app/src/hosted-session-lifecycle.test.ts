@@ -666,28 +666,20 @@ test("unavailable-history reference failures and later authorization changes lea
   }
 });
 
-async function personalOperationFixture() {
+async function personalOperationFixture(status: "unresolved" | "cancelled" | "committed" | "resolved" = "unresolved", reference: string | null = "weftext-node://workspace/original") {
   const f = await fixture(), c = f.context, audience = c.verifiedPersonalAudience;
-  const original = { id: "original-input", owner: { kind: "body" as const, resource: "Shared", reference: "weftext-node://workspace/original" },
+  const original = { id: "original-input", owner: { kind: "body" as const, resource: "Shared", ...(reference ? { reference } : {}) },
     origin: { baseLength: 0, pieces: [{ text: "own alias input 😀" }], detached: [], revision: 1 },
-    pending: { operationId: "save-through-alias", route: "known" as const, resource: "Alias-B", status: "unresolved" as const } };
+    pending: { operationId: "save-through-alias", resource: "Alias-B", status } };
   await c.personalInputs.update(audience, [original]);
   const finished: any[] = [], requests: any[] = [];
   c.source.settlePersonalSave = (operationId: string, committed: boolean) => finished.push({ operationId, committed });
   return { ...f, audience, original, record: c.personalInputs.list(audience)[0], finished, requests };
 }
 
-async function unknownPersonalOperationFixture(status = "unresolved", ownerReference: string | null = "weftext-node://workspace/original") {
-  const f = await fixture(), c = f.context, audience = c.verifiedPersonalAudience;
-  const owner = { kind: "body", resource: "Shared", ...(ownerReference ? { reference: ownerReference } : {}) };
-  f.proposals.set(audience, { commitId: 3, metadata: JSON.stringify({ version: 3, records: [{ kind: "text", id: "original-input", sequence: 1, owner,
-    origin: { baseLength: 0, pieces: [{ text: "original own input 😀" }], detached: [], revision: 1 }, pending: { operationId: "unknown-save", status } }] }), texts: new Map() });
-  c.personalInputs = new PersonalInputRecovery(f.proposalBackend); await c.personalInputs.open(audience);
-  return { ...f, audience, record: c.personalInputs.list(audience)[0] };
-}
-
-test("unknown original routes block only unresolved saves that cannot be excluded by a fresh different node identity", async () => {
+test("unresolved saves block matching aliases and uncertain identities until a fresh different node excludes them", async () => {
   const cases = [
+    { name: "operation resource", resource: "Alias-B", ownerReference: "weftext-node://workspace/original", currentReference: "weftext-node://workspace/other", blocked: true },
     { name: "original resource", resource: "Shared", ownerReference: "weftext-node://workspace/original", currentReference: "weftext-node://workspace/other", blocked: true },
     { name: "alias of same node", resource: "Alias", ownerReference: "weftext-node://workspace/original", currentReference: "weftext-node://workspace/original", blocked: true },
     { name: "missing original reference", resource: "Other", ownerReference: null, currentReference: "weftext-node://workspace/other", blocked: true },
@@ -695,23 +687,27 @@ test("unknown original routes block only unresolved saves that cannot be exclude
     { name: "fresh different node", resource: "Other", ownerReference: "weftext-node://workspace/original", currentReference: "weftext-node://workspace/other", blocked: false },
   ];
   for (const scenario of cases) {
-    const f = await unknownPersonalOperationFixture("unresolved", scenario.ownerReference), c = f.context;
+    const f = await personalOperationFixture("unresolved", scenario.ownerReference), c = f.context;
     c.doc.resource = scenario.resource; c.stableReference = scenario.currentReference ? { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: scenario.currentReference } : undefined;
     assert.equal(c.unresolvedPersonalSave(c.doc), scenario.blocked, scenario.name); c.controls(); assert.equal(f.nodes.get("save").disabled, scenario.blocked, scenario.name);
-    assert.equal(c.personalInputs.pending(), true);
-    if (scenario.blocked) { let requests = 0; c.requestJson = async () => { requests++; throw new Error("unknown route must not issue an author request"); }; await c.save(); assert.equal(requests, 0); }
-    assert.equal(c.source.value, "unsaved draft"); assert.equal(c.personalInputs.list(f.audience)[0].pending.route, "unknownOriginalRoute");
+    assert.equal(c.personalInputs.pending(), false, "browser transport is durable even while the save is unresolved");
+    if (scenario.blocked) { let requests = 0; c.requestJson = async () => { requests++; throw new Error("blocked save must not issue an author request"); }; await c.save(); assert.equal(requests, 0); }
+    assert.equal(c.source.value, "unsaved draft"); assert.equal(c.personalInputs.list(f.audience)[0].pending.resource, "Alias-B");
   }
-  for (const terminal of ["committed", "cancelled", "resolved"]) {
-    const f = await unknownPersonalOperationFixture(terminal), c = f.context; assert.equal(c.unresolvedPersonalSave(c.doc), false); c.controls(); assert.equal(f.nodes.get("save").disabled, false); assert.equal(c.personalInputs.pending(), false);
+  for (const terminal of ["committed", "cancelled", "resolved"] as const) {
+    const f = await personalOperationFixture(terminal), c = f.context; assert.equal(c.unresolvedPersonalSave(c.doc), false); c.controls(); assert.equal(f.nodes.get("save").disabled, false); assert.equal(c.personalInputs.pending(), false);
   }
 });
 
-test("an unknown original route cannot query or settle by borrowing its input owner's resource", async () => {
-  const f = await unknownPersonalOperationFixture(), c = f.context, requests: string[] = [];
-  c.requestJson = async (path: string) => { requests.push(path); assert.equal(path, "me"); return c.identity; };
-  await assert.rejects(c.recoverPersonalOperation(f.record, f.audience));
-  assert.deepEqual(requests, ["me"]); assert.deepEqual(c.personalInputs.list(f.audience)[0], f.record); assert.equal(c.source.value, "unsaved draft"); assert.equal(c.personalInputs.pending(), true);
+test("an unreadable input store blocks a new save without issuing an author request", async () => {
+  const f = await personalOperationFixture(), c = f.context;
+  const original = { commitId: 3, metadata: JSON.stringify({ version: 99, records: [] }), texts: new Map<string, string>() };
+  f.proposals.set(f.audience, original);
+  c.personalInputs = new PersonalInputRecovery(f.proposalBackend);
+  await assert.rejects(c.personalInputs.open(f.audience));
+  let requests = 0; c.requestJson = async () => { requests++; throw new Error("unreadable input must not cause an author request"); };
+  assert.equal(c.unresolvedPersonalSave(c.doc), true); await c.save();
+  assert.equal(requests, 0); assert.equal(c.source.value, "unsaved draft"); assert.deepEqual(f.proposals.get(f.audience), original);
 });
 
 test("a known unresolved original remains a Save barrier after actual logout and a fresh recovery instance", async () => {
@@ -726,27 +722,27 @@ test("a known unresolved original remains a Save barrier after actual logout and
   assert.equal(requests, 0); assert.equal(flushes, 0); assert.deepEqual(c.personalInputs.list(f.audience)[0].pending, f.record.pending); assert.equal(c.source.value, "unsaved draft");
 });
 
-test("proving a route does not settle its operation; only a terminal receipt permits the next actual prepared Save", async () => {
-  const f = await unknownPersonalOperationFixture(), c = f.context, selected = c.doc, inputId = crypto.randomUUID(), baseId = crypto.randomUUID();
+test("only a matching terminal receipt permits the next actual prepared Save", async () => {
+  const f = await personalOperationFixture(), c = f.context, selected = c.doc, inputId = crypto.randomUUID(), baseId = crypto.randomUUID();
   Object.assign(selected, { sessionId: crypto.randomUUID(), baseId, source: "saved B" });
   c.draft = { source: "new X 😀", baseSource: selected.source, basis: { sessionId: selected.sessionId, baseId }, inputId };
   c.stableReference = { resource: selected.resource, sessionId: selected.sessionId, reference: f.record.owner.reference };
   let prepared: any, posts = 0;
   Object.assign(c.source, {
     value: "new X 😀", serial: 1, authorInputId: inputId, flush: async () => {}, refreshQueries() {},
-    beginPersonalSave: async (operationId: string, source: string) => { prepared = { id: "prepared-input", owner: { kind: "body", resource: selected.resource, reference: f.record.owner.reference }, origin: { baseLength: 0, pieces: [{ text: source }], detached: [], revision: 1 }, pending: { operationId, route: "known", resource: selected.resource, status: "unresolved" } }; },
+    beginPersonalSave: async (operationId: string, source: string) => { prepared = { id: "prepared-input", owner: { kind: "body", resource: selected.resource, reference: f.record.owner.reference }, origin: { baseLength: 0, pieces: [{ text: source }], detached: [], revision: 1 }, pending: { operationId, resource: selected.resource, status: "unresolved" } }; },
     settlePersonalSave: (operationId: string, committed: boolean) => { if (prepared?.pending.operationId === operationId) prepared.pending.status = committed ? "committed" : "cancelled"; },
     personalInputRecords: () => prepared ? [prepared] : [],
   });
   c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.knowledgeAuthorChanged = () => {};
   c.requestJson = async (path: string, wire: any) => {
     if (path === "draft") return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: wire.inputRevision };
-    assert.equal(path, "save"); posts++; assert.notEqual(wire.operationId, "unknown-save"); assert.equal(c.unresolvedPersonalSave(selected), true); assert.equal(c.unresolvedPersonalSave(selected, wire.operationId), false);
+    assert.equal(path, "save"); posts++; assert.notEqual(wire.operationId, "save-through-alias"); assert.equal(c.unresolvedPersonalSave(selected), true); assert.equal(c.unresolvedPersonalSave(selected, wire.operationId), false);
     return { resource: selected.resource, operationId: wire.operationId, status: "committed", baseId: crypto.randomUUID() };
   };
-  await c.qualifyPersonalOriginalRoute({ kind: "coreReceipt", audience: f.audience, receipt: { operationId: "unknown-save", resource: "Alias-original", status: "recoveryPending" } });
-  assert.equal(c.personalInputs.list(f.audience)[0].pending.route, "known"); assert.equal(c.unresolvedPersonalSave(selected), true); await c.save(); assert.equal(posts, 0);
-  await c.finishPersonalOperation("unknown-save", "cancelled", { resource: "Alias-original", operationId: "unknown-save", status: "cancelled" });
+  await assert.rejects(c.finishPersonalOperation("save-through-alias", "cancelled", { resource: "Shared", operationId: "save-through-alias", status: "cancelled" }));
+  assert.equal(c.unresolvedPersonalSave(selected), true); await c.save(); assert.equal(posts, 0);
+  await c.finishPersonalOperation("save-through-alias", "cancelled", { resource: "Alias-B", operationId: "save-through-alias", status: "cancelled" });
   assert.equal(c.unresolvedPersonalSave(selected), false); c.controls(); assert.equal(f.nodes.get("save").disabled, false); await c.save();
   assert.equal(posts, 1); assert.equal(c.draft.pending, undefined); assert.equal(c.source.value, "new X 😀"); assert.equal(c.personalInputs.list(f.audience).find((record: any) => record.id === "original-input").pending.status, "cancelled");
 });
@@ -759,7 +755,7 @@ test("a same-node unresolved operation merged during final retention prevents th
   let prepared: any, posted = 0; const settled: string[] = [];
   Object.assign(c.source, {
     value: "new X 😀", serial: 1, authorInputId: inputId, flush: async () => {}, refreshQueries() {},
-    beginPersonalSave: async (operationId: string, source: string) => { prepared = { id: "new-prepared-input", owner: { kind: "body", resource: selected.resource, reference: c.stableReference.reference }, origin: { baseLength: 0, pieces: [{ text: source }], detached: [], revision: 1 }, pending: { operationId, route: "known", resource: selected.resource, status: "unresolved" } }; },
+    beginPersonalSave: async (operationId: string, source: string) => { prepared = { id: "new-prepared-input", owner: { kind: "body", resource: selected.resource, reference: c.stableReference.reference }, origin: { baseLength: 0, pieces: [{ text: source }], detached: [], revision: 1 }, pending: { operationId, resource: selected.resource, status: "unresolved" } }; },
     settlePersonalSave: (operationId: string) => settled.push(operationId), personalInputRecords: () => prepared ? [prepared] : [],
   });
   c.queries = { authorChanged() {}, refreshCatalog: async () => {} }; c.knowledgeAuthorChanged = () => {};
@@ -770,7 +766,7 @@ test("a same-node unresolved operation merged during final retention prevents th
       const anotherPage = new PersonalInputRecovery(f.proposalBackend); await anotherPage.open(audience);
       await anotherPage.update(audience, [{ id: "older-unresolved-input", owner: { kind: "body", resource: "Original-alias", reference: c.stableReference.reference },
         origin: { baseLength: 0, pieces: [{ text: "other page original input" }], detached: [], revision: 1 },
-        pending: { operationId: "older-unresolved-save", route: "known", resource: "Original-alias", status: "unresolved" } }]);
+        pending: { operationId: "older-unresolved-save", resource: "Original-alias", status: "unresolved" } }]);
     }
     if ((f.proposals.get(args[0])?.commitId ?? 0) !== args[1]) throw new PersonalInputStoreConflict();
     return write(...args);
@@ -785,20 +781,20 @@ test("a same-node unresolved operation merged during final retention prevents th
   const reloaded = new PersonalInputRecovery(f.proposalBackend); await reloaded.open(audience); assert.deepEqual(reloaded.list(audience), retained);
 });
 
-test("an actual terminal receipt proves the original route durably before settling its input owner", async () => {
+test("a terminal receipt is persisted for its original actor before notifying only the still-authorized editor", async () => {
   for (const actorChanged of [false, true]) {
-    const f = await unknownPersonalOperationFixture(), c = f.context, started = deferred<void>(), acknowledged = deferred<void>(), settled: any[] = [];
+    const f = await personalOperationFixture(), c = f.context, started = deferred<void>(), acknowledged = deferred<void>(), settled: any[] = [];
     const write = f.proposalBackend.compareAndWrite.bind(f.proposalBackend); let first = true;
     f.proposalBackend.compareAndWrite = async (...args) => { if (first && args[0] === f.audience) { first = false; started.resolve(); await acknowledged.promise; } return write(...args); };
     c.source.settlePersonalSave = (operationId: string, committed: boolean) => settled.push({ operationId, committed });
-    const pending = c.finishPersonalOperation("unknown-save", "committed", { operationId: "unknown-save", resource: "Alias-original", status: "committed", baseId: "saved-base" });
+    const pending = c.finishPersonalOperation("save-through-alias", "committed", { operationId: "save-through-alias", resource: "Alias-B", status: "committed", baseId: "saved-base" });
     const finished = actorChanged ? assert.rejects(pending) : pending; await started.promise;
-    assert.deepEqual(settled, []); assert.equal(JSON.parse(f.proposals.get(f.audience)!.metadata).records[0].pending.route, "unknownOriginalRoute");
+    assert.deepEqual(settled, []); assert.equal(JSON.parse(f.proposals.get(f.audience)!.metadata).records[0].pending.status, "unresolved");
     if (actorChanged) { c.token = "bob-credential"; c.identity = { actor: "bob", deployment: "space", generation: 1 }; c.authorizationEpoch++; }
     acknowledged.resolve(); await finished;
     const record = c.personalInputs.list(f.audience)[0]; assert.deepEqual(record.owner, f.record.owner); assert.equal(record.id, f.record.id);
-    assert.deepEqual(record.pending, { operationId: "unknown-save", route: "known", resource: "Alias-original", status: actorChanged ? "unresolved" : "committed" });
-    assert.deepEqual(settled, actorChanged ? [] : [{ operationId: "unknown-save", committed: true }]); assert.equal(c.source.value, "unsaved draft");
+    assert.deepEqual(record.pending, { operationId: "save-through-alias", resource: "Alias-B", status: "committed" });
+    assert.deepEqual(settled, actorChanged ? [] : [{ operationId: "save-through-alias", committed: true }]); assert.equal(c.source.value, "unsaved draft");
   }
 });
 
@@ -816,7 +812,7 @@ test("personal operation recovery uses its frozen alias route while the same inp
     assert.deepEqual(f.requests.map(request => request.path), initial === "committed" ? ["operation"] : ["operation", "operation/settle"]);
     assert.deepEqual(f.finished, [{ operationId: "save-through-alias", committed: initial === "committed" }]);
     const retained = c.personalInputs.list(f.audience)[0]; assert.equal(retained.id, f.original.id); assert.deepEqual(retained.owner, f.original.owner);
-    assert.deepEqual(retained.pending, { operationId: "save-through-alias", route: "known", resource: "Alias-B", status: initial === "committed" ? "committed" : "cancelled" });
+    assert.deepEqual(retained.pending, { operationId: "save-through-alias", resource: "Alias-B", status: initial === "committed" ? "committed" : "cancelled" });
     assert.equal(c.source.value, "unsaved draft"); assert.equal(f.calls.length, 0);
   }
 });

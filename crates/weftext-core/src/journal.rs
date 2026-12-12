@@ -2,6 +2,7 @@ use super::*;
 use weftext_messages::UiMessage;
 
 const MAX_RESOLUTION_BYTES: u64 = 4096;
+const MAX_COMMIT_BYTES: usize = 64 * 1024;
 
 /// One synchronous bulk read under the Core lease. Terminal operations are
 /// qualified once instead of traversing their participant lists for every
@@ -251,6 +252,9 @@ impl Plan {
     }
 
     fn encode_for_stage(&self) -> Result<Vec<u8>> {
+        // A receipt can include a long, JSON-escaped destination. Reserve
+        // the widest possible sequence and timestamp before any author write.
+        encode_original_commit(self, u64::MAX, Some(u64::MAX))?;
         let bytes = serde_json::to_vec(self)?;
         self.check_save_record(&bytes)?;
         Ok(bytes)
@@ -461,7 +465,7 @@ pub(crate) fn encode_original_commit(
     sequence: u64,
     saved_at: Option<u64>,
 ) -> Result<Vec<u8>> {
-    Ok(serde_json::to_vec(&serde_json::json!({
+    let bytes = serde_json::to_vec(&serde_json::json!({
         "operationId": plan.operation_id,
         "fingerprint": plan.fingerprint,
         "receipt": plan.receipt,
@@ -469,7 +473,11 @@ pub(crate) fn encode_original_commit(
         "storageProfile": STORAGE_PROFILE,
         "savedAtUnixMs": saved_at,
         "commitSequence": sequence,
-    }))?)
+    }))?;
+    if bytes.len() > MAX_COMMIT_BYTES {
+        return Err(Plan::oversized_save());
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
@@ -1773,7 +1781,7 @@ fn decode_original_commit(plan: &Plan, bytes: &[u8]) -> Result<CommitRecord> {
             UiMessage::error_core_journal_original_commit_evidence_invalid(),
         )
     };
-    if bytes.len() > 65536 {
+    if bytes.len() > MAX_COMMIT_BYTES {
         return Err(invalid());
     }
     let fact: CommitRecord = serde_json::from_slice(bytes)
@@ -1922,6 +1930,38 @@ mod description_tests {
             "savedAtUnixMs": 1234,
             "commitSequence": 1,
         })
+    }
+
+    #[test]
+    fn save_as_must_leave_room_for_the_largest_commit_before_staging() {
+        let mut plan = original_file_commit_plan();
+        plan.kind = "saveAs".into();
+        plan.receipt = Some(Receipt {
+            revision_id: None,
+            operation_id: plan.operation_id.clone(),
+            status: "saved".into(),
+            path: "new.typ".into(),
+            base_id: fresh(),
+        });
+        let widest = |p: &Plan| encode_original_commit(p, u64::MAX, Some(u64::MAX));
+        let extra = MAX_COMMIT_BYTES - widest(&plan).unwrap().len();
+        plan.receipt
+            .as_mut()
+            .unwrap()
+            .path
+            .push_str(&"x".repeat(extra));
+        let bytes = widest(&plan).unwrap();
+        assert_eq!(bytes.len(), MAX_COMMIT_BYTES);
+        validate_original_commit_bytes(&plan, &bytes).unwrap();
+        plan.encode_for_stage().unwrap();
+        plan.receipt.as_mut().unwrap().path.push('x');
+        assert_eq!(widest(&plan).unwrap_err().code, "budget");
+        assert_eq!(plan.encode_for_stage().unwrap_err().code, "budget");
+        plan.receipt.as_mut().unwrap().path = "\\".repeat(33_000);
+        assert_eq!(
+            encode_original_commit(&plan, 1, None).unwrap_err().code,
+            "budget"
+        );
     }
 
     #[test]

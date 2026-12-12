@@ -39,7 +39,7 @@ function row(value: unknown, audience: string): Row {
  * transaction. Failed/quota/aborted transactions leave the old pointer intact. */
 export class IndexedDBPersonalInputBackend implements PersonalInputBackend {
   private database?: Promise<IDBDatabase>;
-  constructor(private readonly factory: IDBFactory = indexedDB, private readonly name = "weftext-personal-input-v3") {}
+  constructor(private readonly factory: IDBFactory = indexedDB, private readonly name = "weftext-personal-input") {}
   private open(): Promise<IDBDatabase> {
     return this.database ??= new Promise((resolve, reject) => {
       const request = this.factory.open(this.name, 1);
