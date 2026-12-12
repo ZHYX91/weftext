@@ -318,6 +318,7 @@ let renderedNodeInventory: Inventory | null = null;
 let renderedNodeFolder = "";
 let renderedNodeQuery = "";
 let sidebarComposing = false;
+let sidebarRefreshPending = false;
 const contentSelections = new Set<string>();
 let nodeContents: {
     dispose(): void;
@@ -1336,19 +1337,23 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
         if (!inventory || inventory.workspaceId !== opened.workspaceId || normalize(inventory.root) !== normalize(opened.root))
             throw new UiError(uiMessage("shell.creationTargetChanged"));
         const foreground = attempt?.isCurrent() ?? false;
-        addDocument(opened, foreground);
-        if (foreground) dock.dismissDrawer();
-        const adopted = documents.find(item => item.session.opened.sessionId === opened.sessionId);
-        if (adopted) adopted.adoptedCreationId = operationId;
+        const adopted = addDocument(opened, foreground);
+        adopted.adoptedCreationId = operationId;
+        if (foreground) finishDocumentNavigation(adopted);
         await refreshInventory();
     } finally { openedSessions.retireUnowned(opened.sessionId); finishNativeActivity(); }
+}
+function finishDocumentNavigation(doc: LiveDocument): void {
+    // A mounted editor stays inert until the navigation owner confirms adoption.
+    if (dock.dismissDrawer() && (doc.mode === "source" || doc.mode === "styled"))
+        doc.editor.view.focus();
 }
 function runLocalNavigation(
     navigate: (attempt: NavigationAttempt) => Promise<LiveDocument | undefined>,
     onAdopted?: (doc: LiveDocument) => void,
 ): Promise<NavigationOutcome<LiveDocument>> {
     return libraryCloseActivity.run(() => localNavigation.run(navigate, doc => {
-        dock.dismissDrawer();
+        finishDocumentNavigation(doc);
         onAdopted?.(doc);
     }));
 }
@@ -1471,8 +1476,9 @@ async function pathDialog(kind: "openLibrary" | "createLibrary" | "file" | "save
     } finally { finishNativeActivity(); }
 }
 function renderSidebar(): void {
-    if (boundedNativeAuthor || sidebarComposing)
-        return;
+    if (boundedNativeAuthor) return;
+    sidebarRefreshPending = sidebarComposing;
+    if (sidebarRefreshPending) return;
     workspaceTools.assertLibraryChange(inventory);
     navigationLayout.captureSidebarState();
     navigationLayout.setContext(inventory ? { root: inventory.root, workspaceId: inventory.workspaceId } : null);
@@ -1512,11 +1518,17 @@ function renderSidebar(): void {
     setUiAttr(input, "aria-label", uiMessage("shell.searchFiles"));
     input.oninput = event => {
         query = input.value;
+        // Filter only the list. Replacing the live search input loses native Undo.
         if (!(event as InputEvent).isComposing && !sidebarComposing)
-            renderSidebar();
+            renderFileTree(list);
     };
     input.addEventListener("compositionstart", () => { sidebarComposing = true; });
-    input.addEventListener("compositionend", () => { sidebarComposing = false; query = input.value; renderSidebar(); });
+    input.addEventListener("compositionend", () => {
+        sidebarComposing = false;
+        query = input.value;
+        if (sidebarRefreshPending) renderSidebar();
+        else renderFileTree(list);
+    });
     input.onkeydown = event => {
         if (event.key === "Enter" && !event.isComposing && !sidebarComposing && inventory?.workspaceId) {
             event.preventDefault(); workspaceTools.findInLibrary(input.value);
@@ -1531,6 +1543,31 @@ function renderSidebar(): void {
         sidebar.append(scope);
     }
     const list = el("div", "file-tree");
+    renderFileTree(list);
+    sidebar.append(list);
+    if (inventory?.warnings.length) {
+        const warnings = el("details", "library-warnings");
+        warnings.append(el("summary", "", displayMessage("shell.libraryNoticeCount", { p0: inventory.warnings.length })));
+        for (const message of inventory.warnings)
+            warnings.append(el("p", "", coreDescriptionUiText(message)));
+        sidebar.append(warnings);
+    }
+    const bottom = el("div", "sidebar-bottom");
+    bottom.append(button(uiMessage("shell.createLibrary"), createLibrary, "text-button", "plus"), button(uiMessage("shell.recoveryRecords"), showRecovery, "text-button", "undo"));
+    sidebar.append(bottom);
+    if (restoreSearch) {
+        const newInput = sidebar.querySelector<HTMLInputElement>("#library-search")!;
+        newInput.focus();
+        if (selection)
+            newInput.setSelectionRange(selection[0], selection[1]);
+    }
+    navigationLayout.restoreSidebarState();
+    renderNodeBrowser();
+}
+function renderFileTree(list: HTMLElement): void {
+    const scroll = list.scrollTop;
+    for (const child of list.children) disposeUiTree(child);
+    list.replaceChildren();
     if (!inventory) {
         const empty = el("div", "sidebar-empty");
         empty.append(icon("folder"), el("p", "", uiMessage("shell.emptyLibraryTitle")), el("span", "", uiMessage("shell.emptyLibraryDescription")));
@@ -1602,25 +1639,7 @@ function renderSidebar(): void {
         if (!visible.length)
             list.append(el("div", "search-empty", query ? displayMessage("shell.searchNoMatch", { p0: uiDisplayParameter(query) }) : uiMessage("shell.folderHasNoNotes")));
     }
-    sidebar.append(list);
-    if (inventory?.warnings.length) {
-        const warnings = el("details", "library-warnings");
-        warnings.append(el("summary", "", displayMessage("shell.libraryNoticeCount", { p0: inventory.warnings.length })));
-        for (const message of inventory.warnings)
-            warnings.append(el("p", "", coreDescriptionUiText(message)));
-        sidebar.append(warnings);
-    }
-    const bottom = el("div", "sidebar-bottom");
-    bottom.append(button(uiMessage("shell.createLibrary"), createLibrary, "text-button", "plus"), button(uiMessage("shell.recoveryRecords"), showRecovery, "text-button", "undo"));
-    sidebar.append(bottom);
-    if (restoreSearch) {
-        const newInput = sidebar.querySelector<HTMLInputElement>("#library-search")!;
-        newInput.focus();
-        if (selection)
-            newInput.setSelectionRange(selection[0], selection[1]);
-    }
-    navigationLayout.restoreSidebarState();
-    renderNodeBrowser();
+    list.scrollTop = scroll;
 }
 function toggleFolder(path: string): void { const key = normalize(path); collapsed.has(key) ? collapsed.delete(key) : collapsed.add(key); renderSidebar(); }
 function browseFolder(path: string | null): void {
@@ -1781,7 +1800,12 @@ function renderNodeBrowser(): void {
     filter.value = nodeQuery;
     filter.oninput = event => { nodeQuery = filter.value; if (!(event as InputEvent).isComposing && !sidebarComposing) renderNodeBrowser(); };
     filter.addEventListener("compositionstart", () => { sidebarComposing = true; });
-    filter.addEventListener("compositionend", () => { sidebarComposing = false; nodeQuery = filter.value; renderNodeBrowser(); });
+    filter.addEventListener("compositionend", () => {
+        sidebarComposing = false;
+        nodeQuery = filter.value;
+        if (sidebarRefreshPending) renderSidebar();
+        else renderNodeBrowser();
+    });
     nodesView.append(path, filter);
     renderNodeContents(nodesView, folder);
     const contents = nodesView.querySelector(".node-contents");
@@ -3599,8 +3623,6 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
                 const tree = sidebar.querySelector(".file-tree");
                 if (tree) tree.scrollTop = saved.scroll;
             }
-            if (["source", "styled"].includes(target.mode))
-                target.editor.view.focus();
             if (!target.session.projectionCurrent)
                 scheduleRender(target, 0);
         },
@@ -4357,10 +4379,17 @@ document.addEventListener("keydown", event => {
             void saveDocument(current).catch(showError);
     }
     if ((event.ctrlKey || event.metaKey) && ["z", "y"].includes(event.key.toLowerCase()) && current?.mode === "write" && !event.isComposing && !(event.target instanceof Element && event.target.closest("input,textarea,[contenteditable=true]"))) {
+        // Only implicit history shortcuts require an interactive document.
+        // Explicit ribbon commands and each drawer's native inputs own their actions.
+        if (content.closest("[inert]")) return;
         event.preventDefault();
         const doc = current;
         const redo = event.shiftKey || event.key.toLowerCase() === "y";
-        void flushLiteral().then(() => redo ? doc.editor.redo() : doc.editor.undo()).catch(showError);
+        void flushLiteral().then(() => {
+            if (current !== doc || doc.mode !== "write" || content.closest("[inert]")) return;
+            if (redo) doc.editor.redo();
+            else doc.editor.undo();
+        }).catch(showError);
     }
 });
 function assertLibraryProposalsCloseReady(): void {

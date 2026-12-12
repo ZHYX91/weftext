@@ -35,18 +35,18 @@ try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture({targetDraft, mismatchRelease = false, properties = false, pdf} = {}) {
-        const page = await browser.newPage({locale:'zh-CN',viewport:{width:1100,height:760}});
+    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, pdf} = {}) {
+        const page = await browser.newPage({locale:'zh-CN',viewport:{width:tree ? 480 : 1100,height:760}});
         page.setDefaultTimeout(10000);
-        await page.addInitScript(editable => {
-            localStorage.setItem('weftext-view',editable ? 'write' : 'read');
+        await page.addInitScript(mode => {
+            localStorage.setItem('weftext-view',mode);
             window.linkScrolls = [];
             const scroll = Element.prototype.scrollIntoView;
             Element.prototype.scrollIntoView = function(...args) {
                 if (this.id === 'native-target') window.linkScrolls.push(this.dataset.documentNodeKey);
                 return scroll.apply(this,args);
             };
-        }, properties);
+        }, tree ? 'source' : properties ? 'write' : 'read');
         const errors = [], requests = [], sessions = new Map(), gates = [];
         page.on('pageerror',error=>errors.push(error.message));
         let sequence = 0, recoveredTarget = false;
@@ -65,6 +65,10 @@ try {
         const material = 'weftext-resource://library/pdf';
         const pdfBytes = pdf ? onePagePdf() : null;
         const inventory = {root:'/fixture',workspaceId:'library',status:'ready',complete:true,entries:[],warnings:[]};
+        if (tree) inventory.entries = ['A','B','C','Missing'].map(name=>({
+            path:`/fixture/${name}/${name}.typ`,relativePath:`${name}/${name}.typ`,parentPath:`/fixture/${name}`,name:name+'.typ',
+            kind:name==='A'?'node':'file',identityStatus:name==='A'?'admitted':'ordinary',nodeId:name==='A'?name:undefined,
+        }));
         const fieldFor = name => ({id:`fixture/property-${name.toLowerCase()}`,key:`Property ${name}`,shape:{kind:'scalar',semantic:'text'},nullable:false});
         const propertyFields = ['A','B'].map(fieldFor);
         const schema = {
@@ -103,6 +107,7 @@ try {
             const source = body.source ?? current.source, sourceHash = digest(source);
             let value;
             if (path === '/api/data/open') value = document(body.entityKey.split('/').at(-1));
+            else if (path === '/api/open' && body.path?.endsWith('/Missing.typ')) value = undefined;
             else if (path === '/api/open') value = body.sessionId ? sessions.get(body.sessionId) : document(body.path.split('/').at(-1).replace(/\.typ$/,''));
             else if (properties && path === '/api/data/project') {
                 const field = fieldFor(current.nodeId), type = `${field.id}-owner`;
@@ -142,7 +147,8 @@ try {
             return route.fulfill(value === undefined ? {status:404,json:{}} : {json:value});
         });
         await page.goto(origin);
-        await page.locator('.flow-document').getByRole('heading',{name:'Document A',exact:true}).waitFor();
+        if (tree) await page.locator('.mode-source .cm-content').waitFor();
+        else await page.locator('.flow-document').getByRole('heading',{name:'Document A',exact:true}).waitFor();
         const hold = matches => {
             const gate = {matches,entered:deferred(),release:deferred(),used:false}; gates.push(gate);
             return gate;
@@ -163,6 +169,100 @@ try {
             await page.close();
         };
         return {page,requests,hold,idle,click,visible,home,backToA,finish};
+    }
+
+    // Keyboard navigation publishes only after the drawer has stopped
+    // blocking the editor. A rejected or superseded open leaves the tree alone.
+    {
+        const f = await fixture({tree:true,properties:true});
+        const {page} = f;
+        const menu = page.locator('.header-sidebar-toggle');
+        const drawer = page.locator('.workspace-dock-left');
+        const row = name => drawer.locator('.tree-row').filter({hasText:name+'.typ'});
+        const editor = page.locator('.mode-source .cm-content');
+        const enter = async name => {
+            if (await drawer.isHidden()) await menu.press('Enter');
+            await row(name).press('Enter');
+        };
+        const opened = async name => {
+            await enter(name);
+            await drawer.waitFor({state:'hidden'});
+            await f.idle();
+            assert.ok(await editor.evaluate(e=>document.activeElement===e),name+' must receive focus after drawer dismissal');
+            assert.ok((await editor.innerText()).includes('Document '+name+'.'));
+        };
+        await opened('B');
+        await opened('A');
+        const late = f.hold(({path,body})=>path==='/api/open' && body.path?.endsWith('/C.typ'));
+        await enter('C');
+        await late.entered.promise;
+        const failed = page.waitForResponse(response=>response.status()===404 && new URL(response.url()).pathname==='/api/open');
+        await enter('Missing');
+        await failed;
+        assert.ok(await row('Missing').evaluate(el=>document.activeElement===el));
+        late.release.resolve();
+        await f.idle();
+        assert.ok(await drawer.isVisible());
+        assert.ok(await row('Missing').evaluate(el=>document.activeElement===el));
+        await opened('B');
+        await page.keyboard.type('direct');
+        assert.ok((await editor.innerText()).includes('direct'));
+        assert.equal(await page.locator('.document-tab').count(),2);
+        const edited = await editor.innerText();
+        await workspaceCommand(page,'view','可视编辑');
+        await page.locator('.mode-write').waitFor();
+        await page.evaluate(()=>{
+            window.historyShortcuts=[];
+            window.addEventListener('keydown',event=>{
+                if (event.ctrlKey && ['z','y'].includes(event.key.toLowerCase()))
+                    window.historyShortcuts.push(event.defaultPrevented);
+            });
+        });
+        await menu.press('Enter');
+        await page.keyboard.press('Control+z');
+        const filter = drawer.locator('#library-search');
+        await filter.focus();
+        const ime = await page.context().newCDPSession(page);
+        await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+        await ime.send('Input.insertText',{text:'中'});
+        await ime.detach();
+        assert.equal(await filter.inputValue(),'中');
+        await page.keyboard.press('Control+z');
+        assert.equal(await filter.inputValue(),'');
+        await page.keyboard.press('Control+y');
+        assert.equal(await filter.inputValue(),'中');
+        await page.keyboard.press('Escape');
+        await drawer.waitFor({state:'hidden'});
+        const right = page.locator('.workspace-dock-right');
+        await workspaceCommand(page,'knowledge','属性');
+        await right.waitFor();
+        await page.keyboard.press('Control+z');
+        const input = right.getByRole('textbox',{name:'Property B',exact:true});
+        await input.focus();
+        const originalValue = await input.inputValue();
+        await page.keyboard.press('End');
+        await page.keyboard.type('x');
+        await page.keyboard.press('Control+z');
+        assert.equal(await input.inputValue(),originalValue);
+        await page.keyboard.press('Control+y');
+        assert.equal(await input.inputValue(),originalValue+'x');
+        const undo = page.waitForRequest(request=>new URL(request.url()).pathname==='/api/render' &&
+            request.postDataJSON().source==='Document B.');
+        await workspaceCommand(page,'home','撤销');
+        await undo;
+        await right.locator('.inspector-overlay-close').focus();
+        await page.keyboard.press('Control+y');
+        await page.keyboard.press('Control+Shift+z');
+        assert.deepEqual(await page.evaluate(()=>window.historyShortcuts),Array(8).fill(false));
+        const redo = page.waitForRequest(request=>new URL(request.url()).pathname==='/api/render' &&
+            request.postDataJSON().source===edited);
+        await workspaceCommand(page,'home','重做');
+        await redo;
+        await right.locator('.inspector-overlay-close').click();
+        await workspaceCommand(page,'view','源码');
+        await editor.waitFor();
+        assert.equal(await editor.innerText(),edited);
+        await f.finish();
     }
 
     // Leaving and returning to the same object must retire the old activation.

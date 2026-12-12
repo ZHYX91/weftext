@@ -22,7 +22,7 @@ import { LibrarySearchResults } from "./library-search";
 // Exercise the actual main consumers and WorkspaceTools methods. Substitute
 // transport, rendered DOM and editor construction, not transition decisions.
 const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ["setInventory", "chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "runLocalNavigation", "renderSidebar", "addDocument", "trashedSource", "saveDocument", "saveState", "pendingSave", "documentCloseBaseId", "historyContext", "showDraftComparison"];
+const names = ["setInventory", "chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "finishDocumentNavigation", "runLocalNavigation", "renderSidebar", "addDocument", "trashedSource", "saveDocument", "saveState", "pendingSave", "documentCloseBaseId", "historyContext", "showDraftComparison"];
 const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ""));
 assert.equal(functions.length, names.length);
 const workspaceSource = ts.createSourceFile("workspace-tools.ts", readFileSync(new URL("./workspace-tools.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -84,7 +84,7 @@ function fixture() {
     acceptCreatedDocument: async () => { effects.push("adopt-created"); },
     refreshInventory: async () => { effects.push("refresh-inventory"); },
     nodeContents: { dispose() { effects.push("dispose-node-contents"); } },
-    dock: { dismissDrawer() { effects.push("dismiss-drawer"); } },
+    dock: { dismissDrawer() { effects.push("dismiss-drawer"); return true; } },
     navigationLayout: {
       captureSidebarState() { effects.push("capture-layout"); },
       setContext() { effects.push("set-layout"); },
@@ -131,7 +131,7 @@ function fixture() {
     const doc = {
       session: { opened: prior, baseSource: "base", acknowledgeSave() { effects.push("acknowledge-save"); } },
       writing: { settleForSessionChange: async () => {}, restoreNavigationFocus() { effects.push("restore-focus"); } },
-      editor: { clearTokens() { effects.push("clear-tokens"); } }, queries: { invalidate() { effects.push("invalidate-document"); } },
+      editor: { view: { focus() { effects.push("focus"); } }, clearTokens() { effects.push("clear-tokens"); } }, queries: { invalidate() { effects.push("invalidate-document"); } },
       mode: "source", scroll: {}, sourceTrashed: false,
     };
     const saved = { inventory: next, query: "target-filter", collapsed: ["target-collapsed"], scroll: 9 };
@@ -533,7 +533,6 @@ test("activateDocument publishes an admitted file context without another writer
   const latest = { ...f.next, entries: [] };
   f.context.api = async (route: string) => route === "/api/open" ? fresh : latest;
   f.context.sidebar = { querySelector: () => null };
-  Object.assign(doc.editor, { view: { focus() { f.effects.push("focus"); } } });
   await f.context.activateDocument(doc);
   assert.equal(f.effects.filter(effect => effect === "dismiss-drawer").length, 1);
   assert.equal(f.context.current, doc); assert.equal(f.context.inventory, latest);
@@ -550,13 +549,13 @@ test("reselecting the visible writer dismisses its drawer, superseded navigation
   const f = fixture(), { doc } = f.target();
   f.context.current = doc;
   await f.context.activateDocument(doc);
-  assert.deepEqual(f.effects, ["dismiss-drawer"]);
+  assert.deepEqual(f.effects, ["dismiss-drawer", "focus"]);
   const outcome = await f.context.runLocalNavigation(async () => {
     f.context.localNavigation.begin();
     return doc;
   });
   assert.equal(outcome.kind, "superseded");
-  assert.deepEqual(f.effects, ["dismiss-drawer"]);
+  assert.deepEqual(f.effects, ["dismiss-drawer", "focus"]);
 });
 
 test("replacing a comparison retires only unowned result Sessions and keeps the writer", async () => {
@@ -648,9 +647,10 @@ test("a created document retains its adopted writer on original delivery retry",
   const f = fixture(); f.creationConsumers();
   const opened = { sessionId: "created-1", root: f.original.root, workspaceId: f.original.workspaceId, nodeId: "born", kind: "managed", path: `${f.original.root}/Born/Born.typ`, source: "B", baseId: "base" };
   let additions = 0, inventories = 0;
-  f.context.addDocument = (value: any) => { additions++; const doc = { session: new DocumentSession(value) }; f.context.documents.push(doc); f.context.current = doc; };
+  f.context.addDocument = (value: any) => { additions++; const doc = { session: new DocumentSession(value), mode: "source", editor: { view: { focus() { f.effects.push("focus"); } } } }; f.context.documents.push(doc); f.context.current = doc; return doc; };
   f.context.refreshInventory = async () => { if (++inventories === 1) throw new Error("inventory failed after adoption"); };
   await assert.rejects(f.context.acceptCreatedDocument(opened, "original-birth"));
+  assert.deepEqual(f.effects.slice(-2), ["dismiss-drawer", "focus"]);
   const doc = f.context.current; doc.session.edit("Y");
   await f.context.acceptCreatedDocument({ ...opened, sessionId: "created-2" }, "original-birth");
   assert.equal(additions, 1); assert.equal(doc.session.opened.sessionId, opened.sessionId); assert.equal(doc.session.source, "Y");
