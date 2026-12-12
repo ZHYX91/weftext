@@ -16,6 +16,7 @@ export interface WorkspaceDockOptions {
     notify?: (message: UiText) => void;
     /** Called after requested reveal or newly visible activation, including breakpoint restoration, never on registration or repaint. */
     onActivate?: (id: string) => void;
+    onDrawerChange?: (side: DockSide | null, trigger: HTMLElement | null) => void;
 }
 export interface DockMoveTarget { side: DockSide; groupId?: string; position?: "before" | "after" | "center" }
 interface MountedView extends WorkspaceDockView { slot: HTMLElement }
@@ -42,6 +43,7 @@ export class WorkspaceDock {
     private compact: boolean;
     private floatingInspector: boolean;
     private drawer: DockSide | null = null;
+    private mountedDrawer: DockSide | null = null;
     private context: string | null = null;
     private persistenceReported = false;
     private draggedId: string | null = null;
@@ -178,10 +180,12 @@ export class WorkspaceDock {
     private sideHidden(side: DockSide): boolean {
         return this.floating(side) ? this.drawer !== side : this.state[`${side}Hidden`];
     }
-    dismissDrawer(): void {
-        if (!this.drawer || !this.available()) return;
+    dismissDrawer(): boolean {
+        if (!this.drawer) return true;
+        if (!this.available()) return false;
         this.drawer = null;
         this.render();
+        return true;
     }
     private visibleActive(): string[] {
         const state = this.state;
@@ -404,6 +408,10 @@ export class WorkspaceDock {
         else if (focusView) this.tab(focusView)?.focus({ preventScroll: true });
         else if (focusGroup && focusAction) this.groups.get(focusGroup)?.header.querySelector<HTMLElement>(`[data-dock-action="${focusAction}"]`)?.focus({ preventScroll: true });
         else if (focusSideToggle) this.controls.querySelector<HTMLElement>(`[data-toggle-side="${focusSideToggle}"]`)?.focus({ preventScroll: true });
+        if (this.mountedDrawer !== this.drawer) {
+            this.mountedDrawer = this.drawer;
+            this.options.onDrawerChange?.(this.drawer, focused);
+        }
     }
     private renderControls(): void {
         this.stopViewListTracking();

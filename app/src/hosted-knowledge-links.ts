@@ -129,7 +129,7 @@ export class HostedKnowledgeLinks {
         this.refresh.disabled = false;
     }
     environmentChanged(): void { this.documentChanged(); }
-    private async run(work: () => Promise<void>): Promise<void> {
+    private async run(work: () => Promise<void>, { repaint = true } = {}): Promise<void> {
         if (this.busy || this.sourcePreview)
             return;
         this.busy = true;
@@ -168,7 +168,7 @@ export class HostedKnowledgeLinks {
                 this.busy = false;
                 this.refresh.disabled = false;
                 this.stop.disabled = true;
-                if (this.profile)
+                if (this.profile && repaint)
                     this.paint();
             }
         }
@@ -406,13 +406,13 @@ export class HostedKnowledgeLinks {
         this.headings.render(headingSection, profile.headingStructure, heading => {
             void this.run(async () => {
                 const { context, epoch } = this.current();
-                if (!await this.audience(context, epoch))
+                if (!await this.audience(context, epoch) || this.composing || !headingSection.isConnected || !headingSection.open || headingSection.closest("[hidden],[inert]"))
                     return;
                 if (heading.range)
                     this.owner.select(heading.range.utf16From, heading.range.utf16To);
                 else if (!this.owner.revealRendered?.(heading))
                     setUiText(this.message, uiMessage("hostedLinks.generatedHeadingAddressUnavailable"));
-            });
+            }, { repaint: false });
         });
         this.content.append(headingSection);
         const d = profile.diagnostics;

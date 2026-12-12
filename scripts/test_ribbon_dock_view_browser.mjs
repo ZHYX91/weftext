@@ -13,8 +13,8 @@ const browser=await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_
 try {
  await vite.listen();
  const url='http://127.0.0.1:'+vite.httpServer.address().port;
- for (const width of [1120, 740, 640, 390, 320]) {
- const page=await browser.newPage({ viewport:{width,height:760}, locale:'zh-CN' });
+ for (const [width, locale] of [[320,'zh-CN'], [390,'zh-CN'], [480,'zh-CN'], [640,'zh-CN'], [740,'zh-CN'], [1120,'zh-CN'], [320,'en-US'], [390,'en-US'], [520,'en-US']]) {
+ const page=await browser.newPage({ viewport:{width,height:760}, locale });
  page.setDefaultTimeout(8000);
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -40,6 +40,7 @@ try {
    const path=new URL(route.request().url()).pathname;
    const body=route.request().postDataJSON()??{};
    const fixtures={
+    '/api/client-preferences/read':{revision:1,preferences:{uiLocale:locale}},
     '/api/bootstrap':{inventory,initialDocument:doc,recoveries:[]},
     '/api/library/open':inventory,
     '/api/render':{ok:true,html:'',tree,diagnostics:[],sourceInfo:{syntaxValid:true,identityStatus:'ordinary',types:[],headings:[],links:[],syntaxTokens:[]},dependencies:[],fontFamilies:[],compilerVersion:'injected outline browser fixture',serial:body.serial,source:body.source,headingStructure:{coverage:'complete',truncated:false,items:[heading]}},
@@ -50,6 +51,14 @@ try {
  });
  await page.goto(url);
  await page.locator('.mode-read .flow-document [data-document-node-key="test-heading"]').waitFor();
+ await page.waitForFunction(language=>document.documentElement.lang===language,locale);
+ for (const selector of ['.tabs .document-tab.selected', '.top-actions [data-command="save"]', '.home-label', '.command-search']) {
+   const control=page.locator('.topbar '+selector);
+   const box=await control.boundingBox();
+   assert.ok(box && box.width>=30 && box.x>=0 && box.x+box.width<=width+0.5,
+     `${selector} clipped at ${width} in ${locale}: ${JSON.stringify(box)}`);
+   assert.ok(await control.evaluate((el,r)=>el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),box),selector);
+ }
  const ribbon = page.locator('.workspace-ribbon');
  if (width <= 780) assert.equal(await page.locator('.workspace-dock-left').isHidden(), true);
  const view = ribbon.locator('[data-tab="view"][role="tab"]');

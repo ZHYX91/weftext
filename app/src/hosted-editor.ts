@@ -54,6 +54,7 @@ export interface HostedEditorQueryHost {
     openOwner(origin: Origin): Promise<void>;
     output(query: FrozenQuery, result: QueryResult): void | Promise<void>;
     modeChanged?(): void;
+    beforeLocation?(): void;
     showHeadingStructure?(): void | Promise<void>;
     navigateReference?(reference: string): Promise<void>;
     navigateResource?(reference: string): Promise<void>;
@@ -204,6 +205,7 @@ export class HostedEditor {
         const target = Array.from(this.flow.querySelectorAll<HTMLElement>("[data-document-node-key]")).find(node => node.dataset.documentNodeKey === key);
         if (!target)
             return false;
+        this.queryHost?.beforeLocation?.();
         if (!target.hasAttribute("tabindex"))
             target.tabIndex = -1;
         target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
@@ -237,10 +239,10 @@ export class HostedEditor {
         this.personalInput.rebindAlias(this.editor, resource);
         this.resource = resource;
     }
-    select(from: number, to: number): void { this.editor?.select(from, to); }
     selectSourceRange(from: number, to: number): void {
         if (!this.editor || this.writing?.state.composing || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || to > this.value.length || !sourceBoundary(this.value, from) || !sourceBoundary(this.value, to))
             throw new UiError(uiMessage("hostedEditor.sourceOccurrenceExactRangeMissing"));
+        this.queryHost?.beforeLocation?.();
         this.mode = "source";
         this.editor.clearReveal();
         this.editor.readOnly(this.blocked);
@@ -252,6 +254,7 @@ export class HostedEditor {
         if (!this.editor || this.writing?.state.composing || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis) || origin.isMain !== true || origin.path !== `resource:${this.resource}` || !sourceBoundary(basis.source, origin.utf16From) || !sourceBoundary(basis.source, origin.utf16To) || basis.source.slice(origin.utf16From, origin.utf16To) !== origin.raw)
             throw new UiError(uiMessage("hostedEditor.targetDraftChangedDuringLocation"));
         // Selecting the actual native author range changes neither source nor Undo.
+        this.queryHost?.beforeLocation?.();
         this.mode = "source";
         this.editor.clearReveal();
         this.editor.readOnly(this.blocked);

@@ -207,7 +207,7 @@ toastHost.setAttribute("aria-live", "polite");
 const sidebar = el("section", "workspace-files-view");
 setUiAttr(sidebar, "aria-label", uiMessage("shell.libraryNavigation"));
 const nodesView = el("section", "workspace-nodes-view");
-const dock = new WorkspaceDock({ notify: toast, onActivate: id => queueMicrotask(() => refreshDockView(id)) });
+const dock = new WorkspaceDock({ notify: toast, onDrawerChange: syncDrawer, onActivate: id => queueMicrotask(() => refreshDockView(id)) });
 dock.left.classList.add("sidebar");
 dock.right.classList.add("workspace-inspector");
 const workPanel = new WorkPanel({ notify: toast });
@@ -810,7 +810,7 @@ const workspaceTools = new WorkspaceTools({
         if (!doc || !doc.session.projectionCurrent || !sourceConsumersAvailable(doc) || !renderHost || !renderHost.isConnected || !renderHost.getClientRects().length || !headingMatchesDisplay(doc.session.projection?.tree, heading))
             return false;
         const target = Array.from(renderHost.querySelectorAll<HTMLElement>("[data-document-node-key]")).find(node => node.dataset.documentNodeKey === heading.key);
-        if (!target)
+        if (!target?.getClientRects().length || !dock.dismissDrawer())
             return false;
         if (!target.hasAttribute("tabindex"))
             target.tabIndex = -1;
@@ -964,7 +964,8 @@ const workspaceTools = new WorkspaceTools({
         } finally { openedSessions.retireUnowned(returned.sessionId, opened.sessionId); }
     }),
     selectSource: (from, to) => {
-        if (current) {
+        if (current && Number.isSafeInteger(from) && Number.isSafeInteger(to)
+            && from >= 0 && to >= from && to <= current.session.source.length && dock.dismissDrawer()) {
             current.mode = "source";
             current.editor.clearReveal();
             renderContent();
@@ -1234,16 +1235,44 @@ workspaceTools.attachDock({ reveal: kind => dock.reveal(kind, { activate: false 
 setUiAttr(headerSidebarToggle, "aria-label", uiMessage("workspaceDock.leftSidebar"));
 headerSidebarToggle.setAttribute("aria-controls", dock.left.id = "weftext-navigation-pane");
 headerSidebarToggle.onclick = () => dock.toggleSide("left");
-for (const side of ["left", "right"] as const) {
-    const close = button(uiMessage("common.close"), () => {
-        dock.dismissDrawer();
-        if (!dock[side].hidden) return;
-        const toggle = dock.controls.querySelector<HTMLButtonElement>('[data-toggle-side="right"]');
-        const trigger = side === "right" && toggle?.getClientRects().length ? toggle : headerSidebarToggle;
-        trigger.focus({ preventScroll: true });
-    }, `text-button ${side === "left" ? "sidebar" : "inspector"}-overlay-close`);
-    dock[side].append(close);
+const drawerClose = {
+    left: button(uiMessage("common.close"), closeDrawer, "text-button sidebar-overlay-close"),
+    right: button(uiMessage("common.close"), closeDrawer, "text-button inspector-overlay-close"),
+};
+dock.left.append(drawerClose.left);
+dock.right.append(drawerClose.right);
+let drawerReturn: (() => HTMLElement | null) | undefined;
+function syncDrawer(side: "left" | "right" | null, trigger: HTMLElement | null): void {
+    // The navigation drawer covers the whole shell. The inspector only
+    // overlays the document; tabs and ribbon commands remain reachable.
+    workspace.inert = side === "left";
+    content.inert = side === "right";
+    if (!side) {
+        drawerReturn = undefined;
+        return;
+    }
+    drawerReturn = () => {
+        if (trigger?.dataset.toggleSide) return dock.controls.querySelector<HTMLElement>(`[data-toggle-side="${side}"]`);
+        if (trigger?.dataset.showView) return dock.controls.querySelector<HTMLElement>('[popovertarget="workspace-dock-view-list"]');
+        return trigger;
+    };
+    const tab = dock[side].querySelector<HTMLElement>('.workspace-dock-group:not([hidden]) [data-dock-tab][aria-selected="true"]');
+    (tab ?? drawerClose[side]).focus();
 }
+function closeDrawer(): void {
+    const restore = drawerReturn;
+    if (!restore || !dock.dismissDrawer()) return;
+    const target = restore();
+    if (target && target !== document.body && target.isConnected && !target.closest("[hidden],[inert],:disabled") && target.getClientRects().length)
+        target.focus();
+    else headerSidebarToggle.focus();
+}
+document.addEventListener("keydown", event => {
+    if (!drawerReturn || event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || document.querySelector("dialog[open], :popover-open")) return;
+    event.preventDefault();
+    closeDrawer();
+});
 const sidebarVisibility = new MutationObserver(() => headerSidebarToggle.setAttribute("aria-expanded", String(!dock.left.hidden)));
 sidebarVisibility.observe(dock.left, { attributes: true, attributeFilter: ["hidden"] });
 headerSidebarToggle.setAttribute("aria-expanded", String(!dock.left.hidden));

@@ -14,7 +14,7 @@ const source = "= 同名章节\n\n== 小节\n\n= 同名章节";
 const sourceHash = createHash("sha256").update(source).digest("hex");
 const note = { sessionId: "outline-location", viewInputId: "one", path: "/tmp/synthetic/outline.typ", root: "/tmp/synthetic", kind: "ordinary", source, baseId: sourceHash };
 const inventory = { root: note.root, status: "ordinary", entries: [], warnings: [], complete: true };
-const heading = (key, text, level, generated = false) => ({ key, kind: "heading", text, level, generated, range: null });
+const heading = (key, text, level, generated = false) => ({ key, kind: "heading", text, level, generated, range: key === "begin" ? {utf16From:2,utf16To:6} : null });
 const headings = [heading("begin", "同名章节", 1), heading("child", "小节", 2), heading("repeat", "同名章节", 1, true), heading("end", "短结尾", 1)];
 const node = (key, tag, children, attrs = {}) => ({ key, kind: "element", tag, children, attrs, text: null, origin: null, writable: false });
 const text = (key, value) => ({ key, kind: "text", text: value, tag: null, children: [], attrs: {}, origin: null, writable: false });
@@ -31,7 +31,7 @@ const map = { sourceHash, syntaxValid: true, literalRegions: [], structures: [],
 try {
   await vite.listen();
   const url = "http://127.0.0.1:" + vite.httpServer.address().port;
-  for (const width of [1120, 640, 390]) {
+  for (const width of [1120, 640, 390, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 760 }, locale: "zh-CN" });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -89,6 +89,52 @@ try {
     await flow.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await row("end").locator('[aria-current="location"]').waitFor();
     assert.equal(await focused.evaluate(el => el === document.activeElement), true);
+    if (width <= 780) {
+      const jump = row("begin").locator(".outline-jump");
+      const target = flow.locator('[data-document-node-key="begin"]');
+      const openOutline = async () => {
+        await ribbon.getByRole("button", { name: "大纲／标题结构", exact: true }).click();
+        await jump.waitFor();
+      };
+      for (const side of ["left", "right"]) {
+        if (side === "right") {
+          await openOutline();
+          await page.locator('[data-dock-tab="outline"]').press("Shift+F10");
+          await page.getByRole("menuitem", {name:"移到右侧栏", exact:true}).click();
+        }
+        const drawer = page.locator(".workspace-dock-" + side);
+        await drawer.waitFor();
+        await page.keyboard.press("Escape");
+        await drawer.waitFor({state:"hidden"});
+        await openOutline();
+        assert.ok(await drawer.evaluate(el=>el.contains(document.activeElement)));
+        await page.keyboard.press("Escape");
+        const trigger = ribbon.getByRole("button", { name: "大纲／标题结构", exact: true });
+        assert.ok(await trigger.evaluate(el=>el===document.activeElement));
+        await page.keyboard.press("Enter");
+        await drawer.waitFor();
+        // An accepted heading without a mounted target cannot dismiss the drawer.
+        await target.evaluate(el=>el.hidden=true);
+        await jump.press("Enter");
+        assert.ok(await drawer.isVisible());
+        await target.evaluate(el=>el.hidden=false);
+        await jump.press("Enter");
+        await drawer.waitFor({state:"hidden"});
+        assert.ok(await target.evaluate(el=>el===document.activeElement && !el.closest("[inert]")));
+        await page.locator(".read-edit-shortcut").click();
+        const editor=page.locator(".mode-source .cm-content");
+        await editor.waitFor();
+        await openOutline();
+        await jump.press("Enter");
+        await drawer.waitFor({state:"hidden"});
+        await page.waitForFunction(()=>document.activeElement?.matches(".mode-source .cm-content") &&
+          window.getSelection().toString()==="同名章节");
+        if (side === "left") {
+          await ribbon.getByRole("button",{name:"阅读",exact:true}).click();
+          await target.waitFor();
+        }
+      }
+    }
     if (width === 1120) {
       await page.locator(".read-edit-shortcut").click();
       await page.locator(".mode-source .cm-content").waitFor();

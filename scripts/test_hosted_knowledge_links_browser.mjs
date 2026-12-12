@@ -152,9 +152,60 @@ async function checkNavigationDrawer(target) {
   await target.waitForFunction(() => document.querySelector('#node-reference')?.value.startsWith('weftext-node://'));
   await passed('Hosted drawer supports close, Escape and focus return, stays open on failed selection, closes on new and retained notes, and preserves both wide layouts');
 }
+async function checkOverlayLocation(target) {
+  const wide = target.viewportSize();
+  const editor = target.locator('#source .cm-content');
+  const inspector = target.locator('.hosted-inspector');
+  const canvas = target.locator('.hosted-canvas');
+  const original = (await editorState(target)).source;
+  await editor.press('ControlOrMeta+End');
+  await target.keyboard.insertText('\n\n= 窄窗定位\n#heading(level: 2)[生成定位]');
+  await target.setViewportSize({width:375,height:740});
+  const trigger = await workspaceCommand(target, 'file', '结构');
+  const close = inspector.locator('.hosted-inspector-header button');
+  assert.ok(await close.evaluate(button => button === document.activeElement));
+  assert.ok(await canvas.evaluate(element => element.inert));
+  await target.keyboard.press('Shift+Tab');
+  assert.ok(await canvas.evaluate(element => !element.contains(document.activeElement)));
+  await close.focus();
+  await close.dispatchEvent('keydown', {key:'Escape',isComposing:true});
+  assert.ok(await inspector.isVisible());
+  await target.keyboard.press('Escape');
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
+  const headings = panel(target).locator('[data-knowledge-view="headings"]');
+  const jump = async text => {
+    if (!await headings.evaluate(element => element.open)) await headings.locator(':scope > summary').click();
+    await headings.locator('.outline-jump').filter({hasText:text}).click();
+  };
+  const profile = await readLinks(target);
+  const range = profile.headingStructure.items.find(item => item.text === '窄窗定位').range;
+  const before = await editorState(target);
+  await jump('生成定位');
+  await panel(target).getByText(/此生成标题没有唯一作者地址/).waitFor();
+  assert.ok(await inspector.isVisible());
+  assert.ok(await headings.evaluate(element => element.open && element.contains(document.activeElement)));
+  assert.deepEqual(await editorState(target), before);
+  await jump('窄窗定位');
+  await inspector.waitFor({state:'hidden'});
+  assert.ok(await editor.evaluate(element => element === document.activeElement));
+  assert.deepEqual((await editorState(target)).selection, {anchor:range.utf16From, head:range.utf16To});
+  await workspaceMode(target, 'V05 阅读');
+  const rendered = await readLinks(target);
+  const key = rendered.headingStructure.items.find(item => item.text === '生成定位').key;
+  await jump('生成定位');
+  await target.waitForFunction(key => document.activeElement.dataset.documentNodeKey === key, key);
+  assert.ok(await inspector.isHidden());
+  assert.ok(await canvas.evaluate(element => !element.inert && element.contains(document.activeElement)));
+  await workspaceMode(target, 'V01 源码');
+  await editor.press('ControlOrMeta+z');
+  await waitSource(original, 'Shared', target);
+  await target.setViewportSize(wide);
+  await passed('Overlay excludes covered controls from Tab, respects composing Escape, and releases focus only for a verified source or rendered heading');
+}
 async function checkSearchPreview(target) {
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
+  await checkOverlayLocation(target);
   await target.locator('#source .cm-content').press('ControlOrMeta+End');
   await target.keyboard.insertText('\nSEARCH_SIDE_RETAINS_CURRENT_DRAFT');
   await target.waitForFunction(() => document.querySelector('#source .cm-content').cmTile.root.view.state.doc.toString().includes('SEARCH_SIDE_RETAINS_CURRENT_DRAFT'));
@@ -176,6 +227,27 @@ async function checkSearchPreview(target) {
     return result;
   };
   assert.ok(!fixture.sources.Other.includes('Other') && fixture.sources.Other.includes('稳定回链'));
+  const wide = target.viewportSize();
+  await target.setViewportSize({width:375,height:740});
+  const toggle = target.locator('.hosted-navigation-toggle');
+  await toggle.click();
+  await search('Other');
+  const delayed = held('**/api/hosted/open', {predicate: request=>request.postDataJSON()?.resource==='Other'});
+  await target.route(delayed.pattern,delayed.handler);
+  await trigger.click();
+  const {body} = await delayed.observed;
+  await target.locator('#close-navigation').click();
+  await toggle.click();
+  assert.equal(await trigger.getAttribute('aria-busy'),null);
+  const closed = response(target, r=>r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId===body.sessionId);
+  await release(delayed,target);
+  assert.equal((await closed).status(),200);
+  await api('session/keepalive',{sessionId:body.sessionId},'alice',410);
+  assert.equal(await side.count(),0);
+  assert.equal(await term.inputValue(),'Other');
+  assert.deepEqual(await editorState(target),before);
+  await target.setViewportSize(wide);
+  await passed('Closing and immediately reopening navigation retires the held preview and releases only its temporary session');
   for (const query of ['Other', '稳定回链']) {
     const hits = await search(query);
     assert.deepEqual(hits.rows.find(row=>row.resource === 'Other'),{resource:'Other',title:'Other'});

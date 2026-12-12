@@ -150,6 +150,7 @@ setUiAttr(documentTabs, "aria-label", uiMessage("shell.openDocuments"));
 const openDocumentTitles = new Map<string, string>();
 const openDocumentButtons = new Map<string, HTMLButtonElement>();
 const toggleNavigation = document.createElement("button");
+const canvas = document.createElement("div");
 const inspector = document.createElement("aside");
 inspector.className = "hosted-inspector";
 inspector.hidden = true;
@@ -180,13 +181,18 @@ function closeHostedInspector(restoreTrigger = true): void {
         panel.button.setAttribute("aria-pressed", "false");
     }
     inspector.hidden = true;
+    canvas.inert = false;
     if (previous && restoreTrigger) {
         ribbon.select(previous.triggerTab, true);
         ribbon.setCollapsed(false);
         if (previous.trigger.isConnected && !previous.trigger.disabled && !previous.trigger.hidden) previous.trigger.focus();
+        if (hadFocus && document.activeElement !== previous.trigger) toggleNavigation.focus();
     } else if (hadFocus) {
         toggleNavigation.focus();
     }
+}
+function revealHostedCanvas(): void {
+    if (overlayInspector.matches && !inspector.hidden) closeHostedInspector(false);
 }
 function selectHostedPanel(id: string, origin?: { button: HTMLButtonElement; tab: RibbonTab }): boolean {
     const selected = hostedPanels.get(id);
@@ -201,6 +207,8 @@ function selectHostedPanel(id: string, origin?: { button: HTMLButtonElement; tab
     setUiText(inspectorTitle, selected.title);
     inspector.classList.toggle("wide", selected.wide);
     inspector.hidden = false;
+    canvas.inert = overlayInspector.matches;
+    if (canvas.inert && !inspector.contains(document.activeElement)) inspectorClose.focus({ preventScroll: true });
     return true;
 }
 function syncHostedPanels(): void {
@@ -472,6 +480,7 @@ const source: HostedEditor = new HostedEditor(el("source"), { request: requestJs
     openOwner: async () => { throw new UiError(uiMessage("hostedShell.querySourceNoAuthorizedNavigation")); },
     output: (query, result) => showOfficeQuery(query.queryId, { columns: result.columns ?? [], rowCount: result.rows.length, coverage: result.coverage }),
     modeChanged: () => { queries.authorChanged(); knowledgeAuthorChanged(); },
+    beforeLocation: revealHostedCanvas,
     showHeadingStructure: async () => { await knowledgeLinks.showStructure("headings"); selectHostedPanel("knowledge-links"); },
     navigateReference,
     navigateResource,
@@ -491,7 +500,7 @@ const review: HostedReview = new HostedReview(el("review"), requestJson, () => d
     resource: doc.resource, sessionId: doc.sessionId, path: doc.resource, root: "", source: source.value,
     serial: source.serial, inputId: source.authorInputId, baseId: doc.baseId, dirty: source.value !== doc.source || compareRequired,
     pending: !!draft?.pending, selection: source.selection,
-} : null, () => source.flush(), (from, to) => source.select(from, to), (resource, changed) => {
+} : null, () => source.flush(), (from, to) => source.selectSourceRange(from, to), (resource, changed) => {
     if (changed && doc?.resource === resource) {
         compareRequired = true;
         knowledgeAuthorChanged();
@@ -631,7 +640,7 @@ const { open, installDocument, retain, save, hostedHistoryBasis, publishDocument
     },
     documentChanged: () => {
         retireHostedSearchPreview();
-        if (overlayInspector.matches) closeHostedInspector(false);
+        revealHostedCanvas();
         history.documentChanged();
         closeNavigationDrawer();
     },
@@ -1102,7 +1111,7 @@ async function previewHostedSearchSource(resource: string, trigger: HTMLButtonEl
     hostedSearchPreview = preview;
     trigger.setAttribute("aria-busy", "true");
     const accepts = () => hostedSearchPreview === preview && epoch === requestEpoch && sessionAudienceCurrent(captured)
-        && trigger.isConnected && !trigger.closest("[hidden]");
+        && trigger.isConnected && !trigger.closest("[hidden],[inert]");
     try {
         const opened = await readHostedSavedSource(resource, accepts);
         if (!opened || !accepts()) return;
@@ -1583,7 +1592,11 @@ async function list(term?: string) {
 document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || source.composing || !identity || busy || event.target instanceof Element && event.target.closest("dialog"))
         return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
+    if (event.key === "Escape" && overlayInspector.matches && !inspector.hidden && !inspector.closest("[inert]")) {
+        event.preventDefault();
+        closeHostedInspector();
+    }
+    else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
         event.preventDefault();
         if (event.shiftKey)
             openEverydayMenu(uiMessage("cli.commandsHeading"), everydayCommands(), status);
@@ -1837,6 +1850,7 @@ function installHostedLayout(): () => void {
     const syncNavigation = () => {
         if (!narrowNavigation.matches) workspace.classList.remove("is-navigation-open");
         const expanded = narrowNavigation.matches ? workspace.classList.contains("is-navigation-open") : !workspace.classList.contains("is-navigation-collapsed");
+        if (!expanded) retireHostedSearchPreview();
         article.inert = narrowNavigation.matches && expanded;
         if ((!expanded && navigation.contains(document.activeElement)) || (!narrowNavigation.matches && document.activeElement === closeNavigation))
             toggleNavigation.focus();
@@ -1872,7 +1886,6 @@ function installHostedLayout(): () => void {
     ribbonHost.append(ribbon.element);
     const body = document.createElement("div");
     body.className = "hosted-workspace-body";
-    const canvas = document.createElement("div");
     canvas.className = "hosted-canvas";
     el("source").setAttribute("role", "tabpanel");
     for (const id of ["node-navigation", "source", "comparison", "personal-inputs", "render"]) canvas.append(el(id));

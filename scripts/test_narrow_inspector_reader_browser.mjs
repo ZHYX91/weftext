@@ -80,7 +80,16 @@ try {
    if (width <= 780) {
      assert.equal(await navigation.isHidden(),true);
      const menu=page.locator('.header-sidebar-toggle');
-     await menu.click();
+     await menu.press('Enter');
+     await navigation.waitFor();
+     assert.ok(await navigation.evaluate(e=>e.contains(document.activeElement)));
+     assert.ok(await page.locator('main.workspace').evaluate(e=>e.inert));
+     await page.keyboard.press('Tab');
+     assert.ok(await navigation.evaluate(e=>e.contains(document.activeElement)), 'Tab advances inside the navigation drawer');
+     await page.keyboard.press('Escape');
+     assert.ok(await navigation.isHidden());
+     assert.ok(await menu.evaluate(e=>e===document.activeElement));
+     await page.keyboard.press('Enter');
      await navigation.waitFor();
      assert.equal(await menu.getAttribute('aria-expanded'),'true');
      assert.ok((await navigation.boundingBox()).width>=Math.min(280,width*.85));
@@ -115,6 +124,16 @@ try {
    await toggle.press('Enter');
    await inspector.waitFor({state:'visible'});
    await settled();
+   assert.ok(await inspector.evaluate(e=>e.contains(document.activeElement)));
+   assert.ok(await page.locator('.workspace-body > .content').evaluate(e=>e.inert));
+   assert.equal(await page.locator('.topbar').evaluate(e=>!!e.closest('[inert]')),false);
+   await page.keyboard.press('Shift+Tab');
+   assert.equal(await reader.evaluate(e=>e.contains(document.activeElement)),false);
+   await page.keyboard.press('Escape');
+   assert.ok(await inspector.isHidden());
+   assert.ok(await toggle.evaluate(e=>e===document.activeElement));
+   await page.keyboard.press('Enter');
+   await inspector.waitFor();
    const after=await geometry();
    assert.equal(after.width,before.width,`opening the right inspector at ${width}px must not squeeze the reader`);
    assert.ok(Math.abs(after.offset-before.offset)<2, 'same paragraph stays at the same reading line');
@@ -130,6 +149,7 @@ try {
    await inspector.waitFor({state:'hidden'});
    await settled();
    assert.deepEqual(await geometry(),before,'closing preserves the same reader geometry');
+   assert.ok(await reader.evaluate(e=>!e.closest('[inert]')));
  }
  await page.setViewportSize({width:1280,height:760});
  await settled();
