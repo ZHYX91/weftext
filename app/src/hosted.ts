@@ -55,7 +55,7 @@ import { nodeFragmentOrigin, nodeReferenceParts, nodeSourceHash, nodeTargetDraft
 import type { HostedQueryRow } from "./hosted-query-state";
 import type { HostedLinksNode } from "./hosted-knowledge-links-state";
 import { LazyRecognitionPanel } from "./lazy-recognition-panel";
-import { bindHostedDraftReference, hostedAliasDraft, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft, type HostedDocument as Doc } from "./hosted-state";
+import { bindHostedDraftReference, hostedDocumentDraft, qualifyHostedDraft, mergeDefinitionReservations, hostedCachePrefix, type HostedDraft, type HostedDocument as Doc } from "./hosted-state";
 // Only an actual install establishes adoption of the reviewed recovery primary.
 const recoveryContinuations = new WeakMap<Doc, Promise<void> | null>();
 const { requestJson, requestBytes, runQuery: runHostedQuery } = createHostedRequestLifecycle({
@@ -633,7 +633,7 @@ const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = 
         publishDocumentReference(target, reference);
     },
 });
-const { open, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
+const { open, aliasForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
     state: {
         get doc() { return doc; }, set doc(value) { doc = value; },
         get draft() { return draft; }, set draft(value) { draft = value; },
@@ -895,6 +895,10 @@ const structures = new HostedStructure(el("structure"), requestJson, {
     },
     changed: async (receipt, intent) => {
         const epoch = requestEpoch;
+        if (intent.source && receipt.result && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
+            const node = receipt.result.nodeRef;
+            source.pauseRetainedAlias(intent.source, `weftext-node://${node.workspaceId}/${node.nodeId}`);
+        }
         if (doc && draft && !source.pausedSession && intent.source === doc.resource && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
             // The server has already committed (e.g. an original-operation
             // lookup). Fence old I/O even if the visual writer cannot detach.
@@ -1019,13 +1023,12 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             await open(resolved.resource, { current, opened: navigation?.opened, expectedReference: parts.base });
             return;
         }
-        source.checkNavigationCapacity(resolved.resource);
         // The saved label result cannot qualify an actor's recovered or local Draft.
         const currentTarget = doc?.resource === resolved.resource;
         if (currentTarget && draft?.pending)
             throw new UiError(uiMessage("hostedShell.targetSaveUnverified"));
         const prior = doc;
-        let target: Doc, targetDraft: HostedDraft, targetReference: string | undefined;
+        let target: Doc, targetDraft: HostedDraft, targetReference: string | undefined, retainedAlias: string | undefined;
         if (currentTarget) {
             target = doc!;
             targetDraft = draft!;
@@ -1049,16 +1052,18 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             catch {
                 throw new UiError(uiMessage("hostedShell.targetRecoveryUnparseable"));
             }
-            const retained = source.pausedSession && draft?.reference === parts.base ? hostedAliasDraft({ ...draft, source: source.value }, local) : local;
+            const alias = aliasForOpen(target.resource, parts.base, local);
+            retainedAlias = alias?.resource;
+            if (!alias) source.checkNavigationCapacity(target.resource);
+            const retained = alias?.draft ?? local;
             targetDraft = retained === undefined && target.recoveredDraft == null ? hostedDocumentDraft(target) : nodeTargetDraft(target.source, target.recoveredDraft, target.recoveredDraftBaseSource, retained);
         }
-        const retainedAlias = !currentTarget && source.pausedSession && draft?.reference === parts.base;
         if (!currentTarget) {
             targetDraft = bindHostedDraftReference(qualifyHostedDraft(target, targetDraft), targetReference!);
-            targetDraft.inputId ??= retainedAlias ? source.authorInputId : crypto.randomUUID();
+            targetDraft.inputId ??= retainedAlias && retainedAlias === prior?.resource ? source.authorInputId : crypto.randomUUID();
         }
         const inputId = currentTarget ? source.authorInputId : targetDraft.inputId!;
-        const basis: HostedNodeBasis = { sessionId: target.sessionId, source: currentTarget ? source.value : targetDraft.source, serial: currentTarget || retainedAlias ? source.serial : source.retainedSourceSerial(target.resource, targetDraft.source), sourceHash: await nodeSourceHash(currentTarget ? source.value : targetDraft.source) };
+        const basis: HostedNodeBasis = { sessionId: target.sessionId, source: currentTarget ? source.value : targetDraft.source, serial: currentTarget ? source.serial : source.retainedSourceSerial(retainedAlias ?? target.resource, targetDraft.source), sourceHash: await nodeSourceHash(currentTarget ? source.value : targetDraft.source) };
         if (!current())
             return;
         await requestJson("editor/map", basis, { policy: currentTarget ? "currentDocument" : "scoped" });

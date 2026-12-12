@@ -309,6 +309,49 @@ test("a paused alias cannot replace independent target input or a pending save v
   }
 });
 
+test("a paused background author can replace only a verified unedited projection, never an independent draft or save", async () => {
+  for (const scenario of ["projection", "new author", "pending", "stale owner"] as const) {
+    const f = await navigationReferenceFixture(), c = f.context;
+    const inputId = crypto.randomUUID(), viewInputId = crypto.randomUUID();
+    const original = { inputId, reference: f.reference, source: "paused input", baseSource: "original basis" };
+    const target = {
+      reference: f.reference, source: f.opened.source, baseSource: f.opened.source, viewInputId,
+      inputId: scenario === "new author" ? crypto.randomUUID() : viewInputId,
+      ...(scenario === "pending" ? { pending: { resource: f.opened.resource, operationId: crypto.randomUUID(), source: "sent" } } : {}),
+    };
+    c.draftCache.write("Old", original);
+    c.draftCache.write(f.opened.resource, target);
+    c.source.pausedAlias = () => ({ resource: "Old", source: original.source,
+      inputId: scenario === "stale owner" ? crypto.randomUUID() : inputId });
+    let rebound = 0;
+    c.source.rebindResourceAlias = (to: string, from: string) => {
+      assert.equal(from, "Old"); assert.equal(to, f.opened.resource); rebound++;
+    };
+    const request = c.requestJson;
+    c.requestJson = (path: string, data: any, options: any) => {
+      if (path !== "draft") return request(path, data, options);
+      assert.equal(data.source, original.source);
+      return { status: "inputAcknowledged", evidence: "authorDraft", inputRevision: data.inputRevision };
+    };
+    const attempt = c.open(f.opened.resource);
+    await f.started.promise;
+    f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+    if (scenario === "projection") {
+      await attempt;
+      assert.equal(rebound, 1);
+      assert.equal(c.doc, f.opened);
+      assert.equal(c.source.value, original.source);
+      assert.equal(c.draftCache.read(f.opened.resource).inputId, inputId);
+    } else {
+      await assert.rejects(attempt, UiError);
+      assert.equal(rebound, 0);
+      assert.equal(c.doc, f.original);
+      assert.deepEqual(c.draftCache.read(f.opened.resource), target);
+    }
+    assert.deepEqual(c.draftCache.read("Old"), original);
+  }
+});
+
 test("a structure receipt never sends an old unedited projection over a newer saved source", async () => {
   const f = await navigationReferenceFixture(), c = f.context;
   const id = crypto.randomUUID();
@@ -446,7 +489,7 @@ test("failed or malformed staged references preserve A and close B using its ori
 });
 
 test("target cache failure precedes any producer or alias change on direct installs", async () => {
-  for (const alias of [false, true]) {
+  for (const alias of [undefined, "Shared"]) {
     const f = await navigationReferenceFixture(), c = f.context, epoch = c.requestEpoch;
     let rebound = false, writes = 0;
     c.source.rebindResourceAlias = () => { rebound = true; };

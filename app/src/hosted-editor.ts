@@ -117,6 +117,7 @@ export class HostedEditor {
     private personalAudience = "";
     private retained = new Map<string, HostedScrollPosition & {
         editor: SourceEditor;
+        paused: boolean;
         writing: WritingController;
         queries?: EmbeddedQueryController;
         mode: ViewMode;
@@ -283,11 +284,46 @@ export class HostedEditor {
         this.paint(true);
         setUiText(this.message, uiMessage("hostedEditor.structureSessionPaused"));
     }
-    rebindResourceAlias(resource: string): void {
-        if (!this.editor || !this.paused || this.retiring)
-            throw new UiError(uiMessage("hostedEditor.aliasRebindRequiresPausedEditor"));
-        this.personalInput.rebindAlias(this.editor, resource);
-        this.resource = resource;
+    pauseRetainedAlias(resource: string, reference: string): void {
+        const saved = this.retained.get(resource);
+        if (saved && this.personalInput.reference(resource) === reference)
+            saved.paused = true;
+    }
+    pausedAlias(resource: string, reference: string, local?: { source: string; inputId?: string }) {
+        let owner: { resource: string; source: string; inputId: string } | undefined;
+        for (const [key, saved] of this.retained) {
+            if (!saved.paused || key === resource || this.personalInput.reference(key) !== reference) continue;
+            if (owner) throw new UiError(uiMessage("hostedShell.bothDraftsRetainedCompareMerge"));
+            owner = { resource: key, source: saved.editor.source, inputId: saved.editor.authorInputId };
+        }
+        const currentAlias = this.paused && this.resource !== resource && this.personalInput.reference(this.resource) === reference;
+        const target = this.resource === resource ? this.editor : this.retained.get(resource)?.editor;
+        if ((owner || currentAlias) && target && (target.authorInputId !== local?.inputId || target.source !== local.source))
+            throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
+        return owner;
+    }
+    rebindResourceAlias(resource: string, from: string): void {
+        // Only after the target cache has accepted the verified input may
+        // the retained editor (including history and selection) change tabs.
+        const saved = this.retained.get(from);
+        if (saved?.paused) {
+            this.personalInput.rebindAlias(saved.editor, resource);
+            this.retained.delete(from);
+            if (resource === this.resource) this.clear(false);
+        } else {
+            if (from !== this.resource || !this.editor || !this.paused || this.retiring)
+                throw new UiError(uiMessage("hostedEditor.aliasRebindRequiresPausedEditor"));
+            this.personalInput.rebindAlias(this.editor, resource);
+            this.resource = resource;
+        }
+        const projection = this.retained.get(resource);
+        if (projection) {
+            projection.queries?.dispose();
+            projection.writing.dispose();
+            projection.editor.destroy();
+            this.retained.delete(resource);
+        }
+        if (saved) this.retained.set(resource, saved);
     }
     selectSourceRange(from: number, to: number): void {
         if (!this.editor || this.writing?.state.composing || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || to > this.value.length || !sourceBoundary(this.value, from) || !sourceBoundary(this.value, to))
@@ -374,6 +410,7 @@ export class HostedEditor {
         if (this.personalInput.reference(resource) === undefined)
             throw new UiError(uiMessage("hostedShell.noteAuthorizedStableIdentityMissing"));
         this.writing?.detachSettledInputs();
+        const paused = this.paused;
         this.paused = false;
         this.restoredView = undefined;
         let restore: HostedScrollPosition | undefined;
@@ -383,7 +420,7 @@ export class HostedEditor {
                 this.queries?.invalidate();
                 this.queries?.detach();
                 retireDocumentNotes(this.writing);
-                this.retained.set(this.resource, { editor: this.editor, writing: this.writing, queries: this.queries, mode: this.mode, scroll: this.flow.scrollTop, sourceScroll: this.editor.view.scrollDOM.scrollTop, surfaceScrollTop: this.scrollHost.scrollTop });
+                this.retained.set(this.resource, { editor: this.editor, paused, writing: this.writing, queries: this.queries, mode: this.mode, scroll: this.flow.scrollTop, sourceScroll: this.editor.view.scrollDOM.scrollTop, surfaceScrollTop: this.scrollHost.scrollTop });
                 this.editor = undefined;
                 this.writing = undefined;
                 this.queries = undefined;

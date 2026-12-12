@@ -23,7 +23,7 @@ interface HostedDocumentWorkflowHost {
         readonly recoveryContinuations: WeakMap<HostedDocument, Promise<void> | null>;
     };
     editor(): Pick<HostedEditor, "value" | "viewMode" | "pausedSession" | "authorInputId" | "disabled" | "checkNavigationCapacity" | "flush" |
-        "personalInputReference" | "rebindResourceAlias" | "open" | "historyBasis" | "beginPersonalSave" | "settlePersonalSave" | "refreshQueries">;
+        "personalInputReference" | "pausedAlias" | "rebindResourceAlias" | "open" | "historyBasis" | "beginPersonalSave" | "settlePersonalSave" | "refreshQueries">;
     session: Pick<ReturnType<typeof createHostedSessionLifecycle>, "sessionAudienceCurrent" | "closeOwnedSession" | "persistHostedDraft" | "acknowledgedHostedInput">;
     recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" |
         "lookupOriginalSave" | "finishPersonalOperation">;
@@ -72,10 +72,23 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         host.showStableReference(reference);
         controls();
     }
+    function aliasForOpen(resource: string, reference: string, local?: HostedDraft) {
+        const source = host.editor(), prior = state.doc;
+        const saved = source.pausedAlias(resource, reference, local);
+        if (prior && prior.resource !== resource && source.pausedSession && state.draft?.reference === reference) {
+            if (saved) throw new UiError(uiMessage("hostedShell.bothDraftsRetainedCompareMerge"));
+            return { resource: prior.resource, draft: hostedAliasDraft({ ...state.draft, source: source.value }, local) };
+        }
+        if (!saved) return;
+        // A retained editor is never reconstructed from a similarly named
+        // tab. Its exact input and the actor-scoped cache must still agree.
+        const original = draftCache.read(saved.resource);
+        if (original?.reference !== reference || original.inputId !== saved.inputId || original.source !== saved.source)
+            throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
+        return { resource: saved.resource, draft: hostedAliasDraft(original, local) };
+    }
     async function open(resource: string, navigation?: { current(): boolean; opened?(): void; expectedReference?: string; relocatedFrom?: string }) {
         const source = host.editor();
-        if (!source.pausedSession)
-            source.checkNavigationCapacity(resource);
         if (!navigation) clearNodeNavigation();
         const prior = state.doc, before = nodeAudience(), inputId = source.authorInputId;
         const directVisualSwitch = !navigation && prior && source.viewMode === "write" && !source.pausedSession
@@ -135,14 +148,16 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 throw new UiError(uiMessage(from ? "hostedShell.structureNewLocationEligibilityChanged" : "hostedShell.stagedTargetAuthorizedMismatch"));
             const local = draftCache.read(resource);
             let targetDraft = local ? bindHostedDraftReference(local, reference) : hostedDocumentDraft(opened);
-            let alias = false, transferred = false, recoveredSave = false;
-            if (prior && prior.resource !== resource && source.pausedSession && state.draft?.reference === reference) {
-                targetDraft = hostedAliasDraft({ ...state.draft, source: source.value }, local);
-                alias = true;
-                transferred = !!from;
-            } else if (!local && from && from !== resource) {
-                // The old key survives the move. It can seed an unopened
-                // target once, never replace later input or a pending save.
+            const alias = aliasForOpen(resource, reference, local);
+            if (!alias) source.checkNavigationCapacity(resource);
+            let transferred = false, recoveredSave = false;
+            if (alias) {
+                targetDraft = alias.draft;
+                transferred = !!from || alias.resource !== prior?.resource;
+            } else if (from && from !== resource && (!local || local.reference === reference
+                && draftDisposition(opened.source, local) === "current" && !local.definitionReservations?.length)) {
+                // The old key may seed an unopened or explicitly unedited
+                // projection, never replace later input or a pending save.
                 const original = draftCache.read(from);
                 if (original?.reference === reference) {
                     targetDraft = original;
@@ -174,7 +189,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 return;
             // Install only after every target qualification/recovery succeeds. Closing
             // the former session uses its captured actor and cannot clear the new view.
-            installDocument(opened, targetDraft, reference, recoveredSave, alias);
+            installDocument(opened, targetDraft, reference, recoveredSave, alias?.resource);
             adopted = true;
             navigation?.opened?.();
             try {
@@ -195,7 +210,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 await closeOwnedSession(opened.sessionId, captured);
         }
     }
-    function installDocument(opened: HostedDocument, retainedDraft: HostedDraft, reference: string, recoveredSave = false, rebindAlias = false) {
+    function installDocument(opened: HostedDocument, retainedDraft: HostedDraft, reference: string, recoveredSave = false, rebindAlias?: string) {
         const source = host.editor();
         if (!rebindAlias)
             source.checkNavigationCapacity(opened.resource);
@@ -210,7 +225,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
         source.personalInputReference(opened.resource, reference);
         if (rebindAlias)
-            source.rebindResourceAlias(opened.resource);
+            source.rebindResourceAlias(opened.resource, rebindAlias);
         clearNodeNavigation();
         state.requestEpoch++;
         state.doc = opened;
@@ -332,5 +347,5 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
     }
 
-    return { open, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference };
+    return { open, aliasForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference };
 }
