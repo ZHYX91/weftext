@@ -40,11 +40,13 @@ impl ReminderJournalFence {
             let Some((operation, role)) = name.split_once('.') else {
                 continue;
             };
-            if !operations.contains_key(operation)
-                || !(matches!(
-                    role,
-                    "commit.json" | "birth.json" | "births.json" | "observations.json"
-                ) || (role.starts_with("recovery-observations-") && role.ends_with(".json")))
+            let Some(plan) = core.operations.get(operation) else {
+                continue;
+            };
+            if !(matches!(
+                role,
+                "commit.json" | "birth.json" | "births.json" | "observations.json"
+            ) || (role.starts_with("recovery-observations-") && role.ends_with(".json")))
             {
                 continue;
             }
@@ -63,10 +65,10 @@ impl ReminderJournalFence {
                     UiMessage::error_reminder_input_guard_byte_budget(),
                 ));
             }
-            let bytes = read_blob(&mut file)?;
-            if stamp(&file)? != original || bytes.len() as u64 != original.size {
-                return Err(changed());
+            if role == "commit.json" {
+                plan.check_retained_record_prefix("commit", &mut file, original.size)?;
             }
+            let bytes = file.read_stamped_bytes(&original)?;
             records.insert(
                 path.clone(),
                 JournalRecordWitness {
@@ -119,8 +121,8 @@ impl ReminderJournalFence {
         if stamp(&file)? != original.stamp {
             return Err(changed());
         }
-        let bytes = read_blob(&mut file)?;
-        if stamp(&file)? != original.stamp || hash(&bytes) != original.digest {
+        let bytes = file.read_stamped_bytes(&original.stamp)?;
+        if hash(&bytes) != original.digest {
             return Err(changed());
         }
         Ok(Some(bytes))
@@ -329,6 +331,41 @@ fn changed() -> CoreError {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reminder_cut_rejects_an_oversized_commit_before_decoding() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut core = Core::new(temp.path().join("state")).unwrap();
+        let note = temp.path().join("note.typ");
+        fs::write(&note, "before").unwrap();
+        let doc = core.open(&note, None).unwrap();
+        let operation_id = fresh();
+        core.save(crate::SaveRequest {
+            operation_id: operation_id.clone(),
+            session_id: doc.session_id,
+            base_id: doc.base_id,
+            source: "after".into(),
+        })
+        .unwrap();
+        let path = core.journal_path(&operation_id, "commit");
+        assert!(
+            ReminderJournalFence::capture(&core)
+                .unwrap()
+                .records
+                .contains_key(&path)
+        );
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(65537)
+            .unwrap();
+        assert_eq!(
+            ReminderJournalFence::capture(&core).err().unwrap().code,
+            "budget"
+        );
+        assert_eq!(fs::metadata(path).unwrap().len(), 65537);
+    }
 
     #[test]
     fn fixed_journal_cut_never_borrows_restored_required_observations() {
