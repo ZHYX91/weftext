@@ -4115,6 +4115,9 @@ async function insertLink(): Promise<void> {
         if (!current || readOnlySource(current) || current.mode === "read")
             return;
         const doc = current;
+        const { serial, inputId } = doc.session;
+        const selection = doc.editor.selection;
+        const selectedText = doc.editor.view.state.sliceDoc(selection.from, selection.to);
         const target = await modal<{
             target: string;
             label: string;
@@ -4142,10 +4145,12 @@ async function insertLink(): Promise<void> {
                 form.append(options);
             }
             const textLabel = el("label", "field-label", uiMessage("shell.linkDisplayText"));
-            const label = el("input", "text-input");
+            const label = el("textarea", "text-input");
+            label.rows = 3;
             setUiAttr(label, "placeholder", uiMessage("shell.linkTextPlaceholder"));
-            const selection = doc.editor.view.state.selection.main;
-            label.value = doc.editor.view.state.sliceDoc(selection.from, selection.to);
+            label.value = selectedText;
+            // Textareas normalize CRLF to LF. Preserve the selected bytes if the label is unchanged.
+            const initialLabel = label.value;
             textLabel.append(label);
             form.append(textLabel);
             const actions = el("div", "modal-actions");
@@ -4156,14 +4161,17 @@ async function insertLink(): Promise<void> {
             form.append(actions);
             form.onsubmit = event => {
                 event.preventDefault();
-                if (input.value.trim())
-                    close({ target: absoluteFileTarget(input.value.trim()), label: label.value || input.value.trim() });
+                if (input.value.trim()) {
+                    const text = label.value === initialLabel ? selectedText : label.value;
+                    close({ target: absoluteFileTarget(input.value.trim()), label: text || input.value.trim() });
+                }
             };
         });
         if (!target)
             return;
+        if (current !== doc || doc.session.serial !== serial || doc.session.inputId !== inputId || doc.sourceTrashed || readOnlySource(doc) || doc.mode === "read")
+            throw new UiError(uiMessage("editor.draftChangedOldProposal"));
         const quoted = quoteTypstString(target.target);
-        const selection = doc.editor.view.state.selection.main;
         doc.editor.apply(selection.from, selection.to, `#link(${quoted})[${encodeLiteral(target.label)}]`);
         doc.editor.view.focus();
     } finally { finishNativeActivity(); }

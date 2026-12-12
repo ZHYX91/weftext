@@ -97,6 +97,39 @@ try{
   // Undo may restore the block selection. Place a caret in ordinary text for insertion.
   await findText('甲正文😀');await page.keyboard.press('ArrowRight');
   await command('插入章节标题');await page.getByRole('textbox',{name:'新内容',exact:true}).fill('未应用提案');await click('取消',page.getByRole('dialog',{name:'添加内容',exact:true}));await expectSource(draftA);
+  await findText('甲正文😀');
+  await page.keyboard.press('ArrowLeft');
+  const selected='甲正文😀\n\n尾段甲';
+  for(let i=0;i<Array.from(selected).length;i++)await page.keyboard.press('Shift+ArrowRight');
+  assert.equal(await sourceElement().evaluate(element=>{
+    const view=element.cmTile.root.view,selection=view.state.selection.main;
+    return view.state.sliceDoc(selection.from,selection.to);
+  }),selected);
+  const home=await ribbonTab('开始');
+  await click('链接',home.getByRole('toolbar',{name:'源码格式工具',exact:true}));
+  const linkDialog=page.getByRole('dialog',{name:'插入链接',exact:true});
+  const display=linkDialog.getByLabel('显示文字',{exact:true});
+  assert.equal(await display.inputValue(),selected);
+  await linkDialog.locator('select.link-targets').selectOption(b.path);
+  assert.equal(await linkDialog.getByLabel('目标地址',{exact:true}).inputValue(),'../TEST-B/TEST-B.typ');
+  await display.press('Control+End');
+  await display.press('Home');
+  await display.press('Enter');
+  assert.equal(await display.inputValue(),'甲正文😀\n\n\n尾段甲');
+  await display.fill('速记😀 ] #panic("literal")\n尾段甲');
+  await click('插入',linkDialog);
+  const linkedDraft=draftA.replace(selected,'#link("../TEST-B/TEST-B.typ")[速记😀 \\] \\#panic(\\"literal\\")\n尾段甲]');
+  await expectSource(linkedDraft);
+  const previewLink=page.locator('.preview-pane').getByRole('link',{name:'速记😀 ] #panic("literal") 尾段甲',exact:true});
+  await previewLink.click();
+  await expectSource(originalB);
+  await click('返回',nav());
+  await expectSource(linkedDraft);
+  await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(draftA);
+  await page.keyboard.press('Control+y');await expectSource(linkedDraft);
+  assert.equal(await readOwnedFile(a.path),originalA);
+  assert.equal(await readOwnedFile(b.path),originalB);
+  pass('A source selection becomes one escaped library link. Following it and going back preserves the unsaved edit and Undo/Redo.');
   await sourceElement().focus();await page.keyboard.press('Control+End');await command('插入内嵌 Query');const queryDialog=page.getByRole('dialog',{name:'插入内嵌 Query',exact:true});
   const queryName=queryDialog.getByLabel('查询名称',{exact:true});
   for (const invalid of ['daily.log', 'daily:log']) {
@@ -104,14 +137,15 @@ try{
     await click('插入查询',queryDialog);
     await queryDialog.getByRole('alert').filter({hasText:'空格会转为连字符'}).waitFor();
     assert.equal(await queryName.inputValue(),invalid);
-    await expectSource(draftA);
+    await expectSource(linkedDraft);
   }
   await queryName.fill('资料列表');
-  let loseFirst=true,releaseSecond;const secondReply=new Promise(resolve=>{releaseSecond=resolve;});const proposals=[];await page.route('**/api/query/definition/draft',async route=>{const response=await route.fetch();const proposal=await response.json();proposals.push({operationId:route.request().postDataJSON().operationId,key:proposal.key});if(loseFirst){loseFirst=false;intentionalLoss.add(route.request());await route.abort('failed');}else{if(proposals.length===2)await secondReply;await route.fulfill({response});}});await click('插入查询',queryDialog);await queryDialog.getByRole('alert').waitFor();assert.equal(await queryDialog.getByLabel('查询名称',{exact:true}).inputValue(),'资料列表');assert.equal(await readOwnedFile(a.path),originalA);await click('插入查询',queryDialog);await until(()=>proposals.length===2);await queryDialog.getByLabel('查询名称',{exact:true}).fill('更新资料列表');releaseSecond();await queryDialog.getByRole('alert').filter({hasText:'输入已变化'}).waitFor();await expectSource(draftA);await click('插入查询',queryDialog);await until(()=>latestSource.includes('"weftext.query"'));await page.unroute('**/api/query/definition/draft');assert.equal(proposals.length,3);assert.deepEqual(proposals[0],proposals[1]);assert.deepEqual(proposals[0],proposals[2]);result.queryLostReplyProof=proposals;const queryDraft=latestSource;assert.ok(queryDraft.includes('weftext-query-更新资料列表'));
+  let loseFirst=true,releaseSecond;const secondReply=new Promise(resolve=>{releaseSecond=resolve;});const proposals=[];await page.route('**/api/query/definition/draft',async route=>{const response=await route.fetch();const proposal=await response.json();proposals.push({operationId:route.request().postDataJSON().operationId,key:proposal.key});if(loseFirst){loseFirst=false;intentionalLoss.add(route.request());await route.abort('failed');}else{if(proposals.length===2)await secondReply;await route.fulfill({response});}});await click('插入查询',queryDialog);await queryDialog.getByRole('alert').waitFor();assert.equal(await queryDialog.getByLabel('查询名称',{exact:true}).inputValue(),'资料列表');assert.equal(await readOwnedFile(a.path),originalA);await click('插入查询',queryDialog);await until(()=>proposals.length===2);await queryDialog.getByLabel('查询名称',{exact:true}).fill('更新资料列表');releaseSecond();await queryDialog.getByRole('alert').filter({hasText:'输入已变化'}).waitFor();await expectSource(linkedDraft);await click('插入查询',queryDialog);await until(()=>latestSource.includes('"weftext.query"'));await page.unroute('**/api/query/definition/draft');assert.equal(proposals.length,3);assert.deepEqual(proposals[0],proposals[1]);assert.deepEqual(proposals[0],proposals[2]);result.queryLostReplyProof=proposals;const queryDraft=latestSource;assert.ok(queryDraft.includes('weftext-query-更新资料列表'));
+  assert.ok(queryDraft.startsWith(linkedDraft));
   assert.ok(result.renders.some(entry=>entry.route==='/api/render' && entry.source===queryDraft
     && entry.returnedSource===queryDraft && entry.serial===entry.returnedSerial && entry.matchesCurrentEditor && entry.ok===true),
     'The current Query draft must render successfully at its exact serial before Undo.');
-  assert.equal(await readOwnedFile(a.path),originalA);await sourceElement().click();await page.keyboard.press('Control+z');await expectSource(draftA);await page.keyboard.press('Control+y');await expectSource(queryDraft);await click('保存',page.locator('.top-actions'));await until(async()=>(await readOwnedFile(a.path))===queryDraft);pass('Canceled/changed proposals preserve Draft and new form input; lost-reply retry, Query Undo/Redo and ordinary Save consume the same original Core key reservation.');
+  assert.equal(await readOwnedFile(a.path),originalA);await sourceElement().click();await page.keyboard.press('Control+z');await expectSource(linkedDraft);await page.keyboard.press('Control+y');await expectSource(queryDraft);await click('保存',page.locator('.top-actions'));await until(async()=>(await readOwnedFile(a.path))===queryDraft);pass('Canceled/changed proposals preserve Draft and new form input; lost-reply retry, Query Undo/Redo and ordinary Save consume the same original Core key reservation.');
   await page.getByRole('button',{name:'仅浏览 TEST-A 文件夹',exact:true}).click();
   const contents=page.getByRole('region',{name:'节点内容',exact:true});
   await contents.waitFor();
