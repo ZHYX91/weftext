@@ -1049,7 +1049,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                 let insert = link_at_literal(source, &map, range, link)?;
                 // Body insertion can add paragraph separators around the call.
                 let start = range.from + insert.len() - insert.trim_start().len();
-                link_span = Some(start..start + insert.trim().len());
+                link_span = Some(LinkCheck::Replacement(start..start + insert.trim().len()));
                 push_patch(&mut patches, source, range.from..range.to, insert);
             } else {
                 let span = inline_edit(
@@ -1061,7 +1061,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                     &mut patches,
                 )?;
                 selection_override = Some(span.end - 1);
-                link_span = Some(span);
+                link_span = Some(LinkCheck::Wrap(span));
             }
         }
         EditIntent::SetInline { range, format } => {
@@ -1403,15 +1403,54 @@ pub(crate) fn finish_native_link(
     let range = source_range(source, patch.from..patch.to);
     ensure_outside_link(&LinkedNode::new(parsed.root()), &range)?;
     let span = patch.from..patch.from + patch.insert.len();
-    finish_checked(source, vec![patch], Some(span))
+    finish_checked(source, vec![patch], Some(LinkCheck::Replacement(span)))
+}
+
+enum LinkCheck {
+    Wrap(Range<usize>),
+    Replacement(Range<usize>),
+}
+
+// A boundary next to a new call can turn literal punctuation into emphasis
+// or a shorthand, even outside the patch. Compare decoded markup on both
+// sides of the edit, omitting only an explicitly replaced label.
+fn link_literals(parsed: &Source, omit: Option<Range<usize>>) -> String {
+    fn collect(node: &LinkedNode<'_>, source: &str, omit: Option<&Range<usize>>, out: &mut String) {
+        let span = node.range();
+        if let Some(skip) = omit {
+            if skip.start <= span.start && span.end <= skip.end {
+                return;
+            }
+            if node.kind() == SyntaxKind::Text && span.start < skip.end && skip.start < span.end {
+                out.push_str(&source[span.start..skip.start.max(span.start)]);
+                out.push_str(&source[skip.end.min(span.end)..span.end]);
+                return;
+            }
+        }
+        if let Some(text) = literal_piece(node, source) {
+            out.push_str(&text);
+        } else {
+            for child in node.children() {
+                collect(&child, source, omit, out);
+            }
+        }
+    }
+    let mut text = String::new();
+    collect(
+        &LinkedNode::new(parsed.root()),
+        parsed.text(),
+        omit.as_ref(),
+        &mut text,
+    );
+    text
 }
 
 fn finish_checked(
     source: &str,
     mut patches: Vec<SourcePatch>,
-    link_span: Option<Range<usize>>,
+    link: Option<LinkCheck>,
 ) -> Result<EditOutput, EngineError> {
-    if let Some(span) = &link_span {
+    if let Some(LinkCheck::Wrap(span) | LinkCheck::Replacement(span)) = &link {
         // Both link writers emit one patch. Its unselected right-hand text
         // can be inside the rewritten run or immediately after that run.
         let [patch] = patches.as_mut_slice() else {
@@ -1446,7 +1485,15 @@ fn finish_checked(
     }
     let parsed = Source::detached(&result);
     if !parsed.root().errors_and_warnings().0.is_empty()
-        || link_span.is_some_and(|span| !exact_link_call(&parsed, span))
+        || link.is_some_and(|check| {
+            let (span, replaced) = match check {
+                LinkCheck::Wrap(span) => (span, None),
+                LinkCheck::Replacement(span) => (span, Some(patches[0].from..patches[0].to)),
+            };
+            !exact_link_call(&parsed, span.clone())
+                || link_literals(&parsed, replaced.as_ref().map(|_| span))
+                    != link_literals(&Source::detached(source), replaced)
+        })
     {
         return Err(EngineError::new(
             weftext_messages::UiMessage::error_engine_editor_native_reparse_failed(),

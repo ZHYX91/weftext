@@ -458,6 +458,39 @@ fn visual_link_keeps_whole_certified_paragraph_breaks() {
 }
 
 #[test]
+fn link_boundaries_cannot_reinterpret_literal_marks_inside_or_outside_the_label() {
+    for source in ["a_b_c", "a*b*c", "X-123"] {
+        let link = |from, to, label: Option<&str>| {
+            run(
+                source,
+                EditIntent::SetLink {
+                    range: link_range(source, from, to),
+                    target: "B.typ".into(),
+                    text: label.map(String::from),
+                },
+            )
+        };
+        let (start, end) = if source == "X-123" { (0, 1) } else { (2, 3) };
+        assert!(link(1, if start == 0 { 5 } else { 4 }, None).is_err());
+        assert!(link(start, end, None).is_err());
+        assert!(link(start, end, Some("Q")).is_err());
+        assert!(link(end, end, Some("Q")).is_err());
+        let whole = link(0, source.len(), None).unwrap();
+        assert_eq!(whole.source, format!(r#"#link("B.typ")[{source}]"#));
+        assert!(
+            insert_native_link(
+                source,
+                &source_hash(source),
+                end,
+                "https://example.org",
+                "Q"
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn wrapping_plain_labels_does_not_create_headings_or_lists() {
     for (label, escaped) in [
         ("= 价格", r"\= 价格"),
