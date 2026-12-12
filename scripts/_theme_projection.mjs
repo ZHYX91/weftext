@@ -10,7 +10,7 @@ import { createdDocument } from "./_creation_result.mjs";
 export async function checkThemeProjection({ cli, out, browser, origin, checkPaper }) {
     const root = path.join(out, "library"), data = path.join(out, "state");
     const hash = bytes => createHash("sha256").update(bytes).digest("hex");
-    const results = { cliHash: hash(await readFile(cli)), cases: [], httpErrors: [] };
+    const results = { cliHash: hash(await readFile(cli)), cases: [], expectedHttpStates: [], httpErrors: [], failedRequests: [] };
     const serve = async (args, run) => {
         const child = spawnServe(cli, ["--data-dir", data, ...args], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
         try {
@@ -52,15 +52,42 @@ export async function checkThemeProjection({ cli, out, browser, origin, checkPap
             const errors = [];
             page.setDefaultTimeout(15000);
             page.on("pageerror", error => errors.push(error.message));
+            // The fixture grants document read/write only. Hosted Office discovery
+            // therefore returns the scoped unavailable response, never a bare 404.
+            const expected = new WeakMap();
+            page.on("response", response => {
+                if (response.status() < 400) return;
+                const request = response.request();
+                const event = { hosted, method: request.method(), path: new URL(response.url()).pathname, status: response.status() };
+                if (expected.has(request)) results.expectedHttpStates.push({ ...event, ...expected.get(request) });
+                else results.httpErrors.push(event);
+            });
+            page.on("requestfailed", request => {
+                results.failedRequests.push({
+                    hosted, method: request.method(), path: new URL(request.url()).pathname,
+                    reason: request.failure()?.errorText,
+                });
+            });
             // Keep Vite's private cache and forward only the owned API and font requests.
             await page.route(origin + "/{api,fonts}/**", async route => {
-                const url = new URL(route.request().url());
-                const response = await route.fetch({
-                    url: base + url.pathname + url.search,
-                    headers: { ...route.request().headers(), origin: base },
-                });
-                if (!response.ok()) results.httpErrors.push([url.pathname, response.status()]);
-                await route.fulfill({ response });
+                const request = route.request();
+                const url = new URL(request.url());
+                try {
+                    const response = await route.fetch({
+                        url: base + url.pathname + url.search, maxRedirects: 0,
+                        headers: { ...request.headers(), origin: base },
+                    });
+                    if (hosted && request.method() === "GET" && response.status() === 404
+                        && request.url() === origin + "/api/hosted/office/legacy-capabilities") {
+                        const error = (await response.json().catch(() => null))?.error;
+                        if (error?.code === "unavailable" && error.explanation?.key === "error.api.hosted.contentUnavailable")
+                            expected.set(request, { code: error.code, explanationKey: error.explanation.key });
+                    }
+                    await route.fulfill({ response });
+                } catch {
+                    errors.push("Proxy failed: " + request.method() + " " + url.pathname);
+                    await route.abort().catch(() => {});
+                }
             });
             if (hosted) {
                 await page.goto(origin + "/hosted.html");
@@ -90,8 +117,10 @@ export async function checkThemeProjection({ cli, out, browser, origin, checkPap
                     await page.screenshot({ path: path.join(out, "paper-" + results.cases.length + ".png") });
                 }
             }
-            assert.deepEqual(errors, []);
+            await page.waitForLoadState("networkidle");
             await page.close();
+            assert.deepEqual({ httpErrors: results.httpErrors, failedRequests: results.failedRequests, errors },
+                { httpErrors: [], failedRequests: [], errors: [] });
         });
     }
     assert.equal(await readFile(note.file, "utf8"), note.source);
