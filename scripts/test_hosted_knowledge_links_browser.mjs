@@ -23,16 +23,19 @@ function qualifyCompilerErrors() {
   const unfinished = [];
   for (const failed of attempts) {
     const {error,route,session,serial,input} = failed;
-    if (route === 'close' || failed.ok) continue;
+    if (failed.ok) continue;
+    // A newer draft cannot validate a malformed reply or an unobserved
+    // request. HTTP and transport errors are checked separately.
+    if (failed.status === 200 || !error) {
+      unfinished.push(failed);
+      continue;
+    }
+    if (route === 'close') continue;
     // A close must race the response. Closing after a failure cannot excuse it.
     // An overlapping compile already in flight is not evidence of a retry.
     const sameSession = attempts.filter(next => next.client === failed.client && next.session === session && next.start > failed.start && next.ok);
     const replacement = sameSession.find(next => next.route === route && next.serial > serial);
     const closed = sameSession.find(next => next.route === 'close' && next.start < failed.end);
-    if (!error) {
-      if (!replacement && !closed) unfinished.push(failed);
-      continue;
-    }
     if (!(error.status === 429 && error.code === 'busy' ||
       route === 'editor/render' && error.status === 409 && error.code === 'stale_draft')) continue;
     const retry = sameSession.find(next => next.start > failed.end && next.route === route && next.input === input);
@@ -73,7 +76,7 @@ function observeFailures(target) {
           ? body.serial === request.serial && body.sourceHash === sha(request.source)
           : body.ok === true && (attempt.route === 'preview' ? typeof body.html === 'string'
             : body.serial === request.serial && body.source === request.source));
-      }).catch(() => {}));
+      }).catch(() => { attempt.invalidResponse = true; }));
     }
     if (reply.status() < 400) return;
     const entry = {client,path:new URL(reply.url()).pathname,status:reply.status()};
@@ -1116,7 +1119,7 @@ try {
   });
   assert.deepEqual(result.unexpectedHttp, []);
   assert.deepEqual(result.unexpectedConsole, []);
-  assert.deepEqual(result.unfinished, [], 'Unfinished compilation of a current input');
+  assert.deepEqual(result.unfinished, [], 'Missing or invalid compiler or close response');
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
 finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }
