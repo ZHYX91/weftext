@@ -1198,15 +1198,28 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
                 if (!outgoing && previewBacklink) {
                     const result = snapshot, basis = snapshotBasis;
                     const preview = action(uiMessage("common.previewSourceAtSide"), async () => {
-                        const accepts = () => !disposed && preview.isConnected && !row.hidden && snapshot === result
-                            && sameKnowledgeBasis(basis, host.context());
+                        // Even a brief hide and reopen ends the originating view.
+                        // Let the read finish so its temporary session is released.
+                        let retired = false;
+                        const visibility = new MutationObserver(() => { retired = true; });
+                        const accepts = () => {
+                            if (visibility.takeRecords().length) retired = true;
+                            return !disposed && !retired && preview.isConnected && !preview.closest("[hidden],[inert]")
+                                && snapshot === result && sameKnowledgeBasis(basis, host.context());
+                        };
                         if (!accepts()) return;
                         const owner = nodeIdentity(entry.source), occurrence = entry.occurrence;
                         const targetKey = basis && `${basis.workspaceId}/${basis.nodeId}`;
                         const hash = result?.graph?.edges.find(edge => !edge.derived && !edge.fieldId
                             && edge.authorSource === owner && edge.source === owner && edge.target === targetKey
                             && edge.range?.utf16From === occurrence.utf16From && edge.range?.utf16To === occurrence.utf16To)?.sourceHash;
-                        await previewBacklink(entry.source, occurrence, hash, preview, accepts);
+                        for (let parent: HTMLElement | null = preview; parent; parent = parent.parentElement)
+                            visibility.observe(parent, { attributeFilter: ["hidden", "inert"] });
+                        try {
+                            await previewBacklink(entry.source, occurrence, hash, preview, accepts);
+                        } finally {
+                            visibility.disconnect();
+                        }
                     });
                     controls.append(preview);
                 }

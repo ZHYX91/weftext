@@ -65,6 +65,7 @@ try {
       ] },
     };
     let context = { ...owner }, held, next = null;
+    let resumePreview;
     const selected = [], notices = [], navigated = [], previews = [];
     let localReads = 0, showGrouped = false;
     const naturalDigest = crypto.subtle.digest.bind(crypto.subtle);
@@ -80,6 +81,10 @@ try {
       previewBacklink: async (ref, occurrence, sourceHash, trigger, accepts) => {
         previews.push({ nodeId: ref.nodeId, target: occurrence.target, sourceHash: sourceHash ?? null,
           exactGraphHash: sourceHash === digest, matchesTrigger: trigger === document.activeElement, accepts: accepts() });
+        if (previews.length === 1) {
+          await new Promise(resolve => { resumePreview = resolve; });
+          previews[0].afterReopen = accepts();
+        }
       },
       notify: () => notices.push(context.sessionId), selectSource: (from, to) => selected.push({ session: context.sessionId, from, to }),
       prepare: async () => { throw Error("Unexpected write"); }, commit: async () => { throw Error("Unexpected write"); },
@@ -122,6 +127,12 @@ try {
       reopenLocal() { context = { ...owner }; return panel.refresh(); },
       groupBacklinks() { showGrouped = true; return panel.refresh(); },
       previewCalls() { return previews; },
+      reopenDuringPreview() {
+        const parent = document.querySelector("#knowledge");
+        parent.inert = true;
+        parent.inert = false;
+        resumePreview();
+      },
       revokeHosted() { hostedContext = null; hosted.clear(); },
     };
     await panel.refresh();
@@ -248,6 +259,8 @@ try {
   assert.equal(verified.nodeId, "c");
   assert.equal(verified.target, "weftext-node://w/a#again");
   assert.equal(verified.exactGraphHash && verified.matchesTrigger && verified.accepts, true);
+  await page.evaluate(() => window.fixture.reopenDuringPreview());
+  assert.equal((await page.evaluate(() => window.fixture.previewCalls()))[0].afterReopen, false);
   await nativeInput.fill("只在已获权引用中展示");
   assert.equal(await local.locator(".knowledge-backlink-source:visible").count(), 0, "source excerpts do not expand the ordinary link search");
   await local.getByRole("button", { name: "清除链接筛选", exact: true }).click();

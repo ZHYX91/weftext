@@ -171,6 +171,35 @@ try {
         return {page,requests,hold,idle,click,visible,home,backToA,finish};
     }
 
+    // Closing the last view from the ribbon releases the editor. Explicitly
+    // opening an empty side is still useful as a drop target.
+    {
+        const f = await fixture({tree:true,properties:true});
+        const {page} = f;
+        const editor = page.locator('.mode-source .cm-content');
+        const right = page.locator('.workspace-dock-right');
+        const toggle = page.locator('[data-toggle-side="right"]');
+        const properties = await workspaceCommand(page,'knowledge','属性');
+        await right.getByRole('textbox',{name:'Property A',exact:true}).waitFor();
+        assert.ok(await editor.evaluate(el=>!!el.closest('[inert]')));
+        await properties.click();
+        await f.idle();
+        assert.ok(await right.isHidden(),'the last hidden property view must dismiss the drawer');
+        assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+        assert.ok(await editor.evaluate(el=>!el.closest('[inert]')));
+        await editor.click();
+        await page.keyboard.type('available');
+        assert.ok((await editor.innerText()).includes('available'));
+        await page.locator('.workspace-ribbon [role="tab"][data-tab="view"]').click();
+        await toggle.click();
+        await right.locator('.workspace-dock-empty').waitFor();
+        assert.ok(await editor.evaluate(el=>!!el.closest('[inert]')));
+        await page.keyboard.press('Escape');
+        assert.ok(await right.isHidden());
+        assert.ok(await editor.evaluate(el=>!el.closest('[inert]')));
+        await f.finish();
+    }
+
     // Keyboard navigation publishes only after the drawer has stopped
     // blocking the editor. A rejected or superseded open leaves the tree alone.
     {
@@ -451,6 +480,13 @@ try {
         await openGroups('链接与批注');
         await page.locator('.inspector-overlay-close').click();
         await openGroups('属性');
+        await workspaceCommand(page,'knowledge','属性');
+        await page.locator('#workspace-view-data').waitFor({state:'hidden'});
+        assert.ok(await page.locator('#workspace-view-knowledge').isVisible());
+        assert.ok(await page.locator('.content').evaluate(el=>el.inert));
+        await workspaceCommand(page,'knowledge','链接与批注');
+        await page.locator('.workspace-dock-right').waitFor({state:'hidden'});
+        assert.ok(await page.locator('.content').evaluate(el=>!el.inert));
         await f.finish();
     }
 

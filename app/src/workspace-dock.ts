@@ -228,7 +228,11 @@ export class WorkspaceDock {
             || active instanceof HTMLElement && active.closest<HTMLElement>("[data-dock-tab]")?.dataset.dockTab === id
             || !!location && location.group.active === id && this.groups.get(location.group.id)?.header.contains(active) === true
             || this.menu?.dataset.dockView === id && this.menu.contains(active);
-        this.update(hideDockView(this.state, id));
+        const next = hideDockView(this.state, id);
+        // Only hiding the drawer's last view dismisses it. An empty side
+        // can still be opened explicitly as a destination for moved views.
+        const dismiss = location && location.side === this.drawer && next[location.side].length === 0;
+        this.update(next, dismiss ? null : undefined);
         if (focused) this.focusFirst();
     }
     move(id: string, target: DockMoveTarget): void {
