@@ -60,7 +60,9 @@ pub struct SyncIdentity {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SyncBundle {
+    #[serde(deserialize_with = "super::unique_entries")]
     pub manifests: BTreeMap<String, Manifest>,
+    #[serde(deserialize_with = "super::unique_entries")]
     pub blobs: BTreeMap<String, Vec<u8>>,
 }
 

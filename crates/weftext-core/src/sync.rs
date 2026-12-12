@@ -56,6 +56,34 @@ const MAX_BLOBS: usize = 20_000;
 #[path = "sync/revision_tests.rs"]
 mod revision_tests;
 
+// A later blob, path or revision must never replace a previous value while
+// decoding the original record. Inspect keys before allocating the next value.
+fn unique_entries<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, T>, D::Error> {
+    struct Entries<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Entries<T> {
+        type Value = BTreeMap<String, T>;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("unique sync entries")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut entries = BTreeMap::new();
+            while let Some(key) = map.next_key::<String>()? {
+                let std::collections::btree_map::Entry::Vacant(entry) = entries.entry(key) else {
+                    return Err(serde::de::Error::custom("duplicate sync entry"));
+                };
+                entry.insert(map.next_value()?);
+            }
+            Ok(entries)
+        }
+    }
+    deserializer.deserialize_map(Entries(std::marker::PhantomData))
+}
+
 /// Only ordinary content roles can cross the replica boundary. In particular,
 /// there is no job, approval, credential, actor policy, or private draft role.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -84,9 +112,11 @@ pub struct ObjectState {
     pub parent: Option<ObjectKey>,
     pub name: String,
     pub retired: bool,
+    #[serde(deserialize_with = "unique_entries")]
     pub files: BTreeMap<String, String>,
     /// Portable content revisions are distinct from local ReadBasis tokens and
     /// from the enclosing multi-file conflict-unit revision.
+    #[serde(deserialize_with = "unique_entries")]
     pub file_revisions: BTreeMap<String, String>,
 }
 

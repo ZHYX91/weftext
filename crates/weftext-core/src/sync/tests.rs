@@ -536,3 +536,36 @@ fn file_revision_cannot_rebind_other_bytes_or_other_owner() {
     );
     assert!(!graph.objects().unwrap().contains_key(&f.other));
 }
+
+#[test]
+fn repeated_sync_entries_cannot_replace_an_original_image_or_revision() {
+    let mut f = Fixture::new();
+    let change = f.change(f.node.clone(), &[], "original");
+    let manifest = f.manifest(&[], vec![change]);
+    let publication = replica::SyncPublication {
+        root: "test".into(),
+        identity: SyncIdentity {
+            workspace_id: f.workspace.clone(),
+            genesis: manifest.id().unwrap(),
+        },
+        manifest,
+        blobs: f.blobs,
+        locations: vec![],
+    };
+    let original = serde_json::to_string(&publication).unwrap();
+    serde_json::from_str::<replica::SyncPublication>(&original).unwrap();
+    for (field, key, value) in [
+        ("blobs", hash(b"original"), "[0]"),
+        ("files", "Note.typ".into(), "\"other\""),
+        ("fileRevisions", "Note.typ".into(), "\"other\""),
+    ] {
+        let prefix = format!("\"{field}\":{{");
+        let repeated = original.replacen(&prefix, &format!("{prefix}\"{key}\":{value},"), 1);
+        let error = serde_json::from_str::<replica::SyncPublication>(&repeated).unwrap_err();
+        assert!(error.to_string().contains("duplicate sync entry"));
+    }
+    assert!(
+        serde_json::from_str::<SyncBundle>(r#"{"manifests":{},"blobs":{"a":[0],"\u0061":[1]}}"#)
+            .is_err()
+    );
+}

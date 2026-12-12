@@ -34,6 +34,7 @@ pub(crate) struct SyncApplication {
     pub expected_versions: Vec<Dependency>,
     #[serde(default)]
     pub selection: BTreeSet<ObjectKey>,
+    #[serde(deserialize_with = "super::unique_entries")]
     pub blobs: BTreeMap<String, Vec<u8>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub semantic_evidence: Option<super::revalidation_writer::FrozenSemanticEvidence>,

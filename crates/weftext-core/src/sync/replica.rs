@@ -55,6 +55,7 @@ pub(crate) struct SyncPublication {
     pub root: String,
     pub identity: SyncIdentity,
     pub manifest: Manifest,
+    #[serde(deserialize_with = "super::unique_entries")]
     pub blobs: BTreeMap<String, Vec<u8>>,
     /// Private physical locators, never part of the portable manifest.
     pub locations: Vec<(ObjectKey, String)>,
