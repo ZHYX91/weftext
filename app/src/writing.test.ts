@@ -55,10 +55,10 @@ class Buffer implements WritingBuffer {
   redo(): void { redo({ state: this.state, dispatch: transaction => { this.state = transaction.state; this.generation++; this.emit("source"); } }); }
   composition(value: boolean): void { this.composing = value; this.emit("composition"); }
 }
-function harness(source: string, request?: WritingHost["request"]) {
+function harness(source: string, request?: WritingHost["request"], onPersonalInput?: WritingHost["onPersonalInput"]) {
   const editor = new Buffer(source); let serial = 0; editor.observe(event => { if (event.kind === "source") serial++; });
   const calls: WritingRequest[] = [], recoveries: string[] = [];
-  const controller = new WritingController({ editor, basis: () => ({ sessionId: "session", source: editor.source, serial }), editable: () => true, debounceMs: 60000, onPendingSource: draft => recoveries.push(draft), request: async intent => { calls.push(intent); if (request) return request(intent); if (intent.intent.kind !== "replaceLiteral") throw new Error("test transform unavailable"); return result(intent.source, intent.intent.range.utf16From, intent.intent.range.utf16To, intent.intent.text); } });
+  const controller = new WritingController({ editor, basis: () => ({ sessionId: "session", source: editor.source, serial }), editable: () => true, debounceMs: 60000, onPersonalInput, onPendingSource: draft => recoveries.push(draft), request: async intent => { calls.push(intent); if (request) return request(intent); if (intent.intent.kind !== "replaceLiteral") throw new Error("test transform unavailable"); return result(intent.source, intent.intent.range.utf16From, intent.intent.range.utf16To, intent.intent.text); } });
   controller.installMap(map(source), source, serial);
   return { editor, controller, calls, recoveries, serial: () => serial };
 }
@@ -341,6 +341,27 @@ async function delayedTitle(options: { preview?: boolean; fail?: boolean } = {})
   await started;
   return { ...h, command, release, range: writingRange("甲", 0, 1) };
 }
+
+test("formatting immediately retires the focused textarea while its replacement render is pending", async () => {
+  const fixture = textareaFixture(), source = "甲乙", range = writingRange(source, 0, 2);
+  const { controller, editor } = harness(source, async () => {
+    const next = "#strong[甲乙]", after = map(next, 8, 10);
+    return { source: next, sourceHash: after.sourceHash, map: after, selection: { from: 8, to: 10 },
+      patches: [{ ...range, expected: source, insert: next }] };
+  });
+  try {
+    const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]);
+    input.setSelectionRange(0, 2); input.focus();
+    await controller.execute({ kind: "setInline", range, format: "strong" });
+    assert.equal(editor.source, "#strong[甲乙]"); assert.equal(input.readOnly, true);
+    input.focus();
+    const change = Object.assign(new Event("beforeinput", { cancelable: true }), { inputType: "insertText", data: "续" });
+    input.dispatchEvent(change);
+    assert.equal(change.defaultPrevented, true); assert.equal(controller.activeRange, null);
+    assert.equal(controller.state.error, null); assert.equal(controller.pendingText, null);
+    await controller.undo(); assert.equal(editor.source, source);
+  } finally { controller.dispose(); fixture.restore(); }
+});
 
 test("a late structural response retires independently of the waiting literal flush", async () => {
   const { editor, controller, command, range, release, calls } = await delayedTitle();
@@ -819,6 +840,44 @@ test("rapid IME commits retain each boundary before the timer and while earlier 
   }
 });
 
+test("ordinary input before IME remains independently undoable across debounce, cancellation and an in-flight reply", async () => {
+  for (const mode of ["debounced", "in flight", "cancelled"]) {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const fixture = textareaFixture(), { editor, controller, calls } = harness("甲", async request => {
+      assert.equal(request.intent.kind, "replaceLiteral"); await gate;
+      return result(request.source, 0, request.source.length, request.intent.text);
+    });
+    const buffer: WritingBuffer = editor, apply = buffer.applyPatches.bind(editor);
+    const events: unknown[] = [];
+    buffer.applyPatches = (...args) => { events.push([args[3], args[4]]); apply(...args); };
+    try {
+      const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+      input.type("甲A");
+      const writing = mode === "in flight" ? controller.flush() : undefined;
+      input.dispatchEvent(new Event("compositionstart")); input.type("甲Azhong");
+      release();
+      if (writing) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(editor.source, "甲A"); assert.equal(input.value, "甲Azhong");
+        assert.equal(controller.state.composing, true); assert.equal(input.readOnly, false);
+      }
+      input.type(mode === "cancelled" ? "甲A" : "甲A中");
+      input.dispatchEvent(new Event("compositionend"));
+      await Promise.all([writing, controller.flush()]);
+      const composed = mode !== "cancelled";
+      assert.deepEqual(calls.map(call => call.source), composed ? ["甲", "甲A"] : ["甲"]);
+      assert.deepEqual(events, composed ? [["input.type", false], ["input.compose", true]] : [["input.type", false]]);
+      assert.equal(undoDepth(editor.state), composed ? 2 : 1);
+      assert.equal(editor.source, composed ? "甲A中" : "甲A");
+      if (composed) { await controller.undo(); assert.equal(editor.source, "甲A"); }
+      await controller.undo(); assert.equal(editor.source, "甲");
+      await controller.redo(); assert.equal(editor.source, "甲A");
+      if (composed) { await controller.redo(); assert.equal(editor.source, "甲A中"); }
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
 test("a plain trailing Enter followed by IME keeps the complete paragraph writable before or after dispatch", async () => {
   for (const dispatched of [false, true]) {
     let release!: () => void;
@@ -1124,23 +1183,49 @@ test("a retired session admits only its exact settled literal and preserves Undo
   controller.dispose();
 });
 
-test("local retirement transfers only the typed fragment into the original editor's personal input", () => {
-  const fixture = textareaFixture(), { controller, editor } = harness("他人原稿");
-  try {
-    const buffer: WritingBuffer = editor, apply = buffer.applyPatches.bind(editor);
-    let personal: string | undefined;
-    buffer.applyPatches = (...args) => { personal = args[5]?.text; apply(...args); };
-    const input = fixture.input();
-    controller.bindLiteral(input, controller.map!.literalRegions[0]);
-    input.focus();
-    input.setSelectionRange(4, 4);
-    input.dispatchEvent(Object.assign(new Event("beforeinput"), { inputType: "insertText", data: "本人补字" }));
-    input.value += "本人补字";
-    input.dispatchEvent(Object.assign(new Event("input"), { inputType: "insertText", data: "本人补字" }));
-    controller.settleRetiredInput("session");
-    assert.equal(editor.source, "他人原稿本人补字");
-    assert.equal(personal, "本人补字");
-  } finally { controller.dispose(); fixture.restore(); }
+test("ordinary and retired recovery acknowledge only the exact personal fragment after successful installation", async () => {
+  for (const retired of [false, true]) {
+    let complete!: (value: WritingResult) => void;
+    const personal: { id: string; text: string; revision: number }[] = [];
+    const fixture = textareaFixture(), source = "他人原稿";
+    const { controller, editor } = harness(source, () => new Promise(resolve => { complete = resolve; }),
+      (id, text, revision) => personal.push({ id, text, revision }));
+    try {
+      const input = fixture.input();
+      controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+      const type = (data: string) => {
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.dispatchEvent(Object.assign(new Event("beforeinput"), { inputType: "insertText", data }));
+        input.value += data;
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.dispatchEvent(Object.assign(new Event("input"), { inputType: "insertText", data }));
+      };
+      if (!retired) {
+        type("\n\n");
+        const pending = controller.flush();
+        type("本人补字");
+        const reply = result(source, source.length, source.length, "\n\n");
+        reply.map = map(reply.source, 0, source.length);
+        complete(reply);
+        await assert.rejects(pending, { message: uiTextValue(message("writingState.intermediateInputWrittenLaterRetained")) });
+      } else type("本人补字");
+      const expected = personal.at(-1)!;
+      assert.equal(expected.text, retired ? "本人补字" : "\n\n本人补字");
+      const buffer: WritingBuffer = editor, apply = buffer.applyPatches.bind(editor);
+      let fail = true;
+      buffer.applyPatches = (...args) => {
+        assert.equal(args[3], "input.recovery"); assert.deepEqual(args[5], expected);
+        if (fail) throw new Error("write failed");
+        apply(...args);
+      };
+      const settle = async () => retired ? controller.settleRetiredInput("session") : controller.settleForSessionChange();
+      await assert.rejects(settle(), /write failed/);
+      assert.equal(personal.at(-1), expected); assert.equal(controller.recoverySource(), source + expected.text);
+      fail = false; await settle();
+      assert.equal(editor.source, source + expected.text);
+      assert.deepEqual(personal.at(-1), { ...expected, text: "" });
+    } finally { controller.dispose(); fixture.restore(); }
+  }
 });
 
 test("retired paragraph input preserves native CRLF gaps and the endnotes boundary", () => {
