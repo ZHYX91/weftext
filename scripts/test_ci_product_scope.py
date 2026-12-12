@@ -88,6 +88,16 @@ class ScopeTests(unittest.TestCase):
         self.assertIn('Windows product gate was not run', reason)
         reader.assert_called_once_with('a' * 40, 'b' * 40)
 
+    def test_hosted_knowledge_navigation_options_share_one_explicit_candidate_entry(self):
+        checks = [check for check in browser.CHECKS if check.script == 'test_hosted_knowledge_links_browser.mjs']
+        self.assertEqual(len(checks), 1)
+        check, = checks
+        self.assertIs(check.mode, browser.CANDIDATE)
+        self.assertEqual(check.required_arguments, ('CLI', 'NEW_OUTPUT'))
+        self.assertEqual(check.required_environment, ('WEFTEXT_PYTHON',))
+        self.assertEqual(check.options, ('--only-search-preview', '--only-media-navigation'))
+        self.assertNotIn(check, browser.load_browser_registry(scope.ROOT).default_checks)
+
     def test_scope_tracks_a_new_default_check_from_the_same_registry(self):
         with tempfile.TemporaryDirectory(prefix='browser-registry-') as directory:
             root = Path(directory)

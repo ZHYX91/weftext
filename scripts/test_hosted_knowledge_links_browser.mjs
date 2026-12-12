@@ -18,6 +18,9 @@ await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const httpErrors = [], errorReads = [], consoleLocations = [];
 const interrupted = new WeakSet(), closing = new Set();
+const revokedClosures = new WeakSet();
+let readerDisabled = false;
+let revokedDraft;
 function interrupt(route) { interrupted.add(route.request()); return route.abort(); }
 function observeFailures(target) {
   target.on('request', request => {
@@ -27,10 +30,19 @@ function observeFailures(target) {
     if (reply.status() < 400) return;
     const entry = {path:new URL(reply.url()).pathname,status:reply.status()};
     const route = entry.path.replace(/^\/api\/hosted\//,'');
+    const disabledReader = readerDisabled && entry.status === 401
+      && reply.request().headers().authorization === 'Bearer ' + fixture.tokens.reader;
+    if (disabledReader && route === 'close') {
+      // The revoked reader cannot read a close receipt. Chromium may also
+      // cancel the response body once the shell drops the disabled session.
+      revokedClosures.add(reply.request());
+      entry.reason = 'close after reader revocation';
+    }
     const retiring = route.startsWith('editor/') && closing.has(reply.request().postDataJSON().sessionId);
     httpErrors.push(entry);
     errorReads.push(reply.json().then(body => {
       entry.code = body.error?.code;
+      if (disabledReader && route === 'me' && entry.code === 'authentication') entry.reason = 'reader revoked during modal preview';
       if (entry.status === 404 && entry.code === 'unavailable' && route === 'office/legacy-capabilities') entry.reason = 'optional Office capability';
       if (entry.status === 404 && entry.code === 'unavailable' && route === 'media/resolve' && mediaOnly) entry.reason = 'hidden media fixture';
       if (entry.status === 429 && entry.code === 'busy' && ['preview','editor/render','editor/map'].includes(route)) entry.reason = 'compiler busy';
@@ -39,7 +51,13 @@ function observeFailures(target) {
     }).catch(() => {}));
   });
   target.on('requestfailed', request => {
-    httpErrors.push({path:new URL(request.url()).pathname,failure:request.failure()?.errorText,reason:interrupted.has(request) ? 'injected interruption' : undefined});
+    const failure = request.failure()?.errorText;
+    const retiredRender = revokedDraft && target === page && request.url().endsWith('/api/hosted/editor/render')
+      && request.postDataJSON()?.sessionId === revokedDraft && closing.has(revokedDraft);
+    const reason = interrupted.has(request) ? 'injected interruption'
+      : retiredRender && failure === 'net::ERR_ABORTED' ? 'render cancelled for the revoked and closed draft'
+      : revokedClosures.has(request) && failure === 'net::ERR_ABORTED' ? 'revoked close body discarded' : undefined;
+    httpErrors.push({path:new URL(request.url()).pathname,failure,reason});
   });
   target.on('console', message => {
     if (message.type() !== 'error') return;
@@ -569,12 +587,25 @@ async function checkLateRestore(target) {
   await target.keyboard.insertText('\n\n正文恢复滚动'.repeat(50));
   await sourceIdle(target);
   const scroller = target.locator('#source .cm-scroller');
+  const position = () => scroller.evaluate(element => {
+    const top = element.getBoundingClientRect().top;
+    const first = [...element.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].find(line =>
+      line.getBoundingClientRect().bottom > top && line.getBoundingClientRect().height > 0);
+    return { scrollTop:element.scrollTop, width:element.clientWidth, height:element.clientHeight,
+      first:first?.textContent, offset:first && first.getBoundingClientRect().top-top,
+      focused:document.activeElement === element.querySelector('.cm-content') };
+  });
   await scroller.evaluate(element => element.scrollTop = 230);
+  await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  result.sourceScroll = {before:await position()};
   await author('Other', target);
   await target.locator('#documents').getByRole('button',{name:'Shared',exact:true}).click();
-  await target.waitForFunction(() => document.querySelector('#title').textContent === 'Shared' &&
-    document.activeElement === document.querySelector('#source .cm-content') &&
-    Math.abs(document.querySelector('#source .cm-scroller').scrollTop - 230) < 10);
+  try {
+    await target.waitForFunction(expected => document.querySelector('#title').textContent === 'Shared' &&
+      document.activeElement === document.querySelector('#source .cm-content') &&
+      Math.abs(document.querySelector('#source .cm-scroller').scrollTop - expected) < 10, result.sourceScroll.before.scrollTop);
+  } finally { result.sourceScroll.after = await position(); }
+  assert.ok(result.sourceScroll.before.scrollTop > 100);
   const before = await editorState(target);
   await author('Other', target);
   const delayed = held('**/api/hosted/editor/render', {predicate: request => request.postDataJSON()?.source === before.source});
@@ -693,6 +724,39 @@ async function checkSourceLocation(target) {
   await waitSource(original,'Shared',target);
   assert.equal(await savedSource('Shared'),original);
   await passed('Changed diagnostic and graph sources keep the draft and report skipped ranges. Late notices yield to a newer preview');
+  for (const move of ['search', 'caret', 'unchanged']) {
+    await author('Other',target);
+    const scan = await readLinks(target);
+    const edge = scan.graph.edges.find(edge => edge.source === fixture.refs.Shared.slice('weftext-node://'.length)
+      && edge.target === scan.graph.root && edge.relation === '正文链接');
+    assert.equal(edge.sourceHash,sha(original));
+    const close = held('**/api/hosted/close',{predicate:request => request.postDataJSON()?.sessionId === scan.basis.sessionId});
+    await target.route(close.pattern,close.handler);
+    await graphSource(edge.relation);
+    await close.observed;
+    await target.waitForFunction(() => document.querySelector('#title').textContent === 'Shared' &&
+      document.activeElement === document.querySelector('#source .cm-content'));
+    if (move === 'search') await target.locator('#term').focus();
+    if (move === 'caret') {
+      await target.keyboard.press('ControlOrMeta+Home');
+      await target.keyboard.press('ArrowRight');
+    }
+    const position = await editorState(target);
+    const delivered = response(target,reply => reply.url().endsWith('/api/hosted/close') && reply.request().postDataJSON()?.sessionId === scan.basis.sessionId);
+    await release(close,target);
+    assert.equal((await delivered).status(),200);
+    if (move === 'unchanged') {
+      await target.waitForFunction(range => {
+        const selection = document.querySelector('#source .cm-content').cmTile.root.view.state.selection.main;
+        return selection.from === range.utf16From && selection.to === range.utf16To;
+      },edge.range);
+    } else {
+      await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(await editorState(target),position);
+      assert.ok(await (move === 'search' ? target.locator('#term') : editor).evaluate(el => document.activeElement === el));
+    }
+  }
+  await passed('A matching graph source preserves later search focus and caret movement during a held close, and still selects the exact range without intervention');
 }
 async function checkSearchPreview(target) {
   await policy(users => {
@@ -848,10 +912,37 @@ try {
 
   await author(); await readLinks(); const late = held('**/api/hosted/knowledge-links/convert'); await page.route(late.pattern, late.handler); const row = authoredRow(reference); await row.getByLabel('链接地址形式：' + reference, { exact: true }).selectOption('relative'); await row.getByRole('button', { name: '转换此链接', exact: true }).click(); const lateOriginal = await late.observed; await page.locator('#source .cm-content').press('ControlOrMeta+End'); await page.keyboard.insertText('\nLATER_LINK_INPUT'); await page.locator('#source .cm-content').press('ControlOrMeta+z'); await waitSource(fixture.sources.Shared); await release(late); assert.equal((await draft()).source, fixture.sources.Shared); await workspaceCommand(page, 'knowledge', '知识链接'); await panel().waitFor({ state: 'visible' }); assert.ok(await panel().getByRole('heading', { name: '出链', exact: true }).count() === 0); assert.notEqual(lateOriginal.body.patch.after, fixture.sources.Shared); await passed('a delayed real native conversion proposal cannot apply after input/equal-source Undo ABA; original source and current Undo history remain authoritative');
 
-  let armed = false; const arm = reply => { if (reply.url().endsWith('/api/hosted/knowledge-links/read') && reply.status() === 200) armed = true; }; page.on('response', arm); const revokedMe = held('**/api/hosted/me', { before: true, predicate: () => armed }); await page.route(revokedMe.pattern, revokedMe.handler); await readLinksAction(); await revokedMe.observed; await page.locator('#source .cm-content').press('ControlOrMeta+End'); await page.keyboard.insertText('\nDURING_HELD_ME'); await policy(users => { delete users.alice.grants.Other.fields; }); await release(revokedMe); page.off('response', arm); await page.waitForFunction(() => !document.querySelector('#source .cm-content')); assert.equal(await panel().isHidden(), true); assert.equal(await panel().evaluate(host => host.hidden), true); await page.reload(); await ready(); await author();
+  let armed = false;
+  const arm = reply => { if (reply.url().endsWith('/api/hosted/knowledge-links/read') && reply.status() === 200) armed = true; };
+  page.on('response', arm);
+  const revokedMe = held('**/api/hosted/me', { before: true, predicate: () => armed });
+  await page.route(revokedMe.pattern, revokedMe.handler);
+  const scanBeforeRevoke = response(page,reply => reply.url().endsWith('/api/hosted/knowledge-links/read') && reply.status() === 200);
+  await readLinksAction();
+  await revokedMe.observed;
+  revokedDraft = (await scanBeforeRevoke).request().postDataJSON().sessionId;
+  await page.locator('#source .cm-content').press('ControlOrMeta+End');
+  await page.keyboard.insertText('\nDURING_HELD_ME');
+  await policy(users => { delete users.alice.grants.Other.fields; });
+  await release(revokedMe);
+  page.off('response', arm);
+  await page.waitForFunction(() => !document.querySelector('#source .cm-content'));
+  assert.equal(await panel().isHidden(), true);
+  assert.equal(await panel().evaluate(host => host.hidden), true);
+  await page.reload();
+  revokedDraft = undefined;
+  await ready(); await author();
   armed = false; page.on('response', arm); const oldActorMe = held('**/api/hosted/me', { predicate: () => armed }); await page.route(oldActorMe.pattern, oldActorMe.handler); await readLinksAction(); await oldActorMe.observed; await connected(page, 'reader'); await author(); await release(oldActorMe); page.off('response', arm); assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('weftext-hosted-identity')).actor), 'reader'); assert.equal(await page.locator('#title').textContent(), 'Shared'); assert.equal(await page.locator('#save').isDisabled(), true); await workspaceCommand(page, 'knowledge', '知识链接'); await panel().waitFor({ state: 'visible' }); assert.equal(await panel().getByRole('heading', { name: '出链', exact: true }).count(), 0); await page.screenshot({ path: path.join(out, 'success-actor-links.png'), fullPage: true }); await passed('held me checks actual identity revocation despite changed input and clears old graph; an old-actor me/scan reply cannot refill or clear a newly opened reader view');
-  await readLinks(); const modalRevoke = held('**/api/hosted/me', {before:true, statuses:[401,410]}); await page.route(modalRevoke.pattern,modalRevoke.handler); await readLinksAction(); await modalRevoke.observed;
+  await readLinks();
+  armed = false;
+  page.on('response', arm);
+  const modalRevoke = held('**/api/hosted/me', {before:true, statuses:[401,410], predicate:() => armed});
+  await page.route(modalRevoke.pattern,modalRevoke.handler);
+  await readLinksAction();
+  await modalRevoke.observed;
+  page.off('response', arm);
   await panel().getByRole('region',{name:'关系诊断',exact:true}).getByRole('button',{name:/^忽略该笔记中指向同一地址的问题/}).first().click(); await page.getByRole('dialog',{name:'个人关系规则预览',exact:true}).waitFor();
+  readerDisabled = true;
   await policy(users=>{users.reader.enabled=false;}); await release(modalRevoke); await page.getByRole('button',{name:'连接',exact:true}).waitFor(); assert.equal(await page.getByRole('dialog',{name:'个人关系规则预览',exact:true}).count(),0); await passed('revoking the actor while a personal-rule preview is open removes its protected titles, scope and controls without saving a rule');
 
   await connected(observer, 'alice'); await author('Shared', observer);
@@ -883,6 +974,7 @@ try {
 
   const grantReader = users => { users.reader.enabled = true; users.reader.grants.Other = {read:true,write:false}; };
   const revokeReaderSource = users => { delete users.reader.grants.Other; };
+  readerDisabled = false;
   await policy(grantReader); await connected(page, 'reader'); await author(); await readLinks();
   await backlinkPreview(page).click(); const readerSide = sourceSide(page); await readerSide.waitFor();
   const renderedSide = await readerSide.elementHandle();
@@ -916,10 +1008,8 @@ try {
   result.unexpectedHttp = httpErrors.filter(entry => !entry.reason);
   result.unexpectedConsole = result.consoleErrors.filter((message,index) => !message.startsWith('Failed to load resource:') ||
     !(consoleLocations[index] === '/favicon.ico' && message.includes('404') || httpErrors.some(entry => entry.path === consoleLocations[index] && entry.reason)));
-  if (searchOnly || mediaOnly) {
-    assert.deepEqual(result.unexpectedHttp, []);
-    assert.deepEqual(result.unexpectedConsole, []);
-  }
+  assert.deepEqual(result.unexpectedHttp, []);
+  assert.deepEqual(result.unexpectedConsole, []);
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
 finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }

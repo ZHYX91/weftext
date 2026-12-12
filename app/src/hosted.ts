@@ -728,7 +728,8 @@ const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJs
     notify: status,
     captureLocation: () => {
         const action = actionVersion, notice = statusRevision;
-        return () => actionVersion === action && statusRevision === notice;
+        const current = source.captureLocation();
+        return () => actionVersion === action && statusRevision === notice && current();
     },
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
@@ -825,6 +826,22 @@ let structureDocuments: {
     resource: string;
     title: string;
 }[] = [];
+function structureInputCurrent() {
+    const selected = doc, epoch = requestEpoch, audience = sessionAudience(), baseId = selected?.baseId;
+    const text = source.value, serial = source.serial, inputId = source.authorInputId, paused = source.pausedSession;
+    return () => doc === selected && requestEpoch === epoch && sessionAudienceCurrent(audience)
+        && selected?.baseId === baseId && source.pausedSession === paused && !source.composing
+        && source.serial === serial && source.authorInputId === inputId && source.value === text;
+}
+function retireStructureWriter(selected: Doc) {
+    retiredStructureSessions.add(selected.sessionId);
+    retiredStructureSources.add(selected.resource);
+    clearTimeout(draftTimer);
+    clearNodeNavigation();
+    compareRequired = true;
+    knowledgeAuthorChanged();
+    controls();
+}
 const structures = new HostedStructure(el("structure"), requestJson, {
     protect: async (intent, phase) => {
         const epoch = requestEpoch, selected = doc;
@@ -840,40 +857,34 @@ const structures = new HostedStructure(el("structure"), requestJson, {
                     return;
                 throw new UiError(uiMessage("hostedShell.structureSessionPaused"));
             }
-            const ref = await requestJson<{
-                resource: string;
-                reference: string;
-            }>("navigation/ref", { sessionId: selected.sessionId }, { policy: "scoped" });
-            if (epoch !== requestEpoch || doc !== selected)
+            // flush() keeps visual writers mounted. Both remote waits must
+            // still belong to this exact input, even after an edit and undo.
+            const current = structureInputCurrent(), before = draft;
+            const reference = await readDocumentReference(selected);
+            if (!current() || draft !== before || draft.pending || history.hasPending(selected.resource))
                 throw new UiError(uiMessage("hostedShell.bodySessionChangedDuringCheck"));
-            draft = bindHostedDraftReference(draft, ref.reference);
+            const protectedDraft = draft = bindHostedDraftReference(draft, reference);
             retain();
-            await persistHostedDraft(selected);
-            if (epoch !== requestEpoch || doc !== selected)
+            const revision = await persistHostedDraft(selected);
+            if (!current() || draft !== protectedDraft || draft.pending || history.hasPending(selected.resource)
+                || acknowledgedHostedInput(selected) !== revision)
                 throw new UiError(uiMessage("hostedShell.draftProtectionUserOrObjectChanged"));
             retain();
             if (phase === "commit" && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
-                retiredStructureSessions.add(selected.sessionId);
-                retiredStructureSources.add(selected.resource);
-                clearTimeout(draftTimer);
-                clearNodeNavigation();
                 source.pauseSession();
-                knowledgeAuthorChanged();
-                compareRequired = true;
-                controls();
+                retireStructureWriter(selected);
             }
         }
     },
     changed: async (receipt, intent) => {
         const epoch = requestEpoch;
-        if (doc && draft && intent.source === doc.resource && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
-            retiredStructureSessions.add(doc.sessionId);
-            retiredStructureSources.add(doc.resource);
+        if (doc && draft && !source.pausedSession && intent.source === doc.resource && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
+            // The server has already committed (e.g. an original-operation
+            // lookup). Fence old I/O even if the visual writer cannot detach.
+            const selected = doc;
+            retireStructureWriter(selected);
             retain();
-            clearTimeout(draftTimer);
             source.pauseSession();
-            knowledgeAuthorChanged();
-            compareRequired = true;
             controls();
         }
         await list();
@@ -897,21 +908,22 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
     }
     const epoch = requestEpoch, audience = sessionAudience(), selected = doc;
     await source.flush();
-    if (epoch !== requestEpoch || audience.credential !== token)
+    if (epoch !== requestEpoch || doc !== selected || !sessionAudienceCurrent(audience))
         return;
+    const current = structureInputCurrent();
     retain();
     const expected = `weftext-node://${result.nodeRef.workspaceId}/${result.nodeRef.nodeId}`;
     const original = selected?.resource === intent.source && draft ? { ...draft, source: source.value } : intent.source ? cached(intent.source) : undefined;
     const fresh = await requestJson<Doc>("open", { resource: result.resource }, { policy: "scoped" });
     let adopted = false;
     try {
-        if (epoch !== requestEpoch || doc !== selected)
+        if (!current())
             return;
         const reference = await readDocumentReference(fresh);
-        if (epoch !== requestEpoch || doc !== selected || reference !== expected)
+        if (!current() || reference !== expected)
             throw new UiError(uiMessage("hostedShell.structureNewLocationEligibilityChanged"));
         await retain();
-        if (epoch !== requestEpoch || doc !== selected)
+        if (!current())
             return;
         if (original?.reference === expected) {
             const retained = selected?.resource === intent.source && draft ? { ...draft, source: source.value } : original;

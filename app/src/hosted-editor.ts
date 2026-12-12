@@ -120,6 +120,7 @@ export class HostedEditor {
     private restoredView?: HostedScrollPosition & {
         current(): boolean;
         focusInput?(): void;
+        appliedFocus?: number;
         resource: string;
     };
     private readonly personalInput = new HostedEditorPersonalInput(() => this.queryHost?.personalInputChanged?.(), error => this.error(error));
@@ -168,6 +169,15 @@ export class HostedEditor {
         from: number;
         to: number;
     } | undefined { return this.editor?.selection; }
+    captureLocation(): () => boolean {
+        const editor = this.editor, selection = editor?.view.state.selection;
+        const focus = this.queryHost?.focusRevision?.(), restore = this.restoredView;
+        return () => {
+            const current = this.queryHost?.focusRevision?.();
+            return this.editor === editor && editor?.view.state.selection === selection
+                && (current === focus || current === restore?.appliedFocus);
+        };
+    }
     get pausedSession(): boolean { return this.paused; }
     get composing(): boolean { return !!this.editor?.composing || !!this.writing?.state.composing; }
     personalInputRecords() {
@@ -226,6 +236,12 @@ export class HostedEditor {
     }
     commands(insertQuery?: () => Promise<void>): EverydayCommand[] { return everydayWritingCommands(this.writing, !this.blocked && !this.paused && this.mode !== "read" && !this.composing, insertQuery); }
     pauseSession(): void {
+        if (this.paused)
+            return;
+        // A delayed structure receipt can arrive without a preceding protect
+        // in this page. Never invalidate the visual recovery basis mid-input.
+        this.writing?.assertCloseReady();
+        this.writing?.detachSettledInputs();
         clearTimeout(this.timer);
         this.generation++;
         this.paused = true;
@@ -651,6 +667,9 @@ export class HostedEditor {
                     restored.focusInput?.();
                     if (["source", "styled"].includes(this.mode))
                         editor.view.focus();
+                    // A pending source jump may accept this view's normal focus
+                    // restoration, but never a subsequent change of focus.
+                    restored.appliedFocus = this.queryHost?.focusRevision?.();
                     this.flow.scrollTop = restored.scroll;
                     editor.view.scrollDOM.scrollTop = restored.sourceScroll;
                     scrollHost.scrollTop = restored.surfaceScrollTop;

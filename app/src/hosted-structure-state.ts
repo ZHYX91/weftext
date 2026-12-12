@@ -1,4 +1,4 @@
-import { locale, uiDisplayParameter } from "./ui-locale";
+import { locale, parseUiMessage, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import type { DataSchema, NativeValue } from "./data-panel";
 export type StructureKind = "create" | "rename" | "move" | "trash" | "restore" | "copy" | "template";
@@ -32,9 +32,19 @@ export interface StructureSlot {
     };
     captureStatus?: "available" | "unavailable";
 }
+type StructureText = string | { key: string; params: object };
+/** Session storage and structuredClone preserve the wire data, not UI brands. */
+export function structureText(value: StructureText): UiText {
+    if (typeof value === "string")
+        return value;
+    const message = parseUiMessage(value);
+    if (!message)
+        throw new UiError(uiMessage("hostedStructureState.exactPlanPreviewMissing"));
+    return message;
+}
 export interface StructureTemplate {
     id: string;
-    title: string;
+    title: StructureText;
     source?: string;
     builtin?: boolean;
     status: "ready" | "unavailable";
@@ -81,10 +91,10 @@ export interface StructureReceipt {
     status: string;
     planId?: string | null;
     preview?: {
-        summary?: string | string[];
+        summary?: StructureText | StructureText[];
         losses?: {
             code?: string;
-            message: string;
+            message: StructureText;
         }[];
         [key: string]: unknown;
     };
@@ -159,7 +169,7 @@ export function decodeStructureCatalog(value: StructureCatalog): StructureCatalo
             throw new Error("结构目标没有封闭且有界的命名授权。");
     }
     for (const item of value.templates)
-        if (!item.id || typeof item.title !== "string" || !["ready", "unavailable"].includes(item.status))
+        if (!item.id || (typeof item.title !== "string" && !(item.builtin === true && parseUiMessage(item.title))) || !["ready", "unavailable"].includes(item.status))
             throw new UiError(uiMessage("hostedStructureState.templateDescriptionUnavailable"));
     return structuredClone(value);
 }
@@ -228,6 +238,12 @@ export function structureReceipt(request: StructureRequest, incoming: StructureR
         throw new UiError(uiMessage("hostedStructureState.originalFactsChanged"));
     if (incoming.commitAllowed && (incoming.status !== "prepared" || !incoming.planId || !incoming.preview))
         throw new UiError(uiMessage("hostedStructureState.exactPlanPreviewMissing"));
+    const summary = incoming.preview?.summary;
+    if (summary !== undefined)
+        for (const line of Array.isArray(summary) ? summary : [summary])
+            structureText(line);
+    for (const loss of incoming.preview?.losses ?? [])
+        structureText(loss.message);
     // Current authorization filtering replaces every old preview and locator.
     return structuredClone(incoming);
 }

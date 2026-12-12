@@ -1,8 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canCommitStructure, clearStructureCapture, decodeStructureCatalog, decodeStructureDraft, freezeStructureRequest, initialStructureDraft, structureEnded, structureInput, structureReceipt, structureSelectors, type StructureCatalog, type StructureDraft, type StructureReceipt } from "./hosted-structure-state";
+import { canCommitStructure, clearStructureCapture, decodeStructureCatalog, decodeStructureDraft, freezeStructureRequest, initialStructureDraft, structureEnded, structureInput, structureReceipt, structureSelectors, structureText, type StructureCatalog, type StructureDraft, type StructureReceipt } from "./hosted-structure-state";
+import { uiTextValue } from "./ui-locale";
 
 const catalog: StructureCatalog = { scope: "configuredAuthorizedStructure", coverage: "complete", sources: [{ resource: "source", title: "Original", actions: ["rename", "move", "trash", "restore", "copy", "template"], status: "ready" }], slots: [{ resource: "slot", title: "Destination", namePolicy: {kind: "fixed", name:"Fixed"}, parent: "approved-parent", create: true, receive: true, status: "ready", types: ["tasks/task"], capture: { roleRef: "schema-fixture", semanticDigest: "a".repeat(64), types: [{ id: "tasks/task", fields: [{ id: "tasks/status", required: true }], requires: [], conflicts: [] }], fields: [{ id: "tasks/status", key: "status", shape: { kind: "enum", values: ["open", "done"], open: false }, nullable: false }], definitions: {}, aliases: {} } }], templates: [{ id: "native-note", title: "Native", builtin: true, status: "ready" }] };
+
+test("structure decodes builtin titles and stored plan messages without interpreting author titles", () => {
+  const title = {key:"error.api.hostedStructure.nativeNoteTemplateTitle",params:{}};
+  const template = {...catalog.templates[0], title};
+  const decoded = decodeStructureCatalog({...catalog, templates:[template]});
+  assert.ok(uiTextValue(structureText(decoded.templates[0].title)).length > 0);
+  assert.notEqual(uiTextValue(structureText(decoded.templates[0].title)), "[object Object]");
+  assert.throws(() => decodeStructureCatalog({...catalog,templates:[{...template,builtin:false}]}));
+  assert.throws(() => decodeStructureCatalog({...catalog,templates:[{...template,title:{...title,params:{bad:"value"}}}]}));
+  const draft = prepared(), summary = {key:"error.api.hostedStructure.planSummary",params:{}};
+  draft.pending!.receipt!.preview = {summary, losses:[{message:summary}]};
+  const stored = decodeStructureDraft(JSON.stringify(draft));
+  const restored = stored.pending!.receipt!.preview!.summary!;
+  assert.ok(!Array.isArray(restored));
+  assert.notEqual(uiTextValue(structureText(restored)), "[object Object]");
+  assert.equal(uiTextValue(structureText(JSON.stringify(title))),JSON.stringify(title));
+  assert.throws(() => decodeStructureDraft(JSON.stringify(draft).replace(summary.key, "invalid.plan")));
+});
 
 test("unique-child policy is explicit and cannot authorize a receive action", () => {
   const unique: StructureCatalog = {...catalog,slots:[{...catalog.slots[0],receive:false,namePolicy:{kind:"uniqueChildren",prefix:"fragment-",maxMembers:2}}]};

@@ -15,7 +15,7 @@ await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const remaining = process.argv.includes('--remaining');
 const first = process.argv.includes('--first'); assert.ok(!(remaining && first), 'Choose one run scope');
-const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), runScope: remaining ? 'remaining five groups, fresh owned fixture; first five recorded separately' : first ? 'first five groups, fresh owned fixture; remaining five recorded separately' : 'all ten groups', cases: [], pageErrors: [], consoleErrors: [], completed: false };
+const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), runScope: remaining ? 'remaining groups, fresh owned fixture' : first ? 'first groups, fresh owned fixture' : 'all structure groups', cases: [], pageErrors: [], consoleErrors: [], completed: false };
 
 let fixture, server, browser, page, observer, base, stderr = '', localCalls = 0; const routeErrors = [], holders = [];
 async function start() {
@@ -48,6 +48,43 @@ function held(pattern, { before = false, statuses = [200], predicate = () => tru
 async function release(holder, target = page) { holder.release(); await holder.finished; await target.unroute(holder.pattern, holder.handler); }
 async function passed(message) { result.cases.push(message); await writeFile(path.join(out, 'progress.json'), stringifyServeJson(result, 2)); console.log(message); }
 async function restart() { fixture.config.bind = new URL(base).host; fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stopServe(server); server = null; server = await start(); }
+async function lateVisualInput(stage, marker, plan) {
+  await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor();
+  await workspaceMode(page, 'V04 可视写作');
+  const input = page.getByRole('textbox', { name: '编辑段落文字', exact: true }).last();
+  const before = await input.inputValue();
+  let commits = 0, qualifying = false;
+  const observe = request => {
+    if (request.url().endsWith('/api/hosted/navigation/ref')) qualifying = true;
+    if (request.url().endsWith('/api/hosted/structure/commit')) commits++;
+  };
+  page.on('request', observe);
+  const gate = held('**/api/hosted/' + stage, { predicate: () => qualifying });
+  await page.route(gate.pattern, gate.handler);
+  await click('确认提交原结构计划');
+  const cut = await gate.observed;
+  assert.ok(!cut.error);
+  if (stage === 'draft') {
+    assert.equal(cut.body.status, 'inputAcknowledged');
+    assert.equal(cut.body.inputRevision, cut.request.inputRevision);
+    assert.equal(cut.request.source, (await cache('draft', 'Other')).source);
+  }
+  await input.fill(before + marker);
+  const pending = (await cache('draft', 'Other')).source;
+  assert.ok(pending.includes(marker));
+  await release(gate);
+  await page.waitForFunction(() => [...document.querySelectorAll('#structure button')].some(b => b.textContent === '查询原结构操作' && !b.disabled));
+  page.off('request', observe);
+  assert.equal(commits, 0);
+  assert.equal(await input.inputValue(), before + marker);
+  assert.equal((await cache('draft', 'Other')).source, pending);
+  assert.equal((await cache('structure')).pending.receipt.status, 'prepared');
+  assert.equal((await cache('structure')).pending.request.operationId, plan.operationId);
+  await workspaceMode(page, 'V01 源码');
+  await waitSource(pending, 'Other');
+  assert.equal((await page.locator('#source .cm-line').allTextContents()).join('\n'), pending);
+  assert.equal(await savedSource('Other'), fixture.sources.Other);
+}
 try {
   fixture = await prepareHostedFixture(python, exe, out, 'structure'); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, observer] = await Promise.all([browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage()), browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage())]);
@@ -68,12 +105,23 @@ try {
   await author(); await configure('copy', { source: 'Shared', destination: 'CopyTree' }); await field('明确选取的获权引用输入').selectOption(['Other']); await prepare(); assert.deepEqual((await cache('structure')).pending.request.inputs, ['Other']); await commit(); const copied = await savedSource('CopyTree'); assert.ok(!copied.includes('ORIGINAL_PERSONAL_DRAFT')); assert.equal(await savedSource('Shared'), fixture.sources.Shared); const copyDoc = await api('open', { resource: 'CopyTree' }); const copyRef = await api('navigation/ref', { sessionId: copyDoc.sessionId }); assert.notEqual(copyRef.reference, fixture.refs.Shared); await api('close', { sessionId: copyDoc.sessionId }); await ended(); await passed('copy carries only explicitly selected independently readable inputs and frozen saved tree, allocates a distinct stable Node, and leaves the original saved source and private Draft untouched');
 
   await configure('create', { destination: 'Late' }); await field('明确选取的获权引用输入').selectOption([]); await field('新笔记正文').fill('HELD_ORIGINAL'); const later = held('**/api/hosted/structure/prepare'); await page.route(later.pattern, later.handler); await click('准备原结构操作'); const actualLater = await later.observed; await field('新笔记正文').fill('LATER_FORM_INPUT'); await field('新笔记正文').fill('HELD_ORIGINAL'); const aba = await cache('structure'); assert.equal(aba.pending.request.capture.body, 'HELD_ORIGINAL'); assert.ok(aba.revision > aba.pending.revision); await release(later); assert.equal(await page.getByRole('button', { name: '确认提交原结构计划', exact: true }).isDisabled(), true); assert.equal((await recover()).operationId, actualLater.request.operationId); await click('结束未安装的原结构操作'); await page.locator('#structure').getByText('状态：cancelled', { exact: true }).waitFor(); await ended(); await passed('held prepare and equal-text ABA preserve later input and original request but disable old-plan commit; explicit settlement cancels the same uninstalled operation');
-  } else { const request = { resource: 'Created', operationId: crypto.randomUUID(), kind: 'create', destination: 'Created', capture: { body: '后五组独立reader fixture', types: ['tasks/task'], fields: { 'tasks/status': { kind: 'text', value: 'done' } } } }; const plan = await api('structure/prepare', request); await api('structure/commit', { resource: request.resource, operationId: request.operationId, planId: plan.planId, acceptLosses: false }); await click('刷新获权结构目录'); }
+  } else {
+    const form = (await api('structure')).slots.find(slot => slot.resource === 'Created').capture;
+    const request = { resource: 'Created', operationId: crypto.randomUUID(), kind: 'create', destination: 'Created', capture: { formBasis: {schemaRef: form.roleRef, semanticDigest: form.semanticDigest}, body: '独立 reader fixture', types: ['tasks/task'], fields: { 'tasks/status': { kind: 'text', value: 'done' } } } };
+    const plan = await api('structure/prepare', request);
+    await api('structure/commit', { resource: request.resource, operationId: request.operationId, planId: plan.planId, acceptLosses: false });
+    await click('刷新获权结构目录');
+  }
 
   if (!first) {
-  await author('Other'); const dirtyOther = await appendSource('\nOTHER_UNSAVED_DRAFT_D', 'Other'); await configure('rename', { source: 'Other', destination: 'Renamed' }); await prepare();
+  await author('Other'); await appendSource('\nOTHER_UNSAVED_DRAFT_D\n\n原有段落', 'Other'); await configure('rename', { source: 'Other', destination: 'Renamed' }); const renamePlan = await prepare();
+  assert.ok(!(await page.locator('#structure').innerText()).includes('[object Object]'));
+  await field('接受原结构计划列出的损失').check();
+  await lateVisualInput('navigation/ref', '资格核对期间补字', renamePlan);
+  await lateVisualInput('draft', '保稿期间继续写作', renamePlan);
+  await passed('new visual typing during reference qualification or after a real Draft ACK preserves editor and cache, prevents the stale commit and leaves the same prepared operation available');
   await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor(); const oldRender = held('**/api/hosted/editor/render', { statuses: [200], predicate: body => body?.source?.includes('RENDER_RETIRE_E') }), oldMap = held('**/api/hosted/editor/map', { before: true, statuses: [404, 410], predicate: body => body?.source?.includes('RENDER_RETIRE_E') }); await page.route(oldRender.pattern, oldRender.handler); await page.route(oldMap.pattern, oldMap.handler); const e = await appendSource('\nRENDER_RETIRE_E', 'Other'); const [, oldMapRequest] = await Promise.all([oldRender.observed, oldMap.observed]);
-  const renameCommit = held('**/api/hosted/structure/commit'); await page.route(renameCommit.pattern, renameCommit.handler); await field('接受原结构计划列出的损失').check(); await click('确认提交原结构计划'); const renamed = await renameCommit.observed; assert.equal(renamed.body.status, 'committed'); const f = await appendSource('\nAFTER_MOVE_INPUT_F', 'Other'); await release(oldRender); await api('close', { sessionId: oldMapRequest.request.sessionId }); await release(oldMap); assert.equal((await cache('draft', 'Other')).source, f); assert.equal(await page.locator('#title').textContent(), 'Other'); await release(renameCommit); await page.locator('#structure').getByText('状态：committed', { exact: true }).waitFor(); await explicitOpen('Renamed'); assert.equal((await cache('draft', 'Renamed')).source, f); assert.equal(await savedSource('Renamed'), fixture.sources.Other); await page.locator('#source .cm-content').press('ControlOrMeta+z'); const undone = (await cache('draft', 'Renamed')).source; assert.notEqual(undone, f); result.renameFocus = await page.locator('#source .cm-content').evaluate(content => ({ active: document.activeElement === content, editable: content.getAttribute('contenteditable') })); await page.locator('#source .cm-content').press('ControlOrMeta+Shift+Z'); result.renameUndo = { f, undone, afterKeyboardRedo: (await cache('draft', 'Renamed')).source }; if (result.renameUndo.afterKeyboardRedo !== f) { await page.locator('#source').getByRole('button', { name: '重做', exact: true }).click(); result.renameUndo.afterButtonRedo = (await cache('draft', 'Renamed')).source; } await waitSource(f, 'Renamed'); await waitRef(fixture.refs.Other); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Other); await page.screenshot({ path: path.join(out, 'success-renamed-draft-undo.png'), fullPage: true }); await ended(); await passed('related rename checkpoints the actor Draft, pauses old I/O, ignores a real retired-session render error and preserves postcommit F; explicit exact-Node alias open retains the same buffer and Undo/Redo');
+  const renameCommit = held('**/api/hosted/structure/commit'); await page.route(renameCommit.pattern, renameCommit.handler); assert.ok(await field('接受原结构计划列出的损失').isChecked()); await click('确认提交原结构计划'); const renamed = await renameCommit.observed; assert.equal(renamed.body.status, 'committed'); assert.equal(renamed.body.operationId, renamePlan.operationId); assert.ok(e.includes('资格核对期间补字保稿期间继续写作')); const f = await appendSource('\nAFTER_MOVE_INPUT_F', 'Other'); await release(oldRender); await api('close', { sessionId: oldMapRequest.request.sessionId }); await release(oldMap); assert.equal((await cache('draft', 'Other')).source, f); assert.equal(await page.locator('#title').textContent(), 'Other'); await release(renameCommit); await page.locator('#structure').getByText('状态：committed', { exact: true }).waitFor(); await explicitOpen('Renamed'); assert.equal((await page.locator('#source .cm-line').allTextContents()).join('\n'), f); assert.ok(f.includes('资格核对期间补字保稿期间继续写作')); assert.equal((await cache('draft', 'Renamed')).source, f); assert.equal(await savedSource('Renamed'), fixture.sources.Other); await page.locator('#source .cm-content').press('ControlOrMeta+z'); const undone = (await cache('draft', 'Renamed')).source; assert.notEqual(undone, f); result.renameFocus = await page.locator('#source .cm-content').evaluate(content => ({ active: document.activeElement === content, editable: content.getAttribute('contenteditable') })); await page.locator('#source .cm-content').press('ControlOrMeta+Shift+Z'); result.renameUndo = { f, undone, afterKeyboardRedo: (await cache('draft', 'Renamed')).source }; if (result.renameUndo.afterKeyboardRedo !== f) { await page.locator('#source').getByRole('button', { name: '重做', exact: true }).click(); result.renameUndo.afterButtonRedo = (await cache('draft', 'Renamed')).source; } await waitSource(f, 'Renamed'); await waitRef(fixture.refs.Other); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Other); await page.screenshot({ path: path.join(out, 'success-renamed-draft-undo.png'), fullPage: true }); await ended(); await passed('related rename checkpoints the actor Draft, pauses old I/O, ignores a real retired-session render error and preserves postcommit F; explicit exact-Node alias open retains the same buffer and Undo/Redo');
 
   await configure('move', { source: 'Shared', destination: 'Moved' }); await prepare(); await commit(); assert.equal(await page.locator('#title').textContent(), 'Renamed'); assert.equal((await cache('draft', 'Renamed')).source, f); await explicitOpen('Moved'); assert.equal((await cache('draft', 'Moved')).source, origin); await waitRef(fixture.refs.Shared); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Shared); await ended();
   await configure('trash', { source: 'Moved' }); await prepare(); const trashed = await commit(); assert.equal(trashed.result.canOpen, false); assert.equal(trashed.result.status, 'trash'); const trashedDraft = (await cache('draft', 'Moved')).source; await ended(); await configure('restore', { source: 'Moved', destination: 'Restored' }); await field('原回收操作编号').fill(trashed.operationId); await prepare(); await commit(); await explicitOpen('Restored'); assert.equal((await cache('draft', 'Restored')).source, trashedDraft); assert.equal(await savedSource('Restored'), fixture.sources.Shared); await waitRef(fixture.refs.Shared); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Shared); await ended(); await passed('unrelated move keeps the open document usable; current trash preserves its Draft and original public receipt, and explicit restore from a paused unavailable source retains stable identity and personal text without an invalid old-session write');

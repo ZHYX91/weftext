@@ -1,9 +1,9 @@
 import type { HostedJsonRequest } from "./hosted-request-lifecycle";
-import { uiDisplayParameter } from "./ui-locale";
+import { joinUiText, uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { action, nativeFormControls, emptyNativeValue, fieldsForTypes, formatNativeValue, typeConflicts, ui, valueEditor } from "./data-panel";
 import { hostedCachePrefix } from "./hosted-state";
-import { canCommitStructure, clearStructureCapture, decodeStructureCatalog, decodeStructureDraft, freezeStructureRequest, initialStructureDraft, structureEnded, structureInput, structureReceipt, structureSelectors, type StructureCatalog, type StructureDraft, type StructureKind, type StructureReceipt, type StructureRequest } from "./hosted-structure-state";
+import { canCommitStructure, clearStructureCapture, decodeStructureCatalog, decodeStructureDraft, freezeStructureRequest, initialStructureDraft, structureEnded, structureInput, structureReceipt, structureSelectors, structureText, type StructureCatalog, type StructureDraft, type StructureKind, type StructureReceipt, type StructureRequest } from "./hosted-structure-state";
 export interface HostedStructureHost {
     protect(request: StructureRequest, phase: "prepare" | "commit"): Promise<void>;
     changed(receipt: StructureReceipt, request: StructureRequest): void | Promise<void>;
@@ -115,7 +115,7 @@ export class HostedStructure {
         this.catalog = value;
         this.options(this.source, value.sources.map(item => [item.resource, () => `${uiTextValue(item.title)}${uiTextValue(item.status === "unavailable" ? uiMessage("hostedStructure.restoreReceiptRequiredSuffix") : "")}`]), this.draft.source);
         this.options(this.destination, value.slots.map(item => [item.resource, () => `${uiTextValue(item.title)} · ${uiTextValue(item.parentTitle ?? item.parent)} / ${uiTextValue(item.namePolicy.kind === "fixed" ? item.namePolicy.name : item.namePolicy.prefix + "…")}${uiTextValue(item.status === "unavailable" ? uiMessage("hostedStructure.unavailableSuffix") : "")}`]), this.draft.destination);
-        this.options(this.template, value.templates.map(item => [item.id, () => `${uiTextValue(item.title)}${uiTextValue(item.status === "unavailable" ? uiMessage("hostedStructure.unavailableSuffix") : "")}`]), this.draft.template);
+        this.options(this.template, value.templates.map(item => [item.id, joinUiText([structureText(item.title), item.status === "unavailable" ? uiMessage("hostedStructure.unavailableSuffix") : ""])]), this.draft.template);
         setUiText(this.coverage, value.coverage === "partial" ? uiMessage("hostedStructure.partialCatalog") : uiMessage("hostedStructure.completeCatalog"));
         this.render();
     }
@@ -357,9 +357,9 @@ export class HostedStructure {
         card.append(ui("h3", "", uiMessage("hostedStructure.originalTitle")), ui("p", "", `${pending.request.kind} · ${pending.request.resource} · ${pending.request.operationId}`), ui("p", "", displayMessage("hostedStructure.operationStatus", { p0: uiDisplayParameter(receipt?.status ?? "unknown") })));
         const summary = receipt?.preview?.summary;
         if (summary)
-            card.append(ui("pre", "", Array.isArray(summary) ? summary.join("\n") : summary));
+            card.append(ui("pre", "", joinUiText((Array.isArray(summary) ? summary : [summary]).map(structureText), "\n")));
         for (const loss of receipt?.preview?.losses ?? [])
-            card.append(ui("p", "hint", () => `${uiTextValue(loss.code ?? uiMessage("hostedStructure.lossFallbackTitle"))}：${uiTextValue(loss.message)}`));
+            card.append(ui("p", "hint", joinUiText([loss.code ?? uiMessage("hostedStructure.lossFallbackTitle"), structureText(loss.message)], "：")));
         const accepted = ui("input");
         accepted.type = "checkbox";
         accepted.checked = pending.commit?.acceptLosses ?? pending.acceptLosses;
