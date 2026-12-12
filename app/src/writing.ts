@@ -395,7 +395,7 @@ interface LiteralInput {
     recoveryOnly?: {
         basis: MapBasis;
         range: WritingRange;
-        prefix: string;
+        gaps?: { prefix: string; suffix: string };
     };
 }
 interface InputBinding {
@@ -405,6 +405,21 @@ interface InputBinding {
     valid: boolean;
 }
 export function utf8Offset(source: string, utf16: number): number { return new TextEncoder().encode(source.slice(0, utf16)).length; }
+/** Match body_block_insertion on both sides, including a trailing endnotes call. */
+function bodyGaps(source: string, at: number) {
+    const newline = source.includes("\r\n") ? "\r\n" : "\n";
+    const gap = (start: number, step: number) => {
+        if (start < 0 || start >= source.length) return "";
+        let missing = 2;
+        for (let i = start; missing && i >= 0 && i < source.length; i += step) {
+            if (source[i] === "\r") continue;
+            if (source[i] !== "\n") break;
+            missing--;
+        }
+        return newline.repeat(missing);
+    };
+    return { prefix: gap(at - 1, -1), suffix: gap(at, 1) };
+}
 /** Mirrors the native literal codec, including periods at numbered-list starts. */
 export function encodeWritingLiteral(text: string): string {
     let encoded = "";
@@ -1066,8 +1081,8 @@ export class WritingController {
                 const proposal = this.recoverySource();
                 if (!active || !recovery || proposal == null || !this.unchanged(recovery.basis) || !exactWritingRange(recovery.basis.source, recovery.range))
                     throw failure;
-                const { range, prefix, basis } = recovery;
-                const insert = literalRecoveryRaw(range.raw, prefix + active.acceptedText, prefix + active.text);
+                const { range, basis } = recovery;
+                const insert = proposal.slice(range.utf16From, proposal.length - (basis.source.length - range.utf16To));
                 this.installRecovery(active, basis, range, insert, proposal);
             }
             this.detachSettledInputs();
@@ -1185,10 +1200,11 @@ export class WritingController {
     recoverySource(): string | null {
         const active = this.active;
         if (active?.recoveryOnly) {
-            const { basis, range, prefix } = active.recoveryOnly;
+            const { basis, range, gaps } = active.recoveryOnly;
             if (!this.unchanged(basis) || !exactWritingRange(basis.source, range))
                 return null;
-            const encoded = literalRecoveryRaw(range.raw, prefix + active.acceptedText, prefix + active.text, active.region.role === "tableCell");
+            const encoded = gaps ? gaps.prefix + encodeWritingLiteral(active.text) + gaps.suffix
+                : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell");
             return basis.source.slice(0, range.utf16From) + encoded + basis.source.slice(range.utf16To);
         }
         if (!active || !this.unchanged(active.basis) || !exactWritingRange(active.basis.source, active.region.range))
@@ -1197,9 +1213,9 @@ export class WritingController {
             return active.basis.source;
         const range = active.region.range;
         const source = active.basis.source;
-        const prefix = active.append ? !source || source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n" : "";
+        const gaps = active.append ? bodyGaps(source, range.utf16From) : undefined;
         const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell")) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
-        return source.slice(0, range.utf16From) + prefix + encoded + source.slice(range.utf16To);
+        return source.slice(0, range.utf16From) + (gaps?.prefix ?? "") + encoded + (gaps?.suffix ?? "") + source.slice(range.utf16To);
     }
     /** A focus-preserving tool can read the caret before any select, keyup or blur. */
     private syncLiteralSelection(binding?: InputBinding): void {
@@ -1281,8 +1297,8 @@ export class WritingController {
                 if (next.length !== 1) {
                     if (active.generation !== inputGeneration && active.text !== submitted) {
                         const current = this.currentMap()!;
-                        const prefix = active.append ? !basis.source || basis.source.endsWith("\n\n") ? "" : basis.source.endsWith("\n") ? "\n" : "\n\n" : "";
-                        active.recoveryOnly = { basis: current, range: writingRange(result.source, from, end), prefix };
+                        const gaps = active.append ? bodyGaps(basis.source, active.region.range.utf16From) : undefined;
+                        active.recoveryOnly = { basis: current, range: writingRange(result.source, from, end), gaps };
                         active.basis = current;
                         // onApplied may replace an earlier proposal's persistence timer.
                         // Publish the complete latest input against the accepted source

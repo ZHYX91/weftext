@@ -828,6 +828,50 @@ test("local retirement transfers only the typed fragment into the original edito
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("retired paragraph input preserves native CRLF gaps and the endnotes boundary", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    for (const tail of ["", "#endnotes()" + newline]) {
+      for (const breaks of [0, 1, 2]) {
+        const head = '= 标题' + newline + '正文' + newline.repeat(breaks);
+        const source = head + tail, at = head.length;
+        const { controller, editor, calls } = harness(source);
+        try {
+          const slot = writingRange(source, at, at);
+          controller.installMap({ ...map(source), bodyInsertion: slot }, source, 0);
+          controller.stageLiteral(slot, "", "新增", undefined, undefined, true);
+          const expected = head + newline.repeat(2 - breaks) + "新增" + (tail ? newline.repeat(2) + tail : "");
+          assert.equal(controller.recoverySource(), expected);
+          controller.settleRetiredInput("session");
+          assert.equal(editor.source, expected);
+          editor.undo(); assert.equal(editor.source, source);
+          editor.redo(); assert.equal(editor.source, expected);
+          assert.equal(calls.length, 0);
+        } finally { controller.dispose(); }
+      }
+    }
+  }
+});
+
+test("later paragraph input does not absorb the trailing endnotes separator", async () => {
+  const head = "正文\r\n\r\n", tail = "#endnotes()\r\n", source = head + tail, at = head.length;
+  let complete!: (value: WritingResult) => void;
+  const { controller, editor } = harness(source, () => new Promise(resolve => { complete = resolve; }));
+  try {
+    const slot = writingRange(source, at, at);
+    controller.installMap({ ...map(source), bodyInsertion: slot }, source, 0);
+    controller.stageLiteral(slot, "", "甲", undefined, undefined, true);
+    const pending = controller.flush();
+    controller.stageLiteral(slot, "", "甲乙", undefined, undefined, true);
+    complete(result(source, at, at, "甲\r\n\r\n"));
+    await assert.rejects(pending, { message: uiTextValue(message("writingState.intermediateInputWrittenLaterRetained")) });
+    const expected = head + "甲乙\r\n\r\n" + tail;
+    assert.equal(controller.recoverySource(), expected);
+    await controller.settleForSessionChange();
+    assert.equal(editor.source, expected);
+    editor.undo(); assert.equal(editor.source, head + "甲\r\n\r\n" + tail);
+  } finally { controller.dispose(); }
+});
+
 test("retirement cannot apply a stale recovery range over another edit", () => {
   const { controller, editor, calls } = harness("原稿");
   controller.stageLiteral(writingRange("原稿", 0, 2), "原稿", "后续输入");
