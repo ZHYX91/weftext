@@ -501,7 +501,7 @@ fn citation_panel_links_never_nest_inside_mapped_labels() {
 fn visual_links_never_nest_even_through_formatting() {
     for source in [r#"#link("A")[甲]"#, r#"#link("A")[*甲*]"#] {
         let start = source.find('甲').unwrap();
-        let end = start + '甲'.len();
+        let end = start + '甲'.len_utf8();
         for (from, to, text) in [
             (start, end, None),
             (start, end, Some("新")),
