@@ -309,24 +309,16 @@ impl Plan {
     }
 
     fn check_save_record(&self, bytes: &[u8]) -> Result<()> {
-        if self.file_save.is_some() && bytes.len() > self.file_save_byte_limit() {
+        let is_save = matches!(self.kind.as_str(), "save" | "saveAs");
+        if is_save != self.file_save.is_some() {
+            return Err(Self::invalid_save_prefix());
+        }
+        if is_save && bytes.len() > self.file_save_byte_limit() {
             return Err(Self::oversized_save());
         }
-        // Recovery must be able to qualify the exact original Save before
-        // reading its body. Save As has no target identity until creation.
-        if self.kind == "save" && self.file_save.is_some() {
-            hosted::read_metadata_prefix(
-                &mut std::io::Cursor::new(bytes),
-                Self::SAVE_FIELDS,
-                Self::SAVE_PREFIX_LIMIT,
-            )?
-            .ok_or_else(|| {
-                CoreError::new(
-                    "privateEvidence",
-                    UiMessage::error_core_original_scope_save_plan_participants_or_receipt_invalid(
-                    ),
-                )
-            })?;
+        // Save As has no target identity until creation.
+        if self.kind == "save" {
+            self.read_matching_save_scope(&mut std::io::Cursor::new(bytes))?;
         }
         Ok(())
     }
@@ -2141,6 +2133,27 @@ mod description_tests {
         plan.identity = None;
         plan.file_save.as_mut().unwrap().session_id = fresh();
         plan.encode_for_stage().unwrap();
+    }
+
+    #[test]
+    fn save_requires_its_original_participant_on_write_and_restart() {
+        for kind in ["save", "saveAs", "createTree"] {
+            let mut plan = original_file_commit_plan();
+            plan.kind = kind.into();
+            if kind != "createTree" {
+                plan.file_save = None;
+            }
+            assert_eq!(plan.encode_for_stage().unwrap_err().code, "privateEvidence");
+            let path = format!("{}.plan.json", plan.operation_id);
+            let bytes = serde_json::to_vec(&plan).unwrap();
+            assert_eq!(
+                decode_journal_plan(Path::new(&path), &bytes)
+                    .err()
+                    .unwrap()
+                    .code,
+                "privateEvidence"
+            );
+        }
     }
 
     #[test]
