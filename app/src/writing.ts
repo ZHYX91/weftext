@@ -737,7 +737,7 @@ export class WritingController {
     }[] = [];
     private failure: Error | null = null;
     private bindings = new Set<InputBinding>();
-    private focusSelection = false;
+    private focusSelection: boolean | (() => boolean) = false;
     private closeGuards = new Set<() => boolean>();
     private closeFrozen = false;
     private closeWork = 0;
@@ -792,7 +792,7 @@ export class WritingController {
     get pendingText(): string | null { return this.state.pending ? this.active!.text : null; }
     get activeRange(): WritingRange | null { return this.active?.region.range ?? null; }
     get sourceSelection(): SourceSelection { return this.host.editor.selection; }
-    restoreNavigationFocus(): void { this.focusSelection = true; }
+    restoreNavigationFocus(current?: () => boolean): void { this.focusSelection = current ?? true; }
     async prepareCommand(): Promise<void> {
         if (this.closeFrozen) throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
         this.closeWork++;
@@ -980,10 +980,14 @@ export class WritingController {
     async undo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.active = null; this.host.editor.undo(); }); }
     async redo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.active = null; this.host.editor.redo(); }); }
     /** Rebinding a file keeps accepted and checkpointed later input in one Draft. */
-    async settleForSessionChange(): Promise<void> {
-        await this.deferUntilCompositionEnds(async () => {
+    settleForSessionChange(): Promise<void> { return this.settleInput(true); }
+    /** Snapshot the current draft without retiring a still-mounted visual writer. */
+    settleForCommand(): Promise<void> { return this.settleInput(false); }
+    private settleInput(retire: boolean): Promise<void> {
+        return this.deferUntilCompositionEnds(async () => {
             try {
                 await this.flush();
+                if (!retire) return;
             }
             catch (failure) {
                 const active = this.active, recovery = active?.recoveryOnly;
@@ -1013,15 +1017,21 @@ export class WritingController {
                 this.mapBasis = null;
                 this.failure = null;
             }
-            this.active = null;
-            for (const binding of this.bindings) {
-                binding.valid = false;
-                binding.input.readOnly = true;
-                binding.input.blur();
-            }
-            this.bindings.clear();
-            this.notify();
+            this.detachSettledInputs();
         });
+    }
+    detachSettledInputs(): void {
+        const state = this.state;
+        if (state.pending || state.composing || state.busy)
+            throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
+        this.active = null;
+        for (const binding of this.bindings) {
+            binding.valid = false;
+            binding.input.readOnly = true;
+            binding.input.blur();
+        }
+        this.bindings.clear();
+        this.notify();
     }
     deferUntilCompositionEnds(run: () => void | Promise<void>): Promise<void> {
         if (this.disposed || this.closeFrozen)
@@ -1366,7 +1376,9 @@ export class WritingController {
             requestAnimationFrame(() => {
                 if (!this.focusSelection || !input.isConnected || !this.currentMap() || !this.isSnapshotCurrent(focusSnapshot))
                     return;
+                const restore = this.focusSelection;
                 this.focusSelection = false;
+                if (typeof restore === "function" && !restore()) return;
                 const toTextOffset = (sourceAt: number): number | null => literalTextOffset(region.range.raw, region.text, sourceAt - region.range.utf16From);
                 const from = toTextOffset(selected.from), to = toTextOffset(selected.to);
                 if (from == null || to == null)

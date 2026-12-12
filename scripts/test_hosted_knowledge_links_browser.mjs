@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url), { chromium } = require(process.e
 assert.ok(python && path.isAbsolute(python), 'Use the generic absolute Python runtime');
 const exe = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]), repo = fileURLToPath(new URL('..', import.meta.url));
 const searchOnly = process.argv.includes('--only-search-preview');
+const mediaOnly = process.argv.includes('--only-media-navigation');
 await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], clipboard: 'Injected in-page recorder; no host clipboard access', completed: false };
@@ -305,14 +306,118 @@ async function checkCanvasCommands(target) {
   await target.setViewportSize(wide);
   await passed('Explicit recovery and preview expose and focus the current result without changing the draft. A held preview cannot displace the newer capture panel');
 }
+async function checkMediaNavigation(target) {
+  await connected(target, 'alice');
+  await author('Shared', target);
+  const before = await editorState(target);
+  await sourceIdle(target);
+  await workspaceMode(target, 'V05 阅读');
+  await target.locator('.hosted-inspector-header button').click();
+  const media = target.locator('#media');
+  const link = reference => target.locator(`#source .hosted-flow a[title="${reference}"]`).first();
+  const image = fixture.assets.image.resource;
+  const loaded = media.locator('.media-status').filter({hasText:/已打开 region.png 的准确版本/});
+  await link(image).click();
+  await loaded.waitFor();
+  await target.locator('.hosted-inspector-header button').click();
+  await target.setViewportSize({width:375,height:740});
+  await link(fixture.hidden).click();
+  await media.getByText(/资源.*不可用|对象.*不可用/).first().waitFor();
+  assert.equal(await media.locator('img').count(),0);
+  await target.locator('.hosted-inspector-header button').click();
+  const delayed = held('**/api/hosted/media/resolve');
+  await target.route(delayed.pattern, delayed.handler);
+  await link(image).click();
+  await delayed.observed;
+  await media.getByText(/正在独立解析获权稳定资源引用/).waitFor();
+  await workspaceCommand(target, 'home', '属性');
+  await release(delayed, target);
+  await loaded.waitFor({state:'attached'});
+  assert.ok(await target.locator('#fields').isVisible());
+  assert.ok(await media.isHidden());
+  await readLinks(target);
+  await authoredRow(image,target).getByRole('button',{name:'打开获权目标',exact:true}).click();
+  await loaded.waitFor();
+  await target.locator('.hosted-inspector-header button').click();
+  await workspaceMode(target, 'V01 源码');
+  assert.deepEqual(await editorState(target), before);
+  await passed('Native links and authorized knowledge targets expose media results and errors directly. A late resolve leaves the next panel selected');
+}
+async function checkLateRestore(target) {
+  const original = (await editorState(target)).source;
+  const editor = target.locator('#source .cm-content');
+  await editor.press('ControlOrMeta+End');
+  await target.keyboard.insertText('\n正文恢复滚动\n'.repeat(50));
+  await sourceIdle(target);
+  const scroller = target.locator('#source .cm-scroller');
+  await scroller.evaluate(element => element.scrollTop = 230);
+  await author('Other', target);
+  await target.locator('#documents').getByRole('button',{name:'Shared',exact:true}).click();
+  await target.waitForFunction(() => document.querySelector('#title').textContent === 'Shared' &&
+    document.activeElement === document.querySelector('#source .cm-content') &&
+    Math.abs(document.querySelector('#source .cm-scroller').scrollTop - 230) < 10);
+  const before = await editorState(target);
+  await author('Other', target);
+  const delayed = held('**/api/hosted/editor/render', {predicate: request => request.postDataJSON()?.source === before.source});
+  await target.route(delayed.pattern, delayed.handler);
+  await target.locator('#documents').getByRole('button',{name:'Shared',exact:true}).click();
+  assert.equal((await delayed.observed).body.source, before.source);
+  const term = target.locator('#term');
+  await term.fill('新搜索');
+  await scroller.evaluate(element => element.scrollTop = 450);
+  await release(delayed, target);
+  await target.locator('#source [role=status]').filter({hasText:'预览对应当前草稿'}).waitFor();
+  await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await term.evaluate(input => input === document.activeElement));
+  assert.ok(Math.abs(await scroller.evaluate(element => element.scrollTop) - 450) < 10);
+  assert.deepEqual(await editorState(target), before);
+  await term.clear();
+  await editor.press('ControlOrMeta+z');
+  await waitSource(original, 'Shared', target);
+  await passed('Returning to Shared while render is held respects a later move to search');
+}
+async function checkVisualContinuation(target) {
+  const original = (await editorState(target)).source;
+  await sourceIdle(target);
+  await workspaceMode(target, 'V04 可视写作');
+  const paragraph = target.getByRole('textbox',{name:'编辑段落文字',exact:true}).last();
+  await paragraph.waitFor();
+  assert.ok(await paragraph.isEditable());
+  const preview = response(target, r => r.url().endsWith('/api/hosted/preview') && r.status() !== 429);
+  await workspaceCommand(target, 'view', '预览');
+  assert.ok((await (await preview).json()).ok);
+  await target.waitForFunction(() => document.activeElement === document.querySelector('#render') && !document.querySelector('#preview').disabled);
+  assert.ok(await paragraph.isEditable(), 'Stable V04 paragraph became read-only after preview');
+  const edit = response(target, r => r.url().endsWith('/api/hosted/editor/edit'));
+  await paragraph.click();
+  await paragraph.press('ControlOrMeta+End');
+  await target.keyboard.insertText('预览后续写');
+  const reply = await edit;
+  assert.equal(reply.status(), 200);
+  const updated = (await reply.json()).source;
+  assert.ok(updated.includes('预览后续写'));
+  await waitSource(updated, 'Shared', target);
+  assert.ok(await target.locator('#render').isHidden());
+  await readLinks(target);
+  await target.locator('.hosted-inspector-header button').click();
+  assert.ok(await paragraph.isEditable(), 'Reading links retired the visual writer');
+  await workspaceCommand(target, 'home', '撤销');
+  await waitSource(original, 'Shared', target);
+  await workspaceMode(target, 'V01 源码');
+  assert.equal((await editorState(target)).source, original);
+  assert.equal(await savedSource('Shared'),fixture.sources.Shared);
+  await passed('A settled V04 preview permits continued native paragraph editing and links inspection with shared Undo and no save');
+}
 async function checkSearchPreview(target) {
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
+  await checkLateRestore(target);
   await checkOverlayLocation(target);
   await target.locator('#source .cm-content').press('ControlOrMeta+End');
   await target.keyboard.insertText('\nSEARCH_SIDE_RETAINS_CURRENT_DRAFT');
   await target.waitForFunction(() => document.querySelector('#source .cm-content').cmTile.root.view.state.doc.toString().includes('SEARCH_SIDE_RETAINS_CURRENT_DRAFT'));
   await checkCanvasCommands(target);
+  await checkVisualContinuation(target);
   const before = await editorState(target);
   const term = target.locator('#term');
   const side = target.getByRole('dialog', {name:'搜索来源 · Other',exact:true});
@@ -415,10 +520,10 @@ async function checkSearchPreview(target) {
   await passed('a source response delivered after the search audience has retired cannot put authorized-old bytes back on screen, and closes by the original session ID');
 }
 try {
-  fixture = await prepareHostedFixture(python, exe, out, 'knowledge_links'); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,cacheDir:path.join(out,'vite'),server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
+  fixture = await prepareHostedFixture(python, exe, out, mediaOnly ? 'media' : 'knowledge_links'); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,cacheDir:path.join(out,'vite'),server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, observer] = await Promise.all([browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage()), browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage())]);
   for (const target of [page, observer]) { target.setDefaultTimeout(30000); target.on('pageerror', error => result.pageErrors.push(String(error))); target.on('console', message => { if (message.type() === 'error') result.consoleErrors.push(message.text()); }); target.on('dialog', dialog => dialog.accept()); target.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/') && !pathname.startsWith('/api/hosted/')) localCalls++; }); }
-  if (!searchOnly) {
+  if (!searchOnly && !mediaOnly) {
   await connected(page, 'alice'); await author(); const reference = fixture.refs.Other + '#%E7%AB%A0', profile = await readLinks();
   assert.equal(profile.propertyReferences.scope, 'explicitAuthorizedFields'); assert.equal(profile.mentions.scope, 'nativeTitlesAndAuthorizedNameFields'); assert.equal(profile.links.incomingId.length, 1); assert.equal(profile.links.incomingPath.length, 1); assert.ok(profile.mentions.fragments.flatMap(f => f.hits).flatMap(h => h.terms).includes('山南路')); assert.ok(!profile.mentions.fragments.flatMap(f => f.hits).flatMap(h => h.terms).includes('OnlySchemaName')); assert.equal(await authoredRow(reference).getByRole('button', { name: '转换此链接', exact: true }).isDisabled(), true);
   const proposal = await convert(reference); await waitSource(proposal.patch.after); assert.equal(proposal.saved, false); assert.ok(proposal.patch.after.endsWith(fixture.sources.Shared.slice(proposal.patch.range.utf16To))); assert.ok(proposal.patch.after.includes(')[*保持显示😀文字*]')); assert.equal(await savedSource('Shared'), fixture.sources.Shared); await page.locator('#source .cm-content').press('ControlOrMeta+z'); await waitSource(fixture.sources.Shared); await page.locator('#source .cm-content').press('ControlOrMeta+Shift+Z'); await waitSource(proposal.patch.after); await page.locator('#source .cm-content').press('ControlOrMeta+z'); await waitSource(fixture.sources.Shared); await passed('authored/backlinks scan is explicitly scoped; conversion splices only the native destination preserving original display/encoding and outside bytes, uses one shared Undo/Redo and does not save');
@@ -509,7 +614,8 @@ try {
   assert.equal(await backlinkPreview(page).count(), 0);
   await passed('a source response authorized before revocation cannot reappear after the old audience retires, and cleanup uses its original temporary session');
   }
-  await checkSearchPreview(page);
+  if (mediaOnly) await checkMediaNavigation(page);
+  else await checkSearchPreview(page);
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
 finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }

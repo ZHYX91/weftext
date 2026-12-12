@@ -500,6 +500,7 @@ const source: HostedEditor = new HostedEditor(el("source"), { request: requestJs
     output: (query, result) => showOfficeQuery(query.queryId, { columns: result.columns ?? [], rowCount: result.rows.length, coverage: result.coverage }),
     modeChanged: () => { queries.authorChanged(); knowledgeAuthorChanged(); },
     beforeLocation: revealHostedCanvas,
+    focusRevision: () => focusRevision,
     showHeadingStructure: () => showHostedStructure("headings"),
     navigateReference,
     navigateResource,
@@ -954,15 +955,16 @@ function nodeNavigationMessage(reference: string, message: UiText, onlyOpen = fa
     }
 }
 async function navigateResource(reference: string) {
-    const epoch = authorizationEpoch;
+    const epoch = authorizationEpoch, activation = panelActivation.signal, original = doc;
     if (doc) {
         await source.flush();
-        if (epoch !== authorizationEpoch)
+        if (epoch !== authorizationEpoch || original !== doc || activation.aborted)
             return;
         retain();
     }
-    if (epoch === authorizationEpoch)
-        await media.openReference(reference);
+    if (!selectHostedPanel("media")) throw new UiError(uiMessage("hostedMedia.resourceUnavailable"));
+    inspectorBody.scrollTop = 0;
+    await media.openReference(reference);
 }
 async function navigateReference(reference: string) {
     if (busy)

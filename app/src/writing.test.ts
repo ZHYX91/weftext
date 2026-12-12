@@ -377,6 +377,25 @@ test("empty then retyped body and view-only selection do not create a separate u
   const depth = undoDepth(editor.state); editor.select(1, 2); assert.equal(undoDepth(editor.state), depth); await controller.undo(); assert.equal(editor.source, "内容"); controller.dispose();
 });
 
+test("command settlement keeps a visual writer live until the actual change of session", async () => {
+  const fixture = textareaFixture(), { editor, controller } = harness("原文");
+  try {
+    const input = fixture.input();
+    controller.bindLiteral(input, controller.map!.literalRegions[0]);
+    input.focus();
+    input.type("原文新字");
+    await controller.settleForCommand();
+    assert.equal(editor.source, "原文新字");
+    assert.equal(input.readOnly, false);
+    input.type("原文新字继续");
+    assert.throws(() => controller.detachSettledInputs(), UiError);
+    assert.equal(controller.pendingText, "原文新字继续");
+    await controller.settleForSessionChange();
+    assert.equal(editor.source, "原文新字继续");
+    assert.equal(input.readOnly, true);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("focused visual Undo and Redo retire old inputs so the current preview can rebuild and typing can continue", async () => {
   const fixture = textareaFixture(), { editor, controller, serial } = harness("原文");
   try {

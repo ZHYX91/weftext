@@ -27,7 +27,7 @@ function mountedHostedNavigation(qualifiedTarget = true) {
  const frames:(()=>void)[]=[],canvas={scrollTop:0},flow={scrollTop:0},inputId=crypto.randomUUID();
  const editor=(source:string)=>({source,generation:0,syntaxBasis:()=>({}),tokens(){},clearTokens(){},clearReveal(){},readOnly(_value:boolean){},
   view:{scrollDOM:{scrollTop:0},focus(){}}});
- const first=editor("original A draft 😀"),second=editor("original B draft 😀"),writing=()=>({installMap(){}}),firstWriting=writing(),secondWriting=writing();
+ const first=editor("original A draft 😀"),second=editor("original B draft 😀"),writing=()=>({installMap(){},detachSettledInputs(){}}),firstWriting=writing(),secondWriting=writing();
  const context=vm.createContext({queryBasisWire,UiError,setUiText(){},uiMessage,descriptionUiText:(value:unknown)=>value,
   decodeEditorMapResponse:(value:unknown)=>value,retireDocumentNotes(){},requestAnimationFrame:(callback:()=>void)=>frames.push(callback)});
  vm.runInContext(hostedNavigation,context);
@@ -69,6 +69,25 @@ test("mounted hosted navigation retains the actual central surface and restores 
  await compile();assert.equal(frames.length,1);frames.shift()!();
  assert.deepEqual([canvas.scrollTop,flow.scrollTop,first.view.scrollDOM.scrollTop],[200,40,230]);
  assert.equal(first.source,"original A draft 😀");assert.equal(second.source,"original B draft 😀");
+});
+
+test("a hosted restoration frame yields to later focus or scrolling in the same session",async()=>{
+ for (const change of ["focus","source","flow","canvas"]) {
+  const {owner,canvas,flow,frames,second,open,compile}=mountedHostedNavigation();
+  let revision=1,focused=false;
+  owner.queryHost={focusRevision:()=>revision};
+  second.view.focus=()=>{focused=true;};
+  open("session-B","B",second.source);
+  await compile();
+  if(change==="focus") revision++;
+  if(change==="source") second.view.scrollDOM.scrollTop=10;
+  if(change==="flow") flow.scrollTop=20;
+  if(change==="canvas") canvas.scrollTop=15;
+  const positions=()=>[canvas.scrollTop,flow.scrollTop,second.view.scrollDOM.scrollTop];
+  const before=positions();frames.shift()!();
+  assert.deepEqual(positions(),before);
+  assert.equal(focused,false);
+ }
 });
 
 test("a hosted scroll restoration frame cannot move a different editor, resource, session, generation or surface",async()=>{

@@ -47,6 +47,11 @@ interface Projection {
         notes?: import("./document-notes").NotesSourceMap;
     };
 }
+interface HostedScrollPosition {
+    scroll: number;
+    sourceScroll: number;
+    surfaceScrollTop: number;
+}
 export interface HostedEditorQueryHost {
     rowFieldActions?: { canEdit(resource: string, id: string): boolean; open(resource: string, id: string): Promise<void> };
     openRow(row: QueryRow, plan: QueryPlan | null): Promise<void>;
@@ -55,6 +60,7 @@ export interface HostedEditorQueryHost {
     output(query: FrozenQuery, result: QueryResult): void | Promise<void>;
     modeChanged?(): void;
     beforeLocation?(): void;
+    focusRevision?(): number;
     showHeadingStructure?(): void | Promise<void>;
     navigateReference?(reference: string): Promise<void>;
     navigateResource?(reference: string): Promise<void>;
@@ -105,20 +111,15 @@ export class HostedEditor {
     private authoringAssets: AuthoringAssetsAdapter;
     private personalKeys?: ReturnType<typeof personalNumberingKeys>;
     private personalAudience = "";
-    private retained = new Map<string, {
+    private retained = new Map<string, HostedScrollPosition & {
         editor: SourceEditor;
         writing: WritingController;
         queries?: EmbeddedQueryController;
         mode: ViewMode;
-        scroll: number;
-        sourceScroll: number;
-        surfaceScrollTop: number;
     }>();
-    private restoredView?: {
+    private restoredView?: HostedScrollPosition & {
+        current(): boolean;
         resource: string;
-        scroll: number;
-        sourceScroll: number;
-        surfaceScrollTop: number;
     };
     private readonly personalInput = new HostedEditorPersonalInput(() => this.queryHost?.personalInputChanged?.(), error => this.error(error));
     constructor(private container: HTMLElement, private requests: HostedRequests, private changed: () => void, private save: () => void, private error: (e: Error) => void, private queryHost?: HostedEditorQueryHost) {
@@ -177,6 +178,11 @@ export class HostedEditor {
     /** Bind a staged session's verified identity before its first author input.
      * A retained producer never changes the owner of already collected text. */
     personalInputReference(resource: string, reference: string): void {
+        // Check again before the workflow adopts another session. A new input
+        // may have arrived while the target's reference was being qualified.
+        const state = this.writing?.state;
+        if (state?.pending || state?.composing || state?.busy)
+            throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
         this.personalInput.bindReference(resource, reference);
     }
     beginPersonalSave(operationId: string, submitted: string): Promise<void> {
@@ -271,7 +277,7 @@ export class HostedEditor {
         this.blocked = value;
         this.paint(true);
     }
-    async flush(): Promise<void> { await this.writing?.settleForSessionChange(); }
+    async flush(): Promise<void> { await this.writing?.settleForCommand(); }
     async historyBasis(settle = false): Promise<EmbeddedQueryBasis & { inputId: string }> {
         if (settle)
             await this.flush();
@@ -324,7 +330,10 @@ export class HostedEditor {
         this.checkNavigationCapacity(resource);
         if (this.personalInput.reference(resource) === undefined)
             throw new UiError(uiMessage("hostedShell.noteAuthorizedStableIdentityMissing"));
+        this.writing?.detachSettledInputs();
         this.paused = false;
+        this.restoredView = undefined;
+        let restore: HostedScrollPosition | undefined;
         // Reopening the same retained draft changes its Base/session, not Undo.
         if (this.resource !== resource || !this.editor) {
             if (this.editor && this.writing && this.resource) {
@@ -345,9 +354,7 @@ export class HostedEditor {
                 this.writing = saved.writing;
                 this.queries = saved.queries;
                 this.mode = saved.mode;
-                this.restoredView = { resource, scroll: saved.scroll, sourceScroll: saved.sourceScroll, surfaceScrollTop: saved.surfaceScrollTop };
-                if (this.mode === "write")
-                    saved.writing.restoreNavigationFocus();
+                restore = { scroll: saved.scroll, sourceScroll: saved.sourceScroll, surfaceScrollTop: saved.surfaceScrollTop };
             }
             else {
                 if (saved) {
@@ -433,6 +440,15 @@ export class HostedEditor {
         this.editor.clearReveal();
         this.editor.readOnly(this.blocked || this.mode === "read");
         this.paint();
+        if (restore) {
+            const editor = this.editor, mode = this.mode, focus = this.queryHost?.focusRevision?.();
+            const surface = this.scrollHost.scrollTop, flow = this.flow.scrollTop, sourceScroll = editor.view.scrollDOM.scrollTop;
+            const current = () => this.editor === editor && this.sessionId === sessionId && this.mode === mode
+                && focus === this.queryHost?.focusRevision?.() && this.scrollHost.scrollTop === surface
+                && this.flow.scrollTop === flow && editor.view.scrollDOM.scrollTop === sourceScroll;
+            this.restoredView = { resource, ...restore, current };
+            if (mode === "write") this.writing?.restoreNavigationFocus(current);
+        }
         this.schedule(0);
         void this.preparePersonalNumbering().catch(() => { });
     }
@@ -619,7 +635,7 @@ export class HostedEditor {
                 this.restoredView = undefined;
                 const scrollHost = this.scrollHost;
                 requestAnimationFrame(() => {
-                    if (this.editor !== editor || this.resource !== restored.resource || this.sessionId !== basis.sessionId || this.generation !== generation || this.scrollHost !== scrollHost)
+                    if (this.editor !== editor || this.resource !== restored.resource || this.sessionId !== basis.sessionId || this.generation !== generation || this.scrollHost !== scrollHost || !restored.current())
                         return;
                     this.flow.scrollTop = restored.scroll;
                     editor.view.scrollDOM.scrollTop = restored.sourceScroll;
