@@ -16,6 +16,12 @@ export function absoluteFileTarget(path: string): string {
   return `file:///${segments[0]}/${segments.slice(1).map(segment => encodeURIComponent(segment)).join("/")}`;
 }
 
+/** Keep the first untouched character outside the generated Typst call. */
+export function separateLinkFromSuffix(fragment: string, source: string, to: number): string {
+  const next = source[to];
+  return next === "[" || next === "(" || next === ";" || next === "." ? fragment + "/**/" : fragment;
+}
+
 /** Typst string escapes, including control characters unsupported by JSON's codec. */
 export function quoteTypstString(text: string): string {
   let encoded = '"';

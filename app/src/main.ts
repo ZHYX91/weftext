@@ -85,7 +85,7 @@ import { WorkspaceTools } from "./workspace-tools";
 import { librarySearchRange, type LibrarySearchRange, type LibrarySearchRevealMode } from "./library-search";
 import type { KnowledgeTextMapping, KnowledgeContext } from "./knowledge-panel";
 import { PagedPreview } from "./paged-preview";
-import { absoluteFileTarget, relativeFileTarget, quoteTypstString } from "./links";
+import { absoluteFileTarget, relativeFileTarget, quoteTypstString, separateLinkFromSuffix } from "./links";
 import type { Inventory, InventoryEntry, OpenedDocument, Origin, Receipt, RecoveryInfo, RenderNode, RenderOutput, ViewMode } from "./types";
 const paths: Record<string, string> = {
     book: "M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4z M20 4h-4a3 3 0 0 0-3 3v14a4 4 0 0 1 4-2h3z",
@@ -4245,8 +4245,8 @@ async function insertLink(): Promise<void> {
             });
             return;
         }
-        const quoted = quoteTypstString(target.target);
-        doc.editor.apply(selection.from, selection.to, `#link(${quoted})[${encodeLiteral(target.label)}]`);
+        const link = `#link(${quoteTypstString(target.target)})[${encodeLiteral(target.label)}]`;
+        doc.editor.apply(selection.from, selection.to, separateLinkFromSuffix(link, snapshot.source, selection.to));
         doc.editor.view.focus();
     } finally { finishNativeActivity(); }
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DocumentSession, encodeLiteral, validLiteralRange, recoverySource, canRebindSaveAs, rebindCommittedSave, sourceConsumerNeedsComparison, uniqueRetainedDrafts } from "./session";
 import type { DraftInput, OpenedDocument, RenderOutput } from "./types";
 import { createSourceState } from "./editor";
-import { relativeFileTarget, absoluteFileTarget, quoteTypstString } from "./links";
+import { relativeFileTarget, absoluteFileTarget, quoteTypstString, separateLinkFromSuffix } from "./links";
 import { locale, message, uiTextValue } from "./ui-locale";
 
 const opened: OpenedDocument = { sessionId: "s", path: "a.typ", root: ".", source: "原文", baseId: "b", kind: "file" };
@@ -60,6 +60,16 @@ test("an unrelated target or unqualified path never asserts a same-Node placemen
 
 test("native link strings preserve Unicode and use Typst control escapes rather than JSON escapes", () => {
   assert.equal(quoteTypstString('中文/"A"\\B\b\f\n\t\u2028😀'), '"中文/\\"A\\"\\\\B\\u{8}\\u{c}\\u{a}\\u{9}\\u{2028}😀"');
+});
+
+test("inserted Typst links preserve adjacent markup at the UTF-16 end of the selection", () => {
+  const selected = "😀资料", link = '#link("B.typ")[参考]';
+  for (const fragment of [link, "#quote[原文] " + link]) {
+    for (const suffix of ["[1]", "(1)", ";字", ".field"])
+      assert.equal(separateLinkFromSuffix(fragment, selected + suffix, selected.length), fragment + "/**/");
+    for (const suffix of ["", "。", " [1]", "\n(1)", "字", "😀"])
+      assert.equal(separateLinkFromSuffix(fragment, selected + suffix, selected.length), fragment);
+  }
 });
 
 test("a save completing during typing advances its base without replacing the later draft", () => {

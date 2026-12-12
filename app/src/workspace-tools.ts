@@ -22,6 +22,7 @@ import { mountMediaViewer, mountResourceViewer } from "./media-viewer";
 import { decodeResourceList } from "./media-wire";
 import { resourceOpenError, type ResourceOpenTarget } from "./media-selection";
 import { matchesPdfCitationText, type PdfCitationLocation, type PdfTextRange } from "./pdf-citation";
+import { separateLinkFromSuffix } from "./links";
 import "./media-viewer.css";
 import { DataPanel, type DocumentBasis, type PanelHost, type SourcePatch } from "./data-panel";
 import { QueryPanel, type QueryPanelHost } from "./query-panel";
@@ -370,7 +371,8 @@ export class WorkspaceTools {
                 load: (needle, after) => this.loadLibrarySearch(context, needle, after),
                 insert: writing && selection && this.host.canEditSource() ? async source => {
                     if (!context.currentLibrary()) throw new UiError(uiMessage("queryHit.changed"));
-                    await this.host.applyPatch({from:selection.to,to:selection.to,text:source},writing);
+                    const text = separateLinkFromSuffix(source, writing.source, selection.to);
+                    await this.host.applyPatch({from:selection.to,to:selection.to,text},writing);
                 } : undefined,
                 notifyFailure: error => this.host.notify(error instanceof Error ? errorUiText(error) : uiMessage("error.invalidResponse"), true),
                 open: (hit, needle, edit, dismiss) => this.closeGuard.run(() => this.openLibrarySearchHit(context, hit, needle, edit, dismiss)),
@@ -545,7 +547,8 @@ export class WorkspaceTools {
             read: (sessionId, resource, revision) => apiBlob("/api/resources/read", { sessionId, resource, revision }),
             insertCitation: writing && insertion && this.host.canEditSource() ? async source => {
                 if (inserted) throw new UiError(uiMessage("pdfEvidence.alreadyInserted"));
-                await this.host.applyPatch({from:insertion.to, to:insertion.to, text:source}, writing);
+                const text = separateLinkFromSuffix(source, writing.source, insertion.to);
+                await this.host.applyPatch({from:insertion.to, to:insertion.to, text}, writing);
                 inserted = true;
             } : undefined,
             notify: this.host.notify,
