@@ -727,6 +727,7 @@ export class WritingController {
     private mapBasis: MapBasis | null = null;
     private active: LiteralInput | null = null;
     private running: Promise<void> | null = null;
+    private literalRevision = 0;
     private timer?: ReturnType<typeof setTimeout>;
     private installing = false;
     private disposed = false;
@@ -934,15 +935,19 @@ export class WritingController {
             binding.input.readOnly = !binding.valid;
         }
     }
-    /** Factory runs after pending text settles, so it cannot use an old origin. */
+    private commandInputCurrent(revision: number): boolean {
+        const { pending, composing } = this.state;
+        return revision === this.literalRevision && !pending && !composing;
+    }
     async previewIntent(intent: WritingIntent): Promise<WritingResult> {
         await this.prepareCommand();
-        const basis = this.requireMap(), snapshot = this.snapshot;
+        const basis = this.requireMap(), snapshot = this.snapshot, revision = this.literalRevision;
         const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial,
             sourceHash: basis.map.sourceHash, intent });
-        if (!this.isSnapshotCurrent(snapshot)) throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
+        if (!this.isSnapshotCurrent(snapshot) || !this.commandInputCurrent(revision)) throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
         return result;
     }
+    /** Factory runs after pending text settles, so it cannot use an old origin. */
     async execute(intent: WritingIntent | (() => WritingIntent), expectedSource?: string): Promise<void> {
         await this.deferUntilCompositionEnds(async () => {
             await this.flush();
@@ -950,10 +955,17 @@ export class WritingController {
                 throw new UiError(uiMessage("writingState.objectChangedOldActionNotRun"));
             if (this.running)
                 throw new UiError(uiMessage("writingState.otherStructureChangeBusy"));
-            const basis = this.requireMap();
+            const basis = this.requireMap(), revision = this.literalRevision;
             const selectedIntent = typeof intent === "function" ? intent() : intent;
-            const run = (async () => {
+            // A waiting flush needs the command to finish, even if its proposal
+            // expires or fails. Only the command caller owns that error.
+            let finish!: () => void;
+            this.running = new Promise<void>(resolve => { finish = resolve; });
+            try {
+                this.notify();
                 const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: selectedIntent });
+                if (!this.commandInputCurrent(revision))
+                    throw new UiError(uiMessage("writingState.draftChangedOldProposalNotApplied"));
                 if (expectedSource !== undefined && result.source !== expectedSource)
                     throw new UiError(uiMessage("writingState.nativeResultPreviewMismatch"));
                 this.apply(basis, result, "input.structure", true);
@@ -963,17 +975,13 @@ export class WritingController {
                     this.focusSelection = true;
                     input.blur();
                 }
-            })();
-            this.running = run;
-            this.notify();
-            try {
-                await run;
             }
             catch (error) {
                 throw this.report(error);
             }
             finally {
                 this.running = null;
+                finish();
                 this.notify();
             }
         });
@@ -1075,6 +1083,9 @@ export class WritingController {
             throw new UiError(uiMessage("writingState.finishTextRegionFirst"));
         if (!input && active.region.range.utf16From !== range.utf16From)
             throw new UiError(uiMessage("writingState.textInputTargetChanged"));
+        // Restoring focus also stages the current text. Only edits retire commands.
+        if (active.text !== text)
+            this.literalRevision++;
         active.text = text;
         active.selection = selection;
         active.generation++;
@@ -1092,6 +1103,7 @@ export class WritingController {
     }
     compositionStart(): void {
         if (this.active) {
+            this.literalRevision++;
             this.active.composing = true;
             clearTimeout(this.timer);
             this.notify();

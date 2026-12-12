@@ -156,6 +156,49 @@ try{
   await page.keyboard.press('Control+z');await expectSource(draftA);
   assert.equal(await readOwnedFile(a.path),originalA);
   pass('Visual link insertion waits for pending literal text, shows the decoded selection and preserves both native escapes. Undo separates the link and typing.');
+  // Hold the real successful result while another edit waits behind the command.
+  await viewMode('可视编辑');
+  const latePanel=await ribbonTab('插入');
+  await visualInput.press('Control+Home');
+  await visualInput.press('Shift+End');
+  await click('链接',latePanel);
+  assert.equal(await display.inputValue(),'甲正文😀');
+  await linkDialog.locator('select.link-targets').selectOption(b.path);
+  let releaseLink,linkResponse;
+  const linkRelease=new Promise(resolve=>{releaseLink=resolve;});
+  const holdLink=async route=>{
+    if(route.request().postDataJSON().intent.kind!=='setLink')return route.continue();
+    linkResponse=await route.fetch();
+    await linkRelease;
+    await route.fulfill({response:linkResponse});
+  };
+  await page.route('**/api/edit',holdLink);
+  const typedDraft=draftA.replace('甲正文😀','后续中文甲正文😀');
+  const edits=[];
+  const observeEdit=request=>{if(request.url().endsWith('/api/edit'))edits.push(request.postDataJSON().intent.kind);};
+  page.on('request',observeEdit);
+  try{
+    await click('插入',linkDialog);
+    await linkDialog.waitFor({state:'hidden'});
+    await until(()=>linkResponse);
+    assert.equal(linkResponse.status(),200);
+    assert.equal((await linkResponse.json()).source,draftA.replace('甲正文😀','#link("../TEST-B/TEST-B.typ")[甲正文😀]'));
+    await visualInput.click();
+    await visualInput.press('Control+Home');
+    await page.keyboard.insertText('后续中文');
+    assert.ok((await visualInput.inputValue()).startsWith('后续中文甲正文😀'));
+    await visualInput.blur();
+    assert.deepEqual(edits,['setLink']);
+  }finally{releaseLink();}
+  await viewMode('源码');
+  await page.unroute('**/api/edit',holdLink);
+  page.off('request',observeEdit);
+  await expectSource(typedDraft);
+  result.lateLink={edits,heldStatus:linkResponse.status()};
+  assert.deepEqual(edits,['setLink','replaceLiteral']);
+  await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(draftA);
+  assert.equal(await readOwnedFile(a.path),originalA);
+  pass('A delayed native link result cannot overwrite text entered after dialog dismissal. One Undo removes only the later typing.');
   async function visualLabel(input,replace,text){
     const panel=await ribbonTab('插入');
     await input.press('Control+Home');

@@ -326,6 +326,75 @@ test("table-cell recovery retains visible hard newlines without changing ordinar
   finally { h.controller.dispose(); }
 });
 
+async function delayedTitle(options: { preview?: boolean; fail?: boolean } = {}) {
+  let signal!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { signal = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const h = harness("甲", async ({ source, intent }) => {
+    if (intent.kind === "replaceLiteral") return result(source, 0, 1, intent.text);
+    signal(); await held;
+    if (options.fail) throw new Error("unsupported_edit");
+    return result(source, 0, 1, "旧提案");
+  });
+  const intent = { kind: "setTitle", text: "旧提案" } as const;
+  const command = options.preview ? h.controller.previewIntent(intent) : h.controller.execute(intent);
+  await started;
+  return { ...h, command, release, range: writingRange("甲", 0, 1) };
+}
+
+test("a late structural response retires independently of the waiting literal flush", async () => {
+  const { editor, controller, command, range, release, calls } = await delayedTitle();
+  try {
+    controller.stageLiteral(range, "甲", "后续中文甲");
+    const writing = controller.flush();
+    assert.equal(editor.generation, 0); assert.equal(calls.length, 1);
+    release();
+    await assert.rejects(command, { message: uiTextValue(message("writingState.draftChangedOldProposalNotApplied")) });
+    await writing;
+    assert.deepEqual(calls.map(call => call.intent.kind), ["setTitle", "replaceLiteral"]);
+    assert.equal(editor.source, "后续中文甲"); assert.equal(undoDepth(editor.state), 1);
+    await controller.undo(); assert.equal(editor.source, "甲");
+  } finally { controller.dispose(); }
+});
+
+test("a failed structural request still lets later typing settle and reports the original failure", async () => {
+  const { editor, controller, command, range, release } = await delayedTitle({ fail: true });
+  try {
+    controller.stageLiteral(range, "甲", "甲新");
+    const writing = controller.flush();
+    release();
+    await assert.rejects(command, /unsupported_edit/);
+    await writing;
+    assert.equal(editor.source, "甲新"); assert.equal(undoDepth(editor.state), 1);
+  } finally { controller.dispose(); }
+});
+
+test("a late command keeps new composition active even before the first text change", async () => {
+  const { editor, controller, command, range, release } = await delayedTitle();
+  try {
+    controller.stageLiteral(range, "甲", "甲"); controller.compositionStart(); release();
+    await assert.rejects(command, { message: uiTextValue(message("writingState.draftChangedOldProposalNotApplied")) });
+    assert.equal(controller.state.composing, true); assert.equal(editor.source, "甲");
+    controller.stageLiteral(range, "甲", "甲新"); controller.compositionEnd(); await controller.flush();
+    assert.equal(editor.source, "甲新"); assert.equal(undoDepth(editor.state), 1);
+  } finally { controller.dispose(); }
+});
+
+test("restoring focus alone keeps a command valid, but editing back to the same text retires previews", async () => {
+  const focus = await delayedTitle();
+  try {
+    focus.controller.stageLiteral(focus.range, "甲", "甲"); focus.release(); await focus.command;
+    assert.equal(focus.editor.source, "旧提案");
+  } finally { focus.controller.dispose(); }
+  const preview = await delayedTitle({ preview: true });
+  try {
+    preview.controller.stageLiteral(preview.range, "甲", "甲乙");
+    preview.controller.stageLiteral(preview.range, "甲", "甲"); preview.release();
+    await assert.rejects(preview.command, { message: uiTextValue(message("everydayWriting.menuBodyBasisChanged")) });
+    assert.equal(preview.editor.source, "甲"); assert.equal(undoDepth(preview.editor.state), 0);
+  } finally { preview.controller.dispose(); }
+});
+
 test("a confirmed structural preview rejects different native after-bytes before touching the shared Draft or Undo", async () => {
   const h = harness("甲", async request => result(request.source, 0, request.source.length, "另一份提案"));
   try {
