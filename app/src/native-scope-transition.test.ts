@@ -84,6 +84,7 @@ function fixture() {
     acceptCreatedDocument: async () => { effects.push("adopt-created"); },
     refreshInventory: async () => { effects.push("refresh-inventory"); },
     nodeContents: { dispose() { effects.push("dispose-node-contents"); } },
+    dock: { dismissDrawer() { effects.push("dismiss-drawer"); } },
     navigationLayout: {
       captureSidebarState() { effects.push("capture-layout"); },
       setContext() { effects.push("set-layout"); },
@@ -211,6 +212,7 @@ test("activateDocument refuses a blocked saved library before changing the activ
   const f = fixture(), before = f.savedMain(), { doc, saved, prior } = f.target();
   const serialized = JSON.stringify(saved); f.query.draftFlags.add("advanced");
   await assert.rejects(f.context.activateDocument(doc), (error: unknown) => error instanceof UiError);
+  assert.equal(f.effects.includes("dismiss-drawer"), false);
   f.assertOriginal(before); assert.equal(doc.session.opened, prior);
   assert.equal(f.context.navigationContexts.get(doc), saved); assert.equal(JSON.stringify(saved), serialized);
   assert.deepEqual(f.effects, []); assert.deepEqual(f.released, []);
@@ -533,6 +535,7 @@ test("activateDocument publishes an admitted file context without another writer
   f.context.sidebar = { querySelector: () => null };
   Object.assign(doc.editor, { view: { focus() { f.effects.push("focus"); } } });
   await f.context.activateDocument(doc);
+  assert.equal(f.effects.filter(effect => effect === "dismiss-drawer").length, 1);
   assert.equal(f.context.current, doc); assert.equal(f.context.inventory, latest);
   assert.equal(f.workspace.library, latest); assert.equal(f.query.root, latest.root);
   assert.equal(f.context.query, saved.query); assert.equal(f.context.selectedFolder, nodeFolder);
