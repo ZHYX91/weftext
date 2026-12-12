@@ -394,6 +394,8 @@ interface LiteralInput {
     composing: { initialText: string } | null;
     commits: LiteralCommit[];
     input?: HTMLTextAreaElement;
+    /** The old append field still displays only the tail until repaint. */
+    inputOffset?: number;
     failure: Error | null;
     append: boolean;
     personalText?: PersonalText;
@@ -431,6 +433,7 @@ interface InputBinding {
     input: HTMLTextAreaElement;
     region: WritingLiteral;
     append: boolean;
+    prefix?: string;
     valid: boolean;
     handoff?: Promise<void>;
 }
@@ -462,6 +465,43 @@ function bodyGaps(source: string, at: number) {
         return newline.repeat(missing);
     };
     return { prefix: gap(at - 1, -1), suffix: gap(at, 1) };
+}
+/** An appended paragraph can extend a native body literal across a Parbreak.
+ * Require the exact original body, inserted bytes and native boundary. */
+function joinedBody(basis: MapBasis, at: number, submitted: string, patches: SourcePatch[], map: WritingMap): WritingLiteral | undefined {
+    const patch = patches[0];
+    if (!submitted || patches.length !== 1 || patch.from !== at || patch.to !== at)
+        return;
+    const gaps = bodyGaps(basis.source, at);
+    if (patch.insert !== gaps.prefix + encodeWritingLiteral(submitted) + gaps.suffix)
+        return;
+    const start = at + gaps.prefix.length, end = at + patch.insert.length - gaps.suffix.length;
+    const matches = map.literalRegions.filter(region => {
+        if (region.role !== "body" || !region.range.writable || region.range.utf16From >= at || region.range.utf16To !== end)
+            return false;
+        const boundary = region.paragraphBreaks.find(range => range.utf16To === start && range.utf16From <= at);
+        if (!boundary) return false;
+        const previous = basis.map.literalRegions.filter(old => old.role === "body" && old.range.writable
+            && old.range.utf16From === region.range.utf16From && old.range.utf16To === boundary.utf16From);
+        return previous.length === 1 && exactWritingRange(basis.source, previous[0].range)
+            && region.text === previous[0].text + "\n\n" + submitted;
+    });
+    return matches.length === 1 ? matches[0] : undefined;
+}
+function offsetSelection(selection: SourceSelection, by: number): SourceSelection {
+    return { from: selection.from + by, to: selection.to + by };
+}
+function rebaseAppendedInput(active: LiteralInput, prefix: string): void {
+    // Only rebase draft coordinates. Preserve the live IME value and the
+    // personal input tracker, which must never acquire the original text.
+    active.text = prefix + active.text;
+    active.selection = offsetSelection(active.selection, prefix.length);
+    active.inputOffset = prefix.length;
+    for (const commit of active.commits) {
+        commit.text = prefix + commit.text;
+        commit.selection = offsetSelection(commit.selection, prefix.length);
+    }
+    if (active.composing) active.composing.initialText = prefix + active.composing.initialText;
 }
 /** Mirrors the native literal codec, including periods at numbered-list starts. */
 export function encodeWritingLiteral(text: string): string {
@@ -793,6 +833,8 @@ export class WritingController {
     // A retained editor can be remounted in a different session. Keep the
     // original field for focus only, never as permission to edit a new map.
     private literalSlot?: WritingLiteral;
+    // Only the most recent join can disambiguate Undo at a shared EOF.
+    private lastJoin?: { before: string; slot: WritingLiteral; body: WritingLiteral };
     private running: Promise<void> | null = null;
     private authorRevision = 0;
     private caretRevision = 0;
@@ -835,6 +877,7 @@ export class WritingController {
     }>();
     constructor(private host: WritingHost) {
         this.stopObserve = host.editor.observe(event => {
+            if (event.kind === "source") this.lastJoin = undefined;
             if (event.kind === "selection" && !this.installing) this.caretRevision++;
             if (event.kind === "source" || event.kind === "selection") {
                 this.selectionUnproven = false;
@@ -889,7 +932,8 @@ export class WritingController {
             const active = this.active;
             // A pointer can move a collapsed native caret before select or blur.
             return this.authorRevision === revision && (caret === undefined || this.caretRevision === caret) && (!active?.input ||
-                active.input.selectionStart === active.selection.from && active.input.selectionEnd === active.selection.to);
+                active.input.selectionStart + (active.inputOffset ?? 0) === active.selection.from
+                && active.input.selectionEnd + (active.inputOffset ?? 0) === active.selection.to);
         };
     }
     restoreNavigationFocus(schedule: (focus: () => void) => void = focus => requestAnimationFrame(focus)): void {
@@ -921,7 +965,7 @@ export class WritingController {
     isSnapshotCurrent(snapshot: WritingSnapshot): boolean { const now = this.snapshot; return now.sessionId === snapshot.sessionId && now.source === snapshot.source && now.serial === snapshot.serial && now.generation === snapshot.generation; }
     /** Valid literal input and qualified commands retain presentation; idle grid focus does not. */
     get retainInput(): boolean {
-        return typeof document !== "undefined" && ([...this.bindings].some(binding => binding.valid && binding.input.isConnected && document.activeElement === binding.input)
+        return typeof document !== "undefined" && ([...this.bindings].some(binding => binding.valid && !binding.prefix && binding.input.isConnected && document.activeElement === binding.input)
             || !!this.currentMap() && [...this.surfaces].some(surface => surface.element.isConnected && surface.lease && this.isSnapshotCurrent(surface.lease.basis()) && surface.lease.active())) || !!this.active?.input && (this.state.pending || this.state.busy || this.state.composing);
     }
     /** A surface's explicit command/gesture lease uses its existing qualified native snapshot. */
@@ -1097,7 +1141,18 @@ export class WritingController {
         });
     }
     // Only a source change retires a focused input. Empty history is a no-op.
-    async undo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.host.editor.undo(); }); }
+    async undo(): Promise<void> {
+        await this.deferUntilCompositionEnds(async () => {
+            await this.flush();
+            const joined = this.lastJoin, editor = this.host.editor;
+            const ownsFocus = joined && this.active?.input && typeof document !== "undefined"
+                && document.activeElement === this.active.input && matchesLiteral(joined.body, this.active.region);
+            editor.undo();
+            if (joined && ownsFocus && this.focusSelection && editor.source === joined.before
+                && editor.selection.from === joined.slot.range.utf16From && editor.selection.to === joined.slot.range.utf16To)
+                this.literalSlot = joined.slot;
+        });
+    }
     async redo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.host.editor.redo(); }); }
     /** Rebinding a file keeps accepted and checkpointed later input in one Draft. */
     settleForSessionChange(): Promise<void> { return this.settleInput(true); }
@@ -1310,16 +1365,17 @@ export class WritingController {
         const active = this.active, input = active?.input;
         if (!active || !input || binding && binding.input !== input)
             return;
-        if (input.selectionStart !== active.selection.from || input.selectionEnd !== active.selection.to)
+        const selection = offsetSelection({ from: input.selectionStart, to: input.selectionEnd }, active.inputOffset ?? 0);
+        if (selection.from !== active.selection.from || selection.to !== active.selection.to)
             this.caretRevision++;
         else if (!binding) return;
         this.appendSelection = undefined;
         this.literalSlot = undefined;
-        active.selection = { from: input.selectionStart, to: input.selectionEnd };
+        active.selection = selection;
         if (active.composing || pendingLiteral(active))
             return;
         const current = active.region, text = active.acceptedText;
-        const from = literalSourceOffset(current.range.raw, text, input.selectionStart), to = literalSourceOffset(current.range.raw, text, input.selectionEnd);
+        const from = literalSourceOffset(current.range.raw, text, selection.from), to = literalSourceOffset(current.range.raw, text, selection.to);
         const owner = binding ?? [...this.bindings].find(item => item.input === input);
         if (!this.currentMap() || !owner?.valid || !this.bindings.has(owner) || from == null || to == null) {
             this.selectionUnproven = true;
@@ -1382,6 +1438,9 @@ export class WritingController {
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
+                const joined = active.append && !next.length ? joinedBody(basis, from, submitted, patches, result.map) : undefined;
+                const prefix = joined ? joined.text.slice(0, joined.text.length - submitted.length) : "";
+                if (joined) next.push(joined);
                 // A transient deletion or paragraph break may retire the field.
                 // Qualify the newer input against the still-unchanged draft.
                 const continuedParagraph = (active.append || active.region.role === "body")
@@ -1408,26 +1467,27 @@ export class WritingController {
                 let selected = result.selection, selectedSlot: WritingLiteral | undefined;
                 if (candidates.length === 1) {
                     const { range, text } = candidates[0];
-                    const start = literalSourceOffset(range.raw, text, acceptedCaret.from), stop = literalSourceOffset(range.raw, text, acceptedCaret.to);
+                    const start = literalSourceOffset(range.raw, text, prefix.length + acceptedCaret.from), stop = literalSourceOffset(range.raw, text, prefix.length + acceptedCaret.to);
                     if (start != null && stop != null) {
                         selected = { from: range.utf16From + start, to: range.utf16From + stop };
                         selectedSlot = candidates[0];
                     }
                 }
                 const slot = result.map.bodyInsertion;
-                if (!next.length && (active.append || active.region.role === "body")
+                if (!next.length && (active.region.role === "body" || active.append && (!submitted || submitted.endsWith("\n\n")))
                     && acceptedCaret.from === submitted.length && acceptedCaret.to === submitted.length
                     && selected.from === end && selected.to === end && slot?.writable
                     && slot.utf16From === end && slot.utf16To === end && exactWritingRange(result.source, slot))
                     selectedSlot = bodyInsertionLiteral(slot);
                 this.apply(basis, result, composition ? "input.compose" : "input.type", composition, selected, personalText);
+                if (joined) this.lastJoin = { before: basis.source, slot: active.region, body: joined };
                 active.failure = null;
                 this.selectionUnproven = !selectedSlot;
                 this.literalSlot = active.text === submitted ? selectedSlot : undefined;
                 if (personalText)
                     active.acknowledgePersonal?.(personalText);
                 active.commits.shift();
-                active.acceptedText = submitted;
+                active.acceptedText = prefix + submitted;
                 if (next.length !== 1) {
                     if (active.text !== submitted) {
                         const current = this.currentMap()!;
@@ -1457,6 +1517,7 @@ export class WritingController {
                 active.basis = this.currentMap()!;
                 active.region = next[0];
                 active.append = false;
+                if (prefix) rebaseAppendedInput(active, prefix);
                 // The editor change listener persisted the intermediate source
                 // before the active region could be rebound to the new map.
                 if (active.text !== active.acceptedText) {
@@ -1467,9 +1528,12 @@ export class WritingController {
                     if (binding.input === active.input) {
                         binding.region = next[0];
                         binding.append = false;
+                        if (prefix) binding.prefix = prefix;
                         binding.valid = true;
                     }
                 if (active.input) {
+                    if (active.inputOffset && typeof document !== "undefined" && document.activeElement === active.input)
+                        this.focusSelection = selectedSlot ? { current: this.host.captureFocus?.() } : false;
                     active.input.dataset.sourceFrom = String(next[0].range.utf16From);
                     active.input.dataset.sourceTo = String(next[0].range.utf16To);
                 }
@@ -1540,9 +1604,12 @@ export class WritingController {
             try {
                 if (!binding.valid)
                     throw new UiError(uiMessage("writingState.textEntryExpired"));
-                this.stageLiteral(binding.region.range, binding.region.text, input.value, { from: input.selectionStart, to: input.selectionEnd }, input, binding.append);
+                const prefix = binding.prefix ?? "";
+                this.stageLiteral(binding.region.range, binding.region.text, prefix + input.value,
+                    offsetSelection({ from: input.selectionStart, to: input.selectionEnd }, prefix.length), input, binding.append);
                 if (this.active?.input === input) {
                     const active = this.active;
+                    active.inputOffset = prefix.length;
                     if (personalRevision)
                         active.personalText = { id: inputId, revision: personalRevision, text: tracker.recoveryInput() };
                     active.acknowledgePersonal = submitted => {

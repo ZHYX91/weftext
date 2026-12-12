@@ -1570,6 +1570,114 @@ test("retired paragraph input preserves native CRLF gaps and the endnotes bounda
   }
 });
 
+test("a joined paragraph restores an exact selection beyond escaped text, emoji and CRLF, before endnotes", async () => {
+  const raw = "甲\\#😀", text = "甲#😀", gap = "\r\n\r\n", tail = "#endnotes()\r\n";
+  const at = raw.length + gap.length, source = raw + gap + tail;
+  const fixture = textareaFixture(), append = fixture.input(), body = fixture.input();
+  let complete!: (reply: WritingResult) => void;
+  const { editor, controller } = harness(source, () => new Promise(resolve => { complete = resolve; }));
+  try {
+    const slot = writingRange(source, at, at);
+    controller.installMap({ ...map(source, 0, raw.length, text), bodyInsertion: slot }, source, 0);
+    controller.bindLiteral(append, { range: slot, role: "bodyInsertion", text: "", paragraphBreaks: [] }, true);
+    append.focus(); append.type("乙#😀");
+    const pending = controller.flush();
+    append.setSelectionRange(1, 4);
+    const reply = result(source, at, at, "乙#😀" + gap);
+    const end = reply.source.length - gap.length - tail.length;
+    reply.map = map(reply.source, 0, end, text + "\n\n乙#😀");
+    reply.map.bodyInsertion = writingRange(reply.source, end + gap.length, end + gap.length);
+    reply.map.literalRegions[0].paragraphBreaks = [writingRange(reply.source, raw.length, at)];
+    complete(reply); await pending;
+    assert.deepEqual(editor.selection, { from: at + 1, to: end });
+    assert.equal(controller.selectionRange().raw, "\\#😀");
+    assert.equal(controller.captureLiteralLocation()(), true);
+    assert.equal(controller.retainInput, false);
+    append.blur(); await Promise.resolve();
+    controller.bindLiteral(body, controller.map!.literalRegions[0]); fixture.frames();
+    assert.equal(fixture.documentState.activeElement, body);
+    assert.equal(body.value, text + "\n\n乙#😀");
+    assert.deepEqual([body.selectionStart, body.selectionEnd], [text.length + 3, text.length + 6]);
+    assert.equal(editor.source, raw + gap + "乙\\#😀" + gap + tail);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
+test("a joined body rebases a queued IME commit and preserves later preedit without adding the old paragraph to personal input", async () => {
+  const fixture = textareaFixture(), append = fixture.input();
+  let complete!: (reply: WritingResult) => void;
+  const { editor, controller, calls } = harness("甲", async request => {
+    if (request.intent.kind === "insertBlock") return new Promise(resolve => { complete = resolve; });
+    assert.equal(request.intent.kind, "replaceLiteral");
+    const text = request.intent.text;
+    const reply = result(request.source, request.source.length, request.source.length, text.slice(request.source.length));
+    reply.map = map(reply.source);
+    reply.map.literalRegions[0].paragraphBreaks = [writingRange(reply.source, 1, 3)];
+    return reply;
+  });
+  const buffer: WritingBuffer = editor, apply = buffer.applyPatches.bind(editor);
+  const personal: string[] = [];
+  buffer.applyPatches = (...args) => { if (args[5]) personal.push(args[5].text); apply(...args); };
+  try {
+    controller.bindLiteral(append, { range: controller.map!.bodyInsertion!, role: "bodyInsertion", text: "", paragraphBreaks: [] }, true);
+    append.focus();
+    const start = () => append.dispatchEvent(new Event("compositionstart"));
+    const finish = (data: string) => append.dispatchEvent(Object.assign(new Event("compositionend"), { data }));
+    start(); append.type("乙"); finish("乙");
+    const pending = controller.flush();
+    start(); append.type("乙丙"); finish("丙");
+    start(); append.type("乙丙拼");
+    const reply = result("甲", 1, 1, "\n\n乙"); reply.map = map(reply.source);
+    reply.map.literalRegions[0].paragraphBreaks = [writingRange(reply.source, 1, 3)];
+    complete(reply); await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(controller.state.composing, true); assert.equal(controller.state.error, null);
+    assert.equal(controller.retainInput, true); assert.equal(append.value, "乙丙拼");
+    assert.equal(controller.recoverySource(), "甲\n\n乙丙拼"); assert.equal(editor.source, "甲\n\n乙");
+    append.type("乙丙丁"); finish("丁"); await pending;
+    assert.deepEqual(calls.map(call => call.source), ["甲", "甲\n\n乙", "甲\n\n乙丙"]);
+    assert.equal(editor.source, "甲\n\n乙丙丁"); assert.equal(undoDepth(editor.state), 3);
+    assert.deepEqual(personal, ["乙", "乙丙", "乙丙丁"]);
+    for (const expected of ["甲\n\n乙丙", "甲\n\n乙", "甲"]) {
+      await controller.undo(); assert.equal(editor.source, expected);
+    }
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
+test("Undo of the focused append returns to its original paragraph slot even before repaint", async () => {
+  const fixture = textareaFixture(), { controller, editor, serial } = harness("甲", async () => {
+    const reply = result("甲", 1, 1, "\n\n乙"); reply.map = map(reply.source);
+    reply.map.literalRegions[0].paragraphBreaks = [writingRange(reply.source, 1, 3)];
+    return reply;
+  });
+  try {
+    const append = fixture.input(), slot = { range: controller.map!.bodyInsertion!, role: "bodyInsertion", text: "", paragraphBreaks: [] };
+    controller.bindLiteral(append, slot, true);
+    append.focus(); append.type("乙"); await controller.flush();
+    assert.equal(append.value, "乙");
+    await controller.undo();
+    assert.equal(editor.source, "甲");
+    controller.installMap(map(editor.source), editor.source, serial());
+    controller.bindLiteral(fixture.input(), controller.map!.literalRegions[0]);
+    const next = fixture.input(); controller.bindLiteral(next, slot, true);
+    fixture.frames();
+    assert.equal(fixture.documentState.activeElement, next);
+    assert.equal(controller.isBodyInsertionSelection(controller.selectionRange({ allowCaret: true })), true);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
+test("an append without a certified native paragraph boundary never adopts another body by its text", async () => {
+  const fixture = textareaFixture(), { controller } = harness("甲", async () => {
+    const reply = result("甲", 1, 1, "\n\n甲"); reply.map = map(reply.source);
+    return reply;
+  });
+  try {
+    const input = fixture.input();
+    controller.bindLiteral(input, { range: controller.map!.bodyInsertion!, text: "", role: "bodyInsertion", paragraphBreaks: [] }, true);
+    input.focus(); input.type("甲"); await controller.flush();
+    assert.equal(controller.activeRange, null); assert.equal(input.readOnly, true);
+    assert.throws(() => controller.selectionRange({ allowCaret: true }), { message: uiTextValue(message("writingState.selectionSourceUnproven")) });
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("later paragraph input does not absorb the trailing endnotes separator", async () => {
   const head = "正文\r\n\r\n", tail = "#endnotes()\r\n", source = head + tail, at = head.length;
   let complete!: (value: WritingResult) => void;
