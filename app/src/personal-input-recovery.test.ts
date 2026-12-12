@@ -184,6 +184,26 @@ test("a CAS merge cannot give the same original operation different routes throu
   assert.deepEqual(backend.data, original); assert.equal(personalInputText(second.list(audience)[0]), "second own input"); assert.equal(second.pending(audience), true);
   const durable = (await open(backend)).list(audience); assert.equal(durable.length, 1); assert.equal(durable[0].id, "input-A");
 });
+test("one operation can have only one terminal result across local batches, reload and CAS merges", async () => {
+  const fact = (id: string, status: "committed" | "cancelled" | "unresolved") =>
+    ({ ...record(id), id, pending: { operationId: "same-original", resource: "Alias-A", status } });
+  const a = fact("A", "committed"), b = fact("B", "cancelled"), waiting = fact("C", "unresolved");
+  const backend = new Backend(), first = await open(backend), second = await open(backend);
+  assert.throws(() => first.update(audience, [a, waiting, b]));
+  assert.deepEqual(first.list(audience), []);
+  await first.update(audience, [a, waiting]);
+  assert.throws(() => first.update(audience, [fact("A", "cancelled")]));
+  const original = structuredClone(backend.data);
+  await assert.rejects(second.update(audience, [b]));
+  assert.deepEqual(backend.data, original);
+  assert.equal(second.notice(audience)?.kind, "write");
+  const bundle = backend.data.get(audience)!, value = JSON.parse(bundle.metadata);
+  value.records.push({ ...b, kind: "text", sequence: 1 });
+  bundle.metadata = JSON.stringify(value);
+  const damaged = structuredClone(backend.data);
+  await assert.rejects(open(backend));
+  assert.deepEqual(backend.data, damaged);
+});
 test("direct v4 reads refuse contradictory routes for the same operation without changing originals", async () => {
   for (const pending of [{ operationId: "same-original", resource: "Alias-B", status: "unresolved" }, { operationId: "same-original", status: "unresolved" }]) {
     const backend = new Backend(); backend.data.set(audience, { commitId: 4, metadata: JSON.stringify({ version: 4, records: [

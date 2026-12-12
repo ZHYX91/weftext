@@ -28,6 +28,10 @@ export function readPersonalCopySeed(seed: PersonalCopySeed, basis: {
 export type PersonalPendingOperation = {
   operationId: string; resource: string; status: "unresolved" | "committed" | "cancelled" | "resolved";
 };
+function conflictingSave(a: PersonalPendingOperation, b: PersonalPendingOperation): boolean {
+  return a.operationId === b.operationId && (a.resource !== b.resource ||
+    a.status !== "unresolved" && b.status !== "unresolved" && a.status !== b.status);
+}
 export interface PersonalInputRecord {
   kind: "text";
   id: string; owner: Exclude<AuthorInputOwner, { kind: "capture" }>; slot?: string; path?: readonly ValuePath[];
@@ -180,8 +184,8 @@ function mapTexts(value: unknown, convert: (value: unknown, key: string) => unkn
       string(pending.resource);
       if (!["unresolved", "committed", "cancelled", "resolved"].includes(pending.status)) throw invalid();
       const previousRoute = operationRoutes.get(pending.operationId);
-      if (previousRoute && previousRoute.resource !== pending.resource) throw invalid();
-      operationRoutes.set(pending.operationId, pending);
+      if (previousRoute && conflictingSave(previousRoute, pending)) throw invalid();
+      if (!previousRoute || previousRoute.status === "unresolved") operationRoutes.set(pending.operationId, pending);
     }
     const candidate = record.candidate;
     if (candidate !== undefined) exact(candidate, ["operationId", "origin"], ["baseHash"]);
@@ -290,7 +294,7 @@ export class PersonalInputRecovery {
       if (old && (old.kind !== "text" || !equal(old.owner, update.owner))) throw invalid();
       let next: PersonalInputRecord = { ...structuredClone(update), kind: "text", ...(!update.pending && old?.kind === "text" && old.pending ? { pending: old.pending } : {}), sequence: (old?.sequence ?? 0) + 1 };
       if (old?.kind === "text" && old.pending?.status === "unresolved" && next.pending?.operationId !== old.pending.operationId) throw invalid();
-      if (next.pending && records.some(record => record.kind === "text" && record.pending?.operationId === next.pending!.operationId && record.pending.resource !== next.pending!.resource)) throw invalid();
+      if (next.pending && records.some(record => record.kind === "text" && record.pending && conflictingSave(record.pending, next.pending!))) throw invalid();
       if (old?.kind === "text" && old.pending?.operationId === next.pending?.operationId && old.pending && old.pending.status !== "unresolved") next = settledRecord(next, old.pending.status);
       next = mapTexts({ version: 4, records: [next] }, value => { if (typeof value !== "string") throw invalid(); return value; }).records[0] as PersonalInputRecord;
       if (!hasPersonalInput(next.origin) && !next.pending) { if (index >= 0) records.splice(index, 1); }

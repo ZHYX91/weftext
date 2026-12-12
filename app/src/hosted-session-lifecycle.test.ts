@@ -1008,6 +1008,27 @@ test("a personal recovery response cannot settle a newer revision of the same in
   assert.deepEqual(f.finished, []); const latest = c.personalInputs.list(f.audience)[0]; assert.equal(latest.pending.resource, "Alias-B"); assert.equal(latest.pending.status, "unresolved"); assert.equal(latest.origin.pieces[0].text, "newer own input 😀");
 });
 
+test("manual recovery rechecks the selected revision after the final durable read", async () => {
+  const f = await personalOperationFixture(), c = f.context;
+  const read = f.proposalBackend.read.bind(f.proposalBackend);
+  c.requestJson = async (path: string) => {
+    if (path === "me") return c.identity;
+    assert.equal(path, "operation");
+    f.proposalBackend.read = async audience => {
+      f.proposalBackend.read = read;
+      await c.personalInputs.update(f.audience, [{ ...f.original,
+        origin: { ...f.original.origin, pieces: [{ text: "late input" }], revision: 2 } }]);
+      return read(audience);
+    };
+    return { resource: "Alias-B", operationId: "save-through-alias", status: "committed", baseId: "saved-base" };
+  };
+  await assert.rejects(c.recoverPersonalOperation(f.record, f.audience), new UiError(uiMessage("personalInput.inputChanged")));
+  assert.deepEqual(f.finished, []);
+  const latest = c.personalInputs.list(f.audience)[0];
+  assert.equal(latest.pending.status, "unresolved");
+  assert.equal(latest.origin.pieces[0].text, "late input");
+});
+
 test("the actual normal Save consumer advances its confirmed Base while late Y remains the next author input", async () => {
   const f = await fixture(), c = f.context, selected = c.doc;
   const unrelated = "weftext-hosted-draft:space:alice:g0:Other";

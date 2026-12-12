@@ -57,7 +57,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         const audience = personalAudience();
         if (!audience)
             return false;
-        if (host.personalInputs().notice(audience)?.kind === "read")
+        if (host.personalInputs().notice(audience))
             return true;
         if (preparedOperationId && state.identity)
             assertDraftSaveResource(host.sessionStorage, state.identity, state.draft, preparedOperationId, selected.resource);
@@ -128,7 +128,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         const settled = await requestJson<SaveStatus>("operation/settle", query, { policy: "scoped" });
         if (current()) return checkedSaveStatus(settled, operationId, resource);
     }
-    async function finishPersonalOperation(operationId: string, terminal: "committed" | "cancelled" | "resolved", receipt: SaveStatus): Promise<void> {
+    async function finishPersonalOperation(operationId: string, terminal: "committed" | "cancelled" | "resolved", receipt: SaveStatus, selected?: PersonalInputRecord): Promise<void> {
         const audience = personalAudience(), epoch = state.authorizationEpoch, credential = state.token;
         if (!audience || typeof receipt.resource !== "string" || receipt.status !== terminal)
             throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
@@ -140,6 +140,9 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         // A page with just a session draft has no local row to protect it via CAS.
         const durable = await host.personalInputs().storedSaveEvidence(audience, operationId);
         checkAuthority();
+        // Manual recovery applies to the revision the user selected. A normal
+        // save can instead advance the base while keeping later input.
+        if (selected) host.personalInputs().current(audience, selected);
         checkSaveEvidence(durable, receipt.resource, terminal);
         const records = originalSaveRecords(operationId, receipt.resource);
         checkSaveEvidence(records.map(record => record.pending!), receipt.resource, terminal);
@@ -174,7 +177,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         if (!outcome || !current()) return;
         if (!["committed", "cancelled", "resolved"].includes(outcome.status))
             throw new UiError(uiMessage("hostedShell.originalSaveUnknownIdRetained"));
-        await finishPersonalOperation(record.pending.operationId, outcome.status as "committed" | "cancelled" | "resolved", outcome);
+        await finishPersonalOperation(record.pending.operationId, outcome.status as "committed" | "cancelled" | "resolved", outcome, record);
     }
 
     return {
