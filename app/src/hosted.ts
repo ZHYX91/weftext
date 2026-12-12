@@ -149,6 +149,7 @@ documentTabs.setAttribute("role", "tablist");
 setUiAttr(documentTabs, "aria-label", uiMessage("shell.openDocuments"));
 const openDocumentTitles = new Map<string, string>();
 const openDocumentButtons = new Map<string, HTMLButtonElement>();
+const toggleNavigation = document.createElement("button");
 const inspector = document.createElement("aside");
 inspector.className = "hosted-inspector";
 inspector.hidden = true;
@@ -167,19 +168,24 @@ inspector.append(inspectorHeader, inspectorBody);
 type HostedPanel = { host: HTMLElement; slot: HTMLElement; button: HTMLButtonElement; trigger: HTMLButtonElement; triggerTab: RibbonTab; tab: RibbonTab; title: UiText; wide: boolean };
 const hostedPanels = new Map<string, HostedPanel>();
 let selectedHostedPanel: string | null = null;
+const overlayInspector = matchMedia("(max-width: 1200px)");
+let wideHostedPanel: string | null = null;
 const panelObservers: MutationObserver[] = [];
-function closeHostedInspector(): void {
+function closeHostedInspector(restoreTrigger = true): void {
     const previous = selectedHostedPanel ? hostedPanels.get(selectedHostedPanel) : undefined;
+    const hadFocus = inspector.contains(document.activeElement);
     selectedHostedPanel = null;
     for (const panel of hostedPanels.values()) {
         panel.slot.hidden = true;
         panel.button.setAttribute("aria-pressed", "false");
     }
     inspector.hidden = true;
-    if (previous) {
+    if (previous && restoreTrigger) {
         ribbon.select(previous.triggerTab, true);
         ribbon.setCollapsed(false);
         if (previous.trigger.isConnected && !previous.trigger.disabled && !previous.trigger.hidden) previous.trigger.focus();
+    } else if (hadFocus) {
+        toggleNavigation.focus();
     }
 }
 function selectHostedPanel(id: string, origin?: { button: HTMLButtonElement; tab: RibbonTab }): boolean {
@@ -199,8 +205,20 @@ function selectHostedPanel(id: string, origin?: { button: HTMLButtonElement; tab
 }
 function syncHostedPanels(): void {
     for (const panel of hostedPanels.values()) panel.button.disabled = busy || panel.host.hidden;
+    if (wideHostedPanel && hostedPanels.get(wideHostedPanel)?.host.hidden) wideHostedPanel = null;
     if (selectedHostedPanel && hostedPanels.get(selectedHostedPanel)?.host.hidden) closeHostedInspector();
 }
+overlayInspector.addEventListener("change", () => {
+    // The overlay can show a different panel without replacing the wide selection.
+    if (overlayInspector.matches) {
+        wideHostedPanel = selectedHostedPanel;
+        closeHostedInspector(false);
+    } else {
+        if (selectedHostedPanel !== wideHostedPanel) closeHostedInspector(false);
+        if (wideHostedPanel) selectHostedPanel(wideHostedPanel);
+        wideHostedPanel = null;
+    }
+});
 function renderHostedDocumentTabs(): void {
     const retained = new Set(source.openResources);
     for (const resource of openDocumentTitles.keys()) {
@@ -613,6 +631,7 @@ const { open, installDocument, retain, save, hostedHistoryBasis, publishDocument
     },
     documentChanged: () => {
         retireHostedSearchPreview();
+        if (overlayInspector.matches) closeHostedInspector(false);
         history.documentChanged();
         closeNavigationDrawer();
     },
@@ -1155,6 +1174,7 @@ function clearDisplay(message: UiText, clearToken = false) {
     openDocumentTitles.clear();
     openDocumentButtons.clear();
     documentTabs.replaceChildren();
+    wideHostedPanel = null;
     closeHostedInspector();
     document.querySelectorAll<HTMLDialogElement>(".everyday-dialog").forEach(dialog => { dialog.close(); dialog.remove(); });
     // Logout retires its pending action. A new login may start immediately;
@@ -1805,7 +1825,6 @@ function installHostedLayout(): () => void {
     navigation.classList.add("hosted-navigation");
     const documentBar = document.createElement("div");
     documentBar.className = "hosted-document-bar";
-    const toggleNavigation = document.createElement("button");
     toggleNavigation.type = "button";
     toggleNavigation.className = "hosted-navigation-toggle";
     toggleNavigation.append(hostedChromeIcon("navigation"));
