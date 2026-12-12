@@ -428,10 +428,14 @@ try {
   await click('读取当前笔记的保存定义', savedPanel);
   const taskDefinition = savedPanel.locator('.saved-query-row').filter({has: page.getByRole('heading', {name:tasks.label.replace(/^weftext-query-/, ''),exact:true})});
   const localFilter = savedPanel.getByRole('searchbox', {name:'按标题筛选本次已加载结果',exact:true});
-  const savedReply = page.waitForResponse(response => new URL(response.url()).pathname === '/api/query/definition/run'
-    && response.request().postDataJSON()?.selection?.key === tasks.key && response.status() === 200);
-  await click('打开并查询', taskDefinition);
-  const loadedCount = (await (await savedReply).json()).result.rows.length;
+  await taskDefinition.waitFor();
+  const [savedReply] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/query/definition/run'
+      && response.request().postDataJSON()?.selection?.key === tasks.key),
+    click('打开并查询', taskDefinition),
+  ]);
+  assert.equal(savedReply.status(), 200);
+  const loadedCount = (await savedReply.json()).result.rows.length;
   assert.ok(loadedCount >= taskDocs.length);
   await localFilter.waitFor();
   await savedPanel.locator('.embedded-query-result-filter').getByText('当前定义（每次读取当前数据）', {exact:true}).waitFor();
