@@ -433,6 +433,46 @@ fn inline_link_boundaries_preserve_adjacent_markup_and_query_binding() {
 }
 
 #[test]
+fn wrapping_plain_labels_does_not_create_headings_or_lists() {
+    for (label, escaped) in [
+        ("= 价格", r"\= 价格"),
+        ("- 项目", r"\- 项目"),
+        ("1. 物品", r"1\. 物品"),
+        ("+ 物品", r"\+ 物品"),
+        ("/ 术语: 文字", r"\/ 术语: 文字"),
+    ] {
+        let source = format!("原文 {label}");
+        let edit = run(
+            &source,
+            EditIntent::SetLink {
+                range: link_range(&source, "原文 ".len(), source.len()),
+                target: "B".into(),
+                text: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(edit.source, format!(r#"原文 #link("B")[{escaped}]"#));
+        assert!(
+            edit.map
+                .literal_regions
+                .iter()
+                .any(|r| r.role == "link" && r.text == label)
+        );
+    }
+}
+
+#[test]
+fn citation_panel_links_never_nest_inside_mapped_labels() {
+    for label in ["甲乙", "*甲乙*"] {
+        let source = format!("= 标题 <section>\n#link(\"A\")[{label}]");
+        let hash = source_hash(&source);
+        let at = source.find('乙').unwrap();
+        assert!(insert_native_link(&source, &hash, at, "B", "新").is_err());
+        assert!(insert_native_cross_link(&source, &hash, at, "section", "新").is_err());
+    }
+}
+
+#[test]
 fn visual_links_never_nest_even_through_formatting() {
     for source in [r#"#link("A")[甲]"#, r#"#link("A")[*甲*]"#] {
         let start = source.find('甲').unwrap();

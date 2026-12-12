@@ -44,7 +44,7 @@ export function captureSections(source: string, map: WritingMap): CaptureSection
 }
 
 export function captureTextInsertion(source: string, at: number, text: string): string {
-    const body = encodeLiteral(text.replace(/\r\n?/g, "\n")).replace(/^(\s*\d+)\.(?=\s)/gm, "$1\\.");
+    const body = encodeLiteral(text.replace(/\r\n?/g, "\n"));
     const prefix = source.slice(Math.max(0, at - 2), at);
     const before = !at || prefix.endsWith("\n\n") ? "" : prefix.endsWith("\n") ? "\n" : "\n\n";
     const after = at === source.length || source[at] === "\n" ? "\n" : "\n\n";

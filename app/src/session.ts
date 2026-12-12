@@ -102,7 +102,7 @@ export function rebindCommittedSave(session: DocumentSession, frozen: { sessionI
 }
 /** Conservative native literal escaping; source-mode paste remains exact. */
 export function encodeLiteral(text: string): string {
-    return text.replace(/[\\#\[\]{}$*_<>@`=+\-/:~"']/g, "\\$&");
+    return text.replace(/[\\#\[\]{}$*_<>@`=+\-/:~"']/g, "\\$&").replace(/^(\s*\d+)\.(?=\s)/gm, "$1\\.");
 }
 export function validLiteralRange(source: string, from: number, to: number, raw: string): boolean {
     return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && to >= from && to <= source.length && source.slice(from, to) === raw;

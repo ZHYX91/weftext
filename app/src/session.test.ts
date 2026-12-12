@@ -106,6 +106,7 @@ test("literal editing refuses changed raw ranges and escapes native control punc
   assert.equal(validLiteralRange("中文😀文本", 2, 4, "😀"), true);
   assert.equal(validLiteralRange("新的😀文本", 2, 4, "旧文"), false);
   assert.equal(validLiteralRange("abc", -1, 2, "ab"), false);
+  assert.equal(encodeLiteral("1. 物品\n 2. 项目 3.14"), "1\\. 物品\n 2\\. 项目 3.14");
   assert.equal(encodeLiteral("中文 #x[*强调*]\\"), "中文 \\#x\\[\\*强调\\*\\]\\\\");
 });
 

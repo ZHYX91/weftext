@@ -1399,6 +1399,9 @@ pub(crate) fn finish_native_link(
     source: &str,
     patch: SourcePatch,
 ) -> Result<EditOutput, EngineError> {
+    let parsed = Source::detached(source);
+    let range = source_range(source, patch.from..patch.to);
+    ensure_outside_link(&LinkedNode::new(parsed.root()), &range)?;
     let span = patch.from..patch.from + patch.insert.len();
     finish_checked(source, vec![patch], Some(span))
 }
@@ -2252,6 +2255,32 @@ fn utf16_byte(text: &str, at: usize) -> Option<usize> {
     (n == at).then_some(text.len())
 }
 
+/// A run of ordinary text may become a heading or a list when it starts
+/// a content block. Escape only the newly active markers, retaining other
+/// literal escapes, whitespace and formatting supplied by the author.
+fn preserve_inline_label(label: &mut String) {
+    fn markers(node: &LinkedNode<'_>, offsets: &mut Vec<usize>) {
+        match node.kind() {
+            SyntaxKind::HeadingMarker | SyntaxKind::ListMarker | SyntaxKind::TermMarker => {
+                offsets.push(node.range().start);
+            }
+            // Escape the dot of "1." or the plus sign of an implicit item.
+            SyntaxKind::EnumMarker => offsets.push(node.range().end - 1),
+            _ => {
+                for child in node.children() {
+                    markers(&child, offsets);
+                }
+            }
+        }
+    }
+    let parsed = Source::detached(label.as_str());
+    let mut offsets = Vec::new();
+    markers(&LinkedNode::new(parsed.root()), &mut offsets);
+    for at in offsets.into_iter().rev() {
+        label.insert(at, '\\');
+    }
+}
+
 /// Split the actual inline AST at the selected source endpoints. Wrapper bytes
 /// may change inside the certified patch; all unselected leaf/trivia bytes stay.
 fn inline_edit(
@@ -2415,6 +2444,9 @@ fn inline_edit(
         parts.left.push_str(&part.left);
         parts.middle.push_str(&part.middle);
         parts.right.push_str(&part.right);
+    }
+    if selected_kind == "link" {
+        preserve_inline_label(&mut parts.middle);
     }
     let start = touched.start + parts.left.len();
     let span = start..start + call.len() + 3 + parts.middle.len();
