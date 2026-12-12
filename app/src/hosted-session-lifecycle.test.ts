@@ -907,6 +907,36 @@ test("a pending Draft left after a durable terminal receipt cannot create a canc
   }
 });
 
+test("manual recovery never cancels or consumes a selection revised or removed by another page", async () => {
+  for (const phase of ["before", "lookup", "delivery", "removed"] as const) {
+    const f = await personalOperationFixture(), c = f.context, requests: string[] = [];
+    const other = new PersonalInputRecovery(f.proposalBackend);
+    await other.open(f.audience);
+    const revise = async () => {
+      await other.update(f.audience, [{ ...f.original, origin: { ...f.original.origin, pieces: [{ text: "other page" }], revision: 2 } }]);
+    };
+    if (phase === "before") await revise();
+    c.requestJson = async (path: string, data: any) => {
+      if (path === "me") return c.identity;
+      requests.push(path);
+      if (path === "operation/settle") return { ...data, status: "cancelled" };
+      if (phase === "removed") {
+        await other.settle(f.audience, other.list(f.audience)[0], "cancelled");
+        await other.remove(f.audience, other.list(f.audience)[0]);
+      } else if (phase !== "before") await revise();
+      return phase === "delivery" ? { ...data, status: "committed", baseId: "base" }
+        : { operationId: data.operationId, status: "notRegistered" };
+    };
+    await assert.rejects(c.recoverPersonalOperation(f.record, f.audience), new UiError(uiMessage("personalInput.inputChanged")));
+    assert.deepEqual(requests, phase === "before" ? [] : ["operation"]);
+    assert.deepEqual(f.finished, []);
+    assert.deepEqual(c.personalInputs.list(f.audience), [f.record]);
+    const reopened = new PersonalInputRecovery(f.proposalBackend);
+    await reopened.open(f.audience);
+    assert.deepEqual(reopened.list(f.audience), other.list(f.audience));
+  }
+});
+
 test("another page can persist a terminal fact during lookup without the first page creating a cancellation", async () => {
   const f = await personalOperationFixture(), c = f.context, requests: string[] = [];
   const other = new PersonalInputRecovery(f.proposalBackend);

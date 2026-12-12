@@ -263,12 +263,24 @@ export class PersonalInputRecovery {
   list(audience: string): PersonalInputRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is PersonalInputRecord => record.kind === "text")); }
   /** A second tab may have recorded a terminal fact while a status lookup was in flight.
    * Read the committed cut without replacing this page's live input or its CAS basis. */
-  async storedSaveEvidence(audience: string, operationId: string): Promise<PersonalPendingOperation[]> {
+  async storedSaveEvidence(audience: string, operationId: string, selected?: PersonalInputRecord): Promise<PersonalPendingOperation[]> {
     const state = this.state(audience);
     const bundle = await this.backend.read(audience);
     if ((bundle?.commitId ?? 0) < state.commitId) throw invalid();
-    if (!bundle) return [];
-    const committed = this.make(audience, bundle).records;
+    const committed = bundle ? this.make(audience, bundle).records : empty();
+    if (selected) {
+      this.current(audience, selected);
+      // The live selection can include unflushed edits. Its last acknowledged
+      // row must still be the same row in storage, not merely the same route.
+      const base = state.base.records.find(record => record.id === selected.id);
+      const latest = committed.records.find(record => record.id === selected.id);
+      if (!equal(base, latest)) {
+        if (latest?.kind === "text" && latest.pending?.operationId === operationId &&
+            (latest.pending.resource !== selected.pending?.resource || latest.pending.status !== "unresolved"))
+          throw new UiError(message("hostedShell.saveReceiptBasisMismatch"));
+        throw new UiError(message("personalInput.inputChanged"));
+      }
+    }
     return committed.records.flatMap(record => record.kind === "text" && record.pending?.operationId === operationId
       ? [{ ...record.pending }] : []);
   }
@@ -352,7 +364,7 @@ export class PersonalInputRecovery {
   }
   current(audience: string, record: PersonalInputRecord): PersonalInputRecord {
     const current = this.state(audience).records.records.find(entry => entry.id === record.id);
-    if (current?.kind !== "text" || current.sequence !== record.sequence) throw new UiError(message("personalInput.inputChanged"));
+    if (current?.kind !== "text" || current.sequence !== record.sequence || !equal(current, record)) throw new UiError(message("personalInput.inputChanged"));
     return structuredClone(current);
   }
   settle(audience: string, record: PersonalInputRecord, status: "committed" | "cancelled" | "resolved"): Promise<BrowserProposalAck> {

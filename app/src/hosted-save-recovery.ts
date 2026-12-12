@@ -103,10 +103,10 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         assertDraftSaveResource(host.sessionStorage, state.identity, state.draft, operationId, resource);
         return records;
     }
-    async function lookupOriginalSave(operationId: string, resource: string, current: () => boolean): Promise<SaveStatus | undefined> {
+    async function lookupOriginalSave(operationId: string, resource: string, current: () => boolean, selected?: PersonalInputRecord): Promise<SaveStatus | undefined> {
         const observed = originalSaveRecords(operationId, resource).map(record => record.pending!);
         const audience = personalAudience()!;
-        observed.push(...await host.personalInputs().storedSaveEvidence(audience, operationId));
+        observed.push(...await host.personalInputs().storedSaveEvidence(audience, operationId, selected));
         if (!current() || personalAudience() !== audience) return;
         observed.push(...originalSaveRecords(operationId, resource).map(record => record.pending!));
         if (observed.some(fact => fact.resource !== resource))
@@ -121,7 +121,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         // A missing server record is not proof that a prior commit never happened.
         // Before creating a cancellation, check both the fresh durable cut and any
         // in-memory receipt or alias change observed during the asynchronous reads.
-        const durable = await host.personalInputs().storedSaveEvidence(audience, operationId);
+        const durable = await host.personalInputs().storedSaveEvidence(audience, operationId, selected);
         if (!current() || personalAudience() !== audience) return;
         checkSaveEvidence(durable, resource, status.status);
         checkSaveEvidence(originalSaveRecords(operationId, resource).map(record => record.pending!), resource, status.status);
@@ -138,7 +138,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
                 throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
         };
         // A page with just a session draft has no local row to protect it via CAS.
-        const durable = await host.personalInputs().storedSaveEvidence(audience, operationId);
+        const durable = await host.personalInputs().storedSaveEvidence(audience, operationId, selected);
         checkAuthority();
         // Manual recovery applies to the revision the user selected. A normal
         // save can instead advance the base while keeping later input.
@@ -173,7 +173,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
             host.personalInputs().current(audience, record);
             return true;
         };
-        const outcome = await lookupOriginalSave(record.pending.operationId, record.pending.resource, current);
+        const outcome = await lookupOriginalSave(record.pending.operationId, record.pending.resource, current, record);
         if (!outcome || !current()) return;
         if (!["committed", "cancelled", "resolved"].includes(outcome.status))
             throw new UiError(uiMessage("hostedShell.originalSaveUnknownIdRetained"));
