@@ -19,6 +19,16 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const httpErrors = [], errorReads = [], consoleLocations = [];
 const compilerRequests = new WeakMap(), attempts = [];
 let sequence = 0;
+function retiresInFlight(request, close) {
+  return close.route === 'close' && close.client === request.client && close.session === request.session
+    && request.start < close.start && close.start < request.end
+    && (close.ok || (close.status === 410 && close.error?.code === 'sessionExpired'));
+}
+const pendingRender = {client:'main',session:'old',start:1,end:5};
+const retirement = {client:'main',session:'old',route:'close',start:2,end:3,ok:true};
+assert.ok(retiresInFlight(pendingRender,retirement));
+for (const change of [{start:4},{end:2},{client:'observer'},{session:'new'}])
+  assert.ok(!retiresInFlight({...pendingRender,...change},retirement));
 function qualifyCompilerErrors() {
   const unfinished = [];
   for (const failed of attempts) {
@@ -31,6 +41,16 @@ function qualifyCompilerErrors() {
       continue;
     }
     if (route === 'close') continue;
+    if (route.startsWith('editor/') && (error.status === 410 && error.code === 'sessionExpired'
+        || error.revokedRender && error.failure === 'net::ERR_ABORTED')) {
+      const close = attempts.find(item => retiresInFlight(failed,item));
+      if (close) {
+        error.reason = 'session retired during request';
+        error.attempt = failed.start;
+        error.proof = close.start;
+      }
+      continue;
+    }
     // A close must race the response. Closing after a failure cannot excuse it.
     // An overlapping compile already in flight is not evidence of a retry.
     const sameSession = attempts.filter(next => next.client === failed.client && next.session === session && next.start > failed.start && next.ok);
@@ -47,7 +67,7 @@ function qualifyCompilerErrors() {
   }
   return unfinished;
 }
-const interrupted = new WeakSet(), closing = new Set();
+const interrupted = new WeakSet();
 const revokedClosures = new WeakSet();
 let readerDisabled = false;
 let revokedDraft;
@@ -58,7 +78,6 @@ function observeFailures(target) {
     const route = new URL(request.url()).pathname.replace(/^\/api\/hosted\//,'');
     if (!['editor/render','editor/map','preview','close'].includes(route)) return;
     const body = request.postDataJSON();
-    if (route === 'close') closing.add(body.sessionId);
     if (!body.sessionId || route !== 'close' && (typeof body.source !== 'string' ||
       route !== 'preview' && !Number.isSafeInteger(body.serial))) return;
     const attempt = {start:++sequence,step:result.cases.length,client,route,session:sha(body.sessionId),serial:body.serial,input:sha(JSON.stringify(body))};
@@ -90,26 +109,25 @@ function observeFailures(target) {
       revokedClosures.add(reply.request());
       entry.reason = 'close after reader revocation';
     }
-    const retiring = route.startsWith('editor/') && closing.has(reply.request().postDataJSON().sessionId);
     httpErrors.push(entry);
     errorReads.push(reply.json().then(body => {
       entry.code = body.error?.code;
       if (disabledReader && route === 'me' && entry.code === 'authentication') entry.reason = 'reader revoked during modal preview';
       if (entry.status === 404 && entry.code === 'unavailable' && route === 'office/legacy-capabilities') entry.reason = 'optional Office capability';
       if (entry.status === 404 && entry.code === 'unavailable' && route === 'media/resolve' && mediaOnly) entry.reason = 'hidden media fixture';
-      if (entry.status === 410 && entry.code === 'sessionExpired' && (route === 'close' || retiring)) entry.reason = 'retired session';
+      if (entry.status === 410 && entry.code === 'sessionExpired' && route === 'close') entry.reason = 'retired session';
     }).catch(() => {}));
   });
   target.on('requestfailed', request => {
     const failure = request.failure()?.errorText;
     const retiredRender = revokedDraft && target === page && request.url().endsWith('/api/hosted/editor/render')
-      && request.postDataJSON()?.sessionId === revokedDraft && closing.has(revokedDraft);
+      && request.postDataJSON()?.sessionId === revokedDraft;
     const reason = interrupted.has(request) ? 'injected interruption'
-      : retiredRender && failure === 'net::ERR_ABORTED' ? 'render cancelled for the revoked and closed draft'
       : revokedClosures.has(request) && failure === 'net::ERR_ABORTED' ? 'revoked close body discarded' : undefined;
     const entry = {client,path:new URL(request.url()).pathname,failure,reason};
+    if (retiredRender) entry.revokedRender = true;
     const attempt = compilerRequests.get(request);
-    if (attempt) attempt.error = entry;
+    if (attempt) { attempt.error = entry; attempt.end ??= ++sequence; }
     httpErrors.push(entry);
   });
   target.on('console', message => {

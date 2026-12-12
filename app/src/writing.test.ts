@@ -1,5 +1,6 @@
 import test from "node:test";
 import { SourceEditor } from "./editor";
+import { ApiError } from "./api-error";
 import { restoreBufferDisposition } from "./history-state";
 import { decodeWritingMap, decodeEditorMapResponse } from "./writing";
 import { locale, message, UiError, uiTextValue } from "./ui-locale";
@@ -867,6 +868,35 @@ test("a same-session retry preserves every unapplied composition and never repla
   }
 });
 
+test("typing after a transient failure retains prior compositions through Undo and Redo", async () => {
+  for (const failure of [new TypeError("offline"), new ApiError("busy", message("error.nativeLocalBusy"), [], undefined, [], 429)]) {
+    let first = true;
+    const { controller, editor } = harness("甲", async request => {
+      if (first) { first = false; throw failure; }
+      assert.equal(request.intent.kind, "replaceLiteral");
+      return result(request.source, 0, request.source.length, request.intent.text);
+    });
+    try {
+      const range = controller.map!.literalRegions[0].range;
+      controller.stageLiteral(range, "甲", "甲");
+      const commit = (text: string) => {
+        controller.compositionStart();
+        controller.stageLiteral(range, "甲", text);
+        controller.compositionEnd();
+      };
+      commit("甲乙");
+      const pending = controller.flush();
+      commit("甲乙丙");
+      await assert.rejects(pending, failure);
+      commit("甲乙丙丁");
+      await controller.flush();
+      assert.equal(editor.source, "甲乙丙丁");
+      for (const text of ["甲乙丙","甲乙","甲"]) { await controller.undo(); assert.equal(editor.source, text); }
+      for (const text of ["甲乙","甲乙丙","甲乙丙丁"]) { await controller.redo(); assert.equal(editor.source, text); }
+    } finally { controller.dispose(); }
+  }
+});
+
 test("editing a rejected literal lets the corrected proposal replace it", async () => {
   const { controller, editor, calls } = harness("甲", async request => {
     assert.equal(request.intent.kind, "replaceLiteral");
@@ -1284,6 +1314,38 @@ function delayedHeadingRetirement() {
   complete({ source: accepted, sourceHash: next.sourceHash, map: next, patches: [{ from: 2, to: 7, utf16From: 2, utf16To: 7, expected: "Title", insert: "Title\n" }], selection: { from: 8, to: 8 } });
   return { editor, controller, pending, saved, range, requests: () => requests };
 }
+
+test("a retired session can detach net-zero composition input without replacing accepted history", async () => {
+  for (const rejected of [false, true]) {
+    let retired = false;
+    const { controller, editor, calls } = harness("原", async () => {
+      if (retired) throw new Error("session retired");
+      return result("原", 0, 1, "原稿");
+    });
+    try {
+      controller.stageLiteral(writingRange("原", 0, 1), "原", "原稿");
+      await controller.flush();
+      retired = true;
+      const range = writingRange("原稿", 0, 2);
+      controller.compositionStart();
+      controller.stageLiteral(range, "原稿", "原稿临");
+      controller.compositionEnd();
+      controller.stageLiteral(range, "原稿", "原稿");
+      if (rejected) await assert.rejects(controller.flush(), /session retired/);
+      assert.equal(controller.state.pending, true);
+      assert.throws(() => controller.settleRetiredInput("other"), UiError);
+      assert.equal(controller.state.pending, true);
+      controller.settleRetiredInput("session");
+      controller.detachSettledInputs();
+      assert.equal(controller.state.pending, false);
+      assert.equal(controller.state.error, null);
+      assert.equal(calls.length, rejected ? 2 : 1);
+      assert.equal(editor.source, "原稿");
+      editor.undo(); assert.equal(editor.source, "原");
+      editor.redo(); assert.equal(editor.source, "原稿");
+    } finally { controller.dispose(); }
+  }
+});
 
 test("a retired session admits only its exact settled literal and preserves Undo without a remote edit", () => {
   const { controller, editor, calls } = harness("原稿");

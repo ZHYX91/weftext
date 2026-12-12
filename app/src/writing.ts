@@ -1,4 +1,5 @@
 import { uiDisplayParameter } from "./ui-locale";
+import { ApiError } from "./api-error";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { applySourcePatches, sourceBoundary, type SourceEditorEvent, type SourcePatch, type SourceSelection } from "./editor";
 import { encodeLiteral } from "./session";
@@ -406,6 +407,15 @@ interface LiteralInput {
 }
 function pendingLiteral(input: LiteralInput): boolean {
     return input.commits.length > 0 || input.text !== input.acceptedText;
+}
+function retryQueuedInput(error: Error, input: LiteralInput): boolean {
+    if (error instanceof ApiError) {
+        const status = error.httpStatus;
+        return error.code === "networkRequest" || error.code === "busy" ||
+            status === 408 || status === 429 || (status !== undefined && status >= 500);
+    }
+    // A fetch failure may arrive without a structured API response.
+    return !(error instanceof UiError) && input.commits.some(item => item.composition);
 }
 function queueLiteralCommit(input: LiteralInput, composition: boolean): void {
     if (!input.recoveryOnly && input.text !== (input.commits.at(-1)?.text ?? input.acceptedText))
@@ -1089,12 +1099,20 @@ export class WritingController {
     settleRetiredInput(sessionId: string): void {
         this.assertCloseReady({ allowPendingLiteral: true });
         const active = this.active;
-        if (!active || active.text === active.acceptedText) return;
+        if (!active || !pendingLiteral(active)) return;
         const basis = active.recoveryOnly?.basis ?? active.basis;
         const range = active.recoveryOnly?.range ?? active.region.range;
         const proposal = this.recoverySource();
         if (!sessionId || basis.sessionId !== sessionId || proposal == null)
             throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
+        // A composition followed by deletion may still have intermediate
+        // commits queued. The retired session cannot replay those edits.
+        if (active.text === active.acceptedText && proposal === basis.source) {
+            clearTimeout(this.timer);
+            active.commits.length = 0;
+            active.failure = this.failure = null;
+            return;
+        }
         const end = proposal.length - (basis.source.length - range.utf16To);
         const insert = proposal.slice(range.utf16From, end);
         this.installRecovery(active, basis, range, insert, proposal);
@@ -1209,9 +1227,9 @@ export class WritingController {
         const changed = active.text !== text;
         if (changed) {
             this.authorRevision++;
-            // A correction after rejection supersedes the rejected proposal.
-            // A retry of the unmodified draft keeps its original undo units.
-            if (active.failure && !this.running) active.commits.length = 0;
+            // Corrections supersede a rejected proposal. Temporary transport
+            // failures leave earlier IME commits ahead of the new input.
+            if (active.failure && !this.running && !retryQueuedInput(active.failure, active)) active.commits.length = 0;
         }
         active.text = text;
         active.selection = selection;
