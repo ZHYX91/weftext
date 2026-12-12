@@ -2610,12 +2610,6 @@ function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups)
                 }
             });
         }
-        const target = node.attrs.href;
-        if (!boundedNativeAuthor && tag === "a" && typeof target === "string") {
-            element.setAttribute("href", "#");
-            setUiAttr(element, "title", target);
-            element.addEventListener("click", event => { event.preventDefault(); void navigateLink(target).catch(showError); });
-        }
         for (const child of node.children ?? [])
             element.append(draw(child));
         if (node.text)
@@ -2635,6 +2629,25 @@ function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups)
             doc.writing.bindLiteral(input, empty);
             element.append(input);
             writableCount++;
+        }
+        const target = node.attrs.href;
+        if (!boundedNativeAuthor && tag === "a" && typeof target === "string") {
+            // A native link may contain mapped writing fields or source
+            // controls. Keep those controls outside any clickable anchor.
+            if (element.querySelector("input,textarea,select,button,[contenteditable=true],[role=button]")) {
+                const label = nativeElement({ ...node, tag: "span" });
+                label.setAttribute("data-document-node-key", node.key);
+                label.classList.add("editable-link");
+                const open = button(uiMessage("common.open"), () => navigateLink(target), "text-button", "link");
+                setUiAttr(open, "title", target);
+                setUiAttr(open, "aria-label", joinUiText([uiMessage("common.open"), target], " "));
+                while (element.firstChild) label.append(element.firstChild);
+                label.append(open);
+                return label;
+            }
+            element.setAttribute("href", "#");
+            setUiAttr(element, "title", target);
+            element.addEventListener("click", event => { event.preventDefault(); void navigateLink(target).catch(showError); });
         }
         if (writingMap && node.origin?.isMain) {
             const structure = structures.get(`${node.origin.utf16From}:${node.origin.utf16To}`);

@@ -35,7 +35,7 @@ try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, pdf} = {}) {
+    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, linkMode, pdf} = {}) {
         const page = await browser.newPage({locale:'zh-CN',viewport:{width:tree ? 480 : 1100,height:760}});
         page.setDefaultTimeout(10000);
         await page.addInitScript(mode => {
@@ -46,12 +46,12 @@ try {
                 if (this.id === 'native-target') window.linkScrolls.push(this.dataset.documentNodeKey);
                 return scroll.apply(this,args);
             };
-        }, tree ? 'source' : properties ? 'write' : 'read');
+        }, linkMode ?? (tree ? 'source' : properties ? 'write' : 'read'));
         const errors = [], requests = [], sessions = new Map(), gates = [];
         page.on('pageerror',error=>errors.push(error.message));
         let sequence = 0, recoveredTarget = false;
         const document = (name, sessionId = `${name}-${++sequence}`) => {
-            const source = `Document ${name}.`;
+            const source = `Document ${name}.` + (linkMode && name==='A' ? '\n\n#link("../B/B.typ")[速记]' : '');
             const doc = {sessionId,viewInputId:`input-${sessionId}`,path:`/fixture/${name}/${name}.typ`,root:'/fixture',
                 workspaceId:'library',nodeId:name,kind:'managed',source,baseId:digest(source)};
             if (name === 'B' && targetDraft && !recoveredTarget) {
@@ -62,6 +62,8 @@ try {
             return doc;
         };
         const initial = document('A','original-A');
+        const start = initial.source.indexOf('速记');
+        const linkRange = {from:start,to:start+Buffer.byteLength('速记'),utf16From:start,utf16To:start+2,raw:'速记',writable:true};
         const material = 'weftext-resource://library/pdf';
         const pdfBytes = pdf ? onePagePdf() : null;
         const inventory = {root:'/fixture',workspaceId:'library',status:'ready',complete:true,entries:[],warnings:[]};
@@ -84,6 +86,11 @@ try {
         const node = (key,tag,children,attrs={}) => ({key,kind:'element',tag,text:null,children,attrs,origin:null,writable:false});
         const projection = (name, source) => node(`${name}-root`,'div',[
             node(`${name}-title`,'h1',[text(`${name}-title-text`,`Document ${name}`)]),
+            ...(linkMode && name==='A' ? [node('link-paragraph','p',[
+                node('local-link','a',[node('link-body','span',[{
+                    ...text('link-text','速记'),writable:true,origin:{...linkRange,path:initial.path,syntaxKind:'text',isMain:true},
+                }])],{href:'../B/B.typ'}),
+            ])] : []),
             ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
             ...[['native-note','Native B'],['path-note','Path B'],['native-fast','Native C'],['external','External'],['#target','Local target'],
                 ...(pdf ? [['native-pdf','Native PDF']] : []),
@@ -93,6 +100,7 @@ try {
             node(`${name}-target`,'p',[text(`${name}-target-text`,`${name} target`)],{id:'target'}),
         ]);
         const resolutions = {
+            '../B/B.typ':{root:'/fixture',path:'/fixture/B/B.typ'},
             'native-note':{root:'/fixture',entityKey:'weftext-node://library/B',fragment:'target'},
             'native-fast':{root:'/fixture',entityKey:'weftext-node://library/C'},
             'path-note':{root:'/fixture',path:'/fixture/B/B.typ',fragment:'target'},
@@ -128,7 +136,9 @@ try {
                 '/api/session/release':{sessionId:mismatchRelease ? 'unrelated-release' : body.sessionId,released:true},
                 '/api/render':{ok:true,html:'',tree:projection(current.nodeId,source),diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source,
                     sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]}},
-                '/api/editor-map':{sourceHash,serial:body.serial,syntaxValid:true,literalRegions:[],structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
+                '/api/editor-map':{sourceHash,serial:body.serial,syntaxValid:true,
+                    literalRegions:linkMode && current.nodeId==='A' ? [{range:linkRange,text:'速记',role:'link',paragraphBreaks:[]}] : [],
+                    structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
                     notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]},
                 '/api/query/embedded/discover':{serial:body.serial,source,sourceHash,syntaxValid:true,occurrences:[]},
                 '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
@@ -172,6 +182,29 @@ try {
             await page.close();
         };
         return {page,requests,hold,idle,click,visible,home,backToA,finish};
+    }
+
+    for (const linkMode of ['write','focus','read','source']) {
+        const f = await fixture({linkMode});
+        const link = f.page.locator('[data-document-node-key="local-link"]');
+        const requests = () => f.requests.filter(item=>item.path==='/api/link/resolve').map(item=>item.body.target);
+        if (linkMode==='write' || linkMode==='focus') {
+            const control = link.locator(linkMode==='write' ? 'textarea' : '.focus-text');
+            await control.click();
+            if (linkMode==='write') {
+                assert.ok(await control.evaluate(el=>el===document.activeElement));
+                await f.page.keyboard.press('Control+a');
+                assert.equal(await control.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),'速记');
+            } else await f.page.locator('.focus-source .cm-content').waitFor();
+            await f.idle();
+            assert.deepEqual(requests(),[]);
+            await link.getByRole('button',{name:'打开 ../B/B.typ',exact:true}).press('Enter');
+        } else {
+            await link.getByText('速记',{exact:true}).click();
+        }
+        await f.visible('B');
+        assert.deepEqual(requests(),['../B/B.typ']);
+        await f.finish();
     }
 
     // Closing the last view from the ribbon releases the editor. Explicitly

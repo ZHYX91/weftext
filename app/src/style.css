@@ -202,7 +202,8 @@ svg { width: 19px; height: 19px; flex-shrink: 0; vertical-align: middle; }
 .flow-document blockquote { border-left: 3px solid var(--line); padding: 5px 15px; margin-left: 0; color: var(--muted); }
 .flow-document hr { border: 0; border-top: 1px solid var(--line); margin: 25px 0; }
 .literal-input { width: 100%; min-width: 20px; display: inline-block; border: 0; border-bottom: 1px solid transparent; background: transparent; resize: none; padding: 0 2px; overflow: hidden; color: inherit; font: inherit; line-height: inherit; vertical-align: baseline; border-radius: 2px; }
-strong > .literal-input, em > .literal-input, a > .literal-input { width: auto; max-width: 100%; }
+strong > .literal-input, em > .literal-input, a > .literal-input, .editable-link .literal-input { width: auto; max-width: 100%; }
+.editable-link > .text-button { margin-inline-start: 4px; vertical-align: middle; }
 .literal-input:hover { background: var(--subtle); border-bottom-color: var(--line); }
 .literal-input:focus { outline: none; background: var(--canvas); border-bottom-color: var(--focus); }
 .literal-input:disabled { opacity: 1; }
