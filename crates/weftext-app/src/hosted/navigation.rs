@@ -435,11 +435,17 @@ async fn fragment(
     .await?;
     let worker = compile.worker.take();
     let output = match worker {
-        Some(worker) => editor::compile_frozen(&state, worker).await.ok(),
-        None => None,
+        Some(worker) => editor::compile_frozen(&state, worker).await.map(Some),
+        None => Ok(None),
     };
     locked(&state,move|inner| {
         recheck_compile(inner,&auth,&compile)?;
+        // An occupied preview slot says nothing about the label. Let the
+        // reader retry this exact draft without queueing frozen inputs here.
+        let output = match output {
+            Err(error) if error.status == StatusCode::TOO_MANY_REQUESTS && error.code == "busy" => return Err(error),
+            other => other.unwrap_or(None),
+        };
         let mut location=compiled_location(&compile.source,&compile.label,&compile.resource,"draft",output.as_ref());
         if weftext_engine::inspect_metadata(&compile.source).id.as_deref()!=Some(compile.owner.owner.node_id.as_str()) {location["status"]="unavailable".into();location.as_object_mut().unwrap().remove("origin");}
         Ok(Json(json!({"resource":compile.resource,"sourceHash":req.source_hash,"serial":req.serial,"reference":req.reference,"fragment":location})))

@@ -59,7 +59,7 @@ function qualifyCompilerErrors() {
     if (!(error.status === 429 && error.code === 'busy' ||
       route === 'editor/render' && error.status === 409 && error.code === 'stale_draft')) continue;
     const retry = sameSession.find(next => next.start > failed.end && next.route === route && next.input === input);
-    const proof = retry ?? replacement ?? closed;
+    const proof = route === 'navigation/fragment' ? retry : retry ?? replacement ?? closed;
     error.attempt = failed.start;
     if (!proof) continue;
     error.proof = proof.start;
@@ -76,7 +76,7 @@ function observeFailures(target) {
   const client = target === page ? 'main' : 'observer';
   target.on('request', request => {
     const route = new URL(request.url()).pathname.replace(/^\/api\/hosted\//,'');
-    if (!['editor/render','editor/map','preview','close'].includes(route)) return;
+    if (!['editor/render','editor/map','preview','navigation/fragment','close'].includes(route)) return;
     const body = request.postDataJSON();
     if (!body.sessionId || route !== 'close' && (typeof body.source !== 'string' ||
       route !== 'preview' && !Number.isSafeInteger(body.serial))) return;
@@ -91,6 +91,12 @@ function observeFailures(target) {
       attempt.end = ++sequence;
       if (reply.status() === 200) errorReads.push(reply.json().then(body => {
         const request = reply.request().postDataJSON();
+        if (attempt.route === 'navigation/fragment') {
+          attempt.ok = body.serial === request.serial && body.sourceHash === sha(request.source) &&
+            body.reference === request.reference && body.fragment?.basis === 'draft' &&
+            ['found','missing','ambiguous','unavailable'].includes(body.fragment.status);
+          return;
+        }
         attempt.ok = attempt.route === 'close' ? body.closed === true : (attempt.route === 'editor/map'
           ? body.serial === request.serial && body.sourceHash === sha(request.source)
           : body.ok === true && (attempt.route === 'preview' ? typeof body.html === 'string'
@@ -185,7 +191,7 @@ function held(pattern, { before = false, statuses = [200], predicate = () => tru
       if (busyInput) assert.deepEqual(request, busyInput, 'Only an identical session, source and serial qualify as a native render retry');
       if (before) { report({ request }); await resumed; }
       const fetched = await route.fetch(), body = await fetched.json();
-      if (pattern === '**/api/hosted/editor/render' && !before) {
+      if (['**/api/hosted/editor/render','**/api/hosted/navigation/fragment'].includes(pattern) && !before) {
         const busy = fetched.status() === 429 && body.error?.code === 'busy';
         if (busy || busyInput) {
           const log = result.renderAttempts ??= [];
@@ -455,6 +461,25 @@ async function checkComposingLayout(target) {
   const original = (await editorState(target)).source;
   await workspaceMode(target,'V04 可视写作');
   const paragraph = target.getByRole('textbox',{name:'编辑段落文字',exact:true}).first();
+  await paragraph.press('ControlOrMeta+End');
+  const initial = await paragraph.inputValue();
+  const ime = await target.context().newCDPSession(target);
+  const edits = [];
+  const record = request => { if (request.url().endsWith('/api/hosted/editor/edit')) edits.push(request); };
+  target.on('request',record);
+  try {
+    for (const key of ['z','y']) {
+      await paragraph.press('ControlOrMeta+' + key);
+      await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+      assert.equal(await paragraph.inputValue(),initial+'zhong');
+      await target.waitForTimeout(350);
+      assert.equal(edits.length,0);
+      await ime.send('Input.imeSetComposition',{text:'',selectionStart:0,selectionEnd:0});
+      assert.equal(await paragraph.inputValue(),initial);
+      await frames();
+    }
+  } finally { target.off('request',record); await ime.detach(); }
+  await passed('Empty Undo and Redo keep the focused visual writer composing without submitting preedit text');
   await start(paragraph);
   await resize(1100,paragraph);
   assert.ok(await inspector.isVisible());
@@ -592,7 +617,7 @@ async function checkVisualNavigation(target) {
   const sameButton = target.locator(`#source .hosted-flow a[title="${same}"] + button`);
   for (const moved of [true,false]) {
     const pending = await holdWrite(moved ? '移动光标' : '保留光标');
-    const located = response(target,r => r.url().endsWith('/api/hosted/navigation/fragment'));
+    const located = response(target,r => r.url().endsWith('/api/hosted/navigation/fragment') && r.status() === 200);
     await sameButton.click();
     if (moved) await paragraph.press('ArrowLeft');
     await release(pending,target);
@@ -871,9 +896,16 @@ async function checkOverlayLocation(target) {
   assert.ok(await editor.evaluate(element => element === document.activeElement));
   await assertPlain(range,'窄窗定位');
   await showStyled('同篇标题');
-  const located = response(target, r => r.url().endsWith('/api/hosted/navigation/fragment'));
+  let busyLookup;
+  await target.route('**/api/hosted/navigation/fragment', async route => {
+    busyLookup = route.request().postDataJSON();
+    await route.fulfill({status:429,json:{error:{code:'busy',explanation:{key:'error.api.hostedEditor.previewBusy',params:{}},diagnostics:[],causes:[]}}});
+  },{times:1});
+  const located = response(target, r => r.url().endsWith('/api/hosted/navigation/fragment') && r.status() === 200);
   await target.locator(`#source .hosted-flow a[title="${fragment}"]`).click();
-  const {origin} = (await (await located).json()).fragment;
+  const acceptedLookup = await located;
+  assert.deepEqual(acceptedLookup.request().postDataJSON(),busyLookup);
+  const {origin} = (await acceptedLookup.json()).fragment;
   await target.locator('#node-navigation').filter({hasText:'唯一定位标签'}).waitFor();
   await assertPlain(origin,'同篇标题');
   await target.setViewportSize(wide);

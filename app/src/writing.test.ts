@@ -514,6 +514,32 @@ test("command settlement keeps a visual writer live until the actual change of s
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("empty Undo and Redo preserve visual selections and IME ownership", async () => {
+  for (const action of ["undo", "redo"] as const) {
+    const fixture = textareaFixture(), { editor, controller, calls } = harness("原文");
+    try {
+      const input = fixture.input();
+      controller.bindLiteral(input, controller.map!.literalRegions[0]);
+      input.focus();
+      await controller[action]();
+      input.setSelectionRange(1, 2);
+      input.dispatchEvent(new Event("select"));
+      assert.equal(controller.selectionRange().raw, "文");
+      input.dispatchEvent(new Event("compositionstart"));
+      input.type("原wen");
+      assert.equal(controller.state.composing, true);
+      await assert.rejects(controller.flush(), UiError);
+      assert.equal(calls.length, 0);
+      input.type("原闻");
+      input.dispatchEvent(new Event("compositionend"));
+      await controller.flush();
+      assert.equal(editor.source, "原闻");
+      await controller.undo();
+      assert.equal(editor.source, "原文");
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
 test("focused visual Undo and Redo retire old inputs so the current preview can rebuild and typing can continue", async () => {
   const fixture = textareaFixture(), { editor, controller, serial } = harness("原文");
   try {

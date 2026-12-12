@@ -1087,8 +1087,9 @@ export class WritingController {
             }
         });
     }
-    async undo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.active = null; this.host.editor.undo(); }); }
-    async redo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.active = null; this.host.editor.redo(); }); }
+    // Only a source change retires a focused input. Empty history is a no-op.
+    async undo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.host.editor.undo(); }); }
+    async redo(): Promise<void> { await this.deferUntilCompositionEnds(async () => { await this.flush(); this.host.editor.redo(); }); }
     /** Rebinding a file keeps accepted and checkpointed later input in one Draft. */
     settleForSessionChange(): Promise<void> { return this.settleInput(true); }
     /** Snapshot the current draft without retiring a still-mounted visual writer. */

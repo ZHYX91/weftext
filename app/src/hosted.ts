@@ -1097,7 +1097,20 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         await requestJson("editor/map", basis, { policy: currentTarget ? "currentDocument" : "scoped" });
         if (!current())
             return;
-        const result = await requestJson<HostedNodeFragmentResult>("navigation/fragment", { ...basis, reference }, { policy: "scoped" });
+        const lookup = { ...basis, reference };
+        let result: HostedNodeFragmentResult;
+        for (let retries = 0; ; retries++) {
+            try {
+                result = await requestJson<HostedNodeFragmentResult>("navigation/fragment", lookup, { policy: "scoped" });
+                break;
+            } catch (error) {
+                if (!(error instanceof HostedError) || error.http !== 429 || error.code !== "busy" || retries >= 5)
+                    throw error;
+                if (!current()) return;
+                await new Promise(resolve => setTimeout(resolve, 500));
+                if (!current()) return;
+            }
+        }
         if (!current() || (currentTarget && !locationCurrent()))
             return;
         const origin = nodeFragmentOrigin(result, target.resource, reference, basis);
