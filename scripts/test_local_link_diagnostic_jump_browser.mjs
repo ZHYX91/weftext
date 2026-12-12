@@ -113,6 +113,7 @@ try {
       };
     }, {
       context: () => hostedContext, identity: () => hostedContext, flush: async () => {}, navigate: async () => {},
+      captureNavigationInput: () => () => true,
       apply: async () => { throw Error("Unexpected Hosted write"); }, select: () => {}, authorizationChanged: () => {},
     });
     hosted.connect();

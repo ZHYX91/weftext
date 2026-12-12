@@ -372,6 +372,25 @@ test("failed or malformed staged references preserve A and close B using its ori
   }
 });
 
+test("target cache failure precedes any producer or alias change on direct installs", async () => {
+  for (const alias of [false, true]) {
+    const f = await navigationReferenceFixture(), c = f.context, epoch = c.requestEpoch;
+    let rebound = false, writes = 0;
+    c.source.rebindResourceAlias = () => { rebound = true; };
+    c.draftCache.write = (resource: string) => {
+      assert.equal(resource, f.opened.resource);
+      writes++;
+      throw new Error("quota");
+    };
+    assert.throws(() => c.installDocument(f.opened, hostedDocumentDraft(f.opened), f.reference, false, alias));
+    assert.equal(writes, 1);
+    assert.equal(rebound, false);
+    assert.equal(c.doc, f.original); assert.equal(c.draft, f.originalDraft);
+    assert.equal(c.requestEpoch, epoch); assert.equal(c.personalReferences?.size ?? 0, 0);
+    assert.deepEqual(f.producers, []);
+  }
+});
+
 test("a final retention failure after target qualification does not publish B or replace A's producer", async () => {
   const f = await navigationReferenceFixture(), c = f.context, write = c.draftCache.write.bind(c.draftCache);
   let qualified = false;

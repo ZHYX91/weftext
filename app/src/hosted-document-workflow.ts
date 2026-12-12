@@ -158,18 +158,9 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             await retain();
             if (!current())
                 return;
-            targetDraft = bindHostedDraftReference(hostedOpenedDraft(opened.source, qualifyHostedDraft(opened, targetDraft)), reference);
-            // A quota failure must happen while the original editor and session still
-            // exist. This exact prepared cache is not written again during install.
-            try {
-                draftCache.write(opened.resource, targetDraft);
-            }
-            catch {
-                throw new UiError(uiMessage("hostedShell.targetRecoveryNotDurableNoSwitch"));
-            }
             // Install only after every target qualification/recovery succeeds. Closing
             // the former session uses its captured actor and cannot clear the new view.
-            installDocument(opened, targetDraft, reference, recoveredSave, true, alias);
+            installDocument(opened, targetDraft, reference, recoveredSave, alias);
             adopted = true;
             navigation?.opened?.();
             if (alias)
@@ -182,18 +173,26 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 await closeOwnedSession(opened.sessionId, captured);
         }
     }
-    function installDocument(opened: HostedDocument, retainedDraft: HostedDraft, reference: string, recoveredSave = false, stagedCache = false, rebindAlias = false) {
+    function installDocument(opened: HostedDocument, retainedDraft: HostedDraft, reference: string, recoveredSave = false, rebindAlias = false) {
         const source = host.editor();
         if (!rebindAlias)
             source.checkNavigationCapacity(opened.resource);
-        const qualified = bindHostedDraftReference(qualifyHostedDraft(opened, retainedDraft), reference);
+        const qualified = bindHostedDraftReference(hostedOpenedDraft(opened.source, qualifyHostedDraft(opened, retainedDraft)), reference);
+        // Ordinary opens, fragment jumps and structure results all need durable
+        // target recovery before changing the live writer or its identity.
+        try {
+            draftCache.write(opened.resource, qualified);
+        }
+        catch {
+            throw new UiError(uiMessage("hostedShell.targetRecoveryNotDurableNoSwitch"));
+        }
         source.personalInputReference(opened.resource, reference);
         if (rebindAlias)
             source.rebindResourceAlias(opened.resource);
         clearNodeNavigation();
         state.requestEpoch++;
         state.doc = opened;
-        state.draft = stagedCache ? qualified : hostedOpenedDraft(opened.source, qualified);
+        state.draft = qualified;
         state.installingDocument = true;
         if (opened.recoveredDraft != null && opened.recoveredDraftWitness && state.draft.source === opened.recoveredDraft)
             state.recoveryContinuations.set(opened, null);
@@ -210,8 +209,6 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         host.showComparison(state.compareRequired, opened.source);
         host.documentChanged();
         host.hidePreview();
-        if (!stagedCache)
-            retain();
         controls();
         host.authorChanged(true);
         publishDocumentReference(opened, reference);

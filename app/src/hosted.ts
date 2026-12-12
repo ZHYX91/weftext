@@ -919,12 +919,13 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
         await openQueryResource(result.resource);
         return;
     }
-    const epoch = requestEpoch, audience = sessionAudience(), selected = doc;
-    await source.flush();
-    if (epoch !== requestEpoch || doc !== selected || !sessionAudienceCurrent(audience))
-        return;
-    const current = structureInputCurrent();
-    retain();
+    // Finishing a committed rename may detach the old session now that IME
+    // has settled. Capture the navigation owner after that local handoff.
+    if (source.pausedSession) source.pauseSession();
+    const navigation = await prepareHostedNavigation();
+    if (!navigation?.current()) return;
+    const audience = sessionAudience(), selected = doc, inputCurrent = structureInputCurrent();
+    const current = () => navigation.current() && inputCurrent();
     const expected = `weftext-node://${result.nodeRef.workspaceId}/${result.nodeRef.nodeId}`;
     const original = selected?.resource === intent.source && draft ? { ...draft, source: source.value } : intent.source ? cached(intent.source) : undefined;
     const fresh = await requestJson<Doc>("open", { resource: result.resource }, { policy: "scoped" });
@@ -933,14 +934,15 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
         if (!current())
             return;
         const reference = await readDocumentReference(fresh);
-        if (!current() || reference !== expected)
+        if (!current()) return;
+        if (reference !== expected || fresh.resource !== result.resource)
             throw new UiError(uiMessage("hostedShell.structureNewLocationEligibilityChanged"));
         await retain();
         if (!current())
             return;
         if (original?.reference === expected) {
             const retained = selected?.resource === intent.source && draft ? { ...draft, source: source.value } : original;
-            installDocument(fresh, retained, reference, false, false, selected?.resource === intent.source && source.pausedSession);
+            installDocument(fresh, retained, reference, false, selected?.resource === intent.source && source.pausedSession);
             adopted = true;
             if (fresh.rights.write && retained.source !== fresh.source) {
                 await persistHostedDraft(fresh, retained.source);
@@ -1099,7 +1101,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             await retain();
             if (!current())
                 return;
-            installDocument(target, targetDraft, targetReference!, false, false, retainedAlias);
+            installDocument(target, targetDraft, targetReference!, false, retainedAlias);
             adopted = true;
             if (prior)
                 void closeOwnedSession(prior.sessionId, captured).catch(() => {});

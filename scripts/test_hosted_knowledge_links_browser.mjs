@@ -452,6 +452,57 @@ async function checkComposingLayout(target) {
   await target.locator('.hosted-inspector-header button').click();
   await passed('Logout clears an unfinished composition without restoring its panel. V04 accepts final Chinese input across resize as one undoable edit');
 }
+async function checkFragmentQuota(target) {
+  const original = (await editorState(target)).source;
+  const editor = target.locator('#source .cm-content');
+  await editor.press('ControlOrMeta+End');
+  await target.keyboard.insertText('\n\n片段跳转前未保存正文');
+  await sourceIdle(target);
+  const before = await editorState(target);
+  assert.ok(before.source.endsWith('片段跳转前未保存正文'));
+  await workspaceMode(target,'V05 阅读');
+  const fragment = held('**/api/hosted/navigation/fragment');
+  await target.route(fragment.pattern,fragment.handler);
+  const reference = fixture.refs.Other + '#%E7%AB%A0';
+  await target.locator(`#source .hosted-flow a[title="${reference}"]`).first().click();
+  const {request,body} = await fragment.observed;
+  assert.equal(request.reference,reference);
+  assert.equal(body.fragment.status,'found');
+  assert.equal(await draft('Other',target),null);
+  const closed = response(target,r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === request.sessionId);
+  const fault = await target.evaluateHandle(() => {
+    const me = JSON.parse(sessionStorage.getItem('weftext-hosted-identity'));
+    const key = `weftext-hosted-draft:${encodeURIComponent(me.deployment)}:${encodeURIComponent(me.actor)}:g${me.generation}:Other`;
+    const set = Storage.prototype.setItem;
+    let writes = 0;
+    Storage.prototype.setItem = function(name,value) {
+      if (this === sessionStorage && name === key && ++writes === 1) throw new DOMException('Other','QuotaExceededError');
+      return set.call(this,name,value);
+    };
+    return () => { Storage.prototype.setItem = set; return writes; };
+  });
+  let writes;
+  try {
+    await release(fragment,target);
+    assert.equal((await closed).status(),200);
+  } finally {
+    writes = await fault.evaluate(restore => restore());
+    await fault.dispose();
+  }
+  assert.equal(writes,1);
+  await api('session/keepalive',{sessionId:request.sessionId},'alice',410);
+  assert.equal(await target.locator('#title').textContent(),'Shared');
+  assert.deepEqual(await editorState(target),before);
+  assert.equal(await draft('Other',target),null);
+  assert.ok(await target.locator('#node-navigation').isVisible());
+  assert.match(await target.locator('#node-navigation').innerText(),/未切换文档/);
+  await workspaceMode(target,'V01 源码');
+  await editor.press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  assert.equal((await editorState(target)).source,original);
+  await sourceIdle(target);
+  await passed('Exact fragment navigation reports a failed first target cache write, releases the target session and preserves the current draft, selection and undo');
+}
 async function checkVisualNavigation(target) {
   const original = (await editorState(target)).source;
   const paragraph = target.getByRole('textbox',{name:'编辑段落文字',exact:true}).first();
@@ -1076,6 +1127,7 @@ async function checkSearchPreview(target) {
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
   await checkComposingLayout(target);
+  await checkFragmentQuota(target);
   await checkVisualNavigation(target);
   await checkBodyNavigation(target);
   await checkSourceLocation(target);
