@@ -9,6 +9,8 @@ export type NavigationOutcome<Document> =
 
 export class NavigationAttempt {
     readonly #sessions = new Set<string>();
+    /** Capture the interactive destination before releasing any spare sessions. */
+    onPublished?: () => void;
 
     #inputCurrent?: () => boolean;
 
@@ -66,15 +68,21 @@ export class LocalNavigation<Document> {
     async run(
         navigate: (attempt: NavigationAttempt) => Promise<Document | undefined>,
         onAdopted?: (document: Document) => void,
+        received?: OpenedDocument,
     ): Promise<NavigationOutcome<Document>> {
         const attempt = this.begin();
+        // A native delivery already owns a handle before the first writer settles.
+        if (received) attempt.track(received);
         let document: Document | undefined;
         const published = (doc: Document) => this.host.current() === doc && this.host.live(doc);
         try {
             document = await navigate(attempt);
             // Finish the visible transition before yielding to session cleanup.
             // Input during cleanup belongs to the newly visible workspace.
-            if (document && this.active === attempt && published(document)) this.host.published?.(document);
+            if (document && this.active === attempt && published(document)) {
+                this.host.published?.(document);
+                attempt.onPublished?.();
+            }
         }
         finally { await attempt.releaseUnowned(this.host.owns, this.host.release); }
         // A returned document has already been published. Its own input or

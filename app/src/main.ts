@@ -187,7 +187,7 @@ interface LiveDocument {
     externalSource?: string;
     comparisonTarget?: OpenedDocument;
     saveAsChangedTarget?: string;
-    pendingFragment?: string;
+    pendingFragment?: { fragment: string; attempt: NavigationAttempt; sessionId: string; inputId: string; ready: boolean; scroll?: number };
     scroll: Partial<Record<ViewMode, number>>;
     sourceScroll?: number;
     readingReturn?: { anchor: ReadingReturnAnchor; sessionId: string; source: string; edited: boolean };
@@ -336,7 +336,7 @@ let startupError: UiText | null = null;
 let recoveries: RecoveryInfo[] = [];
 let renderHost: HTMLElement | null = null;
 let flowScroll: HTMLElement | null = null;
-let flowHasProjection = false;
+let flowProjection: RenderOutput | null = null;
 let readingOutlineTracker: ReadingOutlineTracker | null = null;
 let pendingCreation: {
     route: string;
@@ -1384,6 +1384,7 @@ function switchInputGuard(owner: LiveDocument) {
 function runLocalNavigation(
     navigate: (attempt: NavigationAttempt) => Promise<LiveDocument | undefined>,
     onAdopted?: (doc: LiveDocument) => void,
+    received?: OpenedDocument,
 ): Promise<NavigationOutcome<LiveDocument>> {
     return libraryCloseActivity.run(() => localNavigation.run(async attempt => {
         // Even link resolution must wait for the initiating writer.
@@ -1394,10 +1395,10 @@ function runLocalNavigation(
             if (!attempt.isCurrent()) return;
         }
         return navigate(attempt);
-    }, onAdopted));
+    }, onAdopted, received));
 }
 function acceptResolvedDocument(opened: OpenedDocument): Promise<NavigationOutcome<LiveDocument>> {
-    return runLocalNavigation(attempt => resolveNavigation(attempt, opened));
+    return runLocalNavigation(attempt => resolveNavigation(attempt, opened), undefined, opened);
 }
 function openResolvedDocument(load: () => Promise<OpenedDocument>): Promise<NavigationOutcome<LiveDocument>> {
     return runLocalNavigation(async attempt => resolveNavigation(attempt, await load()));
@@ -2377,11 +2378,11 @@ function renderDocument(visualGroups?: VisualWritingGroups): void {
         doc.editor.clearTokens();
     doc.editor.styleMode(doc.mode === "styled");
     doc.editor.readOnly(doc.mode === "read" || doc.mode === "write" || readOnlySource(doc));
-    const scroller = flowScroll, mode = doc.mode;
+    const scroller = flowScroll, mode = doc.mode, initialScroll = scroller?.scrollTop;
     requestAnimationFrame(() => {
         if (current !== doc || doc.mode !== mode)
             return;
-        if (scroller && flowScroll === scroller && doc.scroll[mode] != null)
+        if (scroller && flowScroll === scroller && scroller.scrollTop === initialScroll && doc.scroll[mode] != null)
             scroller.scrollTop = doc.scroll[mode]!;
         if (["source", "styled"].includes(mode) && doc.sourceScroll != null)
             doc.editor.view.scrollDOM.scrollTop = doc.sourceScroll;
@@ -2429,17 +2430,18 @@ function renderContent(visualGroups?: VisualWritingGroups): void {
         recognitionPanel.retireDisplay(true);
         recognitionSession = recognitionCurrent;
     }
-    if (flowScroll && flowHasProjection && renderedDocument && renderedMode)
+    if (flowScroll && flowProjection && renderedDocument && renderedMode)
         renderedDocument.scroll[renderedMode] = flowScroll.scrollTop;
     if (renderedDocument && renderedMode && ["source", "styled"].includes(renderedMode))
         renderedDocument.sourceScroll = renderedDocument.editor.view.scrollDOM.scrollTop;
     if (renderedDocument && renderedDocument !== current) {
+        renderedDocument.pendingFragment = undefined;
         renderedDocument.readingReturn = undefined;
         renderedDocument.writing.detachSettledInputs();
     }
     renderedDocument = current;
     renderedMode = current?.mode ?? null;
-    flowHasProjection = false;
+    flowProjection = null;
     pagedPreview?.dispose();
     pagedPreview = null;
     workspaceTools.attachSurface(null);
@@ -2543,11 +2545,11 @@ function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups)
     }
     doc.deferredProjection.clear();
     const restoreQuerySourceFocus = doc.mode === "focus" && !!doc.editor.revealed && doc.editor.view.hasFocus && !!doc.editor.view.dom.closest(".embedded-query-source-host");
-    const preservedScroll = flowHasProjection ? flowScroll?.scrollTop : doc.scroll[doc.mode];
+    const preservedScroll = flowProjection ? flowScroll?.scrollTop : doc.scroll[doc.mode];
     const host = renderHost;
     stopReadingOutline();
     host.replaceChildren();
-    flowHasProjection = false;
+    flowProjection = null;
     if (!sourceConsumersAvailable(doc)) {
         const waiting = el("div", "projection-empty");
         waiting.append(el("p", "", doc.sourceRefreshing ? uiMessage("shell.syncCheckingCurrentDraftRetained") : uiMessage("shell.noteMovedCompareDisk")));
@@ -2567,6 +2569,7 @@ function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups)
         host.append(stale);
     }
     if (!projection.ok || !projection.tree) {
+        if (projectionCurrent) doc.pendingFragment = undefined;
         const failed = el("div", "projection-empty");
         failed.append(icon("alert"), el("h3", "", uiMessage("shell.draftPreviewUnavailable")), el("p", "", uiMessage("shell.previewUnavailableInputRetained")), button(uiMessage("shell.viewSourceAction"), () => changeMode("source"), "button-secondary", "code"));
         host.append(failed);
@@ -2755,18 +2758,19 @@ function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups)
         else
             host.append(el("p", "rich-scope-note", uiMessage("shell.visualEditingBoundaryHint")));
     }
-    flowHasProjection = true;
+    flowProjection = projection;
     const scroller = flowScroll, mode = doc.mode;
     if (scroller && preservedScroll != null) {
         scroller.scrollTop = preservedScroll;
         const installed = scroller.scrollTop;
         requestAnimationFrame(() => {
-            if (current !== doc || doc.mode !== mode || flowScroll !== scroller || renderHost !== host || !flowHasProjection || scroller.scrollTop !== installed)
+            if (current !== doc || doc.mode !== mode || flowScroll !== scroller || renderHost !== host || flowProjection !== projection || scroller.scrollTop !== installed)
                 return;
             scroller.scrollTop = preservedScroll;
             doc.scroll[mode] = scroller.scrollTop;
         });
     }
+    scrollFragment(doc);
     if (scroller && mode === "read" && doc.layout === "continuous" && projectionCurrent) {
         restoreReadingReturn(doc, scroller, host, projection);
         const snapshot = projection.headingStructure;
@@ -2880,7 +2884,7 @@ function reviewCurrentSelection(range?: Range): SelectionReview | null {
 }
 function readingEditLocation(doc: LiveDocument, anchor: ReadingReturnAnchor | null): SourceSelection | null {
     const projection = doc.session.projection;
-    if (renderedDocument !== doc || renderedMode !== "read" || doc.layout !== "continuous" || !projection || !doc.session.projectionCurrent || !sourceConsumersAvailable(doc) || !flowHasProjection || !renderHost || !flowScroll)
+    if (renderedDocument !== doc || renderedMode !== "read" || doc.layout !== "continuous" || !projection || !doc.session.projectionCurrent || !sourceConsumersAvailable(doc) || flowProjection !== projection || !renderHost || !flowScroll)
         return null;
     const selected = readingTextSelection(doc);
     const source = doc.session.source;
@@ -2925,7 +2929,7 @@ function readingTextRuns(doc: LiveDocument, host: HTMLElement) {
     return runs;
 }
 function captureReadingReturn(doc: LiveDocument): ReadingReturnAnchor | null {
-    if (renderedDocument !== doc || renderedMode !== "read" || doc.layout !== "continuous" || !doc.session.projectionCurrent || !sourceConsumersAvailable(doc) || !flowHasProjection || !renderHost || !flowScroll)
+    if (renderedDocument !== doc || renderedMode !== "read" || doc.layout !== "continuous" || !doc.session.projectionCurrent || !sourceConsumersAvailable(doc) || flowProjection !== doc.session.projection || !renderHost || !flowScroll)
         return null;
     const viewport = flowScroll.getBoundingClientRect();
     const line = viewport.height / 3, range = document.createRange();
@@ -2947,7 +2951,7 @@ function captureReadingReturn(doc: LiveDocument): ReadingReturnAnchor | null {
 function restoreReadingReturn(doc: LiveDocument, scroller: HTMLElement, host: HTMLElement, projection: RenderOutput): void {
     const pending = doc.readingReturn;
     if (!pending) return;
-    if (!pending.edited || pending.sessionId !== doc.session.opened.sessionId || pending.source !== doc.session.source || doc.pendingFragment) {
+    if (!pending.edited || pending.sessionId !== doc.session.opened.sessionId || pending.source !== doc.session.source) {
         doc.readingReturn = undefined;
         return;
     }
@@ -3236,12 +3240,12 @@ async function compile(doc: LiveDocument): Promise<void> {
                         renderDiagnostics(doc);
                     else
                         content.querySelector(".diagnostics")?.remove();
-                    scrollFragment(doc);
                 }
             }
         }
         catch (error) {
             if (sourceConsumersAvailable(doc) && doc.session.serial === serial && generation === doc.renderGeneration && sessionId === doc.session.opened.sessionId) {
+                doc.pendingFragment = undefined;
                 doc.session.error = displayMessage("shell.previewFailed", { p0: uiDisplayParameter(error instanceof Error ? errorUiText(error) : String(error)) });
                 if (doc === current)
                     toast(doc.session.error, true);
@@ -3698,7 +3702,7 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
         setComparison: (target, opened) => openedSessions.setComparison(target, opened),
         persistDraft,
         publish: (target, saved) => {
-            if (flowScroll && flowHasProjection && current)
+            if (flowScroll && flowProjection && current)
                 current.scroll[current.mode] = flowScroll.scrollTop;
             if (saved) navigationContexts.set(target, saved);
             current = target;
@@ -4303,10 +4307,17 @@ async function insertLink(): Promise<void> {
         doc.editor.view.focus();
     } finally { finishNativeActivity(); }
 }
+// The destination is interactive while its render or a spare session release
+// is still pending. Do not override a later search, edit or scrolling gesture.
+for (const event of ["pointerdown", "wheel", "touchstart", "keydown", "beforeinput", "compositionstart", "focusin"])
+    document.addEventListener(event, e => {
+        if (!current?.pendingFragment) return;
+        if (e.type === "focusin" && e.target instanceof Node && content.contains(e.target)) return;
+        current.pendingFragment = undefined;
+    }, { capture: true, passive: true });
 async function navigateLink(target: string): Promise<void> {
     const originatingDocument = current;
     if (!originatingDocument) return;
-    let fragment: string | undefined;
     await runLocalNavigation(async attempt => {
         const stillCurrent = () => current === originatingDocument && attempt.isCurrent();
         if (target.startsWith("#")) {
@@ -4335,6 +4346,12 @@ async function navigateLink(target: string): Promise<void> {
             };
         }>("/api/link/resolve", { sessionId: originatingDocument.session.opened.sessionId, target });
         if (!stillCurrent()) return;
+        const fragment = result.fragment;
+        if (fragment) attempt.onPublished = () => {
+            if (!current || !renderHost) return;
+            current.pendingFragment = { fragment, attempt, sessionId: current.session.opened.sessionId, inputId: current.session.inputId, ready: false };
+            scrollFragment(current);
+        };
         if (result.externalUrl) {
             await modal<void>(uiMessage("shell.openExternalLink"), result.externalUrl, (form, close) => { const link = el("a", "button-primary", uiMessage("shell.openInBrowser")); link.href = result.externalUrl!; link.target = "_blank"; link.rel = "noopener noreferrer"; form.append(link, button(uiMessage("common.cancel"), () => close(null), "button-secondary")); });
         }
@@ -4351,23 +4368,35 @@ async function navigateLink(target: string): Promise<void> {
         else if (result.entityKey) {
             const opened = attempt.track(await api<OpenedDocument>("/api/data/open", { root: result.root, entityKey: result.entityKey }));
             if (!stillCurrent()) return;
-            fragment = result.fragment;
             return resolveNavigation(attempt, opened);
         }
         else if (result.path) {
-            fragment = result.fragment;
             return navigatePath(attempt, result.path, result.root);
         }
     }, doc => {
-        if (!fragment) return;
-        doc.pendingFragment = fragment;
+        if (!doc.pendingFragment || doc.pendingFragment.attempt !== localNavigation.active) return;
+        doc.pendingFragment.ready = true;
         scrollFragment(doc);
     });
 }
 function scrollFragment(doc: LiveDocument): void {
-    if (doc !== current || !doc.pendingFragment || !doc.session.projectionCurrent || !renderHost)
+    const pending = doc.pendingFragment;
+    if (!pending) return;
+    if (doc !== current || pending.attempt !== localNavigation.active || pending.sessionId !== doc.session.opened.sessionId ||
+        pending.inputId !== doc.session.inputId || (doc.session.projectionCurrent && !doc.session.projection?.ok) ||
+        !renderHost || !flowScroll || !sourceConsumersAvailable(doc)) {
+        doc.pendingFragment = undefined;
         return;
-    const fragment = doc.pendingFragment;
+    }
+    // Accepting a compiler result does not mean it has reached the DOM.
+    if (!doc.session.projectionCurrent || flowProjection !== doc.session.projection) return;
+    if (!pending.ready) {
+        pending.scroll ??= flowScroll.scrollTop;
+        return;
+    }
+    doc.pendingFragment = undefined;
+    if (pending.scroll !== undefined && pending.scroll !== flowScroll.scrollTop) return;
+    const { fragment } = pending;
     let decoded = fragment;
     try {
         decoded = decodeURIComponent(fragment);
@@ -4377,8 +4406,9 @@ function scrollFragment(doc: LiveDocument): void {
     if (target) {
         doc.readingReturn = undefined;
         target.scrollIntoView({ block: "center" });
-        doc.pendingFragment = undefined;
+        doc.scroll[doc.mode] = flowScroll.scrollTop;
     }
+    else toast(uiMessage("shell.previewAnchorMissing"), true);
 }
 async function bootstrap(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();

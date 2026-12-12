@@ -78,6 +78,22 @@ function fixture(initial = opened("A"), beforeRelease?: () => Promise<void>) {
     return { activity, add, documents, published, released, fragments, releaseErrors, releaseAlerts, navigation, ports, origin, open, current: () => current };
 }
 
+test("native delivery is owned before writer settlement and released only if unused", async () => {
+    const f = fixture();
+    const pending = deferred<void>();
+    const first = f.navigation.run(async () => { await pending.promise; return undefined; }, undefined, opened("B"));
+    f.navigation.begin();
+    pending.resolve();
+    assert.equal((await first).kind, "superseded");
+    const fail = async (): Promise<never> => { throw new Error("edit failed"); };
+    await assert.rejects(f.navigation.run(fail, undefined, opened("C")), /edit failed/);
+    await assert.rejects(f.navigation.run(fail, undefined, opened("A")), /edit failed/);
+    const incoming = opened("D");
+    const adopted = await f.navigation.run(attempt => adoptResolvedDocument(attempt, incoming, f.ports), undefined, incoming);
+    assert.equal(adopted.kind, "adopted");
+    assert.deepEqual(f.released, ["B", "C"]);
+});
+
 test("publication precedes spare cleanup while fragment delivery rechecks navigation after cleanup", async () => {
     for (const supersede of [false, true]) {
         const entered = deferred<void>(), resume = deferred<void>();

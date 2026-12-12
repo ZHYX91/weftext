@@ -637,6 +637,49 @@ try {
         await f.finish();
     }
 
+    // A missing fragment belongs to one installed projection, not a future
+    // document that happens to expose the same identifier.
+    {
+        const f = await fixture();
+        const missing = f.page.locator('.toast').filter({hasText:'当前预览中没有找到这个锚点'});
+        const late = f.hold(r=>r.path==='/api/render' && r.body.source==='Document B.');
+        await f.click('Native B');
+        const {value} = await late.entered.promise;
+        assert.equal(await missing.count(),0);
+        delete value.tree.children.at(-1).attrs.id;
+        late.release.resolve();
+        await f.visible('B'); await f.idle();
+        assert.equal(await missing.count(),1);
+        await f.backToA();
+        await f.page.locator('.document-tab').filter({hasText:'B.typ'}).click();
+        await f.visible('B'); await f.idle();
+        assert.equal(await f.page.locator('#native-target').count(),1);
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls),[]);
+        assert.equal(await missing.count(),1);
+        await f.finish();
+    }
+
+    for (const action of ['search','scroll','untouched']) {
+        const f = await fixture();
+        const {page} = f;
+        await f.click('Path B'); await f.visible('B'); await f.idle();
+        await f.backToA(); await f.idle();
+        await page.evaluate(()=>{window.linkScrolls=[];});
+        const late = f.hold(r=>r.path==='/api/session/release');
+        await f.click('Native B');
+        await late.entered.promise;
+        await f.visible('B');
+        const flow = page.locator('.flow-pane');
+        const search = page.locator('#library-search');
+        if (action === 'search') await search.fill('find');
+        if (action === 'scroll') await flow.evaluate(el=>{el.scrollTop = 130;});
+        late.release.resolve(); await f.idle();
+        assert.deepEqual(await page.evaluate(()=>window.linkScrolls),action === 'untouched' ? ['B-target'] : [],action);
+        if (action === 'search') assert.ok(await search.evaluate(el=>el===document.activeElement));
+        if (action === 'scroll') assert.equal(await flow.evaluate(el=>el.scrollTop),130);
+        await f.finish();
+    }
+
     // A stable link reuses B's source writer while releasing a spare session.
     // Actions taken after B appears must survive that release.
     {
