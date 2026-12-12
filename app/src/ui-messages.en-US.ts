@@ -5692,7 +5692,7 @@ export const enUS: readonly string[] = [
   "Repair the current draft in source mode.",
   "This is not the current unique text slot.",
   "The native image binding cannot be proved. No content was inserted.",
-  "This is not a current body sibling insertion point.",
+  "Cannot insert here. Place the cursor in ordinary body text or between paragraphs and try again.",
   "Native rules affect the actual heading level. Edit the source.",
   "This is not the current native equation.",
   "This is not the current native raw construct.",

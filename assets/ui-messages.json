@@ -28908,8 +28908,8 @@
       "params": {}
     },
     "error.engine.editor.bodyInsertionUnavailable": {
-      "zh-CN": "不是当前正文 sibling 插入点",
-      "en-US": "This is not a current body sibling insertion point.",
+      "zh-CN": "此处无法插入。请将光标放在普通正文中或两个段落之间，再试一次。",
+      "en-US": "Cannot insert here. Place the cursor in ordinary body text or between paragraphs and try again.",
       "params": {}
     },
     "error.engine.editor.headingLevelUnverified": {
