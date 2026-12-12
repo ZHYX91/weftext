@@ -423,7 +423,7 @@ impl ControlledRoot {
             return Err(error("budget", UiMessage::error_core_posix_depth_budget()));
         }
         let limit = if journal == Some(relative) {
-            65_536usize + 256
+            256usize
         } else {
             5000usize
         };
@@ -457,7 +457,7 @@ impl ControlledRoot {
             if entry.is_directory() {
                 let next = relative.join(&name);
                 if journal == Some(next.as_path()) {
-                    // Only the configured profile gets a migration scan. An
+                    // Only the configured profile gets a separate bucket budget. An
                     // arbitrary author directory named journal has no privilege.
                     let mut journal_count = 0;
                     self.validate_tree(&file, depth + 1, &mut journal_count, &next, journal)?;

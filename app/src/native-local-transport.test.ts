@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "./api-error";
-import { isAppleSettledProfileEntry, isLinuxControlledViewer, isAppleSettledProfileResponse, nativeLocalTransport } from "./native-local-transport";
+import { isAppleSettledProfileEntry, isLinuxControlledViewer, isAppleSettledProfileResponse, nativeLocalPlatform, nativeLocalTransport } from "./native-local-transport";
 import { submitOriginal, TerminatedAttempt } from "./original-operation";
 
 const owner = {
@@ -61,6 +61,13 @@ function announce(view: EventTarget, localContract: unknown): void {
         detail: { objectName, generation, ...(localContract === undefined ? {} : { localContract }) },
     }));
 }
+
+test("browser fixture query parameters never enable production native transport", () => {
+    for (const query of ["?controlled-author-fixture", "?controlled-author-fixture=managed"]) {
+        const location = new URL("http://127.0.0.1:3000/index.html" + query);
+        assert.equal(nativeLocalPlatform(location), undefined);
+    }
+});
 
 test("only the exact top-level bundled port opts into the Linux read-only view", () => {
     const view = { location: new URL(apple) } as unknown as Window & { weftextNative?: unknown };

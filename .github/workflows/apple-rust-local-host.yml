@@ -11,8 +11,6 @@ on:
         description: Also run the disposable ad-hoc macOS App Sandbox experiment
         type: boolean
         default: false
-  push:
-    branches: ['test/apple-rust-local-host-*', 'test/apple-rust-link-probe-*', 'test/apple-sandbox-profile-*']
 
 permissions:
   contents: read
@@ -29,8 +27,8 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: '1'
-      WEFTEXT_SWIFT_LINK_PROBE: ${{ inputs.swift_link_probe || inputs.sandbox_profile_probe || startsWith(github.ref, 'refs/heads/test/apple-rust-link-probe-') || startsWith(github.ref, 'refs/heads/test/apple-sandbox-profile-') }}
-      WEFTEXT_SANDBOX_PROFILE_PROBE: ${{ inputs.sandbox_profile_probe || startsWith(github.ref, 'refs/heads/test/apple-sandbox-profile-') }}
+      WEFTEXT_SWIFT_LINK_PROBE: ${{ inputs.swift_link_probe || inputs.sandbox_profile_probe }}
+      WEFTEXT_SANDBOX_PROFILE_PROBE: ${{ inputs.sandbox_profile_probe }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -575,7 +575,7 @@ class EmulatorRun:
                         PATH=f"{java / 'bin'}:/usr/bin:/bin", TMPDIR=str(temporary), ANDROID_TMP=str(temporary),
                         ANDROID_EMU_ENABLE_CRASH_REPORTING="0")
 
-    def command(self, label: str, command: list[str | Path], *, seconds: int = 30,
+    def command(self, label: str, command: list[str | Path], *, seconds: float = 30,
                 stdin: bytes | None = None, required: bool = True) -> subprocess.CompletedProcess:
         result = subprocess.run(command, env=self.env, input=stdin, capture_output=True, timeout=seconds)
         if len(result.stdout) + len(result.stderr) > 8 * 1024 * 1024:
@@ -612,7 +612,7 @@ class EmulatorRun:
             time.sleep(0.25)
         raise ValueError(f"No owned {label} listener within its deadline (exit {child.poll()})")
 
-    def adb_call(self, label: str, *arguments: str, seconds: int = 30, device: bool = True,
+    def adb_call(self, label: str, *arguments: str, seconds: float = 30, device: bool = True,
                  during_boot: bool = False) -> str:
         server = self.processes["adb"]
         if server.poll() is not None or listening_pids(ADB_PORT) != {server.pid}:
@@ -694,6 +694,26 @@ def reboot_storage_guest(owner: EmulatorRun, package: str, evidence: dict) -> No
     evidence["rebootVerified"] = True
 
 
+def wait_for_process_exit(owner: EmulatorRun, label: str, pid: int) -> set[int]:
+    # force-stop can return before the old PID disappears from the guest's process table.
+    deadline = time.monotonic() + 10
+    attempt = 0
+    while (remaining := deadline - time.monotonic()) > 0:
+        attempt += 1
+        name = label if attempt == 1 else f"{label}-{attempt}"
+        lines = owner.adb_call(name, "shell", "ps", "-A", "-o", "PID", seconds=remaining).splitlines()
+        if (not lines or lines[0].strip() != "PID"
+                or any(not re.fullmatch(r"[1-9][0-9]*", line.strip()) for line in lines[1:])):
+            raise ValueError(f"Malformed guest process listing: {name}")
+        observed = {int(line) for line in lines[1:]}
+        if 1 not in observed:
+            raise ValueError(f"Incomplete guest process listing: {name}")
+        if pid not in observed:
+            return observed
+        time.sleep(0.25)
+    raise ValueError(f"Original PID {pid} remains present after the exact package stop: {label}")
+
+
 def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence: dict, *, reboot: bool = False) -> None:
     package = manifest["package"]
     prefix = "storage-reboot" if reboot else "storage"
@@ -714,12 +734,7 @@ def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence
         if stage == "seed":
             seeded = facts
             owner.adb_call(prefix + "-stop-original", "shell", "am", "force-stop", "--user", "0", package)
-            observed = owner.adb_call(prefix + "-original-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
-            if len(observed) < 2 or observed[0].strip() != "PID" or any(not value.strip().isdigit() for value in observed[1:]):
-                raise ValueError("Malformed guest process listing after storage seed")
-            after_seed_stop = {int(value) for value in observed[1:]}
-            if facts["pid"] in after_seed_stop:
-                raise ValueError("Seed instrumentation process remains present after the exact package stop")
+            after_seed_stop = wait_for_process_exit(owner, prefix + "-original-process-readback", facts["pid"])
             evidence["seedProcessAbsentAfterExactPackageStop"] = True
             if reboot:
                 reboot_storage_guest(owner, package, evidence)
@@ -777,17 +792,15 @@ def exercise_launcher(owner, fixture: Path, shared, evidence: dict) -> None:
         evidence["activityObservation"] = launcher_facts(evidence["tests"], evidence["packageUid"])
         require_launcher_picker_grant(picker, evidence["activityObservation"])
         owner.adb_call("stop-launcher", "shell", "am", "force-stop", "--user", "0", LAUNCHER_PACKAGE)
-        processes = owner.adb_call("launcher-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
-        if (not processes or processes[0].strip() != "PID"
-                or any(not line.strip().isdigit() for line in processes[1:])
-                or str(evidence["activityObservation"]["pid"]) in (line.strip() for line in processes[1:])):
-            raise ValueError("The exact original launcher process did not clear before reopen")
+        after_stop = wait_for_process_exit(owner, "launcher-process-readback", evidence["activityObservation"]["pid"])
         evidence["originalProcessAbsent"] = True
         report = owner.adb_call("instrument-launcher-reopen", "shell", "am", "instrument", "-w", "-r", "-e", "class",
                                 LAUNCHER_TEST_CLASS + "#" + LAUNCHER_REOPEN_TEST,
                                 manifest["package"] + "/" + manifest["runner"], seconds=120)
         evidence["reopenTests"] = shared._instrumentation_events(report, LAUNCHER_TEST_CLASS, 1)
         evidence["reopenObservation"] = launcher_reopen_facts(evidence["reopenTests"], evidence["activityObservation"])
+        if evidence["reopenObservation"]["pid"] in after_stop:
+            raise ValueError("Launcher instrumentation process already existed before the fresh launch")
     finally:
         absent = evidence["packagesRemoved"] = {}
         for filename, package in reversed(installs):

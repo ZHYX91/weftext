@@ -2,7 +2,7 @@ name: Android host compile checks
 
 on:
   push:
-    branches: [main, 'test/android-host-*', 'test/android-emulator-*', 'test/android-engine-*', 'test/android-storage-capability-*']
+    branches: [main]
     paths: &android_paths
       - 'platforms/android/**'
       - 'scripts/android.py'
@@ -47,24 +47,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-host-${{ github.ref }}
+  group: android-host-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   android-host-compile:
     name: AAR, lint, JVM tests and two-ABI instrumentation compile
-    if: >-
-      github.event_name != 'push' ||
-      (!startsWith(github.ref, 'refs/heads/test/android-engine-') &&
-       !startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-'))) && 215 || 45 }}
+    timeout-minutes: ${{ inputs.run_local_host_jni && 215 || 45 }}
     outputs:
       host_fixture: ${{ steps.host_fixture.outcome }}
       local_host_fixture: ${{ steps.local_host_fixture.outcome }}
     env:
-      ANDROID_LOCAL_HOST_JNI_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_local_host_jni) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-host-owner-')) }}
-      ANDROID_EMULATOR_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-emulator-')) }}
+      ANDROID_LOCAL_HOST_JNI_OPT_IN: ${{ inputs.run_local_host_jni }}
+      ANDROID_EMULATOR_OPT_IN: ${{ inputs.run_emulator }}
     steps:
       - &android_checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -183,11 +179,11 @@ jobs:
 
   android-engine-compile:
     name: Isolated Android Engine FFI and two-ABI fixture
-    if: (github.event_name == 'workflow_dispatch' && (inputs.build_engine || inputs.run_engine_emulator)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-engine-'))
+    if: inputs.build_engine || inputs.run_engine_emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 170
     env:
-      ANDROID_ENGINE_DEVICE_OPT_IN: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_engine_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-engine-device-')) }}
+      ANDROID_ENGINE_DEVICE_OPT_IN: ${{ inputs.run_engine_emulator }}
     steps:
       - *android_checkout
       - *android_python
@@ -255,7 +251,7 @@ jobs:
 
   android-storage-capability-compile:
     name: Android Core read capability and two-ABI instrumentation APK
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_storage_capability) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
+    if: inputs.run_storage_capability
     runs-on: ubuntu-24.04
     timeout-minutes: 170
     steps:
@@ -388,7 +384,7 @@ jobs:
   android-engine-emulator:
     name: Isolated Engine on the owned API 35 x86_64 AVD
     needs: android-engine-compile
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_engine_emulator) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-engine-device-'))
+    if: inputs.run_engine_emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -412,7 +408,7 @@ jobs:
   android-storage-capability-emulator:
     name: Android Core read capability on the owned API 35 x86_64 AVD
     needs: android-storage-capability-compile
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_storage_capability) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/test/android-storage-capability-'))
+    if: inputs.run_storage_capability
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

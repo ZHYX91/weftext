@@ -1,8 +1,6 @@
 name: Linux controlled service acceptance
 
 on:
-  push:
-    branches: ['test/linux-controlled-service-*']
   workflow_dispatch:
     inputs:
       reviewed_sha:
@@ -28,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.gtk_scope == 'installed' && 120 || 65 }}
     env:
-      REVIEWED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.reviewed_sha }}
+      REVIEWED_SHA: ${{ inputs.reviewed_sha }}
       GTK_SCOPE: ${{ inputs.gtk_scope || 'none' }}
       CARGO_BUILD_JOBS: '2'
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -39,16 +37,12 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
-          case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]] ;;
-            push) [[ "$GITHUB_REF" =~ ^refs/heads/test/linux-controlled-service-[a-z0-9-]+$ ]] ;;
-            *) exit 1 ;;
-          esac
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
           case "$GTK_SCOPE" in
             none) ;;
             viewer|draft|managed-save|installed)
-              [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == ZHYX91/weftext ]] ;;
+              [[ "$GITHUB_REPOSITORY" == ZHYX91/weftext ]] ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

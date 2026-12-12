@@ -342,6 +342,8 @@ class AndroidEntryTests(unittest.TestCase):
         evidence = {"expectedUid": 10201, "passed": False}
         shared._instrumentation = Mock(return_value={"privateStorage": seed})
         with (patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=identifier)),
+              patch.object(hosted_runner.time, "monotonic", side_effect=[0, 0, 10]),
+              patch.object(hosted_runner.time, "sleep"),
               self.assertRaisesRegex(ValueError, "remains present")):
             hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
         self.assertFalse(evidence["passed"])
@@ -612,6 +614,49 @@ class AndroidEntryTests(unittest.TestCase):
                         {**reopened, "originalSha256": "b" * 64}):
             with self.assertRaisesRegex(ValueError, "different original or did not use a new process"):
                 hosted_runner.launcher_reopen_facts(reopen_report(invalid), fact)
+
+    def test_guest_exit_requires_valid_process_table_and_original_adb_owner(self):
+        for invalid in ("", "PID", "PID\n123", "PID\n1\nerror", "PID\n1\n0", "NAME\n1"):
+            owner = SimpleNamespace(adb_call=Mock(return_value=invalid))
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "guest process listing"):
+                hosted_runner.wait_for_process_exit(owner, "readback", 2841)
+            owner.adb_call.assert_called_once()
+        owner = SimpleNamespace(adb_call=Mock(side_effect=["PID\n1\n2841", ValueError("owner changed")]))
+        with (patch.object(hosted_runner.time, "sleep"), self.assertRaisesRegex(ValueError, "owner changed")):
+            hosted_runner.wait_for_process_exit(owner, "readback", 2841)
+
+    def test_launcher_waits_for_exit_and_rejects_preexisting_reopen_pid(self):
+        for restarted in (3767, 99):
+            evidence = {"instrumentationManifest": {"package": "org.weftext.android.test", "runner": "Runner"},
+                        "apkSha256": {"launcher.apk": "digest", "launcher-test.apk": "digest"}}
+            reads = {"launcher-process-readback": "  PID\n  1\n 2841",
+                     "launcher-process-readback-2": "  PID\n  1\n 99",
+                     "launcher-uid": "package:org.weftext.android uid:10210"}
+
+            def adb_call(label, *arguments, **kwargs):
+                return "Success" if label.startswith("install-") else reads.get(label, "")
+
+            owner = SimpleNamespace(adb_call=Mock(side_effect=adb_call), state=self.root)
+            shared = SimpleNamespace(_sha=lambda _: "digest", _instrumentation_events=Mock())
+            with (self.subTest(restarted=restarted),
+                  patch.object(hosted_runner, "launcher_facts", return_value={"pid": 2841}),
+                  patch.object(hosted_runner, "require_launcher_picker_grant"),
+                  patch.object(hosted_runner, "launcher_reopen_facts", return_value={"pid": restarted}),
+                  patch.object(hosted_runner.time, "monotonic", side_effect=[0, 0, 0.25]),
+                  patch.object(hosted_runner.time, "sleep") as sleep):
+                if restarted == 99:
+                    with self.assertRaisesRegex(ValueError, "already existed"):
+                        hosted_runner.exercise_launcher(owner, self.root, shared, evidence)
+                else:
+                    hosted_runner.exercise_launcher(owner, self.root, shared, evidence)
+                sleep.assert_called_once()
+                calls = owner.adb_call.call_args_list
+                labels = [call.args[0] for call in calls]
+                start = labels.index("stop-launcher")
+                self.assertEqual(labels[start:start+4], ["stop-launcher", "launcher-process-readback",
+                                                       "launcher-process-readback-2", "instrument-launcher-reopen"])
+                self.assertLess(calls[start+2].kwargs["seconds"], calls[start+1].kwargs["seconds"])
+                self.assertTrue(evidence["originalProcessAbsent"])
 
     def test_launcher_removes_both_packages_after_uncertain_second_install(self):
         evidence = {"instrumentationManifest": {"package": "org.weftext.android.test"},

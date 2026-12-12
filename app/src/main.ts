@@ -4333,6 +4333,10 @@ function thawLibraryClose(): void {
     thawNativeProposalOwnersAfterClose();
 }
 nativeSurface.register("library-author-owners", {
+    // A controlled editor's debounced Draft can be inside the activity gate
+    // when Close arrives. Join that write before checking the full gate.
+    pendingDraft: () => boundedNativeAuthor && current && !current.session.savePending
+        && current.controlledDraftWrite?.state === "pending" ? current.draftChain : undefined,
     async prepare(request: CloseRequest) {
         preparedLibraryClose = undefined;
         assertLibraryProposalsCloseReady();

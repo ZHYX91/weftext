@@ -117,7 +117,8 @@ enum IOSApplicationQualification {
                     var confirmed = false
                     while ProcessInfo.processInfo.systemUptime < deadline && visible(window: window, view: view) {
                         let finished = try await editorState(view)
-                        if finished["source"] as? String == "beta", finished["dirty"] as? Bool == false {
+                        if finished["source"] as? String == "beta", finished["dirty"] as? Bool == false,
+                           finished["saveReady"] as? Bool == true {
                             report("authorSaved", ["operationId": operation, "editor": finished])
                             confirmed = true
                             break

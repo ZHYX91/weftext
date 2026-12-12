@@ -112,6 +112,7 @@ impl NativeLocalHost {
         for kind in [
             CallKind::Open,
             CallKind::SaveAs,
+            CallKind::DraftResume,
             CallKind::LibraryInspect,
             CallKind::Render,
             CallKind::OperationSettle,

@@ -3,12 +3,12 @@ name: macOS APFS storage probe
 on:
   workflow_dispatch:
     inputs:
-      core_journal_probe:
-        description: Write the original Core fixture source after the APFS probe
-        type: boolean
-        default: false
-  push:
-    branches: ['test/apple-apfs-*']
+      transaction:
+        description: Additional transaction to exercise on the same APFS volume
+        type: choice
+        required: true
+        default: none
+        options: [none, journal, author, native-author]
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
   apfs-probe:
     name: Observe APFS on macOS
     runs-on: macos-15
-    timeout-minutes: ${{ (inputs.core_journal_probe || startsWith(github.ref, 'refs/heads/test/apple-apfs-core-')) && 45 || 15 }}
+    timeout-minutes: ${{ inputs.transaction != 'none' && 45 || 15 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: '1'
@@ -59,22 +59,23 @@ jobs:
             -- --exact --ignored --nocapture 2>&1 | tee "$output-private-profile.log"
           grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored' "$output-private-profile.log"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        if: startsWith(github.ref, 'refs/heads/test/apple-apfs-core-native-author-')
+        if: inputs.transaction == 'native-author'
         with:
           node-version: '24.19.0'
           cache: npm
           cache-dependency-path: app/package-lock.json
       - name: Build the bundled frontend required by the native host crate
-        if: startsWith(github.ref, 'refs/heads/test/apple-apfs-core-native-author-')
+        if: inputs.transaction == 'native-author'
         shell: bash
         run: |
           npm --prefix app ci --ignore-scripts
           npm --prefix app run build
       - name: Observe the original Core or native author transaction on APFS
-        if: inputs.core_journal_probe || startsWith(github.ref, 'refs/heads/test/apple-apfs-core-')
+        if: inputs.transaction != 'none'
         shell: bash
         timeout-minutes: 30
         env:
+          TRANSACTION: ${{ inputs.transaction }}
           CARGO_BUILD_JOBS: '2'
           CARGO_INCREMENTAL: '0'
           CARGO_TERM_COLOR: never
@@ -87,11 +88,11 @@ jobs:
           package=weftext-core
           feature=apple-settled-read
           test_name=journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen
-          if [[ "$GITHUB_REF" == refs/heads/test/apple-apfs-core-native-author-* ]]; then
+          if [[ "$TRANSACTION" == native-author ]]; then
             package=weftext-app
             feature=apple-private-author-probe
             test_name=local_service::native::tests::apple_private_author::apple_private_author_replies_close_and_reopen_under_the_original_lease
-          elif [[ "$GITHUB_REF" == refs/heads/test/apple-apfs-core-author-* ]]; then
+          elif [[ "$TRANSACTION" == author ]]; then
             test_name=journal::apple_private_tests::scoped_apfs_ordered_save_reopens_original_draft_and_receipt
           fi
           cargo test --locked -p "$package" --features "$feature" --lib \

@@ -10,13 +10,13 @@ use weftext_engine::{Dependency, FrozenQueryProduct, RenderProducts, StyleModule
 
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ENTRIES: usize = 6000;
-const FORMAT: &str = "weftext.native-query-products.v1";
+const FORMAT: &str = "weftext.native-query-products.v2";
 const INDEX_FILE: &str = "query-products.json";
 
 pub struct QueryProductCut {
     files: BTreeMap<String, String>,
     identity: String,
-    style: String,
+    compiler_style: Option<String>,
 }
 
 pub struct QueryProductKey {
@@ -27,6 +27,7 @@ pub struct QueryProductKey {
 impl QueryProductCut {
     pub fn new(
         partition: &[&str],
+        build_identity: Option<&str>,
         files: &BTreeMap<String, Vec<u8>>,
         style: Option<&StyleModule>,
     ) -> Self {
@@ -38,15 +39,23 @@ impl QueryProductCut {
         Self {
             files,
             identity,
-            style: digest(&style),
+            compiler_style: build_identity
+                .filter(|id| !id.is_empty())
+                .map(|id| digest(&(id, style))),
         }
     }
 
     pub fn key(&self, entity: &str, path: &str, source: &str) -> QueryProductKey {
         QueryProductKey {
             slot: digest(&(&self.identity, entity)),
-            basis: digest(&(&self.style, path, hash(source.as_bytes()))),
+            basis: digest(&(path, hash(source.as_bytes()))),
         }
+    }
+
+    // Keep the slot stable across builds so recompilation replaces the old
+    // projection. Without an identified worker, neither read nor publish it.
+    fn verified_basis(&self, key: &QueryProductKey) -> Option<String> {
+        Some(digest(&(self.compiler_style.as_ref()?, &key.basis)))
     }
 
     pub fn file_fingerprint(&self, path: &str) -> Option<&str> {
@@ -58,6 +67,7 @@ impl QueryProductCut {
         key: &QueryProductKey,
         product: &FrozenQueryProduct,
     ) -> Option<IndexedQueryProduct> {
+        let basis = self.verified_basis(key)?;
         let products = product
             .products
             .as_ref()
@@ -82,7 +92,7 @@ impl QueryProductCut {
         }
         Some(IndexedQueryProduct {
             key: key.slot.clone(),
-            basis: key.basis.clone(),
+            basis,
             witness,
             products: products.clone(),
             dependencies: product.dependencies.clone(),
@@ -210,15 +220,15 @@ impl Core {
         &mut self,
         inputs: impl IntoIterator<Item = (&'cut QueryProductCut, &'cut QueryProductKey)>,
     ) -> Vec<Option<IndexedQueryProduct>> {
-        if self.query_product_index.is_none() {
-            self.query_product_index = Some(QueryProductIndex::load(self));
-        }
-        let store = self.query_product_index.as_ref().unwrap();
         inputs
             .into_iter()
             .map(|(cut, key)| {
-                let (_, entry) = store.entries.get(&key.slot)?;
-                (entry.basis == key.basis
+                let basis = cut.verified_basis(key)?;
+                if self.query_product_index.is_none() {
+                    self.query_product_index = Some(QueryProductIndex::load(self));
+                }
+                let (_, entry) = self.query_product_index.as_ref()?.entries.get(&key.slot)?;
+                (entry.basis == basis
                     && entry
                         .witness
                         .iter()
@@ -240,5 +250,76 @@ impl Core {
         // invalidate the original authorized compilation or its result.
         let _ = store.persist(self);
         self.query_product_index = Some(store);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inputs(build: Option<&str>) -> (QueryProductCut, QueryProductKey) {
+        let cut = QueryProductCut::new(&["hosted", "alice"], build, &BTreeMap::new(), None);
+        let key = cut.key("note", "note.typ", "text");
+        (cut, key)
+    }
+
+    fn product() -> FrozenQueryProduct {
+        FrozenQueryProduct {
+            products: Some(RenderProducts {
+                target: "html".into(),
+                body_status: "present".into(),
+                body: Some("text".into()),
+                title_status: "absent".into(),
+                title: None,
+                metadata_title: None,
+                native_title_bodies: vec![],
+                headings: vec![],
+            }),
+            dependencies: vec![],
+            diagnostics: vec![],
+            compiler_version: "same-version".into(),
+        }
+    }
+
+    #[test]
+    fn only_identified_builds_can_publish_and_reuse_their_own_projection() {
+        let (a, key) = inputs(Some("build-a"));
+        let entry = a.record(&key, &product()).unwrap();
+        for build in [None, Some("")] {
+            let (unknown, key) = inputs(build);
+            assert!(unknown.verified_basis(&key).is_none());
+            assert!(unknown.record(&key, &product()).is_none());
+        }
+        let (same, key) = inputs(Some("build-a"));
+        assert_eq!(same.verified_basis(&key).unwrap(), entry.basis);
+        let (b, key) = inputs(Some("build-b"));
+        let replacement = b.record(&key, &product()).unwrap();
+        assert_eq!(entry.key, replacement.key);
+        assert_ne!(entry.basis, replacement.basis);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reopened_index_skips_unidentified_workers_before_reading_disk() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = temp.path().join("profile");
+        let (a, key) = inputs(Some("build-a"));
+        {
+            let mut core = Core::new(&profile).unwrap();
+            core.remember_query_products(vec![a.record(&key, &product()).unwrap()]);
+        }
+        let mut core = Core::new(&profile).unwrap();
+        let (unknown, u_key) = inputs(None);
+        assert!(core.query_product_entries([(&unknown, &u_key)])[0].is_none());
+        assert!(core.query_product_index.is_none());
+        let (b, b_key) = inputs(Some("build-b"));
+        let results = core.query_product_entries([(&a, &key), (&b, &b_key), (&unknown, &u_key)]);
+        assert!(results[0].is_some());
+        assert!(results[1].is_none());
+        assert!(results[2].is_none());
+        core.remember_query_products(vec![b.record(&b_key, &product()).unwrap()]);
+        let replaced = core.query_product_entries([(&a, &key), (&b, &b_key)]);
+        assert!(replaced[0].is_none());
+        assert!(replaced[1].is_some());
     }
 }

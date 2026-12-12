@@ -6,12 +6,19 @@ use weftext_engine::{FrozenQueryProduct, FrozenQuerySource, StyleModule};
 pub(super) const BATCH_NOTES: usize = 96;
 const MAX_FILES_BYTES: usize = 64 * 1024 * 1024;
 
-pub(super) fn build_identity() -> &'static str {
+pub(super) fn build_identity() -> Option<&'static str> {
+    // A package version does not identify a compiler image. In particular,
+    // the Linux broker reselects an administrator-pinned image on each launch.
     #[cfg(windows)]
-    if let Ok(catalog) = crate::artifact_catalog::Catalog::get() {
-        return catalog.build_id();
+    {
+        crate::artifact_catalog::Catalog::get()
+            .ok()
+            .map(crate::artifact_catalog::Catalog::build_id)
     }
-    env!("CARGO_PKG_VERSION")
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 #[derive(Serialize, Deserialize)]

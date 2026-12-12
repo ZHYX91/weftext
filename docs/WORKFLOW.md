@@ -71,6 +71,8 @@ Source insertion ranges and annotation selections travel separately. Citations, 
 
 `scripts/ci_product_scope.py` conservatively selects PR checks. The Frontend/browser and Design gates run with the Windows product gate marked skipped when changes are limited to `*.test.ts` files or CSS under `app/src`, registered default browser fixtures, or Markdown documentation. The native host embeds the production frontend modules and HTML entry points, so changes to them retain the full Windows product gate, as do changes to shared types, Rust/Core, build configuration, dependencies, packaging, CI and unknown paths. An unavailable selector, a failed diff or a missing result also retains it. Renames inspect both removed and added paths. Pushes to `main` and manual runs always produce and check the complete Windows candidate. Concurrency cancels obsolete runs on the same branch.
 
+For additional platform qualification on the same candidate, manually dispatch the [Android](ANDROID.md), [Apple](APPLE.md) or [controlled Linux service](LINUX.md) workflows. Verify the checked-out commit for each run and record the selected scope and results separately. A successful standard build covers only the checks it ran.
+
 The Rust group retains the original workspace/all-targets Clippy check, then runs these commands in order:
 
 ```text

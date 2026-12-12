@@ -2484,11 +2484,8 @@ async fn qualify_query_products(
     let mut index_keys = None;
     if let Some(files) = frozen.render_files.take() {
         let cut = std::sync::Arc::new(weftext_core::QueryProductCut::new(
-            &[
-                "local",
-                &frozen.root,
-                crate::query_product_worker::build_identity(),
-            ],
+            &["local", &frozen.root],
+            crate::query_product_worker::build_identity(),
             &files,
             frozen.render_style.as_ref(),
         ));

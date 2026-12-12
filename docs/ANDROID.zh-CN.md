@@ -7,7 +7,7 @@ translation_status: source
 
 # Android 原生宿主
 
-Android 工作流在 `test/android-engine-*` 和 `test/android-storage-capability-*` 的推送上运行对应的专项构建。主线、草稿评审和普通宿主候选继续执行通用 Android 检查。
+推送到 `main` 或提交 PR 时，若变更命中 [Android 工作流](../.github/workflows/android.yml) 关注的路径，就会运行通用宿主编译检查。专项构建和模拟器验收需手动选择。
 
 `platforms/android/host` 是 Kotlin／系统 WebView 的原生宿主库。单独的 `:engine` 模块连接共同 Engine 的隔离 JNI 执行。`weftext-android-local-host-ffi` 让组合库把 Activity 绑定到自己已接纳的 Rust `NativeLocalHost`。初始合同仅提供 `Capabilities`。原绑定或 Activity 表面退役时，宿主撤销交付。Android 离线编辑仍须接齐已核验的生产 profile、应用入口和设备验收。AAR 编译和库测试各自证明其覆盖范围。
 
@@ -70,19 +70,19 @@ Windows 构建和设备入口接受工作区 `repos/weftext` 主检出或 Git �
 
 实际任务为 `:host:assembleDebug`、`:host:lintDebug`、`:host:testDebugUnitTest`、`:host:compileDebugAndroidTestKotlin` 与 `:host:assembleDebugAndroidTest`。最后两项编制 OS instrumentation fixture APK。构建核验实际 APK 的 `minSdkVersion=30`、`targetSdkVersion=36`、instrumentation 身份及 x86_64／arm64-v8a NDK 库，且核对宿主 AAR 未包含该探针。设备入口在安装前用固定 SDK 的 `aapt2` 独立复核清单。设备作业使用 API 35 x86_64 AVD，分别核对实际系统 API 和 APK 目标 API。
 
-GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产物检查。它核对 `GITHUB_SHA` 的干净检出，使用每次尝试的新 `RUNNER_TEMP` 目录、通过 SHA-256 核验的 Gradle 8.13、Temurin 21.0.10+7、Android Platform 36 revision 2、Build Tools 35.0.0 和 NDK r28c。独立验证 Android 候选时，将包含 Android 工作流路径变更的准确提交推到 `test/android-host-*` 分支，回执绑定该次 push 的 `GITHUB_SHA`。回执和日志记录 AAR、JVM、lint 与双 ABI instrumentation 编译。设备验收仍走独立 Windows 原生设备入口。
+GitHub 托管 Linux 门禁通过 `ci-build` 使用同一组 Gradle 任务与产物检查。它核对 `GITHUB_SHA` 的干净检出，使用每次尝试的新 `RUNNER_TEMP` 目录、通过 SHA-256 核验的 Gradle 8.13、Temurin 21.0.10+7、Android Platform 36 revision 2、Build Tools 35.0.0 和 NDK r28c。单独核验宿主编译时，手动运行该工作流并保持所有选项关闭。核对回执中的 `GITHUB_SHA` 与候选提交一致。回执和日志记录 AAR、JVM、lint 与双 ABI instrumentation 编译。设备验收仍走独立 Windows 原生设备入口。
 
-[Android 工作流](../.github/workflows/android.yml) 有单独的 Engine 编译任务。通过手动运行的 `build_engine` 选项启用，或把包含工作流关注路径变更的准确候选推送到 `test/android-engine-*`。任务先构建同检出的前端并运行可移植 FFI 测试，再调用 `ci-engine-build`。该入口增加 `--rust-bin`，要求安装 Rust 1.99.1 及 `x86_64-linux-android`、`aarch64-linux-android` 目标。状态根为本次独占的 `RUNNER_TEMP/weftext-android-engine-<run>-<attempt>`。入口绑定 NDK Clang、Cargo 锁定源与原前端资源，编译两份 Android API 30 ELF 动态库。它用 NDK 工具核两份库的架构及 `JNI_OnLoad`、`weftext_frozen_worker_v1`，再从 AAR 和 APK 读回原库摘要与测试用的样式、笔记模块字节。新 Cargo 缓存首次需要明确允许依赖下载。默认 OS 门禁保持原入口。
+[Android 工作流](../.github/workflows/android.yml) 有单独的 Engine 编译任务。手动选择 `build_engine` 只编译 Engine，选择 `run_engine_emulator` 则同时编译和运行 Engine 夹具。任务先构建同检出的前端并运行可移植 FFI 测试，再调用 `ci-engine-build`。该入口增加 `--rust-bin`，要求安装 Rust 1.99.1 及 `x86_64-linux-android`、`aarch64-linux-android` 目标。状态根为本次独占的 `RUNNER_TEMP/weftext-android-engine-<run>-<attempt>`。入口绑定 NDK Clang、Cargo 锁定源与原前端资源，编译两份 Android API 30 ELF 动态库。它用 NDK 工具核两份库的架构及 `JNI_OnLoad`、`weftext_frozen_worker_v1`，再从 AAR 和 APK 读回原库摘要与测试用的样式、笔记模块字节。新 Cargo 缓存首次需要明确允许依赖下载。默认 OS 门禁保持原入口。
 
 Engine 夹具从 Cargo 原产物消息取得实际动态库路径，记录每份 ELF 的长度、摘要和符号。[原生资源包原件](NATIVE-ASSETS.zh-CN.md) 只在 APK 的 `assets/weftext` 放一份。AAR 无额外资源包或内嵌编译字体，构建检查两份 ELF 均不含任何一项完整原字体。APK 的 27 项原编译字体须各只有一个未压缩成员，实际长度和摘要与原件一致。夹具上限是单份 ELF 192 MiB，双 ABI 与共用资源包合计 640 MiB。正式包仍须独立实测体积。
 
 隔离 Service 向 JNI 传本应用的原 AssetManager。共用 Engine 只按发行清单的固定名字请求编译字体，业务请求无权选择路径。JNI 取得原 APK 成员的只读描述符，由 Rust 持有相应只读映射供 Typst 使用。缺失、已压缩、长度或 SHA-256 不符、字体不可用都会使本次执行失败。流式与分页 Render、Query、Notes 共用同一个字体提供者。Android 不读取系统字体，也不会回退到内嵌副本。
 
-通过 `run_engine_emulator` 或将准确候选推到 `test/android-engine-device-*`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。四项测试分别通过六个原 worker 覆盖动态冻结渲染、缺失文件、Query、中文分页渲染、原模块 Notes 和类型化失败。分页用例核对 PDF 内嵌中文字体子集，并用 Android PDF 渲染器从两页分别读回预期中文。每次调用记录原 Binder 的 PID 和 UID、回复摘要、已确认的进程退出，以及从冷调用开始到回复和退出的耗时。回执还记录现有 30 秒看门狗预算减去冷调用回复耗时的带符号差值。看门狗从受理时启动，冷调用耗时还包含绑定。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
+选择 `run_engine_emulator`，可用现有私有 API 35 x86_64 AVD owner 运行 Engine APK。安装前核对原编译回执、原 APK、包内两项原生角色和夹具资源字节。四项测试分别通过六个原 worker 覆盖动态冻结渲染、缺失文件、Query、中文分页渲染、原模块 Notes 和类型化失败。分页用例核对 PDF 内嵌中文字体子集，并用 Android PDF 渲染器从两页分别读回预期中文。每次调用记录原 Binder 的 PID 和 UID、回复摘要、已确认的进程退出，以及从冷调用开始到回复和退出的耗时。回执还记录现有 30 秒看门狗预算减去冷调用回复耗时的带符号差值。看门狗从受理时启动，冷调用耗时还包含绑定。编译与设备结果分别记录。x86_64 模拟器结果不能作为 arm64 真机、Core 或完整 App 的验收。
 
 2026-12-03，API 35 x86_64 模拟器上的 `13df340` 安装版 Engine 夹具通过全部四项用例。Android 用实际 Noto Serif CJK SC 子集渲染并核对了两页中文。六个原 Binder worker 均已退出，含绑定的冷回复为 1,032–4,783 毫秒。两个 ABI 在 APK 共用一份 209,472,148 字节的原字体。按准确内嵌基线 `cd970d7` 和候选 `13df340` 核对，测试 APK 从 401,999,107 降至 256,494,336 字节，AAR 从 390,778,051 降至 34,036,820 字节，x86_64 和 arm64 ELF 分别缩小 82.25% 和 83.51%。内嵌基线未记录逐次冷调用耗时。 [内嵌基线](https://github.com/ZHYX91/weftext/actions/runs/46978848210) · [Engine 设备结果](https://github.com/ZHYX91/weftext/actions/runs/46991271362/job/143880567051)
 
-选择 `run_storage_capability` 或把包含工作流关注路径变更的准确候选推到 `test/android-storage-capability-*`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。
+选择 `run_storage_capability`，即可构建并运行独立的 Core 只读目录能力夹具。`ci-storage-capability-build` 构建原 `weftext-core` 包中仅适用于 Android 的 Cargo 示例，并核对 JNI 导出、两种 ELF 架构及打包后的库摘要。原生库仅进入 instrumentation APK。私有 API 35 x86_64 模拟器任务核对同次尝试的回执与 APK，从 Android 读取实际安装包的 UID，并在普通应用 instrumentation 进程中打开该包的实际 `noBackupFilesDir`。
 
 夹具先创建一次性对象，再调用实际 Core 的 Android 只读接口。它检查独立的根目录租约、同挂载点内按 FD 相对打开、目录和文件原令牌读回、无效路径段和符号链接拒绝，并区分同名同字节替代件与保留的原件。系统允许创建硬链接时，夹具核验 Core 拒绝存在多个硬链接的文件。系统以 `EACCES` 或 `EPERM` 拒绝创建时，夹具记录原始 errno，并核验硬链接名称不存在。释放首个租约后，它在同一进程重新取得租约并再次读取原件。已部署 Core Profile、生产写入、设备重启、断电行为与 arm64 真机各有独立验收条件。
 
@@ -98,7 +98,7 @@ API 35 的 `2b79434` 夹具还验证了文件同步、原子无覆盖发布、�
 
 同一仪器随后只为刚恢复的私有原稿准入一个确切 Save 操作。它沿 Core 的常规 `save_ordered` 入口，持有原 ext 父目录和无截断重开的读写 FD。Plan、原稿观测和 Commit 进入原 Core 日志分桶。夹具核验拒绝另一操作号、按原请求重试，以及重取租约后按原号读回提交和按原 ext 身份读回原稿。提交仍只发生一次。写入权限只在存储仪器中启用，生产 SAF 继续对导入原稿使用只读资格。
 
-在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，或将关注路径有变更的准确候选推到 `test/android-host-owner-*`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。选中此入口后，`ci-local-host-jni-build --application` 复用同一运行机、同一构建尝试中常规宿主构建已成功准备的 Gradle home，并在编译两种 Rust ABI 前解析启动器和 JNI 的 Gradle 任务图，实际执行启动器 lint。常规宿主与启动器各自保留构建回执和设备包。本作业传递 `:local-host` instrumentation APK、带生产 Rust 桥的启动器 APK、无 JNI 的配对 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
+在 [Android 托管工作流](../.github/workflows/android.yml) 选择 `run_local_host_jni`，可复验原始 Kotlin／JNI／App／Core 的只读 Open。选中此入口后，`ci-local-host-jni-build --application` 复用同一运行机、同一构建尝试中常规宿主构建已成功准备的 Gradle home，并在编译两种 Rust ABI 前解析启动器和 JNI 的 Gradle 任务图，实际执行启动器 lint。常规宿主与启动器各自保留构建回执和设备包。本作业传递 `:local-host` instrumentation APK、带生产 Rust 桥的启动器 APK、无 JNI 的配对 instrumentation APK 和本次构建回执。运行作业核对精确 APK 摘要、目标包和两种 ABI 的原 JNI 字节，先跑原来的两个用例并卸载原夹具，再在同一独占 API 35 x86_64 AVD 安装启动器和配对测试包。运行证据按实际安装的启动器 UID 绑定 Activity 观察，并核实卸载两包及模拟器进程清退。
 
 一次性 `:local-host` 测试包还通过 JNI 驱动 Rust 的 `AuthorSurface`，对系统私有无备份目录内一份合成 Typst 原稿验证草稿确认、有序保存和原操作号查询、关闭证明、所有者排空，以及新 Core 所有者重开原日志后恢复最新未保存草稿。设备回执单独记录作者链路，并绑定到原夹具进程和操作号。启动器包使用自身只读的 Kotlin／WebView 路径。
 
@@ -116,7 +116,7 @@ Windows SDK 本身仍读取当前用户已初始化的通用 console token 与 A
 
 实际阶段须分别记录：源静态检查；AAR/单元/lint；自有 headless AVD 的 OS 负例；真实 Core/JNI 离线编辑、原号恢复和导入导出；系统 IME 组合/选区/撤销、键盘、旋转、返回、进程重建、权限撤销、unknown 交付；双语实际 UI 与无障碍。未运行的阶段保持未验。模拟器须本工作区独占配置，不复用其他项目 AVD。
 
-托管模拟器由 `test/android-emulator-*` 或手动 `run_emulator` 启用。独立设备作业绑定同次编译 APK，并核对实际 KVM、原 AVD、ADB 所有者、卸载和清退。`6de1a66` 在 API 35 x86_64 上通过七项探针及原进程清退。新增长期存储资格测试在同一测试 APK 上独立记录旧进程消失和同 UID 新进程的目录／文件身份读回、同名替换及测试原件清退。设备重启、断电和 Core 持久身份另有验收条件。 [原始托管运行](https://github.com/ZHYX91/weftext/actions/runs/46966657279)
+手动选择 `run_emulator` 启用托管宿主模拟器测试。独立设备作业绑定同次编译 APK，并核对实际 KVM、原 AVD、ADB 所有者、卸载和清退。`6de1a66` 在 API 35 x86_64 上通过七项探针及原进程清退。新增长期存储资格测试在同一测试 APK 上独立记录旧进程消失和同 UID 新进程的目录／文件身份读回、同名替换及测试原件清退。设备重启、断电和 Core 持久身份另有验收条件。 [原始托管运行](https://github.com/ZHYX91/weftext/actions/runs/46966657279)
 
 跨进程存储夹具还在原应用进程退出前后，对原目录和文件的 FD 查询 `FS_IOC_GETVERSION`。新进程也查询同名的不同 inode，先复制并核对原令牌及文件字节。回执记录文件系统类型、设备号和 inode，并为每个 FD 保留 32 位代际值或查询返回的原始 errno。不同 inode 返回相同代际值、权限拒绝及不支持该 ioctl 都按实记录。设备重启、inode 再使用及 Core 持久身份仍需单独验证。 [原跨进程运行](https://github.com/ZHYX91/weftext/actions/runs/46969175793) · [Bionic 请求 ABI](https://android.googlesource.com/platform/bionic/+/02ed7ea425effff4ac7f729456e732304198b815/libc/kernel/uapi/linux/fs.h#149) · [Android common ext4](https://android.googlesource.com/kernel/common/+/6b8fa3c7e38bbd7e08a5b8cfa49879c34f10b4b2/fs/ext4/ioctl.c#1246) · [Android common F2FS](https://android.googlesource.com/kernel/common/+/6b8fa3c7e38bbd7e08a5b8cfa49879c34f10b4b2/fs/f2fs/file.c#2216)
 

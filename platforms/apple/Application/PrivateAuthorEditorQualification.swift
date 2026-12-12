@@ -11,8 +11,10 @@ enum PrivateAuthorEditorQualification {
             const editor = document.querySelector("#app .cm-content[contenteditable=true]");
             if (!editor) return null;
             if (focus) editor.focus();
+            const save = document.querySelector("#app button[data-command=save]");
             return {source: editor.textContent, focused: document.activeElement === editor,
                 documentFocused: document.hasFocus(), visible: editor.getClientRects().length > 0,
+                saveReady: !!save && !save.disabled && save.getClientRects().length > 0,
                 dirty: !!document.querySelector(".save-state.dirty")};
             """, arguments: ["focus": focus], in: nil, contentWorld: .page)
         guard let snapshot = value as? [String: Any] else { throw Failure.editor }

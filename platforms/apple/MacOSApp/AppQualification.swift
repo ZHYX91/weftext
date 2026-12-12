@@ -162,6 +162,7 @@ enum AppQualification {
                         try verifyAuthorAttachment(window, surface: surface)
                         let ui = try await PrivateAuthorEditorQualification.state(view)
                         if ui["source"] as? String == authorSaved, ui["dirty"] as? Bool == false,
+                           ui["saveReady"] as? Bool == true,
                            let fact = try? authorFacts(operation, includeJournal: true),
                            fact["source"] as? String == authorSaved {
                             saved = fact

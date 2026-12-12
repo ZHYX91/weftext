@@ -3,6 +3,10 @@ name: iOS Simulator host runtime
 on:
   workflow_dispatch:
     inputs:
+      private_author:
+        description: Exercise private author save, close and reopen in the installed application
+        type: boolean
+        default: false
       settled_profile_probe:
         description: Verify the original iOS App and Core Capabilities under its APFS lease
         type: boolean
@@ -11,8 +15,6 @@ on:
         description: Also qualify the installed UIKit application and its native window
         type: boolean
         default: false
-  push:
-    branches: ['test/apple-simulator-*']
 
 permissions:
   contents: read
@@ -29,9 +31,9 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: '1'
-      WEFTEXT_SETTLED_SIMULATOR_PROFILE: ${{ inputs.settled_profile_probe || inputs.ios_application || startsWith(github.ref, 'refs/heads/test/apple-simulator-linked-settled-') || startsWith(github.ref, 'refs/heads/test/apple-simulator-product-') }}
-      WEFTEXT_IOS_APPLICATION: ${{ inputs.ios_application || startsWith(github.ref, 'refs/heads/test/apple-simulator-product-') }}
-      WEFTEXT_IOS_PRIVATE_AUTHOR: ${{ startsWith(github.ref, 'refs/heads/test/apple-simulator-product-author-') }}
+      WEFTEXT_SETTLED_SIMULATOR_PROFILE: ${{ inputs.settled_profile_probe || inputs.ios_application || inputs.private_author }}
+      WEFTEXT_IOS_APPLICATION: ${{ inputs.ios_application || inputs.private_author }}
+      WEFTEXT_IOS_PRIVATE_AUTHOR: ${{ inputs.private_author }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

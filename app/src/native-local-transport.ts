@@ -1,4 +1,5 @@
 import { newUuid } from "./uuid";
+import { bundleEntry, isOriginalBundleEntry, nativeTransportAddress } from "./native-entry";
 import { ApiError } from "./api-error";
 import { parseStrictJson } from "./strict-json";
 import { message } from "./ui-locale";
@@ -37,14 +38,15 @@ export function isNativePreflightRefusal(error: unknown, path: string): boolean 
     return error instanceof ApiError && preflightRefusals.get(error) === path;
 }
 
-export function nativeLocalPlatform(location: Pick<Location, "protocol" | "hostname">): Platform | undefined {
-    if (location.protocol === "weftext-bundle:") return "apple";
-    if (location.hostname === androidHost) return "android";
+export function nativeLocalPlatform(location: Location | URL): Platform | undefined {
+    const address = nativeTransportAddress(location);
+    if (address.protocol === "weftext-bundle:") return "apple";
+    if (address.hostname === androidHost) return "android";
 }
 
 export function isLinuxControlledViewer(view: Window = window): boolean {
     const port = (view as Window & { weftextNative?: BundlePort }).weftextNative;
-    return view.top === view && view.location.href === "weftext-bundle://app/index.html"
+    return isOriginalBundleEntry(view)
         && port?.viewerRole === "linuxControlledReadOnly" && typeof port.call === "function";
 }
 
@@ -73,7 +75,7 @@ function contract(value: unknown): Contract {
 
 export function isAppleSettledProfileEntry(view: Window = window): boolean {
     const port = (view as Window & { weftextNative?: BundlePort }).weftextNative;
-    if (view.top !== view || view.location.href !== "weftext-bundle://app/index.html" || !port
+    if (!isOriginalBundleEntry(view) || !port
         || port.viewerRole !== undefined || typeof port.call !== "function") return false;
     try {
         const { calls } = contract(port.localContract);
@@ -154,7 +156,7 @@ class NativeLocalTransport {
     }
 
     private async connect(platform: Platform): Promise<Contract> {
-        const address = new URL(this.view.location.href);
+        const address = new URL(nativeTransportAddress(this.view.location).href);
         const correctOrigin = platform === "apple" ? address.protocol === "weftext-bundle:" && address.hostname === "app"
             : address.protocol === "https:" && address.hostname === androidHost;
         if (!correctOrigin || address.port || address.username || address.password || address.search || address.hash
@@ -166,14 +168,14 @@ class NativeLocalTransport {
             const port = view.weftextNative;
             if (!port || typeof port.call !== "function") throw unavailable();
             const local = contract(port.localContract), call = port.call.bind(port);
-            const gtkAuthorEntry = port.viewerRole === "linuxControlledAuthor" && address.href === "weftext-bundle://app/index.html";
+            const gtkAuthorEntry = port.viewerRole === "linuxControlledAuthor" && address.href === bundleEntry;
             this.submit = (wire, id, path) => {
                 void Promise.resolve(call(encodeBase64(new TextEncoder().encode(wire)))).then(response => {
                     if (this.current() && this.pending.has(id))
                         this.complete(id, parseReply(decodeNativeLocalText(decodeBase64(response, maxReplyBytes))));
                 }, error => {
                     if (gtkAuthorEntry && error === "nativeLocalNotSubmitted" && this.current()
-                        && view.weftextNative === port && view.top === view && view.location.href === address.href) {
+                        && view.weftextNative === port && isOriginalBundleEntry(view)) {
                         this.fail(id, preflightRefusal(path, new ApiError("nativeLocalNotSubmitted", message("originalOperation.endedInputRetained"))));
                     } else this.fail(id, unknownResult());
                 })

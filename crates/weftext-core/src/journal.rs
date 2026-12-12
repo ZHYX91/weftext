@@ -203,6 +203,25 @@ pub(crate) struct Plan {
     pub content_revision: Option<String>,
 }
 impl Plan {
+    // A JSON byte array uses at most four characters per source byte.
+    // A synchronized Save can freeze the afterimage a second time in its
+    // outbox. Keep the original two-image budget for ordinary saves.
+    fn file_save_byte_limit(&self) -> usize {
+        let images = 2 + usize::from(self.sync_publication.is_some());
+        images * 4 * MAX_SOURCE_BYTES + 64 * 1024
+    }
+
+    fn encode_for_stage(&self) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec(self)?;
+        if self.file_save.is_some() && bytes.len() > self.file_save_byte_limit() {
+            return Err(CoreError::new(
+                "budget",
+                UiMessage::error_core_hosted_library_qualified_private_record_exceeds_its_body_budget(),
+            ));
+        }
+        Ok(bytes)
+    }
+
     pub fn file(
         operation_id: String,
         fingerprint: String,
@@ -441,7 +460,6 @@ pub(crate) fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
 
 // Partition original journal facts by their canonical operation ID. There is
 // no secondary index or alternative durable commit authority.
-const JOURNAL_BUCKETS: usize = 256;
 const JOURNAL_BUCKET_LIMIT: usize = 5000;
 const JOURNAL_ADMISSION_MARGIN: usize = 32;
 /// Canonical original record grammar, shared with backup routing. Temporary
@@ -618,127 +636,6 @@ impl Iterator for JournalEntries<'_> {
 impl Core {
     pub(crate) fn journal_path(&self, id: &str, suffix: &str) -> PathBuf {
         journal_record_path(&self.data_dir, id, suffix)
-    }
-    /// One-time relocation under the original Core instance lock. Rename
-    /// preserves source file objects and exact bytes. An interrupted conversion
-    /// resumes from the remaining flat names; active readers never use two paths.
-    /// One-time conversion of original objects under the Core instance lock.
-    /// First enumerate the entire old flat namespace with an explicit finite
-    /// migration budget, before introducing all 256 buckets: otherwise a
-    /// previously valid 4900-member flat directory could exceed 5000 merely
-    /// because we created the new bucket folders.
-    ///
-    /// The rename preserves each original file object and byte contents.
-    /// Crashing between moves leaves a resumable set of original flat names;
-    /// product readers never use two paths after admission.
-    pub(crate) fn initialize_journal_layout(&self, may_convert: bool) -> Result<()> {
-        const MAX_LEGACY_ENTRIES: usize = 65_536 + JOURNAL_BUCKETS;
-        let root = self.data_dir.join("journal");
-        let existing = self
-            .backend
-            .read_dir_bounded(&root, MAX_LEGACY_ENTRIES)?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<Result<Vec<_>>>()?;
-        let mut flat = std::collections::BTreeMap::<String, Vec<PathBuf>>::new();
-        let mut buckets = std::collections::BTreeSet::<String>::new();
-        for path in existing {
-            let name = path
-                .file_name()
-                .and_then(|part| part.to_str())
-                .ok_or_else(|| {
-                    CoreError::new(
-                        "privateEvidence",
-                        UiMessage::error_core_journal_journal_filename_invalid(),
-                    )
-                })?;
-            if valid_journal_bucket(name) {
-                buckets.insert(name.to_owned());
-                continue;
-            }
-            let id = name.split('.').next().unwrap_or("");
-            valid_operation_id(id)?;
-            if !may_convert {
-                return Err(CoreError::new(
-                    "unsupportedFileSaveEvidence",
-                    UiMessage::error_core_file_save_scope_retained_file_save_scope_unsupported(),
-                ));
-            }
-            flat.entry(journal_bucket(id)).or_default().push(path);
-        }
-        // Preflight the complete conversion before moving any original. A
-        // full target bucket must not strand a partially converted profile.
-        for (name, files) in &flat {
-            let target = root.join(name);
-            let count = if buckets.contains(name) {
-                self.backend
-                    .read_dir(&target)?
-                    .collect::<Result<Vec<_>>>()?
-                    .len()
-            } else {
-                0
-            };
-            if count.saturating_add(files.len()) > JOURNAL_BUCKET_LIMIT {
-                return Err(CoreError::new(
-                    "budget",
-                    UiMessage::error_core_backend_private_namespace_budget(),
-                ));
-            }
-            for file in files {
-                if buckets.contains(name)
-                    && self
-                        .backend
-                        .entry_exists(target.join(file.file_name().unwrap()))?
-                {
-                    return Err(CoreError::new(
-                        "privateEvidence",
-                        UiMessage::error_core_journal_journal_filename_invalid(),
-                    ));
-                }
-            }
-        }
-        // Only create buckets containing real retained files. No empty
-        // 256-folder skeleton and no unverifiable auxiliary index.
-        for (name, files) in flat {
-            let target_dir = root.join(&name);
-            if !buckets.contains(&name) {
-                self.backend.create_private_directory(&target_dir)?;
-            }
-            let _ = self.backend.read_dir(&target_dir)?;
-            for old_path in files {
-                let leaf = old_path.file_name().ok_or_else(|| {
-                    CoreError::new(
-                        "privateEvidence",
-                        UiMessage::error_core_journal_journal_filename_invalid(),
-                    )
-                })?;
-                let target = target_dir.join(leaf);
-                if self.backend.entry_exists(&target)? {
-                    return Err(CoreError::new(
-                        "privateEvidence",
-                        UiMessage::error_core_journal_journal_filename_invalid(),
-                    ));
-                }
-                let guard = ParentGuard::acquire(&self.backend, &old_path)?;
-                let file = guard.open_read_guard_file()?;
-                let identity = stamp(&file)?.identity;
-                drop(file);
-                drop(guard);
-                backend::publish_private_create(&self.backend, &old_path, &target)?;
-                let guard = ParentGuard::acquire(&self.backend, &target)?;
-                let file = guard.open_read_guard_file()?;
-                if stamp(&file)?.identity != identity {
-                    return Err(CoreError::new("privateEvidence",
-                        UiMessage::error_core_original_scope_save_plan_participants_or_receipt_invalid()));
-                }
-            }
-            let _ = self.backend.read_dir(&target_dir)?;
-        }
-        // Empty or already migrated profiles still verify every existing
-        // shard, including physical directory type and bounded membership.
-        for name in buckets {
-            let _ = self.backend.read_dir(root.join(name))?;
-        }
-        Ok(())
     }
     /// Keep each source bucket's protected directory guard alive until its
     /// entire bounded slice has been enumerated.
@@ -1008,7 +905,7 @@ impl Core {
                 return Err(invalid());
             }
             self.validate_original_input_scope(&metadata.file_save.scope)?;
-            Ok(Some(((), 8 * MAX_SOURCE_BYTES + 65536)))
+            Ok(Some(((), expected.file_save_byte_limit())))
         })?
         .ok_or_else(invalid)?;
         decode_journal_plan(path, &bytes)
@@ -1026,7 +923,7 @@ impl Core {
         // A plan contains complete exact preimage/afterimage before any user write.
         self.create_private_record(
             &self.journal_path(&plan.operation_id, "plan"),
-            &serde_json::to_vec(&plan)?,
+            &plan.encode_for_stage()?,
         )?;
         self.operations.insert(plan.operation_id.clone(), plan);
         Ok(())
@@ -1981,6 +1878,17 @@ mod description_tests {
     }
 
     #[test]
+    fn file_save_encoder_rejects_the_first_byte_beyond_the_read_limit() {
+        let mut plan = original_file_commit_plan();
+        let limit = plan.file_save_byte_limit();
+        let remaining = limit - plan.encode_for_stage().unwrap().len();
+        plan.path.push_str(&"x".repeat(remaining));
+        assert_eq!(plan.encode_for_stage().unwrap().len(), limit);
+        plan.path.push('x');
+        assert_eq!(plan.encode_for_stage().unwrap_err().code, "budget");
+    }
+
+    #[test]
     fn malformed_original_commit_keeps_its_raw_json_cause_and_frozen_author_input() {
         let plan = original_file_commit_plan();
         let retained_plan = serde_json::to_vec(&plan).unwrap();
@@ -2374,7 +2282,7 @@ mod journal_bucket_tests {
     }
 
     #[test]
-    fn legacy_original_objects_move_once_without_copy_or_parallel_facts() {
+    fn flat_records_block_startup_without_relocating_originals() {
         let temp = tempfile::tempdir().unwrap();
         let profile = temp.path().join("private");
         let note = temp.path().join("note.typ");
@@ -2398,10 +2306,11 @@ mod journal_bucket_tests {
         let legacy_commit = profile.join("journal").join(commit.file_name().unwrap());
         fs::rename(&plan, &legacy_plan).unwrap();
         fs::rename(&commit, &legacy_commit).unwrap();
-        Core::new(&profile).unwrap();
-        assert!(!legacy_plan.exists() && !legacy_commit.exists());
-        assert_eq!(fs::read(&plan).unwrap(), before_plan);
-        assert_eq!(fs::read(&commit).unwrap(), before_commit);
+        let error = Core::new(&profile).err().expect("flat records must fail");
+        assert_eq!(error.code, "privateEvidence");
+        assert!(!plan.exists() && !commit.exists());
+        assert_eq!(fs::read(&legacy_plan).unwrap(), before_plan);
+        assert_eq!(fs::read(&legacy_commit).unwrap(), before_commit);
     }
 }
 

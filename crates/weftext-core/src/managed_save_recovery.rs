@@ -240,6 +240,62 @@ mod tests {
     }
 
     #[test]
+    fn synchronized_save_recovers_three_large_images_after_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("private");
+        let root = temp.path().join("library");
+        let mut core = Core::new(&data).unwrap();
+        core.create_library(&root).unwrap();
+        let note = core.create_note_fixture(&root, &root, "Note").unwrap();
+        core.enable_sync(&root, &fresh()).unwrap();
+
+        // Every UTF-8 byte in the body requires three decimal digits in JSON.
+        // Leave room for the last edit and the managed note declaration.
+        let large = "文".repeat((MAX_SOURCE_BYTES - note.source.len() - 32) / 3);
+        save(&mut core, &note, &fresh(), &large, 1).unwrap();
+        let current = core.reopen_local_session(&note.session_id).unwrap();
+        let id = fresh();
+        save(&mut core, &current, &id, "末", 2).unwrap();
+        let plan = &core.operations[&id];
+        let outbox = plan.sync_publication.as_ref().unwrap();
+        assert_eq!(outbox.blobs.get(&hash(&plan.after)), Some(&plan.after));
+        let original = core.journal_path(&id, "plan");
+        assert!(fs::metadata(&original).unwrap().len() > (8 * MAX_SOURCE_BYTES + 65536) as u64);
+        drop(core);
+
+        let mut reopened = Core::new(&data).unwrap();
+        let path = Path::new(&note.path);
+        let owner = note_ref(&note);
+        let page = reopened
+            .managed_note_save_candidates(&root, path, &owner, Some(&id))
+            .unwrap();
+        assert_eq!(
+            page.candidates,
+            [ManagedSaveCandidate {
+                operation_id: id.clone(),
+                disposition: ManagedSaveDisposition::Committed,
+            }]
+        );
+        let restored = reopened.open(path, Some(root.clone())).unwrap();
+        assert_eq!(restored.source, format!("{}\n末\n", current.source));
+
+        // A qualified sync record still has a finite body budget.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(original)
+            .unwrap()
+            .set_len((12 * MAX_SOURCE_BYTES + 65537) as u64)
+            .unwrap();
+        assert_eq!(
+            reopened
+                .managed_note_save_candidates(&root, path, &owner, Some(&id))
+                .unwrap_err()
+                .code,
+            "budget"
+        );
+    }
+
+    #[test]
     fn managed_save_recovery_uses_only_original_note_facts_across_reopen() {
         use ManagedSaveDisposition::*;
         let temp = tempfile::tempdir().unwrap();

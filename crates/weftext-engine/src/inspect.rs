@@ -10,44 +10,45 @@ pub fn inspect_metadata(source: &str) -> SourceInfo {
     inspect(source)
 }
 
-pub fn inspect(source: &str) -> SourceInfo {
-    let parsed = Source::detached(source);
-    inspect_parsed(source, &parsed)
-}
-
 /// Read the declared identity and a uniquely attributable literal author title
-/// from the same native syntax tree, without building an editor map.
+/// from the same native syntax tree. Search needs no token or note projection.
 pub fn inspect_identity_and_title(source: &str) -> (Option<String>, Option<String>) {
     let parsed = Source::detached(source);
-    let identity = inspect_parsed(source, &parsed).id;
+    let identity = {
+        let root = LinkedNode::new(parsed.root());
+        let children: Vec<_> = root.children().collect();
+        inspect_declaration(source, &parsed, &children, None).id
+    };
     let title = identity
         .as_ref()
         .and_then(|_| crate::editor::static_document_title(source, &parsed));
     (identity, title)
 }
 
-fn inspect_parsed(source: &str, parsed: &Source) -> SourceInfo {
-    let offsets = Utf16Offsets::new(source);
-    let root = LinkedNode::new(parsed.root());
+struct Declaration {
+    syntax_valid: bool,
+    numbering_header: Option<std::ops::Range<usize>>,
+    identity_status: &'static str,
+    id: Option<String>,
+    types: Vec<String>,
+    metadata: Option<MetadataInfo>,
+}
+
+fn inspect_declaration(
+    source: &str,
+    parsed: &Source,
+    children: &[LinkedNode<'_>],
+    offsets: Option<&Utf16Offsets<'_>>,
+) -> Declaration {
     let valid = parsed.root().errors_and_warnings().0.is_empty();
-    let numbering_header = crate::numbering::verified_numbering_header_range(source);
-    let mut out = SourceInfo {
+    let mut out = Declaration {
         syntax_valid: valid,
-        identity_status: if valid { "absent" } else { "invalid" }.into(),
+        numbering_header: crate::numbering::verified_numbering_header_range(source),
+        identity_status: if valid { "absent" } else { "invalid" },
         id: None,
         types: vec![],
         metadata: None,
-        title: None,
-        headings: vec![],
-        links: vec![],
-        syntax_tokens: vec![],
-        body_insertion: None,
-        writer_status: "complex-source-readonly".into(),
-        writer_reason: None,
-        notes: crate::inspect_notes_source(source),
     };
-    walk(&root, &offsets, &mut out);
-    let children: Vec<_> = root.children().collect();
     let candidates: Vec<_> = children
         .iter()
         .enumerate()
@@ -65,22 +66,31 @@ fn inspect_parsed(source: &str, parsed: &Source) -> SourceInfo {
             }
             Some((i, n, call, label))
         })
+        .take(2)
         .collect();
-    let mut accepted = None;
     if candidates.len() > 1 {
-        out.identity_status = "ambiguous".into();
+        out.identity_status = "ambiguous";
     } else if let Some((i, n, call, label)) = candidates.first() {
         let safe_prefix = children[..*i].iter().all(|n| {
-            numbering_header.as_ref().is_some_and(|header| {
+            out.numbering_header.as_ref().is_some_and(|header| {
                 n.range().start >= header.start && n.range().end <= header.end
             }) || n.kind() == SyntaxKind::Hash
                 || safe_standard_node(n.get())
         });
         if valid && safe_prefix {
+            // Search needs field offsets only through this declaration.
+            let prefix;
+            let offsets = match offsets {
+                Some(offsets) => offsets,
+                None => {
+                    prefix = Utf16Offsets::new(&source[..label.range().end]);
+                    &prefix
+                }
+            };
             let args: Vec<_> = call.args().items().collect();
             if let [ast::Arg::Pos(expr)] = args.as_slice()
                 && let Some(dict) = expr.to_untyped().cast::<ast::Dict>()
-                && let Some(fields) = metadata_fields(dict, parsed, &offsets)
+                && let Some(fields) = metadata_fields(dict, parsed, offsets)
             {
                 let id = fields
                     .iter()
@@ -107,29 +117,53 @@ fn inspect_parsed(source: &str, parsed: &Source) -> SourceInfo {
                     if is_uuid_v4(&id) {
                         out.id = Some(id);
                         out.types = types;
-                        out.identity_status = "valid".into();
+                        out.identity_status = "valid";
                     } else {
-                        out.identity_status = "invalid".into();
+                        out.identity_status = "invalid";
                     }
                 } else {
-                    out.identity_status = "unsupported".into();
-                }
-                // Metadata's runtime value must also be entirely static before its
-                // declaration can be ignored in the simple writer profile.
-                if out
-                    .metadata
-                    .as_ref()
-                    .is_some_and(|m| m.fields.iter().all(|f| f.value.is_some()))
-                {
-                    accepted = Some((n.range().start, label.range().end));
+                    out.identity_status = "unsupported";
                 }
             } else {
-                out.identity_status = "unsupported".into();
+                out.identity_status = "unsupported";
             }
         } else if valid {
-            out.identity_status = "unsupported".into();
+            out.identity_status = "unsupported";
         }
     }
+    out
+}
+
+pub fn inspect(source: &str) -> SourceInfo {
+    let parsed = Source::detached(source);
+    let root = LinkedNode::new(parsed.root());
+    let children: Vec<_> = root.children().collect();
+    let offsets = Utf16Offsets::new(source);
+    let declaration = inspect_declaration(source, &parsed, &children, Some(&offsets));
+    let valid = declaration.syntax_valid;
+    let numbering_header = declaration.numbering_header;
+    // Only fully static metadata can be skipped by the simple writer.
+    let accepted = declaration
+        .metadata
+        .as_ref()
+        .filter(|m| m.fields.iter().all(|f| f.value.is_some()))
+        .map(|m| (m.from, m.to));
+    let mut out = SourceInfo {
+        syntax_valid: valid,
+        identity_status: declaration.identity_status.into(),
+        id: declaration.id,
+        types: declaration.types,
+        metadata: declaration.metadata,
+        title: None,
+        headings: vec![],
+        links: vec![],
+        syntax_tokens: vec![],
+        body_insertion: None,
+        writer_status: "complex-source-readonly".into(),
+        writer_reason: None,
+        notes: crate::inspect_notes_source(source),
+    };
+    walk(&root, &offsets, &mut out);
     let simple = valid
         && children.iter().all(|n| {
             if numbering_header.as_ref().is_some_and(|header| {
@@ -644,6 +678,86 @@ fn is_uuid_v4(id: &str) -> bool {
                 b.is_ascii_digit() || matches!(b, b'a'..=b'f')
             }
         })
+}
+
+#[cfg(test)]
+mod search_projection_tests {
+    use super::*;
+
+    const ID: &str = "12345678-1234-4234-8234-123456789abc";
+
+    fn check(source: &str, status: &str, title: Option<&str>) {
+        let full = inspect(source);
+        assert_eq!(full.identity_status, status, "{source}");
+        assert_eq!(full.id.as_deref(), (status == "valid").then_some(ID));
+        let parsed = Source::detached(source);
+        let previous_title = full
+            .id
+            .as_ref()
+            .and_then(|_| crate::editor::static_document_title(source, &parsed));
+        assert_eq!(previous_title.as_deref(), title, "{source}");
+        assert_eq!(
+            inspect_identity_and_title(source),
+            (full.id, previous_title),
+            "{source}"
+        );
+    }
+
+    #[test]
+    fn search_uses_the_full_identity_rules_even_with_a_literal_title() {
+        let note = format!("#metadata((id: \"{ID}\", types: (\"Note\",))) <weftext>");
+        let title = "#title[中文稿]";
+        check(title, "absent", None);
+        check(&format!("{note}\n{note}\n{title}"), "ambiguous", None);
+        check(&format!("{note}\n{title}\n#let x = ("), "invalid", None);
+        check(
+            &format!("#let metadata = x => x\n{note}\n{title}"),
+            "unsupported",
+            None,
+        );
+        check(
+            &format!("{}\n{title}", note.replace(ID, "wrong")),
+            "invalid",
+            None,
+        );
+        check(
+            &format!("{}\n{title}", note.replace("\"Note\"", "42")),
+            "unsupported",
+            None,
+        );
+        check(
+            &format!("// 😀\r\n{note}\r\n{title}\r\n正文 @ref"),
+            "valid",
+            Some("中文稿"),
+        );
+    }
+
+    #[test]
+    fn search_preserves_numbering_and_the_independent_title_binding() {
+        let note = format!("#metadata((id: \"{ID}\",)) <weftext>");
+        let header = concat!(
+            "// weftext:heading-numbering\n",
+            "#set heading(numbering: none)\n",
+            "#counter(heading).update(0)\n",
+            "// weftext:end-heading-numbering\n",
+        );
+        check(
+            &format!("{header}{note}\n#title[Document]"),
+            "valid",
+            Some("Document"),
+        );
+        check(
+            &format!("{note}\n#set document(title: \"原稿\")\n#title()"),
+            "valid",
+            Some("原稿"),
+        );
+        check(&format!("{note}\n#title[A]\n#title[B]"), "valid", None);
+        check(
+            &format!("{note}\n#let title = x => x\n#title[A]"),
+            "valid",
+            None,
+        );
+    }
 }
 
 #[cfg(test)]

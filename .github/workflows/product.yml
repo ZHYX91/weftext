@@ -97,6 +97,9 @@ jobs:
         run: |
           cargo test --locked -p weftext-enrollment -p weftext-worker-broker
           cargo test --locked -p weftext-core --lib backend::platform::tests::
+          cargo test --locked -p weftext-core --lib query_product_index::tests::
+          cargo test --locked -p weftext-core --lib journal::description_tests::
+          cargo test --locked -p weftext-engine --lib search_projection_tests::
           cargo test --locked -p weftext-app --lib compiler_worker -- --test-threads=1
           cargo test --locked -p weftext-app --lib local_service::native::tests -- --test-threads=1
           cargo test --locked -p weftext-app --lib work::tests::scoped_owner_tracks_nested_work_and_contains_faults -- --exact

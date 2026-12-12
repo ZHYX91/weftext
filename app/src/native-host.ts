@@ -1,3 +1,5 @@
+import { isOriginalBundleEntry } from "./native-entry";
+
 /** The native surface close protocol. Participants provide actual Core evidence;
  * this module never turns a browser/sessionStorage acknowledgement into a permit. */
 export type SurfaceKind = "library" | "capture";
@@ -16,6 +18,8 @@ export type ClosePrepared = Readonly<{ surfaceEditRevision: number; proofs: read
 export type DocumentCloseInput = Pick<DocumentCloseProof, "sessionId" | "baseId" | "sourceDigest" | "inputId">;
 export type DocumentCloseReceipt = Pick<DocumentCloseProof, "sessionId" | "baseId" | "sourceDigest" | "evidence" | "recordDigest">;
 export type CloseParticipant = Readonly<{
+  /** Join only an already dispatched draft. It never replaces fresh close proof. */
+  pendingDraft?(): Promise<void> | undefined;
   /** The owner must flush its live producer/queue before returning proof. */
   prepare(request: CloseRequest): Promise<readonly CloseProof[]>;
   /** Called synchronously before commit acknowledgement. No pending producer may
@@ -33,10 +37,9 @@ type DocumentClosePort = WebView & {
   sourceDigest?(source: string): Promise<string>;
 };
 type BundleView = Window & { weftextNative?: { viewerRole?: string; closePort?: DocumentClosePort; saveOperationId?: string } };
-const originalEntry = "weftext-bundle://app/index.html";
 
 export function applePrivateAuthor(view: Window = window): Readonly<{ operationId: string; sourceDigest(source: string): Promise<string> }> | undefined {
-  if (view.top !== view || view.location.href !== originalEntry) return;
+  if (!isOriginalBundleEntry(view)) return;
   const port = (view as BundleView).weftextNative;
   if (port?.viewerRole !== "applePrivateAuthor" || typeof port.saveOperationId !== "string"
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(port.saveOperationId)
@@ -46,7 +49,7 @@ export function applePrivateAuthor(view: Window = window): Readonly<{ operationI
 declare global { interface Window { chrome?: { webview?: WebView } } }
 
 export function isLinuxControlledAuthor(view: Window = window): boolean {
-  return view.top === view && view.location.href === originalEntry
+  return isOriginalBundleEntry(view)
     && (view as BundleView).weftextNative?.viewerRole === "linuxControlledAuthor";
 }
 
@@ -204,12 +207,20 @@ export class NativeSurface {
       try {
         if (!this.ready || this.composing || this.frozen) throw new Error("Author input has not settled");
         const proofs: CloseProof[] = [];
+        const assertCurrent = () => {
+          if (this.retired || !this.ready || this.composing || serial !== this.editRevision || this.preparing !== request)
+            throw new Error("Author input or close ownership changed while preparing close");
+        };
         for (const participant of this.participants.values()) {
-          proofs.push(...await participant.prepare(request));
           // Cancellation or supersession may arrive at any await. Do not
           // start another producer on behalf of a retired close attempt.
-          if (!this.ready || this.composing || serial !== this.editRevision || this.preparing !== request)
-            throw new Error("Author input or close ownership changed while preparing close");
+          const draft = participant.pendingDraft?.();
+          if (draft) {
+            await draft;
+            assertCurrent();
+          }
+          proofs.push(...await participant.prepare(request));
+          assertCurrent();
         }
         this.pending = { ...request, surfaceEditRevision: serial, proofs };
         this.send({ type: "close-prepared", closeAttemptId: request.closeAttemptId, surfaceEditRevision: serial, proofs });

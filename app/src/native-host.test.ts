@@ -5,6 +5,7 @@ import { nativeDraftRequest } from "./native-draft";
 import { NativeCapture } from "./native-capture";
 import type { MountedLocalCapture } from "./capture-mount";
 import { thawNativeApi } from "./native-api-gate";
+import { LibraryCloseActivity } from "./library-native-close";
 
 const proof: CloseProof = { kind: "document", evidence: "authorDraft", ownerId: "actual-owner", ownerGeneration: "owner-generation", sessionId: "opened-session", baseId: "opened-base", inputId: "original-input", sourceDigest: "a".repeat(64), recordDigest: "b".repeat(64) };
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(accept => { resolve = accept; }); return { promise, resolve }; }
@@ -28,6 +29,41 @@ test("native surface cannot advertise an empty barrier and reports input precedi
   f.fire("input"); f.surface.register("body", participant(async () => [proof])); f.surface.markReady(); f.deliver(bound); await f.tick();
   assert.equal(f.messages.find(message => message.type === "surface-edited")?.surfaceEditRevision, 1);
 }));
+
+for (const outcome of ["ready", "edited", "cancelled", "retired", "failed", "otherActivity"]) {
+  test(`native close joins the active draft before asking for fresh proof: ${outcome}`, () => fixture(async f => {
+    const activity = new LibraryCloseActivity();
+    const write = deferred<void>();
+    const chain = activity.run(async () => {
+      await write.promise;
+      if (outcome === "failed") throw new Error("Draft failed");
+    });
+    const release = outcome === "otherActivity" ? activity.begin() : undefined;
+    let preparations = 0;
+    f.surface.register("body", {
+      ...participant(async () => {
+        activity.checkpoint();
+        preparations++;
+        return [proof];
+      }),
+      pendingDraft: () => chain,
+    });
+    f.surface.markReady(); f.deliver(bound);
+    f.deliver(close("prepare-close", "current"));
+    await f.tick();
+    assert.equal(f.messages.some(m => m.type === "close-prepared" || m.type === "close-blocked"), false);
+    if (outcome === "edited") f.fire("input");
+    if (outcome === "cancelled") f.deliver(close("close-cancelled", "current"));
+    if (outcome === "retired") f.hide();
+    write.resolve();
+    await f.tick();
+    assert.equal(preparations, outcome === "ready" ? 1 : 0);
+    assert.equal(f.messages.at(-1)?.type, outcome === "ready" ? "close-prepared" : "close-blocked");
+    f.deliver(close("commit-close", "current"));
+    assert.equal(f.root.inert, outcome === "ready");
+    release?.();
+  }));
+}
 
 test("a held persistence reply after new input cannot become a prepared close", () => fixture(async f => {
   const held = deferred<readonly CloseProof[]>(); f.surface.register("body", participant(() => held.promise)); f.surface.markReady(); f.deliver(bound);

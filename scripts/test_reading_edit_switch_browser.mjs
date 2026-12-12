@@ -6,24 +6,32 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 const app = fileURLToPath(new URL('../app/', import.meta.url));
-const managedFixtureSearch='?controlled-author-fixture=managed';
+const draftEntry='/index.html?controlled-author-fixture';
+const managedEntry='/index.html?controlled-author-fixture=managed';
+const fixtureModule='\0controlled-author-fixture-origin';
 const vite = await createServer({root:app,configFile:false,server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
  name:'controlled-author-fixture-origin',
  enforce:'pre',
- transform(code,id) {
-   // Retain the actual surface-role/port requirements; Chromium cannot serve the GTK-only URI scheme.
-   if (id.endsWith('/src/native-host.ts')) {
-     const exactAddress = 'view.location.href === "weftext-bundle://app/index.html"';
-     assert.ok(code.includes(exactAddress));
-     return code.replace(exactAddress,`(${exactAddress} || ["?controlled-author-fixture", ${JSON.stringify(managedFixtureSearch)}].includes(view.location.search))`);
-   }
-   if (id.endsWith('/src/native-local-transport.ts')) {
-     const bundle = 'if (location.protocol === "weftext-bundle:")';
-     const address = 'const address = new URL(this.view.location.href);';
-     assert.ok(code.includes(bundle) && code.includes(address));
-     return code.replace(bundle,`if (location.protocol === "weftext-bundle:" || (location as Location).search === ${JSON.stringify(managedFixtureSearch)})`)
-       .replace(address,`const address = new URL(this.view.location.search === ${JSON.stringify(managedFixtureSearch)} ? "weftext-bundle://app/index.html" : this.view.location.href);`);
-   }
+ resolveId(source) {
+   if (source === './native-entry') return fixtureModule;
+ },
+ load(id) {
+   if (id !== fixtureModule) return;
+   // Chromium cannot navigate the GTK bundle scheme. Only the managed page
+   // uses native transport; the Draft page intentionally uses HTTP fixtures.
+   return `
+     import * as original from '/src/native-entry.ts';
+     export const bundleEntry = original.bundleEntry;
+     const draft = location.origin + ${JSON.stringify(draftEntry)};
+     const managed = location.origin + ${JSON.stringify(managedEntry)};
+     export function isOriginalBundleEntry(view) {
+       return original.isOriginalBundleEntry(view) || (view.top === view &&
+         (view.location.href === draft || view.location.href === managed));
+     }
+     export function nativeTransportAddress(address) {
+       return original.nativeTransportAddress(address.href === managed ? new URL(bundleEntry) : address);
+     }
+   `;
  },
 }]});
 const browser=await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
@@ -513,7 +521,7 @@ try {
    }};
  });
  const native=await installFixture(nativePage,true);
- await nativePage.goto(url+'/index.html?controlled-author-fixture');
+ await nativePage.goto(url+draftEntry);
  await nativePage.locator('.document-controls [data-document-control="mode:read"]').click();
  const nativeReader=nativePage.locator('.mode-read .flow-document');
  const footnote=nativeReader.locator('[data-document-node-key="footnote-body"]');
@@ -591,7 +599,7 @@ try {
  managedPage.on('pageerror',error=>managedErrors.push(error.message));
  const managedDocument=native.currentDocument;
  const managed=await installManagedSaveFixture(managedPage,managedDocument);
- await managedPage.goto(url+'/index.html'+managedFixtureSearch);
+ await managedPage.goto(url+managedEntry);
  const managedSource=managedPage.locator('.mode-source .cm-content');
  const saveButton=name=>managedPage.locator('.top-actions').getByRole('button',{name,exact:true});
  await saveButton('保存').waitFor();

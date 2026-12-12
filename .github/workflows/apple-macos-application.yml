@@ -1,8 +1,12 @@
 name: macOS linked application runtime
 
 on:
-  push:
-    branches: ['test/apple-macos-app-*']
+  workflow_dispatch:
+    inputs:
+      private_author:
+        description: Exercise private author save, close and reopen in the installed application
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,6 +39,8 @@ jobs:
       - name: Check the portable macOS build and readback contracts
         run: python -B scripts/test_apple_macos_application.py
       - name: Build the AppKit and Rust application with the same embedded frontend
+        env:
+          PRIVATE_AUTHOR: ${{ inputs.private_author }}
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -43,7 +49,7 @@ jobs:
           rustup toolchain install "$toolchain" --profile minimal --no-self-update
           identity=$(python -c 'import uuid; print("org.weftext.qa.macos." + uuid.uuid4().hex)')
           author=()
-          if [[ "$GITHUB_REF" == refs/heads/test/apple-macos-app-author-* ]]; then
+          if [[ "$PRIVATE_AUTHOR" == true ]]; then
             author+=(--private-author)
           fi
           python -B scripts/apple_macos_application.py build --commit "$GITHUB_SHA" --developer-dir "$DEVELOPER_DIR" \

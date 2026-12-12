@@ -264,15 +264,23 @@ fn author_mode_offers_only_existing_calls_for_its_initial_document() {
         );
         assert!(surface_operation(kind, true, None).is_ok());
     }
+    let private: Vec<_> = NATIVE_CALLS
+        .iter()
+        .map(|&(kind, _)| kind)
+        .filter(|&kind| surface_operation(kind, false, Some(author::Profile::PrivateSave)).is_ok())
+        .collect();
+    assert_eq!(
+        private,
+        [
+            Capabilities,
+            Save,
+            OperationStatus,
+            DraftPersist,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            DraftResume,
+        ]
+    );
     for &(kind, _) in NATIVE_CALLS {
-        let private = surface_operation(kind, false, Some(author::Profile::PrivateSave));
-        assert_eq!(
-            private.is_ok(),
-            matches!(
-                kind,
-                Capabilities | Save | OperationStatus | DraftPersist | DraftResume
-            )
-        );
         let managed = surface_operation(kind, true, Some(author::Profile::ManagedSave));
         assert_eq!(
             managed.is_ok(),

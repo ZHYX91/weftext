@@ -2,7 +2,7 @@ name: Apple host checks
 
 on:
   push:
-    branches: [main, 'feat/apple-native-*']
+    branches: [main]
     paths:
       - 'platforms/apple/**'
       - 'scripts/apple.py'

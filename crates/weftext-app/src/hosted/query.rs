@@ -2222,14 +2222,8 @@ async fn execute_captured(
                         })
                         .collect::<Result<BTreeMap<_, _>, _>>()?;
                     let cut = weftext_core::QueryProductCut::new(
-                        &[
-                            "hosted",
-                            &root,
-                            &captured.actor,
-                            &epoch,
-                            &product_scope,
-                            crate::query_product_worker::build_identity(),
-                        ],
+                        &["hosted", &root, &captured.actor, &epoch, &product_scope],
+                        crate::query_product_worker::build_identity(),
                         &files,
                         worker.style.as_ref(),
                     );

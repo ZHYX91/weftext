@@ -70,6 +70,8 @@ Ubuntu 受控运行 `4e48724` 在文件已写、原提交事实尚未落盘时�
 
 `scripts/ci_product_scope.py` 保守选择 PR 检查范围。只有 `app/src` 下的 `*.test.ts` 或 CSS、已登记的默认浏览器夹具或文档 Markdown 改动时，运行 Frontend／browser 和 Design 门，Windows 产品门记为跳过。生产前端模块及 HTML 入口共同进入原生宿主嵌入包，因此与共享类型、Rust／Core、构建配置、依赖、打包、CI 和未知路径一样，运行完整 Windows 产品门。选择器不可用、取差异失败或结果缺失时也运行完整门。文件改名同时核对删除和新增路径。`main` 推送与手动任务始终生成并检查完整 Windows 候选，并发设置继续取消过时的同分支运行。
 
+在同一候选上补做平台验收时，手动运行 [Android 专项](ANDROID.zh-CN.md)、[Apple 专项](APPLE.zh-CN.md)或 [Linux 受控服务](LINUX.zh-CN.md)工作流。每次核对实际检出提交，分别记录所选范围和结果。常规编译通过只覆盖它实际执行的检查。
+
 Rust 组保留原 workspace／all-targets Clippy，随后依次运行：
 
 ```text

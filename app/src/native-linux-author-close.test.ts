@@ -17,6 +17,10 @@ test("the controlled author close port is confined to the original bundle main f
     assert.equal(isLinuxControlledAuthor(entry(address, false, "linuxControlledAuthor")), false);
     assert.equal(isLinuxControlledAuthor(entry(address + "#other", true, "linuxControlledAuthor")), false);
     assert.equal(isLinuxControlledAuthor(entry("https://app/index.html", true, "linuxControlledAuthor")), false);
+    for (const query of ["?controlled-author-fixture", "?controlled-author-fixture=managed"]) {
+        assert.equal(isLinuxControlledAuthor(entry(address + query, true, "linuxControlledAuthor")), false);
+        assert.equal(isLinuxControlledAuthor(entry("http://127.0.0.1/index.html" + query, true, "linuxControlledAuthor")), false);
+    }
     assert.equal(isLinuxControlledAuthor(entry(address, true, "linuxControlledReadOnly")), false);
 });
 
