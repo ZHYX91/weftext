@@ -183,9 +183,12 @@ export class HostedEditor {
         const editor = this.editor, selection = editor?.view.state.selection;
         const focus = this.queryHost?.focusRevision?.(), restore = this.restoredView;
         const literalCurrent = this.writing?.captureLiteralLocation();
+        // A pending visual edit installs a fresh CodeMirror selection itself.
+        // In that case the writer tracks independent native and source caret moves.
+        const settling = this.mode === "write" && this.writing?.state.pending;
         return () => {
             const current = this.queryHost?.focusRevision?.();
-            return this.editor === editor && !this.composing && literalCurrent?.() !== false && editor?.view.state.selection === selection
+            return this.editor === editor && !this.composing && literalCurrent?.() !== false && (settling || editor?.view.state.selection === selection)
                 && (current === focus || current === restore?.appliedFocus);
         };
     }

@@ -783,6 +783,7 @@ export class WritingController {
     private literalSlot?: WritingLiteral;
     private running: Promise<void> | null = null;
     private authorRevision = 0;
+    private caretRevision = 0;
     /** New literal or source input, excluding application of the writer's own pending result. */
     get inputRevision(): number { return this.authorRevision; }
     private timer?: ReturnType<typeof setTimeout>;
@@ -822,6 +823,7 @@ export class WritingController {
     }>();
     constructor(private host: WritingHost) {
         this.stopObserve = host.editor.observe(event => {
+            if (event.kind === "selection" && !this.installing) this.caretRevision++;
             if (event.kind === "source" || event.kind === "selection") {
                 this.selectionUnproven = false;
                 this.appendSelection = undefined;
@@ -863,11 +865,11 @@ export class WritingController {
     get activeRange(): WritingRange | null { return this.active?.region.range ?? null; }
     get sourceSelection(): SourceSelection { return this.host.editor.selection; }
     captureLiteralLocation(): () => boolean {
-        const revision = this.authorRevision;
+        const revision = this.authorRevision, caret = this.state.pending ? this.caretRevision : undefined;
         return () => {
             const active = this.active;
             // A pointer can move a collapsed native caret before select or blur.
-            return this.authorRevision === revision && (!active?.input ||
+            return this.authorRevision === revision && (caret === undefined || this.caretRevision === caret) && (!active?.input ||
                 active.input.selectionStart === active.selection.from && active.input.selectionEnd === active.selection.to);
         };
     }
@@ -1285,8 +1287,9 @@ export class WritingController {
         const active = this.active, input = active?.input;
         if (!active || !input || binding && binding.input !== input)
             return;
-        if (!binding && input.selectionStart === active.selection.from && input.selectionEnd === active.selection.to)
-            return;
+        if (input.selectionStart !== active.selection.from || input.selectionEnd !== active.selection.to)
+            this.caretRevision++;
+        else if (!binding) return;
         this.appendSelection = undefined;
         this.literalSlot = undefined;
         active.selection = { from: input.selectionStart, to: input.selectionEnd };

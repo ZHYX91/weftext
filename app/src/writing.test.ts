@@ -1112,8 +1112,10 @@ test("a selection moved during a slow visual write transfers the latest exact es
   const fixture = textareaFixture(), { editor, controller } = harness("原文", () => new Promise(resolve => { complete = resolve; }));
   try {
     const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus(); input.type("新#😀字");
-    const pending = controller.flush(); input.setSelectionRange(1, 4); input.dispatchEvent(new Event("select"));
+    const pending = controller.flush(), location = controller.captureLiteralLocation();
+    input.setSelectionRange(1, 4); input.dispatchEvent(new Event("select"));
     complete(result("原文", 0, 2, "新#😀字")); await pending; await controller.settleForSessionChange();
+    assert.equal(location(), false);
     assert.equal(editor.source, "新\\#😀字"); assert.deepEqual(editor.selection, { from: 1, to: 5 });
   } finally { controller.dispose(); fixture.restore(); }
 });
@@ -1122,9 +1124,10 @@ test("input revision accepts its own writeback but changes on literal and source
   const { controller, editor } = harness("原文");
   try {
     controller.stageLiteral(writingRange("原文", 0, 2), "原文", "甲");
-    const initial = controller.inputRevision;
+    const initial = controller.inputRevision, location = controller.captureLiteralLocation();
     await controller.settleForCommand();
     assert.equal(controller.inputRevision, initial);
+    assert.equal(location(), true);
     const range = writingRange("甲", 0, 1);
     controller.stageLiteral(range, "甲", "甲乙");
     controller.stageLiteral(range, "甲", "甲");

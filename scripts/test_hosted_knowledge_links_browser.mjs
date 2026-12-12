@@ -555,7 +555,8 @@ async function checkVisualNavigation(target) {
   };
   const editor = target.locator('#source .cm-content');
   await editor.press('ControlOrMeta+End');
-  await target.keyboard.insertText('\n\n= 写回后的大纲');
+  const same = fixture.refs.Shared + '#after-write';
+  await target.keyboard.insertText(`\n\n= 写回后的大纲 <after-write>\n\n#link("${same}")[同篇定位]`);
   await sourceIdle(target);
   await workspaceMode(target,'V04 可视写作');
   const outlineEdit = await holdWrite('大纲正文');
@@ -570,7 +571,27 @@ async function checkVisualNavigation(target) {
   await target.locator('.hosted-inspector-header button').click();
   assert.ok(await paragraph.isEditable());
   assert.ok((await paragraph.inputValue()).endsWith('大纲正文'));
-  await workspaceMode(target,'V01 源码');
+  const sameButton = target.locator(`#source .hosted-flow a[title="${same}"] + button`);
+  for (const moved of [true,false]) {
+    const pending = await holdWrite(moved ? '移动光标' : '保留光标');
+    const located = response(target,r => r.url().endsWith('/api/hosted/navigation/fragment'));
+    await sameButton.click();
+    if (moved) await paragraph.press('ArrowLeft');
+    await release(pending,target);
+    const {origin} = (await (await located).json()).fragment;
+    assert.ok(origin);
+    if (moved) {
+      await target.locator('#node-navigation [role=status]').waitFor({state:'detached'});
+      assert.ok(await paragraph.isEditable());
+      assert.equal(await paragraph.evaluate(el => el.selectionStart), (await paragraph.inputValue()).length-1);
+    } else {
+      await target.locator('#node-navigation').filter({hasText:'唯一定位标签'}).waitFor();
+      assert.deepEqual((await editorState(target)).selection, {anchor:origin.utf16From,head:origin.utf16To});
+    }
+  }
+  await passed('A pending V04 write preserves a single same-note jump unless the user moves the caret');
+  await editor.press('ControlOrMeta+z');
+  await editor.press('ControlOrMeta+z');
   await editor.press('ControlOrMeta+z');
   await editor.press('ControlOrMeta+z');
   await waitSource(original,'Shared',target);
