@@ -798,7 +798,7 @@ fn validate_selected_record(
         let suffix = qualified_journal_suffix(id, &name)?;
         if let Some(plan) = core.operations.get(id) {
             if suffix == "plan" {
-                let retained: Plan = serde_json::from_slice(bytes)?;
+                let retained = journal::decode_journal_plan(path, bytes)?;
                 if serde_json::to_vec(&retained)? != serde_json::to_vec(plan)? {
                     return Err(private_evidence());
                 }
@@ -943,7 +943,7 @@ fn validate_own_suffix(
     let guard = ParentGuard::acquire(backend, path)?;
     let mut file = guard.open_read_guard_file()?;
     if suffix == "plan" {
-        // A Plan may encode two copies of byte arrays. Compare a streamed exact
+        // A Plan may encode several copies of byte arrays. Compare a streamed exact
         // serialization without allocating another copy or widening read_blob.
         struct HashWriter(Sha256, u64);
         impl Write for HashWriter {

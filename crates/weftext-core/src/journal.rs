@@ -203,6 +203,9 @@ pub(crate) struct Plan {
     pub content_revision: Option<String>,
 }
 impl Plan {
+    const SAVE_FIELDS: &[(&'static str, bool)] = &[("fileSave", false), ("identity", false)];
+    const SAVE_PREFIX_LIMIT: usize = 4096;
+
     // A JSON byte array uses at most four characters per source byte.
     // A synchronized Save can freeze the afterimage a second time in its
     // outbox. Keep the original two-image budget for ordinary saves.
@@ -224,16 +227,32 @@ impl Plan {
         )
     }
 
-    fn check_save_size(&self, length: usize) -> Result<()> {
-        if self.file_save.is_some() && length > self.file_save_byte_limit() {
+    fn check_save_record(&self, bytes: &[u8]) -> Result<()> {
+        if self.file_save.is_some() && bytes.len() > self.file_save_byte_limit() {
             return Err(Self::oversized_save());
+        }
+        // Recovery must be able to qualify the exact original Save before
+        // reading its body. Save As has no target identity until creation.
+        if self.kind == "save" && self.file_save.is_some() {
+            hosted::read_metadata_prefix(
+                &mut std::io::Cursor::new(bytes),
+                Self::SAVE_FIELDS,
+                Self::SAVE_PREFIX_LIMIT,
+            )?
+            .ok_or_else(|| {
+                CoreError::new(
+                    "privateEvidence",
+                    UiMessage::error_core_original_scope_save_plan_participants_or_receipt_invalid(
+                    ),
+                )
+            })?;
         }
         Ok(())
     }
 
     fn encode_for_stage(&self) -> Result<Vec<u8>> {
         let bytes = serde_json::to_vec(self)?;
-        self.check_save_size(bytes.len())?;
+        self.check_save_record(&bytes)?;
         Ok(bytes)
     }
 
@@ -455,7 +474,7 @@ pub(crate) fn encode_original_commit(
 
 pub(crate) fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
     let plan: Plan = serde_json::from_slice(bytes)?;
-    plan.check_save_size(bytes.len())?;
+    plan.check_save_record(bytes)?;
     valid_operation_id(&plan.operation_id)?;
     if path.file_name().and_then(|n| n.to_str())
         != Some(format!("{}.plan.json", plan.operation_id).as_str())
@@ -872,7 +891,12 @@ impl Core {
         // records, using the same guarded handle as the subsequent body read.
         let bytes = self.backend.read_bytes_checked(path, |file, size| {
             if size > Plan::SYNC_SAVE_LIMIT as u64
-                && hosted::read_metadata_prefix(file, &[("fileSave", false)], 4096)?.is_some()
+                && hosted::read_metadata_prefix(
+                    file,
+                    &[("fileSave", false)],
+                    Plan::SAVE_PREFIX_LIMIT,
+                )?
+                .is_some()
             {
                 return Err(Plan::oversized_save());
             }
@@ -918,12 +942,9 @@ impl Core {
             )
         };
         let (_, bytes) = hosted::read_qualified_private_record(file, |file| {
-            let fields = hosted::read_metadata_prefix(
-                file,
-                &[("fileSave", false), ("identity", false)],
-                4096,
-            )?
-            .ok_or_else(invalid)?;
+            let fields =
+                hosted::read_metadata_prefix(file, Plan::SAVE_FIELDS, Plan::SAVE_PREFIX_LIMIT)?
+                    .ok_or_else(invalid)?;
             let metadata: Metadata = hosted::decode_metadata(fields)?;
             if Some(&metadata.file_save) != expected.file_save.as_ref()
                 || Some(&metadata.identity) != expected.identity.as_ref()
@@ -1904,8 +1925,22 @@ mod description_tests {
     }
 
     #[test]
+    fn stage_checks_original_save_metadata_before_accepting_the_body() {
+        let mut plan = original_file_commit_plan();
+        plan.identity = Some(plan.file_save.as_ref().unwrap().parent_identity.clone());
+        plan.encode_for_stage().unwrap();
+        plan.file_save.as_mut().unwrap().session_id = "a".repeat(2048);
+        assert_eq!(plan.encode_for_stage().unwrap_err().code, "budget");
+        plan.kind = "saveAs".into();
+        plan.identity = None;
+        plan.file_save.as_mut().unwrap().session_id = fresh();
+        plan.encode_for_stage().unwrap();
+    }
+
+    #[test]
     fn file_save_encoder_rejects_the_first_byte_beyond_the_read_limit() {
         let mut plan = original_file_commit_plan();
+        plan.identity = Some(plan.file_save.as_ref().unwrap().parent_identity.clone());
         let limit = plan.file_save_byte_limit();
         let remaining = limit - plan.encode_for_stage().unwrap().len();
         plan.path.push_str(&"x".repeat(remaining));

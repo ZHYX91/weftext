@@ -1,6 +1,7 @@
 name: Apple host checks
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
