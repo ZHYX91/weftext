@@ -522,6 +522,32 @@ test("an unmappable visual caret cannot reuse an earlier selection after blur, m
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("focus-preserving commands read the live visual caret even before select, keyup or blur", async () => {
+  const raw = "甲\r\n\r\n乙", fixture = textareaFixture(), { editor, controller, calls } = harness(raw);
+  const error = { message: uiTextValue(message("writingState.selectionSourceUnproven")) };
+  try {
+    controller.installMap(map(raw, 0, raw.length, "甲\n\n乙"), raw, 0);
+    const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+    input.setSelectionRange(0, 1); input.dispatchEvent(new Event("select"));
+    assert.equal(controller.selectionRange().raw, "甲");
+    input.setSelectionRange(3, 3);
+    await controller.prepareCommand();
+    assert.deepEqual(controller.sourceSelection, { from: 5, to: 5 });
+    assert.deepEqual(controller.selectionRange({ allowCaret: true }), writingRange(raw, 5, 5));
+    input.setSelectionRange(2, 2);
+    await assert.rejects(controller.prepareCommand(), error);
+    assert.throws(() => controller.insertionPoint(), error);
+    input.setSelectionRange(3, 4);
+    assert.equal(controller.selectionRange().raw, "乙");
+    input.setSelectionRange(2, 2);
+    assert.throws(() => controller.selectionRange({ allowCaret: true }), error);
+    input.setSelectionRange(1, 1);
+    assert.equal(controller.insertionPoint(), utf8Offset(raw, 1));
+    assert.equal(fixture.documentState.activeElement, input);
+    assert.equal(editor.source, raw); assert.equal(calls.length, 0);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("blur captures a pointer-only caret and ignores a delayed select on the retired input", async () => {
   const raw = "甲\r\n\r\n乙", fixture = textareaFixture(), { editor, controller } = harness(raw);
   try {

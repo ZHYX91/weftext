@@ -827,6 +827,7 @@ export class WritingController {
             throw new UiError(uiMessage("writingState.noteChangedDuringPreparation"));
         if (!this.installMap(map, basis.source, basis.serial))
             throw new UiError(uiMessage("writingState.newInputDuringPreparation"));
+        this.checkSelection();
         } finally { this.closeWork--; }
     }
     get snapshot(): WritingSnapshot { return { ...this.host.basis(), generation: this.host.editor.generation }; }
@@ -1153,10 +1154,36 @@ export class WritingController {
         const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell")) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
         return source.slice(0, range.utf16From) + prefix + encoded + source.slice(range.utf16To);
     }
+    /** A focus-preserving tool can read the caret before any select, keyup or blur. */
+    private syncLiteralSelection(binding?: InputBinding): void {
+        const active = this.active, input = active?.input;
+        if (!active || !input || binding && binding.input !== input)
+            return;
+        if (!binding && input.selectionStart === active.selection.from && input.selectionEnd === active.selection.to)
+            return;
+        active.selection = { from: input.selectionStart, to: input.selectionEnd };
+        if (active.text !== active.acceptedText)
+            return;
+        const current = active.region, text = active.acceptedText;
+        const from = literalSourceOffset(current.range.raw, text, input.selectionStart), to = literalSourceOffset(current.range.raw, text, input.selectionEnd);
+        const owner = binding ?? [...this.bindings].find(item => item.input === input);
+        if (!this.currentMap() || !owner?.valid || !this.bindings.has(owner) || from == null || to == null) {
+            this.selectionUnproven = true;
+            return;
+        }
+        this.selectionUnproven = false;
+        // Restoring the native caret must not manufacture a new editor
+        // selection and retire a pending jump to this document.
+        const selected = this.host.editor.selection;
+        const start = current.range.utf16From + from, end = current.range.utf16From + to;
+        if (selected.from !== start || selected.to !== end)
+            this.host.editor.select(start, end, false);
+    }
     async flush(): Promise<void> {
         clearTimeout(this.timer);
         if (this.state.composing)
             throw new UiError(uiMessage("writingState.compositionPendingTextRetained"));
+        this.syncLiteralSelection();
         if (this.running) {
             await this.running;
             if (this.active && this.active.text !== this.active.acceptedText)
@@ -1187,6 +1214,7 @@ export class WritingController {
                     // Selection can move while the native request is running without a
                     // text input event. Use that latest selection only when it still
                     // addresses the submitted text; newer text will get its own reply.
+                    this.syncLiteralSelection();
                     const acceptedCaret = active.text === submitted ? active.selection : caret;
                     const from = literalSourceOffset(next[0].range.raw, submitted, acceptedCaret.from), to = literalSourceOffset(next[0].range.raw, submitted, acceptedCaret.to);
                     if (from != null && to != null)
@@ -1330,9 +1358,6 @@ export class WritingController {
         const compositionend = (event: CompositionEvent) => { capture(event); composition = undefined; this.compositionEnd(); };
         const blur = () => {
             if (this.active?.input === input && !this.active.composing) {
-                // A pointer can move a collapsed caret without a select event.
-                if (this.active.selection.from !== input.selectionStart || this.active.selection.to !== input.selectionEnd)
-                    select();
                 void this.flush().then(() => {
                     if (this.active?.input === input && this.active.text === this.active.acceptedText && typeof document !== "undefined" && document.activeElement !== input) {
                         this.active = null;
@@ -1341,27 +1366,7 @@ export class WritingController {
                 }).catch(() => undefined);
             }
         };
-        const select = () => {
-            const active = this.active?.input === input ? this.active : null;
-            if (!active)
-                return;
-            active.selection = { from: input.selectionStart, to: input.selectionEnd };
-            if (active.text !== active.acceptedText)
-                return;
-            const current = active.region, text = active.acceptedText;
-            const from = literalSourceOffset(current.range.raw, text, input.selectionStart), to = literalSourceOffset(current.range.raw, text, input.selectionEnd);
-            if (!this.currentMap() || !binding.valid || from == null || to == null) {
-                this.selectionUnproven = true;
-                return;
-            }
-            this.selectionUnproven = false;
-            // Restoring the native caret must not manufacture a new editor
-            // selection and retire a pending jump to this document.
-            const selected = this.host.editor.selection;
-            const start = current.range.utf16From + from, end = current.range.utf16From + to;
-            if (selected.from !== start || selected.to !== end)
-                this.host.editor.select(start, end, false);
-        };
+        const select = () => this.syncLiteralSelection(binding);
         const keydown = (event: KeyboardEvent) => {
             if (event.isComposing || this.state.composing)
                 return;
@@ -1410,6 +1415,7 @@ export class WritingController {
         input.addEventListener("compositionend", compositionend);
         input.addEventListener("blur", blur);
         input.addEventListener("select", select);
+        input.addEventListener("click", select);
         input.addEventListener("keyup", select);
         input.addEventListener("keydown", keydown);
         input.addEventListener("beforeinput", beforeinput);
@@ -1460,7 +1466,8 @@ export class WritingController {
         return this.map?.structures.filter(item => (!kind || item.kind === kind) && item.range.utf16From <= selection.from && item.range.utf16To >= selection.to).sort((a, b) => a.range.utf16To - a.range.utf16From - (b.range.utf16To - b.range.utf16From))[0] ?? null;
     }
     private checkSelection(): void {
-        if (this.selectionUnproven)
+        this.syncLiteralSelection();
+        if (this.selectionUnproven || this.state.pending)
             throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
     }
     selectionRange(options?: { allowCaret: boolean }): WritingRange {

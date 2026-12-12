@@ -265,6 +265,43 @@ try{
     assert.equal(await readOwnedFile(a.path),originalA);
     pass('An unmappable blank-line caret refuses the old selection after ribbon blur. A fresh visual selection opens the correct link label.');
   }
+  {
+    const raw='甲\r\n\r\n乙', visible='甲\n\n乙';
+    await viewMode('可视编辑');
+    const panel=await ribbonTab('插入');
+    const input=page.locator('.mode-write textarea.literal-input[data-source-from="'+draftA.indexOf(raw)+'"]');
+    assert.equal(await input.inputValue(),visible);
+    // Click just before 乙 on the third displayed line, keeping the toolbar open.
+    const point=await input.evaluate(node=>{
+      const css=getComputedStyle(node);
+      return {x:parseFloat(css.paddingLeft)+1,y:parseFloat(css.paddingTop)+2.5*parseFloat(css.lineHeight)};
+    });
+    const caret=()=>input.evaluate(node=>[node.selectionStart,node.selectionEnd,document.activeElement===node]);
+    await input.press('Control+Home');
+    await input.press('Shift+ArrowRight');
+    assert.deepEqual(await caret(),[0,1,true]);
+    await input.click({position:point});
+    assert.deepEqual(await caret(),[3,3,true]);
+    await click('链接',panel);
+    assert.equal(await display.inputValue(),'');
+    await linkDialog.locator('select.link-targets').selectOption(b.path);
+    await display.fill('鼠标位置');
+    const edited=page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.kind==='setLink');
+    await click('插入',linkDialog);
+    const reply=await edited, {intent}=reply.request().postDataJSON();
+    assert.equal(reply.status(),200);
+    const at=draftA.indexOf(raw)+raw.indexOf('乙');
+    assert.equal(intent.range.raw,'');
+    assert.equal(intent.range.utf16From,at);
+    assert.equal(intent.range.utf16To,at);
+    assert.equal(intent.text,'鼠标位置');
+    const expected=draftA.slice(0,at)+'#link("../TEST-B/TEST-B.typ")[鼠标位置]'+draftA.slice(at);
+    assert.equal((await reply.json()).source,expected);
+    await viewMode('源码');await expectSource(expected);
+    await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(draftA);
+    assert.equal(await readOwnedFile(a.path),originalA);
+    pass('A direct click on the link tool inserts at the live pointer caret without replacing the previous selection.');
+  }
   async function visualLabel(input,replace,text){
     const panel=await ribbonTab('插入');
     await input.press('Control+Home');
