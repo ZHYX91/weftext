@@ -69,6 +69,7 @@ export class RecoveryTextCache<T> {
             return undefined;
         const state: Cached = { fields: new Map(), snapshots: new Map(), record: raw };
         const text = (value: unknown, field: string): string => {
+            if (state.fields.has(field)) throw invalid();
             let decoded: string;
             if (typeof value === "string")
                 decoded = value;
@@ -111,7 +112,8 @@ export class RecoveryTextCache<T> {
             throw superseded();
         const state: Cached = { fields: new Map(), snapshots: new Map(previous.snapshots), record: previous.record }, created: string[] = [];
         const encode = (value: unknown, field: string): StoredText => {
-            if (typeof value !== "string")
+            // Field keys also own snapshot reachability during cleanup.
+            if (state.fields.has(field) || typeof value !== "string")
                 throw invalid();
             let stored: StoredText = value;
             const old = previous.fields.get(field);

@@ -2,7 +2,7 @@ import type { HostedEditor } from "./hosted-editor";
 import type { HostedIdentity, HostedJsonRequest } from "./hosted-request-lifecycle";
 import type { HostedDocument, HostedDraft } from "./hosted-state";
 import { assertDraftSaveResource } from "./hosted-draft-cache";
-import type { BrowserProposalAck, PersonalInputRecovery, PersonalInputRecord } from "./personal-input-recovery";
+import type { BrowserProposalAck, PersonalInputRecovery, PersonalInputRecord, PersonalPendingOperation } from "./personal-input-recovery";
 import { UiError, errorUiText, message as uiMessage, type UiText } from "./ui-locale";
 
 export type HostedStableReference = { resource: string; sessionId: string; reference: string };
@@ -36,6 +36,11 @@ export function checkedSaveStatus(result: SaveStatus, operationId: string, resou
     if (!result || typeof result !== "object" || result.operationId !== operationId || !["committed", "cancelled", "resolved", "recoveryPending", "notCommitted", "notRegistered"].includes(result.status) || (result.status !== "notRegistered" || Object.hasOwn(result, "resource")) && result.resource !== resource || result.status === "committed" && (typeof result.baseId !== "string" || !result.baseId))
         throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
     return result;
+}
+
+function checkSaveEvidence(evidence: PersonalPendingOperation[], resource: string, status: string): void {
+    if (evidence.some(fact => fact.resource !== resource || fact.status !== "unresolved" && fact.status !== status))
+        throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
 }
 
 export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
@@ -97,16 +102,22 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         return records;
     }
     async function lookupOriginalSave(operationId: string, resource: string, current: () => boolean): Promise<SaveStatus | undefined> {
-        originalSaveRecords(operationId, resource);
+        const observed = originalSaveRecords(operationId, resource).map(record => record.pending!);
+        const audience = personalAudience()!;
         const query = { resource, operationId };
         const status = await requestJson<SaveStatus>("operation", query, { policy: "scoped" });
         if (!current()) return;
         checkedSaveStatus(status, operationId, resource);
+        checkSaveEvidence(observed, resource, status.status);
         if (status.status !== "notRegistered" && status.status !== "notCommitted") return status;
 
-        // Settlement can create a durable cancellation. A draft or alias may
-        // have changed while the read-only request was in flight.
-        originalSaveRecords(operationId, resource);
+        // A missing server record is not proof that a prior commit never happened.
+        // Before creating a cancellation, check both the fresh durable cut and any
+        // in-memory receipt or alias change observed during the asynchronous reads.
+        const durable = await host.personalInputs().storedSaveEvidence(audience, operationId);
+        if (!current() || personalAudience() !== audience) return;
+        checkSaveEvidence(durable, resource, status.status);
+        checkSaveEvidence(originalSaveRecords(operationId, resource).map(record => record.pending!), resource, status.status);
         const settled = await requestJson<SaveStatus>("operation/settle", query, { policy: "scoped" });
         if (current()) return checkedSaveStatus(settled, operationId, resource);
     }
@@ -116,8 +127,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
             throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
         checkedSaveStatus(receipt, operationId, receipt.resource);
         const records = originalSaveRecords(operationId, receipt.resource);
-        if (records.some(record => record.pending!.status !== "unresolved" && record.pending!.status !== terminal))
-            throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
+        checkSaveEvidence(records.map(record => record.pending!), receipt.resource, terminal);
         await Promise.all(records.map(record => observePersonalWrite(host.personalInputs().settle(audience, record, terminal), audience)));
         if (personalAudience() !== audience || epoch !== state.authorizationEpoch || credential !== state.token)
             throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));

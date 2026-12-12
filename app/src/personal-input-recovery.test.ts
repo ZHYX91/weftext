@@ -176,6 +176,54 @@ test("direct v4 reads refuse contradictory routes for the same operation without
     const original = structuredClone(backend.data), recovery = new PersonalInputRecovery(backend); await assert.rejects(recovery.open(audience), /原件保留/); assert.deepEqual(backend.data, original);
   }
 });
+test("detached and copy-only text IDs must be unique per list before replacing large snapshots or reading them", async () => {
+  for (const field of ["detached", "copyOnly"] as const) {
+    const backend = new Backend(), recovery = await open(backend);
+    const entries = [{ id: "first", revision: 1, text: "A".repeat(70000) }, { id: "second", revision: 2, text: "B".repeat(70000) }];
+    const valid = record();
+    valid.origin[field] = entries;
+    await recovery.update(audience, [valid]);
+    const durable = structuredClone(backend.data), current = recovery.list(audience);
+    assert.deepEqual((await open(backend)).list(audience)[0].origin[field], entries);
+    const duplicate = structuredClone(valid);
+    duplicate.origin[field]![1].id = "first";
+    assert.throws(() => recovery.update(audience, [duplicate]));
+    assert.deepEqual(recovery.list(audience), current); assert.deepEqual(backend.data, durable);
+    assert.deepEqual((await open(backend)).list(audience), current);
+    const bundle = backend.data.get(audience)!, value = JSON.parse(bundle.metadata);
+    value.records[0].origin[field][1].id = "first";
+    bundle.metadata = JSON.stringify(value);
+    const original = structuredClone(backend.data);
+    await assert.rejects(open(backend)); assert.deepEqual(backend.data, original);
+  }
+});
+
+test("capture retirement IDs must be unique in current and pending cuts before changing memory or storage", async () => {
+  const backend = new Backend(), recovery = await open(backend), draftId = crypto.randomUUID(), producerId = crypto.randomUUID();
+  const retired = (text: string) => ({ retirementId: crypto.randomUUID(), reason: "structure" as const,
+    input: { fieldId: "name", valuePath: [], controlRole: "text", text, provenance: { producerId, inputId: "a".repeat(32), revision: 1 } } });
+  const input = { texts: { name: [], title: [], body: [], rootInput: [], parentInput: [], parametersText: [] }, bodyMode: "text" as const,
+    rawInputs: [], detachedRawInputs: [retired("A".repeat(70000)), retired("B".repeat(70000))] };
+  const proposal = { kind: "captureTransport" as const, id: "capture", owner: { kind: "capture" as const, draftId }, producerId, producerRevision: 1, baseRevision: 1, input };
+  const command = { kind: "fullInput" as const, expectedRevision: 1, mutationId: crypto.randomUUID(), fingerprint: "b".repeat(64) };
+  await recovery.stageCaptureCurrent(audience, proposal);
+  const duplicate = structuredClone(input);
+  duplicate.detachedRawInputs[1].retirementId = duplicate.detachedRawInputs[0].retirementId;
+  const durable = structuredClone(backend.data), current = recovery.captureTransports(audience);
+  assert.throws(() => recovery.stageCaptureCurrent(audience, { ...proposal, producerRevision: 2, input: duplicate }));
+  assert.throws(() => recovery.freezeCaptureMutation(audience, proposal.id, { producerRevision: 1, command, input: duplicate }));
+  assert.deepEqual(recovery.captureTransports(audience), current); assert.deepEqual(backend.data, durable);
+  await recovery.freezeCaptureMutation(audience, proposal.id, { producerRevision: 1, command, input });
+  const restored = (await open(backend)).captureTransports(audience)[0];
+  assert.deepEqual(restored.input, input); assert.deepEqual(restored.pending!.input, input);
+  const bundle = backend.data.get(audience)!, value = JSON.parse(bundle.metadata);
+  const entries = value.records[0].pending.input.detachedRawInputs;
+  entries[1].retirementId = entries[0].retirementId;
+  bundle.metadata = JSON.stringify(value);
+  const original = structuredClone(backend.data);
+  await assert.rejects(open(backend)); assert.deepEqual(backend.data, original);
+});
+
 test("capture transport shares v4 storage, retains exact U16, rejects protected extras and needs exact Core mutation proof to retire", async () => {
   const backend = new Backend(), recovery = await open(backend), draftId = crypto.randomUUID(), producerId = crypto.randomUUID();
   const proposal = { kind: "captureTransport" as const, id: `capture:${draftId}:${producerId}`, owner: { kind: "capture" as const, draftId }, producerId, producerRevision: 7, baseRevision: 4, input: { texts:{name:[],title:[],body:[{text:"OWN\ud800\0\udc00",provenance:{producerId,inputId:"a".repeat(32),revision:1}}],rootInput:[],parentInput:[],parametersText:[]}, bodyMode: "text" as const, rawInputs: [], detachedRawInputs: [] } };

@@ -104,12 +104,15 @@ function captureTransport(record: CaptureTransportRecord, convert: (value: unkno
       throw invalid();
     }), text: text(value.text, key), provenance: { ...value.provenance } };
   };
+  const retirements = new Set<string>();
   return {
     texts, bodyMode: input.bodyMode,
     rawInputs: input.rawInputs.map((value, index) => raw(value, `raw/${index}`)),
     detachedRawInputs: input.detachedRawInputs.map(value => {
       if (!value || !uuid(value.retirementId) || !["structure", "schema", "producer"].includes(value.reason)) throw invalid();
       exact(value, ["retirementId", "reason", "input"]);
+      if (retirements.has(value.retirementId)) throw invalid();
+      retirements.add(value.retirementId);
       return { retirementId: value.retirementId, reason: value.reason, input: raw(value.input, `retired/${value.retirementId}`) };
     }),
   };
@@ -158,7 +161,13 @@ function mapTexts(value: unknown, convert: (value: unknown, key: string) => unkn
     });
     const texts = (entries: PersonalText[] | undefined, name: string): PersonalText[] => {
       if (entries === undefined) return []; if (!Array.isArray(entries) || entries.length > 10000) throw invalid();
-      return entries.map(entry => { exact(entry, ["id", "revision", "text"]); if (!entry || typeof entry.id !== "string" || !/^[a-zA-Z0-9:-]{1,128}$/.test(entry.id) || !integer(entry.revision)) throw invalid(); return { id: entry.id, revision: entry.revision, text: convert(entry.text, `${record.id}/${scope}/${name}/${entry.id}`) as string }; });
+      const ids = new Set<string>();
+      return entries.map(entry => {
+        exact(entry, ["id", "revision", "text"]);
+        if (typeof entry.id !== "string" || !/^[a-zA-Z0-9:-]{1,128}$/.test(entry.id) || ids.has(entry.id) || !integer(entry.revision)) throw invalid();
+        ids.add(entry.id);
+        return { id: entry.id, revision: entry.revision, text: convert(entry.text, `${record.id}/${scope}/${name}/${entry.id}`) as string };
+      });
     };
     return { baseLength: origin.baseLength, revision: origin.revision, pieces, detached: texts(origin.detached, "detached"), copyOnly: texts(origin.copyOnly, "copy") };
     };
@@ -248,6 +257,17 @@ export class PersonalInputRecovery {
     return state;
   }
   list(audience: string): PersonalInputRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is PersonalInputRecord => record.kind === "text")); }
+  /** A second tab may have recorded a terminal fact while a status lookup was in flight.
+   * Read the committed cut without replacing this page's live input or its CAS basis. */
+  async storedSaveEvidence(audience: string, operationId: string): Promise<PersonalPendingOperation[]> {
+    const state = this.state(audience);
+    const bundle = await this.backend.read(audience);
+    if ((bundle?.commitId ?? 0) < state.commitId) throw invalid();
+    if (!bundle) return [];
+    const committed = this.make(audience, bundle).records;
+    return committed.records.flatMap(record => record.kind === "text" && record.pending?.operationId === operationId
+      ? [{ ...record.pending }] : []);
+  }
   captureTransports(audience: string, draftId?: string): CaptureTransportRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is CaptureTransportRecord => record.kind === "captureTransport" && (!draftId || record.owner.draftId === draftId))); }
   notice(audience: string): { kind: "read" | "write"; error: Error } | undefined {
     const state = this.state(audience);

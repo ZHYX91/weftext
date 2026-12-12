@@ -830,6 +830,54 @@ test("opening a draft rejects an IndexedDB operation with the same ID and a diff
   assert.equal(c.doc, f.original); assert.deepEqual(f.producers, []);
 });
 
+test("a pending Draft left after a durable terminal receipt cannot create a cancellation on reopen", async () => {
+  for (const terminal of ["committed", "cancelled", "resolved"] as const) {
+    for (const missing of ["notRegistered", "notCommitted"] as const) {
+      const f = await navigationReferenceFixture(), c = f.context, resource = f.opened.resource, operationId = "original";
+      const audience = c.verifiedPersonalAudience;
+      c.doc = undefined; c.draft = undefined;
+      const draft = { source: "later text", baseSource: "base", pending: { operationId, resource, source: "submitted" } };
+      c.draftCache.write(resource, draft);
+      await c.personalInputs.update(audience, [{ id: "input", owner: { kind: "body", resource },
+        origin: { baseLength: 0, pieces: [{ text: "own text" }], detached: [], revision: 1 },
+        pending: { operationId, resource, status: terminal } }]);
+      const original = structuredClone(f.proposals.get(audience));
+      c.personalInputs = new PersonalInputRecovery(f.proposalBackend);
+      await c.personalInputs.open(audience);
+      const prior = c.requestJson, lookups: string[] = [];
+      c.requestJson = async (path: string, data: any, options: any) => {
+        if (path !== "operation" && path !== "operation/settle") return prior(path, data, options);
+        lookups.push(path);
+        if (path === "operation/settle") return { resource, operationId, status: "cancelled" };
+        return missing === "notRegistered" ? { operationId, status: missing } : { operationId, resource, status: missing };
+      };
+      f.reply.resolve({ resource, reference: f.reference });
+      await assert.rejects(c.open(resource), new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch")));
+      assert.deepEqual(lookups, ["operation"], terminal + "/" + missing);
+      assert.deepEqual(f.proposals.get(audience), original);
+      assert.deepEqual(c.draftCache.read(resource), draft);
+      assert.equal(c.doc, undefined); assert.deepEqual(f.producers, []);
+    }
+  }
+});
+
+test("another page can persist a terminal fact during lookup without the first page creating a cancellation", async () => {
+  const f = await personalOperationFixture(), c = f.context, requests: string[] = [];
+  const other = new PersonalInputRecovery(f.proposalBackend);
+  await other.open(f.audience);
+  c.requestJson = async (path: string, data: any) => {
+    if (path === "me") return c.identity;
+    requests.push(path);
+    if (path === "operation/settle") return { ...data, status: "cancelled" };
+    await other.settle(f.audience, other.list(f.audience)[0], "committed");
+    return { operationId: data.operationId, status: "notRegistered" };
+  };
+  await assert.rejects(c.recoverPersonalOperation(f.record, f.audience), new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch")));
+  assert.deepEqual(requests, ["operation"]);
+  assert.deepEqual(f.finished, []);
+  assert.equal(JSON.parse(f.proposals.get(f.audience)!.metadata).records[0].pending.status, "committed");
+});
+
 test("notRegistered may omit a resource but cannot redirect settlement, and foreign drafts cannot block it", async () => {
   for (const response of [{}, { resource: "Alias-B" }, { resource: "Shared" }, { resource: null }]) {
     const f = await personalOperationFixture(), c = f.context, requests: string[] = [];
