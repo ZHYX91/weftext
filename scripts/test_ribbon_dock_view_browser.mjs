@@ -51,7 +51,7 @@ try {
  await page.goto(url);
  await page.locator('.mode-read .flow-document [data-document-node-key="test-heading"]').waitFor();
  const ribbon = page.locator('.workspace-ribbon');
- if (width <= 780) await page.locator('.sidebar-overlay-close').click();
+ if (width <= 780) assert.equal(await page.locator('.workspace-dock-left').isHidden(), true);
  const view = ribbon.locator('[data-tab="view"][role="tab"]');
  const trigger = ribbon.locator('.workspace-dock-controls [popovertarget="workspace-dock-view-list"]');
  const list = page.locator('#workspace-dock-view-list');

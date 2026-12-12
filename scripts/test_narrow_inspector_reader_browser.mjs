@@ -15,7 +15,7 @@ try {
  page.setDefaultTimeout(18000);
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>localStorage.setItem('weftext-view','read'));
+ await page.addInitScript(()=>localStorage.setItem('weftext-view',sessionStorage.getItem('fixtureMode') ?? 'read'));
  const title='Chapter target';
  const filler=Array.from({length:90},(_,i)=>`Paragraph ${i+1} before the chapter. ${"A longer paragraph in the continuous reader tests ordinary viewport reflow. ".repeat(6)}`).join('\n\n');
  const source=`${filler}\n\n= ${title}\n\nThe🙂 end.\n`;
@@ -73,10 +73,21 @@ try {
  });
  const settled=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  assert.equal(await inspector.isHidden(),true);
- for (const width of [990, 760]) {
+ for (const width of [990, 760, 480, 320]) {
    await page.setViewportSize({width,height:760});
-   if (width <= 780 && await page.locator('.workspace-dock-left').isVisible())
-     await ribbon.locator('[data-toggle-side="left"]').press('Enter');
+   await settled();
+   const navigation=page.locator('.workspace-dock-left');
+   if (width <= 780) {
+     assert.equal(await navigation.isHidden(),true);
+     const menu=page.locator('.header-sidebar-toggle');
+     await menu.click();
+     await navigation.waitFor();
+     assert.equal(await menu.getAttribute('aria-expanded'),'true');
+     assert.ok((await navigation.boundingBox()).width>=Math.min(280,width*.85));
+     await navigation.locator('.sidebar-overlay-close').click();
+     assert.equal(await menu.evaluate(e=>e===document.activeElement),true);
+     assert.equal(await navigation.evaluate(e=>e.hidden && e.inert),true);
+   }
    await reader.evaluate(e=>e.scrollTop=0);
    await settled();
    const box=await reader.boundingBox(), row=await para.boundingBox(), line=box.y+box.height/3;
@@ -95,22 +106,49 @@ try {
    assert.equal(await inspector.evaluate(e=>getComputedStyle(e).position),'absolute');
    const [workspaceRect,inspectorRect]=await Promise.all([page.locator('.workspace-body').boundingBox(),inspector.boundingBox()]);
    assert.ok(inspectorRect.width<=workspaceRect.width && inspectorRect.width>200,'overlay fits within the workspace and remains usable');
-   await toggle.press('Enter');
+   if (width <= 780) {
+     await page.locator('.header-sidebar-toggle').click();
+     await navigation.waitFor();
+     assert.equal(await inspector.isHidden(),true);
+     await navigation.locator('.sidebar-overlay-close').click();
+   } else await inspector.locator('.inspector-overlay-close').click();
    await inspector.waitFor({state:'hidden'});
    await settled();
    assert.deepEqual(await geometry(),before,'closing preserves the same reader geometry');
  }
  await page.setViewportSize({width:1280,height:760});
  await settled();
+ assert.equal(await page.locator('.workspace-dock-left').isVisible(),true);
  const wide=await geometry();
- assert.ok(wide.width>900, "at desktop width, a hidden left dock leaves one full-width workspace track");
+ assert.ok(wide.width>800, "at desktop width, the restored sidebar leaves room for reading");
  await toggle.press('Enter');
  await inspector.waitFor({state:'visible'});
  await settled();
  assert.equal(await inspector.evaluate(e=>getComputedStyle(e).position),'relative');
  assert.ok((await geometry()).width < wide.width - 200,'wide workspace still uses an inline inspector');
+ await toggle.press('Enter');
+ await ribbon.locator('[data-toggle-side="left"]').press('Enter');
+ assert.ok((await geometry()).width>1150, 'hiding the desktop sidebar frees its entire track');
+ await page.evaluate(()=>sessionStorage.setItem('fixtureMode','source'));
+ await page.setViewportSize({width:480,height:800});
+ await page.reload();
+ const toolbar=page.locator('.workspace-ribbon-panel[data-tab="home"] .source-toolbar');
+ await toolbar.waitFor();
+ for (const width of [480,390,320]) {
+   await page.setViewportSize({width,height:800});
+   await settled();
+   const panel=toolbar.locator('xpath=ancestor::section[@role="tabpanel"]');
+   assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth),true,`all editing commands fit at ${width}px`);
+   assert.equal(await page.locator('.workspace-dock-left').isHidden(),true);
+   const menu=page.locator('.header-sidebar-toggle');
+   await menu.click();
+   await page.locator('.sidebar-overlay-close').click();
+ }
+ await page.setViewportSize({width:1280,height:760});
+ await settled();
+ assert.equal(await page.locator('.workspace-dock-left').isHidden(),true,'drawer toggles preserve a collapsed desktop layout');
  assert.deepEqual(errors,[]);
- console.log('Mounted workspace: right inspector overlays the reader at 990px and 760px, and stays inline at 1280px.');
+ console.log('Mounted workspace: drawers retain the reader from 320px through 990px and return to inline layout at 1280px.');
 } finally {
  await browser.close();
  await vite.close();

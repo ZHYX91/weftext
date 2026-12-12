@@ -53,7 +53,7 @@ try {
     await page.goto(url);
     const flow = page.locator(".mode-read .flow-pane");
     await flow.locator('[data-document-node-key="begin"]').waitFor();
-    if (width <= 780) await page.locator(".sidebar-overlay-close").click();
+    if (width <= 780) assert.equal(await page.locator('.workspace-dock-left').isHidden(), true);
     const ribbon = page.locator(".workspace-ribbon");
     await ribbon.locator('[data-tab="view"][role="tab"]').click();
     await ribbon.getByRole("button", { name: "大纲／标题结构", exact: true }).click();

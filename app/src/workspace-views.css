@@ -31,9 +31,13 @@
 .workspace-outline-view > .text-button { align-self: flex-start; flex-shrink: 0; margin: 3px 6px; }
 .workspace-extension-view { padding: 12px; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .inventory-resource-dialog { width: min(1100px, 95vw); max-height: 92dvh; overflow: auto; }
-.sidebar-overlay-close { display: none; }
+.sidebar-overlay-close, .inspector-overlay-close { display: none; }
+@media (max-width: 1000px) {
+  .workspace-inspector > .inspector-overlay-close { display: block; }
+  .workspace-dock-side > :is(.sidebar-overlay-close, .inspector-overlay-close) { order: -1; flex: none; align-self: flex-end; margin: 4px; min-height: 32px; }
+}
 @media (max-width: 780px) {
-  .sidebar-overlay-close { display: block; position: absolute; right: 5px; bottom: 5px; z-index: 60; background: #fff; border: 1px solid var(--line); }
+  .sidebar > .sidebar-overlay-close { display: block; }
   .statusbar { padding-inline: 5px; flex-wrap: wrap; gap: 3px; }
   .statusbar .status-right { flex: 1; }
 }

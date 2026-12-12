@@ -1234,8 +1234,16 @@ workspaceTools.attachDock({ reveal: kind => dock.reveal(kind, { activate: false 
 setUiAttr(headerSidebarToggle, "aria-label", uiMessage("workspaceDock.leftSidebar"));
 headerSidebarToggle.setAttribute("aria-controls", dock.left.id = "weftext-navigation-pane");
 headerSidebarToggle.onclick = () => dock.toggleSide("left");
-const overlayClose = button(uiMessage("common.close"), () => dock.toggleSide("left"), "text-button sidebar-overlay-close");
-dock.left.append(overlayClose);
+for (const side of ["left", "right"] as const) {
+    const close = button(uiMessage("common.close"), () => {
+        dock.dismissDrawer();
+        if (!dock[side].hidden) return;
+        const toggle = dock.controls.querySelector<HTMLButtonElement>('[data-toggle-side="right"]');
+        const trigger = side === "right" && toggle?.getClientRects().length ? toggle : headerSidebarToggle;
+        trigger.focus({ preventScroll: true });
+    }, `text-button ${side === "left" ? "sidebar" : "inspector"}-overlay-close`);
+    dock[side].append(close);
+}
 const sidebarVisibility = new MutationObserver(() => headerSidebarToggle.setAttribute("aria-expanded", String(!dock.left.hidden)));
 sidebarVisibility.observe(dock.left, { attributes: true, attributeFilter: ["hidden"] });
 headerSidebarToggle.setAttribute("aria-expanded", String(!dock.left.hidden));
@@ -3515,6 +3523,7 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
     workspaceTools.assertLibraryChange(inventory);
     documents.push(doc);
     if (activate) {
+        dock.dismissDrawer();
         current = doc;
         activeSourceOrigin = null;
         renderSidebar();
@@ -3545,6 +3554,7 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
             if (flowScroll && flowHasProjection && current)
                 current.scroll[current.mode] = flowScroll.scrollTop;
             if (saved) navigationContexts.set(target, saved);
+            dock.dismissDrawer();
             current = target;
             restoreNavigation(target);
             if (target.mode === "write")

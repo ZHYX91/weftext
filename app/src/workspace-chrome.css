@@ -290,6 +290,23 @@
 .workspace-document-tools[hidden],
 .workspace-settings-host[hidden] { display: none; }
 
+@media (max-width: 780px) {
+  .workspace-ribbon-panel[data-tab="home"] { max-block-size: 26dvh; }
+  .workspace-ribbon-group[data-group="document-format"] { flex: 1 1 auto; }
+  .workspace-ribbon-group[data-group="document-format"] :is(.source-toolbar, .writing-command-group) {
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+    padding: 0;
+  }
+  .workspace-ribbon-group[data-group="document-history"] :is(.source-history-controls, .writing-command-group) { flex-wrap: wrap; }
+}
+
+@media (max-width: 520px) {
+  .workspace-ribbon-group[data-group="document-history"] :is(.source-history-controls, .writing-command-group) {
+    flex-direction: column;
+  }
+}
+
 @media (max-width: 640px) {
   .workspace-ribbon-tabs { gap: 0; padding-inline: 4px; }
   .workspace-ribbon-tabs > [role="tab"] { padding-inline: 10px; }
