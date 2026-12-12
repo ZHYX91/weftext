@@ -124,7 +124,7 @@ function viewFixture(t: TestContext, boundedNativeAuthor = false) {
     const { document, append } = dom(t), ribbon = append("nav"), content = append("main"), outside = append();
     const doc = { navigationKey: "doc-a", mode: "source", layout: "continuous", session: { opened: { root: "root" } }, scroll: {}, notesMount: undefined,
         editor: { composing: false, clearReveal() {}, view: { scrollDOM: { scrollTop: 0 } } }, queries: { detach() {}, modeChanged() {} }, deferredProjection: { clear() {} },
-        writing: { state: { composing: false }, flush: async () => {}, settleForSessionChange: async () => {}, deferUntilCompositionEnds: async (run: () => Promise<void>) => run() } };
+        writing: { detachments: 0, detachSettledInputs() { this.detachments++; }, state: { composing: false }, flush: async () => {}, settleForSessionChange: async () => {}, deferUntilCompositionEnds: async (run: () => Promise<void>) => run() } };
     const context: any = { document, linuxControlledViewer: false, boundedNativeAuthor, appleAuthor: undefined, current: doc, documents: [doc], localNavigation: { active: Symbol() }, bodyCloseParticipant: { frozen: false }, recognitionSession: "root", recognitionPanel: { retireDisplay() {} },
         renderedDocument: null, renderedMode: null, flowScroll: null, flowHasProjection: false, readingOutlineTracker: null, pagedPreview: null, workspaceTools: { attachSurface() {}, setReadingHeading() {} }, projectionMappings: [], renderHost: null,
         documentRibbonGroups: [], content, ribbon: { element: ribbon, setGroup: (_tab: string, _id: string, _label: unknown, nodes: Element[]) => ribbon.append(...nodes), clearGroup: () => ribbon.replaceChildren() },
@@ -167,6 +167,7 @@ for (const changed of ["document", "generation", "frozen", "composition", "rende
     else if (changed === "composition") f.doc.writing.state.composing = true;
     else f.context.renderEverydayBar = () => f.outside.focus();
     f.context.renderContent(); assert.notEqual(f.document.activeElement, f.control("layout"));
+    assert.equal(f.doc.writing.detachments, changed === "document" ? 1 : 0);
     if (changed === "render-focus") assert.equal(f.document.activeElement, f.outside);
 });
 
