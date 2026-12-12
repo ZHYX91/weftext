@@ -16,7 +16,8 @@ const compiled = ts.transpileModule(statements.map(node => node.getText(sourceFi
 export async function hostedSessionFixture() {
   const fixture = await hostedDocumentWorkflowFixture();
   const { context, session, el } = fixture;
-  Object.assign(context, { hostedSearchPreview: undefined, replaceUiChildren });
+  Object.assign(context, { hostedSearchPreview: undefined, replaceUiChildren,
+    navigationOpen: false, closeNavigationDrawer: () => { context.navigationOpen = false; } });
   vm.createContext(context); vm.runInContext(compiled, context);
   bindHostedSessionDeparture({
     logout: el("logout"), credential: el("token"), page: context.window,

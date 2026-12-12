@@ -104,11 +104,13 @@ test("logout releases the original document before clearing its credential and a
     f.context.openDocumentTitles.set("Shared", tab.textContent);
     f.context.openDocumentButtons.set("Shared", tab);
     f.context.documentTabs.append(tab);
+    f.context.navigationOpen = true;
     f.nodes.get("logout").onclick();
     await f.context.retryHostedRetirements();
     assert.equal(f.context.doc, undefined); assert.equal(f.context.token, ""); assert.equal(f.context.identity, undefined);
     assert.equal(f.context.openDocumentTitles.size, 0); assert.equal(f.context.openDocumentButtons.size, 0); assert.equal(f.context.documentTabs.children.length, 0);
     assert.equal(f.context.hostedSearchPreview, undefined);
+    assert.equal(f.context.navigationOpen, false);
     assert.equal(tab.getAttribute("aria-busy"), null);
     assert.equal(f.calls.length, index + 1, "logout must dispatch the owned-session close");
     assert.equal(f.calls[index].url, "/api/hosted/close");
