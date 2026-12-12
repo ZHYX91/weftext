@@ -102,7 +102,7 @@ root.innerHTML = `<header><span class="brand">Weftext</span><span data-ui-messag
 <p id="stable-link" hidden><label><span data-ui-message="hostedShell.authorizedStableNoteLink"></span><input id="node-reference" data-ui-aria-label="hostedShell.authorizedStableNoteLink" aria-label="" readonly></label><button id="copy-reference" disabled><span data-ui-message="hostedShell.copyStableNoteLink"></span></button></p>
 <section id="node-navigation" data-ui-aria-label="hostedShell.stableFragmentNavigation" aria-label="" hidden></section>
 <section id="source" data-ui-aria-label="hostedShell.hostedDocumentEditor" aria-label=""></section>
-<details id="moved-draft" hidden><summary><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></summary><pre id="moved-source"></pre></details>
+<details id="moved-draft" hidden><summary><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></summary><div id="moved-source"></div></details>
 <section id="comparison" hidden><h2><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></h2><p><span data-ui-message="hostedShell.comparisonDescription"></span></p><pre id="current"></pre><button id="rebase"><span data-ui-message="hostedShell.confirmCurrentSaveBasis"></span></button><button id="comparison-reread" hidden><span data-ui-message="hostedShell.rereadAndCheck"></span></button></section>
 <section id="history-list" data-ui-aria-label="hostedShell.hostedNoteTimeline" aria-label="" hidden></section>
 
@@ -669,10 +669,14 @@ const { open, draftForOpen, installDocument, retain, save, hostedHistoryBasis, p
         el("stable-link").hidden = false;
     },
     showTitle: title => setUiText(el("title"), title),
-    showComparison: (required, current, alternative) => {
-        el("moved-draft").hidden = alternative == null;
+    showComparison: (required, current, alternatives) => {
+        el("moved-draft").hidden = !alternatives.length;
         el<HTMLDetailsElement>("moved-draft").open = false;
-        setUiText(el("moved-source"), alternative ?? "");
+        el("moved-source").replaceChildren(...alternatives.map(text => {
+            const pre = document.createElement("pre");
+            pre.textContent = text;
+            return pre;
+        }));
         el("comparison").hidden = !required;
         setUiText(el("current"), required ? current : "");
     },
@@ -863,7 +867,13 @@ function retireStructureWriter(selected: Doc) {
     knowledgeAuthorChanged();
     controls();
 }
+function rememberStructureMove(receipt: StructureReceipt, intent: StructureRequest) {
+    const node = receipt.result?.nodeRef;
+    if (receipt.status === "committed" && intent.source && node && receipt.result && ["rename", "move", "restore"].includes(intent.kind))
+        draftCache.rememberMove(`weftext-node://${node.workspaceId}/${node.nodeId}`, intent.source, receipt.result.resource, receipt.operationId);
+}
 const structures = new HostedStructure(el("structure"), requestJson, {
+    rememberMove: rememberStructureMove,
     protect: async (intent, phase) => {
         const epoch = requestEpoch, selected = doc;
         await source.flush();
@@ -903,10 +913,6 @@ const structures = new HostedStructure(el("structure"), requestJson, {
         if (intent.source && node && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
             source.pauseRetainedAlias(intent.source, `weftext-node://${node.workspaceId}/${node.nodeId}`);
         }
-        const rememberMove = () => {
-            if (intent.source && node && receipt.result && ["rename", "move", "restore"].includes(intent.kind))
-                draftCache.rememberMove(`weftext-node://${node.workspaceId}/${node.nodeId}`, intent.source, receipt.result.resource, receipt.operationId);
-        };
         if (doc && draft && !source.pausedSession && intent.source === doc.resource && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
             // The server has already committed (e.g. an original-operation
             // lookup). Fence old I/O even if the visual writer cannot detach.
@@ -918,9 +924,9 @@ const structures = new HostedStructure(el("structure"), requestJson, {
                 // Keep the local proposal when IME has delayed detachment.
                 controls();
                 try { retain(); }
-                finally { rememberMove(); }
+                finally { rememberStructureMove(receipt, intent); }
             }
-        } else rememberMove();
+        } else rememberStructureMove(receipt, intent);
         await list();
         if (epoch !== requestEpoch)
             return;
@@ -1306,7 +1312,7 @@ function clearDisplay(message: UiText, clearToken = false) {
     el<HTMLIFrameElement>("render").srcdoc = "";
     el("render").hidden = true;
     el("moved-draft").hidden = true;
-    setUiText(el("moved-source"), "");
+    el("moved-source").replaceChildren();
     el("comparison").hidden = true;
     el("history-list").hidden = true;
     const remove = (key: string) => {

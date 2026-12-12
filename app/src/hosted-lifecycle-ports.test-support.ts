@@ -99,8 +99,8 @@ export function installHostedDocumentWorkflowFixture(
       context.el("stable-link").hidden = false;
     },
     showTitle: title => context.setUiText(context.el("title"), title),
-    showComparison: (required, current, alternative) => {
-      context.alternative = alternative;
+    showComparison: (required, current, alternatives) => {
+      context.alternatives = alternatives;
       context.el("comparison").hidden = !required;
       context.setUiText(context.el("current"), required ? current : "");
     },

@@ -209,9 +209,21 @@ async function reloadBeforeAliasOpen() {
   assert.equal(body.operationId, plan.operationId);
   const after = await appendSource('\n\n= 暂停后新增的标题 <move45>', 'Restored');
   assert.equal(after, before + '\n\n= 暂停后新增的标题 <move45>');
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    window.moveWrites = 0;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('weftext-hosted-move:') && ++window.moveWrites === 1)
+        throw new DOMException('injected move failure', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+  });
   await release(gate);
   await page.locator('#structure').getByText('状态：committed', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.moveWrites), 1);
+  assert.equal((await cache('structure')).pending.receipt.status, 'committed');
   await ended();
+  assert.equal(await page.evaluate(() => window.moveWrites), 2);
   assert.equal((await cache('structure')).pending, undefined);
   assert.equal(await cache('draft', 'Storage'), null);
   await page.reload();
@@ -235,7 +247,44 @@ async function reloadBeforeAliasOpen() {
   await author('Storage');
   assert.equal((await cache('draft', 'Storage')).source, later);
   assert.equal(await savedSource('Storage'), saved);
-  await passed('clearing a committed rename and reloading still locates a fragment introduced after pause, offers the other version and keeps later typing on the next list open without changing disk');
+  await passed('clearing a committed rename retries a failed move write, and reload locates a fragment introduced after pause, offers the other version and keeps later typing without changing disk');
+  await configure('rename', { source: 'Storage', destination: 'Fence' });
+  await prepare();
+  await commit();
+  await explicitOpen('Fence');
+  await ended();
+  assert.equal((await cache('draft', 'Fence')).source, later);
+  await page.locator('#rebase').click();
+  await page.locator('#comparison').waitFor({ state: 'hidden' });
+  const sent = await appendSource('\n\n循环改名中明确保存', 'Fence');
+  const savedReply = response(page, reply => reply.url().endsWith('/api/hosted/save'));
+  await page.locator('#save').click();
+  assert.equal((await (await savedReply).json()).status, 'committed');
+  await page.locator('#reopen:enabled').waitFor({ state: 'attached' });
+  assert.equal(await savedSource('Fence'), sent);
+  const autosaved = response(page, reply => reply.url().endsWith('/api/hosted/draft') && reply.request().postDataJSON().source.endsWith('自动保稿'));
+  const middle = await appendSource('\n\n自动保稿', 'Fence');
+  assert.equal((await (await autosaved).json()).status, 'inputAcknowledged');
+  await configure('rename', { source: 'Fence', destination: 'Restored' });
+  await prepare();
+  await commit();
+  const latest = await appendSource('\n\n回到原名', 'Fence');
+  const retained = await captureAlias('Fence', '回到原名');
+  await explicitOpen('Restored');
+  await verifyAlias('Restored', retained);
+  await retained.owner.dispose();
+  await ended();
+  const editor = page.locator('#source .cm-content');
+  await editor.press('ControlOrMeta+z');
+  await waitSource(middle, 'Restored');
+  await editor.press('ControlOrMeta+Shift+z');
+  await waitSource(latest, 'Restored');
+  await page.reload();
+  await ready();
+  await author('Restored');
+  assert.equal((await cache('draft', 'Restored')).source, latest);
+  assert.equal(await savedSource('Restored'), sent);
+  await passed('a three-step cycle back to the original name keeps the exact author after intermediate typing, save and autosave, retains selection and Undo, and survives reload');
 }
 async function lateVisualInput(stage, marker, plan) {
   await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor();

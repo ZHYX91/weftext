@@ -7,6 +7,7 @@ import { canCommitStructure, clearStructureCapture, decodeStructureCatalog, deco
 export interface HostedStructureHost {
     protect(request: StructureRequest, phase: "prepare" | "commit"): Promise<void>;
     changed(receipt: StructureReceipt, request: StructureRequest): void | Promise<void>;
+    rememberMove(receipt: StructureReceipt, request: StructureRequest): void;
     open(result: NonNullable<StructureReceipt["result"]>, request: StructureRequest): Promise<void>;
 }
 const empty = (): StructureCatalog => ({ sources: [], slots: [], templates: [], scope: "configuredAuthorizedStructure", coverage: "complete" });
@@ -80,6 +81,11 @@ export class HostedStructure {
         }
         catch {
             this.unreadable = raw ?? "";
+        }
+        const pending = this.draft.pending;
+        if (pending?.receipt?.status === "committed") {
+            try { this.bridge.rememberMove(pending.receipt, pending.request); }
+            catch (error) { this.show(error); }
         }
         this.host.hidden = false;
         setUiAttr(this.coverage, "aria-label", uiMessage("hostedStructure.coverageLabel"));
@@ -419,7 +425,14 @@ export class HostedStructure {
                 card.append(ui("p", "hint", uiMessage("hostedStructure.committedOpenUnavailable")));
         }
         if (structureEnded(receipt?.status))
-            card.append(action(uiMessage("hostedStructure.clearEndedReceipt"), () => { const next = { ...d, pending: undefined }; this.persist(next); this.draft = next; this.render(); }));
+            card.append(action(uiMessage("hostedStructure.clearEndedReceipt"), () => this.run(async () => {
+                // Until the pointer is durable the committed receipt is the
+                // only link to the paused writer. Keep it on storage failure.
+                if (receipt?.status === "committed") this.bridge.rememberMove(receipt, pending.request);
+                const next = { ...d, pending: undefined };
+                this.persist(next);
+                this.draft = next;
+            })));
         this.preview.append(card);
     }
 }

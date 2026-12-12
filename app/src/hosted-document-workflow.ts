@@ -1,4 +1,4 @@
-import type { HostedDraftCache } from "./hosted-draft-cache";
+import { consumedMoveInput, type HostedDraftCache } from "./hosted-draft-cache";
 import type { HostedEditor } from "./hosted-editor";
 import { sameHostedNodeAudience, type HostedNodeAudience } from "./hosted-navigation-state";
 import { HostedError, type HostedIdentity, type HostedJsonRequest } from "./hosted-request-lifecycle";
@@ -41,7 +41,7 @@ interface HostedDocumentWorkflowHost {
     controls(): void;
     showStableReference(reference: string): void;
     showTitle(title: string): void;
-    showComparison(required: boolean, current: string, alternative?: string): void;
+    showComparison(required: boolean, current: string, alternatives: readonly string[]): void;
     documentChanged(): void;
     hidePreview(): void;
     authorChanged(settled?: boolean): void;
@@ -98,9 +98,8 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         // On a return to an earlier name, only the exact input already
         // carried forward may yield to its successor. Never infer this
         // from matching text, which can also be a separate author's edit.
-        if (local?.inputId && local.reference === reference && !local.pending && !local.definitionReservations?.length
-            && previous?.reference === reference && previous.adoptedMove?.from === resource
-            && previous.adoptedMove.inputId === local.inputId) local = undefined;
+        if (move && local?.reference === reference && previous?.reference === reference
+            && consumedMoveInput(move, resource, local)) local = undefined;
         const adopt = (draft: HostedDraft) => move ? {
             ...draft, adoptedMove: { operationId: move.operationId, from: move.from, inputId: draft.inputId },
         } : draft;
@@ -268,10 +267,13 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
         host.showTitle(opened.title);
         state.comparisonRereadRequired.delete(opened);
-        const distinct = alternative != null && alternative !== qualified.source;
+        // A target, a conflicting alias and a separate recovered server
+        // proposal can all differ. None is a substitute for the others.
+        const alternatives = alternative == null ? [] : [...new Set([alternative, opened.recoveredDraft])]
+            .filter((text): text is string => text != null && text !== qualified.source);
         state.compareRequired = opened.recoveredDraftConflict || draftDisposition(opened.source, state.draft) === "compare"
-            || distinct && !qualified.pending;
-        host.showComparison(state.compareRequired, opened.source, distinct ? alternative : undefined);
+            || alternatives.length > 0 && !qualified.pending;
+        host.showComparison(state.compareRequired, opened.source, alternatives);
         host.documentChanged();
         host.hidePreview();
         controls();

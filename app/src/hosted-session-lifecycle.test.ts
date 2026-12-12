@@ -376,6 +376,61 @@ test("a durable move follows later input back to a previously consumed name with
   }
 });
 
+test("a multi-hop return adopts the exact ancestor after intermediate edits and skipped names", async () => {
+  for (const live of [false, true]) for (const skip of [false, true]) {
+    const f = await navigationReferenceFixture(), c = f.context, reference = f.reference;
+    const put = (resource: string, draft: any) => c.draftCache.write(resource, draft);
+    const select = (resource: string) => c.draftForOpen({ resource, source: "saved", recoveredDraft: "independent server" },
+      reference, c.draftCache.read(resource));
+    const move = (from: string, to: string) => c.draftCache.rememberMove(reference, from, to, from + "-" + to);
+    const first = { reference, source: "F", baseSource: "base", inputId: crypto.randomUUID() };
+    put("A", first);
+    move("A", "B");
+    put("B", { ...select("B").draft, inputId: crypto.randomUUID(), source: "intermediate edit" });
+    if (skip) { move("B", "Skipped"); move("Skipped", "C"); }
+    else move("B", "C");
+    const latest = { ...select("C").draft, inputId: crypto.randomUUID(), source: "G" };
+    put("C", latest);
+    move("C", "A");
+    if (live) {
+      c.source.pausedSession = true; c.doc.resource = "C";
+      c.draft = latest; c.source.value = latest.source; c.source.authorInputId = latest.inputId;
+    }
+    const choice = select("A");
+    assert.equal(choice.draft.source, "G");
+    assert.equal(choice.draft.inputId, latest.inputId);
+    assert.equal(choice.alias, live ? "C" : undefined);
+    assert.equal(choice.alternative, "independent server");
+    // A delayed first receipt cannot rewind this cycle, even at the same name.
+    move("A", "B");
+    assert.equal(select("A").draft.source, "G");
+    for (const independent of [{ ...first, inputId: crypto.randomUUID() },
+      { ...first, pending: { operationId: "original", resource: "A", source: "submitted" } }]) {
+      put("A", independent);
+      if (live) assert.throws(() => select("A"), UiError);
+      else assert.deepEqual(select("A").draft, independent);
+      assert.deepEqual(c.draftCache.read("A"), independent);
+    }
+  }
+});
+
+test("an independent target keeps both the moved draft and separate server recovery available", async () => {
+  const f = await navigationReferenceFixture(), c = f.context;
+  const draft = (source: string) => ({ reference: f.reference, inputId: crypto.randomUUID(), source, baseSource: "base" });
+  c.draftCache.write("Former", draft("moved"));
+  c.draftCache.rememberMove(f.reference, "Former", f.opened.resource, "move");
+  c.draftCache.write(f.opened.resource, draft("independent"));
+  Object.assign(f.opened, { recoveredDraft: "server" });
+  const attempt = c.open(f.opened.resource);
+  await f.started.promise;
+  f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+  await attempt;
+  assert.equal(c.source.value, "independent");
+  assert.deepEqual(c.alternatives, ["moved", "server"]);
+  assert.equal(c.compareRequired, true);
+  assert.equal(f.requests.some(({ path }) => path === "draft"), false);
+});
+
 test("a move with independent server recovery exposes both texts without uploading the former name over it", async () => {
   for (const paused of [false, true]) {
     const f = await navigationReferenceFixture(), c = f.context;
@@ -392,7 +447,7 @@ test("a move with independent server recovery exposes both texts without uploadi
     f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
     await attempt;
     assert.equal(c.source.value, original.source);
-    assert.equal(c.alternative, "independent input");
+    assert.deepEqual(c.alternatives, ["independent input"]);
     assert.equal(c.compareRequired, true);
     assert.equal(f.requests.some(({ path }) => path === "draft"), false);
     assert.equal(c.draftCache.read(f.opened.resource).adoptedMove.operationId, "move");

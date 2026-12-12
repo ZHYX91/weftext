@@ -645,6 +645,8 @@ def structure_setup(fixture):
         }
         for key in ['Shared', 'Other', 'Renamed', 'Moved', 'Restored']
     }
+    for key in ['Storage', 'Fence']:
+        sources[key] = {'rename': True}
     destinations = {key: {'create': True, 'receive': True} for key in fixture.config['structureSlots']}
 
     def grant(users):

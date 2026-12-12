@@ -4,7 +4,18 @@ import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidi
 import { hostedCachePrefix, type HostedDraft } from "./hosted-state";
 import type { HostedIdentity } from "./hosted-request-lifecycle";
 import { RecoveryTextCache, type StoragePort } from "./recovery-text-cache";
-interface DraftMove { from: string; to: string; operationId: string }
+interface DraftMove {
+    from: string;
+    to: string;
+    operationId: string;
+    earlier: string[];
+    ancestors: { resource: string; inputId: string }[];
+}
+const inputIdentity = (id: unknown) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+export function consumedMoveInput(move: DraftMove, resource: string, draft: HostedDraft): boolean {
+    return !draft.pending && !draft.definitionReservations?.length &&
+        move.ancestors.some(prior => prior.resource === resource && prior.inputId === draft.inputId);
+}
 export class HostedDraftCache extends RecoveryTextCache<HostedDraft> {
     constructor(private readonly routes: StoragePort, private readonly owner: () => string) {
         super(routes, () => {
@@ -23,7 +34,8 @@ export class HostedDraftCache extends RecoveryTextCache<HostedDraft> {
         const raw = this.routes.getItem(this.moveKey(reference));
         if (raw === null) return;
         const move = parseStrictJson(raw) as DraftMove;
-        if (!move || ![move.from, move.to, move.operationId].every(value => typeof value === "string" && value)) throw invalid();
+        if (!move || !Array.isArray(move.earlier) || ![move.from, move.to, move.operationId, ...move.earlier].every(value => typeof value === "string" && value)
+            || !Array.isArray(move.ancestors) || !move.ancestors.every(item => item && typeof item.resource === "string" && inputIdentity(item.inputId))) throw invalid();
         return move;
     }
     // Only a committed structural change creates an edge. Keep a pointer,
@@ -31,13 +43,27 @@ export class HostedDraftCache extends RecoveryTextCache<HostedDraft> {
     rememberMove(reference: string, from: string, to: string, operationId: string): void {
         if (from === to) return;
         const previous = this.move(reference);
-        if (previous?.operationId === operationId) return;
+        if (previous?.operationId === operationId || previous?.earlier.includes(operationId)) return;
         const local = this.read(from);
-        if (previous?.to === from && (!local || local.reference === reference && !local.pending && !local.definitionReservations?.length
-            && local.viewInputId && local.inputId === local.viewInputId && local.adoptedMove?.operationId !== previous.operationId))
-            from = previous.from;
-        else if (local?.reference !== reference) return;
-        this.routes.setItem(this.moveKey(reference), JSON.stringify({ from, to, operationId }));
+        if (local && local.reference !== reference) return;
+        let ancestors: DraftMove["ancestors"] = [];
+        if (previous?.to === from) {
+            const adopted = local?.adoptedMove;
+            if (adopted?.operationId === previous.operationId && adopted.from === previous.from) {
+                // The completed adoption witnesses the departed input, even
+                // if the current editor has since typed, saved or undone.
+                ancestors = previous.ancestors.filter(item => item.resource !== from && item.resource !== previous.from);
+                if (adopted.inputId) ancestors.push({ resource: previous.from, inputId: adopted.inputId });
+            } else if (previous.from === from || !local || consumedMoveInput(previous, from, local)
+                || !local.pending && !local.definitionReservations?.length && local.viewInputId && local.inputId === local.viewInputId) {
+                // No new author at the intermediate name. Keep the actual
+                // source pointer rather than adopting its stale projection.
+                from = previous.from;
+                ancestors = previous.ancestors;
+            }
+        } else if (!local) return;
+        const earlier = previous ? [...previous.earlier, previous.operationId] : [];
+        this.routes.setItem(this.moveKey(reference), JSON.stringify({ from, to, operationId, earlier, ancestors }));
     }
     moveTo(reference: string, resource: string): DraftMove | undefined {
         const move = this.move(reference);
@@ -84,11 +110,10 @@ function mapDraftTexts(value: unknown, convert: (text: unknown, field: string) =
     if (!value || typeof value !== "object" || Array.isArray(value))
         throw invalid();
     const draft = value as HostedDraft;
-    const identity = (id: unknown) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
-    if (draft.inputId !== undefined && !identity(draft.inputId) || draft.viewInputId !== undefined && !identity(draft.viewInputId)
+    if (draft.inputId !== undefined && !inputIdentity(draft.inputId) || draft.viewInputId !== undefined && !inputIdentity(draft.viewInputId)
         || draft.adoptedMove !== undefined && (!draft.adoptedMove || typeof draft.adoptedMove.operationId !== "string"
-            || typeof draft.adoptedMove.from !== "string" || draft.adoptedMove.inputId !== undefined && !identity(draft.adoptedMove.inputId))
-        || draft.basis !== undefined && (!draft.basis || !identity(draft.basis.sessionId) || !identity(draft.basis.baseId))) throw invalid();
+            || typeof draft.adoptedMove.from !== "string" || draft.adoptedMove.inputId !== undefined && !inputIdentity(draft.adoptedMove.inputId))
+        || draft.basis !== undefined && (!draft.basis || !inputIdentity(draft.basis.sessionId) || !inputIdentity(draft.basis.baseId))) throw invalid();
     const mapped = { ...draft, source: convert(draft.source, "source"), baseSource: convert(draft.baseSource, "baseSource") };
     if (draft.pending === undefined)
         return mapped;
