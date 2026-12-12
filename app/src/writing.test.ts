@@ -941,6 +941,39 @@ test("editing a rejected literal lets the corrected proposal replace it", async 
   } finally { controller.dispose(); }
 });
 
+test("a late rejection drops only its own proposal and permits the latest corrected draft", async () => {
+  for (const composing of [false, true]) {
+    const refusal = new ApiError("unsupported_edit", message("common.unavailable"), [], undefined, [], 422);
+    const { controller, editor, calls } = harness("甲", async request => {
+      assert.equal(request.intent.kind, "replaceLiteral");
+      if (request.intent.text === "甲错") throw refusal;
+      return result(request.source, 0, request.source.length, request.intent.text);
+    });
+    try {
+      const range = controller.map!.literalRegions[0].range;
+      controller.stageLiteral(range, "甲", "甲错");
+      const pending = controller.flush();
+      controller.stageLiteral(range, "甲", "甲对");
+      if (composing) {
+        controller.compositionStart();
+        controller.stageLiteral(range, "甲", "甲对了");
+        controller.compositionEnd();
+      }
+      await assert.rejects(pending, refusal);
+      await controller.settleForCommand();
+      assert.equal(controller.state.error, null);
+      assert.equal(calls.length, composing ? 3 : 2);
+      if (composing) {
+        assert.equal(editor.source, "甲对了");
+        await controller.undo();
+      }
+      assert.equal(editor.source, "甲对");
+      await controller.undo();
+      assert.equal(editor.source, "甲");
+    } finally { controller.dispose(); }
+  }
+});
+
 test("rapid IME commits retain each boundary before the timer and while earlier replies are in flight", async () => {
   for (const delayed of [false, true]) {
     let release!: () => void;
@@ -1059,8 +1092,8 @@ test("deleting the last paragraph before IME never installs a transient map with
   }
 });
 
-test("a plain trailing Enter followed by IME keeps the complete paragraph writable before or after dispatch", async () => {
-  for (const dispatched of [false, true]) {
+test("a trailing Enter followed by typing or IME keeps the complete paragraph writable before or after dispatch", async () => {
+  for (const dispatched of [false, true]) for (const ime of [false, true]) {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const fixture = textareaFixture(), { controller, editor, calls } = harness("甲", async request => {
@@ -1078,12 +1111,19 @@ test("a plain trailing Enter followed by IME keeps the complete paragraph writab
       const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
       input.type("甲\n\n");
       const split = dispatched ? controller.flush() : undefined;
-      input.dispatchEvent(new Event("compositionstart")); input.type("甲\n\n乙"); input.dispatchEvent(new Event("compositionend"));
+      if (ime) input.dispatchEvent(new Event("compositionstart"));
+      input.type("甲\n\n乙");
+      if (ime) input.dispatchEvent(new Event("compositionend"));
       release(); await Promise.all([split, controller.flush()]);
       assert.deepEqual(calls.map(call => call.source), dispatched ? ["甲", "甲"] : ["甲"]);
       assert.equal(controller.state.error, null); assert.equal(controller.state.pending, false);
       assert.equal(editor.source, "甲\n\n乙"); assert.equal(undoDepth(editor.state), 1);
       assert.equal(fixture.documentState.activeElement, input); assert.equal(input.readOnly, false);
+      if (!ime) {
+        await controller.undo(); assert.equal(editor.source, "甲");
+        await controller.redo(); assert.equal(editor.source, "甲\n\n乙");
+        continue;
+      }
       input.type("甲\n\n乙续"); await controller.flush();
       assert.equal(editor.source, "甲\n\n乙续");
       await controller.undo(); assert.equal(editor.source, "甲\n\n乙");
@@ -1400,14 +1440,30 @@ test("a retired session admits only its exact settled literal and preserves Undo
 });
 
 test("ordinary and retired recovery acknowledge only the exact personal fragment after successful installation", async () => {
-  for (const retired of [false, true]) {
+  for (const mode of ["heading", "paragraph", "retired"]) {
+    const retired = mode === "retired";
     let complete!: (value: WritingResult) => void;
     const personal: { id: string; text: string; revision: number }[] = [];
-    const fixture = textareaFixture(), source = "他人原稿";
-    const { controller, editor } = harness(source, () => new Promise(resolve => { complete = resolve; }),
+    const fixture = textareaFixture(), source = mode === "heading" ? "= 他人原稿" : "他人原稿";
+    let requested = false;
+    const { controller, editor } = harness(source, async request => {
+      if (!requested) {
+        requested = true;
+        return new Promise<WritingResult>(resolve => { complete = resolve; });
+      }
+      assert.equal(mode, "paragraph");
+      assert.equal(request.intent.kind, "replaceLiteral");
+      assert.equal(request.intent.text, source + "\n\n本人补字");
+      return result(source, 0, source.length, request.intent.text);
+    },
       (id, text, revision) => personal.push({ id, text, revision }));
     try {
       const input = fixture.input();
+      if (mode === "heading") {
+        const initial = map(source, 2);
+        initial.literalRegions[0].role = "heading";
+        controller.installMap(initial, source, 0);
+      }
       controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
       const type = (data: string) => {
         input.setSelectionRange(input.value.length, input.value.length);
@@ -1421,8 +1477,19 @@ test("ordinary and retired recovery acknowledge only the exact personal fragment
         const pending = controller.flush();
         type("本人补字");
         const reply = result(source, source.length, source.length, "\n\n");
-        reply.map = map(reply.source, 0, source.length);
+        reply.map = map(reply.source, mode === "heading" ? 2 : 0, source.length);
+        if (mode === "heading") reply.map.literalRegions[0].role = "heading";
         complete(reply);
+        if (mode === "paragraph") {
+          const expected = personal.at(-1)!;
+          assert.equal(expected.text, "\n\n本人补字");
+          const buffer: WritingBuffer = editor, apply = buffer.applyPatches.bind(editor);
+          buffer.applyPatches = (...args) => { assert.deepEqual(args[5], expected); apply(...args); };
+          await pending;
+          assert.equal(editor.source, source + expected.text);
+          assert.deepEqual(personal.at(-1), { ...expected, text: "" });
+          continue;
+        }
         await assert.rejects(pending, { message: uiTextValue(message("writingState.intermediateInputWrittenLaterRetained")) });
       } else type("本人补字");
       const expected = personal.at(-1)!;

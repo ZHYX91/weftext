@@ -408,7 +408,7 @@ interface LiteralInput {
 function pendingLiteral(input: LiteralInput): boolean {
     return input.commits.length > 0 || input.text !== input.acceptedText;
 }
-function retryQueuedInput(error: Error, input: LiteralInput): boolean {
+function retryQueuedInput(error: unknown, input: LiteralInput): boolean {
     if (error instanceof ApiError) {
         const status = error.httpStatus;
         return error.code === "networkRequest" || error.code === "busy" ||
@@ -1226,12 +1226,7 @@ export class WritingController {
             throw new UiError(uiMessage("writingState.textInputTargetChanged"));
         // Restoring focus also stages the current text. Only edits retire commands.
         const changed = active.text !== text;
-        if (changed) {
-            this.authorRevision++;
-            // Corrections supersede a rejected proposal. Temporary transport
-            // failures leave earlier IME commits ahead of the new input.
-            if (active.failure && !this.running && !retryQueuedInput(active.failure, active)) active.commits.length = 0;
-        }
+        if (changed) this.authorRevision++;
         active.text = text;
         active.selection = selection;
         if (changed && !active.recoveryOnly) {
@@ -1373,10 +1368,11 @@ export class WritingController {
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
-                // A plain edit may already be in flight. If installing it
-                // would retire a field with newer IME input, qualify the
-                // replacement against the unchanged draft instead.
-                if (!composition && next.length !== 1 && hasCompositionInput(active)) {
+                // A transient deletion or paragraph break may retire the field.
+                // Qualify the newer input against the still-unchanged draft.
+                const continuedParagraph = (active.append || active.region.role === "body")
+                    && (!submitted || submitted.endsWith("\n\n")) && active.text !== submitted;
+                if (!composition && next.length !== 1 && (continuedParagraph || hasCompositionInput(active))) {
                     active.commits.shift();
                     continue;
                 }
@@ -1473,6 +1469,11 @@ export class WritingController {
         catch (error) {
             if (this.active !== active || active.recoveryOnly || !this.unchanged(active.basis))
                 active.commits.length = 0;
+            else if (!retryQueuedInput(error, active))
+                // A correction may already be queued when the rejection arrives.
+                // Drop only the rejected proposal. The current text remains in
+                // the writer, so even an unchanged draft can still be retried.
+                active.commits.shift();
             active.failure = this.report(error);
             throw active.failure;
         }
