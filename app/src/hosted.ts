@@ -171,11 +171,19 @@ inspectorHeader.append(inspectorTitle, inspectorClose);
 inspector.append(inspectorHeader, inspectorBody);
 type HostedPanel = { host: HTMLElement; slot: HTMLElement; button: HTMLButtonElement; trigger: HTMLButtonElement; triggerTab: RibbonTab; tab: RibbonTab; title: UiText; wide: boolean };
 const hostedPanels = new Map<string, HostedPanel>();
+// Presentation lifetime only. Do not abort an in-flight open: its temporary
+// session must still be closed under the original authority.
+let panelActivation = new AbortController();
+function retirePanelActivation(): void {
+    panelActivation.abort();
+    panelActivation = new AbortController();
+}
 let selectedHostedPanel: string | null = null;
 const overlayInspector = matchMedia("(max-width: 1200px)");
 let wideHostedPanel: string | null = null;
 const panelObservers: MutationObserver[] = [];
 function closeHostedInspector(restoreTrigger = true): void {
+    retirePanelActivation();
     const previous = selectedHostedPanel ? hostedPanels.get(selectedHostedPanel) : undefined;
     const hadFocus = inspector.contains(document.activeElement);
     selectedHostedPanel = null;
@@ -206,6 +214,7 @@ function selectHostedPanel(id: string, origin?: { button: HTMLButtonElement; tab
     const selected = hostedPanels.get(id);
     // The original controller, not layout selection, owns authorization/availability.
     if (!selected || selected.host.hidden) return false;
+    retirePanelActivation();
     if (origin) { selected.trigger = origin.button; selected.triggerTab = origin.tab; }
     selectedHostedPanel = id;
     for (const [key, panel] of hostedPanels) {
@@ -275,8 +284,8 @@ function everydayEntries() { return structureDocuments.map(item => ({ key: item.
 function everydayCommands(): EverydayCommand[] {
     return [
         { id: "quick-open", label: uiMessage("shell.quickOpen"), run: () => openEverydayPicker(uiMessage("shell.quickOpen"), everydayEntries(), status, everydayNavigation.recent) },
-        { id: "relationship-graph", label: uiMessage("shell.openRelationshipGraph"), run: async () => { await knowledgeLinks.showStructure("graph"); selectHostedPanel("knowledge-links"); } },
-        { id: "heading-structure", label: uiMessage("shell.openHeadingStructure"), run: async () => { await knowledgeLinks.showStructure("headings"); selectHostedPanel("knowledge-links"); } },
+        { id: "relationship-graph", label: uiMessage("shell.openRelationshipGraph"), run: () => showHostedStructure("graph") },
+        { id: "heading-structure", label: uiMessage("shell.openHeadingStructure"), run: () => showHostedStructure("headings") },
         { id: "recent", label: uiMessage("shell.recentVisits"), run: showRecent },
         { id: "save", label: uiMessage("shell.saveCurrentNote"), unavailable: !authoringEditable() ? uiMessage("hostedShell.bodyCannotSave") : undefined, run: () => run(save) },
         ...source.commands(async () => { el("query").hidden = false; selectHostedPanel("query"); el("query").scrollIntoView(); el("query").querySelector<HTMLInputElement>('input[data-control-role="definition-label"]')?.focus(); status(uiMessage("hostedShell.queryPromotePlanHint")); }),
@@ -474,7 +483,9 @@ async function showCapturePicker(): Promise<void> {
 const fields = new HostedFields(el("fields"), requestJson, (id, metadata) => showOfficeQuery(id, metadata), () => queries.environmentChanged(uiMessage("hostedShell.fieldsChangedQueryMustRerun")), authorInputs);
 const queryFieldActions = {
     canEdit: (resource: string, fieldId: string) => fields.canEdit(resource, fieldId),
-    open: async (resource: string, fieldId: string) => { await fields.openGranted(resource, fieldId); selectHostedPanel("fields"); },
+    open: async (resource: string, fieldId: string) => {
+        if (selectHostedPanel("fields")) await fields.openGranted(resource, fieldId, panelActivation.signal);
+    },
 };
 const source: HostedEditor = new HostedEditor(el("source"), { request: requestJson, runQuery: runHostedQuery }, sourceChanged, () => { void run(save); }, error => status(errorUiText(error)), {
     rowFieldActions: queryFieldActions,
@@ -489,7 +500,7 @@ const source: HostedEditor = new HostedEditor(el("source"), { request: requestJs
     output: (query, result) => showOfficeQuery(query.queryId, { columns: result.columns ?? [], rowCount: result.rows.length, coverage: result.coverage }),
     modeChanged: () => { queries.authorChanged(); knowledgeAuthorChanged(); },
     beforeLocation: revealHostedCanvas,
-    showHeadingStructure: async () => { await knowledgeLinks.showStructure("headings"); selectHostedPanel("knowledge-links"); },
+    showHeadingStructure: () => showHostedStructure("headings"),
     navigateReference,
     navigateResource,
     dependencies: () => queries.dependencies(),
@@ -707,7 +718,11 @@ const queries = new HostedQuery(el("query"), { request: requestJson, runQuery: r
         retain();
     },
 }, () => source.queryInputsChanged(), navigateResource, queryFieldActions);
+async function showHostedStructure(kind: "graph" | "headings"): Promise<void> {
+    if (selectHostedPanel("knowledge-links")) await knowledgeLinks.showStructure(kind);
+}
 const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJson, {
+    activation: () => panelActivation.signal,
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
     flush: async () => { await source.historyBasis(true); },
@@ -1796,7 +1811,12 @@ el("download").onclick = () => void run(async () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     status(uiMessage("hostedShell.savedSourceDownloaded"));
 });
-el("history").onclick = () => { void history.open().then(() => selectHostedPanel("history-list", { button: el<HTMLButtonElement>("history"), tab: "review" })).catch(error => status(errorUiText(error))); };
+el("history").onclick = () => {
+    const activation = panelActivation.signal;
+    void history.open().then(() => {
+        if (!activation.aborted) selectHostedPanel("history-list", { button: el<HTMLButtonElement>("history"), tab: "review" });
+    }).catch(error => status(errorUiText(error)));
+};
 el("personal-input-recovery").onclick = () => {
     try {
         showPersonalInputs();
@@ -1870,7 +1890,9 @@ function installHostedLayout(): () => void {
         if (!narrowNavigation.matches) workspace.classList.remove("is-navigation-open");
         const expanded = narrowNavigation.matches ? workspace.classList.contains("is-navigation-open") : !workspace.classList.contains("is-navigation-collapsed");
         if (!expanded) retireHostedSearchPreview();
-        article.inert = narrowNavigation.matches && expanded;
+        const covered = narrowNavigation.matches && expanded;
+        if (covered !== article.inert) retirePanelActivation();
+        article.inert = covered;
         if ((!expanded && navigation.contains(document.activeElement)) || (!narrowNavigation.matches && document.activeElement === closeNavigation))
             toggleNavigation.focus();
         closeNavigation.hidden = !narrowNavigation.matches;

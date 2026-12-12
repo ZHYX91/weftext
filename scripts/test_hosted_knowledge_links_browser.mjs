@@ -152,6 +152,45 @@ async function checkNavigationDrawer(target) {
   await target.waitForFunction(() => document.querySelector('#node-reference')?.value.startsWith('weftext-node://'));
   await passed('Hosted drawer supports close, Escape and focus return, stays open on failed selection, closes on new and retained notes, and preserves both wide layouts');
 }
+async function checkPanelLifetime(target) {
+  const before = await editorState(target);
+  const trigger = backlinkPreview(target), side = sourceSide(target);
+  const close = target.locator('.hosted-inspector-header button');
+  const holdOpen = async () => {
+    const holder = held('**/api/hosted/open', {predicate: request => request.postDataJSON()?.resource === 'Other'});
+    await target.route(holder.pattern, holder.handler);
+    await trigger.click();
+    const {body} = await holder.observed;
+    return async () => {
+      const closed = response(target, r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === body.sessionId);
+      await release(holder, target);
+      assert.equal((await closed).status(), 200);
+      await api('session/keepalive', {sessionId:body.sessionId}, 'alice', 410);
+    };
+  };
+  const covered = await holdOpen();
+  await target.locator('.hosted-navigation-toggle').click();
+  await covered();
+  assert.equal(await side.count(), 0);
+  assert.ok(await target.locator('#close-navigation').evaluate(button => button === document.activeElement));
+  await target.locator('#close-navigation').click();
+  const old = await holdOpen();
+  await close.click();
+  await workspaceCommand(target, 'knowledge', '知识链接');
+  assert.equal(await trigger.getAttribute('aria-busy'), null);
+  const fresh = await holdOpen();
+  await old();
+  assert.equal(await side.count(), 0);
+  assert.equal(await trigger.getAttribute('aria-busy'), 'true');
+  await fresh();
+  await side.waitFor();
+  assert.equal(await side.locator('pre').textContent(), fixture.sources.Other);
+  await target.keyboard.press('Escape');
+  await side.waitFor({state:'detached'});
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
+  assert.deepEqual(await editorState(target), before);
+  await passed('Covered and reopened backlink panels retire old previews, release their original sessions, and preserve a fresh request on the same trigger');
+}
 async function checkOverlayLocation(target) {
   const wide = target.viewportSize();
   const editor = target.locator('#source .cm-content');
@@ -178,8 +217,19 @@ async function checkOverlayLocation(target) {
     await headings.locator('.outline-jump').filter({hasText:text}).click();
   };
   const profile = await readLinks(target);
+  await checkPanelLifetime(target);
   const range = profile.headingStructure.items.find(item => item.text === '窄窗定位').range;
   const before = await editorState(target);
+  const delayedJump = held('**/api/hosted/me');
+  await target.route(delayedJump.pattern, delayedJump.handler);
+  await jump('窄窗定位');
+  await delayedJump.observed;
+  await close.click();
+  await workspaceCommand(target, 'knowledge', '知识链接');
+  await release(delayedJump,target);
+  await panel(target).getByRole('button',{name:'读取链接与潜在提及',exact:true,disabled:false}).waitFor();
+  assert.deepEqual(await editorState(target), before);
+  assert.ok(await inspector.isVisible());
   await jump('生成定位');
   await panel(target).getByText(/此生成标题没有唯一作者地址/).waitFor();
   assert.ok(await inspector.isVisible());
@@ -199,6 +249,16 @@ async function checkOverlayLocation(target) {
   await workspaceMode(target, 'V01 源码');
   await editor.press('ControlOrMeta+z');
   await waitSource(original, 'Shared', target);
+  const delayedHistory = held('**/api/hosted/history/list');
+  await target.route(delayedHistory.pattern, delayedHistory.handler);
+  await workspaceCommand(target, 'review', '保存历史');
+  await delayedHistory.observed;
+  await workspaceCommand(target, 'file', '结构');
+  await release(delayedHistory, target);
+  await target.locator('#history-list:not([hidden])').waitFor({state:'attached'});
+  assert.ok(await target.locator('#structure').isVisible());
+  await close.click();
+  await passed('Delayed heading and history responses keep the newer panel selection and source range intact');
   await target.setViewportSize(wide);
   await passed('Overlay excludes covered controls from Tab, respects composing Escape, and releases focus only for a verified source or rendered heading');
 }

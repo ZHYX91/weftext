@@ -80,11 +80,12 @@ export class HostedFields {
         coverage: string;
     }) => void, private changed?: () => void, authorInputs?: AuthorInputFactory) { this.inputScopes = new AuthorInputScopes(authorInputs); this.clear(false); }
     canEdit(resource: string, fieldId: string): boolean { return this.grants.some(grant => grant.resource === resource && grant.fieldId === fieldId && grant.write); }
-    async openGranted(resource: string, fieldId: string): Promise<void> {
+    async openGranted(resource: string, fieldId: string, activation: AbortSignal): Promise<void> {
         const grant = this.grants.find(grant => grant.resource === resource && grant.fieldId === fieldId && grant.write);
         if (!grant)
             throw new UiError(message("hostedFields.fieldWriteUnauthorized"));
         await this.run(() => this.open(grant));
+        if (activation.aborted) return;
         this.host.scrollIntoView({ block: "start" });
         this.editor.querySelector<HTMLElement>("input,select,textarea")?.focus({ preventScroll: true });
     }

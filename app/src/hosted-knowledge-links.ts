@@ -15,6 +15,7 @@ import type { StructureHeading } from "./heading-structure-state";
 import { linkResultFilter, type VisibleLinkRow } from "./link-result-filter";
 import { savedOccurrenceRange, showSavedSourcePreview } from "./source-side-preview";
 export interface HostedKnowledgeLinksHost {
+    activation?(): AbortSignal;
     context(): HostedLinksContext | null;
     identity(): HostedLinksIdentity | null;
     flush(): Promise<void>;
@@ -38,7 +39,7 @@ export class HostedKnowledgeLinks {
     private stale = false;
     private composing = false;
     private deferredPaint = false;
-    private sourcePreview?: { retire?: () => void };
+    private sourcePreview?: { trigger: HTMLButtonElement; retire?: () => void };
     private controller?: AbortController;
     private profile?: HostedLinksProfile;
     private captured?: HostedLinksContext;
@@ -54,12 +55,10 @@ export class HostedKnowledgeLinks {
     private viewSession = "";
     private diagnosticView(): RelationshipDiagnosticsView {
         return new RelationshipDiagnosticsView(this.rules, async (node) => {
-            const { context, epoch } = this.current();
-            if (await this.audience(context, epoch))
+            if (await this.panelAudience())
                 await this.owner.navigate(node.reference);
         }, async (issue) => {
-            const { context, epoch } = this.current();
-            if (!await this.audience(context, epoch))
+            if (!await this.panelAudience())
                 return;
             await this.owner.navigate(issue.source.reference);
             if (issue.field) {
@@ -94,8 +93,10 @@ export class HostedKnowledgeLinks {
     clear(): void { this.retireSourcePreview(); this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.linkQuery = ""; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
     connect(): void { this.clear(); this.documentChanged(); }
     async showStructure(kind: "graph" | "headings"): Promise<void> {
+        const activation = this.owner.activation?.();
         if (!this.profile)
             await this.run(() => this.read());
+        if (activation?.aborted) return;
         const target = this.content.querySelector<HTMLDetailsElement>(`details[data-knowledge-view="${kind}"]`);
         if (target) {
             target.open = true;
@@ -174,7 +175,11 @@ export class HostedKnowledgeLinks {
         }
     }
     private accepts(context: HostedLinksContext, epoch: number): boolean { return epoch === this.epoch && sameHostedLinksContext(context, this.owner.context()); }
-    private async audience(context: HostedLinksContext, epoch: number): Promise<boolean> {
+    private panelAudience(): Promise<boolean> {
+        const { context, epoch } = this.current();
+        return this.audience(context, epoch, this.owner.activation?.());
+    }
+    private async audience(context: HostedLinksContext, epoch: number, activation?: AbortSignal): Promise<boolean> {
         const current = await this.request<{
             actor: string;
             deployment: string;
@@ -187,7 +192,7 @@ export class HostedKnowledgeLinks {
             this.owner.authorizationChanged(uiMessage("hostedLinks.authorizationChangedReconnect"), current);
             return false;
         }
-        return this.accepts(context, epoch);
+        return !activation?.aborted && this.accepts(context, epoch);
     }
     private async read(): Promise<void> {
         await this.owner.flush();
@@ -267,25 +272,28 @@ export class HostedKnowledgeLinks {
         parent.append(ui("span", "hint", states[resolution.status] ?? uiMessage("hostedLinks.targetCurrentlyUnavailable")));
         if (resolution.canOpen && resolution.reference)
             parent.append(action(uiMessage("hostedLinks.openAuthorizedTarget"), () => this.run(async () => {
-                const { context, epoch } = this.current();
-                if (await this.audience(context, epoch))
+                if (await this.panelAudience())
                     await this.owner.navigate(resolution.reference!);
             })));
     }
     private retireSourcePreview(): void {
         const preview = this.sourcePreview;
         this.sourcePreview = undefined;
+        preview?.trigger.removeAttribute("aria-busy");
         preview?.retire?.();
     }
     private async previewSource(edge: HostedLinksEdge, trigger: HTMLButtonElement): Promise<void> {
         if (this.busy || this.sourcePreview || !edge.source.canOpen || !this.owner.readBacklinkSource) return;
-        const preview: { retire?: () => void } = {};
+        const activation = this.owner.activation?.();
+        const preview: { trigger: HTMLButtonElement; retire?: () => void } = { trigger };
         this.sourcePreview = preview;
+        const retire = () => { if (this.sourcePreview === preview) this.retireSourcePreview(); };
+        activation?.addEventListener("abort", retire, { once: true });
         trigger.setAttribute("aria-busy", "true");
         let accepts = () => this.sourcePreview === preview && trigger.isConnected;
         try {
             const { context, epoch, profile } = this.current();
-            accepts = () => this.sourcePreview === preview && trigger.isConnected && !trigger.closest("[hidden]")
+            accepts = () => this.sourcePreview === preview && trigger.isConnected && !trigger.closest("[hidden],[inert]")
                 && this.profile === profile && this.accepts(context, epoch) && sameHostedLinksIdentity(context, this.owner.identity());
             if (!await this.audience(context, epoch) || !accepts()) return;
             const opened = await this.owner.readBacklinkSource(edge.source, accepts);
@@ -300,8 +308,8 @@ export class HostedKnowledgeLinks {
         } catch (error) {
             if (accepts()) setUiText(this.message, error instanceof Error ? errorUiText(error) : uiMessage("knowledge.backlinkSourceUnavailable"));
         } finally {
-            trigger.removeAttribute("aria-busy");
-            if (this.sourcePreview === preview) this.sourcePreview = undefined;
+            activation?.removeEventListener("abort", retire);
+            retire();
         }
     }
     private edge(edge: HostedLinksEdge, outgoing: boolean): HTMLElement {
@@ -310,8 +318,7 @@ export class HostedKnowledgeLinks {
         this.destination(row, edge.resolution);
         if (!outgoing) {
             const open = action(uiMessage("hostedLinks.openSourceNote"), () => this.run(async () => {
-                const { context, epoch } = this.current();
-                if (await this.audience(context, epoch))
+                if (await this.panelAudience())
                     await this.owner.navigate(edge.source.reference);
             }));
             open.disabled = !edge.source.canOpen;
@@ -345,8 +352,7 @@ export class HostedKnowledgeLinks {
             if ((this.mentionDomain === "fragments" && !candidate.fragment || this.mentionDomain === "notes" && candidate.fragment) || !visibleCandidate(this.rules.rules, this.owner.context()?.resource ?? "", candidate.term, this.relationNode(target).key))
                 continue;
             const choice = ui("div"), open = action(uiMessage("hostedLinks.openCandidate"), () => this.run(async () => {
-                const { context, epoch } = this.current();
-                if (await this.audience(context, epoch))
+                if (await this.panelAudience())
                     await this.owner.navigate(`${target.reference}${candidate.fragment ? `#${encodeURIComponent(candidate.fragment)}` : ""}`);
             }));
             open.disabled = !target.canOpen;
@@ -379,13 +385,11 @@ export class HostedKnowledgeLinks {
         const root = profile.graph?.root ?? "";
         this.graph.render(graphSection, profile.graph, root, {
             open: async (node) => {
-                const { context, epoch } = this.current();
-                if (await this.audience(context, epoch))
+                if (await this.panelAudience())
                     await this.owner.navigate(node.reference);
             },
             source: async (edge, node) => {
-                const { context, epoch } = this.current();
-                if (!await this.audience(context, epoch))
+                if (!await this.panelAudience())
                     return;
                 await this.owner.navigate(node.reference);
                 const opened = this.owner.context();
@@ -405,8 +409,7 @@ export class HostedKnowledgeLinks {
         headingSection.append(ui("summary", "", uiMessage("heading.readOnlyStructure")));
         this.headings.render(headingSection, profile.headingStructure, heading => {
             void this.run(async () => {
-                const { context, epoch } = this.current();
-                if (!await this.audience(context, epoch) || this.composing || !headingSection.isConnected || !headingSection.open || headingSection.closest("[hidden],[inert]"))
+                if (!await this.panelAudience() || this.composing || !headingSection.isConnected || !headingSection.open || headingSection.closest("[hidden],[inert]"))
                     return;
                 if (heading.range)
                     this.owner.select(heading.range.utf16From, heading.range.utf16To);
