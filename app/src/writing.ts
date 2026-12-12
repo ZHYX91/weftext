@@ -799,6 +799,15 @@ export class WritingController {
     get pendingText(): string | null { return this.state.pending ? this.active!.text : null; }
     get activeRange(): WritingRange | null { return this.active?.region.range ?? null; }
     get sourceSelection(): SourceSelection { return this.host.editor.selection; }
+    captureLiteralLocation(): () => boolean {
+        const revision = this.literalRevision;
+        return () => {
+            const active = this.active;
+            // A pointer can move a collapsed native caret before select or blur.
+            return this.literalRevision === revision && (!active?.input ||
+                active.input.selectionStart === active.selection.from && active.input.selectionEnd === active.selection.to);
+        };
+    }
     restoreNavigationFocus(schedule?: (focus: () => void) => void): void { this.focusSelection = schedule ?? true; }
     async prepareCommand(): Promise<void> {
         if (this.closeFrozen) throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
@@ -1090,7 +1099,8 @@ export class WritingController {
         if (!input && active.region.range.utf16From !== range.utf16From)
             throw new UiError(uiMessage("writingState.textInputTargetChanged"));
         // Restoring focus also stages the current text. Only edits retire commands.
-        if (active.text !== text)
+        const changed = active.text !== text;
+        if (changed)
             this.literalRevision++;
         active.text = text;
         active.selection = selection;
@@ -1102,7 +1112,7 @@ export class WritingController {
         clearTimeout(this.timer);
         if (!active.recoveryOnly && !active.composing && !this.host.editor.composing)
             this.timer = setTimeout(() => { void this.flush().catch(error => this.report(error)); }, this.host.debounceMs ?? 180);
-        const proposal = this.recoverySource();
+        const proposal = changed ? this.recoverySource() : null;
         if (proposal != null)
             this.host.onPendingSource?.(proposal);
         this.notify();
@@ -1345,7 +1355,12 @@ export class WritingController {
                 return;
             }
             this.selectionUnproven = false;
-            this.host.editor.select(current.range.utf16From + from, current.range.utf16From + to, false);
+            // Restoring the native caret must not manufacture a new editor
+            // selection and retire a pending jump to this document.
+            const selected = this.host.editor.selection;
+            const start = current.range.utf16From + from, end = current.range.utf16From + to;
+            if (selected.from !== start || selected.to !== end)
+                this.host.editor.select(start, end, false);
         };
         const keydown = (event: KeyboardEvent) => {
             if (event.isComposing || this.state.composing)

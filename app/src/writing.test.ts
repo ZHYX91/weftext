@@ -566,6 +566,28 @@ test("a selection moved during a slow visual write transfers the latest exact es
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("restored native focus preserves a pending jump until the caret moves or composition starts", () => {
+  const fixture = textareaFixture(), { controller, recoveries } = harness("原文");
+  try {
+    const input = fixture.input();
+    controller.bindLiteral(input, controller.map!.literalRegions[0]);
+    const current = controller.captureLiteralLocation();
+    input.setSelectionRange(1, 1);
+    input.focus();
+    assert.equal(current(), true);
+    assert.deepEqual(recoveries, []);
+    input.setSelectionRange(0, 0); // A collapsed pointer move may not dispatch select.
+    assert.equal(current(), false);
+    input.dispatchEvent(new Event("select"));
+    const next = controller.captureLiteralLocation();
+    assert.equal(next(), true);
+    controller.compositionStart();
+    assert.equal(next(), false);
+    controller.compositionEnd();
+    assert.equal(next(), false);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("synthetic composition state defers commands and emits one shared undo unit; real OS IME remains a separate check", async () => {
   const { editor, controller, calls } = harness("甲"); const range = writingRange("甲", 0, 1);
   controller.stageLiteral(range, "甲", "甲"); controller.compositionStart(); controller.stageLiteral(range, "甲", "甲你好");
@@ -768,7 +790,15 @@ test("real pending literal ABA changes the author identity while accepted source
  const controller=new WritingController({editor,basis:()=>({sessionId:"session",source:editor.source,serial:0}),editable:()=>true,debounceMs:60000,
   onPendingSource:()=>SourceEditor.prototype.markAuthorInput.call(identity as SourceEditor),request:async()=>{requests++;throw new Error("ABA should not require an engine edit");}});
  const snapshot=map("S");controller.installMap(snapshot,"S",0);const range=snapshot.literalRegions[0].range;
- controller.stageLiteral(range,"S","T");controller.stageLiteral(range,"S","S");await controller.flush();
+ controller.stageLiteral(range,"S","S",{from:0,to:0});
+ assert.equal(identity.authorInputId,basis.inputId,"restoring a literal caret is not a new draft");
+ controller.stageLiteral(range,"S","T");
+ const pendingId=identity.authorInputId;
+ assert.notEqual(pendingId,basis.inputId);
+ controller.stageLiteral(range,"S","T",{from:0,to:0});
+ assert.equal(identity.authorInputId,pendingId,"selection alone preserves the pending input");
+ controller.stageLiteral(range,"S","S");await controller.flush();
+ assert.notEqual(identity.authorInputId,pendingId,"returning to the original bytes is an edit");
  assert.equal(editor.source,"S");assert.equal(editor.generation,0);assert.equal(requests,0);assert.notEqual(identity.authorInputId,basis.inputId);
  assert.equal(restoreBufferDisposition(basis,{...basis,inputId:identity.authorInputId}),"retainDraft");controller.dispose();
 });

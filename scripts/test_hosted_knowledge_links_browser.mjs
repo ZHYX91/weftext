@@ -17,18 +17,67 @@ const mediaOnly = process.argv.includes('--only-media-navigation');
 await mkdir(out, { recursive: false });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const httpErrors = [], errorReads = [], consoleLocations = [];
+const compilerRequests = new WeakMap(), attempts = [];
+let sequence = 0;
+function qualifyCompilerErrors() {
+  const unfinished = [];
+  for (const failed of attempts) {
+    const {error,route,session,serial,input} = failed;
+    if (route === 'close' || failed.ok) continue;
+    // A close must race the response. Closing after a failure cannot excuse it.
+    // An overlapping compile already in flight is not evidence of a retry.
+    const sameSession = attempts.filter(next => next.client === failed.client && next.session === session && next.start > failed.start && next.ok);
+    const replacement = sameSession.find(next => next.route === route && next.serial > serial);
+    const closed = sameSession.find(next => next.route === 'close' && next.start < failed.end);
+    if (!error) {
+      if (!replacement && !closed) unfinished.push(failed);
+      continue;
+    }
+    if (!(error.status === 429 && error.code === 'busy' ||
+      route === 'editor/render' && error.status === 409 && error.code === 'stale_draft')) continue;
+    const retry = sameSession.find(next => next.start > failed.end && next.route === route && next.input === input);
+    const proof = retry ?? replacement ?? closed;
+    error.attempt = failed.start;
+    if (!proof) continue;
+    error.proof = proof.start;
+    error.reason = retry ? 'same input retried successfully' : replacement ? 'newer draft succeeded' : 'session retired during request';
+  }
+  return unfinished;
+}
 const interrupted = new WeakSet(), closing = new Set();
 const revokedClosures = new WeakSet();
 let readerDisabled = false;
 let revokedDraft;
 function interrupt(route) { interrupted.add(route.request()); return route.abort(); }
 function observeFailures(target) {
+  const client = target === page ? 'main' : 'observer';
   target.on('request', request => {
-    if (request.url().endsWith('/api/hosted/close')) closing.add(request.postDataJSON().sessionId);
+    const route = new URL(request.url()).pathname.replace(/^\/api\/hosted\//,'');
+    if (!['editor/render','editor/map','preview','close'].includes(route)) return;
+    const body = request.postDataJSON();
+    if (route === 'close') closing.add(body.sessionId);
+    if (!body.sessionId || route !== 'close' && (typeof body.source !== 'string' ||
+      route !== 'preview' && !Number.isSafeInteger(body.serial))) return;
+    const attempt = {start:++sequence,step:result.cases.length,client,route,session:sha(body.sessionId),serial:body.serial,input:sha(JSON.stringify(body))};
+    attempts.push(attempt);
+    compilerRequests.set(request,attempt);
   });
   target.on('response', reply => {
+    const attempt = compilerRequests.get(reply.request());
+    if (attempt) {
+      attempt.status = reply.status();
+      attempt.end = ++sequence;
+      if (reply.status() === 200) errorReads.push(reply.json().then(body => {
+        const request = reply.request().postDataJSON();
+        attempt.ok = attempt.route === 'close' ? body.closed === true : (attempt.route === 'editor/map'
+          ? body.serial === request.serial && body.sourceHash === sha(request.source)
+          : body.ok === true && (attempt.route === 'preview' ? typeof body.html === 'string'
+            : body.serial === request.serial && body.source === request.source));
+      }).catch(() => {}));
+    }
     if (reply.status() < 400) return;
-    const entry = {path:new URL(reply.url()).pathname,status:reply.status()};
+    const entry = {client,path:new URL(reply.url()).pathname,status:reply.status()};
+    if (attempt) attempt.error = entry;
     const route = entry.path.replace(/^\/api\/hosted\//,'');
     const disabledReader = readerDisabled && entry.status === 401
       && reply.request().headers().authorization === 'Bearer ' + fixture.tokens.reader;
@@ -45,9 +94,7 @@ function observeFailures(target) {
       if (disabledReader && route === 'me' && entry.code === 'authentication') entry.reason = 'reader revoked during modal preview';
       if (entry.status === 404 && entry.code === 'unavailable' && route === 'office/legacy-capabilities') entry.reason = 'optional Office capability';
       if (entry.status === 404 && entry.code === 'unavailable' && route === 'media/resolve' && mediaOnly) entry.reason = 'hidden media fixture';
-      if (entry.status === 429 && entry.code === 'busy' && ['preview','editor/render','editor/map'].includes(route)) entry.reason = 'compiler busy';
       if (entry.status === 410 && entry.code === 'sessionExpired' && (route === 'close' || retiring)) entry.reason = 'retired session';
-      if (entry.status === 409 && entry.code === 'stale_draft' && route === 'editor/render') entry.reason = 'superseded render';
     }).catch(() => {}));
   });
   target.on('requestfailed', request => {
@@ -57,12 +104,15 @@ function observeFailures(target) {
     const reason = interrupted.has(request) ? 'injected interruption'
       : retiredRender && failure === 'net::ERR_ABORTED' ? 'render cancelled for the revoked and closed draft'
       : revokedClosures.has(request) && failure === 'net::ERR_ABORTED' ? 'revoked close body discarded' : undefined;
-    httpErrors.push({path:new URL(request.url()).pathname,failure,reason});
+    const entry = {client,path:new URL(request.url()).pathname,failure,reason};
+    const attempt = compilerRequests.get(request);
+    if (attempt) attempt.error = entry;
+    httpErrors.push(entry);
   });
   target.on('console', message => {
     if (message.type() !== 'error') return;
     const url = message.location().url;
-    consoleLocations.push(url?.startsWith('http') ? new URL(url).pathname : '');
+    consoleLocations.push({client,path:url?.startsWith('http') ? new URL(url).pathname : ''});
   });
 }
 const result = { exe, sha256: sha(await readFile(exe)), version: execFileSync(exe, ['--version'], { windowsHide: true }).toString().trim(), cases: [], pageErrors: [], consoleErrors: [], clipboard: 'Injected in-page recorder; no host clipboard access', completed: false };
@@ -745,8 +795,18 @@ async function checkSourceLocation(target) {
   await waitSource(original,'Shared',target);
   assert.equal(await savedSource('Shared'),original);
   await passed('Changed diagnostic and graph sources keep the draft and report skipped ranges. Late notices yield to a newer preview');
-  for (const move of ['search', 'caret', 'unchanged']) {
+  for (const move of ['search', 'caret', 'unchanged', 'visual-caret', 'visual-unchanged']) {
+    const visual = move.startsWith('visual-');
+    const literal = target.locator('#source .literal-input:focus');
+    if (visual) {
+      await sourceIdle(target);
+      await workspaceMode(target,'V04 可视写作');
+      await target.getByRole('textbox',{name:'编辑段落文字',exact:true}).first().click();
+      await target.keyboard.press('Home');
+    }
     await author('Other',target);
+    // Let the automatic open finish before requesting the graph's fresh preview.
+    await target.locator('#source [role=status]').filter({hasText:'预览对应当前草稿'}).waitFor();
     const scan = await readLinks(target);
     const edge = scan.graph.edges.find(edge => edge.source === fixture.refs.Shared.slice('weftext-node://'.length)
       && edge.target === scan.graph.root && edge.relation === '正文链接');
@@ -755,29 +815,39 @@ async function checkSourceLocation(target) {
     await target.route(close.pattern,close.handler);
     await graphSource(edge.relation);
     await close.observed;
-    await target.waitForFunction(() => document.querySelector('#title').textContent === 'Shared' &&
-      document.activeElement === document.querySelector('#source .cm-content'));
+    await target.waitForFunction(selector => document.querySelector('#title').textContent === 'Shared' &&
+      document.activeElement.matches(selector),visual ? '#source .literal-input' : '#source .cm-content');
     if (move === 'search') await target.locator('#term').focus();
     if (move === 'caret') {
       await target.keyboard.press('ControlOrMeta+Home');
       await target.keyboard.press('ArrowRight');
     }
-    const position = await editorState(target);
+    if (move === 'visual-caret') {
+      assert.equal(await literal.evaluate(el => el.selectionStart),0);
+      await target.keyboard.press('ArrowRight');
+      assert.equal(await literal.evaluate(el => el.selectionStart),1);
+    }
+    const position = visual ? undefined : await editorState(target);
     const delivered = response(target,reply => reply.url().endsWith('/api/hosted/close') && reply.request().postDataJSON()?.sessionId === scan.basis.sessionId);
     await release(close,target);
     assert.equal((await delivered).status(),200);
-    if (move === 'unchanged') {
+    if (move.endsWith('unchanged')) {
       await target.waitForFunction(range => {
-        const selection = document.querySelector('#source .cm-content').cmTile.root.view.state.selection.main;
-        return selection.from === range.utf16From && selection.to === range.utf16To;
+        const selection = document.querySelector('#source .cm-content')?.cmTile.root.view.state.selection.main;
+        return selection?.from === range.utf16From && selection.to === range.utf16To;
       },edge.range);
     } else {
       await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      if (visual) {
+        assert.equal(await literal.evaluate(el => el.selectionStart),1);
+        await workspaceMode(target,'V01 源码');
+        continue;
+      }
       assert.deepEqual(await editorState(target),position);
       assert.ok(await (move === 'search' ? target.locator('#term') : editor).evaluate(el => document.activeElement === el));
     }
   }
-  await passed('A matching graph source preserves later search focus and caret movement during a held close, and still selects the exact range without intervention');
+  await passed('A matching graph source respects later search focus and caret movement during a held close, but still selects the exact range after automatic source or V04 focus restoration');
 }
 async function checkSearchPreview(target) {
   await policy(users => {
@@ -933,6 +1003,9 @@ try {
 
   await author(); await readLinks(); const late = held('**/api/hosted/knowledge-links/convert'); await page.route(late.pattern, late.handler); const row = authoredRow(reference); await row.getByLabel('链接地址形式：' + reference, { exact: true }).selectOption('relative'); await row.getByRole('button', { name: '转换此链接', exact: true }).click(); const lateOriginal = await late.observed; await page.locator('#source .cm-content').press('ControlOrMeta+End'); await page.keyboard.insertText('\nLATER_LINK_INPUT'); await page.locator('#source .cm-content').press('ControlOrMeta+z'); await waitSource(fixture.sources.Shared); await release(late); assert.equal((await draft()).source, fixture.sources.Shared); await workspaceCommand(page, 'knowledge', '知识链接'); await panel().waitFor({ state: 'visible' }); assert.ok(await panel().getByRole('heading', { name: '出链', exact: true }).count() === 0); assert.notEqual(lateOriginal.body.patch.after, fixture.sources.Shared); await passed('a delayed real native conversion proposal cannot apply after input/equal-source Undo ABA; original source and current Undo history remain authoritative');
 
+  // Finish the ABA draft's own render before deliberately revoking access
+  // while the next edit is in flight.
+  await sourceIdle();
   let armed = false;
   const arm = reply => { if (reply.url().endsWith('/api/hosted/knowledge-links/read') && reply.status() === 200) armed = true; };
   page.on('response', arm);
@@ -1025,12 +1098,25 @@ try {
   }
   if (mediaOnly) await checkMediaNavigation(page);
   else await checkSearchPreview(page);
-  await Promise.all(errorReads);
+  await bounded(Promise.all(errorReads),'compiler responses');
+  result.compilerAttempts = attempts;
+  result.unfinished = qualifyCompilerErrors();
   result.unexpectedHttp = httpErrors.filter(entry => !entry.reason);
-  result.unexpectedConsole = result.consoleErrors.filter((message,index) => !message.startsWith('Failed to load resource:') ||
-    !(consoleLocations[index] === '/favicon.ico' && message.includes('404') || httpErrors.some(entry => entry.path === consoleLocations[index] && entry.reason)));
+  const expected = httpErrors.filter(entry => entry.reason);
+  result.unexpectedConsole = result.consoleErrors.filter((message,index) => {
+    if (!message.startsWith('Failed to load resource:')) return true;
+    const {client,path} = consoleLocations[index];
+    const status = Number(message.match(/status of (\d{3})\b/)?.[1]);
+    if (path === '/favicon.ico' && status === 404) return false;
+    const match = expected.findIndex(entry => entry.client === client && entry.path === path &&
+      (entry.status === status || entry.failure && message.endsWith(entry.failure)));
+    if (match < 0) return true;
+    expected.splice(match,1);
+    return false;
+  });
   assert.deepEqual(result.unexpectedHttp, []);
   assert.deepEqual(result.unexpectedConsole, []);
+  assert.deepEqual(result.unfinished, [], 'Unfinished compilation of a current input');
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
 } catch (error) { result.failure = String(error.stack ?? error); for (const [name, target] of [['main', page], ['observer', observer]]) if (target) { await target.screenshot({ path: path.join(out, 'failure-' + name + '.png'), fullPage: true }).catch(() => {}); await writeFile(path.join(out, 'failure-' + name + '.html'), await target.content().catch(() => '')).catch(() => {}); } throw error; }
 finally { holders.forEach(holder => holder.release()); await browser?.close(); await vite?.close(); await stopServe(server); result.routeErrors = routeErrors; result.localConsumerCalls = localCalls; result.ownedProcessesClosed = (!server || server.exitCode !== null || server.signalCode !== null) && (!browser || !browser.isConnected()); result.stderrBytes = Buffer.byteLength(stderr); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, completed: result.completed, cases: result.cases, pageErrors: result.pageErrors, routeErrors })); }

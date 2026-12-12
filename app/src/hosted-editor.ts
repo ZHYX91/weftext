@@ -172,9 +172,10 @@ export class HostedEditor {
     captureLocation(): () => boolean {
         const editor = this.editor, selection = editor?.view.state.selection;
         const focus = this.queryHost?.focusRevision?.(), restore = this.restoredView;
+        const literalCurrent = this.writing?.captureLiteralLocation();
         return () => {
             const current = this.queryHost?.focusRevision?.();
-            return this.editor === editor && editor?.view.state.selection === selection
+            return this.editor === editor && !this.composing && literalCurrent?.() !== false && editor?.view.state.selection === selection
                 && (current === focus || current === restore?.appliedFocus);
         };
     }
