@@ -894,6 +894,35 @@ test("a same-session retry preserves every unapplied composition and never repla
   }
 });
 
+test("an unreadable success receipt preserves each queued composition", async () => {
+  for (const malformed of [{}, { ...result("甲", 0, 1, "甲乙"), sourceHash: "wrong" }]) {
+    let first = true;
+    const { controller, editor } = harness("甲", async request => {
+      if (first) { first = false; return malformed as WritingResult; }
+      assert.equal(request.intent.kind, "replaceLiteral");
+      return result(request.source, 0, request.source.length, request.intent.text);
+    });
+    try {
+      const range = controller.map!.literalRegions[0].range;
+      controller.stageLiteral(range, "甲", "甲");
+      const commit = (text: string) => {
+        controller.compositionStart();
+        controller.stageLiteral(range, "甲", text);
+        controller.compositionEnd();
+      };
+      commit("甲乙");
+      const pending = controller.flush();
+      commit("甲乙丙");
+      await assert.rejects(pending);
+      assert.equal(editor.source, "甲");
+      await controller.flush();
+      assert.equal(editor.source, "甲乙丙");
+      for (const text of ["甲乙", "甲"]) { await controller.undo(); assert.equal(editor.source, text); }
+      for (const text of ["甲乙", "甲乙丙"]) { await controller.redo(); assert.equal(editor.source, text); }
+    } finally { controller.dispose(); }
+  }
+});
+
 test("typing after a transient failure retains prior compositions through Undo and Redo", async () => {
   for (const failure of [
     new TypeError("offline"),
@@ -946,8 +975,10 @@ test("editing a rejected literal lets the corrected proposal replace it", async 
 });
 
 test("a late rejection drops only its own proposal and permits the latest corrected draft", async () => {
-  for (const composing of [false, true]) {
-    const refusal = new ApiError("unsupported_edit", message("common.unavailable"), [], undefined, [], 422);
+  for (const composing of [false, true]) for (const refusal of [
+    new ApiError("unsupported_edit", message("common.unavailable"), [], undefined, [], 422),
+    ...[400, 413, 422].map(status => new ApiError("invalidResponse", message("error.invalidResponse"), [], undefined, [], status)),
+  ]) {
     const { controller, editor, calls } = harness("甲", async request => {
       assert.equal(request.intent.kind, "replaceLiteral");
       if (request.intent.text === "甲错") throw refusal;

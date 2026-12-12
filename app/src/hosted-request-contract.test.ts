@@ -5,7 +5,6 @@ import { createHostedRequestLifecycle, HostedError, type HostedIdentity, type Ho
 import type { HostedHistoryRecord } from "./hosted-history-state";
 import { hostedCachePrefix } from "./hosted-state";
 import { TestDocument } from "./dom.test-support";
-import { StrictJsonError } from "./strict-json";
 import { message, uiTextValue, type UiText } from "./ui-locale";
 
 const stylesheet = new URL("./history-panel.css", import.meta.url).href;
@@ -324,13 +323,22 @@ test("the current credential is cleared when the server rejects it", async () =>
     assert.equal(state.credential, "");
 });
 
+test("non-JSON editor refusals retain HTTP status for the composition queue", async () => {
+    for (const status of [400, 413, 422, 429, 503]) {
+        const { client, state, cleared } = fixture(async () => new Response("<html>gateway</html>", { status }));
+        await assert.rejects(client.requestJson("editor/edit", { sessionId: state.sessionId }, { policy: "currentDocument" }),
+            error => error instanceof HostedError && error.httpStatus === status && error.code === "invalidResponse");
+        assert.deepEqual(cleared, []);
+    }
+});
+
 test("an empty or malformed error response still enforces its HTTP failure policy", async () => {
     const { client, state, cleared } = fixture(async () => new Response(null, { status: 401 }));
-    await assert.rejects(client.requestJson("me", undefined, { policy: "identity" }), SyntaxError);
+    await assert.rejects(client.requestJson("me", undefined, { policy: "identity" }), isFailure(401, "invalidResponse"));
     assert.deepEqual(cleared, [{ reason: message("hostedShell.credentialsInvalidCacheCleared"), clearToken: true }]);
     assert.equal(state.credential, "");
     const duplicate = fixture(async () => new Response('{"error":null,"error":null}', { status: 404 }));
-    await assert.rejects(duplicate.client.requestJson("editor/map", { sessionId: duplicate.state.sessionId }, { policy: "currentDocument" }), StrictJsonError);
+    await assert.rejects(duplicate.client.requestJson("editor/map", { sessionId: duplicate.state.sessionId }, { policy: "currentDocument" }), isFailure(404, "invalidResponse"));
     assert.deepEqual(duplicate.cleared, [{ reason: message("hostedShell.objectAuthorizationChangedRefreshDocuments"), clearToken: false }]);
 });
 

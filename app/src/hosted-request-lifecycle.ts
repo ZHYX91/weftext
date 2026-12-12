@@ -137,9 +137,11 @@ export function createHostedRequestLifecycle(host: HostedRequestHost) {
             try {
                 result = await readStrictJsonResponse(response) as typeof result;
             }
-            catch (error) {
+            catch {
+                // An intermediary may return an empty or HTML refusal. Keep
+                // the HTTP decision without treating the body as a receipt.
                 await handleFailure(response.status, options, data, captured);
-                throw error;
+                throw new HostedError(new ApiError("invalidResponse", message("error.invalidResponse")), response.status);
             }
             // Only the read-only compiler preview can repeat a request after overload.
             if (options.policy === "preview" && response.status === 429 && retries < 5) {

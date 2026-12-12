@@ -1352,6 +1352,7 @@ export class WritingController {
         if (!this.active || !pendingLiteral(this.active))
             return;
         const active = this.active;
+        let validatingReceipt = false;
         const run = (async () => {
             while (this.active === active && pendingLiteral(active)) {
                 if (active.composing)
@@ -1373,7 +1374,11 @@ export class WritingController {
                 const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: active.append ? { kind: "insertBlock", at: active.region.range.from, block: { kind: "paragraph", text: submitted } } : { kind: "replaceLiteral", range: active.region.range, text: submitted } });
                 // Match a fresh native slot by its exact replacement interval. Equal
                 // text elsewhere (e.g. two table cells) is never a targeting fallback.
+                // A malformed success is not a refusal. Preserve the queue
+                // and surface the original diagnostic if validation throws.
+                validatingReceipt = true;
                 const patches = validateWritingResult(basis.source, result);
+                validatingReceipt = false;
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
@@ -1478,7 +1483,7 @@ export class WritingController {
         catch (error) {
             if (this.active !== active || active.recoveryOnly || !this.unchanged(active.basis))
                 active.commits.length = 0;
-            else if (!retryQueuedInput(error, active))
+            else if (!validatingReceipt && !retryQueuedInput(error, active))
                 // A correction may already be queued when the rejection arrives.
                 // Drop only the rejected proposal. The current text remains in
                 // the writer, so even an unchanged draft can still be retried.
