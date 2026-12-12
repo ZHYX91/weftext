@@ -393,6 +393,46 @@ fn link_label_wire_supports_exact_replacement_caret_and_original_markup() {
 }
 
 #[test]
+fn inline_link_boundaries_preserve_adjacent_markup_and_query_binding() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let engine = Engine::new_with_system_fonts(false).unwrap();
+    for tail in ["[1]", "(1)", ";字", ".field"] {
+        let source = format!("资料{tail}");
+        for (from, text) in [(0, None), (0, Some("参考")), ("资料".len(), Some("参考"))] {
+            let linked = run(
+                &source,
+                EditIntent::SetLink {
+                    range: link_range(&source, from, "资料".len()),
+                    target: "B.typ".into(),
+                    text: text.map(String::from),
+                },
+            )
+            .unwrap();
+            let label = text.unwrap_or("资料");
+            assert_eq!(
+                linked.source,
+                format!("{}#link(\"B.typ\")[{label}]/**/{tail}", &source[..from])
+            );
+            let query = format!("{}\n\n#metadata((x: 1)) <weftext-query-a>", linked.source);
+            assert!(certify_metadata_declaration(&query, "weftext-query-a").is_some());
+            let out = engine
+                .render(&linked.source, &dir.path().join("note.typ"), dir.path())
+                .unwrap();
+            assert!(out.ok, "{} {:?}", linked.source, out.diagnostics);
+        }
+        let stable = insert_native_link(
+            &source,
+            &source_hash(&source),
+            "资料".len(),
+            "https://example.org",
+            "参考",
+        )
+        .unwrap();
+        assert!(stable.source.ends_with(&format!("]/**/{tail}")));
+    }
+}
+
+#[test]
 fn visual_links_never_nest_even_through_formatting() {
     for source in [r#"#link("A")[甲]"#, r#"#link("A")[*甲*]"#] {
         let start = source.find('甲').unwrap();

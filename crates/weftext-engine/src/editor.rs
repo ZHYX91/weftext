@@ -937,6 +937,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
     }
     let mut patches = vec![];
     let mut selection_override = None;
+    let mut link_span = None;
     match &request.intent {
         EditIntent::ConvertBodyBlock {
             range,
@@ -1046,16 +1047,21 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             if let Some(text) = text {
                 let link = literal_link(source, target, text)?;
                 let insert = link_at_literal(source, &map, range, link)?;
+                // Body insertion can add paragraph separators around the call.
+                let start = range.from + insert.len() - insert.trim_start().len();
+                link_span = Some(start..start + insert.trim().len());
                 push_patch(&mut patches, source, range.from..range.to, insert);
             } else {
-                selection_override = Some(inline_edit(
+                let span = inline_edit(
                     source,
                     &map,
                     range,
                     "link",
                     &link_call(target)?,
                     &mut patches,
-                )?);
+                )?;
+                selection_override = Some(span.end - 1);
+                link_span = Some(span);
             }
         }
         EditIntent::SetInline { range, format } => {
@@ -1065,7 +1071,8 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                 InlineFormat::Emph => "emph",
                 InlineFormat::Strike => "strike",
             };
-            selection_override = Some(inline_edit(source, &map, range, kind, kind, &mut patches)?);
+            selection_override =
+                Some(inline_edit(source, &map, range, kind, kind, &mut patches)?.end - 1);
         }
         EditIntent::ReplaceMath {
             range,
@@ -1148,7 +1155,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             edit_list(source, &map, range, action, &mut patches)?
         }
     }
-    let mut out = finish(source, patches)?;
+    let mut out = finish_checked(source, patches, link_span)?;
     if let EditIntent::InsertBlock {
         at,
         block: BlockInsert::Table { .. } | BlockInsert::ClipboardTable { .. },
@@ -1366,10 +1373,61 @@ fn push_patch(out: &mut Vec<SourcePatch>, source: &str, range: Range<usize>, ins
         insert,
     });
 }
-pub(crate) fn finish(
+pub(crate) fn finish(source: &str, patches: Vec<SourcePatch>) -> Result<EditOutput, EngineError> {
+    finish_checked(source, patches, None)
+}
+
+// A successful parse alone cannot prove that a new inline call ends at
+// its closing bracket. Typst can take adjacent prose as another argument,
+// a second call, a field access, or a terminating semicolon.
+fn exact_link_call(parsed: &Source, span: Range<usize>) -> bool {
+    if parsed.text()[span.end..].starts_with(';') {
+        return false;
+    }
+    let root = LinkedNode::new(parsed.root());
+    let Some(name) = root.leaf_at(span.start + 1, typst_syntax::Side::After) else {
+        return false;
+    };
+    name.parent().is_some_and(|call| {
+        call.kind() == SyntaxKind::FuncCall
+            && call.parent_kind() == Some(SyntaxKind::Markup)
+            && call.range() == (span.start + 1..span.end)
+    })
+}
+
+pub(crate) fn finish_native_link(
+    source: &str,
+    patch: SourcePatch,
+) -> Result<EditOutput, EngineError> {
+    let span = patch.from..patch.from + patch.insert.len();
+    finish_checked(source, vec![patch], Some(span))
+}
+
+fn finish_checked(
     source: &str,
     mut patches: Vec<SourcePatch>,
+    link_span: Option<Range<usize>>,
 ) -> Result<EditOutput, EngineError> {
+    if let Some(span) = &link_span {
+        // Both link writers emit one patch. Its unselected right-hand text
+        // can be inside the rewritten run or immediately after that run.
+        let [patch] = patches.as_mut_slice() else {
+            return Err(EngineError::new(
+                weftext_messages::UiMessage::error_engine_editor_native_reparse_failed(),
+            ));
+        };
+        let end = span.end - patch.from;
+        let tail = if end == patch.insert.len() {
+            &source[patch.to..]
+        } else {
+            &patch.insert[end..]
+        };
+        if tail.starts_with(['[', '(', ';', '.']) {
+            // A markup comment has no visible width and keeps the following
+            // punctuation out of the call without consuming a literal ';'.
+            patch.insert.insert_str(end, "/**/");
+        }
+    }
     patches.sort_by_key(|p| (p.from, p.to));
     if patches
         .windows(2)
@@ -1384,7 +1442,9 @@ pub(crate) fn finish(
         result.replace_range(patch.from..patch.to, &patch.insert);
     }
     let parsed = Source::detached(&result);
-    if !parsed.root().errors_and_warnings().0.is_empty() {
+    if !parsed.root().errors_and_warnings().0.is_empty()
+        || link_span.is_some_and(|span| !exact_link_call(&parsed, span))
+    {
         return Err(EngineError::new(
             weftext_messages::UiMessage::error_engine_editor_native_reparse_failed(),
         ));
@@ -2201,7 +2261,7 @@ fn inline_edit(
     selected_kind: &str,
     call: &str,
     patches: &mut Vec<SourcePatch>,
-) -> Result<usize, EngineError> {
+) -> Result<Range<usize>, EngineError> {
     if !standard_binding_available(source, selected_kind) {
         return Err(EngineError::new(
             weftext_messages::UiMessage::error_engine_editor_format_binding_unverified(),
@@ -2356,12 +2416,13 @@ fn inline_edit(
         parts.middle.push_str(&part.middle);
         parts.right.push_str(&part.right);
     }
-    let cursor = touched.start + parts.left.len() + call.len() + 2 + parts.middle.len();
+    let start = touched.start + parts.left.len();
+    let span = start..start + call.len() + 3 + parts.middle.len();
     push_patch(
         patches,
         source,
         touched,
         format!("{}#{call}[{}]{}", parts.left, parts.middle, parts.right),
     );
-    Ok(cursor)
+    Ok(span)
 }

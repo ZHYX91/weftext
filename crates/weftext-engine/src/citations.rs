@@ -1695,7 +1695,7 @@ pub fn insert_native_link(
         crate::encode_string(target)?,
         crate::encode_string(text)?
     );
-    finish_citations(source, vec![patch(source, at..at, insert)])
+    crate::editor::finish_native_link(source, patch(source, at..at, insert))
 }
 
 pub fn insert_native_cross_link(
@@ -1721,7 +1721,7 @@ pub fn insert_native_cross_link(
         ));
     }
     let insert = format!("#link(<{label}>)[#{}]", crate::encode_string(text)?);
-    finish_citations(source, vec![patch(source, at..at, insert)])
+    crate::editor::finish_native_link(source, patch(source, at..at, insert))
 }
 
 /// Replace only a proved plain link body. Targets, parameters and all bytes
