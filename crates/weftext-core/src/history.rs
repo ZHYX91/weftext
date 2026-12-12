@@ -585,8 +585,7 @@ impl Core {
                 }
                 // A cached plan is not a replacement for a removed/unreadable
                 // retained record. Re-read and require its exact payload.
-                let retained =
-                    self.read_journal_plan(&self.journal_path(&p.operation_id, "plan"))?;
+                let retained = self.read_retained_plan(p)?;
                 if serde_json::to_vec(&retained)? != serde_json::to_vec(p)? {
                     return Err(CoreError::new(
                         "invalidState",
@@ -691,7 +690,7 @@ impl Core {
                 continue;
             }
             let (time, sequence) = self.history_commit_time(p)?;
-            let retained = self.read_journal_plan(&self.journal_path(&p.operation_id, "plan"))?;
+            let retained = self.read_retained_plan(p)?;
             if serde_json::to_vec(&retained)? != serde_json::to_vec(p)? {
                 return Err(CoreError::new(
                     "historyUnavailable",
@@ -983,7 +982,7 @@ impl Core {
                 UiMessage::error_core_history_restore_different_owner(),
             ));
         }
-        let retained = self.read_journal_plan(&self.journal_path(&plan.operation_id, "plan"))?;
+        let retained = self.read_retained_plan(plan)?;
         if serde_json::to_vec(&retained)? != serde_json::to_vec(plan)? {
             return Err(CoreError::new(
                 "historyUnavailable",

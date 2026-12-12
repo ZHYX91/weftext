@@ -277,9 +277,9 @@ impl Plan {
         Ok(metadata.file_save.scope)
     }
 
-    /// The backup has already selected this Plan's original scope. Apply its
-    /// own read limits before the backup allocates or reads the selected body.
-    pub(crate) fn check_backup_record_prefix(
+    /// For history and backup the original transaction is already known.
+    /// A replacement on disk must not be able to select a larger budget.
+    pub(crate) fn check_retained_record_prefix(
         &self,
         suffix: &str,
         file: &mut (impl Read + Seek),
@@ -975,7 +975,22 @@ impl Core {
             .store(maximum, std::sync::atomic::Ordering::Relaxed);
         self.validate_resolution_namespace()
     }
-    pub(crate) fn read_journal_plan(&self, path: &Path) -> Result<Plan> {
+    pub(crate) fn read_retained_plan(&self, expected: &Plan) -> Result<Plan> {
+        let path = self.journal_path(&expected.operation_id, "plan");
+        let limit = if expected.file_save.is_some() {
+            expected.file_save_byte_limit()
+        } else {
+            Plan::PLAN_LIMIT
+        };
+        let bytes = self
+            .backend
+            .read_bytes_checked(&path, limit, |file, size| {
+                expected.check_retained_record_prefix("plan", file, size)
+            })?;
+        decode_journal_plan(&path, &bytes)
+    }
+
+    fn read_journal_plan(&self, path: &Path) -> Result<Plan> {
         // File saves start with fileSave. Other transactions can contain many
         // files and have their own limits. Only inspect the prefix on large
         // records, using the same guarded handle as the subsequent body read.
@@ -2003,7 +2018,7 @@ mod description_tests {
     }
 
     #[test]
-    fn selected_backup_checks_the_original_handle_before_reading_a_body() {
+    fn retained_history_and_backup_check_the_original_handle_before_reading_a_body() {
         let mut plan = original_file_commit_plan();
         plan.identity = Some(FileIdentity::Windows {
             volume: 12,
@@ -2017,12 +2032,20 @@ mod description_tests {
         );
         let size = header.len() as u64;
         let mut input = std::io::Cursor::new(header);
-        plan.check_backup_record_prefix("plan", &mut input, size)
+        plan.check_retained_record_prefix("plan", &mut input, size)
             .unwrap();
         assert_eq!(input.position(), 0);
+        let mut replaced = std::io::Cursor::new(br#"{"identity":null,"kind":"createTree"}"#);
+        assert_eq!(
+            plan.check_retained_record_prefix("plan", &mut replaced, 128 * 1024 * 1024)
+                .unwrap_err()
+                .code,
+            "budget"
+        );
+        assert_eq!(replaced.position(), 0);
         plan.file_save.as_mut().unwrap().session_id = fresh();
         assert_eq!(
-            plan.check_backup_record_prefix("plan", &mut input, size)
+            plan.check_retained_record_prefix("plan", &mut input, size)
                 .unwrap_err()
                 .code,
             "privateEvidence"
@@ -2034,7 +2057,7 @@ mod description_tests {
         ] {
             let mut empty = std::io::Cursor::new(&b""[..]);
             assert_eq!(
-                plan.check_backup_record_prefix(suffix, &mut empty, limit as u64 + 1)
+                plan.check_retained_record_prefix(suffix, &mut empty, limit as u64 + 1)
                     .unwrap_err()
                     .code,
                 "budget"

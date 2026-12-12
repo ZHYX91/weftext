@@ -264,7 +264,7 @@ impl Core {
             if record_kind(self, &path)? == RecordKind::Journal {
                 let (id, suffix) = journal_member(&path)?;
                 if let Some(plan) = self.operations.get(id) {
-                    plan.check_backup_record_prefix(suffix, &mut handle, actual.size)?;
+                    plan.check_retained_record_prefix(suffix, &mut handle, actual.size)?;
                 }
             }
             let bytes = handle.read_stamped_bytes(&actual)?;
