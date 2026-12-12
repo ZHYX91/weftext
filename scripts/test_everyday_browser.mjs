@@ -156,6 +156,56 @@ try{
   await page.keyboard.press('Control+z');await expectSource(draftA);
   assert.equal(await readOwnedFile(a.path),originalA);
   pass('Visual link insertion waits for pending literal text, shows the decoded selection and preserves both native escapes. Undo separates the link and typing.');
+  async function visualLabel(input,replace,text){
+    const panel=await ribbonTab('插入');
+    await input.press('Control+Home');
+    if(replace)await input.press('Shift+End');
+    else await input.press('ArrowRight');
+    await click('链接',panel);
+    assert.equal(await display.inputValue(),replace?'甲正文😀':'');
+    const address=linkDialog.getByLabel('目标地址',{exact:true});
+    await until(()=>address.evaluate(input=>document.activeElement===input));
+    await linkDialog.locator('select.link-targets').selectOption(b.path);
+    assert.equal(await address.inputValue(),'../TEST-B/TEST-B.typ');
+    await display.fill(text);
+    assert.equal(await display.inputValue(),text);
+    assert.equal(await display.evaluate(input=>document.activeElement===input),true);
+    const response=page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.kind==='setLink');
+    await click('插入',linkDialog);
+    const reply=await response;
+    const {intent}=reply.request().postDataJSON();
+    assert.equal(intent.target,'../TEST-B/TEST-B.typ');
+    assert.equal(intent.text,text);
+    assert.equal(intent.range.raw,replace?'甲正文😀':'');
+    return reply;
+  }
+  for(const replace of [true,false]){
+    await viewMode('可视编辑');
+    const reply=await visualLabel(visualInput,replace,'速记]#标题');
+    assert.equal(reply.status(),200,await reply.text());
+    const native='#link("../TEST-B/TEST-B.typ")[速记\\]\\#标题]';
+    const expected=draftA.replace('甲正文😀',replace?native:'甲'+native+'正文😀');
+    assert.equal((await reply.json()).source,expected);
+    await viewMode('源码');await expectSource(expected);
+    await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(draftA);
+  }
+  const shadow='\n\n#let link(dest, body) = [替代内容]\n\n甲正文😀';
+  await sourceElement().press('Control+End');await page.keyboard.insertText(shadow);
+  const shadowDraft=draftA+shadow;
+  await expectSource(shadowDraft);await viewMode('可视编辑');
+  const shadowInput=page.locator('.mode-write textarea.literal-input[data-source-from="'+shadowDraft.lastIndexOf('甲正文😀')+'"]');
+  observationPhase='shadowed-link';
+  const rejected=await visualLabel(shadowInput,true,'显示文字');
+  observationPhase='ordinary-tasks';
+  assert.equal(rejected.status(),422);
+  const refusal=(await rejected.json()).error;
+  assert.equal(refusal.code,'unsupported_edit');
+  assert.equal(refusal.explanation.key,'error.engine.editor.formatBindingUnverified');
+  assert.equal(refusal.details.sourcePreserved,true);
+  await viewMode('源码');await expectSource(shadowDraft);
+  await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(draftA);
+  assert.equal(await readOwnedFile(a.path),originalA);
+  pass('Visual link replacement and caret insertion use the native writer. A shadowed link binding preserves the draft.');
   await findText('甲正文😀');
   await page.keyboard.press('ArrowLeft');
   const selected='甲正文😀\n\n尾段甲';
@@ -240,6 +290,7 @@ try{
   assert.deepEqual((result.resourceFailures??[]).filter(item=>!item.retired),[]);
   result.expectedHttpStates=[];result.unexpectedHttpErrors=[];for(const event of result.httpErrors){let code,explanationKey;try{const error=JSON.parse(event.body).error;code=error?.code;explanationKey=error?.explanation?.key;}catch{}const cancelled=event.route==='/api/query/embedded/run' && event.status===409 &&
     code==='queryCancelled' && explanationKey==='error.api.data.queryCancelled' && cancelledRuns.has(event.queryRun);
-    const expected=cancelled||(event.phase==='ordinary-tasks'&&event.route==='/api/query/embedded/run'&&event.status===409&&code==='stale_draft'&&explanationKey==='error.api.writing.editorBasisExpired')||(event.status===409&&code==='stale_draft'&&['/api/render','/api/knowledge/read','/api/hosted/editor/render'].includes(event.route))||((['/api/hosted/editor/render','/api/hosted/query/embedded/discover'].includes(event.route)&&event.status===410&&code==='sessionExpired')||(event.route==='/api/hosted/editor/render'&&event.status===429&&code==='busy'))||(event.route==='/api/hosted/office/legacy-capabilities'&&event.status===404&&code==='unavailable')||(event.phase==='policy-revocation'&&event.route==='/api/hosted/close'&&event.status===410&&code==='sessionExpired');(expected?result.expectedHttpStates:result.unexpectedHttpErrors).push({...event,code});}assert.deepEqual(result.unexpectedHttpErrors,[]);assert.deepEqual(result.pageErrors,[]);assert.deepEqual(result.observerErrors??[],[]);result.completed=true;
+    const refusedLink=event.phase==='shadowed-link'&&event.route==='/api/edit'&&event.status===422&&code==='unsupported_edit'&&explanationKey==='error.engine.editor.formatBindingUnverified';
+    const expected=refusedLink||cancelled||(event.phase==='ordinary-tasks'&&event.route==='/api/query/embedded/run'&&event.status===409&&code==='stale_draft'&&explanationKey==='error.api.writing.editorBasisExpired')||(event.status===409&&code==='stale_draft'&&['/api/render','/api/knowledge/read','/api/hosted/editor/render'].includes(event.route))||((['/api/hosted/editor/render','/api/hosted/query/embedded/discover'].includes(event.route)&&event.status===410&&code==='sessionExpired')||(event.route==='/api/hosted/editor/render'&&event.status===429&&code==='busy'))||(event.route==='/api/hosted/office/legacy-capabilities'&&event.status===404&&code==='unavailable')||(event.phase==='policy-revocation'&&event.route==='/api/hosted/close'&&event.status===410&&code==='sessionExpired');(expected?result.expectedHttpStates:result.unexpectedHttpErrors).push({...event,code});}assert.deepEqual(result.unexpectedHttpErrors,[]);assert.deepEqual(result.pageErrors,[]);assert.deepEqual(result.observerErrors??[],[]);result.completed=true;
 }catch(error){result.failure=String(error.stack||error);result.backendExit={code:ownedProcess?.exitCode,signal:ownedProcess?.signalCode};if(page){await page.screenshot({path:path.join(out,'failure.png'),fullPage:true}).catch(()=>{});await writeFile(path.join(out,'failure.html'),await page.content().catch(()=>''));}throw error;}
 finally{await browser?.close();await vite?.close();await stop();result.ownedProcessesClosed=(!ownedProcess||ownedProcess.exitCode!==null||ownedProcess.signalCode!==null)&&(!browser||!browser.isConnected());await writeFile(path.join(out,'results.json'),stringifyServeJson(result, 2));await writeFile(path.join(out,'server.stderr.log'),stderr);console.log(JSON.stringify({out,completed:result.completed,cases:result.cases.length,failure:result.failure}));}

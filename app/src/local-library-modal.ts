@@ -41,7 +41,10 @@ export function showLibraryDialog<T>(host: LibraryDialogHost, title: UiText, des
     dialog.addEventListener("cancel", event => { event.preventDefault(); close(null); });
     build(form, close);
     dialog.showModal();
-    setTimeout(() => { if (dialog.open) form.querySelector<HTMLElement>("input,textarea,button")?.focus(); }, 20);
+    // Move off the heading's close button immediately. A delayed focus change
+    // could interrupt typing or a selection in another field.
+    if (host.document.activeElement === closeButton || host.document.activeElement === dialog)
+        form.querySelector<HTMLElement>("input,textarea,button")?.focus();
     return { result, retire: () => close(null, false) };
 }
 

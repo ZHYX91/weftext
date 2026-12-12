@@ -53,7 +53,44 @@ async function readLinks(target = page) { await sourceIdle(target); const receiv
 async function convert(address, form = 'relative', target = page) { const row = authoredRow(address, target); await row.getByLabel('链接地址形式：' + address, { exact: true }).selectOption(form); const received = response(target, r => r.url().endsWith('/api/hosted/knowledge-links/convert')); await row.getByRole('button', { name: '转换此链接', exact: true }).click(); const reply = await received; assert.equal(reply.status(), 200); return reply.json(); }
 async function savedSource(resource) { const doc = await api('open', { resource }); try { return doc.source; } finally { await api('close', { sessionId: doc.sessionId }); } }
 function bounded(promise, name) { let timer; return Promise.race([promise, new Promise((_, reject) => timer = setTimeout(() => reject(new Error('Timed out waiting for ' + name)), 30000))]).finally(() => clearTimeout(timer)); }
-function held(pattern, { before = false, statuses = [200], predicate = () => true } = {}) { let resume, report, finish; const resumed = new Promise(resolve => resume = resolve), observed = new Promise(resolve => report = resolve), finished = new Promise(resolve => finish = resolve); let selected = false; const handler = async route => { if (selected || !predicate(route.request())) { await route.continue(); return; } selected = true; try { const request = route.request().postDataJSON(); if (before) { report({ request }); await resumed; } const fetched = await route.fetch(), body = await fetched.json(); assert.ok(statuses.includes(fetched.status()), JSON.stringify(body)); if (!before) { report({ request, body }); await resumed; } await route.fulfill({ response: fetched }); } catch (error) { routeErrors.push(pattern + ': ' + String(error)); report({ error }); await route.abort('failed').catch(() => {}); } finally { finish(); } }; const holder = { pattern, handler, get observed() { return bounded(observed, pattern); }, get finished() { return bounded(finished, pattern + ' handler'); }, release: () => resume() }; holders.push(holder); return holder; }
+function held(pattern, { before = false, statuses = [200], predicate = () => true } = {}) {
+  let resume, report, finish, busyInput;
+  const resumed = new Promise(resolve => resume = resolve), observed = new Promise(resolve => report = resolve), finished = new Promise(resolve => finish = resolve);
+  let selected = false;
+  const handler = async route => {
+    if (selected || !predicate(route.request())) { await route.continue(); return; }
+    selected = true;
+    try {
+      const request = route.request().postDataJSON();
+      if (busyInput) assert.deepEqual(request, busyInput, 'Only an identical session, source and serial qualify as a native render retry');
+      if (before) { report({ request }); await resumed; }
+      const fetched = await route.fetch(), body = await fetched.json();
+      if (pattern === '**/api/hosted/editor/render' && !before) {
+        const busy = fetched.status() === 429 && body.error?.code === 'busy';
+        if (busy || busyInput) {
+          const log = result.renderAttempts ??= [];
+          const file = 'render-attempt-' + log.length + '.json';
+          await writeFile(path.join(out, file), await fetched.body());
+          log.push({file, status:fetched.status(), input:sha(JSON.stringify(request))});
+        }
+        if (busy) {
+          busyInput = request;
+          await route.fulfill({response:fetched});
+          selected = false; // The application owns any retry, still bounded by the original timeout.
+          return;
+        }
+      }
+      assert.ok(statuses.includes(fetched.status()), JSON.stringify(body));
+      if (!before) { report({ request, body }); await resumed; }
+      await route.fulfill({ response: fetched });
+    } catch (error) {
+      routeErrors.push(pattern + ': ' + String(error)); report({ error }); await route.abort('failed').catch(() => {});
+    } finally { if (selected) finish(); }
+  };
+  const holder = { pattern, handler, get observed() { return bounded(observed, pattern); }, get finished() { return bounded(finished, pattern + ' handler'); }, release: () => resume() };
+  holders.push(holder);
+  return holder;
+}
 async function release(holder, target = page) { holder.release(); await holder.finished; await target.unroute(holder.pattern, holder.handler); }
 async function passed(message) { result.cases.push(message); await writeFile(path.join(out, 'progress.json'), stringifyServeJson(result, 2)); console.log(message); }
 async function checkNavigationDrawer(target) {
@@ -191,6 +228,46 @@ async function checkPanelLifetime(target) {
   assert.ok(await trigger.evaluate(button => button === document.activeElement));
   assert.deepEqual(await editorState(target), before);
   await passed('Covered and reopened backlink panels retire old previews, release their original sessions, and preserve a fresh request on the same trigger');
+}
+async function checkRelationNavigation(target) {
+  const wide = target.viewportSize();
+  await target.setViewportSize({width:375,height:740});
+  const before = await editorState(target);
+  await readLinks(target);
+  const plain = '../Other/Other.typ', fragment = fixture.refs.Other + '#%E7%AB%A0';
+  const go = address => authoredRow(address,target).getByRole('button',{name:'打开获权目标',exact:true}).click();
+  for (const [step,address] of [['navigation/resolve',plain],['open',plain],['open',fragment],['navigation/fragment',fragment]]) {
+    const delayed = held('**/api/hosted/' + step);
+    await target.route(delayed.pattern, delayed.handler);
+    await go(address);
+    const {request,body} = await delayed.observed;
+    assert.ok(await target.locator('#reopen').isEnabled(), 'Relation navigation must not lock the shell');
+    const session = step === 'open' ? body.sessionId : request.sessionId;
+    const closed = session && response(target,r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === session);
+    await workspaceCommand(target, 'home', '属性');
+    await target.locator('#fields').waitFor();
+    await release(delayed, target);
+    if (closed) {
+      assert.equal((await closed).status(),200);
+      await api('session/keepalive', {sessionId:session}, 'alice', 410);
+    }
+    assert.ok(await target.locator('#fields').isVisible());
+    assert.equal(await target.locator('#title').textContent(),'Shared');
+    assert.deepEqual(await editorState(target),before);
+    await workspaceCommand(target, 'knowledge', '知识链接');
+  }
+  const message = panel(target).locator(':scope > p.hint');
+  const old = await message.textContent();
+  await target.route('**/api/hosted/navigation/resolve', route => route.abort(), {times:1});
+  await go(plain);
+  await target.waitForFunction(text => document.querySelector('#knowledge-links > p.hint').textContent !== text, old);
+  assert.ok(await message.evaluate(el => !el.closest('[hidden],[inert]') && el.getBoundingClientRect().bottom <= innerHeight));
+  assert.deepEqual(await editorState(target),before);
+  await go(plain);
+  await target.waitForFunction(() => document.querySelector('#title').textContent === 'Other' && !document.querySelector('.hosted-canvas').inert);
+  await target.setViewportSize(wide);
+  await author('Shared',target);
+  await passed('Relationship navigation retires late resolutions, staged notes and fragments without locking the shell. Errors remain visible and retry opens the authorized note');
 }
 async function checkOverlayLocation(target) {
   const wide = target.viewportSize();
@@ -343,11 +420,56 @@ async function checkMediaNavigation(target) {
   assert.deepEqual(await editorState(target), before);
   await passed('Native links and authorized knowledge targets expose media results and errors directly. A late resolve leaves the next panel selected');
 }
+async function checkFlowRestore(target, source) {
+  const wide = target.viewportSize(), canvas = target.locator('.hosted-canvas');
+  const toggle = target.locator('.hosted-navigation-toggle');
+  const pick = async name => {
+    if (await target.locator('#hosted-navigation').isHidden()) await toggle.click();
+    await target.locator('#documents').getByRole('button',{name,exact:true}).click();
+    await target.waitForFunction(name => document.querySelector('#title').textContent === name && !document.querySelector('#reopen').disabled, name);
+  };
+  const rendered = async () => {
+    await target.locator('#source .hosted-flow').filter({has:target.locator('textarea'),visible:true}).or(
+      target.locator('#source .hosted-flow').filter({hasText:'正文恢复滚动'})).first().waitFor();
+    await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  for (const viewport of [wide, {width:375,height:740}]) {
+    await target.setViewportSize(viewport);
+    for (const mode of ['V05 阅读','V04 可视写作']) {
+      await workspaceMode(target, mode);
+      await rendered();
+      const writing = mode.startsWith('V04');
+      if (writing) await target.getByRole('textbox',{name:'编辑段落文字',exact:true}).last().click();
+      const position = await canvas.evaluate(el => el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight)/2));
+      assert.ok(position > 100, mode + ' must be scrollable');
+      await pick('Other');
+      await pick('Shared');
+      await rendered();
+      assert.ok(Math.abs(await canvas.evaluate(el => el.scrollTop) - position) < 10, mode + ' restoration at ' + viewport.width);
+      if (writing) assert.ok(await target.locator('#source .literal-input:focus').count());
+      await pick('Other');
+      const delayed = held('**/api/hosted/editor/render', {predicate: request => request.postDataJSON()?.source === source});
+      await target.route(delayed.pattern, delayed.handler);
+      await pick('Shared');
+      assert.equal((await delayed.observed).body.source, source);
+      if (await target.locator('#hosted-navigation').isHidden()) await toggle.click();
+      await target.locator('#term').focus();
+      await release(delayed, target);
+      await rendered();
+      assert.ok(await target.locator('#term').evaluate(el => el === document.activeElement));
+      assert.ok(await canvas.evaluate(el => el.scrollTop < 10));
+      if (viewport !== wide) await target.locator('#term').press('Escape');
+      await passed(mode + ' restores the reading position and yields to newer navigation at ' + viewport.width);
+    }
+  }
+  await target.setViewportSize(wide);
+  await workspaceMode(target, 'V01 源码');
+}
 async function checkLateRestore(target) {
   const original = (await editorState(target)).source;
   const editor = target.locator('#source .cm-content');
   await editor.press('ControlOrMeta+End');
-  await target.keyboard.insertText('\n正文恢复滚动\n'.repeat(50));
+  await target.keyboard.insertText('\n\n正文恢复滚动'.repeat(50));
   await sourceIdle(target);
   const scroller = target.locator('#source .cm-scroller');
   await scroller.evaluate(element => element.scrollTop = 230);
@@ -372,6 +494,7 @@ async function checkLateRestore(target) {
   assert.ok(Math.abs(await scroller.evaluate(element => element.scrollTop) - 450) < 10);
   assert.deepEqual(await editorState(target), before);
   await term.clear();
+  await checkFlowRestore(target, before.source);
   await editor.press('ControlOrMeta+z');
   await waitSource(original, 'Shared', target);
   await passed('Returning to Shared while render is held respects a later move to search');
@@ -411,6 +534,7 @@ async function checkVisualContinuation(target) {
 async function checkSearchPreview(target) {
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
+  await checkRelationNavigation(target);
   await checkLateRestore(target);
   await checkOverlayLocation(target);
   await target.locator('#source .cm-content').press('ControlOrMeta+End');

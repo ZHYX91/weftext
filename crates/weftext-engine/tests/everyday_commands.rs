@@ -322,6 +322,7 @@ fn linking_selected_words_wraps_only_their_certified_native_source() {
         EditIntent::SetLink {
             range: range.clone(),
             target: "https://example.org".into(),
+            text: None,
         },
     )
     .unwrap();
@@ -334,11 +335,123 @@ fn linking_selected_words_wraps_only_their_certified_native_source() {
             source,
             EditIntent::SetLink {
                 range,
-                target: "javascript:alert(1)".into()
+                target: "javascript:alert(1)".into(),
+                text: None,
             }
         )
         .is_err()
     );
+}
+
+fn link_range(source: &str, from: usize, to: usize) -> SourceRange {
+    SourceRange {
+        from,
+        to,
+        utf16_from: source[..from].encode_utf16().count(),
+        utf16_to: source[..to].encode_utf16().count(),
+        raw: source[from..to].into(),
+        writable: true,
+    }
+}
+
+#[test]
+fn link_label_wire_supports_exact_replacement_caret_and_original_markup() {
+    let source = "前😀甲\\#乙后";
+    let start = "前😀".len();
+    let end = start + "甲\\#乙".len();
+    let selection = link_range(source, start, end);
+    let mut wire = serde_json::json!({
+        "kind": "setLink", "target": "../B/B.typ", "range": selection
+    });
+    let make = |wire: &serde_json::Value| {
+        run(source, serde_json::from_value(wire.clone()).unwrap()).unwrap()
+    };
+    assert_eq!(make(&wire).source, "前😀#link(\"../B/B.typ\")[甲\\#乙]后");
+    wire["text"] = serde_json::json!("新]#panic(\"x\")");
+    let replaced = make(&wire);
+    assert_eq!(
+        replaced.source,
+        r#"前😀#link("../B/B.typ")[新\]\#panic(\"x\")]后"#
+    );
+    assert_eq!(replaced.patches.len(), 1);
+    assert_eq!(replaced.patches[0].expected, selection.raw);
+    wire["range"] = serde_json::json!(link_range(source, start, start));
+    wire["text"] = serde_json::json!("速记");
+    let inserted = make(&wire);
+    assert_eq!(inserted.source, "前😀#link(\"../B/B.typ\")[速记]甲\\#乙后");
+    assert_eq!(inserted.patches[0].expected, "");
+    let empty = run(
+        "",
+        EditIntent::SetLink {
+            range: link_range("", 0, 0),
+            target: "B.typ".into(),
+            text: Some("速记".into()),
+        },
+    )
+    .unwrap();
+    assert_eq!(empty.source, "#link(\"B.typ\")[速记]");
+}
+
+#[test]
+fn links_require_a_supported_target_standard_binding_and_exact_literal_slot() {
+    for (source, target) in [
+        ("#let link(dest, body) = [替代内容]\n原文", "B.typ"),
+        ("原文", "javascript:alert(1)"),
+        ("原文", ""),
+    ] {
+        let start = source.find("原文").unwrap();
+        for (end, text) in [
+            (source.len(), None),
+            (source.len(), Some("新")),
+            (start, Some("新")),
+        ] {
+            assert!(
+                run(
+                    source,
+                    EditIntent::SetLink {
+                        range: link_range(source, start, end),
+                        target: target.into(),
+                        text: text.map(String::from)
+                    }
+                )
+                .is_err(),
+                "{source} {target}"
+            );
+        }
+        assert!(
+            run(
+                source,
+                EditIntent::InsertBlock {
+                    at: source.len(),
+                    block: BlockInsert::Link {
+                        target: target.into(),
+                        text: "新".into()
+                    }
+                }
+            )
+            .is_err()
+        );
+    }
+    let source = "a\\#b\r\n\r\nc *d* e #let x = 1\nf";
+    let reject = |range| {
+        assert!(
+            run(
+                source,
+                EditIntent::SetLink {
+                    range,
+                    target: "B.typ".into(),
+                    text: Some("新".into())
+                }
+            )
+            .is_err()
+        )
+    };
+    for (start, end) in [(2, 2), (0, 2), (5, 5), (0, source.len()), (0, 15), (20, 20)] {
+        reject(link_range(source, start, end));
+    }
+    let mut stale = link_range(source, 0, 1);
+    stale.raw = "b".into();
+    reject(stale);
 }
 
 #[test]

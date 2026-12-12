@@ -119,6 +119,7 @@ export class HostedEditor {
     }>();
     private restoredView?: HostedScrollPosition & {
         current(): boolean;
+        focusInput?(): void;
         resource: string;
     };
     private readonly personalInput = new HostedEditorPersonalInput(() => this.queryHost?.personalInputChanged?.(), error => this.error(error));
@@ -211,6 +212,7 @@ export class HostedEditor {
         const target = Array.from(this.flow.querySelectorAll<HTMLElement>("[data-document-node-key]")).find(node => node.dataset.documentNodeKey === key);
         if (!target)
             return false;
+        this.restoredView = undefined;
         this.queryHost?.beforeLocation?.();
         if (!target.hasAttribute("tabindex"))
             target.tabIndex = -1;
@@ -248,6 +250,7 @@ export class HostedEditor {
     selectSourceRange(from: number, to: number): void {
         if (!this.editor || this.writing?.state.composing || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || to > this.value.length || !sourceBoundary(this.value, from) || !sourceBoundary(this.value, to))
             throw new UiError(uiMessage("hostedEditor.sourceOccurrenceExactRangeMissing"));
+        this.restoredView = undefined;
         this.queryHost?.beforeLocation?.();
         this.mode = "source";
         this.editor.clearReveal();
@@ -260,6 +263,7 @@ export class HostedEditor {
         if (!this.editor || this.writing?.state.composing || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis) || origin.isMain !== true || origin.path !== `resource:${this.resource}` || !sourceBoundary(basis.source, origin.utf16From) || !sourceBoundary(basis.source, origin.utf16To) || basis.source.slice(origin.utf16From, origin.utf16To) !== origin.raw)
             throw new UiError(uiMessage("hostedEditor.targetDraftChangedDuringLocation"));
         // Selecting the actual native author range changes neither source nor Undo.
+        this.restoredView = undefined;
         this.queryHost?.beforeLocation?.();
         this.mode = "source";
         this.editor.clearReveal();
@@ -441,13 +445,20 @@ export class HostedEditor {
         this.editor.readOnly(this.blocked || this.mode === "read");
         this.paint();
         if (restore) {
-            const editor = this.editor, mode = this.mode, focus = this.queryHost?.focusRevision?.();
-            const surface = this.scrollHost.scrollTop, flow = this.flow.scrollTop, sourceScroll = editor.view.scrollDOM.scrollTop;
-            const current = () => this.editor === editor && this.sessionId === sessionId && this.mode === mode
-                && focus === this.queryHost?.focusRevision?.() && this.scrollHost.scrollTop === surface
-                && this.flow.scrollTop === flow && editor.view.scrollDOM.scrollTop === sourceScroll;
-            this.restoredView = { resource, ...restore, current };
-            if (mode === "write") this.writing?.restoreNavigationFocus(current);
+            const editor = this.editor, mode = this.mode;
+            const pending: NonNullable<HostedEditor["restoredView"]> = { resource, ...restore, current: () => false };
+            this.restoredView = pending;
+            // Let synchronous document installation close the drawer and return
+            // focus before watching for subsequent user navigation.
+            void Promise.resolve().then(() => {
+                if (this.restoredView !== pending) return;
+                const focus = this.queryHost?.focusRevision?.();
+                const surface = this.scrollHost.scrollTop, flow = this.flow.scrollTop, sourceScroll = editor.view.scrollDOM.scrollTop;
+                pending.current = () => this.editor === editor && this.sessionId === sessionId && this.mode === mode
+                    && focus === this.queryHost?.focusRevision?.() && this.scrollHost.scrollTop === surface
+                    && this.flow.scrollTop === flow && editor.view.scrollDOM.scrollTop === sourceScroll;
+            });
+            if (mode === "write") this.writing?.restoreNavigationFocus(focus => { pending.focusInput = focus; });
         }
         this.schedule(0);
         void this.preparePersonalNumbering().catch(() => { });
@@ -637,10 +648,11 @@ export class HostedEditor {
                 requestAnimationFrame(() => {
                     if (this.editor !== editor || this.resource !== restored.resource || this.sessionId !== basis.sessionId || this.generation !== generation || this.scrollHost !== scrollHost || !restored.current())
                         return;
-                    this.flow.scrollTop = restored.scroll;
-                    editor.view.scrollDOM.scrollTop = restored.sourceScroll;
+                    restored.focusInput?.();
                     if (["source", "styled"].includes(this.mode))
                         editor.view.focus();
+                    this.flow.scrollTop = restored.scroll;
+                    editor.view.scrollDOM.scrollTop = restored.sourceScroll;
                     scrollHost.scrollTop = restored.surfaceScrollTop;
                 });
             }

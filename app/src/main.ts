@@ -4137,6 +4137,7 @@ async function inspectRecovery(id: string): Promise<void> {
     } finally { finishNativeActivity(); }
 }
 function visualLinkText(writing: WritingController, selection: WritingRange): string {
+    if (selection.from === selection.to) return "";
     const regions = writing.map?.literalRegions.filter(({ range }) => range.writable
         && range.utf16From <= selection.utf16From && range.utf16To >= selection.utf16To);
     if (regions?.length === 1) {
@@ -4159,7 +4160,7 @@ async function insertLink(): Promise<void> {
             await doc.writing.prepareCommand();
         const snapshot = doc.writing.snapshot, inputId = doc.session.inputId;
         const selection = doc.editor.selection;
-        const range = mode === "write" && selection.from !== selection.to ? doc.writing.selectionRange() : null;
+        const range = mode === "write" ? doc.writing.selectionRange({ allowCaret: true }) : null;
         // Source mode treats the selection as literal input. Visual mode shows
         // the decoded label and delegates unchanged text to the native writer.
         const selectedText = range ? visualLinkText(doc.writing, range) : snapshot.source.slice(selection.from, selection.to);
@@ -4223,17 +4224,17 @@ async function insertLink(): Promise<void> {
         if (!target)
             return;
         checkBasis();
-        if (range && target.label === selectedText) {
+        if (range) {
             await doc.writing.execute(() => {
                 checkBasis();
-                return { kind: "setLink", range, target: target.target };
+                return { kind: "setLink", range, target: target.target,
+                    ...(range.from === range.to || target.label !== selectedText ? { text: target.label } : {}) };
             });
             return;
         }
         const quoted = quoteTypstString(target.target);
-        doc.editor.apply(range?.utf16From ?? selection.from, range?.utf16To ?? selection.to, `#link(${quoted})[${encodeLiteral(target.label)}]`);
-        if (mode !== "write")
-            doc.editor.view.focus();
+        doc.editor.apply(selection.from, selection.to, `#link(${quoted})[${encodeLiteral(target.label)}]`);
+        doc.editor.view.focus();
     } finally { finishNativeActivity(); }
 }
 async function navigateLink(target: string): Promise<void> {

@@ -980,7 +980,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                     weftext_messages::UiMessage::error_engine_editor_image_binding_unverified(),
                 ));
             }
-            let body = encode_block(block)?;
+            let body = encode_block(source, block)?;
             let text = body_block_insertion(source, &map, *at, &body)?;
             push_patch(&mut patches, source, *at..*at, text);
         }
@@ -1037,22 +1037,26 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             selection_override = Some(area.start);
             push_patch(&mut patches, source, area, reference);
         }
-        EditIntent::SetLink { range, target } => {
+        EditIntent::SetLink {
+            range,
+            target,
+            text,
+        } => {
             exact_range(source, range)?;
-            if !crate::render::safe_url(target) {
-                return Err(EngineError::new(
-                    weftext_messages::UiMessage::error_engine_editor_link_scheme_unsupported(),
-                ));
+            if let Some(text) = text {
+                let link = literal_link(source, target, text)?;
+                let insert = link_at_literal(source, &map, range, link)?;
+                push_patch(&mut patches, source, range.from..range.to, insert);
+            } else {
+                selection_override = Some(inline_edit(
+                    source,
+                    &map,
+                    range,
+                    "link",
+                    &link_call(target)?,
+                    &mut patches,
+                )?);
             }
-            let call = format!("link({})", encode_string(target)?);
-            selection_override = Some(inline_edit(
-                source,
-                &map,
-                range,
-                "link",
-                &call,
-                &mut patches,
-            )?);
         }
         EditIntent::SetInline { range, format } => {
             exact_range(source, range)?;
@@ -1100,11 +1104,14 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                 &mut patches,
                 source,
                 range.from..range.to,
-                encode_block(&BlockInsert::Raw {
-                    text: text.clone(),
-                    language: language.clone(),
-                    block: *block,
-                })?,
+                encode_block(
+                    source,
+                    &BlockInsert::Raw {
+                        text: text.clone(),
+                        language: language.clone(),
+                        block: *block,
+                    },
+                )?,
             );
         }
         EditIntent::SetTableCell { range, text } => {
@@ -1451,7 +1458,79 @@ fn encode_math(text: &str, display: bool) -> Result<String, EngineError> {
     }
     Ok(raw)
 }
-fn encode_block(block: &BlockInsert) -> Result<String, EngineError> {
+fn link_call(target: &str) -> Result<String, EngineError> {
+    if target.trim().is_empty() || !crate::render::safe_url(target) {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_link_scheme_unsupported(),
+        ));
+    }
+    Ok(format!("link({})", encode_string(target)?))
+}
+
+fn literal_link(source: &str, target: &str, text: &str) -> Result<String, EngineError> {
+    if !standard_binding_available(source, "link") {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_format_binding_unverified(),
+        ));
+    }
+    if text.trim().is_empty() {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_lib_literal_text_invalid(),
+        ));
+    }
+    Ok(format!(
+        "#{}[{}]",
+        link_call(target)?,
+        encode_literal(text)?
+    ))
+}
+
+/// A replacement label must not discard formatting, declarations or arbitrary
+/// programs between two independently writable endpoints.
+fn link_at_literal(
+    source: &str,
+    map: &EditorMap,
+    range: &SourceRange,
+    link: String,
+) -> Result<String, EngineError> {
+    let mut regions = map.literal_regions.iter().filter(|region| {
+        region.range.writable && region.range.from <= range.from && range.to <= region.range.to
+    });
+    let Some(region) = regions.next() else {
+        if map
+            .body_insertion
+            .as_ref()
+            .is_some_and(|at| same_range(at, range))
+        {
+            return body_block_insertion(source, map, range.from, &link);
+        }
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_format_endpoints_unavailable(),
+        ));
+    };
+    if regions.next().is_some() || region.role == "link" {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_format_crosses_slots(),
+        ));
+    }
+    let parsed = Source::detached(source);
+    let root = LinkedNode::new(parsed.root());
+    for at in [range.from, range.to] {
+        if root
+            .leaf_at(at, typst_syntax::Side::After)
+            .is_some_and(|leaf| {
+                leaf.range().start < at && at < leaf.range().end && leaf.kind() != SyntaxKind::Text
+            })
+        {
+            return Err(EngineError::new(
+                weftext_messages::UiMessage::error_engine_editor_format_splits_native_escape(),
+            ));
+        }
+    }
+    Ok(link)
+}
+
+fn encode_block(source: &str, block: &BlockInsert) -> Result<String, EngineError> {
     Ok(match block {
         BlockInsert::Image { path, alt } => {
             if path.is_empty() || path.len() > 4096 || path.contains(['\0', '\r', '\n']) {
@@ -1520,18 +1599,7 @@ fn encode_block(block: &BlockInsert) -> Result<String, EngineError> {
                 table_editor::encode_clipboard(*rows, *columns, cells)?
             )
         }
-        BlockInsert::Link { target, text } => {
-            if !crate::render::safe_url(target) {
-                return Err(EngineError::new(
-                    weftext_messages::UiMessage::error_engine_editor_link_scheme_unsupported(),
-                ));
-            }
-            format!(
-                "#link({})[{}]",
-                encode_string(target)?,
-                encode_literal(text)?
-            )
-        }
+        BlockInsert::Link { target, text } => literal_link(source, target, text)?,
         BlockInsert::Raw {
             text,
             language,

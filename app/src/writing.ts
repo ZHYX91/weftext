@@ -268,6 +268,7 @@ export type WritingIntent = {
     kind: "setLink";
     range: WritingRange;
     target: string;
+    text?: string;
 } | {
     kind: "setInline";
     range: WritingRange;
@@ -737,7 +738,7 @@ export class WritingController {
     }[] = [];
     private failure: Error | null = null;
     private bindings = new Set<InputBinding>();
-    private focusSelection: boolean | (() => boolean) = false;
+    private focusSelection: boolean | ((focus: () => void) => void) = false;
     private closeGuards = new Set<() => boolean>();
     private closeFrozen = false;
     private closeWork = 0;
@@ -792,7 +793,7 @@ export class WritingController {
     get pendingText(): string | null { return this.state.pending ? this.active!.text : null; }
     get activeRange(): WritingRange | null { return this.active?.region.range ?? null; }
     get sourceSelection(): SourceSelection { return this.host.editor.selection; }
-    restoreNavigationFocus(current?: () => boolean): void { this.focusSelection = current ?? true; }
+    restoreNavigationFocus(schedule?: (focus: () => void) => void): void { this.focusSelection = schedule ?? true; }
     async prepareCommand(): Promise<void> {
         if (this.closeFrozen) throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
         this.closeWork++;
@@ -1373,19 +1374,20 @@ export class WritingController {
         input.addEventListener("beforeinput", beforeinput);
         if (this.focusSelection && this.host.editor.selection.from >= region.range.utf16From && this.host.editor.selection.to <= region.range.utf16To) {
             const selected = this.host.editor.selection, focusSnapshot = this.snapshot;
-            requestAnimationFrame(() => {
-                if (!this.focusSelection || !input.isConnected || !this.currentMap() || !this.isSnapshotCurrent(focusSnapshot))
+            const schedule = this.focusSelection;
+            const focusInput = () => {
+                if (this.focusSelection !== schedule || !input.isConnected || !this.currentMap() || !this.isSnapshotCurrent(focusSnapshot))
                     return;
-                const restore = this.focusSelection;
                 this.focusSelection = false;
-                if (typeof restore === "function" && !restore()) return;
                 const toTextOffset = (sourceAt: number): number | null => literalTextOffset(region.range.raw, region.text, sourceAt - region.range.utf16From);
                 const from = toTextOffset(selected.from), to = toTextOffset(selected.to);
                 if (from == null || to == null)
                     return;
                 input.setSelectionRange(from, to);
                 input.focus();
-            });
+            };
+            if (typeof schedule === "function") schedule(focusInput);
+            else requestAnimationFrame(focusInput);
         }
         return () => { this.bindings.delete(binding); input.removeEventListener("focus", focus); input.removeEventListener("input", capture); input.removeEventListener("compositionstart", compositionstart); input.removeEventListener("compositionend", compositionend); input.removeEventListener("blur", blur); input.removeEventListener("select", select); input.removeEventListener("keyup", select); input.removeEventListener("keydown", keydown); input.removeEventListener("beforeinput", beforeinput); };
     }
@@ -1414,7 +1416,7 @@ export class WritingController {
         const selection = this.host.editor.selection;
         return this.map?.structures.filter(item => (!kind || item.kind === kind) && item.range.utf16From <= selection.from && item.range.utf16To >= selection.to).sort((a, b) => a.range.utf16To - a.range.utf16From - (b.range.utf16To - b.range.utf16From))[0] ?? null;
     }
-    selectionRange(): WritingRange {
+    selectionRange(options?: { allowCaret: boolean }): WritingRange {
         const basis = this.requireMap();
         let selection = this.host.editor.selection;
         if (this.active && this.active.basis.source === basis.source) {
@@ -1423,7 +1425,7 @@ export class WritingController {
                 throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
             selection = { from: active.region.range.utf16From + from, to: active.region.range.utf16From + to };
         }
-        if (selection.from === selection.to)
+        if (selection.from === selection.to && !options?.allowCaret)
             throw new UiError(uiMessage("writingState.selectTextBeforeFormatting"));
         return writingRange(basis.source, selection.from, selection.to);
     }

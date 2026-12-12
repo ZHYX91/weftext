@@ -14,13 +14,18 @@ import { HeadingStructureView } from "./heading-structure-view";
 import type { StructureHeading } from "./heading-structure-state";
 import { linkResultFilter, type VisibleLinkRow } from "./link-result-filter";
 import { savedOccurrenceRange, showSavedSourcePreview } from "./source-side-preview";
+export interface HostedLinkNavigation {
+    current(): boolean;
+    opened(): void;
+    failed(message: UiText, onlyOpen?: boolean): void;
+}
 export interface HostedKnowledgeLinksHost {
     activation?(): AbortSignal;
     context(): HostedLinksContext | null;
     identity(): HostedLinksIdentity | null;
     flush(): Promise<void>;
     apply(patches: SourcePatch[], basis: EmbeddedQueryBasis, event: string): Promise<void>;
-    navigate(reference: string): Promise<void>;
+    navigate(reference: string, navigation: HostedLinkNavigation): Promise<void>;
     readBacklinkSource?(node: HostedLinksNode, accepts: () => boolean): Promise<{ title: string; source: string } | undefined>;
     select(from: number, to: number): void;
     revealRendered?(heading: StructureHeading): boolean;
@@ -54,25 +59,20 @@ export class HostedKnowledgeLinks {
     private headings = new HeadingStructureView();
     private viewSession = "";
     private diagnosticView(): RelationshipDiagnosticsView {
-        return new RelationshipDiagnosticsView(this.rules, async (node) => {
-            if (await this.panelAudience())
-                await this.owner.navigate(node.reference);
-        }, async (issue) => {
-            if (!await this.panelAudience())
-                return;
-            await this.owner.navigate(issue.source.reference);
+        return new RelationshipDiagnosticsView(this.rules, node => this.navigate(node.reference), issue => this.navigate(issue.source.reference, async (opened, current) => {
             if (issue.field) {
                 setUiText(this.message, uiMessage("hostedLinks.propertyOwnerOpenedNoExactSource"));
                 return;
             }
-            const opened = this.owner.context();
-            if (!opened || !issue.sourceHash || await nodeSourceHash(opened.source) !== issue.sourceHash) {
+            const hash = await nodeSourceHash(opened.source);
+            if (!current()) return;
+            if (hash !== issue.sourceHash) {
                 setUiText(this.message, uiMessage("hostedLinks.sourceNoteOpenedBodyChanged"));
                 return;
             }
             if (issue.from !== undefined && issue.to !== undefined)
                 this.owner.select(issue.from, issue.to);
-        }, error => { setUiText(this.message, error instanceof Error ? errorUiText(error) : String(error)); });
+        }), error => { setUiText(this.message, error instanceof Error ? errorUiText(error) : String(error)); });
     }
     private relationNode(node: HostedLinksNode): RelationNode { return { key: `${node.nodeRef.workspaceId}/${node.nodeRef.nodeId}`, title: node.title, reference: node.reference }; }
     private readonly content = ui("div");
@@ -133,6 +133,7 @@ export class HostedKnowledgeLinks {
     private async run(work: () => Promise<void>, { repaint = true } = {}): Promise<void> {
         if (this.busy || this.sourcePreview)
             return;
+        this.navigationVersion++;
         this.busy = true;
         const epoch = this.epoch;
         this.refresh.disabled = true;
@@ -268,13 +269,39 @@ export class HostedKnowledgeLinks {
         if (this.accepts(context, epoch))
             setUiText(this.message, full ? uiMessage("hostedLinks.fullNativeLinkCopied") : uiMessage("hostedLinks.targetAddressCopied"));
     }
+    private navigationVersion = 0;
+    private async navigate(reference: string, follow?: (opened: HostedLinksContext, current: () => boolean) => Promise<void>): Promise<void> {
+        if (this.busy || this.sourcePreview) return;
+        const version = ++this.navigationVersion;
+        let activation = this.owner.activation?.(), epoch = this.epoch, context = this.captured;
+        const current = () => version === this.navigationVersion && !activation?.aborted && !!context && this.accepts(context, epoch);
+        const failed = (message: UiText, onlyOpen = false) => {
+            if (!current()) return;
+            setUiText(this.message, message);
+            if (onlyOpen)
+                this.message.append(action(uiMessage("hostedShell.openNoteWithoutFragment"), () => this.navigate(reference.split("#", 1)[0])));
+            this.message.scrollIntoView({ block: "nearest" });
+        };
+        try {
+            if (!await this.panelAudience() || !current()) return;
+            let opened = false;
+            await this.owner.navigate(reference, { current, failed, opened: () => {
+                // Installation itself can dismiss the narrow overlay. Follow-up
+                // selection belongs only to the resulting document and panel.
+                context = this.owner.context() ?? undefined;
+                epoch = this.epoch;
+                activation = this.owner.activation?.();
+                opened = true;
+            } });
+            if (opened && context && current()) await follow?.(context, current);
+        } catch (error) {
+            failed(error instanceof Error ? errorUiText(error) : uiMessage("hostedLinks.targetCurrentlyUnavailable"));
+        }
+    }
     private destination(parent: HTMLElement, resolution: HostedLinksResolution): void {
         parent.append(ui("span", "hint", states[resolution.status] ?? uiMessage("hostedLinks.targetCurrentlyUnavailable")));
         if (resolution.canOpen && resolution.reference)
-            parent.append(action(uiMessage("hostedLinks.openAuthorizedTarget"), () => this.run(async () => {
-                if (await this.panelAudience())
-                    await this.owner.navigate(resolution.reference!);
-            })));
+            parent.append(action(uiMessage("hostedLinks.openAuthorizedTarget"), () => this.navigate(resolution.reference!)));
     }
     private retireSourcePreview(): void {
         const preview = this.sourcePreview;
@@ -284,6 +311,7 @@ export class HostedKnowledgeLinks {
     }
     private async previewSource(edge: HostedLinksEdge, trigger: HTMLButtonElement): Promise<void> {
         if (this.busy || this.sourcePreview || !edge.source.canOpen || !this.owner.readBacklinkSource) return;
+        this.navigationVersion++;
         const activation = this.owner.activation?.();
         const preview: { trigger: HTMLButtonElement; retire?: () => void } = { trigger };
         this.sourcePreview = preview;
@@ -317,10 +345,7 @@ export class HostedKnowledgeLinks {
         row.append(ui("p", "", outgoing ? edge.occurrence.target : `${edge.source.title} · ${edge.occurrence.target}`));
         this.destination(row, edge.resolution);
         if (!outgoing) {
-            const open = action(uiMessage("hostedLinks.openSourceNote"), () => this.run(async () => {
-                if (await this.panelAudience())
-                    await this.owner.navigate(edge.source.reference);
-            }));
+            const open = action(uiMessage("hostedLinks.openSourceNote"), () => this.navigate(edge.source.reference));
             open.disabled = !edge.source.canOpen;
             row.append(open);
             if (edge.source.canOpen && this.owner.readBacklinkSource) {
@@ -351,10 +376,8 @@ export class HostedKnowledgeLinks {
             const target = candidate.target;
             if ((this.mentionDomain === "fragments" && !candidate.fragment || this.mentionDomain === "notes" && candidate.fragment) || !visibleCandidate(this.rules.rules, this.owner.context()?.resource ?? "", candidate.term, this.relationNode(target).key))
                 continue;
-            const choice = ui("div"), open = action(uiMessage("hostedLinks.openCandidate"), () => this.run(async () => {
-                if (await this.panelAudience())
-                    await this.owner.navigate(`${target.reference}${candidate.fragment ? `#${encodeURIComponent(candidate.fragment)}` : ""}`);
-            }));
+            const choice = ui("div"), open = action(uiMessage("hostedLinks.openCandidate"), () =>
+                this.navigate(`${target.reference}${candidate.fragment ? `#${encodeURIComponent(candidate.fragment)}` : ""}`));
             open.disabled = !target.canOpen;
             choice.append(ui("span", "", () => `${uiTextValue(target.title)}${uiTextValue(candidate.fragment ? ` #${candidate.fragment}` : "")} · ${uiTextValue(({ title: uiMessage("knowledge.noteTitle"), nameField: uiMessage("knowledge.nameField"), heading: uiMessage("knowledge.headingText"), stableLabel: uiMessage("knowledge.stableLabel") })[candidate.provenance] ?? candidate.provenance)}`), open);
             const convert = action(displayMessage("hostedLinks.convertRangeToLink", { p0: uiDisplayParameter(target.title), p1: uiDisplayParameter(candidate.fragment ? ` #${candidate.fragment}` : "") }), () => this.run(() => this.convert({ kind: "mention", fragmentId: fragment, startScalar: hit.startScalar, endScalar: hit.endScalar, target: target.nodeRef, fragment: candidate.fragment })));
@@ -384,16 +407,11 @@ export class HostedKnowledgeLinks {
         graphSection.append(graphTitle);
         const root = profile.graph?.root ?? "";
         this.graph.render(graphSection, profile.graph, root, {
-            open: async (node) => {
-                if (await this.panelAudience())
-                    await this.owner.navigate(node.reference);
-            },
-            source: async (edge, node) => {
-                if (!await this.panelAudience())
-                    return;
-                await this.owner.navigate(node.reference);
-                const opened = this.owner.context();
-                if (!opened || await nodeSourceHash(opened.source) !== edge.sourceHash) {
+            open: node => this.navigate(node.reference),
+            source: (edge, node) => this.navigate(node.reference, async (opened, current) => {
+                const hash = await nodeSourceHash(opened.source);
+                if (!current()) return;
+                if (hash !== edge.sourceHash) {
                     setUiText(this.message, uiMessage("knowledge.authorSourceOpenedBodyChanged"));
                     return;
                 }
@@ -401,7 +419,7 @@ export class HostedKnowledgeLinks {
                     this.owner.select(edge.range.utf16From, edge.range.utf16To);
                 else
                     setUiText(this.message, displayMessage("hostedLinks.authorSourceOpenedEditAuthorizedField", { p0: uiDisplayParameter(edge.fieldId ?? "") }));
-            }, error: error => { setUiText(this.message, error instanceof Error ? errorUiText(error) : String(error)); },
+            }), error: error => { setUiText(this.message, error instanceof Error ? errorUiText(error) : String(error)); },
         });
         this.content.append(graphSection);
         const headingSection = ui("details");

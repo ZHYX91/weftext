@@ -172,6 +172,9 @@ pub enum EditIntent {
     SetLink {
         range: SourceRange,
         target: String,
+        /// Omit to wrap selected native markup. A supplied label is plain text.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
     SetInline {
         range: SourceRange,

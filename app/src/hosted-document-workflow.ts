@@ -71,12 +71,12 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         host.showStableReference(reference);
         controls();
     }
-    async function open(resource: string) {
+    async function open(resource: string, navigation?: { current(): boolean; opened(): void }) {
         const source = host.editor();
         source.checkNavigationCapacity(resource);
-        clearNodeNavigation();
+        if (!navigation) clearNodeNavigation();
         const prior = state.doc, captured = nodeAudience();
-        const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience());
+        const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience()) && (!navigation || navigation.current());
         const sameIdentity = () => sessionAudienceCurrent(captured);
         const authority = async () => {
             if (!sameIdentity())
@@ -108,12 +108,12 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         let opened: HostedDocument | undefined, adopted = false;
         try {
             opened = await requestJson<HostedDocument>("open", { resource }, { policy: "scoped" });
-            if (!await authority() || !current())
+            if (!current() || !await authority() || !current())
                 return;
             if (opened.resource !== resource)
                 throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
             const reference = await readDocumentReference(opened);
-            if (!await authority() || !current())
+            if (!current() || !await authority() || !current())
                 return;
             let targetDraft = draftCache.read(resource) ?? hostedDocumentDraft(opened);
             let alias = false, recoveredSave = false;
@@ -159,6 +159,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             // the former session uses its captured actor and cannot clear the new view.
             installDocument(opened, targetDraft, reference, recoveredSave, true, alias);
             adopted = true;
+            navigation?.opened();
             if (alias)
                 scheduleCurrentDraft();
             if (prior)

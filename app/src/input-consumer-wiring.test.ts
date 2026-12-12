@@ -71,6 +71,20 @@ test("mounted hosted navigation retains the actual central surface and restores 
  assert.equal(first.source,"original A draft 😀");assert.equal(second.source,"original B draft 😀");
 });
 
+test("synchronous drawer and visual focus handoffs share a single scroll restoration",async()=>{
+ const {owner,canvas,flow,frames,second,open,compile}=mountedHostedNavigation();
+ let revision=0;
+ owner.queryHost={focusRevision:()=>revision};
+ const retained=owner.retained.get("B");
+ retained.mode="write";
+ retained.writing.restoreNavigationFocus=(schedule:(focus:()=>void)=>void)=>schedule(()=>{revision++;canvas.scrollTop=999;});
+ open("session-B","B",second.source);
+ revision++;
+ await compile();frames.shift()!();
+ assert.equal(revision,2);
+ assert.deepEqual([canvas.scrollTop,flow.scrollTop],[600,70]);
+});
+
 test("a hosted restoration frame yields to later focus or scrolling in the same session",async()=>{
  for (const change of ["focus","source","flow","canvas"]) {
   const {owner,canvas,flow,frames,second,open,compile}=mountedHostedNavigation();

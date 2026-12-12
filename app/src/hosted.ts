@@ -40,7 +40,7 @@ import { mountHostedCapture, type MountedHostedCapture } from "./capture-hosted-
 import { decodeStructureCatalog, type StructureCatalog } from "./hosted-structure-state";
 import { action as captureAction, ui as captureUi } from "./native-value-form";
 import "./capture.css";
-import { HostedKnowledgeLinks } from "./hosted-knowledge-links";
+import { HostedKnowledgeLinks, type HostedLinkNavigation } from "./hosted-knowledge-links";
 import { HostedCitations } from "./hosted-citations";
 import { HostedNavigationRegistry } from "./hosted-navigation-registry";
 import { HostedContentImport } from "./hosted-content-import";
@@ -728,7 +728,7 @@ const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJs
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
     flush: async () => { await source.historyBasis(true); },
     apply: async (patches, basis, event) => { retain(); await source.applyQueryPatches(patches, basis, event); },
-    navigate: reference => reference.startsWith("weftext-resource://") ? navigateResource(reference) : navigateReference(reference),
+    navigate: (reference, navigation) => reference.startsWith("weftext-resource://") ? navigateResource(reference, navigation) : navigateReference(reference, navigation),
     readBacklinkSource: readHostedBacklinkSource,
     select: (from, to) => source.selectSourceRange(from, to),
     revealRendered: heading => source.revealRendered(heading.key, heading),
@@ -954,11 +954,11 @@ function nodeNavigationMessage(reference: string, message: UiText, onlyOpen = fa
         host.append(button);
     }
 }
-async function navigateResource(reference: string) {
+async function navigateResource(reference: string, navigation?: HostedLinkNavigation) {
     const epoch = authorizationEpoch, activation = panelActivation.signal, original = doc;
     if (doc) {
         await source.flush();
-        if (epoch !== authorizationEpoch || original !== doc || activation.aborted)
+        if (epoch !== authorizationEpoch || original !== doc || activation.aborted || navigation && !navigation.current())
             return;
         retain();
     }
@@ -966,28 +966,35 @@ async function navigateResource(reference: string) {
     inspectorBody.scrollTop = 0;
     await media.openReference(reference);
 }
-async function navigateReference(reference: string) {
+async function navigateReference(reference: string, navigation?: HostedLinkNavigation) {
     if (busy)
         throw new UiError(uiMessage("hostedShell.operationCheckingKeepLinkDraft"));
-    const epoch = requestEpoch;
+    const epoch = requestEpoch, action = actionVersion;
+    const active = () => !navigation || action === actionVersion && !busy && navigation.current();
     await source.flush();
-    retain();
-    if (epoch !== requestEpoch)
+    if (epoch !== requestEpoch || !active())
         return;
+    retain();
     clearNodeNavigation();
     const captured = nodeAudience();
+    const current = () => active() && sameHostedNodeAudience(captured, nodeAudience());
+    const failed = (message: UiText, onlyOpen = false) => {
+        if (navigation) navigation.failed(message, onlyOpen);
+        else nodeNavigationMessage(reference, message, onlyOpen);
+    };
     let staged: Doc | undefined, adopted = false, adoptedAudience: ReturnType<typeof nodeAudience> | undefined;
-    nodeNavigationMessage(reference, uiMessage("hostedShell.resolvingAuthorizedLink"));
+    if (!navigation) nodeNavigationMessage(reference, uiMessage("hostedShell.resolvingAuthorizedLink"));
     try {
         const parts = nodeReferenceParts(reference), resolved = await requestJson<HostedNodeResolution>("navigation/resolve", { reference }, { policy: "scoped" });
-        if (!sameHostedNodeAudience(captured, nodeAudience()))
+        if (!current())
             return;
         if (!resolved.resource || resolved.reference !== reference)
             throw new UiError(uiMessage("hostedShell.stableLinkReceiptMismatch"));
         if (parts.fragment === undefined) {
             if (resolved.canOpen !== true)
                 throw new UiError(uiMessage("hostedShell.stableLinkTargetUnavailable"));
-            await run(() => open(resolved.resource));
+            if (navigation) await open(resolved.resource, { current, opened: navigation.opened });
+            else await run(() => open(resolved.resource));
             return;
         }
         source.checkNavigationCapacity(resolved.resource);
@@ -1004,12 +1011,12 @@ async function navigateReference(reference: string) {
         else {
             staged = await requestJson<Doc>("open", { resource: resolved.resource }, { policy: "scoped" });
             target = staged;
-            if (!sameHostedNodeAudience(captured, nodeAudience()))
+            if (!current())
                 return;
             if (target.resource !== resolved.resource)
                 throw new UiError(uiMessage("hostedShell.stagedTargetAuthorizedMismatch"));
             targetReference = await readDocumentReference(target);
-            if (!sameHostedNodeAudience(captured, nodeAudience()))
+            if (!current())
                 return;
             if (targetReference !== parts.base)
                 throw new UiError(uiMessage("hostedShell.stagedTargetAuthorizedMismatch"));
@@ -1030,27 +1037,27 @@ async function navigateReference(reference: string) {
         }
         const inputId = currentTarget ? source.authorInputId : targetDraft.inputId!;
         const basis: HostedNodeBasis = { sessionId: target.sessionId, source: currentTarget ? source.value : targetDraft.source, serial: currentTarget || retainedAlias ? source.serial : source.retainedSourceSerial(target.resource, targetDraft.source), sourceHash: await nodeSourceHash(currentTarget ? source.value : targetDraft.source) };
-        if (!sameHostedNodeAudience(captured, nodeAudience()))
+        if (!current())
             return;
         await requestJson("editor/map", basis, { policy: currentTarget ? "currentDocument" : "scoped" });
-        if (!sameHostedNodeAudience(captured, nodeAudience()))
+        if (!current())
             return;
         const result = await requestJson<HostedNodeFragmentResult>("navigation/fragment", { ...basis, reference }, { policy: "scoped" });
-        if (!sameHostedNodeAudience(captured, nodeAudience()))
+        if (!current())
             return;
         const origin = nodeFragmentOrigin(result, target.resource, reference, basis);
         if (!origin) {
             const reason = { missing: uiMessage("hostedShell.fragmentLabelMissingInDraft"), ambiguous: uiMessage("hostedShell.fragmentLabelAmbiguousInDraft"), unavailable: uiMessage("hostedShell.fragmentLabelNotExactlyLocatable"), found: uiMessage("hostedShell.fragmentLabelExactRangeMissing") }[result.fragment.status];
-            nodeNavigationMessage(reference, displayMessage("hostedShell.fragmentFailureBodyUndoRetained", { p0: uiDisplayParameter(reason) }), true);
+            failed(displayMessage("hostedShell.fragmentFailureBodyUndoRetained", { p0: uiDisplayParameter(reason) }), true);
             return;
         }
         if (busy) {
-            nodeNavigationMessage(reference, uiMessage("hostedShell.fragmentLateRangeNotAdopted"), true);
+            failed(uiMessage("hostedShell.fragmentLateRangeNotAdopted"), true);
             return;
         }
         if (!currentTarget) {
             await retain();
-            if (!sameHostedNodeAudience(captured, nodeAudience()))
+            if (!current())
                 return;
             installDocument(target, targetDraft, targetReference!, false, false, retainedAlias);
             adopted = true;
@@ -1059,14 +1066,15 @@ async function navigateReference(reference: string) {
             scheduleCurrentDraft();
         }
         adoptedAudience = nodeAudience();
+        navigation?.opened();
         source.locateNodeFragment(origin, { sessionId: target.sessionId, source: basis.source, serial: basis.serial, inputId });
         nodeNavigationMessage(reference, displayMessage("hostedShell.fragmentExactlyLocatedInDraft", { p0: uiDisplayParameter(result.fragment.label) }));
         status(uiMessage("hostedShell.fragmentLocatedBodyUnsaved"));
     }
     catch (error) {
-        if (sameHostedNodeAudience(adoptedAudience ?? captured, nodeAudience())) {
+        if ((adoptedAudience || active()) && sameHostedNodeAudience(adoptedAudience ?? captured, nodeAudience())) {
             const message = displayMessage("hostedShell.fragmentFailureCurrentBodyRetained", { p0: uiDisplayParameter(error instanceof Error ? errorUiText(error) : uiMessage("hostedShell.fragmentLocationIncomplete")) });
-            nodeNavigationMessage(reference, message, reference.includes("#"));
+            failed(message, reference.includes("#"));
             status(message);
         }
     }
