@@ -3467,7 +3467,22 @@ function addDocument(opened: OpenedDocument, activate = true): LiveDocument {
         editor, basis: () => ({ sessionId: session.opened.sessionId, source: session.source, serial: session.serial }),
         // A temporary consumer pause cannot revoke pending literal settlement.
         // Only the reviewed placement conflict blocks new native visual actions.
-        editable: () => !bodyCloseParticipant.frozen && !sourceConsumerNeedsComparison(doc.session.opened, doc.comparisonTarget) && doc.mode !== "read" && !readOnlySource(doc), request: request => api("/api/edit", request),
+        editable: () => !bodyCloseParticipant.frozen && !sourceConsumerNeedsComparison(doc.session.opened, doc.comparisonTarget) && doc.mode !== "read" && !readOnlySource(doc),
+        request: async request => {
+            // A preceding edit can return the next map before the renderer has
+            // registered that draft. Register the exact input before submitting
+            // a follow-up command, without retrying the edit.
+            if (!session.projectionCurrent) {
+                const { sessionId, source, serial, sourceHash } = request;
+                const generation = editor.generation;
+                const map = decodeEditorMapResponse(await api("/api/editor-map", { sessionId, source, serial, sourceHash }), serial);
+                if (!documents.includes(doc) || session.opened.sessionId !== sessionId || session.source !== source || session.serial !== serial
+                    || editor.generation !== generation || map.sourceHash !== sourceHash || doc.mode === "read" || doc.sourceTrashed || readOnlySource(doc)
+                    || bodyCloseParticipant.frozen || sourceConsumerNeedsComparison(session.opened, doc.comparisonTarget))
+                    throw new UiError(uiMessage("editor.draftChangedOldProposal"));
+            }
+            return api("/api/edit", request);
+        },
         onState: () => {
             if (!doc)
                 return;
@@ -4121,15 +4136,41 @@ async function inspectRecovery(id: string): Promise<void> {
         }
     } finally { finishNativeActivity(); }
 }
+function visualLinkText(writing: WritingController, selection: WritingRange): string {
+    const regions = writing.map?.literalRegions.filter(({ range }) => range.writable
+        && range.utf16From <= selection.utf16From && range.utf16To >= selection.utf16To);
+    if (regions?.length === 1) {
+        const { range, text } = regions[0];
+        const from = literalTextOffset(range.raw, text, selection.utf16From - range.utf16From);
+        const to = literalTextOffset(range.raw, text, selection.utf16To - range.utf16From);
+        if (from !== null && to !== null)
+            return text.slice(from, to);
+    }
+    throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
+}
 async function insertLink(): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         if (!current || readOnlySource(current) || current.mode === "read")
             return;
         const doc = current;
-        const { serial, inputId } = doc.session;
+        const mode = doc.mode;
+        if (mode === "write")
+            await doc.writing.prepareCommand();
+        const snapshot = doc.writing.snapshot, inputId = doc.session.inputId;
         const selection = doc.editor.selection;
-        const selectedText = doc.editor.view.state.sliceDoc(selection.from, selection.to);
+        const range = mode === "write" && selection.from !== selection.to ? doc.writing.selectionRange() : null;
+        // Source mode treats the selection as literal input. Visual mode shows
+        // the decoded label and delegates unchanged text to the native writer.
+        const selectedText = range ? visualLinkText(doc.writing, range) : snapshot.source.slice(selection.from, selection.to);
+        const checkBasis = () => {
+            // Restoring focus to a visual input can renew inputId without editing.
+            const visual = mode === "write" ? doc.writing.state : null;
+            const staleInput = visual ? visual.pending || visual.composing || visual.busy || !sourceConsumersAvailable(doc) : doc.session.inputId !== inputId;
+            if (current !== doc || doc.mode !== mode || !doc.writing.isSnapshotCurrent(snapshot) || staleInput || doc.sourceTrashed || readOnlySource(doc))
+                throw new UiError(uiMessage("editor.draftChangedOldProposal"));
+        };
+        checkBasis();
         const target = await modal<{
             target: string;
             label: string;
@@ -4181,11 +4222,18 @@ async function insertLink(): Promise<void> {
         });
         if (!target)
             return;
-        if (current !== doc || doc.session.serial !== serial || doc.session.inputId !== inputId || doc.sourceTrashed || readOnlySource(doc) || doc.mode === "read")
-            throw new UiError(uiMessage("editor.draftChangedOldProposal"));
+        checkBasis();
+        if (range && target.label === selectedText) {
+            await doc.writing.execute(() => {
+                checkBasis();
+                return { kind: "setLink", range, target: target.target };
+            });
+            return;
+        }
         const quoted = quoteTypstString(target.target);
-        doc.editor.apply(selection.from, selection.to, `#link(${quoted})[${encodeLiteral(target.label)}]`);
-        doc.editor.view.focus();
+        doc.editor.apply(range?.utf16From ?? selection.from, range?.utf16To ?? selection.to, `#link(${quoted})[${encodeLiteral(target.label)}]`);
+        if (mode !== "write")
+            doc.editor.view.focus();
     } finally { finishNativeActivity(); }
 }
 async function navigateLink(target: string): Promise<void> {

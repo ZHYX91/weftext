@@ -36,8 +36,12 @@ const retiredPages=new WeakSet();
 let observationPhase='ordinary-tasks';const requestPhases=new WeakMap();
 const observations=new Set(),cancelledRuns=new Set();
 const inFlight=new Set(), intentionalLoss=new WeakSet();
+let lastApiActivity=performance.now();
 async function retire(target) {
-  await until(()=>inFlight.size===0 && observations.size===0);
+  // An empty set between the policy refresh and its follow-up requests is
+  // transient. Require a quiet interval without discarding any late request.
+  lastApiActivity=performance.now();
+  await until(()=>inFlight.size===0 && observations.size===0 && performance.now()-lastApiActivity>=500);
   retiredPages.add(target);
   await target.close();
   await until(()=>observations.size===0);
@@ -46,16 +50,18 @@ async function retire(target) {
 function observe(target){
   target.on('request',request=>{
     if (!new URL(request.url()).pathname.startsWith('/api/')) return;
+    lastApiActivity=performance.now();
     requestPhases.set(request,observationPhase);
     inFlight.add(request);
   });
-  target.on('requestfinished',request=>inFlight.delete(request));
+  target.on('requestfinished',request=>{if(inFlight.delete(request))lastApiActivity=performance.now();});
   target.on('requestfailed',request=>{
     const route=new URL(request.url()).pathname;
     if(!inFlight.delete(request)){
       (result.resourceFailures??=[]).push({route,error:request.failure()?.errorText,retired:retiredPages.has(target)});
       return;
     }
+    lastApiActivity=performance.now();
     (result.requestFailures??=[]).push({route,error:request.failure()?.errorText,
       injected:intentionalLoss.has(request),retired:retiredPages.has(target)});
   });
@@ -74,7 +80,7 @@ try{
   await start();await api('/api/library/create',{path:root,operationId:randomUUID()});
   const schema=await api('/api/data/schema',{root}),schemaOp=randomUUID(),plan=await api('/api/data/schema/prepare',{root,source:schema.source,beforeSource:schema.source,beforeRevision:schema.revision,operationId:schemaOp});await api('/api/data/schema/install',{operationId:schemaOp,planId:plan.planId});
   const a=createdDocument(await api('/api/note/create',{root,parent:root,name:'TEST-A',operationId:randomUUID()})),b=createdDocument(await api('/api/note/create',{root,parent:root,name:'TEST-B',operationId:randomUUID()}));
-  const originalA=a.source+'\n\n= 甲标题\n\n甲正文😀\n\n尾段甲\n\n'+Array.from({length:80},(_,index)=>'TEST 滚动样本 '+index).join('\n\n'),originalB=b.source+'\n\n= 乙标题\n\n乙正文';
+  const originalA=a.source+'\n\n= 甲标题\n\n甲正文😀\n\n尾段甲\n\n甲\\#乙\\u{23}丙\n\n'+Array.from({length:80},(_,index)=>'TEST 滚动样本 '+index).join('\n\n'),originalB=b.source+'\n\n= 乙标题\n\n乙正文';
   for(const[doc,source]of[[a,originalA],[b,originalB]])await api('/api/save',{sessionId:doc.sessionId,baseId:doc.baseId,source,operationId:randomUUID()});
   // The current node's own author file is not a selectable child.
   for (const name of ['TEST-child', 'TEST-sibling'])
@@ -97,6 +103,59 @@ try{
   // Undo may restore the block selection. Place a caret in ordinary text for insertion.
   await findText('甲正文😀');await page.keyboard.press('ArrowRight');
   await command('插入章节标题');await page.getByRole('textbox',{name:'新内容',exact:true}).fill('未应用提案');await click('取消',page.getByRole('dialog',{name:'添加内容',exact:true}));await expectSource(draftA);
+  const linkDialog=page.getByRole('dialog',{name:'插入链接',exact:true});
+  const display=linkDialog.getByLabel('显示文字',{exact:true});
+  const escaped='甲\\#乙\\u{23}丙';
+  await findText(escaped);
+  await click('链接',(await ribbonTab('开始')).getByRole('toolbar',{name:'源码格式工具',exact:true}));
+  assert.equal(await display.inputValue(),escaped);
+  await click('取消',linkDialog);
+  await expectSource(draftA);
+  await viewMode('可视编辑');
+  const insertPanel=await ribbonTab('插入');
+  const visualInput=page.locator(`.mode-write textarea.literal-input[data-source-from="${draftA.indexOf('甲正文😀')}"]`);
+  await visualInput.press('Control+Home');
+  for(let i=0;i<4;i++)await visualInput.press('ArrowDown');
+  // Hold the real native replacement while selecting the newly typed text.
+  let releaseEdit,receivedEdit=false;
+  const editRelease=new Promise(resolve=>{releaseEdit=resolve;});
+  const holdEdit=async route=>{
+    if(route.request().postDataJSON().intent.kind!=='replaceLiteral')return route.continue();
+    const response=await route.fetch();
+    receivedEdit=true;
+    await editRelease;
+    await route.fulfill({response});
+  };
+  await page.route('**/api/edit',holdEdit);
+  try{
+    await page.keyboard.insertText('新');
+    await visualInput.press('Home');
+    await visualInput.press('Shift+End');
+    assert.equal(await visualInput.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),'新甲#乙#丙');
+    await until(()=>receivedEdit);
+    await click('链接',insertPanel);
+    assert.equal(await linkDialog.count(),0);
+  }finally{releaseEdit();}
+  await linkDialog.waitFor();
+  await page.unroute('**/api/edit',holdEdit);
+  assert.equal(await display.inputValue(),'新甲#乙#丙');
+  await linkDialog.locator('select.link-targets').selectOption(b.path);
+  const setLink=page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.kind==='setLink');
+  await click('插入',linkDialog);
+  const applied=await setLink;
+  assert.equal(applied.status(),200,await applied.text());
+  const visualDraft=draftA.replace(escaped,'新'+escaped);
+  const visualLink=visualDraft.replace('新'+escaped,'#link("../TEST-B/TEST-B.typ")[新'+escaped+']');
+  assert.equal((await applied.json()).source,visualLink);
+  result.visualLink={visible:'新甲#乙#丙',raw:applied.request().postDataJSON().intent.range.raw,status:applied.status()};
+  assert.equal(result.visualLink.raw,'新'+escaped);
+  await viewMode('源码');
+  await expectSource(visualLink);
+  await sourceElement().focus();
+  await page.keyboard.press('Control+z');await expectSource(visualDraft);
+  await page.keyboard.press('Control+z');await expectSource(draftA);
+  assert.equal(await readOwnedFile(a.path),originalA);
+  pass('Visual link insertion waits for pending literal text, shows the decoded selection and preserves both native escapes. Undo separates the link and typing.');
   await findText('甲正文😀');
   await page.keyboard.press('ArrowLeft');
   const selected='甲正文😀\n\n尾段甲';
@@ -107,8 +166,6 @@ try{
   }),selected);
   const home=await ribbonTab('开始');
   await click('链接',home.getByRole('toolbar',{name:'源码格式工具',exact:true}));
-  const linkDialog=page.getByRole('dialog',{name:'插入链接',exact:true});
-  const display=linkDialog.getByLabel('显示文字',{exact:true});
   assert.equal(await display.inputValue(),selected);
   await linkDialog.locator('select.link-targets').selectOption(b.path);
   assert.equal(await linkDialog.getByLabel('目标地址',{exact:true}).inputValue(),'../TEST-B/TEST-B.typ');
