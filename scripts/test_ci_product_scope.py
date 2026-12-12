@@ -16,14 +16,15 @@ class ScopeTests(unittest.TestCase):
     def test_unit_tests_styles_default_browser_and_documentation_can_use_the_frontend_gate(self):
         self.assertFalse(scope.needs_windows(['app/src/source-search.test.ts', 'app/src/style.css',
             'scripts/test_source_search_pattern_browser.mjs', 'scripts/_browser_runtime.mjs',
-            'docs/WORKFLOW.md', 'README.zh-CN.md']))
+            'docs/WORKFLOW.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'CONTRIBUTING.zh-CN.md',
+            'SECURITY.md', 'SECURITY.zh-CN.md']))
 
     def test_native_dependencies_packaging_ci_contracts_and_unknown_paths_keep_windows(self):
         for path in ('crates/weftext-core/src/lib.rs', 'Cargo.lock', 'app/package-lock.json',
                      'packaging/windows/host-contract.json', '.github/workflows/product.yml',
                      'scripts/mvp.py', 'scripts/browser_checks.py',
                      'scripts/test_capture_workspace_browser.mjs', 'scripts/test_capture_mount_browser.mjs',
-                     'scripts/_cli_serve.mjs', 'scripts/new_check.mjs', 'new-file.txt'):
+                     'scripts/_cli_serve.mjs', 'scripts/new_check.mjs', 'new-file.txt', 'SECURITY.extra.md'):
             with self.subTest(path=path):
                 self.assertTrue(scope.needs_windows(['app/src/editor.test.ts', path]))
 

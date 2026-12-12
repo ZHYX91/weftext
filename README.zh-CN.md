@@ -40,6 +40,10 @@ Weftext 是以**原生 Typst（`.typ`）文件**为作者源的知识与写作�
 - 完整 Linux、Android 和 Apple 产品及相应文件系统、输入设备与平台性能不能靠 Windows／浏览器或模拟测试推定通过。
 - Obsidian 等插件仅供独立交互设计参考；**Weftext 不依赖其运行，也没有与 Obsidian Vault 联动或同步的功能**。
 
+## 反馈与协作
+
+公开问题、咨询和建议请前往 [GitHub Issues](https://github.com/ZHYX91/weftext/issues)。敏感问题仅通过 [GitHub 私密漏洞报告](SECURITY.zh-CN.md)提交。PR 仅限仓库所有者和受邀协作者，详见[协作说明](CONTRIBUTING.zh-CN.md)。
+
 ## 技术资料
 
 - [需求与范围](docs/REQUIREMENTS.zh-CN.md) · [技术设计](docs/design/README.zh-CN.md) · [实施顺序](docs/design/INTEGRATION.zh-CN.md)

@@ -8,7 +8,10 @@ import subprocess
 from browser_checks import load_browser_registry
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_DOCUMENTS = {'README.md', 'README.zh-CN.md', 'AGENTS.md', 'AGENTS.zh-CN.md'}
+ROOT_DOCUMENTS = {
+    'README.md', 'README.zh-CN.md', 'AGENTS.md', 'AGENTS.zh-CN.md',
+    'CONTRIBUTING.md', 'CONTRIBUTING.zh-CN.md', 'SECURITY.md', 'SECURITY.zh-CN.md',
+}
 
 
 def needs_windows(paths, *, frontend_browser_paths=None):

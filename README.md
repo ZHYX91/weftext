@@ -41,6 +41,10 @@ See the [local-candidate scope](docs/MVP.md), [roadmap](docs/ROADMAP.md) and [ac
 - Complete Linux, Android and Apple products, file backends, input methods and performance are not qualified by Windows/browser checks or component simulations.
 - Obsidian plugins are independent interaction references only: **Weftext neither depends on them at runtime nor integrates or synchronizes with an Obsidian Vault**.
 
+## Feedback and collaboration
+
+Use [GitHub Issues](https://github.com/ZHYX91/weftext/issues) for public reports, questions and suggestions. Report sensitive issues only through [GitHub private vulnerability reporting](SECURITY.md). Pull requests are limited to the repository owner and invited collaborators. See the [collaboration guide](CONTRIBUTING.md).
+
 ## Technical reference
 
 - [Requirements and scope](docs/REQUIREMENTS.md) · [technical design](docs/design/README.md) · [implementation order](docs/design/INTEGRATION.md)

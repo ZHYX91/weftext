@@ -192,9 +192,11 @@ An isolated Obsidian 1.15.1 test vault was configured with Dataview 0.5.68, Task
 
 ## Release
 
-`python scripts/mvp.py check` checks the current local implementation; `package` generates a local candidate with source and notices without uploading or publishing it. Release the same accepted artifact without rebuilding different bytes. Establish version, platforms, failures and user authorization before publication, then verify the download and a minimal runtime scenario.
+The repository provides standalone build, check and packaging commands. The personal workspace supplies only paths and the local environment. `python scripts/mvp.py check` checks the local implementation. `package` creates a local candidate with source and notices. Neither command uploads or publishes anything.
 
-The repository owns independent product build/check/package entry points. The personal workspace only supplies paths and local environment, without another release platform. Hash artifacts and material handoffs, not the entire repository for every discussion. Tags and releases correspond to actual deliveries; do not create an empty release now.
+1. Confirm release authorization, version, platforms, accepted commit, failed checks and delivery scope. Verify the final artifact hashes, corresponding source, historical credits and [third-party notices](../NOTICE). Check the same artifacts at each critical handoff.
+2. Use stable tags of the form `v<major>.<minor>.<patch>` with three decimal integers. Before the first official release, activate a GitHub tag ruleset that prohibits updates and deletions of stable tags. Verify coverage of the actual tag name before every release. When protecting individual names, add the full new name to the ruleset before creating the tag. Development candidates need no official tag or empty release.
+3. Create the stable tag on the accepted commit and publish the exact artifacts that passed acceptance. Verify the remote tag target, downloaded hashes and a minimal runtime scenario. Use a new version for corrections and preserve the original tag.
 
 History-delivery changes additionally check an actual Core result read failing before availability returns, committed/receipt retention while it stays unreadable, and missing → intervening commit → generic settlement → typed history lookup. Adapter tests move and restore owned directories deterministically between reads without timed races. Real HTTP uses test_commit_delivery.py, while test_v05_completion.py checks the existing local timeline consumer.
 
