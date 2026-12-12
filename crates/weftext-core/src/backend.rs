@@ -276,6 +276,13 @@ impl BackendContext {
         }
     }
     pub(crate) fn read_bytes(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
+        self.read_bytes_checked(path, |_, _| Ok(()))
+    }
+    pub(crate) fn read_bytes_checked(
+        &self,
+        path: impl AsRef<Path>,
+        check_size: impl FnOnce(&mut BoundFile, u64) -> Result<()>,
+    ) -> Result<Vec<u8>> {
         use std::io::Read;
         #[cfg(any(
             all(test, target_os = "macos", feature = "apple-settled-read"),
@@ -293,8 +300,11 @@ impl BackendContext {
         let guard = ParentGuard::acquire(self, path.as_ref())?;
         let mut file = guard.open_read_guard_file()?;
         let original = stamp(&file)?;
+        check_size(&mut file, original.size)?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+        Read::by_ref(&mut file)
+            .take(original.size)
+            .read_to_end(&mut bytes)?;
         if stamp(&file)? != original || bytes.len() as u64 != original.size {
             return Err(CoreError::new(
                 "thirdState",

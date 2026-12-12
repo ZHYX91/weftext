@@ -206,19 +206,34 @@ impl Plan {
     // A JSON byte array uses at most four characters per source byte.
     // A synchronized Save can freeze the afterimage a second time in its
     // outbox. Keep the original two-image budget for ordinary saves.
+    const ORDINARY_SAVE_LIMIT: usize = 8 * MAX_SOURCE_BYTES + 64 * 1024;
+    const SYNC_SAVE_LIMIT: usize = Self::ORDINARY_SAVE_LIMIT + 4 * MAX_SOURCE_BYTES;
+
     fn file_save_byte_limit(&self) -> usize {
-        let images = 2 + usize::from(self.sync_publication.is_some());
-        images * 4 * MAX_SOURCE_BYTES + 64 * 1024
+        if self.sync_publication.is_some() {
+            Self::SYNC_SAVE_LIMIT
+        } else {
+            Self::ORDINARY_SAVE_LIMIT
+        }
+    }
+
+    fn oversized_save() -> CoreError {
+        CoreError::new(
+            "budget",
+            UiMessage::error_core_hosted_library_qualified_private_record_exceeds_its_body_budget(),
+        )
+    }
+
+    fn check_save_size(&self, length: usize) -> Result<()> {
+        if self.file_save.is_some() && length > self.file_save_byte_limit() {
+            return Err(Self::oversized_save());
+        }
+        Ok(())
     }
 
     fn encode_for_stage(&self) -> Result<Vec<u8>> {
         let bytes = serde_json::to_vec(self)?;
-        if self.file_save.is_some() && bytes.len() > self.file_save_byte_limit() {
-            return Err(CoreError::new(
-                "budget",
-                UiMessage::error_core_hosted_library_qualified_private_record_exceeds_its_body_budget(),
-            ));
-        }
+        self.check_save_size(bytes.len())?;
         Ok(bytes)
     }
 
@@ -440,6 +455,7 @@ pub(crate) fn encode_original_commit(
 
 pub(crate) fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
     let plan: Plan = serde_json::from_slice(bytes)?;
+    plan.check_save_size(bytes.len())?;
     valid_operation_id(&plan.operation_id)?;
     if path.file_name().and_then(|n| n.to_str())
         != Some(format!("{}.plan.json", plan.operation_id).as_str())
@@ -851,7 +867,17 @@ impl Core {
         self.validate_resolution_namespace()
     }
     pub(crate) fn read_journal_plan(&self, path: &Path) -> Result<Plan> {
-        let bytes = self.backend.read_bytes(path)?;
+        // File saves start with fileSave. Other transactions can contain many
+        // files and have their own limits. Only inspect the prefix on large
+        // records, using the same guarded handle as the subsequent body read.
+        let bytes = self.backend.read_bytes_checked(path, |file, size| {
+            if size > Plan::SYNC_SAVE_LIMIT as u64
+                && hosted::read_metadata_prefix(file, &[("fileSave", false)], 4096)?.is_some()
+            {
+                return Err(Plan::oversized_save());
+            }
+            Ok(())
+        })?;
         decode_journal_plan(path, &bytes)
     }
     pub(crate) fn read_original_file_save_plan(&self, expected: &Plan) -> Result<Plan> {
@@ -1883,7 +1909,17 @@ mod description_tests {
         let limit = plan.file_save_byte_limit();
         let remaining = limit - plan.encode_for_stage().unwrap().len();
         plan.path.push_str(&"x".repeat(remaining));
-        assert_eq!(plan.encode_for_stage().unwrap().len(), limit);
+        let mut bytes = plan.encode_for_stage().unwrap();
+        assert_eq!(bytes.len(), limit);
+        bytes.push(b' ');
+        let path = format!("{}.plan.json", plan.operation_id);
+        assert_eq!(
+            decode_journal_plan(Path::new(&path), &bytes)
+                .err()
+                .unwrap()
+                .code,
+            "budget"
+        );
         plan.path.push('x');
         assert_eq!(plan.encode_for_stage().unwrap_err().code, "budget");
     }

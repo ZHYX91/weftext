@@ -255,7 +255,8 @@ mod tests {
         save(&mut core, &note, &fresh(), &large, 1).unwrap();
         let current = core.reopen_local_session(&note.session_id).unwrap();
         let id = fresh();
-        save(&mut core, &current, &id, "末", 2).unwrap();
+        let outcome = save(&mut core, &current, &id, "末", 2).unwrap();
+        assert!(outcome.recovery_issue.is_none());
         let plan = &core.operations[&id];
         let outbox = plan.sync_publication.as_ref().unwrap();
         assert_eq!(outbox.blobs.get(&hash(&plan.after)), Some(&plan.after));
@@ -280,12 +281,9 @@ mod tests {
         assert_eq!(restored.source, format!("{}\n末\n", current.source));
 
         // A qualified sync record still has a finite body budget.
-        fs::OpenOptions::new()
-            .write(true)
-            .open(original)
-            .unwrap()
-            .set_len((12 * MAX_SOURCE_BYTES + 65537) as u64)
-            .unwrap();
+        let mut padded = fs::read(&original).unwrap();
+        padded.resize(12 * MAX_SOURCE_BYTES + 65537, b' ');
+        fs::write(&original, &padded).unwrap();
         assert_eq!(
             reopened
                 .managed_note_save_candidates(&root, path, &owner, Some(&id))
@@ -293,6 +291,9 @@ mod tests {
                 .code,
             "budget"
         );
+        drop(reopened);
+        assert_eq!(Core::new(&data).err().unwrap().code, "budget");
+        assert_eq!(fs::read(original).unwrap(), padded);
     }
 
     #[test]
