@@ -433,6 +433,31 @@ fn inline_link_boundaries_preserve_adjacent_markup_and_query_binding() {
 }
 
 #[test]
+fn visual_link_keeps_whole_certified_paragraph_breaks() {
+    for gap in ["\n\n", "\r\n\r\n"] {
+        let source = format!("前甲{gap}乙后");
+        let from = "前".len();
+        let to = source.find('后').unwrap();
+        let link = |start, end| {
+            run(
+                &source,
+                EditIntent::SetLink {
+                    range: link_range(&source, start, end),
+                    target: "B".into(),
+                    text: None,
+                },
+            )
+        };
+        let edit = link(from, to).unwrap();
+        assert_eq!(edit.source, format!("前#link(\"B\")[甲{gap}乙]后"));
+        assert_eq!(edit.patches.len(), 1);
+        let inside = "前甲".len() + gap.len() / 2;
+        assert!(link(from, inside).is_err());
+        assert!(link(inside, to).is_err());
+    }
+}
+
+#[test]
 fn wrapping_plain_labels_does_not_create_headings_or_lists() {
     for (label, escaped) in [
         ("= 价格", r"\= 价格"),

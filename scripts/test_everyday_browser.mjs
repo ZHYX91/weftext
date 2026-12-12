@@ -199,6 +199,47 @@ try{
   await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(draftA);
   assert.equal(await readOwnedFile(a.path),originalA);
   pass('A delayed native link result cannot overwrite text entered after dialog dismissal. One Undo removes only the later typing.');
+  {
+    const paragraphs='甲\n\n乙', prefix=draftA+'\n\n= 跨段链接\n\n';
+    const before=prefix+paragraphs, expected=prefix+'#link("../TEST-B/TEST-B.typ")['+paragraphs+']';
+    const mapped=page.waitForResponse(r=>r.url().endsWith('/api/editor-map')&&r.request().postDataJSON().source===before&&r.ok());
+    await sourceElement().press('Control+End');
+    await page.keyboard.insertText(before.slice(draftA.length));
+    await expectSource(before);
+    const regions=(await (await mapped).json()).literalRegions.filter(region=>region.range.utf16From===prefix.length);
+    assert.equal(regions.length,1);
+    const region=regions[0];
+    assert.equal(region.role,'body');
+    assert.equal(region.range.writable,true);
+    assert.equal(region.range.raw,paragraphs);
+    assert.equal(region.text,paragraphs);
+    assert.deepEqual(region.paragraphBreaks.map(breakRange=>breakRange.raw),['\n\n']);
+    await viewMode('可视编辑');
+    const panel=await ribbonTab('插入');
+    const body=page.locator('.mode-write textarea.literal-input[data-source-from="'+prefix.length+'"]');
+    assert.equal(await body.inputValue(),paragraphs);
+    await body.press('Control+a');
+    assert.equal(await body.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),paragraphs);
+    await click('链接',panel);
+    assert.equal(await display.inputValue(),paragraphs);
+    await linkDialog.locator('select.link-targets').selectOption(b.path);
+    const edited=page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.kind==='setLink');
+    await click('插入',linkDialog);
+    const reply=await edited, intent=reply.request().postDataJSON().intent;
+    assert.deepEqual(intent,{kind:'setLink',range:region.range,target:'../TEST-B/TEST-B.typ'});
+    result.paragraphLink={status:reply.status(),intent};
+    assert.equal(reply.status(),200);
+    assert.equal((await reply.json()).source,expected);
+    await viewMode('源码');
+    await expectSource(expected);
+    const link=page.locator('.preview-pane a').filter({hasText:'甲乙'});
+    await link.waitFor();
+    assert.deepEqual(await link.locator('p').allTextContents(),['甲','乙']);
+    await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(before);
+    await page.keyboard.press('Control+z');await expectSource(draftA);
+    assert.equal(await readOwnedFile(a.path),originalA);
+    pass('One visual selection links two body paragraphs without rewriting the label. Preview keeps both paragraphs and Undo removes just the link.');
+  }
   async function visualLabel(input,replace,text){
     const panel=await ribbonTab('插入');
     await input.press('Control+Home');

@@ -2438,8 +2438,29 @@ fn inline_edit(
             weftext_messages::UiMessage::error_engine_editor_format_crosses_uncertified_content(),
         ))
     }
+    // A visual body field can span several paragraphs. Only carry a
+    // complete separator when the same writable region owns both ends.
+    let link_region = map.literal_regions.iter().find(|region| {
+        selected_kind == "link"
+            && region.range.writable
+            && region.range.from <= range.from
+            && range.to <= region.range.to
+    });
     let mut parts = Parts::default();
     for child in &children[first..=last] {
+        if child.kind() == SyntaxKind::Parbreak
+            && range.from <= child.range().start
+            && child.range().end <= range.to
+            && link_region.is_some_and(|region| {
+                region
+                    .paragraph_breaks
+                    .iter()
+                    .any(|separator| (separator.from..separator.to) == child.range())
+            })
+        {
+            parts.middle.push_str(&source[child.range()]);
+            continue;
+        }
         let part = split(child, source, &parsed, range)?;
         parts.left.push_str(&part.left);
         parts.middle.push_str(&part.middle);
