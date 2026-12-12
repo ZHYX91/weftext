@@ -32,6 +32,8 @@ static const gchar script[] =
     "while (!(projection = document.querySelector('.flow-document.reading-appearance'))?.textContent.includes(marker)"
     "       && performance.now() < limit) await new Promise(resolve => setTimeout(resolve, 80));\n"
     "require(projection?.textContent.includes(marker) && !projection.querySelector('[contenteditable=true]'), 'rendered-read-only-document');\n"
+    "const styles = [...document.querySelectorAll('link[rel=stylesheet]')];\n"
+    "require(styles.length && styles.every(link => link.sheet && !link.sheet.disabled), 'bundled-stylesheets');\n"
     "const boot = await call('capabilities');\n"
     "const initial = boot.body.initialDocument;\n"
     "require(boot.status === 200 && initial?.source.includes(marker) && boot.body.capabilities.ordinaryFiles === false, 'enrolled-initial-note');\n"

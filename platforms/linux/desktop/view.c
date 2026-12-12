@@ -309,6 +309,9 @@ static void serve_asset(WebKitURISchemeRequest *request, gpointer opaque)
     g_autoptr(GInputStream) stream = g_memory_input_stream_new_from_data(bytes.data, (gssize)bytes.len, NULL);
     g_autoptr(WebKitURISchemeResponse) response = webkit_uri_scheme_response_new(stream, (gint64)bytes.len);
     SoupMessageHeaders *headers = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
+    /* WebKit's nosniff stylesheet check reads the HTTP field independently
+     * of the scheme response MIME metadata. Both come from NativeAssetPack. */
+    soup_message_headers_append(headers, "Content-Type", mime);
     soup_message_headers_append(headers, "Content-Security-Policy", csp);
     soup_message_headers_append(headers, "X-Content-Type-Options", "nosniff");
     soup_message_headers_append(headers, "Cache-Control", "no-store");
