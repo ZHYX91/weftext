@@ -638,6 +638,52 @@ test("blur captures a pointer-only caret and ignores a delayed select on the ret
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("a failed follow-up edit leaves the newest complete proposal after ordinary rebinding", async () => {
+  let complete!: (value: WritingResult) => void;
+  const { editor, controller, recoveries, calls } = harness("甲", async request => {
+    if (request.source === "甲") return new Promise<WritingResult>(resolve => { complete = resolve; });
+    throw new Error("second edit failed");
+  });
+  try {
+    editor.observe(event => { if (event.kind === "source") recoveries.push(controller.recoverySource() ?? editor.source); });
+    const range = controller.map!.literalRegions[0].range;
+    controller.stageLiteral(range, "甲", "甲乙");
+    const first = controller.flush();
+    controller.stageLiteral(range, "甲", "甲乙丙");
+    complete(result("甲", 0, 1, "甲乙"));
+    await assert.rejects(first, /second edit failed/);
+    assert.equal(calls.length, 2);
+    assert.equal(editor.source, "甲乙");
+    assert.equal(recoveries.at(-1), "甲乙丙");
+    assert.equal(controller.recoverySource(), "甲乙丙");
+  } finally { controller.dispose(); }
+});
+
+test("a late paragraph reply cannot retire a writer during a new composition", async () => {
+  let complete!: (value: WritingResult) => void;
+  const fixture = textareaFixture(), { editor, controller } = harness("甲", () => new Promise(resolve => { complete = resolve; }));
+  try {
+    const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+    input.type("甲\n\n");
+    const first = controller.flush();
+    input.dispatchEvent(new Event("compositionstart"));
+    const reply = result("甲", 1, 1, "\n\n");
+    reply.map = map(reply.source, 0, 1, "甲");
+    complete(reply);
+    await assert.rejects(first, { message: uiTextValue(message("writingState.compositionPendingTextRetained")) });
+    assert.equal(controller.state.composing, true);
+    assert.equal(fixture.documentState.activeElement, input);
+    assert.equal(editor.source, "甲");
+    input.type("甲\n\n乙");
+    input.dispatchEvent(new Event("compositionend"));
+    const settled = controller.flush();
+    complete(result("甲", 1, 1, "\n\n乙"));
+    await settled;
+    assert.equal(editor.source, "甲\n\n乙");
+    assert.equal(controller.state.pending, false);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("a retiring paragraph writer uses only the final proven caret, including a move after command preparation starts", async () => {
   for (const [from, to, expected] of [[0, 1, "甲"], [1, 2, "乙"], [3, 3, null], [4, 4, ""]] as const) {
     let complete!: (value: WritingResult) => void;

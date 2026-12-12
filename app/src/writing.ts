@@ -1273,6 +1273,10 @@ export class WritingController {
                 // Match a fresh native slot by its exact replacement interval. Equal
                 // text elsewhere (e.g. two table cells) is never a targeting fallback.
                 const patches = validateWritingResult(basis.source, result);
+                // An edit reply is a proposal. Do not retire or rebind the IME's
+                // live field. Composition end will submit the current text.
+                if (this.state.composing)
+                    throw new UiError(uiMessage("writingState.compositionPendingTextRetained"));
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
@@ -1337,6 +1341,12 @@ export class WritingController {
                 active.basis = this.currentMap()!;
                 active.region = next[0];
                 active.append = false;
+                // The editor change listener persisted the intermediate source
+                // before the active region could be rebound to the new map.
+                if (active.text !== active.acceptedText) {
+                    const recovery = this.recoverySource();
+                    if (recovery != null) this.host.onPendingSource?.(recovery);
+                }
                 for (const binding of this.bindings)
                     if (binding.input === active.input) {
                         binding.region = next[0];
