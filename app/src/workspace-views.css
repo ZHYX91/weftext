@@ -26,7 +26,7 @@
 .workspace-nodes-view { padding: 6px 8px; gap: 5px; }
 .node-browser-toolbar, .node-browser-path { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex-shrink: 0; }
 .node-browser-path { font-size: 12px; overflow-wrap: anywhere; }
-.node-browser-filter { width: 100%; min-height: 30px; border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; background: #fff; font-size: 12px; }
+.node-browser-filter { width: 100%; min-height: 30px; border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; background: var(--surface); font-size: 12px; }
 .workspace-nodes-view > .node-contents { flex: 1; min-height: 0; overflow: auto; }
 .workspace-outline-view > .text-button { align-self: flex-start; flex-shrink: 0; margin: 3px 6px; }
 .workspace-extension-view { padding: 12px; color: var(--muted); font-size: 13px; line-height: 1.7; }
@@ -43,10 +43,10 @@
 }
 .query-source-matches summary { cursor: pointer; }
 .query-source-hit { display: block; width: 100%; text-align: start; padding: .4em; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; background: transparent; border: 0; cursor: pointer; }
-.query-source-hit mark { color: inherit; background: color-mix(in srgb, var(--accent, #39805a) 23%, transparent); }
+.query-source-hit mark { color: inherit; background: color-mix(in srgb, var(--accent) 23%, transparent); }
 
 .home-inbox-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
-.home-inbox { box-sizing: border-box; inline-size: min(42rem, 94vw); max-block-size: 85vh; overflow: auto; padding: 1.25rem; color: var(--text); background: var(--panel, white); border: 1px solid var(--line); border-radius: .5rem; }
+.home-inbox { box-sizing: border-box; inline-size: min(42rem, 94vw); max-block-size: 85vh; overflow: auto; padding: 1.25rem; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; }
 .home-inbox h2 { margin-block-start: 0; }
 .home-inbox-items { padding: 0; list-style: none; }
 .home-inbox-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

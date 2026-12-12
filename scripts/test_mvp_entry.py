@@ -278,6 +278,7 @@ class EntrySelection(unittest.TestCase):
                 ['selected-node', 'scripts/test_source_composition_browser.mjs', str(report / 'source-composition')],
                 ['selected-node', 'scripts/test_source_history_browser.mjs', str(report / 'source-history')],
                 ['selected-node', 'scripts/test_work_panel_browser.mjs', str(report / 'work-panel')],
+                ['selected-node', 'scripts/test_system_theme_browser.mjs', str(report / 'system-theme')],
                 ['selected-node', 'scripts/test_query_controls_browser.mjs', str(report / 'query-controls')],
                 ['selected-node', 'scripts/test_ui_locale_components_browser.mjs', str(report / 'locale-components')],
                 ['selected-node', 'scripts/test_recognition_browser.mjs', str(report / 'recognition')],

@@ -17,6 +17,8 @@ Weftext is a knowledge and writing tool built around **native Typst (`.typ`) aut
 - Inspect links and structure, hierarchical tags, relationship graphs, read-only heading structure and media thumbnails within the separately verified candidate scope; newer capabilities still need whole-candidate checks.
 - Preview and confirm save, structural and Office output operations with original-request recovery. Initial material recognition needs a separately installed local runtime, and uncertain results must not be presented as complete.
 
+The interface follows the system light or dark preference. Switching appearance leaves the Typst source and export styles unchanged. In narrow windows, sidebars open on demand and close when you open a note. Widening the window restores the previous sidebar layout.
+
 ## Current scope and maturity
 
 | Stage | Evidence and boundary |

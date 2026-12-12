@@ -2,10 +2,10 @@
  * TypeScript owns panel.hidden and aria-selected/expanded; CSS never infers
  * which command panel is active from the document or the current view mode. */
 .workspace-ribbon {
-  --workspace-chrome-line: var(--line, #dce3dd);
-  --workspace-chrome-accent: var(--accent, #487c6e);
-  --workspace-chrome-ink: #303b36;
-  --workspace-chrome-muted: #526358;
+  --workspace-chrome-line: var(--line);
+  --workspace-chrome-accent: var(--accent);
+  --workspace-chrome-ink: var(--text);
+  --workspace-chrome-muted: var(--muted);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
@@ -18,7 +18,7 @@
   padding: 0;
   gap: 0;
   border-block-end: 1px solid var(--workspace-chrome-line);
-  background: #f7f9f5;
+  background: var(--canvas);
   color: var(--workspace-chrome-ink);
   font: inherit;
   font-size: 13px;
@@ -64,13 +64,13 @@
 
 .workspace-ribbon-tabs > [role="tab"]:hover,
 .workspace-ribbon-toggle:hover {
-  background: #eaf0e9;
+  background: var(--hover);
   color: var(--workspace-chrome-ink);
 }
 
 .workspace-ribbon-tabs > [role="tab"][aria-selected="true"] {
   border-block-end-color: var(--workspace-chrome-accent);
-  background: #fff;
+  background: var(--surface);
   color: var(--workspace-chrome-ink);
   font-weight: 600;
 }
@@ -98,7 +98,7 @@
   margin: 0;
   padding: 8px;
   border-block-start: 1px solid var(--workspace-chrome-line);
-  background: #fff;
+  background: var(--surface);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
@@ -150,20 +150,20 @@
   padding: 6px 9px;
   border: 1px solid var(--workspace-chrome-line);
   border-radius: 5px;
-  background: #fff;
+  background: var(--surface);
   color: var(--workspace-chrome-ink);
   white-space: nowrap;
   cursor: pointer;
 }
 
 .workspace-ribbon-group-content > button:hover:not(:disabled) {
-  background: #edf3eb;
+  background: var(--subtle);
   border-color: var(--workspace-chrome-accent);
 }
 
 .workspace-ribbon-group-content > button[aria-pressed="true"] {
   border-color: var(--workspace-chrome-accent);
-  background: #e5eee4;
+  background: var(--hover);
 }
 
 .workspace-ribbon :is(button, input, select):disabled {
@@ -182,7 +182,7 @@
 }
 
 /* Collapsing changes chrome only; each retained panel's hidden flag is set by TS. */
-.workspace-ribbon[data-collapsed="true"] { background: #f7f9f5; }
+.workspace-ribbon[data-collapsed="true"] { background: var(--canvas); }
 
 .workspace-document-header {
   display: flex;
@@ -194,8 +194,8 @@
   min-inline-size: 0;
   max-inline-size: 100%;
   padding: 10px 16px;
-  border-block-end: 1px solid var(--line, #dce3dd);
-  background: #fff;
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
   font-size: 13px;
 }
 
@@ -235,8 +235,8 @@
   min-inline-size: 0;
   max-inline-size: 100%;
   padding: 4px 8px;
-  border-block-end: 1px solid var(--line, #dce3dd);
-  background: #f1f5ef;
+  border-block-end: 1px solid var(--line);
+  background: var(--subtle);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
@@ -252,7 +252,7 @@
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: #526358;
+  color: var(--muted);
   font: inherit;
   font-size: 13px;
   line-height: 1.4;
@@ -264,9 +264,9 @@
 }
 
 .workspace-document-tabs > button:is([aria-selected="true"], [aria-current="page"]) {
-  border-color: var(--accent, #487c6e);
-  background: #fff;
-  color: #303b36;
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .workspace-ribbon :is(button, a, input, select, summary):focus-visible,
@@ -275,7 +275,7 @@
 .workspace-document-actions :is(button, a, input, select):focus-visible,
 .workspace-document-tools :is(button, a, input, select):focus-visible,
 .workspace-settings-host :is(button, a, input, select):focus-visible {
-  outline: 2px solid var(--accent, #487c6e);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

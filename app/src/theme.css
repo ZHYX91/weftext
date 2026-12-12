@@ -1,0 +1,80 @@
+/* Personal screen colors only. The author source and generated pages never use this palette. */
+:root {
+  color-scheme: light;
+  --canvas: #f7f9f5;
+  --surface: #fff;
+  --subtle: #eff3ed;
+  --hover: #e5eee4;
+  --accent-soft: #d7e9dd;
+  --text: #273830;
+  --muted: #506156;
+  --accent: #24634f;
+  --accent-dark: #194d3d;
+  --on-accent: #fff;
+  --line: #d7dfd6;
+  --control-line: #7b8d81;
+  --focus: #166457;
+  --danger: #97392d;
+  --danger-soft: #fceae7;
+  --warning: #795020;
+  --warning-soft: #fff2dd;
+  --keyword: #704e93;
+  --selection: #c5e2d8;
+  --active-line: #527b6a0d;
+  color: var(--text);
+  background: var(--canvas);
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #151c19;
+    --surface: #1d2622;
+    --subtle: #25312b;
+    --hover: #304139;
+    --accent-soft: #304d41;
+    --text: #edf4ef;
+    --muted: #bdcfc4;
+    --accent: #93dfc1;
+    --accent-dark: #b4eed7;
+    --on-accent: #102e23;
+    --line: #41534a;
+    --control-line: #829c8e;
+    --focus: #8fdfca;
+    --danger: #ffb3a8;
+    --danger-soft: #492a28;
+    --warning: #f7cd92;
+    --warning-soft: #423520;
+    --keyword: #d9bdf4;
+    --selection: #34564c;
+    --active-line: #b4eed70b;
+  }
+}
+
+/* Embedded output and media retain their own colors, including external SVGs
+   whose media queries inherit a scheme from the embedding element. */
+img, .paged-viewer, .media-pdf-fallback, .recognition-original canvas, .hosted-canvas #render {
+  color-scheme: light;
+}
+
+/* Native selections use the UA's accessible colors. CodeMirror draws its own. */
+:root .cm-editor .cm-panels,
+:root .cm-editor .cm-tooltip {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--line);
+}
+:root .cm-editor .cm-button,
+:root .cm-editor .cm-textfield {
+  color: var(--text);
+  background: var(--subtle);
+  border-color: var(--control-line);
+}
+:root .cm-editor .cm-button:hover { background: var(--hover); }
+:root .cm-editor .cm-searchMatch { background: var(--warning-soft); color: var(--warning); }
+:root .cm-editor .cm-searchMatch.cm-searchMatch-selected { outline: 2px solid var(--warning); }
+:root .cm-editor .cm-selectionMatch { background: var(--accent-soft); }
+:root .cm-editor .cm-cursor, :root .cm-editor .cm-dropCursor { border-left-color: var(--accent); }
+@media (forced-colors: active) {
+  :root { --selection: Highlight; --focus: Highlight; --accent: LinkText; }
+}

@@ -74,6 +74,7 @@ CHECKS = (
     BrowserCheck('test_work_panel_app_browser.mjs', GATE),
     BrowserCheck('test_work_panel_browser.mjs', GATE, report_directory='work-panel'),
     BrowserCheck('test_narrow_inspector_reader_browser.mjs', GATE),
+    BrowserCheck('test_system_theme_browser.mjs', GATE, report_directory='system-theme'),
     BrowserCheck('test_source_search_pattern_browser.mjs', GATE),
     BrowserCheck('test_query_controls_browser.mjs', GATE, report_directory='query-controls'),
     BrowserCheck('test_ui_locale_components_browser.mjs', GATE, report_directory='locale-components'),
