@@ -149,6 +149,12 @@ try {
     await page.locator('#personal-inputs [role=alert]').filter({ hasText: '还不能确认这些文字已保留。请先复制需要的文字，再重试。' }).waitFor();
     assert.ok(await page.evaluate(() => window.personalInputWriteAborts > 0));
     assert.deepEqual(await personalInputSnapshot(page), original);
+    assert.equal(await page.locator('#save').isDisabled(), true);
+    await page.evaluate(() => window.resumePersonalInputWrites());
+    await page.locator('#personal-inputs').getByRole('button', { name: '重试', exact: true }).click();
+    await page.locator('#personal-inputs [role=alert]').waitFor({ state: 'detached' });
+    await assertOnlyOwn(page, marker, secret);
+    await page.locator('#save:enabled').waitFor({ state: 'attached' });
     result.cases.push('actual IndexedDB transaction abort preserves the original committed snapshot and latest pure input in memory across authorization clearing, with explicit unpersisted status'); await context.close();
   }
   {

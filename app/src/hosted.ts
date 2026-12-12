@@ -1226,7 +1226,7 @@ function controls() {
         button.disabled = busy;
     try {
         const audience = personalAudience();
-        el("personal-input-recovery").hidden = !audience || !personalInputs.list(audience).length;
+        el("personal-input-recovery").hidden = !audience || (!personalInputs.list(audience).length && !personalInputs.notice(audience));
     }
     catch {
         el("personal-input-recovery").hidden = !personalAudience();
@@ -1270,14 +1270,20 @@ function showPersonalInputs(): void {
     panel.hidden = false;
     if (personalInputList.parentElement !== panel)
         panel.replaceChildren(personalInputList, personalCopyMount);
+    const epoch = authorizationEpoch, credential = token;
+    const current = () => personalAudience() === audience && authorizationEpoch === epoch && token === credential;
     renderPersonalInputs(personalInputList, personalInputs, audience, {
+        retry: async () => {
+            if (!current()) throw new UiError(uiMessage("hostedShell.recoveryAccountOrAuthorizationChanged"));
+            await observePersonalWrite(personalInputs.retry(audience), audience);
+        },
         restore: record => restorePersonalInput(record, audience), operation: record => recoverPersonalOperation(record, audience),
         editCopy: record => editPersonalCopy(record, audience),
         editingCopy: record => personalCopyEditor?.audience === audience && personalCopyEditor.record.id === record.id,
         producers: () => personalControls.inspect().producers.filter(producer => producer.audience === audience),
         discardProducer: producer => discardRetiredPersonalProducer(producer, audience),
         changed: () => {
-            if (personalAudience() === audience) {
+            if (current()) {
                 controls();
                 showPersonalInputs();
             }

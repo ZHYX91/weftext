@@ -136,6 +136,34 @@ test("a CAS conflict with an unreadable remote cut keeps the remote original and
   assert.equal(recovery.pending(), true);
 });
 
+test("the panel retries only failed writes, including an empty cut, without losing later input", async () => {
+  const backend = new Backend(), recovery = await open(backend), document = new TestDocument(), host = document.createElement("section");
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: document });
+  try {
+    let changed = 0;
+    const render = () => renderPersonalInputs(host as unknown as HTMLElement, recovery, audience, {
+      retry: async () => { await recovery.retry(audience); }, changed() { changed++; },
+      restore: async () => {}, operation: async () => {}, editCopy: async () => {}, editingCopy: () => false,
+      producers: () => [], discardProducer: async () => {},
+    });
+    backend.fail = true;
+    await assert.rejects(recovery.update(audience, []));
+    render();
+    const button = host.find("button", uiTextValue(message("common.retry")));
+    await button.onclick!();
+    assert.equal(changed, 0); assert.equal(button.disabled, false);
+    await assert.rejects(recovery.update(audience, [record("new input")]));
+    backend.fail = false;
+    await button.onclick!();
+    assert.equal(changed, 1);
+    assert.equal(recovery.notice(audience), undefined);
+    assert.equal(personalInputText((await open(backend)).list(audience)[0]), "new input");
+    render();
+    assert.throws(() => host.find("button", uiTextValue(message("common.retry"))));
+  } finally { if (descriptor) Object.defineProperty(globalThis, "document", descriptor); else Reflect.deleteProperty(globalThis, "document"); }
+});
+
 test("an unresolved save cannot be replaced or removed and retains an explicit recovery action", async () => {
   const backend = new Backend(), recovery = await open(backend), document = new TestDocument(), host = document.createElement("section");
   await recovery.update(audience, [{ ...record("original input"), pending: { operationId: "original", resource: "Alias", status: "unresolved" } }]);
@@ -150,7 +178,7 @@ test("an unresolved save cannot be replaced or removed and retains an explicit r
   assert.deepEqual(backend.data, original);
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "document"); Object.defineProperty(globalThis, "document", { configurable: true, value: document });
   try {
-    renderPersonalInputs(host as unknown as HTMLElement, recovery, audience, { restore: async () => { throw new Error("unexpected restore"); }, operation: async () => { throw new Error("unexpected operation"); }, editCopy: async () => { throw new Error("unexpected copy editing"); }, editingCopy: () => false, producers: () => [], discardProducer: async () => {}, changed() {} });
+    renderPersonalInputs(host as unknown as HTMLElement, recovery, audience, { retry: async () => { throw new Error("unexpected retry"); }, restore: async () => { throw new Error("unexpected restore"); }, operation: async () => { throw new Error("unexpected operation"); }, editCopy: async () => { throw new Error("unexpected copy editing"); }, editingCopy: () => false, producers: () => [], discardProducer: async () => {}, changed() {} });
     assert.equal(host.find("textarea").value, "original input");
     assert.equal(host.find("button", uiTextValue(message("personalInput.copyText"))).disabled, false);
     assert.equal(host.find("button", uiTextValue(message("personalInput.resolveOriginalSave"))).disabled, false);

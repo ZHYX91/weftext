@@ -31,6 +31,7 @@ export async function abortPersonalInputWrites(page) {
   await page.evaluate(() => {
     const original = IDBDatabase.prototype.transaction;
     window.personalInputWriteAborts = 0;
+    window.resumePersonalInputWrites = () => { IDBDatabase.prototype.transaction = original; };
     IDBDatabase.prototype.transaction = function (...args) {
       const transaction = original.apply(this, args);
       if (this.name === 'weftext-personal-input' && args[1] === 'readwrite') {

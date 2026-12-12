@@ -21,6 +21,7 @@ function showActionError(status: HTMLElement, details: HTMLElement, error: unkno
 }
 
 export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputRecovery, audience: string, actions: {
+    retry(): Promise<void>;
     restore(record: PersonalInputRecord): Promise<void>;
     editCopy(record: PersonalInputRecord): Promise<void>;
     editingCopy(record: PersonalInputRecord): boolean;
@@ -43,6 +44,23 @@ export function renderPersonalInputs(host: HTMLElement, recovery: PersonalInputR
         warning.setAttribute("role", "alert");
         host.append(warning);
         appendDetails(host, () => notice.error.message);
+        if (notice.kind === "write") {
+            const retry = document.createElement("button"), details = document.createElement("div");
+            retry.type = "button";
+            setUiText(retry, uiMessage("common.retry"));
+            retry.onclick = async () => {
+                retry.disabled = true;
+                try {
+                    await actions.retry();
+                    actions.changed();
+                } catch (error) {
+                    showActionError(warning, details, error);
+                } finally {
+                    retry.disabled = false;
+                }
+            };
+            host.append(retry, details);
+        }
     }
     for (const record of recovery.list(audience)) {
         const row = document.createElement("section"), input = document.createElement("textarea"), status = document.createElement("p"), details = document.createElement("div");
