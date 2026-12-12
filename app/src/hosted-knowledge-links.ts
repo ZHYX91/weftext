@@ -304,9 +304,10 @@ export class HostedKnowledgeLinks {
         if (this.busy || this.sourcePreview) return;
         const version = ++this.navigationVersion;
         let activation = this.owner.activation?.(), epoch = this.epoch, context = this.captured;
+        const originCurrent = this.owner.captureLocation();
         let locationCurrent: (() => boolean) | undefined;
         const current = () => version === this.navigationVersion && !activation?.aborted && !!context && this.accepts(context, epoch)
-            && (!locationCurrent || locationCurrent());
+            && (locationCurrent ?? originCurrent)();
         const failed = (message: UiText, onlyOpen = false) => {
             if (!current()) return;
             if (locationCurrent) {
@@ -319,8 +320,7 @@ export class HostedKnowledgeLinks {
             this.message.scrollIntoView({ block: "nearest" });
         };
         try {
-            const originCurrent = this.owner.captureLocation();
-            if (!await this.panelAudience() || !current() || !originCurrent()) return;
+            if (!await this.panelAudience() || !current()) return;
             await this.owner.navigate(reference, { current, failed, opened: () => {
                 // Installation itself can dismiss the narrow overlay. Follow-up
                 // selection belongs only to the resulting document and panel.

@@ -36,6 +36,29 @@ const retiredPages=new WeakSet();
 let observationPhase='ordinary-tasks';const requestPhases=new WeakMap();
 const observations=new Set(),cancelledRuns=new Set();
 const inFlight=new Set(), intentionalLoss=new WeakSet();
+const hostedRequests = new WeakMap(), hostedAttempts = result.hostedAttempts = [];
+let sequence = 0;
+function verifyHostedAttempts() {
+  for (const attempt of hostedAttempts) {
+    const {route,status,code} = attempt;
+    if (route === '/api/hosted/close' || !(status === 429 && code === 'busy' ||
+        status === 410 && code === 'sessionExpired' || status === 409 && code === 'stale_draft')) continue;
+    const proof = hostedAttempts.find(next => {
+      if (next.session !== attempt.session || next.start <= attempt.start) return false;
+      if (next.route === '/api/hosted/close') {
+        if (next.closed) return next.start < attempt.end;
+        // The policy commit invalidates the active session before the UI can
+        // release it. Require both the overlap and its exact expired receipt.
+        return status === 410 && attempt.start < result.revocation.end && attempt.end > result.revocation.start &&
+          next.start > result.revocation.start && next.status === 410 && next.code === 'sessionExpired';
+      }
+      if (status === 410 || !next.rendered || next.route !== route) return false;
+      return next.serial > attempt.serial || next.start > attempt.end && next.input === attempt.input;
+    });
+    assert.ok(proof, 'Unconfirmed hosted response: ' + JSON.stringify(attempt));
+    attempt.proof = proof.start;
+  }
+}
 let lastApiActivity=performance.now();
 async function retire(target) {
   // An empty set between the policy refresh and its follow-up requests is
@@ -53,6 +76,13 @@ function observe(target){
     lastApiActivity=performance.now();
     requestPhases.set(request,observationPhase);
     inFlight.add(request);
+    const route = new URL(request.url()).pathname;
+    if (['/api/hosted/editor/render','/api/hosted/query/embedded/discover','/api/hosted/close'].includes(route)) {
+      const body = request.postDataJSON();
+      const attempt = {route,start:++sequence,session:sha(body.sessionId),serial:body.serial,input:sha(JSON.stringify(body))};
+      hostedRequests.set(request,attempt);
+      hostedAttempts.push(attempt);
+    }
   });
   target.on('requestfinished',request=>{if(inFlight.delete(request))lastApiActivity=performance.now();});
   target.on('requestfailed',request=>{
@@ -67,6 +97,16 @@ function observe(target){
   });
   target.on('pageerror',e=>result.pageErrors.push(String(e)));target.on('response',response=>{
   const observation=(async()=>{try{const route=new URL(response.url()).pathname;if(!route.startsWith('/api/'))return;const body=response.request().postDataJSON();
+  const attempt = hostedRequests.get(response.request());
+  if (attempt) {
+    attempt.end = ++sequence;
+    attempt.status = response.status();
+    const reply = await response.json();
+    if (!response.ok()) attempt.code = reply.error?.code;
+    else if (route === '/api/hosted/close') attempt.closed = reply.closed === true;
+    else if (route === '/api/hosted/editor/render')
+      attempt.rendered = reply.ok === true && reply.serial === body.serial && reply.source === body.source;
+  }
   if(route==='/api/query/cancel' && response.status()===200 && typeof body?.runId==='string'
       && (await response.json())?.status==='cancelled') cancelledRuns.add(body.runId);
   if(response.status()>=400){const event={route,queryRun:response.request().headers()['x-weftext-query-run'],status:response.status(),body:await response.text(),phase:requestPhases.get(response.request())};result.httpErrors.push(event);if(route==='/api/query/embedded/run'){event.requestBasis={sessionId:body?.sessionId,serial:body?.serial,source:body?.source,occurrenceId:body?.occurrenceId};try{event.afterResponseObservation={source:await target.evaluate(()=>document.querySelector('.source-host .cm-content')?.cmTile?.root?.view?.state.doc.toString()??null),meaning:'Post-response DOM observation; this is not the consumer gate execution time.'};}catch(error){event.afterResponseObservation={unavailable:String(error),retired:retiredPages.has(target)||target.isClosed()};}}}if(['/api/render','/api/hosted/editor/render'].includes(route)&&response.ok()){const returned=await response.json();const proof={route,sessionId:body.sessionId,serial:body.serial,source:body.source,returnedSource:returned.source,returnedSerial:returned.serial,ok:returned.ok};result.renders.push(proof);if(returned.source===body.source&&returned.serial===body.serial){const actual=await target.evaluate(hosted=>{const element=document.querySelector(hosted?'#source .cm-content':'.source-host .cm-content');return element?.cmTile?.root?.view?.state.doc.toString()??null;},route.includes('hosted'));proof.matchesCurrentEditor=actual===body.source;if(actual===body.source){if(route.includes('hosted'))latestHosted=body.source;else latestSource=body.source;}}}}catch(error){const retired=retiredPages.has(target)||target.isClosed();const field=retired?'retiredObservations':'observerErrors';(result[field]??=[]).push(String(error));}})();
@@ -606,11 +646,16 @@ try{
   }
   const beforeLimit=await page.locator('#title').innerText();await click('TEST-budget-15',page.locator('#documents'));await until(async()=>(await page.locator('#status').innerText()).includes('16 个正文'));assert.equal(await page.locator('#title').innerText(),beforeLimit);assert.equal(await page.locator('.hosted-document-tabs [role=tab]').count(),16);await click('TEST 甲文档',page.locator('#documents'));await expectSource(hostedDraft,true);pass('The actual 16-session budget refuses the seventeenth new target without losing prior Draft/Undo; returning to an existing session remains available.');
   const readerDoc=await api('/api/hosted/open',{resource:'A'},'reader');const readerBasis={sessionId:readerDoc.sessionId,source:readerDoc.source,serial:1};const readerMap=await api('/api/hosted/editor/map',readerBasis,'reader');assert.ok(readerMap.bodyBlocks.length);assert.ok(readerMap.bodyBlocks.every(block=>!block.range.writable&&!block.body.writable));const refused=await fetch(base+'/api/hosted/editor/edit',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tokens.reader},body:JSON.stringify({...readerBasis,sourceHash:readerMap.sourceHash,intent:{kind:'convertBodyBlock',range:readerMap.bodyBlocks[0].range,target:'heading',level:1}})});assert.equal(refused.status,404);pass('Reader maps disable new body-block writers and a direct forged conversion cannot gain write permission.');
-  const reviewCommands=await ribbonTab('审阅');await click('保存历史',reviewCommands);await page.locator('.hosted-inspector').waitFor({state:'visible'});await page.locator('#history-list').waitFor({state:'visible'});assert.ok((await page.locator('#history-list').innerText()).trim().length>0);const chromeBeforeRevocation={tabs:await page.locator('.hosted-document-tabs [role=tab]').allTextContents(),historyVisible:await page.locator('#history-list').isVisible()};assert.ok(chromeBeforeRevocation.tabs.includes('TEST 甲文档'));observationPhase='policy-revocation';const policy=await api('/api/hosted/admin/policy',undefined,'admin');const users=structuredClone(policy.users);users.alice.grants={};await api('/api/hosted/admin/policy',{expectedGeneration:policy.generation,users},'admin');await click('全部文档');await until(()=>page.locator('#source .cm-content').count().then(count=>count===0));assert.equal(await page.getByRole('navigation',{name:'日常导航与命令'}).getByRole('button',{name:'返回',exact:true}).isDisabled(),true);assert.equal(await page.locator('.hosted-document-tabs [role=tab]').count(),0);assert.equal(await page.locator('.hosted-inspector').isHidden(),true);assert.equal(await page.locator('#history-list').isHidden(),true);assert.equal(await page.locator('#node-reference').inputValue(),'');const protectedSlots=await page.locator('.hosted-panel-slot').allTextContents();for(const original of ['TEST 甲文档','TEST 乙文档','托管草稿😀','甲正文😀'])assert.ok(protectedSlots.every(text=>!text.includes(original)),`Revoked inspector retained ${original}`);result.hostedRevocationChrome={before:chromeBeforeRevocation,remainingDocumentTabs:await page.locator('.hosted-document-tabs [role=tab]').count(),inspectorHidden:await page.locator('.hosted-inspector').isHidden()};await page.screenshot({path:path.join(out,'hosted-revoked.png'),fullPage:true});pass('Policy revocation clears retained editors, navigation history, document-tab titles and protected inspector/menu data.');
+  const reviewCommands=await ribbonTab('审阅');await click('保存历史',reviewCommands);await page.locator('.hosted-inspector').waitFor({state:'visible'});await page.locator('#history-list').waitFor({state:'visible'});assert.ok((await page.locator('#history-list').innerText()).trim().length>0);const chromeBeforeRevocation={tabs:await page.locator('.hosted-document-tabs [role=tab]').allTextContents(),historyVisible:await page.locator('#history-list').isVisible()};assert.ok(chromeBeforeRevocation.tabs.includes('TEST 甲文档'));observationPhase='policy-revocation';const policy=await api('/api/hosted/admin/policy',undefined,'admin');const users=structuredClone(policy.users);users.alice.grants={};
+  result.revocation = {start:++sequence};
+  await api('/api/hosted/admin/policy',{expectedGeneration:policy.generation,users},'admin');
+  result.revocation.end = ++sequence;
+  await click('全部文档');await until(()=>page.locator('#source .cm-content').count().then(count=>count===0));assert.equal(await page.getByRole('navigation',{name:'日常导航与命令'}).getByRole('button',{name:'返回',exact:true}).isDisabled(),true);assert.equal(await page.locator('.hosted-document-tabs [role=tab]').count(),0);assert.equal(await page.locator('.hosted-inspector').isHidden(),true);assert.equal(await page.locator('#history-list').isHidden(),true);assert.equal(await page.locator('#node-reference').inputValue(),'');const protectedSlots=await page.locator('.hosted-panel-slot').allTextContents();for(const original of ['TEST 甲文档','TEST 乙文档','托管草稿😀','甲正文😀'])assert.ok(protectedSlots.every(text=>!text.includes(original)),`Revoked inspector retained ${original}`);result.hostedRevocationChrome={before:chromeBeforeRevocation,remainingDocumentTabs:await page.locator('.hosted-document-tabs [role=tab]').count(),inspectorHidden:await page.locator('.hosted-inspector').isHidden()};await page.screenshot({path:path.join(out,'hosted-revoked.png'),fullPage:true});pass('Policy revocation clears retained editors, navigation history, document-tab titles and protected inspector/menu data.');
   await retire(page);
   assert.deepEqual(result.requestFailures?.map(({route,injected,retired})=>({route,injected,retired})),
     [{route:'/api/query/definition/draft',injected:true,retired:false}]);
   assert.deepEqual(result.retiredObservations??[],[]);
+  verifyHostedAttempts();
   assert.deepEqual((result.resourceFailures??[]).filter(item=>!item.retired),[]);
   result.expectedHttpStates=[];result.unexpectedHttpErrors=[];for(const event of result.httpErrors){let code,explanationKey;try{const error=JSON.parse(event.body).error;code=error?.code;explanationKey=error?.explanation?.key;}catch{}const cancelled=event.route==='/api/query/embedded/run' && event.status===409 &&
     code==='queryCancelled' && explanationKey==='error.api.data.queryCancelled' && cancelledRuns.has(event.queryRun);
