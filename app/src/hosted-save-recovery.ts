@@ -59,6 +59,8 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
             return false;
         if (host.personalInputs().notice(audience)?.kind === "read")
             return true;
+        if (preparedOperationId && state.identity)
+            assertDraftSaveResource(host.sessionStorage, state.identity, state.draft, preparedOperationId, selected.resource);
         const stable = state.stableReference;
         const reference = stable?.resource === selected.resource && stable.sessionId === selected.sessionId ? stable.reference : undefined;
         return host.personalInputs().list(audience).some(record => {

@@ -33,9 +33,20 @@ export function assertDraftSaveResource(storage: Pick<Storage, "length" | "key" 
         const metadata = storage.getItem(key);
         if (metadata === null) throw invalid();
         let draft: HostedDraft;
-        try { draft = parseStrictJson(metadata) as HostedDraft; } catch { throw invalid(); }
-        if (!draft || typeof draft !== "object" || Array.isArray(draft)) throw invalid();
-        check(draft.pending);
+        try {
+            draft = parseStrictJson(metadata) as HostedDraft;
+        } catch {
+            // Keep damaged drafts untouched. A duplicate member can hide an
+            // original operation, including an escaped spelling of its ID.
+            for (const [, key, value] of metadata.matchAll(/("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*")/g)) {
+                let related: boolean;
+                try { related = JSON.parse(key) === "operationId" && JSON.parse(value) === operationId; }
+                catch { continue; }
+                if (related) throw invalid();
+            }
+            continue;
+        }
+        check(draft?.pending);
     }
 }
 

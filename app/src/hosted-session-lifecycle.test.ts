@@ -801,7 +801,7 @@ test("a terminal receipt is persisted for its original actor before notifying on
 test("an alias with duplicate resource members cannot be silently redirected during manual recovery", async () => {
   const f = await personalOperationFixture(), c = f.context, requests: string[] = [];
   const key = "weftext-hosted-draft:space:alice:g0:Shared";
-  const raw = '{"source":"now","baseSource":"base","pending":{"operationId":"save-through-alias","source":"old","resource":"Shared","resource":"Alias-B"}}';
+  const raw = String.raw`{"source":"now","baseSource":"base","pending":{"operationId":"\u0073ave-through-alias","source":"old","resource":"Shared","resource":"Alias-B"}}`;
   f.storage.set(key, raw);
   c.requestJson = async (path: string) => {
     if (path === "me") return c.identity;
@@ -1010,6 +1010,9 @@ test("a personal recovery response cannot settle a newer revision of the same in
 
 test("the actual normal Save consumer advances its confirmed Base while late Y remains the next author input", async () => {
   const f = await fixture(), c = f.context, selected = c.doc;
+  const unrelated = "weftext-hosted-draft:space:alice:g0:Other";
+  const damaged = '{"pending":{"operationId":"unrelated","resource":"A","resource":"B"}}';
+  f.storage.set(unrelated, damaged);
   const baseB = crypto.randomUUID(), savedBase = crypto.randomUUID(), inputX = crypto.randomUUID(), inputY = crypto.randomUUID();
   Object.assign(selected, { sessionId: crypto.randomUUID(), baseId: baseB, source: "B" });
   c.draft = { source: "X", baseSource: "B", basis: { sessionId: selected.sessionId, baseId: selected.baseId }, inputId: inputX };
@@ -1023,6 +1026,7 @@ test("the actual normal Save consumer advances its confirmed Base while late Y r
   const saving = c.save(), wire = await started.promise;
   Object.assign(c.source, { value: "late Y", serial: 2, authorInputId: inputY }); await c.retain();
   committed.resolve({ status: "committed", operationId: wire.operationId, resource: selected.resource, baseId: savedBase }); await saving;
+  assert.equal(f.storage.get(unrelated), damaged);
   assert.equal(c.source.value, "late Y"); assert.equal(c.draft.source, "late Y"); assert.equal(c.draft.baseSource, "X"); assert.equal(c.draft.pending, undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(c.draft.basis)), { sessionId: selected.sessionId, baseId: savedBase }); assert.equal(c.draft.inputId, inputY);
   await c.persistHostedDraft(selected);
