@@ -247,7 +247,7 @@ test("a forged copy clone cannot choose author Restore and a stale copy row only
     assert.equal(f.requests.every(request => request.path === "me"), true);
 }));
 
-for (const change of ["updated", "removed", "pending", "unchanged"]) {
+for (const change of ["updated", "removed", "pending", "unknown alias", "distinct node", "unchanged"]) {
     test("body restore checks a second tab before replay: " + change, () => fixture(async f => {
         const owner = { kind: "body" as const, resource: "Body", reference: "weftext-node://workspace/body" };
         const input = { id: "body-input", owner, baseHash: "a".repeat(64),
@@ -268,18 +268,23 @@ for (const change of ["updated", "removed", "pending", "unchanged"]) {
                 if (change === "removed") await other.remove(audience, selected);
                 if (change === "updated") await other.update(audience, [{ ...input, origin: {
                     ...input.origin, pieces: [{ base: 0, length: 1 }, { text: "XY" }], revision: 2 } }]);
-                if (change === "pending") await other.update(audience, [{ ...input, id: "second-input",
-                    pending: { operationId: "second-save", resource: owner.resource, status: "unresolved" } }]);
+                if (["pending", "unknown alias", "distinct node"].includes(change)) {
+                    const target = change === "pending" ? owner : { kind: "body" as const, resource: "Alias",
+                        ...(change === "distinct node" ? { reference: "weftext-node://workspace/other" } : {}) };
+                    await other.update(audience, [{ ...input, id: "second-input", owner: target,
+                        pending: { operationId: "second-save", resource: target.resource, status: "unresolved" } }]);
+                }
                 return owner;
             },
         });
         const restore = f.context.restorePersonalInput(selected, audience);
-        if (change === "unchanged") await restore;
+        const allowed = change === "unchanged" || change === "distinct node";
+        if (allowed) await restore;
         else await assert.rejects(restore, (error: unknown) => {
             assert.ok(error instanceof UiError);
-            assert.deepEqual(error.spec, change === "pending" ? uiMessage("hostedShell.originalSaveCheckSameId") : uiMessage("personalInput.inputChanged"));
+            assert.deepEqual(error.spec, change === "pending" || change === "unknown alias" ? uiMessage("hostedShell.originalSaveCheckSameId") : uiMessage("personalInput.inputChanged"));
             return true;
         });
-        assert.deepEqual(replays, change === "unchanged" ? ["AX"] : []);
+        assert.deepEqual(replays, allowed ? ["AX"] : []);
     }));
 }

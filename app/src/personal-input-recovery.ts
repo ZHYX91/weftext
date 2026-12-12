@@ -40,6 +40,12 @@ export interface PersonalInputRecord {
   pending?: PersonalPendingOperation;
   sequence: number;
 }
+// Resource aliases cannot exclude a pending save without two distinct stable references.
+export function pendingSaveMayTarget(record: PersonalInputRecord, resource: string, reference?: string): boolean {
+  return record.pending?.status === "unresolved" && (record.owner.kind !== "body" ||
+    !record.owner.reference || !reference || record.owner.reference === reference ||
+    record.owner.resource === resource || record.pending.resource === resource);
+}
 type PersonalInputUpdate = Omit<PersonalInputRecord, "sequence" | "kind">;
 export interface CaptureTransportRaw { fieldId: string; valuePath: readonly ValuePath[]; controlRole: string; text: string; provenance: CaptureRawProvenance }
 export interface CaptureTransportInput {
@@ -287,10 +293,8 @@ export class PersonalInputRecovery {
     const owner = selected.owner;
     if (owner.kind !== "body") throw invalid();
     const stored = await this.storedSelection(audience, selected);
-    const unresolved = (record: PersonalInputRecord) => record.pending?.status === "unresolved" &&
-      (record.pending.resource === resource || record.pending.resource === owner.resource ||
-        record.owner.kind === "body" && (record.owner.resource === resource || record.owner.resource === owner.resource ||
-          !!owner.reference && record.owner.reference === owner.reference));
+    const unresolved = (record: PersonalInputRecord) => pendingSaveMayTarget(record, resource, owner.reference) ||
+      pendingSaveMayTarget(record, owner.resource, owner.reference);
     if (stored.some(unresolved) || this.list(audience).some(unresolved))
       throw new UiError(message("hostedShell.originalSaveCheckSameId"));
   }

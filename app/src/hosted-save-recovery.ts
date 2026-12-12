@@ -2,7 +2,7 @@ import type { HostedEditor } from "./hosted-editor";
 import type { HostedIdentity, HostedJsonRequest } from "./hosted-request-lifecycle";
 import type { HostedDocument, HostedDraft } from "./hosted-state";
 import { assertDraftSaveResource } from "./hosted-draft-cache";
-import type { BrowserProposalAck, PersonalInputRecovery, PersonalInputRecord, PersonalPendingOperation } from "./personal-input-recovery";
+import { pendingSaveMayTarget, type BrowserProposalAck, type PersonalInputRecovery, type PersonalInputRecord, type PersonalPendingOperation } from "./personal-input-recovery";
 import { UiError, errorUiText, message as uiMessage, type UiText } from "./ui-locale";
 
 export type HostedStableReference = { resource: string; sessionId: string; reference: string };
@@ -71,7 +71,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
             // operation remains a barrier, including one recovered after logout.
             if (pending.operationId === preparedOperationId && pending.resource === selected.resource)
                 return false;
-            return record.owner.kind !== "body" || !record.owner.reference || !reference || record.owner.resource === selected.resource || record.owner.reference === reference || pending.resource === selected.resource;
+            return pendingSaveMayTarget(record, selected.resource, reference);
         });
     }
     function observePersonalWrite(write: Promise<BrowserProposalAck>, audience: string): Promise<BrowserProposalAck> {
