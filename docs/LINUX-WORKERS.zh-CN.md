@@ -7,7 +7,7 @@ translation_status: source
 
 # Linux 受控 worker 边界
 
-`weftext-worker-broker` 是单独的管理员启动进程及窄客户端库，只为 Linux 的 `controlledHosted` 服务提供已有 Render / Notes 子进程协议。它不实现第二个 Core、路由器、数据根注册或渲染流水线。普通 `endpointCLI` 仍通过同一已授权服务访问 Core。Linux Desktop、recognition runtime、Office 适配器和整个 v0.7 的可用性均不能由这个机制单独证明。当前源码与局部检查不是安装验收。
+`weftext-worker-broker` 是单独的管理员启动进程及窄客户端库，为 Linux 的 `controlledHosted` 服务提供 Render、Notes 和 DOCX 结构预检的子进程协议。它不实现第二个 Core、路由器、数据根注册或渲染流水线。普通 `endpointCLI` 仍通过同一已授权服务访问 Core。Linux Desktop、OCR 运行时、外部 Office 转换和整个 v0.7 的可用性均不能由这个机制单独证明。当前源码与局部检查不是安装验收。
 
 Core 与 broker 共同使用 `weftext-enrollment` 的唯一 `inspect_enrollment` 验证器。不可由调用者构造的 `ValidatedEnrollment` 给出真实管理员注册、服务与 worker 的实际 UID/GID、根的原生物理身份及配置摘要；broker 不读取设备认证密钥。注册保留管理员新建空根的资格，不能把既有客户端可写树改属后当作新根。服务与 worker 必须是不同的专属非 root 身份；没有同 UID 回退。
 
@@ -43,9 +43,11 @@ let stderr = worker.take_stderr();
 let receipt = worker.wait()?; // 失败路径使用 cancel_and_wait()。
 ```
 
-`WorkerKind::Render` 恰执行 `--render-worker`，`Notes` 恰执行 `--notes-edit-worker`；两者直接进入产品映像的既有内部分派。`Recognition` 返回 typed `Unavailable`，因为尚无管理员批准的 Linux Python/runtime/script 组合。不能请求任意程序、argv、环境、工作目录、URI 或额外描述符。App 的 `compiler_worker::Transport` 按托管实例绑定原 Core 已持有的密封登记，并固定登记路径／身份／摘要；相同路径的新登记不能替换现有绑定。共用 compiler pump 持有输入 96 MiB、stdout 24 MiB、stderr 256 KiB 和并发排空预算，Windows 的实际进程仍由 `owned_process` 约束；broker 的接纳超时最长为 20 秒。
+`WorkerKind::Render` 执行 `--render-worker`，`Notes` 执行 `--notes-edit-worker`，`DocxInspect` 执行 `--docx-inspect-worker`。三者使用同一产品映像及原内部分派。`Recognition` 返回 typed `Unavailable`，因为尚无管理员批准的 Linux Python/runtime/script 组合。不能请求任意程序、argv、环境、工作目录、URI 或额外描述符。App 的 `compiler_worker::Transport` 按托管实例绑定原 Core 已持有的密封登记，并固定登记路径／身份／摘要；相同路径的新登记不能替换现有绑定。共用 compiler pump 持有输入 96 MiB、stdout 24 MiB、stderr 256 KiB 和并发排空预算，Windows 的实际进程仍由 `owned_process` 约束；broker 的接纳超时最长为 20 秒。
 
 传输采用 `AF_UNIX/SOCK_SEQPACKET`，每帧最多 4096 bytes。首帧恰为 `{version,kind,timeoutMs}`，并携带恰三个独立、方向正确的匿名 pipe FD。常规文件、命名 FIFO、重复 pipe、错误方向、截断辅助数据及额外 FD 均拒绝。broker 用 `SO_PEERCRED` 核对真实连接者的服务 UID/GID；客户端核对 root peer。任务接纳后只接受严格 `{version:1,cancel:true}`，不用 PID 或客户端声称的身份来寻址取消。
+
+Hosted DOCX 预检通过原 worker 管道发送最多 16 MiB 的已授权 DOCX 原字节。既有 Rust 读器返回原件 SHA-256 及题注、对象候选。交付前复核用户身份、授权、配置空位和原件摘要。既有受控服务验收核对合成 DOCX 的表格和题注、损坏文件与无权目标的拒绝，以及预检后同一空位再次可用。DOCX 导入准备和提交继续使用现有 Core 事务。模型识别与 OCR 运行时安装另行验收。
 
 ## 原子包含与收尾
 
@@ -61,7 +63,7 @@ daemon 持有内核 pidfd 与该任务 cgroup，自己作为 subreaper。自然�
 
 普通代码检查使用产品仓库入口及 `cargo test -p weftext-worker-broker`。`boundary-probe` 是显式 feature 下的敌对测试 ELF，绝不作为产品 runtime 或安装包交付。`scripts/test_linux_worker_broker.py` 是需显式 `--run-approved` 的真实 Linux root 机制测试，它不安装组件、创建用户、授予 cgroup 或修改系统安全设置。必须先审核具体源码、映像摘要、策略、原注册及专属 `/etc`、`/var/lib`、cgroup 路径，再单独批准部署和测试命令。
 
-机制测试覆盖严格帧、peer 混淆、FD 注入、映像/摘要/祖先错误、进入包含边界后才执行、fork/setsid/孤儿、超时/取消/断开回收、真实 UID/GID/caps/组/NNP、环境和网络、Core 根/密钥 DAC 及额外写 FD 关闭。实际原始日志、源码/产物 SHA256 和未验项归原任务证据；不把这些局部机制测试记作 Linux Desktop、整个产品或 v0.7 验收。部署仍须验证真实 Render / Notes 产品映像、App 唯一适配器及同一受控 Core 消费链。
+机制测试覆盖严格帧、peer 混淆、FD 注入、映像/摘要/祖先错误、进入包含边界后才执行、fork/setsid/孤儿、超时/取消/断开回收、真实 UID/GID/caps/组/NNP、环境和网络、Core 根/密钥 DAC 及额外写 FD 关闭。实际原始日志、源码/产物 SHA256 和未验项归原任务证据；不把这些局部机制测试记作 Linux Desktop、整个产品或 v0.7 验收。部署仍须验证实际产品映像、App 唯一适配器及同一受控 Core 消费链。
 
 `python3 -B scripts/test_linux_worker_broker_harness.py -v` 只检查普通 pipe、poll 和自有 helper 子进程，不启动产品 daemon 或改变 UID。实际部署 harness 的每个 case 共用一个 8 秒绝对截止时间，预留最后 0.5 秒给报告与精确回收；socket、stdin 写入、stdout/stderr 并行排空、result pipe 和 wait 都按剩余时间等待。helper 通过 held pidfd 取消，只有实际 waitpid 状态才记 `clientReaped`。超时、强制收尾、坏报告或未知状态均保留失败/原 bytes，不算 case 完成。合法 service fixture 实际清空五组 capabilities（含 bounding）、附加组并启用 NNP1；root peer 负例保持真实 UID0。daemon 45 秒内无法证明退出时记录 `cleanupUnknown`，保留仍持有自有树的 daemon 供管理员检查。
 

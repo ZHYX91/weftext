@@ -1,0 +1,8 @@
+"OpenProfile" = "打开本机资料库";
+"CloseProfile" = "关闭资料库";
+"OpeningProfile" = "正在打开本机 Weftext 资料库…";
+"ProfileUnavailable" = "无法打开符合要求的本机 Weftext 资料库。";
+"ResourcesUnavailable" = "Weftext 资料库页面无法启动。";
+"ClosingProfile" = "正在关闭本机 Weftext 资料库…";
+"ProfileClosed" = "本机资料库已关闭。";
+"CloseUnconfirmed" = "Weftext 未能确认本机资料库已经关闭。";

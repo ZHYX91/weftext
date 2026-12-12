@@ -7,7 +7,8 @@ license = "AGPL-3.0-or-later"
 [features]
 linked-profile-probe = []
 ios-settled-profile-probe = ["linked-profile-probe", "weftext-app/apple-settled-read"]
-macos-application = ["dep:tokio", "dep:weftext-enrollment", "weftext-app/apple-settled-read"]
+apple-application = ["dep:tokio", "dep:weftext-enrollment", "weftext-app/apple-settled-read"]
+apple-private-author-application = ["apple-application", "weftext-app/apple-private-author-probe"]
 
 [[example]]
 name = "apple-linked-profile-probe"
@@ -19,7 +20,7 @@ required-features = ["linked-profile-probe"]
 serde_json = { workspace = true }
 weftext-app = { path = "../weftext-app" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "time"], optional = true }
 weftext-enrollment = { path = "../weftext-enrollment", optional = true }
 

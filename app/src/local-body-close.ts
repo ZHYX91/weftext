@@ -1,3 +1,4 @@
+import { newUuid } from "./uuid";
 import type { AuthoringAssetsAdapter } from "./authoring-assets-adapter";
 import type { EmbeddedQueryController } from "./embedded-query";
 import type { SourceEditor } from "./editor";
@@ -59,7 +60,7 @@ export class LocalBodyClose<Document extends BodyDocument> implements CloseParti
         const sessionId = doc.session.opened.sessionId;
         let owner = this.owners.get(doc);
         if (!owner || owner.sessionId !== sessionId) {
-            owner = { sessionId, generation: crypto.randomUUID() };
+            owner = { sessionId, generation: newUuid() };
             this.owners.set(doc, owner);
         }
         return {

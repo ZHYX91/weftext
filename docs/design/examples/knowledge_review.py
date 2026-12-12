@@ -1,6 +1,7 @@
 """Create and verify a small knowledge-review library with an existing Weftext CLI."""
 import argparse
 from datetime import date
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -12,9 +13,12 @@ from _hosted_fixture import Server
 
 
 REVIEW_DATE = "2026-12-08"
+FUTURE_DUE_DATE = "2026-12-09"
+LAST_REVIEW_DATE = "2026-11-30"
 DATE_UNAVAILABLE = ("(isAbsent(review_due) || isNull(review_due) || isInvalid(review_due) || "
                     "isUnavailable(review_due) || isInvalid(reviewed_on) || isUnavailable(reviewed_on))")
 NOT_REVIEWED = "(isAbsent(reviewed_on) || isNull(reviewed_on))"
+IS_DUE = "compareTemporal(review_due, asOf) <= 0"
 FIELDS = {"review_owner": "node_ref", "reviewed_on": "date", "review_due": "date"}
 
 
@@ -30,10 +34,17 @@ def plan():
     return {
         "scope": {"directory": "Items", "descendants": True, "lifecycle": "live"},
         "types": ["review_note"],
-        "parameters": [{"name": "asOf", "shape": {"kind": "scalar", "semantic": "date"}}],
-        "where": f"{DATE_UNAVAILABLE} ? true : ({NOT_REVIEWED} ? true : compareTemporal(review_due, asOf) <= 0)",
+        "parameters": [
+            {"name": "asOf", "shape": {"kind": "scalar", "semantic": "date"}},
+            {"name": "includeNormal", "shape": {"kind": "scalar", "semantic": "bool"},
+             "default": native("bool", False)},
+        ],
+        "where": f"{DATE_UNAVAILABLE} ? true : ({NOT_REVIEWED} ? true : (includeNormal || {IS_DUE}))",
         "select": [
-            {"name": "review_state", "expr": f"{DATE_UNAVAILABLE} ? 'date_unavailable' : ({NOT_REVIEWED} ? 'not_reviewed' : 'due')"},
+            {"name": "review_state", "expr": (
+                f"{DATE_UNAVAILABLE} ? 'date_unavailable' : "
+                f"({NOT_REVIEWED} ? 'not_reviewed' : ({IS_DUE} ? 'due' : 'normal'))"
+            )},
             *({"name": field, "expr": field} for field in FIELDS),
         ],
     }
@@ -100,42 +111,81 @@ def run(executable, folder, receipt):
                                             "key": key, "value": value})["source"]
         save(unreviewed, source)
 
-        for name, due in [("DueToday", REVIEW_DATE), ("Overdue", "2026-12-07"), ("Future", "2026-12-09"),
-                          ("MissingDate", None), ("ExplicitlyNoDate", REVIEW_DATE), ("InvalidDate", REVIEW_DATE)]:
-            fields = {"review/review_owner": reviewer, "review/reviewed_on": native("date", "2026-11-30")}
+        for name, due in [("DueToday", REVIEW_DATE), ("Overdue", "2026-12-07"), ("Future", FUTURE_DUE_DATE),
+                          ("MissingDate", None), ("ExplicitlyNoDate", REVIEW_DATE), ("InvalidDate", REVIEW_DATE),
+                          ("InvalidLastReview", REVIEW_DATE)]:
+            fields = {"review/review_owner": reviewer, "review/reviewed_on": native("date", LAST_REVIEW_DATE)}
             if due:
                 fields["review/review_due"] = native("date", due)
             note = capture(name, ["review_note"], fields, items)
-            if name in ("ExplicitlyNoDate", "InvalidDate"):
+            if name in ("ExplicitlyNoDate", "InvalidDate", "InvalidLastReview"):
                 # Deliberately edit only these synthetic sources to exercise diagnostics.
-                authored = date.fromisoformat(due)
+                authored = date.fromisoformat(LAST_REVIEW_DATE if name == "InvalidLastReview" else due)
                 value = f"datetime(year: {authored.year}, month: {authored.month}, day: {authored.day})"
                 assert note["source"].count(value) == 1
                 save(note, note["source"].replace(value, "none" if name == "ExplicitlyNoDate" else '"not-a-date"', 1))
 
-        checklist = capture("ReviewChecklist", [], {}, body="= 资料复核清单\n\n输入要核对的公历日期。\n")
+        checklist = capture("ReviewChecklist", [], {}, body="= 资料复核清单\n\n输入要核对的公历日期。需要查看未到期条目时，启用 includeNormal。\n")
         original = operation()
         proposal = call("/api/query/definition/draft", {"sessionId": checklist["sessionId"], "source": checklist["source"],
-            "serial": 1, "baseId": checklist["baseId"],
+            "serial": 1, "baseId": checklist["baseId"], "at": len(checklist["source"].encode("utf-8")),
             "label": "weftext-query-knowledge-review", "plan": plan(), "operationId": original})
+        assert proposal["draftOnly"] and Path(checklist["path"]).read_bytes() == checklist["source"].encode("utf-8")
         save(checklist, proposal["source"], original)
         checklist = open_note(checklist["path"])
         snapshot = {"sessionId": checklist["sessionId"], "source": checklist["source"], "serial": 1}
         occurrences = call("/api/query/embedded/discover", snapshot)["occurrences"]
         assert len(occurrences) == 1 and occurrences[0]["runnable"], occurrences
-        result = call("/api/query/embedded/run", {**snapshot, "occurrenceId": occurrences[0]["id"],
-                      "parameters": {"asOf": native("date", REVIEW_DATE)}})["result"]
-        rows = {Path(row["path"]).stem: (row["cells"]["review_state"]["value"]["value"], row["cells"]["review_due"]["state"])
-                for row in result["rows"]}
-        receipt.update(checklist=checklist["path"], date=REVIEW_DATE, template=template_id, rows=rows,
-                       coverage=result["coverage"], freshness=result["freshness"], result=result)
-        assert result["coverage"] == "complete" and not result["access"]["resultGrantsWriteAccess"]
-        assert len(rows) == len(result["rows"]), result["rows"]
-        assert rows == {"Unreviewed": ("not_reviewed", "value"), "DueToday": ("due", "value"),
-                        "Overdue": ("due", "value"), "MissingDate": ("date_unavailable", "absent"),
-                        "ExplicitlyNoDate": ("date_unavailable", "null"),
-                        "InvalidDate": ("date_unavailable", "invalid")}, rows
-        assert all(row["cells"]["review_owner"].get("value") == reviewer for row in result["rows"])
+        outside = capture("OutsideScope", ["review_note"], {
+            "review/review_owner": reviewer,
+            "review/reviewed_on": native("date", LAST_REVIEW_DATE),
+            "review/review_due": native("date", REVIEW_DATE),
+        })
+
+        def author_hashes():
+            return {
+                str(path.relative_to(root)): sha256(path.read_bytes()).hexdigest()
+                for path in Path(root).rglob("*.typ")
+            }
+
+        before = author_hashes()
+        assert "= 复核记录" in Path(unreviewed["path"]).read_text(encoding="utf-8")
+        expected = {
+            "Unreviewed": ("not_reviewed", "value", "absent"),
+            "DueToday": ("due", "value", "value"),
+            "Overdue": ("due", "value", "value"),
+            "MissingDate": ("date_unavailable", "absent", "value"),
+            "ExplicitlyNoDate": ("date_unavailable", "null", "value"),
+            "InvalidDate": ("date_unavailable", "invalid", "value"),
+            "InvalidLastReview": ("date_unavailable", "value", "invalid"),
+        }
+        receipt.update(checklist=checklist["path"], date=REVIEW_DATE, template=template_id,
+                       occurrence=occurrences[0]["id"], runs={})
+
+        def review_run(label, as_of, expect, include_normal=False):
+            parameters = {"asOf": native("date", as_of)}
+            if include_normal:
+                parameters["includeNormal"] = native("bool", True)
+            result = call("/api/query/embedded/run", {**snapshot, "occurrenceId": occurrences[0]["id"],
+                          "parameters": parameters})["result"]
+            rows = {Path(row["path"]).stem: (row["cells"]["review_state"]["value"]["value"],
+                    row["cells"]["review_due"]["state"], row["cells"]["reviewed_on"]["state"])
+                    for row in result["rows"]}
+            assert result["coverage"] == "complete" and not result["access"]["resultGrantsWriteAccess"]
+            assert len(rows) == len(result["rows"]), result["rows"]
+            assert rows == expect, rows
+            assert all(row["cells"]["review_owner"].get("value") == reviewer for row in result["rows"])
+            receipt["runs"][label] = dict(date=as_of, rows=rows, coverage=result["coverage"],
+                freshness=result["freshness"], cutId=result["cutId"])
+            return {Path(row["path"]).stem: row["entityKey"] for row in result["rows"]}
+
+        review_run("triage", REVIEW_DATE, expected)
+        full = review_run("all_statuses", REVIEW_DATE, {**expected, "Future": ("normal", "value", "value")}, True)
+        boundary = review_run("next_date_triage", FUTURE_DUE_DATE, {**expected, "Future": ("due", "value", "value")})
+        assert full == boundary, (full, boundary)
+        assert before == author_hashes()
+        receipt.update(sameOrdinaryNoteAcrossBoundary=full["Future"], allAuthorBytesUnchanged=True,
+                       scopeExcluded=outside["nodeId"], authorSha256=before)
     receipt["ownerShutdownVerified"] = server.owner.record.get("shutdownVerified") is True
     assert receipt["ownerShutdownVerified"]
 

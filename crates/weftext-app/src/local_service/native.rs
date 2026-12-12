@@ -1,5 +1,7 @@
 //! In-process business dispatch for a native composition root.
 mod author;
+#[cfg(all(target_os = "android", feature = "android-private-author-probe"))]
+mod author_fixture;
 #[cfg(any(target_os = "linux", all(test, windows)))]
 mod recovery;
 use super::{InitialDocument, app_state, business_routes, close_jobs};
@@ -50,8 +52,22 @@ const NATIVE_CALLS: &[(CallKind, NativeScope)] = &[
     (CallKind::Render, NativeScope::Controlled),
     (CallKind::Save, NativeScope::Any),
     (CallKind::OperationStatus, NativeScope::Any),
-    (CallKind::DraftPersist, NativeScope::Controlled),
-    (CallKind::DraftResume, NativeScope::Controlled),
+    (
+        CallKind::DraftPersist,
+        NativeScope::ControlledOrPrivateAuthor,
+    ),
+    (
+        CallKind::DraftResume,
+        NativeScope::ControlledOrPrivateAuthor,
+    ),
+    (
+        CallKind::ClientPreferencesRead,
+        NativeScope::ControlledAuthor,
+    ),
+    (
+        CallKind::ClientPreferencesUpdate,
+        NativeScope::ControlledAuthor,
+    ),
     (CallKind::EditorSnapshot, NativeScope::Controlled),
     (CallKind::EmbeddedQueryDiscover, NativeScope::Controlled),
     (CallKind::QueryDefinitionPending, NativeScope::Controlled),
@@ -62,11 +78,20 @@ const NATIVE_CALLS: &[(CallKind, NativeScope)] = &[
 enum NativeScope {
     Any,
     Controlled,
+    ControlledAuthor,
+    ControlledOrPrivateAuthor,
 }
 
 impl NativeScope {
-    fn admits(self, controlled: bool) -> bool {
-        matches!(self, Self::Any) || controlled
+    fn admits(self, controlled: bool, author: Option<author::Profile>) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Controlled => controlled,
+            Self::ControlledAuthor => controlled && author.is_some(),
+            Self::ControlledOrPrivateAuthor => {
+                controlled || author == Some(author::Profile::PrivateSave)
+            }
+        }
     }
 }
 
@@ -207,6 +232,7 @@ pub struct NativeLocalHost {
     controlled_workers: Option<Transport>,
     settled_read: Option<NativeSettledReadRequest>,
     managed_save_ready: bool,
+    private_author_operation: Option<Arc<str>>,
     admission: Arc<Mutex<Admission>>,
     native_work: work::Registry,
     jobs: work::Registry,
@@ -300,6 +326,66 @@ impl NativeLocalHost {
         .await
     }
 
+    /// Bind the probe's original private source to the normal native author surface.
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-probe"
+    ))]
+    pub async fn open_apple_private_author_probe(
+        original: weftext_core::DarwinApfsReadLease,
+        operation_id: String,
+        source: std::ffi::OsString,
+        identities: (
+            weftext_core::DarwinApfsPersistentIdentity,
+            weftext_core::DarwinApfsPersistentIdentity,
+        ),
+    ) -> io::Result<Self> {
+        let profile = original.profile_coordinates()?;
+        let initial = InitialDocument {
+            path: profile.join(&source),
+            root: Some(profile),
+        };
+        Self::open_private_author_probe(initial, operation_id.clone(), move || {
+            weftext_core::Core::open_apple_author_probe(
+                original,
+                &operation_id,
+                &source,
+                identities,
+            )
+        })
+        .await
+    }
+
+    /// Bind one already qualified fixture source to the normal native author surface.
+    #[cfg(any(
+        all(target_os = "android", feature = "android-private-author-probe"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
+    ))]
+    async fn open_private_author_probe(
+        initial: InitialDocument,
+        operation_id: String,
+        open: impl FnOnce() -> weftext_core::Result<(weftext_core::Core, PathBuf)> + Send + 'static,
+    ) -> io::Result<Self> {
+        let mut owner = Self::open_with(Some(initial), move || {
+            let (core, data) = open().map_err(io::Error::other)?;
+            if !core.recoveries().map_err(io::Error::other)?.is_empty() {
+                let message = if cfg!(target_os = "android") {
+                    "The private author probe requires a settled journal"
+                } else {
+                    "The private APFS author probe requires a settled journal"
+                };
+                return Err(io::Error::other(message));
+            }
+            Ok((core, data, None))
+        })
+        .await?;
+        owner.private_author_operation = Some(Arc::from(operation_id));
+        Ok(owner)
+    }
+
     #[cfg(any(
         all(target_os = "android", feature = "android-settled-read"),
         all(
@@ -378,6 +464,7 @@ impl NativeLocalHost {
             controlled_workers,
             settled_read: None,
             managed_save_ready: false,
+            private_author_operation: None,
             admission: Arc::new(Mutex::new(Admission {
                 open: true,
                 issued: false,
@@ -393,13 +480,16 @@ impl NativeLocalHost {
     }
 
     pub fn issue_surface(&self) -> Result<NativeSurface, DispatchError> {
+        if self.private_author_operation.is_some() {
+            return Err(DispatchError::OperationUnavailable);
+        }
         self.issue_surface_mode(false)
     }
 
-    /// The trusted controlled composition root may choose the bounded Draft
-    /// author surface before offering any other surface on this owner.
+    /// The trusted composition root chooses the original author surface
+    /// before offering any other surface on this owner.
     pub fn issue_author_surface(&self) -> Result<NativeSurface, DispatchError> {
-        if self.controlled_workers.is_none() {
+        if self.controlled_workers.is_none() && self.private_author_operation.is_none() {
             return Err(DispatchError::OperationUnavailable);
         }
         self.issue_surface_mode(true)
@@ -413,9 +503,14 @@ impl NativeLocalHost {
         if !admission.open {
             return Err(DispatchError::HostClosing);
         }
-        if admission.author.is_some()
-            || (author && (admission.issued || !author::managed_initial(&self.state)))
-        {
+        let author_initial = || {
+            if self.private_author_operation.is_some() {
+                author::private_initial(&self.state)
+            } else {
+                author::managed_initial(&self.state)
+            }
+        };
+        if admission.author.is_some() || author && (admission.issued || !author_initial()) {
             return Err(DispatchError::OperationUnavailable);
         }
         if admission.surfaces.len() == MAX_SURFACES {
@@ -450,7 +545,7 @@ impl NativeLocalHost {
             .map_err(|_| DispatchError::OwnerUnavailable)?;
         admission.admit_surface(&surface.binding)?;
         let author = admission.author.is_some();
-        let controlled = self.controlled_workers.is_some() || (cfg!(test) && author);
+        let controlled = self.controlled_for_surface(author);
         Ok(SurfaceContract {
             schema_version: WIRE_VERSION,
             binding: surface.binding(),
@@ -477,7 +572,7 @@ impl NativeLocalHost {
             admission.author.is_some()
         };
         let envelope = decode_envelope(original, &surface.binding)?;
-        let controlled = self.controlled_workers.is_some() || (cfg!(test) && author);
+        let controlled = self.controlled_for_surface(author);
         let route = self.offered_operation(envelope.kind, controlled, author)?;
         let lease = self.reserve(surface, envelope.request_id, original.len())?;
         let method = match route.method {
@@ -522,8 +617,14 @@ impl NativeLocalHost {
                 .unwrap_or(false);
             (Accepted::new(self.native_work.clone()), opening)
         };
-        let author_request = author
-            .then(|| NativeAuthorRequest::new(&self.admission, &surface.binding, save_wire_digest));
+        let author_request = author.then(|| {
+            NativeAuthorRequest::new(
+                &self.admission,
+                &surface.binding,
+                save_wire_digest,
+                self.private_author_operation.clone(),
+            )
+        });
         if let Some(author_request) = &author_request {
             request.extensions_mut().insert(author_request.clone());
         }
@@ -549,6 +650,11 @@ impl NativeLocalHost {
         })
     }
 
+    fn controlled_for_surface(&self, author: bool) -> bool {
+        self.controlled_workers.is_some()
+            || (cfg!(test) && author && self.private_author_operation.is_none())
+    }
+
     fn offered_operation(
         &self,
         kind: CallKind,
@@ -558,7 +664,9 @@ impl NativeLocalHost {
         if self.settled_read.is_some_and(|scope| !scope.offers(kind)) {
             return Err(DispatchError::OperationUnavailable);
         }
-        let profile = author.then_some(if self.managed_save_ready {
+        let profile = author.then_some(if self.private_author_operation.is_some() {
+            author::Profile::PrivateSave
+        } else if self.managed_save_ready {
             author::Profile::ManagedSave
         } else {
             author::Profile::Draft
@@ -620,7 +728,7 @@ impl NativeLocalHost {
                 .map_err(|_| io::Error::other(DispatchError::OwnerUnavailable))?;
             if admission.author.is_some() {
                 return Err(io::Error::other(
-                    "The controlled author surface needs its original close proof",
+                    "The author surface needs its original close proof",
                 ));
             }
             admission.open = false;
@@ -653,7 +761,8 @@ impl NativeBusinessRequest {
     pub(crate) fn permits_settlement(self, request_kind: &str) -> bool {
         self.controlled
             && NATIVE_CALLS.iter().any(|&(kind, _)| {
-                kind.fence_kind() == Some(request_kind) && operation(kind, self.controlled).is_ok()
+                kind.fence_kind() == Some(request_kind)
+                    && surface_operation(kind, self.controlled, None).is_ok()
             })
     }
 
@@ -818,10 +927,15 @@ fn decode_body(method: &Method, encoded: &str) -> Result<Vec<u8>, DispatchError>
         .map_err(|_| DispatchError::EnvelopeInvalid)
 }
 
-fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchError> {
-    if !NATIVE_CALLS
-        .iter()
-        .any(|&(candidate, scope)| candidate == kind && scope.admits(controlled))
+fn surface_operation(
+    kind: CallKind,
+    controlled: bool,
+    author: Option<author::Profile>,
+) -> Result<SurfaceCall, DispatchError> {
+    if author.is_some_and(|profile| !profile.offers(kind))
+        || !NATIVE_CALLS
+            .iter()
+            .any(|&(candidate, scope)| candidate == kind && scope.admits(controlled, author))
     {
         return Err(DispatchError::OperationUnavailable);
     }
@@ -829,17 +943,6 @@ fn operation(kind: CallKind, controlled: bool) -> Result<SurfaceCall, DispatchEr
         .native_local_route()
         .ok_or(DispatchError::OperationUnavailable)?;
     Ok(SurfaceCall { kind, method, path })
-}
-
-fn surface_operation(
-    kind: CallKind,
-    controlled: bool,
-    author: Option<author::Profile>,
-) -> Result<SurfaceCall, DispatchError> {
-    if author.is_some_and(|profile| !profile.offers(kind)) {
-        return Err(DispatchError::OperationUnavailable);
-    }
-    operation(kind, controlled)
 }
 
 #[derive(Serialize)]

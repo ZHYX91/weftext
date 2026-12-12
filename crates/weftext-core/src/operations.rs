@@ -3971,11 +3971,8 @@ impl Core {
                 );
                 continue;
             };
-            let observed = capture_optional(&self.backend, Path::new(&candidate.path))?;
-            if observed
-                .as_ref()
-                .is_none_or(|f| f.stamp.identity != birth.identity)
-            {
+            let observed = admitted_candidate_identity(&self.backend, Path::new(&candidate.path))?;
+            if observed.as_ref() != Some(&birth.identity) {
                 complete = false;
                 warnings.push(
                     UiMessage::error_core_operations_admitted_source_object_missing(
@@ -7980,6 +7977,28 @@ pub(crate) fn capture_optional(
         }
         Err(e) if e.code == "missing" => Ok(None),
         Err(e) => Err(e),
+    }
+}
+/// Preflight membership from the guarded physical leaf. The held snapshot
+/// reads the source bytes and qualifies the revision for the complete set.
+fn admitted_candidate_identity(
+    backend: &crate::BackendContext,
+    path: &Path,
+) -> Result<Option<FileIdentity>> {
+    let guard = ParentGuard::acquire(backend, path)?;
+    match guard.open_file(false, false) {
+        Ok(file) => {
+            let stamp = stamp(&file)?;
+            if stamp.size > MAX_OPERATION_BYTES as u64 {
+                return Err(CoreError::new(
+                    "budget",
+                    UiMessage::error_core_operations_file_exceeds64_mi_b(),
+                ));
+            }
+            Ok(Some(stamp.identity))
+        }
+        Err(error) if error.code == "missing" => Ok(None),
+        Err(error) => Err(error),
     }
 }
 fn locator_within(path: &Path, root: &Path) -> bool {

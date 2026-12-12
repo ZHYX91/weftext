@@ -30,17 +30,28 @@ type WebView = {
 };
 type DocumentClosePort = WebView & {
   prepareDocumentClose(request: CloseRequest & DocumentCloseInput): Promise<DocumentCloseReceipt>;
+  sourceDigest?(source: string): Promise<string>;
 };
-type BundleView = Window & { weftextNative?: { viewerRole?: string; closePort?: DocumentClosePort } };
+type BundleView = Window & { weftextNative?: { viewerRole?: string; closePort?: DocumentClosePort; saveOperationId?: string } };
+const originalEntry = "weftext-bundle://app/index.html";
+
+export function applePrivateAuthor(view: Window = window): Readonly<{ operationId: string; sourceDigest(source: string): Promise<string> }> | undefined {
+  if (view.top !== view || view.location.href !== originalEntry) return;
+  const port = (view as BundleView).weftextNative;
+  if (port?.viewerRole !== "applePrivateAuthor" || typeof port.saveOperationId !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(port.saveOperationId)
+    || typeof port.closePort?.sourceDigest !== "function") return;
+  return { operationId: port.saveOperationId, sourceDigest: port.closePort.sourceDigest.bind(port.closePort) };
+}
 declare global { interface Window { chrome?: { webview?: WebView } } }
 
 export function isLinuxControlledAuthor(view: Window = window): boolean {
-  return view.top === view && view.location.href === "weftext-bundle://app/index.html"
+  return view.top === view && view.location.href === originalEntry
     && (view as BundleView).weftextNative?.viewerRole === "linuxControlledAuthor";
 }
 
 function authorClosePort(view: Window): DocumentClosePort | undefined {
-  if (!isLinuxControlledAuthor(view)) return;
+  if (!isLinuxControlledAuthor(view) && !applePrivateAuthor(view)) return;
   const port = (view as BundleView).weftextNative?.closePort;
   if (typeof port?.postMessage === "function" && typeof port.addEventListener === "function"
     && typeof port.prepareDocumentClose === "function") return port;
@@ -70,11 +81,11 @@ export class NativeSurface {
   private localeConfirmed = false;
   private readonly listeners = new Set<(message: Record<string, unknown>) => void>();
   private readonly bridge: WebView | undefined;
-  private readonly linuxPort: DocumentClosePort | undefined;
+  private readonly authorPort: DocumentClosePort | undefined;
 
   constructor(readonly kind: SurfaceKind) {
-    this.linuxPort = kind === "library" ? authorClosePort(window) : undefined;
-    this.bridge = isLinuxControlledAuthor() ? this.linuxPort : window.chrome?.webview;
+    this.authorPort = kind === "library" ? authorClosePort(window) : undefined;
+    this.bridge = isLinuxControlledAuthor() || applePrivateAuthor() ? this.authorPort : window.chrome?.webview;
     const changed = (): void => {
       ++this.editRevision;
       this.pending = undefined;
@@ -101,9 +112,9 @@ export class NativeSurface {
   reportFailed(): void { this.bridge?.postMessage({ type: "surface-failed", kind: this.kind }); }
 
   async prepareDocumentClose(request: CloseRequest, input: DocumentCloseInput): Promise<DocumentCloseReceipt> {
-    if (!this.linuxPort || this.retired || this.preparing !== request)
+    if (!this.authorPort || this.retired || this.preparing !== request)
       throw new Error("The original native document close is unavailable");
-    return this.linuxPort.prepareDocumentClose({ ...request, ...input });
+    return this.authorPort.prepareDocumentClose({ ...request, ...input });
   }
   /** Fixed product messages still pass the host's typed protocol and original
    * surface checks. Callers cannot supply or replace an incarnation binding. */
@@ -154,7 +165,7 @@ export class NativeSurface {
         if (this.binding.surfaceId !== binding.surfaceId || this.binding.surfaceEpoch !== binding.surfaceEpoch) this.reportFailed();
         return;
       }
-      try { if (!this.linuxPort) bindNativeDraftSurface(binding); }
+      try { if (!this.authorPort) bindNativeDraftSurface(binding); }
       catch { this.reportFailed(); return; }
       this.binding = binding;
       if (this.localeConfirmed) this.confirmLocale();
@@ -165,7 +176,7 @@ export class NativeSurface {
       if (!isRequest(value) || !this.binding || value.surfaceId !== this.binding.surfaceId || value.surfaceEpoch !== this.binding.surfaceEpoch
         || this.activeAttempt?.closeAttemptId !== value.closeAttemptId) return;
       this.pending = undefined; this.preparing = undefined; this.activeAttempt = undefined; this.thaw();
-      if (this.linuxPort) for (const listener of this.listeners) listener(message);
+      if (this.authorPort) for (const listener of this.listeners) listener(message);
       return;
     }
     if (message.type !== "prepare-close" && message.type !== "commit-close") {

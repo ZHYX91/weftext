@@ -295,6 +295,17 @@ pub enum RecoveryIdentity {
         handle_type: i32,
         handle: Vec<u8>,
     },
+    DarwinApfs {
+        #[serde(rename = "volumeUuid")]
+        volume_uuid: [u8; 16],
+        #[serde(rename = "objectId")]
+        object_id: String,
+    },
+    AndroidExt {
+        device: String,
+        inode: String,
+        generation: u32,
+    },
     #[serde(skip)]
     AndroidPrivate,
 }
@@ -318,6 +329,20 @@ impl From<&FileIdentity> for RecoveryIdentity {
                 filesystem: *filesystem,
                 handle_type: *handle_type,
                 handle: handle.clone(),
+            },
+            FileIdentity::DarwinApfs(identity) => Self::DarwinApfs {
+                volume_uuid: identity.volume_uuid(),
+                object_id: identity.object_id().to_string(),
+            },
+            FileIdentity::AndroidExt {
+                device,
+                inode,
+                generation,
+                ..
+            } => Self::AndroidExt {
+                device: device.to_string(),
+                inode: inode.to_string(),
+                generation: *generation,
             },
             FileIdentity::AndroidPrivate { .. } => Self::AndroidPrivate,
         }
@@ -378,7 +403,23 @@ struct CommitRecord {
     commit_sequence: u64,
 }
 
-fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
+pub(crate) fn encode_original_commit(
+    plan: &Plan,
+    sequence: u64,
+    saved_at: Option<u64>,
+) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&serde_json::json!({
+        "operationId": plan.operation_id,
+        "fingerprint": plan.fingerprint,
+        "receipt": plan.receipt,
+        "fileSave": plan.file_save,
+        "storageProfile": STORAGE_PROFILE,
+        "savedAtUnixMs": saved_at,
+        "commitSequence": sequence,
+    }))?)
+}
+
+pub(crate) fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
     let plan: Plan = serde_json::from_slice(bytes)?;
     valid_operation_id(&plan.operation_id)?;
     if path.file_name().and_then(|n| n.to_str())
@@ -475,7 +516,7 @@ fn journal_record_budget(plan: &Plan) -> usize {
         }))
 }
 
-fn journal_bucket(id: &str) -> String {
+pub(crate) fn journal_bucket(id: &str) -> String {
     id.get(..2)
         .filter(|part| part.bytes().all(|b| b.is_ascii_hexdigit()))
         .unwrap_or("00")
@@ -576,10 +617,7 @@ impl Iterator for JournalEntries<'_> {
 }
 impl Core {
     pub(crate) fn journal_path(&self, id: &str, suffix: &str) -> PathBuf {
-        self.data_dir
-            .join("journal")
-            .join(journal_bucket(id))
-            .join(format!("{id}.{suffix}.json"))
+        journal_record_path(&self.data_dir, id, suffix)
     }
     /// One-time relocation under the original Core instance lock. Rename
     /// preserves source file objects and exact bytes. An interrupted conversion
@@ -920,6 +958,30 @@ impl Core {
         decode_journal_plan(path, &bytes)
     }
     pub(crate) fn read_original_file_save_plan(&self, expected: &Plan) -> Result<Plan> {
+        let path = self.journal_path(&expected.operation_id, "plan");
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if self.backend.author_fixture().is_some() {
+            return self.decode_original_file_save_plan(
+                &path,
+                expected,
+                &mut std::io::Cursor::new(self.backend.read_bytes(&path)?),
+            );
+        }
+        self.decode_original_file_save_plan(&path, expected, &mut self.backend.open_read(&path)?)
+    }
+
+    fn decode_original_file_save_plan(
+        &self,
+        path: &Path,
+        expected: &Plan,
+        file: &mut (impl Read + std::io::Seek),
+    ) -> Result<Plan> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         struct Metadata {
@@ -932,9 +994,7 @@ impl Core {
                 UiMessage::error_core_original_scope_save_plan_participants_or_receipt_invalid(),
             )
         };
-        let path = self.journal_path(&expected.operation_id, "plan");
-        let mut file = self.backend.open_read(&path)?;
-        let (_, bytes) = hosted::read_qualified_private_record(&mut file, |file| {
+        let (_, bytes) = hosted::read_qualified_private_record(file, |file| {
             let fields = hosted::read_metadata_prefix(
                 file,
                 &[("fileSave", false), ("identity", false)],
@@ -951,7 +1011,7 @@ impl Core {
             Ok(Some(((), 8 * MAX_SOURCE_BYTES + 65536)))
         })?
         .ok_or_else(invalid)?;
-        decode_journal_plan(&path, &bytes)
+        decode_journal_plan(path, &bytes)
     }
     pub(crate) fn stage(&mut self, mut plan: Plan) -> Result<()> {
         if !self.operations.contains_key(&plan.operation_id) && self.resolved(&plan.operation_id)? {
@@ -1002,10 +1062,9 @@ impl Core {
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
             .and_then(|duration| u64::try_from(duration.as_millis()).ok());
-        let published = self.create_private_record(&self.journal_path(&plan.operation_id, "commit"),
-            &serde_json::to_vec(
-                &serde_json::json!({"operationId":plan.operation_id,"fingerprint":plan.fingerprint,"receipt":plan.receipt,"fileSave":plan.file_save,"storageProfile":STORAGE_PROFILE,"savedAtUnixMs":saved_at,"commitSequence":sequence}),
-            )?,
+        let published = self.create_private_record(
+            &self.journal_path(&plan.operation_id, "commit"),
+            &encode_original_commit(plan, sequence, saved_at)?,
         );
         if published.is_ok() {
             self.committed_sequence
@@ -1054,15 +1113,21 @@ impl Core {
         validate_namespace: impl FnOnce() -> Result<()>,
     ) -> Result<Option<ResolutionRecord>> {
         valid_operation_id(id)?;
-        let mut file = match self.backend.open_read(self.journal_path(id, "resolution")) {
-            Ok(file) => file,
+        let bytes = match self.backend.read_record_prefix(
+            &self.journal_path(id, "resolution"),
+            MAX_RESOLUTION_BYTES as usize + 1,
+        ) {
+            Ok(bytes) => bytes,
             Err(error) if error.code == "missing" => return Ok(None),
+            Err(error) if error.code == "budget" => {
+                return Err(CoreError::new(
+                    "resolutionUnavailable",
+                    UiMessage::error_core_journal_resolution_metadata_exceeds_bounded_budget(),
+                )
+                .caused_by(error));
+            }
             Err(error) => return Err(error),
         };
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take(MAX_RESOLUTION_BYTES + 1)
-            .read_to_end(&mut bytes)?;
         let record = decode_resolution(id, &bytes)?;
         if !self.operations.contains_key(id) {
             if record.action != "cancelPrepared" {
@@ -1495,10 +1560,41 @@ impl Core {
                 None,
             ));
         }
-        let guard = match ParentGuard::acquire(&self.backend, Path::new(&plan.path)) {
+        let file_save = matches!(plan.kind.as_str(), "save" | "saveAs");
+        if file_save {
+            self.validate_file_save_plan(plan)?;
+        }
+        let guard = ParentGuard::acquire(&self.backend, Path::new(&plan.path)).and_then(|guard| {
+            if file_save {
+                file_save_scope::validate_parent(&guard, plan.file_save.as_ref().unwrap())?;
+            }
+            Ok(guard)
+        });
+        let guard = match guard {
             Ok(g) => g,
-            Err(e) => return Ok(Self::recovery_info(plan, "unavailable", e, None)),
+            Err(error) => {
+                let status = if file_save && error.code == "scopeChanged" {
+                    "thirdState"
+                } else {
+                    "unavailable"
+                };
+                let mut info = Self::recovery_info(plan, status, error, None);
+                if file_save {
+                    info.allowed_actions.clear();
+                }
+                return Ok(info);
+            }
         };
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some((bytes, stamp)) = guard.read_fixture_source()? {
+            return Ok(Self::observe_recovery_source(plan, bytes, stamp.identity));
+        }
         let mut file = match guard.open_file(false, false) {
             Ok(f) => f,
             Err(e) if e.code == "missing" && plan.before.is_none() => {
@@ -1513,6 +1609,14 @@ impl Core {
         };
         let bytes = read_source(&mut file)?;
         let identity = stamp(&file)?.identity;
+        Ok(Self::observe_recovery_source(plan, bytes, identity))
+    }
+
+    fn observe_recovery_source(
+        plan: &Plan,
+        bytes: Vec<u8>,
+        identity: FileIdentity,
+    ) -> RecoveryInfo {
         let same_object = plan.identity.as_ref().is_none_or(|i| i == &identity);
         let status = if !same_object {
             "thirdState"
@@ -1523,12 +1627,12 @@ impl Core {
         } else {
             "thirdState"
         };
-        Ok(Self::recovery_info(
+        Self::recovery_info(
             plan,
             status,
             UiMessage::recovery_bytes_observation_only(),
             String::from_utf8(bytes).ok(),
-        ))
+        )
     }
     pub fn resolve_recovery(&mut self, operation_id: &str, action: &str) -> Result<RecoveryInfo> {
         self.check_sync_operation_access(operation_id)?;
@@ -1555,6 +1659,21 @@ impl Core {
         if inspected.status == "committed" {
             return Ok(inspected);
         }
+        let _parent =
+            if inspected.status != "resolved" && matches!(plan.kind.as_str(), "save" | "saveAs") {
+                let guard = ParentGuard::acquire(&self.backend, Path::new(&plan.path))?;
+                file_save_scope::validate_parent(&guard, plan.file_save.as_ref().unwrap())?;
+                if !inspected
+                    .allowed_actions
+                    .iter()
+                    .any(|allowed| allowed == action)
+                {
+                    return Err(file_save_scope::parent_changed());
+                }
+                Some(guard)
+            } else {
+                None
+            };
         // Resolution records only; no path write, delete, rollback, retirement or re-execution.
         self.resolve_record(operation_id, action)?;
         let mut result = inspected;
@@ -1600,6 +1719,7 @@ impl Core {
             return Err(changed());
         }
         let guard = ParentGuard::acquire(&self.backend, Path::new(&plan.path))?;
+        file_save_scope::validate_parent(&guard, plan.file_save.as_ref().ok_or_else(changed)?)?;
         let mut file = guard.open_file(false, false)?;
         let observed = stamp(&file)?;
         if plan.identity.as_ref() != Some(&observed.identity)
@@ -1754,7 +1874,21 @@ fn publish_private_record(
     path: &Path,
     bytes: &[u8],
 ) -> Result<()> {
-    let temporary = path.with_extension(format!("{}.pending", fresh()));
+    let temporary = private_record_stage_path(path);
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
+    ))]
+    if let Some(fixture) = backend.author_fixture() {
+        return fixture.publish_fixture_journal(path, &temporary, bytes);
+    }
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    if backend.android_save_fixture_active() {
+        return backend.publish_android_save_record(path, &temporary, bytes);
+    }
     let guard = ParentGuard::acquire(backend, &temporary)?;
     let mut file = guard.open_file(true, true)?;
     file.write_all(bytes)?;
@@ -1774,9 +1908,41 @@ fn publish_private_record(
     Ok(())
 }
 
+pub(crate) fn journal_record_path(profile: &Path, id: &str, suffix: &str) -> PathBuf {
+    profile
+        .join("journal")
+        .join(journal_bucket(id))
+        .join(format!("{id}.{suffix}.json"))
+}
+
+pub(crate) fn private_record_stage_path(path: &Path) -> PathBuf {
+    path.with_extension(format!("{}.pending", fresh()))
+}
+
+#[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+mod apple_private_tests;
+
 #[cfg(test)]
 mod description_tests {
     use super::*;
+
+    #[test]
+    fn apfs_recovery_identity_preserves_the_object_number_for_json_clients() {
+        let identity: FileIdentity = serde_json::from_value(serde_json::json!({
+            "platform": "darwinApfs",
+            "volumeUuid": vec![3u8; 16],
+            "objectId": u64::MAX,
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(RecoveryIdentity::from(&identity)).unwrap(),
+            serde_json::json!({
+                "platform": "darwinApfs",
+                "volumeUuid": vec![3u8; 16],
+                "objectId": u64::MAX.to_string(),
+            }),
+        );
+    }
 
     fn original_file_commit_plan() -> Plan {
         let mut plan = Plan::file(
@@ -1793,6 +1959,11 @@ mod description_tests {
             Some(fresh()),
             QualifiedInputScope::DeviceUnassigned,
             fresh(),
+            FileIdentity::Windows {
+                volume: 12,
+                index: 57,
+                created: 91,
+            },
         ));
         plan
     }

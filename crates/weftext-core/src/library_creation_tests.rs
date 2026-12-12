@@ -1,6 +1,81 @@
 use super::*;
 
 #[test]
+fn default_library_reuses_the_original_committed_root_after_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let data = temp.path().join("private");
+    let mut core = Core::new(&data).unwrap();
+    let (note, owner) = core
+        .open_or_create_local_library_root(&root, "首页")
+        .unwrap();
+    let operation = core.operations.keys().next().unwrap().clone();
+    let source = fs::read(&note).unwrap();
+    drop(core);
+
+    let mut core = Core::new(&data).unwrap();
+    assert_eq!(
+        core.open_or_create_local_library_root(&root, "Another title")
+            .unwrap(),
+        (note.clone(), owner)
+    );
+    assert_eq!(
+        core.local_library_creation_info(&operation).unwrap().status,
+        "committed"
+    );
+    assert_eq!(core.operations.len(), 1);
+    assert_eq!(fs::read(&note).unwrap(), source);
+}
+
+#[test]
+fn default_library_restarts_the_original_prepared_plan_and_refuses_a_foreign_root() {
+    for occupied in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let data = temp.path().join("private");
+        let mut core = Core::new(&data).unwrap();
+        let operation = fresh();
+        let options = LibraryCreateOptions {
+            initial_root: Some(InitialRootNote {
+                title: "首页".into(),
+                queries: Vec::new(),
+            }),
+            ..LibraryCreateOptions::default()
+        };
+        let guard = ParentGuard::acquire(&core.backend, &root).unwrap();
+        let plan = core
+            .plan_library_creation(
+                &root,
+                options.clone(),
+                &operation,
+                fingerprint(&root, &options).unwrap(),
+                guard.directory_identity().unwrap(),
+            )
+            .unwrap();
+        core.stage(plan).unwrap();
+        drop((guard, core));
+        if occupied {
+            fs::create_dir(&root).unwrap();
+            fs::write(root.join("outside.typ"), b"preserve").unwrap();
+        }
+
+        let mut core = Core::new(&data).unwrap();
+        let result = core.open_or_create_local_library_root(&root, "首页");
+        if occupied {
+            assert_eq!(result.unwrap_err().code, "recoveryConflict");
+            assert_eq!(fs::read(root.join("outside.typ")).unwrap(), b"preserve");
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        } else {
+            let (note, owner) = result.unwrap();
+            let info = core.local_library_creation_info(&operation).unwrap();
+            assert_eq!(info.root_note_path.as_deref(), note.to_str());
+            assert_eq!(info.workspace_id, owner.workspace_id);
+        }
+        assert_eq!(core.operations.len(), 1);
+    }
+}
+
+#[test]
 fn root_preset_is_one_ordinary_canonical_birth_with_original_query_admission() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("资料库");

@@ -82,7 +82,8 @@ sealed interface DeliveryResult {
 /** SAF is a URI capability, never a Core directory or filesystem identity. */
 class SafDocuments(private val context: Context) {
     private val resolver = context.contentResolver
-    fun selected(request: PendingPicker, resultCode: Int, result: Intent?): DocumentSelection? {
+    fun selected(request: PendingPicker, resultCode: Int, result: Intent?,
+                 persistPermission: Boolean = true): DocumentSelection? {
         if (resultCode != Activity.RESULT_OK) return null
         val uri = result?.data ?: error("pickerUri")
         require(uri.scheme == "content" && uri.authority != null && uri.fragment == null) { "pickerUri" }
@@ -93,7 +94,7 @@ class SafDocuments(private val context: Context) {
             Intent.FLAG_GRANT_READ_URI_PERMISSION else Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         require(flags and required != 0) { "pickerPermission" }
         check(request.selected.compareAndSet(false, true)) { "pickerAlreadySelected" }
-        val persisted = if (result.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
+        val persisted = if (persistPermission && result.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
             try {
                 when (flags) {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION ->
@@ -126,6 +127,14 @@ class SafDocuments(private val context: Context) {
             }
         }
         return OriginalMetadata(name, resolver.getType(selection.uri), size)
+    }
+
+    /** A local owner retains the published object. This one-shot read leaves no second staged copy. */
+    fun readOriginal(selection: DocumentSelection, limit: Long): ByteArray {
+        require(selection.request.purpose == PickerPurpose.OPEN_ORIGINAL && limit in 1..MAX_IMPORT) { "pickerPurpose" }
+        check(selection.attempted.compareAndSet(false, true)) { "pickerAlreadyRead" }
+        require(metadata(selection).displayName?.endsWith(".typ", ignoreCase = true) == true) { "typstOriginal" }
+        return resolver.openInputStream(selection.uri)?.use { boundedRead(it, limit) } ?: error("originalUnavailable")
     }
     fun freezeOriginal(selection: DocumentSelection): StagedOriginal {
         require(selection.request.purpose == PickerPurpose.OPEN_ORIGINAL) { "pickerPurpose" }

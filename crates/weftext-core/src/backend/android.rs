@@ -14,12 +14,36 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+#[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
+mod create;
+#[cfg(feature = "android-storage-fixture")]
+pub(crate) mod draft;
+mod identity;
+#[cfg(feature = "android-storage-fixture")]
+mod journal_fixture;
+#[cfg(feature = "android-settled-read")]
+mod provision;
+#[cfg(feature = "android-storage-fixture")]
+pub(crate) mod save;
 #[cfg(feature = "android-settled-read")]
 pub(crate) mod settled;
 #[cfg(feature = "android-settled-read")]
 mod source;
+#[cfg(feature = "android-storage-fixture")]
+mod write;
+#[cfg(feature = "android-storage-fixture")]
+pub use draft::exercise_original_draft;
+pub use identity::AndroidExtIdentity;
+#[cfg(feature = "android-storage-fixture")]
+pub use journal_fixture::exercise_original_journal;
+#[cfg(feature = "android-settled-read")]
+pub use provision::AndroidAppOriginal;
+#[cfg(feature = "android-storage-fixture")]
+pub use save::{AndroidPrivateAuthorProbe, AndroidPrivateAuthorWitness};
 #[cfg(feature = "android-settled-read")]
 pub use source::{AndroidOriginalSource, AndroidOriginalSourceSelection};
+#[cfg(feature = "android-storage-fixture")]
+pub use write::{AndroidFixturePublication, AndroidPublicationError};
 
 // Android filesystem app IDs, including secondary users and work profiles.
 const APP_ID_OFFSET: u32 = 100_000;
@@ -36,7 +60,7 @@ const MAX_RELATIVE_PATH_BYTES: usize = 4095;
 /// An expected object token supplied by the trusted owner.
 /// Its value is an identity witness. Directory and process authorization
 /// come from the descriptor and the enclosing application scope.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct AndroidStorageToken([u8; TOKEN_BYTES]);
 
 impl AndroidStorageToken {
@@ -81,10 +105,7 @@ impl AndroidPrivateStorage {
         {
             return Err(denied("The reopened Android lease directory changed"));
         }
-        // SAFETY: root owns the live FD and retains it until the lease ends.
-        if unsafe { libc::flock(root.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        lock_exclusive(&root)?;
         Ok(Self { root, uid, mount })
     }
 
@@ -137,6 +158,7 @@ impl AndroidPrivateStorage {
         Ok(AndroidOriginalDirectory {
             directory,
             owner: self,
+            token: expected,
         })
     }
 
@@ -149,7 +171,11 @@ impl AndroidPrivateStorage {
         let name = name_component(leaf.as_bytes())?;
         let file = self.open_owned(parent, &name, Kind::File)?;
         require_original_token(&file, expected)?;
-        Ok(AndroidOriginalFile { file, _owner: self })
+        Ok(AndroidOriginalFile {
+            file,
+            owner: self,
+            token: expected,
+        })
     }
 
     fn open_owned(&self, parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
@@ -176,22 +202,33 @@ impl AndroidPrivateProfile {
         journal_token: AndroidStorageToken,
         instance_token: AndroidStorageToken,
     ) -> io::Result<AndroidEmptyJournalProfile> {
+        let lease = self.lease_journal(journal_token, instance_token)?;
+        require_empty_directory(&lease.journal)?;
+        Ok(AndroidEmptyJournalProfile { lease })
+    }
+
+    fn lease_journal(
+        self,
+        journal_token: AndroidStorageToken,
+        instance_token: AndroidStorageToken,
+    ) -> io::Result<AndroidJournalLease> {
         self.require_original_profile()?;
         let journal = self
             .owner
             .open_owned(&self.directory, JOURNAL_LEAF, Kind::Directory)?;
         require_original_token(&journal, journal_token)?;
-        require_empty_directory(&journal)?;
         let instance = self
             .owner
             .open_owned(&self.directory, INSTANCE_LOCK_LEAF, Kind::File)?;
         require_original_token(&instance, instance_token)?;
-        Ok(AndroidEmptyJournalProfile {
+        Ok(AndroidJournalLease {
             profile: self,
             journal,
             journal_token,
             instance,
             instance_token,
+            #[cfg(feature = "android-storage-fixture")]
+            save_bucket: std::sync::OnceLock::new(),
         })
     }
 
@@ -226,16 +263,28 @@ impl AndroidPrivateProfile {
 
 /// Holds an original profile lease and its known empty journal FD.
 pub struct AndroidEmptyJournalProfile {
+    lease: AndroidJournalLease,
+}
+
+struct AndroidJournalLease {
     profile: AndroidPrivateProfile,
     journal: File,
     journal_token: AndroidStorageToken,
     instance: File,
     instance_token: AndroidStorageToken,
+    #[cfg(feature = "android-storage-fixture")]
+    save_bucket: std::sync::OnceLock<(File, AndroidExtIdentity)>,
 }
 
 impl AndroidEmptyJournalProfile {
     /// Verify the cut again immediately before handing it to Core.
     pub fn verify(&self) -> io::Result<()> {
+        self.lease.verify(true)
+    }
+}
+
+impl AndroidJournalLease {
+    fn verify(&self, require_empty: bool) -> io::Result<()> {
         self.profile.require_original_profile()?;
         let journal = self.profile.owner.open_owned(
             &self.profile.directory,
@@ -244,7 +293,9 @@ impl AndroidEmptyJournalProfile {
         )?;
         require_same_file(&journal, &self.journal)?;
         require_original_token(&journal, self.journal_token)?;
-        require_empty_directory(&journal)?;
+        if require_empty {
+            require_empty_directory(&journal)?;
+        }
         let instance = self.profile.owner.open_owned(
             &self.profile.directory,
             INSTANCE_LOCK_LEAF,
@@ -259,6 +310,7 @@ impl AndroidEmptyJournalProfile {
 pub struct AndroidOriginalDirectory<'owner> {
     directory: File,
     owner: &'owner AndroidPrivateStorage,
+    token: AndroidStorageToken,
 }
 
 impl AndroidOriginalDirectory<'_> {
@@ -277,7 +329,8 @@ impl AndroidOriginalDirectory<'_> {
 /// A read-only original file. It cannot escape its directory owner's lease.
 pub struct AndroidOriginalFile<'owner> {
     file: File,
-    _owner: &'owner AndroidPrivateStorage,
+    owner: &'owner AndroidPrivateStorage,
+    token: AndroidStorageToken,
 }
 
 impl Read for AndroidOriginalFile<'_> {
@@ -286,7 +339,7 @@ impl Read for AndroidOriginalFile<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Directory,
     File,
@@ -314,9 +367,29 @@ fn name_component(bytes: &[u8]) -> io::Result<CString> {
 }
 
 fn open_relative(parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
+    open_relative_with_access(parent, name, kind, Access::Read)
+}
+
+enum Access {
+    Read,
+    #[cfg(feature = "android-storage-fixture")]
+    ReadWrite,
+}
+
+fn open_relative_with_access(
+    parent: &File,
+    name: &CStr,
+    kind: Kind,
+    access: Access,
+) -> io::Result<File> {
     let kind_flags = match kind {
         Kind::Directory => libc::O_DIRECTORY,
         Kind::File => libc::O_NONBLOCK,
+    };
+    let access_flags = match access {
+        Access::Read => libc::O_RDONLY,
+        #[cfg(feature = "android-storage-fixture")]
+        Access::ReadWrite => libc::O_RDWR,
     };
     // SAFETY: name is terminated and parent remains open across the call.
     // The flags cannot create, truncate or follow a symlink at this leaf.
@@ -324,7 +397,7 @@ fn open_relative(parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
         libc::openat(
             parent.as_raw_fd(),
             name.as_ptr(),
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | kind_flags,
+            access_flags | libc::O_CLOEXEC | libc::O_NOFOLLOW | kind_flags,
         )
     };
     if fd < 0 {
@@ -332,6 +405,32 @@ fn open_relative(parent: &File, name: &CStr, kind: Kind) -> io::Result<File> {
     }
     // SAFETY: successful openat returned a new descriptor owned by the caller.
     Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+#[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
+fn rename_noreplace(parent: &File, staged: &CStr, destination: &CStr) -> io::Result<()> {
+    rename_relative(
+        parent,
+        staged,
+        destination,
+        libc::RENAME_NOREPLACE as libc::c_uint,
+    )
+}
+
+#[cfg(any(feature = "android-settled-read", feature = "android-storage-fixture"))]
+fn rename_relative(
+    parent: &File,
+    staged: &CStr,
+    destination: &CStr,
+    flags: libc::c_uint,
+) -> io::Result<()> {
+    let fd = parent.as_raw_fd();
+    // SAFETY: the same parent FD and both terminated leaves stay live across the call.
+    let status = unsafe { libc::renameat2(fd, staged.as_ptr(), fd, destination.as_ptr(), flags) };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn qualify_metadata(file: &File, uid: u32, kind: Kind) -> io::Result<Metadata> {
@@ -362,7 +461,28 @@ fn require_same_file(current: &File, original: &File) -> io::Result<()> {
     Ok(())
 }
 
+fn lock_exclusive(file: &File) -> io::Result<()> {
+    // SAFETY: the caller retains the original file throughout the lease.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn require_empty_directory(directory: &File) -> io::Result<()> {
+    if !walk_directory(directory, |_| Ok(false))? {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "An original Android storage directory requires reconciliation",
+        ));
+    }
+    Ok(())
+}
+
+fn walk_directory(
+    directory: &File,
+    mut visit: impl FnMut(&CStr) -> io::Result<bool>,
+) -> io::Result<bool> {
     struct Stream(*mut libc::DIR);
     impl Drop for Stream {
         fn drop(&mut self) {
@@ -392,7 +512,7 @@ fn require_empty_directory(directory: &File) -> io::Result<()> {
             // SAFETY: __errno returns the current thread's errno slot.
             let error = unsafe { *libc::__errno() };
             return if error == 0 {
-                Ok(())
+                Ok(true)
             } else {
                 Err(io::Error::from_raw_os_error(error))
             };
@@ -400,11 +520,8 @@ fn require_empty_directory(directory: &File) -> io::Result<()> {
         // SAFETY: readdir returned a live dirent whose d_name is terminated.
         // The name is used before advancing the stream.
         let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
-        if name != c"." && name != c".." {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "An original Android storage directory requires reconciliation",
-            ));
+        if name != c"." && name != c".." && !visit(name)? {
+            return Ok(false);
         }
     }
 }
@@ -443,7 +560,7 @@ fn require_mount(file: &File, expected: u64) -> io::Result<()> {
     Ok(())
 }
 
-fn require_original_token(file: &File, expected: AndroidStorageToken) -> io::Result<()> {
+fn observed_token(file: &File) -> io::Result<AndroidStorageToken> {
     let mut actual = [0; TOKEN_BYTES];
     // SAFETY: the FD and C string live across the call and the buffer is
     // writable for the exact length passed to fgetxattr.
@@ -458,7 +575,17 @@ fn require_original_token(file: &File, expected: AndroidStorageToken) -> io::Res
     if size < 0 {
         return Err(io::Error::last_os_error());
     }
-    if size as usize != TOKEN_BYTES || actual != expected.0 {
+    if size as usize != TOKEN_BYTES || actual == [0; TOKEN_BYTES] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Android storage original token changed",
+        ));
+    }
+    Ok(AndroidStorageToken(actual))
+}
+
+fn require_original_token(file: &File, expected: AndroidStorageToken) -> io::Result<()> {
+    if observed_token(file)? != expected {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Android storage original token changed",

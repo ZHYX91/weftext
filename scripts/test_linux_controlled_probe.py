@@ -43,21 +43,35 @@ class FixtureContract(unittest.TestCase):
                  "bodyInsertion": {"from": 100, "to": 100, "utf16From": 100, "utf16To": 100, "raw": "", "writable": True}},
                 native_proposal(source),
                 {"sessionId": "s2", "source": source}]
+            docx = {"contentHash": hashlib.sha256(probe.docx_original()).hexdigest(),
+                    "captions": [{"blockIndex": 0, "sequence": "Table", "text": "1 " + probe.DOCX_CAPTION,
+                                  "suggestedText": probe.DOCX_CAPTION}],
+                    "objects": [{"blockIndex": 1, "kind": "table"}]}
+            failures = [HTTPError(owner.ready["base"], status, "fixture", None, None) for status in (404, 422)]
+            for error in failures:
+                error.probe_response = b'{}'
+            responses.extend((docx, *failures, docx))
             value = {**{key: "unused" for key in ("executable", "dataDir", "serverConfig", "serviceEnrollment", "workerBrokerPolicy", "imageSha256", "evidenceParent")},
                 "resource": "Shared", "expectedText": "SYNTHETIC_MARKER", "tokenEnvironment": "TEST_ACTOR_TOKEN",
                 "sourceSha256": hashlib.sha256(source.encode()).hexdigest()}
             def response(*_):
                 result = responses.pop(0)
+                if isinstance(result, HTTPError):
+                    result.close()
+                    raise result
                 return result, json.dumps(result).encode()
             with patch.object(probe, "linux_context"), patch.object(probe.os, "environ", {"TEST_ACTOR_TOKEN": "private fake"}), \
                  patch.object(probe, "launch_linux_controlled_serve", return_value=owner), patch.object(probe, "call", side_effect=response) as call:
                 probe.run(value)
-            self.assertEqual([entry.args[2] for entry in call.call_args_list], ["open", "preview", "editor/map", "editor/edit", "open"])
+            self.assertEqual([entry.args[2] for entry in call.call_args_list],
+                             ["open", "preview", "editor/map", "editor/edit", "open"] + ["office/import/inspect"] * 4)
             self.assertEqual(call.call_args_list[3].args[3]["intent"]["action"]["kind"], "insertEndnote")
             self.assertEqual(call.call_args_list[3].args[3]["sourceHash"], source_hash)
             self.assertTrue(owner.stopped)
             result = json.loads((owner.directory / "business-probe-result.json").read_text())
             self.assertTrue(result["passed"])
+            self.assertTrue(result["workerRequestsPassed"]["docxInspection"])
+            self.assertEqual(json.loads((owner.directory / "business-docx-inspection.json").read_text()), docx)
             for field in ("productAcceptance", "nativeCloseoutAuthorized", "brokerReleased", "cgroupReleased", "environmentOwnerReleased"):
                 self.assertFalse(result[field])
 

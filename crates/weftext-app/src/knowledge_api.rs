@@ -3440,6 +3440,7 @@ async fn status(
     RequestJson(request): RequestJson<StatusRequest>,
 ) -> ApiResult {
     if let Some(axum::Extension(author)) = author {
+        let managed_author = !author.is_private_probe();
         let session = request
             .session_id
             .filter(|_| request.context.is_none())
@@ -3454,7 +3455,14 @@ async fn status(
         .await?
         .ok_or_else(native_save_scope_error)?;
         return Ok(Json(if fact["status"] == "committed" {
-            file_save_delivery(&state, request.operation_id, fact, Some(session), true).await
+            file_save_delivery(
+                &state,
+                request.operation_id,
+                fact,
+                Some(session),
+                managed_author,
+            )
+            .await
         } else {
             fact
         }));

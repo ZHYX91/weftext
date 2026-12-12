@@ -3,10 +3,12 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <jni.h>
+#include <linux/fs.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/vfs.h>
 #include <sys/xattr.h>
@@ -261,11 +263,49 @@ JNIEXPORT jstring JNICALL Java_org_weftext_android_host_NativePrivateStorageProb
     return (*env)->NewStringUTF(env, reply);
 }
 
+struct inode_generation {
+    bool observed;
+    uint64_t device;
+    uint64_t inode;
+    uint32_t generation;
+    int error;
+};
+
 struct reopen_result {
     const char *phase;
     int error;
     uint64_t mount_id;
+    uint64_t fs_type;
+    struct inode_generation original_directory;
+    struct inode_generation original_source;
+    struct inode_generation replacement_directory;
+    struct inode_generation replacement_source;
 };
+
+static struct inode_generation query_inode_generation(int fd, const struct stat *facts) {
+    struct inode_generation result = {
+        .observed = true,
+        .device = (uint64_t)facts->st_dev,
+        .inode = (uint64_t)facts->st_ino,
+    };
+    // The UAPI encodes sizeof(long), but ext4 and F2FS return one int.
+    _Static_assert(sizeof(int) == sizeof(uint32_t), "Expected a 32-bit kernel generation word");
+    int argument[sizeof(long) / sizeof(int)] = {0};
+    if (ioctl(fd, FS_IOC_GETVERSION, argument) == -1) result.error = errno;
+    else result.generation = (uint32_t)argument[0];
+    return result;
+}
+
+static void generation_json(char *output, size_t size, const struct inode_generation *fact) {
+    if (!fact->observed) {
+        snprintf(output, size, "null");
+        return;
+    }
+    char value[16] = "null";
+    if (!fact->error) snprintf(value, sizeof(value), "%" PRIu32, fact->generation);
+    snprintf(output, size, "{\"device\":%" PRIu64 ",\"inode\":%" PRIu64 ",\"generation\":%s,\"errno\":%d}",
+             fact->device, fact->inode, value, fact->error);
+}
 
 static bool mount_identity(int fd, uint64_t *identity) {
     struct statx info = {0};
@@ -289,7 +329,8 @@ static bool same_mount(int fd, uint64_t root_identity) {
 static struct reopen_result reopen_probe(int root, const char *leaf, bool seed) {
     struct reopen_result result = {0};
     int dir = -1, source = -1, replacement = -1, replacement_dir = -1;
-    struct stat root_fact, dir_fact, tied, replacement_dir_fact;
+    struct stat root_fact, dir_fact, source_fact, tied, replacement_dir_fact, replacement_source_fact;
+    struct statfs root_fs;
     char directory_token[48], source_token[48], retained[64];
     CHECK_FACT(fixture_leaf(leaf), "invalidFixtureName");
     const char *nonce = leaf + sizeof(fixture_prefix) - 1;
@@ -297,6 +338,8 @@ static struct reopen_result reopen_probe(int root, const char *leaf, bool seed) 
     snprintf(source_token, sizeof(source_token), "source-%s", nonce);
     snprintf(retained, sizeof(retained), "%s-retained", leaf);
     CHECK_OS(fstat(root, &root_fact) == 0 && mount_identity(root, &result.mount_id), "rootFdMount");
+    CHECK_OS(fstatfs(root, &root_fs) == 0, "rootFdFilesystem");
+    result.fs_type = (uint64_t)root_fs.f_type;
     CHECK_FACT(S_ISDIR(root_fact.st_mode) && root_fact.st_uid == geteuid() && !(root_fact.st_mode & S_IWOTH),
                "rootFdOwnership");
     CHECK_OS(absence(root, retained), "retainedNameAlreadyUsed");
@@ -312,14 +355,20 @@ static struct reopen_result reopen_probe(int root, const char *leaf, bool seed) 
         CHECK_OS(source >= 0 && same_mount(source, result.mount_id) && install_token(source, source_token), "persistSourceAndToken");
         CHECK_OS(renameat2(dir, "source.staged", dir, "source.typ", RENAME_NOREPLACE) == 0 && fsync(dir) == 0 &&
                  absence(dir, "source.staged"), "publishAndSyncSource");
-        goto done;
+        close(source);
+        source = -1;
     }
 
     CHECK_OS(exact_token(dir, directory_token), "reopenExactDirectoryToken");
     source = openat(dir, "source.typ", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
-    CHECK_OS(source >= 0 && fstat(source, &tied) == 0 && same_mount(source, result.mount_id), "reopenSourceFd");
-    CHECK_FACT(S_ISREG(tied.st_mode) && tied.st_uid == geteuid() && tied.st_nlink == 1, "reopenSourceOwnership");
+    CHECK_OS(source >= 0 && fstat(source, &source_fact) == 0 &&
+             same_mount(source, result.mount_id), "reopenSourceFd");
+    CHECK_FACT(S_ISREG(source_fact.st_mode) && source_fact.st_uid == geteuid() &&
+               source_fact.st_nlink == 1, "reopenSourceOwnership");
     CHECK_OS(exact_bytes(source, original_bytes) && exact_token(source, source_token), "reopenExactSourceAndToken");
+    result.original_directory = query_inode_generation(dir, &dir_fact);
+    result.original_source = query_inode_generation(source, &source_fact);
+    if (seed) goto done;
 
     CHECK_OS(renameat2(dir, "source.typ", dir, "source.retained", RENAME_NOREPLACE) == 0 && fsync(dir) == 0,
              "retainOriginalSource");
@@ -327,6 +376,13 @@ static struct reopen_result reopen_probe(int root, const char *leaf, bool seed) 
     CHECK_OS(replacement >= 0 && same_mount(replacement, result.mount_id) && fsync(dir) == 0 &&
              exact_bytes(replacement, original_bytes) && token_absent(replacement) && exact_token(source, source_token),
              "sameByteSourceReplacementDoesNotInheritToken");
+    CHECK_OS(fstat(replacement, &replacement_source_fact) == 0 &&
+             fstatat(dir, "source.retained", &tied, AT_SYMLINK_NOFOLLOW) == 0, "replacementSourceReadback");
+    CHECK_FACT(same_object(&source_fact, &tied) && !same_object(&source_fact, &replacement_source_fact),
+               "replacementSourceIsDistinct");
+    CHECK_OS(install_token(replacement, source_token) &&
+             exact_token(source, source_token), "copyExactSourceToken");
+    result.replacement_source = query_inode_generation(replacement, &replacement_source_fact);
 
     CHECK_OS(renameat2(root, leaf, root, retained, RENAME_NOREPLACE) == 0 && fsync(root) == 0 && absence(root, leaf),
              "retainOriginalDirectory");
@@ -337,6 +393,9 @@ static struct reopen_result reopen_probe(int root, const char *leaf, bool seed) 
              exact_token(dir, directory_token), "directoryReplacementDoesNotInheritToken");
     CHECK_OS(fstatat(root, retained, &tied, AT_SYMLINK_NOFOLLOW) == 0, "retainedDirectoryReadback");
     CHECK_FACT(same_object(&dir_fact, &tied) && !same_object(&dir_fact, &replacement_dir_fact), "replacementRootIsDistinct");
+    CHECK_OS(install_token(replacement_dir, directory_token) &&
+             exact_token(dir, directory_token), "copyExactDirectoryToken");
+    result.replacement_directory = query_inode_generation(replacement_dir, &replacement_dir_fact);
 
     CHECK_OS(unlinkat(dir, "source.typ", 0) == 0 && unlinkat(dir, "source.retained", 0) == 0 && fsync(dir) == 0 &&
              unlinkat(root, leaf, AT_REMOVEDIR) == 0 && unlinkat(root, retained, AT_REMOVEDIR) == 0 && fsync(root) == 0 &&
@@ -356,10 +415,18 @@ JNIEXPORT jstring JNICALL Java_org_weftext_android_host_NativePrivateStorageReop
     if (!leaf) return NULL;
     struct reopen_result result = reopen_probe(root, leaf, seed == JNI_TRUE);
     (*env)->ReleaseStringUTFChars(env, fixture, leaf);
-    char reply[384];
-    snprintf(reply, sizeof(reply), "{\"abi\":\"%s\",\"mechanismsObserved\":%s,\"phase\":\"%s\",\"errno\":%d,"
-             "\"mountId\":%" PRIu64 ",\"qualifiedCoreIdentity\":false,\"powerLossVerified\":false}",
+    char original_dir[128], original_source[128], replacement_dir[128], replacement_source[128];
+    generation_json(original_dir, sizeof(original_dir), &result.original_directory);
+    generation_json(original_source, sizeof(original_source), &result.original_source);
+    generation_json(replacement_dir, sizeof(replacement_dir), &result.replacement_directory);
+    generation_json(replacement_source, sizeof(replacement_source), &result.replacement_source);
+    char reply[1024];
+    int size = snprintf(reply, sizeof(reply), "{\"abi\":\"%s\",\"mechanismsObserved\":%s,\"phase\":\"%s\",\"errno\":%d,"
+             "\"mountId\":%" PRIu64 ",\"qualifiedCoreIdentity\":false,\"powerLossVerified\":false,"
+             "\"inodeGeneration\":{\"filesystemType\":\"0x%" PRIx64 "\",\"originalDirectory\":%s,"
+             "\"originalSource\":%s,\"replacementDirectory\":%s,\"replacementSource\":%s}}",
              PROBE_ABI, result.phase ? "false" : "true", result.phase ? result.phase : "complete", result.error,
-             result.mount_id);
+             result.mount_id, result.fs_type, original_dir, original_source, replacement_dir, replacement_source);
+    if (size < 0 || (size_t)size >= sizeof(reply)) return NULL;
     return (*env)->NewStringUTF(env, reply);
 }

@@ -67,6 +67,15 @@ impl Core {
     /// Raw file-save fact reader. Hosted callers must first verify their actor,
     /// resource and original library binding; it needs no old live Session.
     pub(crate) fn validate_file_save_plan(&self, plan: &journal::Plan) -> Result<()> {
+        Self::validate_file_save_plan_with_scope(plan, |scope, path| {
+            self.validate_original_file_save_scope(scope, path)
+        })
+    }
+
+    pub(crate) fn validate_file_save_plan_with_scope(
+        plan: &journal::Plan,
+        validate_scope: impl FnOnce(&QualifiedInputScope, &Path) -> Result<()>,
+    ) -> Result<()> {
         if !matches!(plan.kind.as_str(), "save" | "saveAs") || plan.transaction.is_some() {
             return Err(CoreError::new(
                 "operationConflict",
@@ -77,7 +86,7 @@ impl Core {
             .file_save
             .as_ref()
             .ok_or_else(file_save_scope::unsupported_scope)?;
-        if data.version != 4 {
+        if data.version != file_save_scope::FILE_SAVE_VERSION {
             return Err(file_save_scope::unsupported_scope());
         }
         let canonical_digest = data.author_input_digest.as_ref().is_some_and(|digest| {
@@ -122,7 +131,7 @@ impl Core {
                 UiMessage::error_core_original_scope_save_frozen_fingerprint_differs(),
             ));
         }
-        self.validate_original_file_save_scope(&data.scope, Path::new(&plan.path))?;
+        validate_scope(&data.scope, Path::new(&plan.path))?;
         if let Some(workspace) = &plan.workspace_id
             && !matches!(&data.scope, QualifiedInputScope::Library { binding } if &binding.workspace_id == workspace)
         {
@@ -370,19 +379,28 @@ impl Core {
                 };
                 (path, Some(root))
             }
-            QualifiedInputScope::DeviceUnassigned => (PathBuf::from(&receipt.path), None),
+            QualifiedInputScope::DeviceUnassigned => {
+                let path = PathBuf::from(&receipt.path);
+                let root = if cfg!(all(
+                    target_os = "android",
+                    feature = "android-storage-fixture"
+                )) {
+                    path.parent().map(Path::to_path_buf)
+                } else {
+                    None
+                };
+                (path, root)
+            }
         };
         self.validate_current_file_save_scope(scope, &path)?;
         let guard = ParentGuard::acquire(&self.backend, &path)?;
-        let file = guard.open_file(false, false)?;
-        if stamp(&file)?.identity != identity {
+        if guard.original_delivery_identity()? != identity {
             return Err(CoreError::new(
                 "committedResultUnavailable",
                 UiMessage::error_core_local_operation_saved_path_now_names_another_physical_object(
                 ),
             ));
         }
-        drop(file);
         drop(guard);
         let document = self.open(&path, root)?;
         let reopened = &self.sessions[&document.session_id];

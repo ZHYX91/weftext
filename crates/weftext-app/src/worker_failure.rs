@@ -122,6 +122,8 @@ pub(crate) enum HostedContext {
     CitationRead,
     CitationEdit,
     NativeNotes,
+    #[cfg(target_os = "linux")]
+    DocxInspect,
 }
 
 const DIAGNOSTIC_BYTES: usize = 1024;

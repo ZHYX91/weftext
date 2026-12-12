@@ -80,7 +80,7 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
         Err(DispatchError::EnvelopeInvalid)
     );
     assert_eq!(
-        operation(CallKind::Save, false),
+        surface_operation(CallKind::Save, false, None),
         Ok(SurfaceCall {
             kind: CallKind::Save,
             method: LocalMethod::Post,
@@ -88,7 +88,7 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
         })
     );
     assert_eq!(
-        operation(CallKind::SessionRelease, false),
+        surface_operation(CallKind::SessionRelease, false, None),
         Ok(SurfaceCall {
             kind: CallKind::SessionRelease,
             method: LocalMethod::Post,
@@ -96,7 +96,7 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
         })
     );
     assert_eq!(
-        operation(CallKind::Render, true),
+        surface_operation(CallKind::Render, true, None),
         Ok(SurfaceCall {
             kind: CallKind::Render,
             method: LocalMethod::Post,
@@ -104,11 +104,11 @@ fn exact_original_json_bytes_and_registered_routes_have_no_fallback() {
         })
     );
     assert_eq!(
-        operation(CallKind::Render, false),
+        surface_operation(CallKind::Render, false, None),
         Err(DispatchError::OperationUnavailable)
     );
     assert_eq!(
-        operation(CallKind::RemoteSyncStart, true),
+        surface_operation(CallKind::RemoteSyncStart, true, None),
         Err(DispatchError::OperationUnavailable)
     );
 }
@@ -127,7 +127,7 @@ fn controlled_editor_calls_have_exact_routes_and_leave_other_products_out() {
     ];
     for (kind, path) in routes {
         assert_eq!(
-            operation(kind, true),
+            surface_operation(kind, true, None),
             Ok(SurfaceCall {
                 kind,
                 method: LocalMethod::Post,
@@ -135,7 +135,7 @@ fn controlled_editor_calls_have_exact_routes_and_leave_other_products_out() {
             })
         );
         assert_eq!(
-            operation(kind, false),
+            surface_operation(kind, false, None),
             Err(DispatchError::OperationUnavailable)
         );
     }
@@ -150,7 +150,7 @@ fn controlled_editor_calls_have_exact_routes_and_leave_other_products_out() {
     }
     for kind in [SaveAs, QueryRun, StructureSettle, ImportSettle] {
         assert_eq!(
-            operation(kind, true),
+            surface_operation(kind, true, None),
             Err(DispatchError::OperationUnavailable)
         );
     }
@@ -251,6 +251,8 @@ fn author_mode_offers_only_existing_calls_for_its_initial_document() {
             Render,
             DraftPersist,
             DraftResume,
+            ClientPreferencesRead,
+            ClientPreferencesUpdate,
             EditorSnapshot,
             EmbeddedQueryDiscover
         ]
@@ -263,6 +265,14 @@ fn author_mode_offers_only_existing_calls_for_its_initial_document() {
         assert!(surface_operation(kind, true, None).is_ok());
     }
     for &(kind, _) in NATIVE_CALLS {
+        let private = surface_operation(kind, false, Some(author::Profile::PrivateSave));
+        assert_eq!(
+            private.is_ok(),
+            matches!(
+                kind,
+                Capabilities | Save | OperationStatus | DraftPersist | DraftResume
+            )
+        );
         let managed = surface_operation(kind, true, Some(author::Profile::ManagedSave));
         assert_eq!(
             managed.is_ok(),
@@ -272,6 +282,51 @@ fn author_mode_offers_only_existing_calls_for_its_initial_document() {
                     Save | OperationStatus | OperationSettle | QueryDefinitionPending
                 )
         );
+    }
+}
+
+#[test]
+fn profile_preferences_require_the_controlled_author_surface() {
+    for (kind, path) in [
+        (
+            CallKind::ClientPreferencesRead,
+            "/api/client-preferences/read",
+        ),
+        (
+            CallKind::ClientPreferencesUpdate,
+            "/api/client-preferences/update",
+        ),
+    ] {
+        assert_eq!(kind.local_route(), None);
+        assert_eq!(kind.remote_route(), None);
+        assert!(
+            !NativeSettledReadRequest {
+                original_open: true
+            }
+            .offers(kind)
+        );
+        assert_eq!(
+            surface_operation(kind, false, None),
+            Err(DispatchError::OperationUnavailable)
+        );
+        assert_eq!(
+            surface_operation(kind, true, None),
+            Err(DispatchError::OperationUnavailable)
+        );
+        for profile in [author::Profile::Draft, author::Profile::ManagedSave] {
+            assert_eq!(
+                surface_operation(kind, false, Some(profile)),
+                Err(DispatchError::OperationUnavailable)
+            );
+            assert_eq!(
+                surface_operation(kind, true, Some(profile)),
+                Ok(SurfaceCall {
+                    kind,
+                    method: LocalMethod::Post,
+                    path
+                })
+            );
+        }
     }
 }
 
@@ -362,7 +417,10 @@ async fn controlled_host_requires_explicit_administrator_coordinates_before_open
     assert!(!profile.exists());
 }
 
-#[cfg(windows)]
+#[cfg(any(
+    windows,
+    all(target_os = "macos", feature = "apple-private-author-probe")
+))]
 fn call(
     host: &NativeLocalHost,
     surface: &NativeSurface,
@@ -373,7 +431,10 @@ fn call(
     host.dispatch(surface, wire.as_bytes()).unwrap()
 }
 
-#[cfg(windows)]
+#[cfg(any(
+    windows,
+    all(target_os = "macos", feature = "apple-private-author-probe")
+))]
 async fn json_reply(original: NativeCall) -> (u16, Value) {
     let reply = original.reply().await.unwrap();
     let envelope: Value = serde_json::from_slice(reply.as_bytes()).unwrap();
@@ -616,10 +677,55 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
         Some(DispatchError::OperationUnavailable)
     );
     assert!(host.stop_admission_and_drain().await.is_err());
+    let read_preferences = || {
+        envelope(
+            surface.binding(),
+            CallKind::ClientPreferencesRead,
+            &STANDARD.encode(b"{}"),
+        )
+        .to_string()
+    };
+    assert_eq!(
+        host.dispatch(&surface, read_preferences().as_bytes()).err(),
+        Some(DispatchError::OperationUnavailable)
+    );
     let (status, bootstrap) = json_reply(call(&host, &surface, CallKind::Capabilities, b"")).await;
     assert_eq!(status, 200, "{bootstrap}");
     let session = bootstrap["initialDocument"]["sessionId"].as_str().unwrap();
     let base = bootstrap["initialDocument"]["baseId"].as_str().unwrap();
+    let (status, preferences) = json_reply(
+        host.dispatch(&surface, read_preferences().as_bytes())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        preferences,
+        json!({"revision":0,"preferences":{"uiLocale":"zh-CN"}})
+    );
+    let language = br#"{"expectedRevision":0,"preferences":{"uiLocale":"en-US"}}"#;
+    let (status, saved_locale) = json_reply(call(
+        &host,
+        &surface,
+        CallKind::ClientPreferencesUpdate,
+        language,
+    ))
+    .await;
+    assert_eq!(status, 200, "{saved_locale}");
+    assert_eq!(
+        saved_locale,
+        json!({"revision":1,"preferences":{"uiLocale":"en-US"}})
+    );
+    let (status, stale_locale) = json_reply(call(
+        &host,
+        &surface,
+        CallKind::ClientPreferencesUpdate,
+        language,
+    ))
+    .await;
+    assert!(status >= 400);
+    assert_eq!(stale_locale["error"]["code"], "clientPreferencesConflict");
+    assert_eq!(std::fs::read(&path).unwrap(), original_source.as_bytes());
     let other = host
         .state
         .core
@@ -801,6 +907,10 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
         Some(DispatchError::SurfaceUnavailable)
     );
     assert!(host.retire_author_surface(&surface, proof).await.is_err());
+    assert_eq!(
+        host.dispatch(&surface, read_preferences().as_bytes()).err(),
+        Some(DispatchError::SurfaceUnavailable)
+    );
     assert!(!host.state.locations.lock().unwrap().contains_key(session));
     assert_eq!(
         host.state
@@ -815,6 +925,10 @@ async fn controlled_author_close_owns_real_ack_and_rejects_late_stale_or_foreign
     host.stop_admission_and_drain().await.unwrap();
     drop(host);
     let mut core = Core::new(data).unwrap();
+    assert_eq!(
+        serde_json::to_value(core.client_preferences().unwrap()).unwrap(),
+        saved_locale
+    );
     let recovered = core.open(&path, Some(root)).unwrap();
     assert_eq!(
         recovered.recovered_draft.as_deref(),
@@ -1192,3 +1306,6 @@ async fn native_host_owns_one_real_core_and_preserves_the_dropped_save_result() 
         Some(DispatchError::SurfaceUnavailable)
     );
 }
+
+#[cfg(all(target_os = "macos", feature = "apple-private-author-probe"))]
+mod apple_private_author;

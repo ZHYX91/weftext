@@ -107,7 +107,7 @@ test("compile uses strict document DTOs and discovers embedded queries only wher
   const editor={source,generation:0,syntaxBasis:()=>({}),tokens(){}};
   const session={source,serial:0,inputId,opened:{sessionId:basis.sessionId},acceptProjection:()=>false};
   const doc={editor,session,queries,renderGeneration:0,rendering:0};
-  const context=vm.createContext({queryBasisWire,clearTimeout,sourceConsumersAvailable:()=>true,current:null,linuxControlledAuthor:kind==="linuxAuthor",
+  const context=vm.createContext({queryBasisWire,clearTimeout,sourceConsumersAvailable:()=>true,current:null,boundedNativeAuthor:kind==="linuxAuthor",
    libraryCloseActivity:{begin:()=>()=>{}},api:request,decodeEditorMapResponse:(value:unknown)=>value,
    setUiText(){},uiMessage:(v:unknown)=>v,descriptionUiText:(v:unknown)=>v});
   vm.runInContext(kind==="hosted"?hosted:local,context);

@@ -2,7 +2,7 @@ plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }
 
 android {
     namespace = "org.weftext.android.engine"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
     defaultConfig {
         minSdk = 30
@@ -10,7 +10,7 @@ android {
         consumerProguardFiles("consumer-rules.pro")
         ndk { abiFilters += setOf("x86_64", "arm64-v8a") }
     }
-    testOptions { targetSdk = 35 }
+    testOptions { targetSdk = 36 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

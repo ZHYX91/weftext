@@ -310,11 +310,34 @@ impl Core {
         // cannot transfer an original producer's continuation authority.
         self.check_pending(&session.path)?;
         let guard = ParentGuard::acquire(&self.backend, &session.path)?;
-        let mut file = guard.open_file(false, false)?;
-        if stamp(&file)? != session.stamp
-            || read_source(&mut file)? != session.bytes
-            || stamp(&file)? != session.stamp
-        {
+        let read_author_basis = || {
+            let mut file = guard.open_file(false, false)?;
+            Ok::<_, CoreError>(
+                stamp(&file)? == session.stamp
+                    && read_source(&mut file)? == session.bytes
+                    && stamp(&file)? == session.stamp,
+            )
+        };
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        let qualified = match guard.read_fixture_source()? {
+            Some((bytes, observed)) => observed == session.stamp && bytes == session.bytes,
+            None => read_author_basis()?,
+        };
+        #[cfg(not(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        )))]
+        let qualified = read_author_basis()?;
+        if !qualified {
             return Err(CoreError::new(
                 "draftChanged",
                 weftext_messages::UiMessage::error_core_draft_recovery_the_actual_source_basis_changed_before_recovery_continuation(),
@@ -825,10 +848,9 @@ impl Core {
         identity: &FileIdentity,
         scope: &QualifiedInputScope,
     ) -> Result<PathBuf> {
-        Ok(self.draft_directory("drafts").join(format!(
-            "object-{}.json",
-            hash(&serde_json::to_vec(&(identity, scope))?)
-        )))
+        Ok(self
+            .draft_directory("drafts")
+            .join(object_draft_name(identity, scope)?))
     }
     pub(super) fn store_draft(&self, draft: &Draft) -> Result<()> {
         self.validate_original_input_scope(&draft.scope)?;
@@ -840,7 +862,22 @@ impl Core {
         let bytes = encode_draft_record(draft)?;
         let path = self.object_draft_path(identity, &draft.scope)?;
         // Inspect metadata before replacing the one current record.
-        let _ = self.read_draft_record(&path, &draft.scope, &draft.identity)?;
+        let original = self.read_draft_record(&path, &draft.scope, &draft.identity)?;
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            return fixture.store_fixture_draft(
+                &path,
+                original.as_ref().map(|(_, bytes)| bytes.as_slice()),
+                &bytes,
+            );
+        }
+        drop(original);
         private_replace(&self.backend, &path, &bytes)
     }
     pub(super) fn read_draft_record(
@@ -851,6 +888,24 @@ impl Core {
     ) -> Result<Option<(Draft, Vec<u8>)>> {
         #[cfg(all(test, windows))]
         QUALIFIED_DRAFT_READ_CALLS.with(|count| count.set(count.get() + 1));
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            return match fixture.read_fixture_draft(path, MAX_DRAFT_RECORD_BYTES) {
+                Ok(bytes) => self.read_qualified_draft_record(
+                    &mut std::io::Cursor::new(bytes),
+                    scope,
+                    identity,
+                ),
+                Err(error) if error.code == "missing" => Ok(None),
+                Err(error) => Err(error),
+            };
+        }
         let guard = match ParentGuard::acquire(&self.backend, path) {
             Ok(guard) => guard,
             Err(error) if error.code == "missing" => return Ok(None),
@@ -861,7 +916,16 @@ impl Core {
             Err(error) if error.code == "missing" => return Ok(None),
             Err(error) => return Err(error),
         };
-        let Some((metadata, bytes)) = hosted::read_qualified_private_record(&mut file, |file| {
+        self.read_qualified_draft_record(&mut file, scope, identity)
+    }
+
+    fn read_qualified_draft_record(
+        &self,
+        file: &mut (impl Read + std::io::Seek),
+        scope: &QualifiedInputScope,
+        identity: &FileIdentity,
+    ) -> Result<Option<(Draft, Vec<u8>)>> {
+        let Some((metadata, bytes)) = hosted::read_qualified_private_record(file, |file| {
             let metadata = read_draft_metadata(file)?;
             self.validate_original_input_scope(&metadata.scope)?;
             if metadata.scope != *scope || metadata.identity != *identity {
@@ -951,6 +1015,16 @@ impl Core {
         Ok((Some(draft), false))
     }
 }
+pub(crate) fn object_draft_name(
+    identity: &FileIdentity,
+    scope: &QualifiedInputScope,
+) -> Result<String> {
+    Ok(format!(
+        "object-{}.json",
+        hash(&serde_json::to_vec(&(identity, scope))?)
+    ))
+}
+
 fn unproved_draft_placement() -> CoreError {
     CoreError::new(
         "identityPending",

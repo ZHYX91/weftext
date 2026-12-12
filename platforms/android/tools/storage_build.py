@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import os
 from pathlib import Path
 import re
@@ -51,32 +51,56 @@ STORAGE = NativeExample(
                "Java_org_weftext_android_storage_NativeCoreStorageCapability_exercisePublication"}),
     ("Cargo.lock", "Cargo.toml", "crates/weftext-core/Cargo.toml",
      "crates/weftext-core/src/lib.rs", "crates/weftext-core/src/backend.rs",
-     "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/examples/android_storage_capability.rs"),
+     "crates/weftext-core/src/journal.rs", "crates/weftext-core/src/local_operation.rs",
+     "crates/weftext-core/src/draft_recovery.rs",
+     "crates/weftext-core/src/file_save_scope.rs", "crates/weftext-enrollment/src/lib.rs",
+     "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/src/backend/android/identity.rs",
+     "crates/weftext-core/src/backend/android/create.rs", "crates/weftext-core/src/backend/android/write.rs",
+     "crates/weftext-core/src/backend/android/journal_fixture.rs",
+     "crates/weftext-core/src/backend/android/draft.rs", "crates/weftext-core/src/backend/android/settled.rs",
+     "crates/weftext-core/src/backend/android/source.rs", "crates/weftext-core/src/backend/android/provision.rs",
+     "crates/weftext-core/src/backend/android/save.rs",
+     "crates/weftext-core/examples/android_storage_capability.rs"),
     "storage", "weftextStorageJniRoot", "storage", "androidHostedStorageCapabilityCompile",
     "androidCoreReadAndFixturePublicationCompileOnly", "androidCoreReadAndFixturePublicationOnly",
     "storageCapabilityInstrumentation", "org.weftext.android.storage.test",
     "org.weftext.android.storage.AndroidCoreStorageCapabilityTest", ("qualifiesTheFrameworkRootAndFixturePublication",),
     "weftext-android-storage", "weftext-android-storage-device",
+    features=("android-storage-fixture",),
 )
 LOCAL_HOST = NativeExample(
     "weftext-android-local-host-ffi", "android_local_host_fixture", frozenset({"JNI_OnLoad"}),
     ("Cargo.lock", "Cargo.toml", "crates/weftext-android-local-host-ffi/Cargo.toml",
      "crates/weftext-android-local-host-ffi/build.rs", "crates/weftext-android-local-host-ffi/src/lib.rs",
      "crates/weftext-android-local-host-ffi/src/android_jni.c",
+     "crates/weftext-android-local-host-ffi/src/application.rs",
+     "crates/weftext-android-local-host-ffi/src/application_jni.c",
      "crates/weftext-android-local-host-ffi/examples/android_local_host_fixture.rs",
      "crates/weftext-android-local-host-ffi/examples/android_local_host_fixture/settled.rs",
      "crates/weftext-android-local-host-ffi/examples/settled_fixture_jni.c", "crates/weftext-core/Cargo.toml",
      "crates/weftext-core/src/lib.rs", "crates/weftext-core/src/backend.rs",
      "crates/weftext-core/src/backend/android.rs", "crates/weftext-core/src/backend/android/settled.rs",
      "crates/weftext-core/src/backend/android/source.rs",
-     "crates/weftext-app/Cargo.toml", "crates/weftext-app/src/lib.rs", "crates/weftext-app/src/local_service/native.rs"),
+     "crates/weftext-core/src/backend/android/provision.rs", "crates/weftext-core/src/backend/android/save.rs",
+     "crates/weftext-core/src/local_operation.rs", "crates/weftext-core/src/original_delivery.rs",
+     "crates/weftext-app/Cargo.toml", "crates/weftext-app/src/lib.rs", "crates/weftext-app/src/knowledge_api.rs",
+     "crates/weftext-app/src/local_service/native.rs", "crates/weftext-app/src/local_service/native/author.rs",
+     "crates/weftext-app/src/local_service/native/author_fixture.rs"),
     "local-host", "weftextLocalHostJniRoot", "localHost", "androidHostedLocalHostJniCompile",
-    "androidLocalHostJniSettledReadCompileOnly", "androidLocalHostJniSettledReadOnly",
+    "androidLocalHostJniPrivateAuthorCompileOnly", "androidLocalHostJniPrivateAuthorFixture",
     "localHostJniInstrumentation", "org.weftext.android.localhost.test",
     "org.weftext.android.localhost.AndroidLocalHostRegistrationTest",
     ("dispatchesCapabilitiesThroughOriginalSettledCore", "registersRealBridgeAndRejectsUnissuedHandles"),
     "weftext-android-local-host", "weftext-android-local-host-device",
     features=("instrumentation-fixture",),
+)
+APPLICATION = replace(
+    LOCAL_HOST, example="weftext_android_application",
+    sources=tuple(path for path in LOCAL_HOST.sources
+                  if "/examples/" not in path and not path.endswith("/native/author_fixture.rs")),
+    scope="androidLocalHostJniSettledReadCompileOnly", runtime_scope="androidLocalHostJniSettledReadOnly",
+    gradle_module="application", gradle_property="weftextAndroidApplicationJniRoot",
+    receipt_prefix="application", features=("android-application",),
 )
 
 
@@ -96,7 +120,7 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
     if not re.search(rf"^release: {re.escape(engine_tools.RUST_VERSION)}$", compiler, re.MULTILINE):
         raise ValueError("The selected Rust 1.99.1 compiler is required")
     cargo_home = run / "cargo-home"
-    cargo_home.mkdir(exist_ok=False)
+    cargo_home.mkdir(exist_ok=profile == APPLICATION)
     native_root = run / "cargo-target"
     jni_root = run / profile.jni_directory
     jni_root.mkdir(exist_ok=False)
@@ -106,7 +130,7 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
     record[prefix + "Sources"] = source_sha256(root, digest, profile)
     original_native = {}
     record[prefix + "Native"] = original_native
-    if profile == LOCAL_HOST:
+    if profile == LOCAL_HOST or profile == APPLICATION:
         from package_inputs import inventory, snapshot
         record["localHostFrontend"] = inventory(snapshot(root / "app/dist"))
     for abi, (target, machine) in abis.items():
@@ -133,7 +157,8 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
             command.append("--offline")
         facts = {"target": target, "api": 30, "argv": command}
         original_native[abi] = facts
-        log_path = run / f"cargo-{abi}.log"
+        label = f"application-{abi}" if profile == APPLICATION else abi
+        log_path = run / f"cargo-{label}.log"
         with log_path.open("xb") as log:
             code = run_compile(command, native_env, log, facts, timeout=3600, pid_field="cargoPid")
         facts.update(exitCode=code, logSha256=digest(log_path))
@@ -146,7 +171,7 @@ def build_native(root: Path, run: Path, rust_bin: Path, clang: Path, environment
             require_elf(stream.read(64), machine)
         symbols = subprocess.run([str(reader), "--dyn-syms", "--wide", str(library)], env=native_env,
                                  capture_output=True, check=False, timeout=30)
-        symbol_log = run / f"elf-{abi}.log"
+        symbol_log = run / f"elf-{label}.log"
         with symbol_log.open("xb") as log:
             log.write(symbols.stdout)
             log.write(symbols.stderr)
@@ -206,7 +231,7 @@ def unchanged(root: Path, record: dict, digest, profile=STORAGE) -> bool:
     from check_ci_checkout import main as check_checkout
 
     prefix = profile.receipt_prefix
-    if profile == LOCAL_HOST:
+    if profile == LOCAL_HOST or profile == APPLICATION:
         from package_inputs import inventory, snapshot
         if inventory(snapshot(root / "app/dist")) != record["localHostFrontend"]:
             return False

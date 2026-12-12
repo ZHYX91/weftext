@@ -1,6 +1,8 @@
 """Instrumentation-only runtime for the isolated GitHub-hosted Ubuntu job."""
 from __future__ import annotations
 
+import base64
+import binascii
 import errno
 import hashlib
 import json
@@ -25,7 +27,9 @@ SERIAL = f"emulator-{CONSOLE_PORT}"
 STORAGE_REOPEN_CLASS = "org.weftext.android.host.NativePrivateStorageReopenTest"
 LAUNCHER_PACKAGE = "org.weftext.android"
 LAUNCHER_TEST_CLASS = "org.weftext.android.ReadOnlyStartupActivityTest"
-LAUNCHER_TEST_NAME = "startupUsesOnlyTheAdmittedOriginalAndClosesItsActualOwner"
+LAUNCHER_TEST_NAME = "importsThroughTheSystemPickerAndReopensTheSameOriginal"
+LAUNCHER_REOPEN_TEST = "reopensPublishedOriginalFromFreshProcess"
+LAUNCHER_ORIGINAL_FACTS = ("originalRequest", "originalInode", "originalSha256", "originalLength")
 LAUNCHER_APKS = (
     ("androidApplicationDebug", "launcher.apk"),
     ("androidApplicationInstrumentation", "launcher-test.apk"),
@@ -88,7 +92,8 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
         observed[prefix + "Libraries"] = libraries
         observed[prefix + "Sources"] = example_sources
         if example == example_builder.LOCAL_HOST:
-            observed["androidApplication"] = launcher_fixture(fixture, build, libraries, shared, engine, example_builder)
+            observed["androidApplication"] = launcher_fixture(
+                fixture, build, example_sources, shared, engine, example_builder)
     elif engine is None:
         if shared.instrumentation_probe_libraries(apk) != build.get("storageProbeLibraries"):
             raise ValueError("Hosted storage ABI roles differ from compile evidence")
@@ -115,7 +120,7 @@ def fixture_identity(fixture: Path, revision: str, run_id: str, attempt: str,
     return apk, manifest, observed
 
 
-def launcher_fixture(fixture: Path, build: dict, original_libraries: dict, shared, engine, example_builder) -> dict:
+def launcher_fixture(fixture: Path, build: dict, example_sources: dict, shared, engine, example_builder) -> dict:
     application = build.get("androidApplication", {})
     if application.get("scope") != "readOnlyLauncherCompileOnly" or application.get("runtimeValidated") is not False:
         raise ValueError("The local-host compile receipt must qualify the original launcher APK pair")
@@ -129,28 +134,33 @@ def launcher_fixture(fixture: Path, build: dict, original_libraries: dict, share
         if role.get("sha256") != actual or build.get("artifacts", {}).get(role.get("path")) != actual:
             raise ValueError("Exact launcher APK digest mismatch")
         digests[filename] = actual
-    with zipfile.ZipFile(fixture / "launcher.apk") as launcher:
-        if any(name.startswith("lib/") and name.endswith(".so") for name in launcher.namelist()):
-            raise ValueError("The launcher APK contains instrumentation JNI")
+    production = example_builder.APPLICATION
+    if build.get("applicationSources") != {key: example_sources[key] for key in production.sources}:
+        raise ValueError("The launcher does not use the original application Cargo source")
+    libraries = example_builder.verify_packaged(
+        fixture / "launcher.apk", build.get("applicationNative", {}), engine, profile=production)
+    if libraries != application.get("productionLibraries"):
+        raise ValueError("The launcher APK differs from its exact original production JNI")
     test_apk = fixture / "launcher-test.apk"
+    with zipfile.ZipFile(test_apk) as tests:
+        if any(name.startswith("lib/") and name.endswith(".so") for name in tests.namelist()):
+            raise ValueError("The launcher instrumentation APK must use the installed production JNI")
     manifest = shared.instrumentation_manifest(test_apk, target_package=LAUNCHER_PACKAGE)
     if manifest["package"] != LAUNCHER_PACKAGE + ".test" or manifest["runner"] != "androidx.test.runner.AndroidJUnitRunner":
         raise ValueError("The launcher instrumentation package or runner differs from its fixed role")
-    libraries = example_builder.verify_packaged(
-        test_apk, build.get("localHostNative", {}), engine, profile=example_builder.LOCAL_HOST)
-    if libraries != application.get("instrumentationLibraries") or libraries != original_libraries:
-        raise ValueError("Launcher instrumentation must carry the same original ABI libraries as the JNI fixture")
     return {"scope": "admittedProfileReadOnlyLauncherOnly", "apkSha256": digests, "instrumentationManifest": manifest,
-            "instrumentationLibraries": libraries, "runtimeValidated": False}
+            "productionLibraries": libraries, "runtimeValidated": False}
 
 
 def verify_launcher_badging(text: str) -> None:
+    architectures = re.findall(r"(?m)^native-code:\s*(.+)$", text)
     if (re.findall(r"(?m)^package: name='([^']+)'", text) != [LAUNCHER_PACKAGE]
             or re.findall(r"(?m)^minSdkVersion:'([^']+)'", text) != ["30"]
-            or re.findall(r"(?m)^targetSdkVersion:'([^']+)'", text) != ["35"]
+            or re.findall(r"(?m)^targetSdkVersion:'([^']+)'", text) != ["36"]
             or re.findall(r"(?m)^launchable-activity: name='([^']+)'", text) != [LAUNCHER_PACKAGE + ".MainActivity"]
-            or re.search(r"(?m)^(instrumentation|native-code):", text)):
-        raise ValueError("The original APK must be the native-free Android launcher with the expected activity and SDK")
+            or len(architectures) != 1 or set(re.findall(r"'([^']+)'", architectures[0])) != {"arm64-v8a", "x86_64"}
+            or re.search(r"(?m)^instrumentation:", text)):
+        raise ValueError("The original APK must be the production Android launcher with the expected ABIs, activity and SDK")
 
 
 def installed_fixture_uid(text: str, package: str) -> int:
@@ -231,6 +241,24 @@ def local_host_settled_facts(report: dict, profile, registration: dict) -> dict:
     return fact
 
 
+def local_host_author_facts(report: dict, profile, registration: dict) -> dict:
+    key = "weftextAndroidPrivateAuthor"
+    observations = [json.loads(status["values"][key]) for status in report["statusEvents"]
+                    if status["code"] == 2 and key in status["values"]]
+    if len(observations) != 1 or not isinstance(observations[0], dict):
+        raise ValueError("Instrumentation did not report one private native author observation")
+    fact = observations[0]
+    expected = {"package": profile.app_package, "api": 35, "abi": "x86_64",
+                "uid": registration["uid"], "pid": registration["pid"], "result": 0}
+    if (set(fact) != {*expected, "operationId"} or any(
+            type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
+            or not isinstance(fact["operationId"], str) or not re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                fact["operationId"])):
+        raise ValueError("Android private native author operation or process proof differs from the reviewed case")
+    return fact
+
+
 def launcher_facts(report: dict, expected_uid: int) -> dict:
     if report["testNames"] != [LAUNCHER_TEST_NAME]:
         raise ValueError("Instrumentation did not run the original launcher Activity case")
@@ -241,12 +269,85 @@ def launcher_facts(report: dict, expected_uid: int) -> dict:
     fact = observations[0]
     expected = {"package": LAUNCHER_PACKAGE, "api": 35, "abi": "x86_64", "uid": expected_uid,
                 "unadmittedIntentRefused": True, "originalSourceVisible": True,
-                "originalOwnerClosed": True, "originalLeaseReacquired": True, "originalUnchanged": True}
-    if (set(fact) != {*expected, "pid"} or any(
+                "originalOwnerClosed": True, "systemBackClosedOwner": True,
+                "originalLeaseReacquired": True, "originalUnchanged": True,
+                "systemPickerSelectedOriginal": True, "canceledPickerPublishedNothing": True}
+    if (set(fact) != {*expected, "pid", *LAUNCHER_ORIGINAL_FACTS} or any(
             type(fact[key]) is not type(value) or fact[key] != value for key, value in expected.items())
-            or type(fact["pid"]) is not int or fact["pid"] <= 1):
+            or type(fact["pid"]) is not int or fact["pid"] <= 1
+            or type(fact["originalInode"]) is not int or fact["originalInode"] <= 0
+            or type(fact["originalLength"]) is not int or not 0 < fact["originalLength"] <= 2 * 1024 * 1024
+            or not re.fullmatch(r"[0-9a-f]{64}", str(fact["originalSha256"]))
+            or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                                str(fact["originalRequest"]))):
         raise ValueError("The launcher Activity proof differs from the reviewed exact app and original source")
     return fact
+
+
+def launcher_reopen_facts(report: dict, original: dict) -> dict:
+    observations = [json.loads(status["values"]["weftextAndroidLauncherReopen"]) for status in report["statusEvents"]
+                    if status["code"] == 2 and "weftextAndroidLauncherReopen" in status["values"]]
+    if report["testNames"] != [LAUNCHER_REOPEN_TEST] or len(observations) != 1 or not isinstance(observations[0], dict):
+        raise ValueError("Instrumentation did not report the launcher fresh-process reopen")
+    observed = observations[0]
+    expected = ("package", "api", "abi", "uid", *LAUNCHER_ORIGINAL_FACTS)
+    if (set(observed) != {*expected, "pid"} or any(
+            type(observed[key]) is not type(original[key]) or observed[key] != original[key] for key in expected)
+            or type(observed["pid"]) is not int or observed["pid"] <= 1 or observed["pid"] == original["pid"]):
+        raise ValueError("The launcher reopened a different original or did not use a new process")
+    return observed
+
+
+def launcher_picker_evidence(output: str, state: Path, expected_uid: int) -> dict | None:
+    def values(key: str) -> list[str]:
+        prefix = f"INSTRUMENTATION_STATUS: {key}="
+        return [line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
+
+    readings = values("weftextAndroidPickerEvidence")
+    images = values("weftextAndroidPickerImage")
+    if not readings and not images:
+        return None
+    if len(readings) != 1 or len(readings[0]) > 64 * 1024 or len(images) > 1:
+        raise ValueError("Unexpected picker diagnostic count or size")
+    evidence = json.loads(readings[0])
+    if (not isinstance(evidence, dict) or evidence.get("package") != LAUNCHER_PACKAGE
+            or evidence.get("uid") != expected_uid or type(evidence.get("pid")) is not int
+            or evidence["pid"] <= 1):
+        raise ValueError("Picker evidence does not belong to the installed launcher")
+    name = evidence.get("expectedName", "")
+    media = re.fullmatch(r"content://media/external_primary/downloads/([1-9][0-9]*)",
+                         str(evidence.get("mediaStoreUri", "")))
+    if (not re.fullmatch(r"weftext-[0-9a-f]{12}\.typ", str(name)) or media is None
+            or evidence.get("documentId") != f"msf:{media[1]}"
+            or evidence.get("documentUri") != f"content://com.android.providers.downloads.documents/document/msf%3A{media[1]}"):
+        raise ValueError("Picker evidence does not identify the exact synthetic download")
+    if images:
+        if (evidence.get("activeWindowPackage") not in {"com.android.documentsui", "com.google.android.documentsui"}
+                or len(images[0]) > 128 * 1024 or not evidence.get("failure")):
+            raise ValueError("Picker picture is outside the synthetic failure scope")
+        try:
+            jpeg = base64.b64decode(images[0], validate=True)
+        except binascii.Error as exc:
+            raise ValueError("Picker picture is not valid base64") from exc
+        if not jpeg.startswith(b"\xff\xd8") or not jpeg.endswith(b"\xff\xd9") or len(jpeg) > 96 * 1024:
+            raise ValueError("Picker picture is not a bounded JPEG")
+        picture = state / "picker-failure.jpg"
+        with picture.open("xb") as file:
+            file.write(jpeg)
+        evidence["picture"] = {"name": picture.name, "bytes": len(jpeg), "sha256": hashlib.sha256(jpeg).hexdigest()}
+    return evidence
+
+
+def require_launcher_picker_grant(picker: dict | None, original: dict) -> None:
+    if (picker is None or picker.get("phase") != "verified" or picker.get("pid") != original["pid"]
+            or picker.get("displayName") != picker["expectedName"]
+            or type(picker.get("pending")) is not int or picker["pending"] != 0
+            or picker.get("relativePath") != "Download/" or picker.get("downloadsRootSelected") is not True
+            or picker.get("grantedBeforeSelection") is not False or picker.get("grantedAfterSelection") is not True
+            or picker.get("mediaStoreLength") != original["originalLength"]
+            or picker.get("mediaStoreSha256") != original["originalSha256"]
+            or picker.get("grantedSha256") != original["originalSha256"]):
+        raise ValueError("Picker grant or source bytes do not match the reopened original")
 
 
 def engine_worker_facts(report: dict) -> list[dict]:
@@ -387,14 +488,67 @@ def require_device_list(output: str) -> bool:
     return rows[0][1] == "device"
 
 
-def storage_reopen_facts(report: dict, stage: str, fixture: str, previous: dict | None = None) -> dict:
+def storage_generation_facts(facts: dict, stage: str) -> dict:
+    observed = facts.get("inodeGeneration")
+    keys = ("originalDirectory", "originalSource", "replacementDirectory", "replacementSource")
+    if (not isinstance(observed, dict) or set(observed) != {"filesystemType", *keys} or
+            not re.fullmatch(r"0x[0-9a-f]{1,16}", str(observed["filesystemType"]))):
+        raise ValueError("The storage probe did not report the filesystem and inode generation queries")
+    for key in keys:
+        item = observed[key]
+        if stage == "seed" and key.startswith("replacement"):
+            if item is not None:
+                raise ValueError("The storage seed must precede the token-copy replacements")
+            continue
+        if (not isinstance(item, dict) or set(item) != {"device", "inode", "generation", "errno"} or
+                type(item["device"]) is not int or not 0 <= item["device"] < 2**64 or
+                type(item["inode"]) is not int or not 0 < item["inode"] < 2**64 or
+                type(item["errno"]) is not int or item["errno"] < 0):
+            raise ValueError("An inode generation query lacks exact descriptor facts or errno")
+        value = item["generation"]
+        if item["errno"] == 0:
+            if type(value) is not int or not 0 <= value < 2**32:
+                raise ValueError("A successful inode generation query must report a 32-bit value")
+        elif value is not None:
+            raise ValueError("A failed inode generation query may only report its original errno")
+    return observed
+
+
+def storage_reopen_facts(report: dict, stage: str, fixture: str, previous: dict | None = None, *,
+                         across_boots: bool = False) -> dict:
     facts = report["privateStorage"]
     if (facts.get("stage") != stage or facts.get("fixture") != fixture or facts.get("phase") != "complete" or
             any(type(facts.get(key)) is not int or facts[key] <= 0 for key in ("pid", "uid", "mountId"))):
         raise ValueError("The storage probe did not identify its exact phase, fixture, process and mount")
-    if previous is not None and (facts["pid"] == previous["pid"] or facts["uid"] != previous["uid"]):
+    if previous is not None and (facts["uid"] != previous["uid"] or
+                                 (not across_boots and facts["pid"] == previous["pid"])):
         raise ValueError("Storage readback requires a fresh process running as the original app UID")
+    observed = storage_generation_facts(facts, stage)
+    if previous is not None:
+        initial = previous["inodeGeneration"]
+        if not across_boots and observed["filesystemType"] != initial["filesystemType"]:
+            raise ValueError("Storage readback reported a different filesystem type")
+        for kind in ("Directory", "Source"):
+            key = "original" + kind
+            current, replacement = observed[key], observed["replacement" + kind]
+            if not across_boots and any(current[field] != initial[key][field] for field in ("device", "inode")):
+                raise ValueError("Storage readback did not reopen the seed's original device and inode")
+            if current["device"] != replacement["device"] or current["inode"] == replacement["inode"]:
+                raise ValueError("The copied-token replacement must be a distinct inode on the original device")
     return facts
+
+
+def inode_generation_relation(left: dict, right: dict) -> str:
+    first, second = left["generation"], right["generation"]
+    if first is None or second is None:
+        return "unavailable"
+    return "same" if first == second else "different"
+
+
+def kernel_boot_id(output: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", output):
+        raise ValueError("The owned Android guest did not report a kernel boot ID")
+    return output
 
 
 class EmulatorRun:
@@ -458,7 +612,8 @@ class EmulatorRun:
             time.sleep(0.25)
         raise ValueError(f"No owned {label} listener within its deadline (exit {child.poll()})")
 
-    def adb_call(self, label: str, *arguments: str, seconds: int = 30, device: bool = True) -> str:
+    def adb_call(self, label: str, *arguments: str, seconds: int = 30, device: bool = True,
+                 during_boot: bool = False) -> str:
         server = self.processes["adb"]
         if server.poll() is not None or listening_pids(ADB_PORT) != {server.pid}:
             raise ValueError("The original private ADB server is unavailable")
@@ -466,8 +621,36 @@ class EmulatorRun:
                        any(listening_pids(int(port)) != set(pids) for port, pids in self.emulator_owners.items())):
             raise ValueError("The original hosted AVD port owners changed")
         target = ["-s", SERIAL] if device else []
-        result = self.command(label, [*self.adb_host, *target, *arguments], seconds=seconds)
+        result = self.command(label, [*self.adb_host, *target, *arguments], seconds=seconds, required=not during_boot)
+        if result.returncode != 0:
+            message = result.stderr.decode("utf-8", errors="strict").strip()
+            if during_boot and message.endswith((
+                    "device offline", "no devices/emulators found", f"device '{SERIAL}' not found", "error: closed")):
+                return ""
+            raise ValueError(f"Hosted Android command {label} exited {result.returncode}")
         return result.stdout.decode("utf-8", errors="strict").strip()
+
+    def wait_guest_boot(self, prefix: str = "", *, previous_boot_id: str | None = None) -> str | None:
+        cutoff = time.monotonic() + 300
+        while time.monotonic() < cutoff and self.processes["emulator"].poll() is None:
+            if require_device_list(self.adb_call(prefix + "devices", "devices", "-l", device=False)) and self.adb_call(
+                    prefix + "boot", "shell", "getprop", "sys.boot_completed", seconds=10, during_boot=True) == "1":
+                if previous_boot_id is None:
+                    return None
+                observed = self.adb_call(prefix + "boot-id", "shell", "cat", "/proc/sys/kernel/random/boot_id",
+                                         seconds=10, during_boot=True)
+                if observed and kernel_boot_id(observed) != previous_boot_id:
+                    return observed
+            time.sleep(2)
+        condition = "a changed kernel boot ID" if previous_boot_id is not None else "Android boot completion"
+        raise ValueError(f"The original hosted AVD did not reach {condition} within its deadline")
+
+    def guest_identity(self, prefix: str = "guest") -> dict:
+        identity = {name: self.adb_call(prefix + "-" + label, "shell", "getprop", name) for label, name in
+                    {"name": "ro.boot.qemu.avd_name", "api": "ro.build.version.sdk", "abi": "ro.product.cpu.abi"}.items()}
+        if identity != {"ro.boot.qemu.avd_name": self.name, "ro.build.version.sdk": "35", "ro.product.cpu.abi": "x86_64"}:
+            raise ValueError("Booted Android device does not match the exact owned AVD, API and ABI")
+        return identity
 
     def stop(self) -> dict:
         forced = []
@@ -491,32 +674,71 @@ class EmulatorRun:
                 "remainingListeners": {str(port): sorted(listening_pids(port)) for port in (ADB_PORT, CONSOLE_PORT, DEVICE_PORT)}}
 
 
-def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence: dict) -> None:
+def reboot_storage_guest(owner: EmulatorRun, package: str, evidence: dict) -> None:
+    if not require_device_list(owner.adb_call("storage-reboot-before-devices", "devices", "-l", device=False)):
+        raise ValueError("The original Android transport is unavailable before reboot")
+    package_query = ("shell", "cmd", "package", "list", "packages", "-U", "--user", "0", package)
+    evidence["packageUidBefore"] = installed_fixture_uid(
+        owner.adb_call("storage-reboot-package-before", *package_query), package)
+    if evidence["packageUidBefore"] != evidence["expectedUid"]:
+        raise ValueError("The installed storage fixture UID changed before reboot")
+    evidence["bootIdBefore"] = kernel_boot_id(
+        owner.adb_call("storage-reboot-boot-id-before", "shell", "cat", "/proc/sys/kernel/random/boot_id"))
+    owner.adb_call("storage-reboot-request", "reboot", seconds=20)
+    evidence["bootIdAfter"] = owner.wait_guest_boot("storage-reboot-", previous_boot_id=evidence["bootIdBefore"])
+    evidence["deviceAfter"] = owner.guest_identity("storage-reboot-guest")
+    evidence["packageUidAfter"] = installed_fixture_uid(
+        owner.adb_call("storage-reboot-package-after", *package_query), package)
+    if evidence["packageUidAfter"] != evidence["expectedUid"]:
+        raise ValueError("The installed storage fixture UID changed after reboot")
+    evidence["rebootVerified"] = True
+
+
+def exercise_storage_reopen(owner: EmulatorRun, shared, manifest: dict, evidence: dict, *, reboot: bool = False) -> None:
     package = manifest["package"]
+    prefix = "storage-reboot" if reboot else "storage"
     fixture = "weftext-storage-" + uuid.uuid4().hex
     seeded = None
     after_seed_stop = set()
     for stage in ("seed", "verify"):
-        output = owner.adb_call("storage-" + stage, "shell", "am", "instrument", "-w", "-r", "-e", "class",
+        output = owner.adb_call(prefix + "-" + stage, "shell", "am", "instrument", "-w", "-r", "-e", "class",
                                 STORAGE_REOPEN_CLASS, "-e", "weftextStoragePhase", stage, "-e", "weftextStorageFixture",
                                 fixture, package + "/" + manifest["runner"], seconds=90)
         report = shared._instrumentation(output, STORAGE_REOPEN_CLASS, 1)
-        facts = storage_reopen_facts(report, stage, fixture, seeded)
+        facts = storage_reopen_facts(report, stage, fixture, seeded, across_boots=reboot)
         if facts["uid"] != evidence["expectedUid"]:
             raise ValueError("Storage probe does not share the original seven-case fixture UID")
-        if stage == "verify" and facts["pid"] in after_seed_stop:
+        if stage == "verify" and not reboot and facts["pid"] in after_seed_stop:
             raise ValueError("Verify instrumentation process already existed before the fresh launch")
         evidence[stage] = facts
         if stage == "seed":
             seeded = facts
-            owner.adb_call("storage-stop-original", "shell", "am", "force-stop", "--user", "0", package)
-            observed = owner.adb_call("storage-original-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
+            owner.adb_call(prefix + "-stop-original", "shell", "am", "force-stop", "--user", "0", package)
+            observed = owner.adb_call(prefix + "-original-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
             if len(observed) < 2 or observed[0].strip() != "PID" or any(not value.strip().isdigit() for value in observed[1:]):
                 raise ValueError("Malformed guest process listing after storage seed")
             after_seed_stop = {int(value) for value in observed[1:]}
             if facts["pid"] in after_seed_stop:
                 raise ValueError("Seed instrumentation process remains present after the exact package stop")
             evidence["seedProcessAbsentAfterExactPackageStop"] = True
+            if reboot:
+                reboot_storage_guest(owner, package, evidence)
+    original, reopened = evidence["seed"]["inodeGeneration"], evidence["verify"]["inodeGeneration"]
+    boundary = "Boots" if reboot else "Processes"
+    evidence["inodeGenerationRelations"] = {
+        "directoryAcross" + boundary: inode_generation_relation(original["originalDirectory"], reopened["originalDirectory"]),
+        "sourceAcross" + boundary: inode_generation_relation(original["originalSource"], reopened["originalSource"]),
+        "directoryOnCopiedTokenReplacement": inode_generation_relation(
+            reopened["originalDirectory"], reopened["replacementDirectory"]),
+        "sourceOnCopiedTokenReplacement": inode_generation_relation(reopened["originalSource"], reopened["replacementSource"]),
+    }
+    if reboot:
+        evidence["filesystemTypeAcrossBoots"] = "same" if original["filesystemType"] == reopened["filesystemType"] else "different"
+        evidence["deviceAndInodeAcrossBoots"] = {
+            key: {field: "same" if original[key][field] == reopened[key][field] else "different"
+                  for field in ("device", "inode")}
+            for key in ("originalDirectory", "originalSource")
+        }
     evidence["passed"] = True
 
 
@@ -542,9 +764,30 @@ def exercise_launcher(owner, fixture: Path, shared, evidence: dict) -> None:
         actual = "\n".join(line for line in package_uid.splitlines() if line.startswith(f"package:{LAUNCHER_PACKAGE} uid:"))
         evidence["packageUid"] = installed_fixture_uid(actual, LAUNCHER_PACKAGE)
         report = owner.adb_call("instrument-launcher", "shell", "am", "instrument", "-w", "-r", "-e", "class",
-                                LAUNCHER_TEST_CLASS, manifest["package"] + "/" + manifest["runner"], seconds=300)
+                                LAUNCHER_TEST_CLASS + "#" + LAUNCHER_TEST_NAME,
+                                manifest["package"] + "/" + manifest["runner"], seconds=300)
+        picker = None
+        try:
+            picker = launcher_picker_evidence(report, owner.state, evidence["packageUid"])
+            if picker is not None:
+                evidence["pickerEvidence"] = picker
+        except (OSError, ValueError) as exc:
+            evidence["pickerEvidenceError"] = str(exc)
         evidence["tests"] = shared._instrumentation_events(report, LAUNCHER_TEST_CLASS, 1)
         evidence["activityObservation"] = launcher_facts(evidence["tests"], evidence["packageUid"])
+        require_launcher_picker_grant(picker, evidence["activityObservation"])
+        owner.adb_call("stop-launcher", "shell", "am", "force-stop", "--user", "0", LAUNCHER_PACKAGE)
+        processes = owner.adb_call("launcher-process-readback", "shell", "ps", "-A", "-o", "PID").splitlines()
+        if (not processes or processes[0].strip() != "PID"
+                or any(not line.strip().isdigit() for line in processes[1:])
+                or str(evidence["activityObservation"]["pid"]) in (line.strip() for line in processes[1:])):
+            raise ValueError("The exact original launcher process did not clear before reopen")
+        evidence["originalProcessAbsent"] = True
+        report = owner.adb_call("instrument-launcher-reopen", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+                                LAUNCHER_TEST_CLASS + "#" + LAUNCHER_REOPEN_TEST,
+                                manifest["package"] + "/" + manifest["runner"], seconds=120)
+        evidence["reopenTests"] = shared._instrumentation_events(report, LAUNCHER_TEST_CLASS, 1)
+        evidence["reopenObservation"] = launcher_reopen_facts(evidence["reopenTests"], evidence["activityObservation"])
     finally:
         absent = evidence["packagesRemoved"] = {}
         for filename, package in reversed(installs):
@@ -624,18 +867,8 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
             if greeting.readline(256).strip() != b"Android Console: Authentication required":
                 raise ValueError("The original emulator console did not require authentication")
         record["consoleAuthenticationRequired"] = True
-        cutoff = time.monotonic() + 300
-        while time.monotonic() < cutoff and owner.processes["emulator"].poll() is None:
-            if require_device_list(owner.adb_call("devices", "devices", "-l", device=False)) and owner.adb_call(
-                    "boot", "shell", "getprop", "sys.boot_completed") == "1":
-                break
-            time.sleep(2)
-        else:
-            raise ValueError("The original hosted AVD did not boot within its deadline")
-        identity = {name: owner.adb_call("guest-" + label, "shell", "getprop", name) for label, name in
-                    {"name": "ro.boot.qemu.avd_name", "api": "ro.build.version.sdk", "abi": "ro.product.cpu.abi"}.items()}
-        if identity != {"ro.boot.qemu.avd_name": owner.name, "ro.build.version.sdk": "35", "ro.product.cpu.abi": "x86_64"}:
-            raise ValueError("Booted Android device does not match the exact owned AVD, API and ABI")
+        owner.wait_guest_boot()
+        identity = owner.guest_identity()
         record.update(device=identity, serial=SERIAL)
         if shared._sha(apk) != receipt["apkSha256"]:
             raise ValueError("Instrumentation APK changed before the installation cut")
@@ -659,6 +892,8 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
                         record["tests"], example, record["localHostPackageUid"])
                     record["localHostSettledObservation"] = local_host_settled_facts(
                         record["tests"], example, record["localHostJniObservation"])
+                    record["localHostPrivateAuthorObservation"] = local_host_author_facts(
+                        record["tests"], example, record["localHostJniObservation"])
                 else:
                     record["storageCapabilityObservation"] = core_storage_facts(
                         record["tests"], example, record["storagePackageUid"])
@@ -671,6 +906,12 @@ def run(*, state: Path, revision: str, sdk: Path, java: Path, avdmanager: Path, 
                                   "passed": False}
                 record["storageProcessReopen"] = storage_reopen
                 exercise_storage_reopen(owner, shared, manifest, storage_reopen)
+                storage_reboot = {"scope": "sameAvdGuestRebootStorageMechanisms", "package": manifest["package"],
+                                  "apkSha256": receipt["apkSha256"], "avd": identity["ro.boot.qemu.avd_name"], "serial": SERIAL,
+                                  "expectedUid": storage_reopen["expectedUid"], "qualifiedCoreIdentity": False,
+                                  "rebootVerified": False, "powerLossVerified": False, "passed": False}
+                record["storageDeviceReboot"] = storage_reboot
+                exercise_storage_reopen(owner, shared, manifest, storage_reboot, reboot=True)
             else:
                 record["tests"] = shared._instrumentation_events(report, test_class, test_count)
                 record["engineWorkerObservations"] = engine_worker_facts(record["tests"])

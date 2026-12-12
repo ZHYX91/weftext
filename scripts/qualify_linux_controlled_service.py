@@ -24,7 +24,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from _linux_controlled_serve import linux_context
 from package_inputs import parse_json
-from probe_linux_controlled_service import NoRedirect, fixture, run as run_probe
+from probe_linux_controlled_service import DOCX_INSPECTION_RESOURCE, NoRedirect, fixture, run as run_probe
 
 
 PYTHON = "/usr/bin/python3"
@@ -254,11 +254,14 @@ def prepare(stage, workers, report):
         "deployment": DEPLOYMENT, "bind": "127.0.0.1:0", "origin": None, "root": str(root / "library"),
         "adminTokenSha256": hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
         "files": {"Probe": {"path": "Probe/Probe.typ", "title": "Probe", "editable": True,
-                            "inputs": ["Notes/*"]}},
+                            "inputs": ["Notes/*"]},
+                  DOCX_INSPECTION_RESOURCE: {"path": "ProbeWordImport/document/document.typ",
+                                             "title": "Owned DOCX inspection target", "editable": True, "importable": True}},
         "resourceCollections": {"Notes": {"owner": "Probe", "expectedOwner": seed["owner"],
                                           "title": "Bundled Notes"}},
         "users": {"author": {"tokenSha256": hashes["author"], "enabled": True,
-                             "grants": {"Probe": {"read": True, "write": True}},
+                             "grants": {"Probe": {"read": True, "write": True},
+                                        DOCX_INSPECTION_RESOURCE: {"read": True, "write": True, "office": {"import": True}}},
                              "resourceCollections": {"Notes": {"read": True}}},
                   "client": {"tokenSha256": hashes["client"], "enabled": True, "grants": {}}},
     }, gid=service["gid"])
@@ -399,7 +402,8 @@ def service_with_witness(stage):
             business = json_file(evidence / "business-probe-result.json")
             lifecycle = json_file(evidence / "lifecycle.json")
             require(business.get("passed") is True and business.get("serviceShutdownVerified") is True
-                    and business["workerRequestsPassed"] == {"render": True, "notesModuleProposal": True}
+                    and business["workerRequestsPassed"] == {"render": True, "notesModuleProposal": True,
+                                                             "docxInspection": True}
                     and lifecycle.get("shutdownVerified") is True, "Incomplete application or service close proof")
             return result["probeDirectory"]
         finally:
@@ -479,7 +483,8 @@ def qualify_gtk_viewer(stage, group, user, value, source):
             "outsideSourceSha256": hashes[str(outside)]}
 
 
-def run_gtk_window_driver(stage, group, user, value, source, case, executable, *, viewer=False, owner=()):
+def run_gtk_window_driver(stage, group, user, value, source, case, executable, *,
+                          viewer=False, owner=(), personal_profile=None):
     target = stage / "gtk-viewer"
     casegroup = group / case
     casegroup.mkdir(mode=0o755)
@@ -498,13 +503,17 @@ def run_gtk_window_driver(stage, group, user, value, source, case, executable, *
 
     verifier = target / "verify-frame-qualification.py"
     driver_options = ("--packaged-viewer",) if viewer else ()
+    driver_inputs = (value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
+                     str(source), str(source.parents[1]), *owner)
+    if personal_profile is not None:
+        driver_options = ("--personal-library",)
+        driver_inputs = (str(personal_profile), value["serviceEnrollment"], value["workerBrokerPolicy"])
     arguments = user_command(
         user, "/usr/bin/dbus-run-session", "--", "/usr/bin/xvfb-run", "-a",
         "-e", str(evidence / f"{case}.xvfb.log"), "-s", "-screen 0 1200x850x24 -nolisten tcp",
         PYTHON, "-B", str(verifier), "run", str(evidence), case,
         PYTHON, "-B", str(target / "qualify_author.py"), *driver_options, str(driver), str(executable),
-        value["dataDir"], value["serviceEnrollment"], value["workerBrokerPolicy"],
-        str(source), str(source.parents[1]), *owner,
+        *driver_inputs,
     )
     status = None
     with ((evidence / f"{case}.owner.stdout.log").open("xb") as out,
@@ -569,6 +578,15 @@ def qualify_gtk_author(stage, group, user, value, source):
     installed = cases[1]["editorSha256"] if managed else original
     require([item["sourceSha256"] for item in cases] == [original, installed, installed]
             and digest(source) == installed, "The supervisor's author-file readback differs")
+    locale = result["interfaceLocale"]
+    require({locale["before"], locale["after"]} == {"zh-CN", "en-US"}
+            and type(locale["revision"]) is int and locale["revision"] > 0 and locale["reopened"] is True
+            and [item["uiLocale"] for item in cases] == [locale["before"], locale["after"], locale["after"]],
+            "The GTK author receipt does not prove switching and reopening the interface language")
+    preferences = json_file(Path(value["dataDir"]) / "device-state/client-preferences.json")
+    require(preferences == {"schemaVersion": 1, "revision": locale["revision"],
+                            "preferences": {"uiLocale": locale["after"]}},
+            "The supervisor's original client preference readback differs")
     if managed:
         from linux_service_enrollment import inspect_identity
 
@@ -584,6 +602,50 @@ def qualify_gtk_author(stage, group, user, value, source):
                 "The installed author did not run the packaged image or preserve the unrelated source")
         result.update(json_file(installed_receipt), command=str(executable), uid=user["uid"],
                       outsideSourceSha256=outside_original)
+    return result
+
+
+def qualify_gtk_personal_library(stage, group, user, value, source):
+    from linux_service_enrollment import inspect_identity
+
+    profile = stage / "root/personal-profile"
+    result = run_gtk_window_driver(stage, group, user, value, source, "personal-library",
+                                   GTK_PACKAGE_PATH, personal_profile=profile)
+    root = profile / "library"
+    note = root / "library.typ"
+    cases = result["cases"]
+    require(result["kind"] == "weftext-gtk-personal-library/v1" and result["savedSourceExact"] is True
+            and [item["case"] for item in cases] == ["clean", "edit", "reopen"]
+            and len({item["pid"] for item in cases}) == 3
+            and all(item["exitCode"] == 0 and item["executingPath"] == str(GTK_PACKAGE_IMAGE) for item in cases)
+            and cases[0]["sourceSha256"] == result["originalSourceSha256"] != cases[1]["sourceSha256"]
+            and cases[1]["sourceSha256"] == cases[2]["sourceSha256"] == digest(note)
+            and digest(source) == value["sourceSha256"],
+            "Installed personal library did not create, save and reopen the original author file")
+    journal = profile / "core/journal"
+    plans = [(path, json_file(path)) for path in journal.glob("??/*.plan.json")]
+    require(sorted(plan["kind"] for _, plan in plans) == ["createLibrary", "save"],
+            "Expected one original library creation and one original author Save")
+    creation = result["creation"]
+    note_fd = os.open(note, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        note_identity = inspect_identity(note_fd)
+    finally:
+        os.close(note_fd)
+    for path, plan in plans:
+        commit = path.with_name(path.name.removesuffix(".plan.json") + ".commit.json")
+        require(json_file(commit)["operationId"] == plan["operationId"], "Missing original committed Plan")
+        if plan["kind"] == "createLibrary":
+            require(plan["operationId"] == creation["operationId"] and plan["workspaceId"] == creation["workspaceId"]
+                    and Path(plan["path"]) == root
+                    and plan["transaction"]["mutation"]["CreateTree"]["births"]
+                    == [{"path": str(note), "node_id": creation["nodeId"]}],
+                    "Personal library creation does not match the original Plan")
+        else:
+            scope = plan["fileSave"]["scope"]
+            require(Path(plan["path"]) == note and plan["identity"] == note_identity
+                    and scope["kind"] == "library" and scope["binding"]["workspaceId"] == creation["workspaceId"],
+                    "Personal author Save does not match the original Node")
     return result
 
 
@@ -613,6 +675,7 @@ def supervisor(stage, coordinates, group):
         desktop = stage / "gtk-viewer"
         if (desktop / "installed.json").is_file():
             result["gtkInstalledViewer"] = qualify_gtk_installed_viewer(stage, group, user, value, source_path)
+            result["gtkPersonalLibrary"] = qualify_gtk_personal_library(stage, group, user, value, source_path)
             result["gtkAuthor"] = qualify_gtk_author(stage, group, user, value, source_path)
         elif (desktop / "qualify_author.py").is_file():
             result["gtkAuthor"] = qualify_gtk_author(stage, group, user, value, source_path)
@@ -882,7 +945,7 @@ def evidence(stage):
                     and re.fullmatch(r"linux-service-control-[0-9a-f-]{36}", directory.name)):
                 names = ("lifecycle.json", "business-open.json", "business-render.json",
                          "business-notes-map.json", "business-native-notes-proposal.json",
-                         "business-probe-result.json", "business-error.bin")
+                         "business-docx-inspection.json", "business-probe-result.json", "business-error.bin")
                 files.extend(directory / name for name in names)
                 files.extend(path for path in directory.iterdir()
                              if re.fullmatch(r"[a-zA-Z0-9-]+\.(?:stdout|stderr)\.bin", path.name))
@@ -904,12 +967,14 @@ def evidence(stage):
             if driver.is_dir() and not driver.is_symlink():
                 files.extend(driver / f"{name}.{stream}" for name in ("window-manager", "package")
                              for stream in ("stdout", "stderr"))
-        author = parent / "draft-author"
-        if author.is_dir() and not author.is_symlink():
-            names = ("launch.json", "draft-author.display.json", "draft-author.xvfb-closeout.json",
-                     "draft-author.xvfb.log", "draft-author.stdout.log", "draft-author.stderr.log",
-                     "draft-author.owner.stdout.log", "draft-author.owner.stderr.log")
-            files.extend(author / name for name in names)
+        for mode in ("draft-author", "personal-library"):
+            author = parent / mode
+            if not author.is_dir() or author.is_symlink():
+                continue
+            files.append(author / "launch.json")
+            files.extend(author / f"{mode}.{suffix}" for suffix in (
+                "display.json", "xvfb-closeout.json", "xvfb.log", "stdout.log", "stderr.log",
+                "owner.stdout.log", "owner.stderr.log", "child-exit.json"))
             driver = author / "driver"
             if driver.is_dir() and not driver.is_symlink():
                 files.extend(driver / f"{case}.{stream}" for case in ("window-manager", "clean", "edit", "reopen")

@@ -17,20 +17,36 @@ pub(super) fn managed_initial(state: &AppState) -> bool {
     })
 }
 
-#[derive(Clone, Copy)]
+pub(super) fn private_initial(state: &AppState) -> bool {
+    state.initial.as_ref().is_some_and(|document| {
+        document["kind"] == "ordinary"
+            && document["workspaceId"].is_null()
+            && document["nodeId"].is_null()
+            && document["sessionId"].as_str().is_some()
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Profile {
     Draft,
     ManagedSave,
+    PrivateSave,
 }
 
 impl Profile {
     pub(super) fn offers(self, kind: CallKind) -> bool {
         use CallKind::*;
+        if self == Self::PrivateSave {
+            return matches!(kind, Capabilities | DraftPersist | Save | OperationStatus)
+                || (kind == DraftResume && cfg!(any(target_os = "macos", target_os = "ios")));
+        }
         matches!(
             kind,
             Capabilities
                 | DraftPersist
                 | DraftResume
+                | ClientPreferencesRead
+                | ClientPreferencesUpdate
                 | Render
                 | EditorSnapshot
                 | EmbeddedQueryDiscover
@@ -55,7 +71,13 @@ pub(super) fn business_session(
     struct Session {
         session_id: String,
     }
-    if matches!(kind, CallKind::Capabilities | CallKind::OperationSettle) {
+    if matches!(
+        kind,
+        CallKind::Capabilities
+            | CallKind::OperationSettle
+            | CallKind::ClientPreferencesRead
+            | CallKind::ClientPreferencesUpdate
+    ) {
         return Ok(None);
     }
     // The actual router still validates the whole original request. This is
@@ -90,6 +112,14 @@ impl AuthorSurface {
         }
         if kind == CallKind::OperationSettle && self.session.is_some() {
             // The exact original save and digest are checked by the handler.
+            return Ok(false);
+        }
+        if matches!(
+            kind,
+            CallKind::ClientPreferencesRead | CallKind::ClientPreferencesUpdate
+        ) && self.session.is_some()
+        {
+            // This is the original writer surface's private profile setting.
             return Ok(false);
         }
         if session.is_none() || self.session.as_deref() != session {
@@ -140,6 +170,7 @@ pub(crate) struct NativeAuthorRequest {
     owner: Arc<Mutex<Admission>>,
     binding: Arc<SurfaceBinding>,
     save_wire_digest: Option<String>,
+    private_author_operation: Option<Arc<str>>,
 }
 
 impl NativeAuthorRequest {
@@ -147,12 +178,18 @@ impl NativeAuthorRequest {
         owner: &Arc<Mutex<Admission>>,
         binding: &Arc<SurfaceBinding>,
         save_wire_digest: Option<String>,
+        private_author_operation: Option<Arc<str>>,
     ) -> Self {
         Self {
             owner: owner.clone(),
             binding: binding.clone(),
             save_wire_digest,
+            private_author_operation,
         }
+    }
+
+    pub(crate) fn is_private_probe(&self) -> bool {
+        self.private_author_operation.is_some()
     }
 
     fn with_author<T>(
@@ -201,7 +238,12 @@ impl NativeAuthorRequest {
             .save_wire_digest
             .as_ref()
             .ok_or_else(save_unavailable)?;
-        if core.local_operation_status(&request.operation_id)?["status"] != "unknown" {
+        if self
+            .private_author_operation
+            .as_deref()
+            .is_some_and(|id| id != request.operation_id)
+            || core.local_operation_status(&request.operation_id)?["status"] != "unknown"
+        {
             return Err(save_unavailable());
         }
         let previous = self

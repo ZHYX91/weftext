@@ -1,10 +1,10 @@
 use super::{
-    DarwinApfsDescriptorKind, DarwinApfsReadIdentity, qualify_apfs_read_descriptor,
-    require_absent_acl,
+    DarwinApfsDescriptorKind, DarwinApfsPersistentIdentity, DarwinApfsReadIdentity,
+    qualify_apfs_persistent_identity, qualify_apfs_read_descriptor, require_absent_acl,
 };
-use std::ffi::{CStr, CString, OsStr};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::{File, Metadata};
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, MetadataExt};
@@ -13,6 +13,9 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 const NATIVE_NAME_CAPACITY: usize = 1024;
+
+mod publication;
+pub use publication::{DarwinApfsPrivatePublicationError, DarwinApfsPrivateWriter};
 
 /// One already-authorized read-only APFS directory. All operations are relative
 /// to the original directory object retained here.
@@ -46,8 +49,58 @@ pub struct DarwinApfsReadLease {
     uid: libc::uid_t,
 }
 
+/// An existing private file opened with data-write access under the original
+/// profile lease, with exact parent and leaf placement.
+pub struct DarwinApfsWriteQualification<'lease> {
+    lease: &'lease DarwinApfsReadLease,
+    directory: Option<&'lease DarwinApfsProfileDirectory>,
+    original: DarwinApfsReadLeaf,
+    writable: File,
+}
+
+/// A temporary borrow of the already-qualified private source descriptor.
+pub struct DarwinApfsSource<'file>(&'file mut File);
+
+impl DarwinApfsSource<'_> {
+    pub fn size_and_modified(&self) -> io::Result<(u64, u64)> {
+        let metadata = self.0.metadata()?;
+        Ok((metadata.len(), source_modified(&metadata)?))
+    }
+
+    pub fn set_len(&self, len: u64) -> io::Result<()> {
+        self.0.set_len(len)
+    }
+
+    pub fn sync_all(&self) -> io::Result<()> {
+        full_sync(self.0)
+    }
+}
+
+impl Read for DarwinApfsSource<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.0.read(bytes)
+    }
+}
+
+impl Seek for DarwinApfsSource<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.0.seek(position)
+    }
+}
+
+impl Write for DarwinApfsSource<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
 /// Retained directories from one exact private profile through a relative leaf.
 pub struct DarwinApfsProfileDirectory {
+    profile: Arc<Directory>,
     names: Vec<CString>,
     directories: Vec<DarwinApfsReadDirectory>,
 }
@@ -196,7 +249,11 @@ impl DarwinApfsReadLease {
             directories.push(directory);
             parent = directories.last().expect("just retained directory");
         }
-        let original = DarwinApfsProfileDirectory { names, directories };
+        let original = DarwinApfsProfileDirectory {
+            profile: Arc::clone(&self.profile.0),
+            names,
+            directories,
+        };
         self.verify_private_directory(&original, false)?;
         Ok(original)
     }
@@ -207,6 +264,9 @@ impl DarwinApfsReadLease {
         original: &DarwinApfsProfileDirectory,
         require_empty: bool,
     ) -> io::Result<()> {
+        if !Arc::ptr_eq(&original.profile, &self.profile.0) {
+            return Err(changed());
+        }
         let verify = || {
             self.check()?;
             let mut parent = &self.profile;
@@ -244,6 +304,191 @@ impl DarwinApfsReadLease {
         Ok(bytes)
     }
 
+    /// Read one bounded record in a retained private directory and return its
+    /// durable parent and file identities, in that order.
+    pub fn read_private_record(
+        &self,
+        directory: &DarwinApfsProfileDirectory,
+        name: &OsStr,
+        maximum_bytes: usize,
+    ) -> io::Result<(
+        (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        Vec<u8>,
+    )> {
+        self.verify_private_directory(directory, false)?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let parent = directory.directories.last().expect("nonempty chain");
+        let (identity, bytes, _) = self.read_qualified_leaf(parent, name, maximum_bytes, None)?;
+        self.verify_private_directory(directory, false)?;
+        Ok((identity, bytes))
+    }
+
+    /// Requalify the retained private profile itself as a persistent parent.
+    pub fn private_profile_identity(&self) -> io::Result<DarwinApfsPersistentIdentity> {
+        self.check()?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let profile = &self.profile.0;
+        let identity =
+            qualify_apfs_persistent_identity(&profile.file, libc::O_RDONLY, profile.identity)?;
+        self.check()?;
+        Ok(identity)
+    }
+
+    /// Read a bounded source directly in the private profile after matching
+    /// the expected original parent and file against read-only descriptors.
+    pub fn read_private_source(
+        &self,
+        name: &OsStr,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        maximum_bytes: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.read_original_private_source(name, expected, maximum_bytes)
+            .map(|(bytes, _)| bytes)
+    }
+
+    /// Read the original private source and its modification time in ns.
+    pub fn observe_private_source(
+        &self,
+        name: &OsStr,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        maximum_bytes: usize,
+    ) -> io::Result<(Vec<u8>, u64)> {
+        let (bytes, observed) = self.read_original_private_source(name, expected, maximum_bytes)?;
+        Ok((bytes, source_modified(&observed)?))
+    }
+
+    fn read_original_private_source(
+        &self,
+        name: &OsStr,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        maximum_bytes: usize,
+    ) -> io::Result<(Vec<u8>, Metadata)> {
+        if self.private_profile_identity()? != expected.0 {
+            return Err(changed());
+        }
+        let (_, bytes, observed) =
+            self.read_qualified_leaf(&self.profile, name, maximum_bytes, Some(expected))?;
+        self.check()?;
+        Ok((bytes, observed))
+    }
+
+    /// Return a complete, bounded inventory of private directories and regular
+    /// files under this lease. Never follow links or omit an unqualified entry.
+    pub fn private_directory_entries(
+        &self,
+        directory: &DarwinApfsProfileDirectory,
+        maximum_entries: usize,
+    ) -> io::Result<Vec<(OsString, DarwinApfsDescriptorKind)>> {
+        self.verify_private_directory(directory, false)?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let directory_identity = &directory.directories.last().expect("nonempty chain").0;
+        let before = read_stamp(&directory_identity.file.metadata()?);
+        let mut stream = DirectoryEntries::open(&directory_identity.file)?;
+        let mut entries = Vec::new();
+        while let Some((name, kind, observed)) = stream.next()? {
+            if entries.len() == maximum_entries.min(self.directory_entry_budget) {
+                return Err(io::Error::new(
+                    io::ErrorKind::FileTooLarge,
+                    "APFS directory entry budget exhausted",
+                ));
+            }
+            let (kind, mode) = match kind {
+                libc::DT_DIR => (DarwinApfsDescriptorKind::Directory, 0o700),
+                libc::DT_REG => (DarwinApfsDescriptorKind::RegularFile, 0o600),
+                _ => return Err(not_private()),
+            };
+            let name = OsStr::from_bytes(name);
+            let (entry, _) =
+                directory_identity.open_observed(&native_leaf(name)?, kind, observed)?;
+            require_private(&entry, self.uid, mode)?;
+            entries.push((name.to_owned(), kind));
+        }
+        if read_stamp(&directory_identity.file.metadata()?) != before {
+            return Err(changed());
+        }
+        self.verify_private_directory(directory, false)?;
+        Ok(entries)
+    }
+
+    fn read_qualified_leaf(
+        &self,
+        parent: &DarwinApfsReadDirectory,
+        name: &OsStr,
+        maximum_bytes: usize,
+        expected: Option<(DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity)>,
+    ) -> io::Result<(
+        (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        Vec<u8>,
+        Metadata,
+    )> {
+        let leaf = parent.open_leaf(name, self.directory_entry_budget)?;
+        let qualify = || {
+            require_private(&self.support.file, self.uid, 0o700)?;
+            require_private(&leaf.file, self.uid, 0o600)?;
+            leaf.check_placement()?;
+            Ok::<_, io::Error>((
+                qualify_apfs_persistent_identity(
+                    &parent.0.file,
+                    libc::O_RDONLY,
+                    parent.0.identity,
+                )?,
+                qualify_apfs_persistent_identity(&leaf.file, libc::O_RDONLY, leaf.identity)?,
+            ))
+        };
+        let identities = qualify()?;
+        if expected.is_some_and(|expected| expected != identities) {
+            return Err(changed());
+        }
+        let (bytes, metadata) = leaf.read_bounded_with_metadata(maximum_bytes)?;
+        if qualify()? != identities {
+            return Err(changed());
+        }
+        Ok((identities, bytes, metadata))
+    }
+
+    /// Check write access to an existing exact file without creating,
+    /// truncating, or modifying it. The lease's own instance lock is reserved.
+    pub fn qualify_existing_file_for_write(
+        &self,
+        name: &OsStr,
+    ) -> io::Result<DarwinApfsWriteQualification<'_>> {
+        self.qualify_file_for_write(None, name)
+    }
+
+    fn qualify_file_for_write<'lease>(
+        &'lease self,
+        directory: Option<&'lease DarwinApfsProfileDirectory>,
+        name: &OsStr,
+    ) -> io::Result<DarwinApfsWriteQualification<'lease>> {
+        self.check()?;
+        require_private(&self.support.file, self.uid, 0o700)?;
+        let parent = match directory {
+            Some(directory) => {
+                self.verify_private_directory(directory, false)?;
+                directory.directories.last().expect("nonempty chain")
+            }
+            None => &self.profile,
+        };
+        let original = parent.open_leaf(name, self.directory_entry_budget)?;
+        if original.identity == self.original_lock.identity {
+            return Err(not_private());
+        }
+        require_private(&original.file, self.uid, 0o600)?;
+        let writable = open_relative(
+            &original.parent.file,
+            &original.leaf,
+            libc::O_RDWR | libc::O_NONBLOCK,
+        )?;
+        let qualification = DarwinApfsWriteQualification {
+            lease: self,
+            directory,
+            original,
+            writable,
+        };
+        qualification.recheck()?;
+        Ok(qualification)
+    }
+
     fn check(&self) -> io::Result<()> {
         let (current, identity) = self.support.open_exact(
             &self.name,
@@ -273,6 +518,86 @@ impl DarwinApfsReadLease {
     }
 }
 
+impl DarwinApfsWriteQualification<'_> {
+    /// Borrow the original source directly in the private profile after
+    /// comparing the expected durable parent and leaf. Recheck the original
+    /// placement before reporting success to the transaction.
+    pub fn with_original_contents<T, E>(
+        &mut self,
+        expected: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+        apply: impl FnOnce(&mut DarwinApfsSource<'_>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<io::Error>,
+    {
+        if self.directory.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "APFS private source must be a direct child of the held profile",
+            )
+            .into());
+        }
+        if self.recheck()? != expected {
+            return Err(changed().into());
+        }
+        let result = apply(&mut DarwinApfsSource(&mut self.writable))?;
+        if self.recheck()? != expected {
+            return Err(changed().into());
+        }
+        Ok(result)
+    }
+
+    /// Return the original parent and file identities in that order, after
+    /// rechecking the lease, the exact entry and its open writable descriptor.
+    pub fn recheck(
+        &self,
+    ) -> io::Result<(DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity)> {
+        self.recheck_at(&self.original.leaf)
+    }
+
+    fn recheck_at(
+        &self,
+        name: &CStr,
+    ) -> io::Result<(DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity)> {
+        self.lease.check()?;
+        require_private(&self.lease.support.file, self.lease.uid, 0o700)?;
+        let parent = &self.original.parent;
+        let parent_identity =
+            qualify_apfs_persistent_identity(&parent.file, libc::O_RDONLY, parent.identity)?;
+        require_private(&self.writable, self.lease.uid, 0o600)?;
+        if self.writable.metadata()?.dev() != parent.device {
+            return Err(changed());
+        }
+        let file_identity =
+            qualify_apfs_persistent_identity(&self.writable, libc::O_RDWR, self.original.identity)?;
+        let (_, at_name) = parent.open_exact(
+            name,
+            DarwinApfsDescriptorKind::RegularFile,
+            self.lease.directory_entry_budget,
+        )?;
+        if at_name != self.original.identity
+            || qualify_apfs_read_descriptor(&self.original.file)? != self.original.identity
+        {
+            return Err(changed());
+        }
+        require_private(&self.writable, self.lease.uid, 0o600)?;
+        if let Some(directory) = self.directory {
+            self.lease.verify_private_directory(directory, false)?;
+        }
+        self.lease.check()?;
+        Ok((parent_identity, file_identity))
+    }
+}
+
+fn full_sync(file: &File) -> io::Result<()> {
+    // SAFETY: F_FULLFSYNC uses a live file descriptor and ignores its argument.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC, 0) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 impl DarwinApfsReadLeaf {
     pub fn identity(&self) -> DarwinApfsReadIdentity {
         self.identity
@@ -281,6 +606,11 @@ impl DarwinApfsReadLeaf {
     /// Read from the original open descriptor and check exact placement and
     /// metadata around the read. Other processes may still write or rename.
     pub fn read_bounded(&self, maximum_bytes: usize) -> io::Result<Vec<u8>> {
+        self.read_bounded_with_metadata(maximum_bytes)
+            .map(|(bytes, _)| bytes)
+    }
+
+    fn read_bounded_with_metadata(&self, maximum_bytes: usize) -> io::Result<(Vec<u8>, Metadata)> {
         self.check_placement()?;
         let before = self.file.metadata()?;
         let length = usize::try_from(before.len())
@@ -300,7 +630,7 @@ impl DarwinApfsReadLeaf {
         if read_stamp(&before) != read_stamp(&self.file.metadata()?) {
             return Err(changed());
         }
-        Ok(bytes)
+        Ok((bytes, before))
     }
 
     fn check_placement(&self) -> io::Result<()> {
@@ -326,11 +656,24 @@ impl Directory {
         if qualify_apfs_read_descriptor(&self.file)? != self.identity {
             return Err(changed());
         }
-        let (entry_kind, flags) = match expected_kind {
-            DarwinApfsDescriptorKind::Directory => (libc::DT_DIR, libc::O_DIRECTORY),
-            DarwinApfsDescriptorKind::RegularFile => (libc::DT_REG, libc::O_NONBLOCK),
+        let entry_kind = match expected_kind {
+            DarwinApfsDescriptorKind::Directory => libc::DT_DIR,
+            DarwinApfsDescriptorKind::RegularFile => libc::DT_REG,
         };
         let observed = exact_entry_id(&self.file, leaf, entry_kind, directory_entry_budget)?;
+        self.open_observed(leaf, expected_kind, observed)
+    }
+
+    fn open_observed(
+        &self,
+        leaf: &CStr,
+        expected_kind: DarwinApfsDescriptorKind,
+        observed: u64,
+    ) -> io::Result<(File, DarwinApfsReadIdentity)> {
+        let flags = match expected_kind {
+            DarwinApfsDescriptorKind::Directory => libc::O_DIRECTORY,
+            DarwinApfsDescriptorKind::RegularFile => libc::O_NONBLOCK,
+        };
         let file = open_relative(&self.file, leaf, flags)?;
         let identity = qualify_apfs_read_descriptor(&file)?;
         if file.metadata()?.dev() != self.device
@@ -381,12 +724,12 @@ fn not_private() -> io::Error {
 
 fn open_relative(directory: &File, name: &CStr, flags: libc::c_int) -> io::Result<File> {
     // SAFETY: directory owns an open descriptor and name is NUL terminated.
-    // The fixed flags do not request file creation or write access.
+    // The callers do not request file creation or truncation.
     let fd = unsafe {
         libc::openat(
             directory.as_raw_fd(),
             name.as_ptr(),
-            flags | libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         )
     };
     if fd < 0 {
@@ -503,6 +846,19 @@ fn read_stamp(metadata: &Metadata) -> (u64, u64, u64, u64, i64, i64, i64, i64) {
         metadata.ctime(),
         metadata.ctime_nsec(),
     )
+}
+
+fn source_modified(metadata: &Metadata) -> io::Result<u64> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "APFS source modification time");
+    let seconds = u64::try_from(metadata.mtime()).map_err(|_| invalid())?;
+    let nanos = u64::try_from(metadata.mtime_nsec()).map_err(|_| invalid())?;
+    if nanos >= 1_000_000_000 {
+        return Err(invalid());
+    }
+    seconds
+        .checked_mul(1_000_000_000)
+        .and_then(|seconds| seconds.checked_add(nanos))
+        .ok_or_else(invalid)
 }
 
 fn changed() -> io::Error {

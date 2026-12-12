@@ -14,6 +14,8 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
     private var owner: ApplicationOwner?
     private var startup: Task<Void, Never>?
     private var closing = false
+    private var preparingAuthorClose = false
+    private var authorRetired = false
 
     static func main() {
         #if WEFTEXT_MACOS_APP_QUALIFICATION
@@ -26,8 +28,9 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
         let menu = NSMenu()
         let item = NSMenuItem()
         let commands = NSMenu(title: "Weftext")
-        commands.addItem(withTitle: NSLocalizedString("QuitWeftext", comment: "Quit menu item"),
-                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = commands.addItem(withTitle: NSLocalizedString("QuitWeftext", comment: "Quit menu item"),
+                                    action: #selector(requestQuit(_:)), keyEquivalent: "q")
+        quit.target = delegate
         item.submenu = commands
         menu.addItem(item)
         application.mainMenu = menu
@@ -61,7 +64,12 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
         }
         do {
             let support = try AppleApplicationSupportRoot.currentApplication()
-            let owner = try ApplicationOwner(support: support)
+            #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+            let operation = AppQualification.authorOperation
+            #else
+            let operation: String? = nil
+            #endif
+            let owner = try ApplicationOwner(support: support, privateAuthorOperation: operation)
             self.owner = owner
             let surface = NativeWebSurface(host: try owner.hostPort(), assets: assets, dataStore: .nonPersistent())
             surface.onNavigationRejected = { [log = self.log] _ in
@@ -152,7 +160,14 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
                     case .verified, .failed:
                         log.notice("The frontend reported the original Core profile: \(String(describing: outcome), privacy: .public)")
                         #if WEFTEXT_MACOS_APP_QUALIFICATION
-                        if outcome == .verified, let window { AppQualification.verified(window, surface: surface) }
+                        if outcome == .verified, let window {
+                            #if WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION
+                            if surface.isPrivateAuthor { AppQualification.authorVerified(window, surface: surface) }
+                            else { AppQualification.verified(window, surface: surface) }
+                            #else
+                            AppQualification.verified(window, surface: surface)
+                            #endif
+                        }
                         else { AppQualification.failure("frontendProfile") }
                         #endif
                         return
@@ -168,7 +183,7 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
                     previousPage = outcome
                     page = PageObservation()
                 }
-                if !page.started { page.observe(surface.webView) }
+                if !page.started { page.observe(surface.webView, privateAuthor: surface.isPrivateAuthor) }
             }
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
@@ -190,12 +205,42 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if !closing { NSApp.terminate(nil) }
+        requestQuit(sender)
         return false
+    }
+
+    @objc private func requestQuit(_ sender: Any?) {
+        guard !closing, !preparingAuthorClose else { return }
+        if owner?.privateAuthorOperation != nil, !authorRetired {
+            guard let surface, surface.isPrivateAuthor else { return }
+            preparingAuthorClose = true
+            Task {
+                let receipt = await surface.confirmAuthorClose()
+                preparingAuthorClose = false
+                guard let receipt else {
+                    log.error("The original author close did not confirm; keeping the editor open")
+                    #if WEFTEXT_MACOS_APP_QUALIFICATION
+                    AppQualification.observe("authorCloseRefused")
+                    #endif
+                    NSSound.beep()
+                    return
+                }
+                authorRetired = true
+                #if WEFTEXT_MACOS_APP_QUALIFICATION
+                AppQualification.observe("authorCloseVerified", ["originalAckBase64": receipt.base64EncodedString()])
+                #endif
+                NSApp.terminate(nil)
+            }
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if closing { return .terminateLater }
+        // AppKit's termination modal loop starts after the WebKit input cut.
+        // External termination cannot discard a live private author.
+        if owner?.privateAuthorOperation != nil && !authorRetired { return .terminateCancel }
         guard let owner else { return .terminateNow }
         closing = true
         #if WEFTEXT_MACOS_APP_QUALIFICATION
@@ -263,74 +308,5 @@ private final class WeftextApplication: NSObject, NSApplicationDelegate, NSWindo
             label.widthAnchor.constraint(lessThanOrEqualToConstant: 490)
         ])
         view.layoutSubtreeIfNeeded()
-    }
-}
-
-@MainActor
-private final class PageObservation {
-    enum Outcome: Equatable {
-        case verified, failed, awaitingProfile, bridgeUnavailable, invalidResult
-        case evaluationError(domain: String, code: Int)
-    }
-    private(set) var started = false
-    private(set) var outcome: Outcome?
-
-    func observe(_ webView: WKWebView) {
-        started = true
-        let source = """
-        const bridge = window.weftextNative;
-        const calls = bridge?.localContract?.calls;
-        if (location.href !== entry || typeof bridge?.call !== 'function' || !Array.isArray(calls)
-            || calls.length !== 1 || calls[0].kind !== 'capabilities'
-            || calls[0].method !== 'get' || calls[0].path !== '/api/bootstrap') return 'bridgeUnavailable';
-        const status = document.querySelector('#app [data-weftext-macos-profile-status]');
-        if (!status || !status.getClientRects().length || getComputedStyle(status).visibility !== 'visible') return 'awaitingProfile';
-        return status.getAttribute('data-weftext-macos-profile-status');
-        """
-        webView.callAsyncJavaScript(source, arguments: ["entry": AppleAppOrigin.entry.absoluteString],
-                                    in: nil, in: .page) { result in
-            switch result {
-            case .success(let value):
-                switch value as? String {
-                case .some("verified"): self.outcome = .verified
-                case .some("failed"): self.outcome = .failed
-                case .some("awaitingProfile"): self.outcome = .awaitingProfile
-                case .some("bridgeUnavailable"): self.outcome = .bridgeUnavailable
-                default: self.outcome = .invalidResult
-                }
-            case .failure(let error):
-                let details = error as NSError
-                self.outcome = .evaluationError(domain: details.domain, code: details.code)
-            }
-        }
-    }
-}
-
-private struct ClosingHandle: @unchecked Sendable {
-    let value: UnsafeMutableRawPointer
-}
-
-@MainActor
-private final class ApplicationOwner {
-    private var handle: UnsafeMutableRawPointer?
-
-    init(support: AppleApplicationSupportRoot) throws {
-        handle = support.withDescriptor { weftext_macos_application_open_v1($0) }
-        guard handle != nil else { throw AppleHostFailure.fileAccessDenied }
-    }
-
-    func hostPort() throws -> RustAppleHostPort {
-        guard let handle else { throw AppleHostFailure.retiredSurface }
-        return try RustAppleHostPort(borrowing: weftext_macos_application_binding_v1(handle))
-    }
-
-    func drainCall() -> @Sendable () -> Bool {
-        guard let handle else { return { true } }
-        let closing = ClosingHandle(value: handle)
-        return { weftext_macos_application_close_v1(closing.value) }
-    }
-
-    func confirmDrain() {
-        handle = nil
     }
 }

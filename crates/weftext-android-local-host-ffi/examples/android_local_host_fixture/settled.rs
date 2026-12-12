@@ -7,8 +7,9 @@ use std::{
         fd::{AsRawFd, BorrowedFd, FromRawFd, RawFd},
         unix::ffi::OsStrExt,
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 use tokio::runtime::{Builder, Runtime};
 use weftext_android_local_host_ffi::AndroidLocalHostBinding;
@@ -433,6 +434,52 @@ unsafe extern "C" fn open_while_instance_locked(fd: c_int, path: *const u8, len:
     open(root, path, Scope::Capabilities).unwrap_or_else(|status| status)
 }
 
+fn retain_read_fixture(root: BorrowedFd<'_>) -> io::Result<()> {
+    let original = AndroidPrivateStorage::qualify(root.try_clone_to_owned()?)?
+        .open_existing_profile(token(PROFILE_TOKEN))?;
+    let _journal = original.open_original_directory(Path::new("journal"), token(JOURNAL_TOKEN))?;
+    let parent = File::from(root.try_clone_to_owned()?);
+    rename_original(&parent, PROFILE, c"weftext-original-read-fixture")
+}
+
+unsafe extern "C" fn author(fd: c_int, operation: *const u8, len: usize) -> c_int {
+    const SETUP: c_int = 89;
+    if fd < 0 || operation.is_null() || len != 36 {
+        return SETUP;
+    }
+    // SAFETY: JNI retains both the framework descriptor and the operation buffer.
+    let (root, bytes) = unsafe {
+        (
+            BorrowedFd::borrow_raw(fd),
+            std::slice::from_raw_parts(operation, len),
+        )
+    };
+    let Ok(operation) = std::str::from_utf8(bytes) else {
+        return SETUP;
+    };
+    let Ok(owner) = OWNER.lock() else {
+        return SETUP;
+    };
+    if owner.is_some() || retain_read_fixture(root).is_err() {
+        return SETUP;
+    }
+    let (Ok(root), Ok(runtime)) = (
+        root.try_clone_to_owned(),
+        Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build(),
+    ) else {
+        return SETUP;
+    };
+    let result = runtime.block_on(NativeLocalHost::exercise_android_private_author(
+        root,
+        operation.to_owned(),
+    ));
+    runtime.shutdown_timeout(Duration::from_secs(5));
+    result.err().unwrap_or(0)
+}
+
 #[repr(C)]
 struct Callbacks {
     seed: unsafe extern "C" fn(c_int) -> c_int,
@@ -443,6 +490,7 @@ struct Callbacks {
     source: unsafe extern "C" fn(c_int) -> c_int,
     lock: unsafe extern "C" fn(c_int) -> c_int,
     prelocked: unsafe extern "C" fn(c_int, *const u8, usize) -> i64,
+    author: unsafe extern "C" fn(c_int, *const u8, usize) -> c_int,
 }
 
 static CALLBACKS: Callbacks = Callbacks {
@@ -454,6 +502,7 @@ static CALLBACKS: Callbacks = Callbacks {
     source,
     lock: try_instance_lock,
     prelocked: open_while_instance_locked,
+    author,
 };
 
 unsafe extern "C" {

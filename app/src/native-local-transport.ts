@@ -1,3 +1,4 @@
+import { newUuid } from "./uuid";
 import { ApiError } from "./api-error";
 import { parseStrictJson } from "./strict-json";
 import { message } from "./ui-locale";
@@ -86,9 +87,9 @@ export function isAppleSettledProfileEntry(view: Window = window): boolean {
 const settledFlags = ["ordinaryFiles", "folderNodes", "sourceEditing", "boundedRichEditing", "nativeTypst",
     "serverSync", "officeExport", "localNoteTimeline", "embeddedQueryViews"] as const;
 
-export function isMacOSSettledProfileResponse(value: unknown): boolean {
+export function isAppleSettledProfileResponse(value: unknown): value is { platform: "macos" | "ios" } {
     return fields(value, ["version", "platform", "initialDocument", "initialDocumentError", "recoveries", "capabilities"])
-        && value.platform === "macos" && typeof value.version === "string" && value.version.length > 0
+        && (value.platform === "macos" || value.platform === "ios") && typeof value.version === "string" && value.version.length > 0
         && value.initialDocument === null && value.initialDocumentError === null
         && Array.isArray(value.recoveries) && value.recoveries.length === 0
         && fields(value.capabilities, settledFlags) && Object.values(value.capabilities).every(flag => flag === false);
@@ -129,14 +130,6 @@ function decodePayload(wire: unknown, binding: Binding, requestId: string): Payl
         || typeof wire.bodyBase64 !== "string")
         throw invalidReply();
     return { status: wire.status, contentType: wire.contentType, bytes: decodeBase64(wire.bodyBase64, maxReplyBytes) };
-}
-
-function requestId(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6] & 15) | 64;
-    bytes[8] = (bytes[8] & 63) | 128;
-    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
 class NativeLocalTransport {
@@ -277,7 +270,7 @@ class NativeLocalTransport {
             if (read !== original.length) throw preflightRefusal(path, busy());
             bytes = bounded.subarray(0, written);
         }
-        const id = requestId();
+        const id = newUuid();
         if (this.pending.has(id)) throw preflightRefusal(path, busy());
         const wire = JSON.stringify({ schemaVersion, requestId: id, ...local.binding, kind: call.kind, bodyBase64: encodeBase64(bytes) });
         if (wire.length > maxWireBytes - this.pendingBytes) throw preflightRefusal(path, busy());

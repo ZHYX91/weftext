@@ -476,9 +476,11 @@ Hard deletion, merge, bulk dragging, manual ordering and multiple parents are ou
 
 ### 7.5 Knowledge review with a template and saved Query
 
-An ordinary template provides the document body for a reviewable note. After creating the note from the template, use its typed properties for `review_owner` (a reference to a Person note), `reviewed_on` (the date of the last review), and `review_due` (the next review date). The saved Query uses a civil date chosen by the reader. It shows an unavailable date first when the deadline is missing, null, invalid or unreadable, or the last review date is invalid or unreadable. With a usable deadline, a missing or null last review date means “not reviewed.” A reviewed note is due when its deadline is on or before the selected date. Future deadlines on reviewed notes are omitted.
+An ordinary template provides the document body for a reviewable note. After creating the note from the template, use its typed properties for `review_owner` (a reference to a Person note), `reviewed_on` (the date of the last review), and `review_due` (the next review date). The saved Query takes a civil date from the reader through `asOf`. It shows an unavailable date first when the deadline is missing, null, invalid or unreadable, or the last review date is invalid or unreadable. With a usable deadline, a missing or null last review date means “not reviewed.” A reviewed note is due when its deadline is on or before the selected date. A reviewed note with a later deadline is “normal.”
 
-Run the [executable example](examples/knowledge_review.py) from the repository root with an existing Weftext CLI and an absolute output path whose parent exists. The output path itself must be new. The example creates a synthetic library, saves the checklist at `Library/ReviewChecklist/ReviewChecklist.typ`, and records the Query results for `2026-12-08` in `result.json`.
+The default checklist shows unavailable dates, unreviewed notes and due notes. Rerun the same definition with `includeNormal` set to true to include normal notes. The synthetic library declares the example properties in its ordinary schema.
+
+Run the [executable example](examples/knowledge_review.py) from the repository root with the current candidate's Weftext CLI and an absolute output path whose parent exists. The output path itself must be new. The example saves the checklist at `Library/ReviewChecklist/ReviewChecklist.typ` and records the default checklist and all four states for `2026-12-08` in `result.json`. It also records the same note as due on `2026-12-09`.
 
 ```text
 python -B docs/design/examples/knowledge_review.py <path-to-weftext-cli> --state-root <new-absolute-output-path>

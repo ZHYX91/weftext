@@ -1,4 +1,6 @@
 """Android checkout, receipt and manifest checks without SDK/guest side effects."""
+import base64
+import errno
 import hashlib
 import json
 import os
@@ -80,6 +82,63 @@ class AndroidEntryTests(unittest.TestCase):
             with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), self.assertRaisesRegex(ValueError, "GitHub-hosted"):
                 android.github_compile_state(str(attempt))
 
+    def test_compile_sdk_metadata_requires_platform_36_and_the_hosted_revision(self):
+        sdk = self.root / "sdk"
+        platform = sdk / "platforms/android-36"
+        build_tools = sdk / "build-tools/35.0.0/source.properties"
+        build_tools.parent.mkdir(parents=True)
+        build_tools.write_text("Pkg.Revision=35.0.0\n", encoding="utf-8")
+        (sdk / "platforms/android-35").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "Installed SDK Platform 36"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+        platform.mkdir()
+        (platform / "android.jar").touch()
+        properties = platform / "source.properties"
+        properties.write_text("AndroidVersion.ApiLevel=35\nPkg.Revision=2\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Actual SDK Platform 36"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+        properties.write_text("AndroidVersion.ApiLevel=36\nPkg.Revision=1\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Platform 36 revision 2"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+        properties.write_text("AndroidVersion.ApiLevel=36\nPkg.Revision=2\n", encoding="utf-8")
+        self.assertEqual(android.compile_sdk_info(sdk, runner, hosted=True),
+                         {"AndroidVersion.ApiLevel": "36", "Pkg.Revision": "2"})
+        build_tools.write_text("Pkg.Revision=36.0.0\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Build Tools 35.0.0"):
+            android.compile_sdk_info(sdk, runner, hosted=True)
+
+    def test_local_host_gradle_home_requires_the_same_successful_standard_build(self):
+        standard = self.root / "weftext-android-18-2"
+        launcher = self.root / "weftext-android-local-host-18-2"
+        run = standard / "runs" / "fixture-id"
+        run.mkdir(parents=True)
+        home = standard / "gradle-user-home"
+        home.mkdir()
+        receipt = run / "result.json"
+        expected = {"sourceCommit": "a" * 40, "workflowRunId": "18", "workflowRunAttempt": "2",
+                    "sources": {"platforms/android/AndroidManifest.xml": "exact"},
+                    "entrySha256": "entry", "repository": "exact checkout",
+                    "gradleHome": "pinned Gradle", "sdk": "pinned SDK", "javaHome": "pinned Java",
+                    "ndk": {"clangSha256": "exact compiler"}}
+        record = {**expected, "kind": "androidHostedCompile", "scope": "hostLibraryCompileOnly",
+                  "runDirectory": str(run), "tasks": android.TASKS, "state": "passed",
+                  "exitCode": 0, "compiled": True, "sourcesUnchanged": True}
+        receipt.write_text(json.dumps(record), encoding="utf-8")
+        with patch.dict(os.environ, {"GITHUB_JOB": "unrelated-runner"}):
+            with self.assertRaisesRegex(ValueError, "same runner"):
+                android.prepared_host_gradle(launcher, expected)
+        with patch.dict(os.environ, {"GITHUB_JOB": "android-host-compile"}):
+            self.assertEqual(android.prepared_host_gradle(launcher, expected), (home, android.digest(receipt)))
+            for altered in ({"workflowRunAttempt": "1"}, {"sourceCommit": "b" * 40},
+                            {"state": "failed"}, {"entrySha256": "changed entry"},
+                            {"ndk": {"clangSha256": "other compiler"}}):
+                with self.subTest(altered=altered):
+                    receipt.write_text(json.dumps({**record, **altered}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "does not match"):
+                        android.prepared_host_gradle(launcher, expected)
+            with self.assertRaisesRegex(ValueError, "missing from this workflow attempt"):
+                android.prepared_host_gradle(launcher, {**expected, "workflowRunAttempt": "3"})
+
     def test_build_result_requires_origin_checkout_and_exact_instrumentation_role(self):
         run = self.workspace / "runtime" / "build" / "android" / "run"
         run.mkdir(parents=True)
@@ -120,21 +179,21 @@ class AndroidEntryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact SHA256"):
             runner.validate_plan(plan, original_sha, allow_supervisor_files=True)
 
-    def test_aapt2_manifest_observation_requires_target_sdk_35(self):
+    def test_aapt2_manifest_observation_requires_target_sdk_36(self):
         aapt = '''  E: manifest (line=2)
     A: package="org.weftext.android.host.test" (Raw: "org.weftext.android.host.test")
       E: uses-sdk (line=5)
         A: http://schemas.android.com/apk/res/android:minSdkVersion(0x0101020c)=30
-        A: http://schemas.android.com/apk/res/android:targetSdkVersion(0x01010270)=35
+        A: http://schemas.android.com/apk/res/android:targetSdkVersion(0x01010270)=36
       E: instrumentation (line=11)
         A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.test.runner.AndroidJUnitRunner"
         A: http://schemas.android.com/apk/res/android:targetPackage(0x01010021)="org.weftext.android.host.test"
 '''
         expected = {"package": "org.weftext.android.host.test", "runner": "androidx.test.runner.AndroidJUnitRunner",
-                    "targetPackage": "org.weftext.android.host.test", "minSdkVersion": 30, "targetSdkVersion": 35}
+                    "targetPackage": "org.weftext.android.host.test", "minSdkVersion": 30, "targetSdkVersion": 36}
         runner._verify_dump(aapt, expected)
         with self.assertRaisesRegex(ValueError, "Manifest observation disagrees"):
-            runner._verify_dump(aapt.replace("=35", "=30"), expected)
+            runner._verify_dump(aapt.replace("=36", "=35"), expected)
 
     def test_native_probe_artifact_roles_verify_both_elf_machines_and_exclude_aar(self):
         apk = self.root / "fixture.apk"
@@ -231,15 +290,28 @@ class AndroidEntryTests(unittest.TestCase):
         identifier = "a" * 32
         fixture = "weftext-storage-" + identifier
         fields = {"fixture": fixture, "phase": "complete", "mountId": 218, "uid": 10201}
-        seed = {**fields, "stage": "seed", "pid": 55}
-        verified = {**fields, "stage": "verify", "pid": 87, "mountId": 309}
+        directory = {"device": 690, "inode": 123, "errno": 0, "generation": 0}
+        source = {"device": 690, "inode": 124, "errno": 0, "generation": 0xffffffff}
+        seeded_generation = {"filesystemType": "0xef53", "originalDirectory": directory, "originalSource": source,
+                             "replacementDirectory": None, "replacementSource": None}
+        verified_generation = {**seeded_generation,
+                               "replacementDirectory": dict(directory, inode=125, generation=28),
+                               "replacementSource": dict(source, inode=126, errno=errno.ENOTTY, generation=None)}
+        seed = {**fields, "stage": "seed", "pid": 55, "inodeGeneration": seeded_generation}
+        verified = {**fields, "stage": "verify", "pid": 87, "mountId": 309, "inodeGeneration": verified_generation}
         evidence = {"expectedUid": 10201, "passed": False}
         owner = SimpleNamespace(adb_call=Mock(side_effect=["seed", "", "PID\n1\n68", "verify"]))
         shared = SimpleNamespace(_instrumentation=Mock(side_effect=[{"privateStorage": seed}, {"privateStorage": verified}]))
         with patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=identifier)):
             hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
         self.assertEqual(evidence, {"expectedUid": 10201, "passed": True, "seed": seed, "verify": verified,
-                                    "seedProcessAbsentAfterExactPackageStop": True})
+                                    "seedProcessAbsentAfterExactPackageStop": True,
+                                    "inodeGenerationRelations": {
+                                        "directoryAcrossProcesses": "same",
+                                        "sourceAcrossProcesses": "same",
+                                        "directoryOnCopiedTokenReplacement": "different",
+                                        "sourceOnCopiedTokenReplacement": "unavailable",
+                                    }})
         calls = [call.args for call in owner.adb_call.call_args_list]
         self.assertEqual(calls[1], ("storage-stop-original", "shell", "am", "force-stop", "--user", "0", manifest["package"]))
         self.assertEqual(calls[2], ("storage-original-process-readback", "shell", "ps", "-A", "-o", "PID"))
@@ -248,6 +320,23 @@ class AndroidEntryTests(unittest.TestCase):
         for conflicting in ({**verified, "pid": 55}, {**verified, "uid": 10202}):
             with self.assertRaisesRegex(ValueError, "fresh process running as the original app UID"):
                 hosted_runner.storage_reopen_facts({"privateStorage": conflicting}, "verify", fixture, seed)
+
+        for key, fact, error in (
+            ("originalDirectory", dict(directory, inode=212), "original device and inode"),
+            ("replacementDirectory", directory, "distinct inode"),
+            ("replacementSource", dict(source, inode=126, errno=errno.EACCES), "original errno"),
+            ("replacementSource", dict(source, inode=126, generation=None), "32-bit value"),
+        ):
+            with self.subTest(key=key, error=error), self.assertRaisesRegex(ValueError, error):
+                conflicting = dict(verified, inodeGeneration={**verified_generation, key: fact})
+                hosted_runner.storage_reopen_facts({"privateStorage": conflicting}, "verify", fixture, seed)
+
+        equal_generation = dict(directory, inode=125)
+        same = dict(verified, inodeGeneration=dict(verified_generation, replacementDirectory=equal_generation))
+        self.assertEqual(hosted_runner.storage_reopen_facts({"privateStorage": same}, "verify", fixture, seed), same)
+        self.assertEqual(hosted_runner.inode_generation_relation(directory, equal_generation), "same")
+        denied = dict(source, inode=126, generation=None, errno=errno.EACCES)
+        self.assertEqual(hosted_runner.inode_generation_relation(source, denied), "unavailable")
 
         owner.adb_call = Mock(side_effect=["seed", "", "PID\n1\n55"])
         evidence = {"expectedUid": 10201, "passed": False}
@@ -265,6 +354,86 @@ class AndroidEntryTests(unittest.TestCase):
               self.assertRaisesRegex(ValueError, "already existed")):
             hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence)
         self.assertFalse(evidence["passed"])
+
+    def test_guest_readiness_requires_a_changed_kernel_boot_id_to_finish_reboot(self):
+        old_boot = "67e6c958-badf-4ab1-8a80-73e622720dc3"
+        new_boot = "9ee19be3-3b91-449c-a072-ec56ee9694d5"
+        device = "List of devices attached\nemulator-5580 device"
+        offline = "List of devices attached\nemulator-5580 offline"
+        owner = SimpleNamespace(processes={"emulator": Mock(poll=Mock(return_value=None))},
+                                adb_call=Mock(side_effect=[device, "1", old_boot, offline, device, "0",
+                                                          device, "1", new_boot]))
+        with patch.object(hosted_runner.time, "sleep") as idle:
+            observed = hosted_runner.EmulatorRun.wait_guest_boot(owner, "storage-reboot-", previous_boot_id=old_boot)
+        self.assertEqual(observed, new_boot)
+        self.assertEqual(idle.call_count, 3)
+        for unchanged in ("", old_boot):
+            owner.adb_call = Mock(side_effect=[device, "1", unchanged])
+            with (patch.object(hosted_runner.time, "monotonic", side_effect=[0, 0, 301]),
+                  patch.object(hosted_runner.time, "sleep"),
+                  self.assertRaisesRegex(ValueError, "changed kernel boot ID")):
+                hosted_runner.EmulatorRun.wait_guest_boot(owner, "storage-reboot-", previous_boot_id=old_boot)
+        with self.assertRaisesRegex(ValueError, "did not report a kernel boot ID"):
+            hosted_runner.kernel_boot_id("random-or-malformed")
+
+    def test_storage_reboot_uses_original_package_and_records_identity_changes(self):
+        manifest = {"package": "org.weftext.android.host.test", "runner": "androidx.test.runner.AndroidJUnitRunner"}
+        nonce = "b" * 32
+        fixture = "weftext-storage-" + nonce
+        old_boot = "67e6c958-badf-4ab1-8a80-73e622720dc3"
+        new_boot = "9ee19be3-3b91-449c-a072-ec56ee9694d5"
+        directory = {"device": 690, "inode": 123, "errno": 0, "generation": 15}
+        original = {"device": 690, "inode": 124, "errno": 0, "generation": 18}
+        seed_generation = {"filesystemType": "0xef53", "originalDirectory": directory, "originalSource": original,
+                           "replacementDirectory": None, "replacementSource": None}
+        verify_generation = {
+            **seed_generation,
+            "originalDirectory": dict(directory, device=720, generation=20),
+            "originalSource": dict(original, device=720, inode=127, errno=errno.ENOTTY, generation=None),
+            "replacementDirectory": dict(directory, device=720, inode=125, generation=20),
+            "replacementSource": dict(original, device=720, inode=126, generation=26),
+        }
+        common = {"fixture": fixture, "phase": "complete", "uid": 10201, "pid": 55}
+        seed = {**common, "stage": "seed", "mountId": 218, "inodeGeneration": seed_generation}
+        verify = {**common, "stage": "verify", "mountId": 309, "inodeGeneration": verify_generation}
+        evidence = {"expectedUid": 10201, "rebootVerified": False, "passed": False}
+        device = "List of devices attached\nemulator-5580 device"
+        package = "package:" + manifest["package"] + " uid:10201"
+        owner = SimpleNamespace(adb_call=Mock(side_effect=["seed", "", "PID\n1\n68", device, package, old_boot,
+                                                          "", package, "verify"]),
+                                wait_guest_boot=Mock(return_value=new_boot),
+                                guest_identity=Mock(return_value={"ro.boot.qemu.avd_name": "weftext-17-2"}))
+        shared = SimpleNamespace(_instrumentation=Mock(side_effect=[{"privateStorage": seed}, {"privateStorage": verify}]))
+        with patch.object(hosted_runner.uuid, "uuid4", return_value=SimpleNamespace(hex=nonce)):
+            hosted_runner.exercise_storage_reopen(owner, shared, manifest, evidence, reboot=True)
+        self.assertEqual((evidence["seed"], evidence["verify"]), (seed, verify))
+        self.assertEqual((evidence["bootIdBefore"], evidence["bootIdAfter"]), (old_boot, new_boot))
+        self.assertTrue(evidence["rebootVerified"])
+        self.assertTrue(evidence["passed"])
+        self.assertEqual(evidence["inodeGenerationRelations"], {
+            "directoryAcrossBoots": "different", "sourceAcrossBoots": "unavailable",
+            "directoryOnCopiedTokenReplacement": "same", "sourceOnCopiedTokenReplacement": "unavailable",
+        })
+        self.assertEqual(evidence["deviceAndInodeAcrossBoots"], {
+            "originalDirectory": {"device": "different", "inode": "same"},
+            "originalSource": {"device": "different", "inode": "different"},
+        })
+        self.assertEqual([call.args[0] for call in owner.adb_call.call_args_list], [
+            "storage-reboot-seed", "storage-reboot-stop-original", "storage-reboot-original-process-readback",
+            "storage-reboot-before-devices", "storage-reboot-package-before", "storage-reboot-boot-id-before",
+            "storage-reboot-request", "storage-reboot-package-after", "storage-reboot-verify",
+        ])
+        owner.adb_call.assert_any_call("storage-reboot-request", "reboot", seconds=20)
+        owner.wait_guest_boot.assert_called_once_with("storage-reboot-", previous_boot_id=old_boot)
+        owner.guest_identity.assert_called_once_with("storage-reboot-guest")
+
+        for replies, phase in (([device, package[:-1] + "2"], "before"),
+                               ([device, package, old_boot, "", package[:-1] + "2"], "after")):
+            evidence = {"expectedUid": 10201, "rebootVerified": False}
+            owner.adb_call = Mock(side_effect=replies)
+            with self.assertRaisesRegex(ValueError, f"fixture UID changed {phase} reboot"):
+                hosted_runner.reboot_storage_guest(owner, manifest["package"], evidence)
+            self.assertFalse(evidence["rebootVerified"])
 
     def test_hosted_fixture_is_same_attempt_source_and_apk(self):
         fixture = self.root / "fixture"
@@ -299,7 +468,7 @@ class AndroidEntryTests(unittest.TestCase):
             with self.subTest(profile=profile.gradle_module):
                 self.assert_example_apk_identity(profile)
 
-    def test_read_only_launcher_apk_cannot_contain_its_instrumentation_jni(self):
+    def test_launcher_instrumentation_apk_cannot_augment_the_application_jni(self):
         run = self.root / "application-build"
         outputs = run / "build/application/outputs/apk"
         launcher = outputs / "debug/launcher.apk"
@@ -312,15 +481,13 @@ class AndroidEntryTests(unittest.TestCase):
                 "artifactType": {"type": "APK"}, "applicationId": package,
                 "elements": [{"outputFile": apk.name}],
             }), encoding="utf-8")
-        roles = android.application_roles(run, True)
+        roles = android.application_roles(run)
         self.assertEqual(roles["androidApplicationDebug"]["sha256"], android.digest(launcher))
         self.assertEqual(roles["androidApplicationInstrumentation"]["sha256"], android.digest(test))
-        with self.assertRaisesRegex(ValueError, "separately requested"):
-            android.application_roles(run, False)
-        with zipfile.ZipFile(launcher, "a") as archive:
+        with zipfile.ZipFile(test, "a") as archive:
             archive.writestr("lib/x86_64/libandroid_local_host_fixture.so", b"fixture")
-        with self.assertRaisesRegex(ValueError, "must not package instrumentation"):
-            android.application_roles(run, True)
+        with self.assertRaisesRegex(ValueError, "must use the application's original JNI"):
+            android.application_roles(run)
 
     def assert_example_apk_identity(self, profile):
         fixture = self.root / profile.gradle_module
@@ -338,7 +505,7 @@ class AndroidEntryTests(unittest.TestCase):
         manifest = {"package": profile.app_package}
         libraries = {abi: item["sha256"] for abi, item in expected.items()}
         android_sources = {"platforms/android/example": "digest"}
-        cargo_sources = {profile.sources[-1]: "cargo-digest"}
+        cargo_sources = dict.fromkeys(profile.sources, "cargo-digest")
         prefix = profile.receipt_prefix
         build = {"kind": profile.kind, "scope": profile.scope, "state": "passed", "exitCode": 0,
                  "sourceCommit": "b" * 40, "workflowRunId": "17", "workflowRunAttempt": "2", "sourcesUnchanged": True,
@@ -348,18 +515,24 @@ class AndroidEntryTests(unittest.TestCase):
                  prefix + "Sources": cargo_sources, prefix + "Native": expected, prefix + "ApkLibraries": libraries}
         launcher_manifest = {"package": "org.weftext.android.test", "targetPackage": "org.weftext.android",
                              "runner": "androidx.test.runner.AndroidJUnitRunner", "minSdkVersion": 30,
-                             "targetSdkVersion": 35}
+                             "targetSdkVersion": 36}
         if profile == storage_build.LOCAL_HOST:
             launcher = fixture / "launcher.apk"
-            with zipfile.ZipFile(launcher, "w") as archive:
-                archive.writestr("AndroidManifest.xml", b"synthetic app manifest")
-            (fixture / "launcher-test.apk").write_bytes(apk.read_bytes())
+            production = storage_build.APPLICATION
+            with zipfile.ZipFile(launcher, "w") as archive, zipfile.ZipFile(apk) as original:
+                for abi in engine_build.ABIS:
+                    header = original.read(f"lib/{abi}/{profile.library}")
+                    archive.writestr(f"lib/{abi}/{production.library}", header)
+            with zipfile.ZipFile(fixture / "launcher-test.apk", "w") as archive:
+                archive.writestr("AndroidManifest.xml", b"synthetic test manifest")
             for role_name, filename in hosted_runner.LAUNCHER_APKS:
                 key, sha = f"build/{filename}", android.digest(fixture / filename)
                 build["artifactRoles"][role_name] = {"path": key, "sha256": sha}
                 build["artifacts"][key] = sha
-            build["androidApplication"] = {"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False,
-                                           "instrumentationLibraries": libraries}
+            build.update(applicationSources={path: cargo_sources[path] for path in production.sources},
+                         applicationNative=expected,
+                         androidApplication={"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False,
+                                             "productionLibraries": libraries})
         (fixture / "result.json").write_text(json.dumps(build), encoding="utf-8")
 
         def observe_manifest(path, *, target_package=None):
@@ -376,7 +549,7 @@ class AndroidEntryTests(unittest.TestCase):
         if profile == storage_build.LOCAL_HOST:
             application = proof["androidApplication"]
             self.assertEqual(application["instrumentationManifest"], launcher_manifest)
-            self.assertEqual(application["instrumentationLibraries"], libraries)
+            self.assertEqual(application["productionLibraries"], libraries)
             self.assertEqual(application["apkSha256"]["launcher.apk"], android.digest(launcher))
             with zipfile.ZipFile(launcher, "a") as archive:
                 archive.writestr("unexpected", b"tampered")
@@ -396,18 +569,25 @@ class AndroidEntryTests(unittest.TestCase):
 
     def test_launcher_runtime_binds_activity_evidence_to_the_installed_target_uid(self):
         badging = ("package: name='org.weftext.android' versionCode='1'\n"
-                   "minSdkVersion:'30'\ntargetSdkVersion:'35'\n"
-                   "launchable-activity: name='org.weftext.android.MainActivity' label='Weftext'")
+                   "minSdkVersion:'30'\ntargetSdkVersion:'36'\n"
+                   "launchable-activity: name='org.weftext.android.MainActivity' label='Weftext'\n"
+                   "native-code: 'arm64-v8a' 'x86_64'")
         hosted_runner.verify_launcher_badging(badging)
+        with self.assertRaisesRegex(ValueError, "original APK must be"):
+            hosted_runner.verify_launcher_badging(badging.replace("targetSdkVersion:'36'", "targetSdkVersion:'35'"))
         for field in ("MainActivity", "targetSdkVersion", "org.weftext.android"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "original APK must be"):
                 hosted_runner.verify_launcher_badging(badging.replace(field, "other"))
         with self.assertRaisesRegex(ValueError, "original APK must be"):
-            hosted_runner.verify_launcher_badging(badging + "\nnative-code: 'x86_64'")
+            hosted_runner.verify_launcher_badging(badging.replace("'arm64-v8a' ", ""))
 
         fact = {"package": "org.weftext.android", "api": 35, "abi": "x86_64", "uid": 10210, "pid": 315,
                 "unadmittedIntentRefused": True, "originalSourceVisible": True, "originalOwnerClosed": True,
-                "originalLeaseReacquired": True, "originalUnchanged": True}
+                "systemBackClosedOwner": True,
+                "originalLeaseReacquired": True, "originalUnchanged": True,
+                "systemPickerSelectedOriginal": True, "canceledPickerPublishedNothing": True,
+                "originalRequest": "00000000-0000-4000-8000-000000000000", "originalInode": 317,
+                "originalSha256": "a" * 64, "originalLength": 32}
 
         def report(value):
             return {"testNames": [hosted_runner.LAUNCHER_TEST_NAME],
@@ -415,9 +595,23 @@ class AndroidEntryTests(unittest.TestCase):
 
         self.assertEqual(hosted_runner.launcher_facts(report(fact), 10210), fact)
         for invalid in ({**fact, "uid": 10211}, {**fact, "package": "org.weftext.android.test"},
-                        {**fact, "originalSourceVisible": False}, {**fact, "originalLeaseReacquired": 1}):
+                        {**fact, "originalSourceVisible": False}, {**fact, "originalLeaseReacquired": 1},
+                        {**fact, "systemBackClosedOwner": False}):
             with self.assertRaisesRegex(ValueError, "Activity proof differs"):
                 hosted_runner.launcher_facts(report(invalid), 10210)
+        reopened = {key: fact[key] for key in (
+            "package", "api", "abi", "uid", *hosted_runner.LAUNCHER_ORIGINAL_FACTS)}
+        reopened["pid"] = 316
+
+        def reopen_report(value):
+            return {"testNames": [hosted_runner.LAUNCHER_REOPEN_TEST], "statusEvents": [
+                {"code": 2, "values": {"weftextAndroidLauncherReopen": json.dumps(value)}}]}
+
+        self.assertEqual(hosted_runner.launcher_reopen_facts(reopen_report(reopened), fact), reopened)
+        for invalid in ({**reopened, "pid": 315}, {**reopened, "originalInode": 318},
+                        {**reopened, "originalSha256": "b" * 64}):
+            with self.assertRaisesRegex(ValueError, "different original or did not use a new process"):
+                hosted_runner.launcher_reopen_facts(reopen_report(invalid), fact)
 
     def test_launcher_removes_both_packages_after_uncertain_second_install(self):
         evidence = {"instrumentationManifest": {"package": "org.weftext.android.test"},
@@ -445,6 +639,48 @@ class AndroidEntryTests(unittest.TestCase):
                                            "uninstall-launcher.apk", "after-launcher.apk"])
         self.assertEqual(evidence["packagesRemoved"], {"org.weftext.android.test": True, "org.weftext.android": True})
         self.assertEqual(packages, set())
+
+    def test_launcher_picker_binds_evidence_to_its_download_and_read_grant(self):
+        name = "weftext-abcdef789012.typ"
+        contents = b"synthetic Typst bytes"
+        digest = hashlib.sha256(contents).hexdigest()
+        uid = 10210
+        published = {"package": hosted_runner.LAUNCHER_PACKAGE, "uid": uid, "pid": 42,
+                     "expectedName": name, "displayName": name, "relativePath": "Download/", "pending": 0,
+                     "mediaStoreUri": "content://media/external_primary/downloads/71",
+                     "documentId": "msf:71",
+                     "documentUri": "content://com.android.providers.downloads.documents/document/msf%3A71",
+                     "mediaStoreLength": len(contents), "mediaStoreSha256": digest, "downloadsRootSelected": True}
+        completed = {**published, "phase": "verified", "grantedBeforeSelection": False,
+                     "grantedAfterSelection": True, "grantedSha256": digest}
+        original = {"pid": 42, "originalLength": len(contents), "originalSha256": digest}
+
+        def output(evidence):
+            return "INSTRUMENTATION_STATUS: weftextAndroidPickerEvidence=" + json.dumps(evidence) + "\n"
+
+        path = self.root / "picker-failure.jpg"
+        facts = hosted_runner.launcher_picker_evidence(output(completed), self.root, uid)
+        self.assertEqual(facts, completed)
+        hosted_runner.require_launcher_picker_grant(facts, original)
+        self.assertFalse(path.exists())
+        for invalid in ({**facts, "grantedAfterSelection": False}, {**facts, "grantedSha256": "0" * 64},
+                        {**facts, "pid": 43}):
+            with self.assertRaisesRegex(ValueError, "do not match"):
+                hosted_runner.require_launcher_picker_grant(invalid, original)
+        with self.assertRaisesRegex(ValueError, "exact synthetic download"):
+            hosted_runner.launcher_picker_evidence(output({**completed, "documentId": "msf:72"}), self.root, uid)
+
+        jpeg = b"\xff\xd8synthetic\xff\xd9"
+        image = "INSTRUMENTATION_STATUS: weftextAndroidPickerImage=" + base64.b64encode(jpeg).decode() + "\n"
+        failure = {**published, "phase": "select", "failure": "fixture filename not visible",
+                   "activeWindowPackage": "com.google.android.documentsui", "controls": []}
+        with self.assertRaisesRegex(ValueError, "outside the synthetic failure scope"):
+            hosted_runner.launcher_picker_evidence(output({**failure, "activeWindowPackage": "other"}) + image,
+                                                   self.root, uid)
+        self.assertFalse(path.exists())
+        evidence = hosted_runner.launcher_picker_evidence(output(failure) + image, self.root, uid)
+        self.assertEqual(evidence["picture"]["sha256"], hashlib.sha256(jpeg).hexdigest())
+        self.assertEqual(path.read_bytes(), jpeg)
 
     def test_local_host_jni_registration_preserves_exact_deny_outcomes(self):
         profile = storage_build.LOCAL_HOST
@@ -497,6 +733,25 @@ class AndroidEntryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from the reviewed case"):
                 hosted_runner.local_host_settled_facts(outcome(invalid), profile, registration)
 
+    def test_local_host_author_binds_original_operation_and_installed_process(self):
+        profile = storage_build.LOCAL_HOST
+        registration = {"uid": 10210, "pid": 315}
+        fact = {"package": profile.app_package, "api": 35, "abi": "x86_64", **registration,
+                "operationId": "875e67a8-cc21-493d-9b77-072eb080419a", "result": 0}
+
+        def outcome(*values):
+            return {"statusEvents": [
+                {"code": 2, "values": {"weftextAndroidPrivateAuthor": json.dumps(value)}} for value in values]}
+
+        self.assertEqual(hosted_runner.local_host_author_facts(outcome(fact), profile, registration), fact)
+        for invalid in ({**fact, "pid": 316}, {**fact, "result": False}, {**fact, "result": 102},
+                        {**fact, "operationId": fact["operationId"].upper()}):
+            with self.assertRaisesRegex(ValueError, "differs from the reviewed case"):
+                hosted_runner.local_host_author_facts(outcome(invalid), profile, registration)
+        for invalid in (outcome(), outcome(fact, fact)):
+            with self.assertRaisesRegex(ValueError, "one private native author observation"):
+                hosted_runner.local_host_author_facts(invalid, profile, registration)
+
     def test_core_storage_facts_require_exact_test_and_installed_application_uid(self):
         profile = storage_build.STORAGE
         package = profile.app_package
@@ -526,10 +781,16 @@ class AndroidEntryTests(unittest.TestCase):
             hosted_runner.core_storage_facts(outcome(fact, "other"), profile, 10210)
         for fabricated in ({**fact, "uid": 10211}, {**fact, "abi": "arm64-v8a"}, {**fact, "result": False},
                            {**fact, "publicationResult": False},
-                           {**fact, "publicationOutcome": "renameFailedOriginalsPreserved",
+                           {**fact, "publicationOutcome": "publicationRejected",
                             "publicationResult": 37 * 4096 + 95},
-                           {**fact, "publicationOutcome": "publishedParentSyncUnconfirmed",
-                            "publicationResult": 40 * 4096 + 5}):
+                           {**fact, "publicationOutcome": "publicationUnconfirmed",
+                            "publicationResult": 40 * 4096 + 5},
+                           {**fact, "publicationOutcome": "originalJournalFixtureFailed",
+                            "publicationResult": 64 * 4096},
+                           {**fact, "publicationOutcome": "originalDraftFixtureFailed",
+                            "publicationResult": 78 * 4096},
+                           {**fact, "publicationOutcome": "orderedSaveFixtureFailed",
+                            "publicationResult": 88 * 4096}):
             with self.assertRaisesRegex(ValueError, "exact installed app"):
                 hosted_runner.core_storage_facts(outcome(fabricated), profile, 10210)
 

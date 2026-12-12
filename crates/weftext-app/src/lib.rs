@@ -727,6 +727,9 @@ async fn bootstrap(
     // The launch document is a locator, never a reusable source/Draft snapshot.
     // A browser reload must observe Core's current original identity and Draft.
     let launch = state.initial.clone();
+    let private_author = author
+        .as_ref()
+        .is_some_and(|request| request.is_private_probe());
     let (recovery, reopened) = core_call(&state, move |core| {
         let recovery = core.recoveries()?;
         let reopened = launch.as_ref().map(|original| {
@@ -781,13 +784,18 @@ async fn bootstrap(
         ),
         None => (None, None),
     };
-    Ok(bootstrap_reply(
+    let has_initial = initial.is_some();
+    let mut reply = bootstrap_reply(
         initial,
         initial_error,
         recovery,
-        !native.is_some_and(|axum::Extension(request)| request.controlled),
-        true,
-    ))
+        !private_author && !native.is_some_and(|axum::Extension(request)| request.controlled),
+        !private_author,
+    );
+    if private_author {
+        reply.0["capabilities"]["sourceEditing"] = json!(has_initial);
+    }
+    Ok(reply)
 }
 
 fn bootstrap_reply(
@@ -956,8 +964,10 @@ async fn save(
     let id = req.operation_id.clone();
     let session = req.session_id.clone();
     let input_revision = req.input_revision;
-    let managed_author = author.is_some();
-    if managed_author && input_revision.is_none() {
+    let managed_author = author
+        .as_ref()
+        .is_some_and(|request| !request.is_private_probe());
+    if author.is_some() && input_revision.is_none() {
         return Err(knowledge_api::native_save_scope_error());
     }
     let request = SaveRequest {
@@ -1331,7 +1341,13 @@ async fn render_worker_with(
     input: WorkerRequest,
     transport: &compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
-    bounded_compiler_worker(permit, value(input)?, false, transport.clone()).await
+    bounded_compiler_worker(
+        permit,
+        value(input)?,
+        compiler_worker::Role::Render,
+        transport.clone(),
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -1398,7 +1414,7 @@ async fn notes_edit_from_worker_with(
     let output = bounded_compiler_worker(
         permit,
         value(NotesWorkerRequest { input, request })?,
-        true,
+        compiler_worker::Role::Notes,
         transport.clone(),
     )
     .await?;
@@ -1421,11 +1437,11 @@ where
 async fn bounded_compiler_worker(
     permit: OwnedSemaphorePermit,
     input: Value,
-    notes_edit: bool,
+    role: compiler_worker::Role,
     transport: compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
     spawn_admitted_compiler_worker(permit, move |permit| {
-        owned_compiler_worker(permit, input, notes_edit, transport)
+        owned_compiler_worker(permit, input, role, transport)
     })
     .await
     .map_err(|_| {
@@ -1438,7 +1454,7 @@ async fn bounded_compiler_worker(
 async fn owned_compiler_worker(
     permit: OwnedSemaphorePermit,
     input: Value,
-    notes_edit: bool,
+    role: compiler_worker::Role,
     transport: compiler_worker::Transport,
 ) -> Result<Value, ApiError> {
     use worker_failure::{Kind, WorkerFailure};
@@ -1454,7 +1470,7 @@ async fn owned_compiler_worker(
     }
     drop(input);
     let mut child = transport
-        .spawn(notes_edit)
+        .spawn(role)
         .await
         .map_err(ApiError::worker_failure)?;
     #[cfg(windows)]
@@ -1525,7 +1541,7 @@ async fn owned_compiler_worker(
                 return Err((Kind::NonzeroExit, None, None));
             }
         }
-        decode_compiler_worker_output(&facts.stdout.bytes, notes_edit)
+        decode_compiler_worker_output(&facts.stdout.bytes, role == compiler_worker::Role::Notes)
             .map_err(|error| (Kind::OutputRejected, None, Some(error)))
     }
     .await;
@@ -1731,7 +1747,11 @@ mod worker_capture_tests {
         let error = bounded_compiler_worker(
             permit,
             serde_json::json!({"padding":"x".repeat(32*1024*1024)}),
-            notes,
+            if notes {
+                compiler_worker::Role::Notes
+            } else {
+                compiler_worker::Role::Render
+            },
             transport,
         )
         .await

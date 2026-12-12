@@ -2,6 +2,8 @@
 use super::*;
 use hosted::ActorLibraryBinding;
 
+pub(crate) const FILE_SAVE_VERSION: u8 = 5;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -83,6 +85,7 @@ pub(crate) struct FileSaveData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base_id: Option<String>,
     pub scope: QualifiedInputScope,
+    pub parent_identity: FileIdentity,
 }
 impl FileSaveData {
     pub(crate) fn new(
@@ -90,9 +93,10 @@ impl FileSaveData {
         base_id: Option<String>,
         scope: QualifiedInputScope,
         draft_producer_id: String,
+        parent_identity: FileIdentity,
     ) -> Self {
         Self {
-            version: 4,
+            version: FILE_SAVE_VERSION,
             session_id,
             draft_producer_id,
             input_revision: 0,
@@ -100,6 +104,7 @@ impl FileSaveData {
             author_input_id: None,
             base_id,
             scope,
+            parent_identity,
         }
     }
     pub(crate) fn with_input_revision(mut self, input_revision: u64) -> Self {
@@ -158,6 +163,22 @@ impl Core {
     /// The nearest qualified library is a discovery boundary. Observe real
     /// ancestors even when an ordinary open selected only its immediate parent.
     pub(crate) fn capture_file_save_scope(&self, path: &Path) -> Result<QualifiedInputScope> {
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            fixture.verify_fixture_device_source(path)?;
+            return Ok(QualifiedInputScope::DeviceUnassigned);
+        }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled() {
+            self.backend.require_android_draft_source(path)?;
+            return Ok(QualifiedInputScope::DeviceUnassigned);
+        }
         let parent = path.parent().ok_or_else(|| {
             CoreError::new(
                 "invalidPath",
@@ -235,6 +256,20 @@ impl Core {
     }
 }
 
+pub(crate) fn validate_parent(guard: &ParentGuard, data: &FileSaveData) -> Result<()> {
+    if guard.directory_identity()? != data.parent_identity {
+        return Err(parent_changed());
+    }
+    Ok(())
+}
+
+pub(crate) fn parent_changed() -> CoreError {
+    CoreError::new(
+        "scopeChanged",
+        UiMessage::error_core_operations_guarded_writer_s_original_parent_changed(),
+    )
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -260,15 +295,17 @@ mod tests {
         assert!(
             matches!(&original, QualifiedInputScope::Library { binding } if binding.root == display(&a) && binding.workspace_id == core.require_workspace(&a).unwrap().workspace_id)
         );
-        let target = b.join("output.typ");
+        let target_parent = b.join("nested");
+        fs::create_dir(&target_parent).unwrap();
+        let target = target_parent.join("output.typ");
         let id = fresh();
-        core.save_as(SaveAsRequest {
+        let request = || SaveAsRequest {
             session_id: opened.session_id.clone(),
             path: display(&target),
             source: "B original result".into(),
             operation_id: id.clone(),
-        })
-        .unwrap();
+        };
+        let saved = core.save_as(request()).unwrap();
         let plan = &core.operations[&id];
         let data = plan.file_save.as_ref().unwrap();
         assert!(
@@ -284,6 +321,14 @@ mod tests {
         );
         assert!(core.committed(&id).unwrap());
         let old_plan = fs::read(core.journal_path(&id, "plan")).unwrap();
+        let retained_parent = b.join("retained");
+        fs::rename(&target_parent, &retained_parent).unwrap();
+        assert_eq!(core.save_as(request()).unwrap().receipt, saved.receipt);
+        assert_eq!(
+            core.local_operation_status(&id).unwrap()["status"],
+            "committed"
+        );
+        fs::rename(&retained_parent, &target_parent).unwrap();
         core.sessions.clear();
         let (_, delivered) = core.reopen_local_save(&id).unwrap();
         assert_eq!(delivered.source, "B original result");
@@ -334,7 +379,7 @@ mod tests {
     #[test]
     fn original_participant_fingerprint_rejects_scope_tampering_and_old_missing_schema_is_not_current()
      {
-        for variant in ["scope", "version", "missing"] {
+        for variant in ["scope", "parent", "version", "missing"] {
             let temp = tempfile::tempdir().unwrap();
             let data = temp.path().join("private");
             let path = temp.path().join("ordinary.typ");
@@ -355,7 +400,14 @@ mod tests {
             let mut changed = core.operations[&id].clone();
             match variant {
                 "scope" => changed.file_save.as_mut().unwrap().session_id = fresh(),
-                "version" => changed.file_save.as_mut().unwrap().version = 2,
+                "parent" => {
+                    changed.file_save.as_mut().unwrap().parent_identity = FileIdentity::Windows {
+                        volume: 12,
+                        index: 57,
+                        created: 91,
+                    }
+                }
+                "version" => changed.file_save.as_mut().unwrap().version = 4,
                 _ => changed.file_save = None,
             }
             fs::write(&plan_path, serde_json::to_vec(&changed).unwrap()).unwrap();
@@ -365,7 +417,7 @@ mod tests {
                 .unwrap_err();
             assert_eq!(
                 error.code,
-                if variant == "scope" {
+                if matches!(variant, "scope" | "parent") {
                     "invalidState"
                 } else {
                     "unsupportedFileSaveEvidence"
@@ -385,6 +437,81 @@ mod tests {
             assert_eq!(fs::read(commit_path).unwrap(), original_commit);
             assert_eq!(fs::read_to_string(path).unwrap(), "S");
         }
+    }
+    #[test]
+    fn pending_save_as_refuses_replaced_parent_before_observing_absent_target() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("private");
+        let source = temp.path().join("original.typ");
+        fs::write(&source, "B").unwrap();
+        let parent = temp.path().join("destination");
+        fs::create_dir(&parent).unwrap();
+        let target = parent.join("New.typ");
+        let mut core = Core::new(&data).unwrap();
+        let original_identity = ParentGuard::acquire(&core.backend, &target)
+            .unwrap()
+            .directory_identity()
+            .unwrap();
+        let doc = core.open(&source, None).unwrap();
+        let operation = fresh();
+        hosted::set_test_failpoint("saveAsStaged");
+        assert_eq!(
+            core.save_as(SaveAsRequest {
+                session_id: doc.session_id,
+                path: display(&target),
+                source: "pending author input".into(),
+                operation_id: operation.clone(),
+            })
+            .unwrap_err()
+            .code,
+            "injectedFailure"
+        );
+        assert_eq!(
+            core.operations[&operation]
+                .file_save
+                .as_ref()
+                .unwrap()
+                .parent_identity,
+            original_identity
+        );
+        assert_eq!(core.inspect_recovery(&operation).unwrap().status, "before");
+        let plan_path = core.journal_path(&operation, "plan");
+        let resolution_path = core.journal_path(&operation, "resolution");
+        let original_plan = fs::read(&plan_path).unwrap();
+        drop(core);
+
+        fs::rename(&parent, temp.path().join("retained-destination")).unwrap();
+        fs::create_dir(&parent).unwrap();
+        let mut reopened = Core::new(data).unwrap();
+        assert_ne!(
+            ParentGuard::acquire(&reopened.backend, &target)
+                .unwrap()
+                .directory_identity()
+                .unwrap(),
+            original_identity
+        );
+        let observed = reopened.inspect_recovery(&operation).unwrap();
+        assert_eq!(observed.status, "thirdState");
+        assert_eq!(observed.current_source, None);
+        assert!(observed.allowed_actions.is_empty());
+        assert_eq!(
+            reopened
+                .resolve_recovery(&operation, "keepCurrent")
+                .unwrap_err()
+                .code,
+            "scopeChanged"
+        );
+        assert!(!target.exists());
+        assert!(!resolution_path.exists());
+        assert_eq!(fs::read(plan_path).unwrap(), original_plan);
+        assert_eq!(
+            reopened
+                .open(&source, None)
+                .unwrap()
+                .recovered_draft
+                .as_deref(),
+            Some("pending author input")
+        );
     }
     #[test]
     fn damaged_or_unadmitted_ancestor_is_never_device_unassigned() {

@@ -24,6 +24,8 @@ pub enum CallKind {
     SessionRelease,
     DraftPersist,
     DraftResume,
+    ClientPreferencesRead,
+    ClientPreferencesUpdate,
     Render,
     EditorSnapshot,
     LibraryInspect,
@@ -92,6 +94,8 @@ impl CallKind {
             Documents
             | DraftPersist
             | DraftResume
+            | ClientPreferencesRead
+            | ClientPreferencesUpdate
             | EmbeddedQueryDiscover
             | QueryDefinitionPending => return None,
             Open => (Post, "/api/open"),
@@ -155,6 +159,8 @@ impl CallKind {
         Some(match self {
             DraftPersist => (Post, "/api/draft"),
             DraftResume => (Post, "/api/draft/resume"),
+            ClientPreferencesRead => (Post, "/api/client-preferences/read"),
+            ClientPreferencesUpdate => (Post, "/api/client-preferences/update"),
             EmbeddedQueryDiscover => (Post, "/api/query/embedded/discover"),
             QueryDefinitionPending => (Post, "/api/query/definition/pending"),
             _ => return self.local_route(),

@@ -20,6 +20,8 @@ WfGtkOwner *wf_gtk_owner_open_managed(const char *profile, const char *enrollmen
                                     const char *broker_policy, const char *note, const char *root,
                                     const char *workspace_id, const char *node_id,
                                     WfGtkRecovery **recovery);
+WfGtkOwner *wf_gtk_owner_open_personal_library(const char *profile, const char *enrollment,
+                                             const char *broker_policy, WfGtkRecovery **recovery);
 WfGtkBytes wf_gtk_owner_handshake(const WfGtkOwner *owner);
 WfGtkBytes wf_gtk_owner_csp(void);
 int wf_gtk_owner_asset(const WfGtkOwner *owner, const char *path, WfGtkBytes *bytes, WfGtkBytes *media_type);

@@ -154,7 +154,7 @@ impl Drop for Child {
 
 pub(super) async fn spawn(
     authority: Option<Arc<Authority>>,
-    notes_edit: bool,
+    role: super::Role,
 ) -> Result<Child, WorkerFailure> {
     let authority = authority.ok_or_else(|| {
         let mut failure = WorkerFailure::new(Kind::Setup);
@@ -178,10 +178,10 @@ pub(super) async fn spawn(
     let launch = crate::work::spawn_blocking(move || {
         admission.begin_launch();
         match authority.client.launch(
-            if notes_edit {
-                WorkerKind::Notes
-            } else {
-                WorkerKind::Render
+            match role {
+                super::Role::Render => WorkerKind::Render,
+                super::Role::Notes => WorkerKind::Notes,
+                super::Role::DocxInspect => WorkerKind::DocxInspect,
             },
             timeout,
         ) {
@@ -418,10 +418,10 @@ mod tests {
     }
     #[tokio::test]
     async fn absent_broker_never_falls_back_to_the_current_executable() {
-        for notes in [false, true] {
-            let error = match spawn(None, notes).await {
+        for &role in crate::compiler_worker::Role::ALL {
+            let error = match spawn(None, role).await {
                 Err(error) => error,
-                Ok(_) => panic!("unqualified worker"),
+                Ok(_) => panic!("unqualified {role:?} worker"),
             };
             assert_eq!(error.kind, Kind::Setup);
             assert!(error.cleanup_confirmed);

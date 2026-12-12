@@ -35,8 +35,11 @@ class AndroidCoreStorageCapabilityTest {
             publication == null -> "notStarted"
             publication == 0 -> "verified"
             publicationStage == 36 -> "fileSyncFailedOriginalsPreserved"
-            publicationStage == 37 -> "renameFailedOriginalsPreserved"
-            publicationStage == 40 -> "publishedParentSyncUnconfirmed"
+            publicationStage == 37 -> "publicationRejected"
+            publicationStage == 40 -> "publicationUnconfirmed"
+            publicationStage != null && publicationStage in 60..68 -> "originalJournalFixtureFailed"
+            publicationStage != null && publicationStage in 70..78 -> "originalDraftFixtureFailed"
+            publicationStage != null && publicationStage in 80..88 -> "orderedSaveFixtureFailed"
             else -> "failed"
         }
         val report = JSONObject()

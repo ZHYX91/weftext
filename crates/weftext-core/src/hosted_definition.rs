@@ -762,9 +762,9 @@ impl Core {
         &self,
         request: &HostedSaveRequest,
         record: &ActorOperation,
-    ) -> Result<()> {
+    ) -> Result<Option<ParentGuard>> {
         if record.save_definition_reservations.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let session = self.sessions.get(&request.session_id).ok_or_else(|| {
             CoreError::new(
@@ -794,6 +794,7 @@ impl Core {
         let ActorInputScope::Qualified { scope } = &record.scope else {
             return Err(conflict());
         };
+        let parent = ParentGuard::acquire(&self.backend, &session.path)?;
         let data = file_save_scope::FileSaveData::new(
             request.session_id.clone(),
             Some(request.base_id.clone()),
@@ -805,6 +806,7 @@ impl Core {
                     || session.draft_producer_id.clone(),
                     |data| data.draft_producer_id.clone(),
                 ),
+            parent.directory_identity()?,
         );
         let data = data
             .with_input_revision(request.input_revision.unwrap_or(0))
@@ -854,7 +856,7 @@ impl Core {
         }
         #[cfg(all(test, windows))]
         test_failpoint("admissionsDurable")?;
-        Ok(())
+        Ok(Some(parent))
     }
 
     fn definition_save_record(

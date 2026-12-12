@@ -70,7 +70,7 @@ function fixture() {
     document: { querySelectorAll: () => [] },
     collapsed: new Set(["original-collapsed"]), contentSelections: new Set(["original-selection"]),
     navigationContexts: new Map(), documents: [current], current,
-    activeSourceOrigin: "original-origin", bodyCloseParticipant: { frozen: false }, sidebarComposing: false, linuxControlledAuthor: false, linuxManagedSave: false,
+    activeSourceOrigin: "original-origin", bodyCloseParticipant: { frozen: false }, sidebarComposing: false, boundedNativeAuthor: false, boundedNativeSave: false, appleAuthor: undefined,
     libraryResume: { remember() {} },
     pathDialog: async () => next.root, flushLiteral: async () => {}, prepareSwitch: async () => {},
     selectLocalDocument, resolveNavigation: async () => { throw new Error("Unexpected resolved-document adoption"); },
@@ -392,7 +392,7 @@ test("GTK saves the acknowledged Query input and checks the same operation while
   const routes: string[] = [], checkpoints: string[] = [];
   let knownCommit = false;
   Object.assign(f.context, {
-    linuxControlledAuthor: true, linuxManagedSave: true, current: doc, documents: [doc],
+    boundedNativeAuthor: true, boundedNativeSave: true, current: doc, documents: [doc],
     historyPanel: { hasPending: () => false }, historyContext: () => ({}), refreshChrome() {},
     operationId: () => assert.fail("Use the existing Query reservation"), originalCommitted, submitOriginal, ApiError, apiErrorUiText, fileSaveReceipt, rebindCommittedSave,
     persistDraft: async () => {
@@ -447,7 +447,7 @@ test("GTK keeps conflicts in the original Draft and does not open or release com
     const doc = { session, writing: { state: { composing: false }, settleForSessionChange: async () => {} }, sourceTrashed: false };
     const routes: string[] = [];
     Object.assign(f.context, {
-      linuxControlledAuthor: true, linuxManagedSave: true, current: doc, documents: [doc],
+      boundedNativeAuthor: true, boundedNativeSave: true, current: doc, documents: [doc],
       historyPanel: { hasPending: () => false }, historyContext: () => ({}), refreshChrome() {},
       showDraftComparison: () => assert.fail("GTK Save cannot open a second session"),
       operationId: () => "gtk-save", originalCommitted, submitOriginal, ApiError, apiErrorUiText, fileSaveReceipt, rebindCommittedSave,
@@ -484,7 +484,7 @@ test("GTK can close after exact commit delivery fails only with a fresh proof of
     queries: { hasUnappliedAuthorInputs: false, freezeForClose: () => true, thawAfterClose() {} },
     authoringAssets: { assertCloseReady() {}, freezeForClose: () => true, thawAfterClose() {} },
   };
-  Object.assign(f.context, { linuxControlledAuthor: true, linuxManagedSave: true, originalCommitted });
+  Object.assign(f.context, { boundedNativeAuthor: true, boundedNativeSave: true, originalCommitted });
   const checkpointBases: string[] = [];
   let confirmed = false;
   const bodyClose = new LocalBodyClose({

@@ -10,6 +10,11 @@ pub use author_order::{
     feature = "apple-settled-read"
 ))]
 pub use weftext_enrollment::DarwinApfsReadLease;
+#[cfg(all(
+    any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+    feature = "apple-private-author-probe"
+))]
+pub use weftext_enrollment::{DarwinApfsPersistentIdentity, DarwinApfsReadDirectory};
 mod capture_draft;
 mod compile_dependencies;
 mod query_product_index;
@@ -720,9 +725,46 @@ impl Core {
             ));
         }
         self.check_pending(&session.path)?;
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled() {
+            let (_, bytes, stamp) = self
+                .backend
+                .read_android_original_source(&session.path, Some(&session.root))?;
+            if stamp != session.stamp || bytes != session.bytes {
+                return Err(CoreError::new(
+                    "staleBase",
+                    UiMessage::error_source_object_changed_after_open(),
+                ));
+            }
+            return Ok(());
+        }
         let guard = ParentGuard::acquire(&self.backend, &session.path)?;
-        let mut file = guard.open_file(false, false)?;
-        if stamp(&file)? != session.stamp || read_source(&mut file)? != session.bytes {
+        let observe_open_source = || {
+            let mut file = guard.open_file(false, false)?;
+            Ok::<_, CoreError>(
+                stamp(&file)? == session.stamp && read_source(&mut file)? == session.bytes,
+            )
+        };
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        let matches = match guard.read_fixture_source()? {
+            Some((bytes, stamp)) => stamp == session.stamp && bytes == session.bytes,
+            None => observe_open_source()?,
+        };
+        #[cfg(not(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        )))]
+        let matches = observe_open_source()?;
+        if !matches {
             return Err(CoreError::new(
                 "staleBase",
                 UiMessage::error_source_object_changed_after_open(),
@@ -796,6 +838,24 @@ impl Core {
     ))]
     pub fn open_apple_settled(original: DarwinApfsReadLease) -> Result<(Self, PathBuf)> {
         let backend = BackendContext::apple_settled(original)?;
+        let path = backend.apple_profile_coordinates().to_path_buf();
+        let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
+        Ok((core, path))
+    }
+
+    /// Open the one ordinary source and operation selected by the native APFS probe.
+    #[cfg(all(
+        any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+        feature = "apple-private-author-probe"
+    ))]
+    pub fn open_apple_author_probe(
+        original: DarwinApfsReadLease,
+        operation_id: &str,
+        source: &std::ffi::OsStr,
+        identities: (DarwinApfsPersistentIdentity, DarwinApfsPersistentIdentity),
+    ) -> Result<(Self, PathBuf)> {
+        let backend =
+            BackendContext::apple_author_fixture(original, operation_id, source, identities)?;
         let path = backend.apple_profile_coordinates().to_path_buf();
         let core = Self::open_profile(&path, backend, ProfileAdmission::SettledRead)?;
         Ok((core, path))
@@ -938,6 +998,16 @@ impl Core {
         self.backend.check_path(&root)?;
         self.actor_library_for_root(&root)?;
         let guard = ParentGuard::acquire(&self.backend, path)?;
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some((bytes, observed)) = guard.read_fixture_source()? {
+            return Ok((root, bytes, observed));
+        }
         let mut file = guard.open_file(false, false)?;
         let bytes = read_source(&mut file)?;
         Ok((root, bytes, stamp(&file)?))
@@ -986,8 +1056,12 @@ impl Core {
         let info = weftext_engine::inspect(&source);
         // Android's exact source admission already proved that the original
         // library has no managed workspace marker, without following paths.
-        let read_only = cfg!(all(target_os = "android", feature = "android-settled-read"));
-        let workspace = if read_only {
+        let android_original = cfg!(all(target_os = "android", feature = "android-settled-read"));
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        let read_only = !self.backend.android_drafts_enabled();
+        #[cfg(not(all(target_os = "android", feature = "android-storage-fixture")))]
+        let read_only = android_original;
+        let workspace = if android_original {
             None
         } else {
             self.workspace(&root)?
@@ -1382,7 +1456,7 @@ impl Core {
         input_revision: u64,
     ) -> Result<SaveOutcome> {
         let author_cut = request.source.clone();
-        self.save_with_restore_revision(request, None, Some((input_revision, author_cut)))
+        self.save_with_restore_revision(request, None, Some((input_revision, author_cut)), None)
     }
     /// A definition generated by Core is derived from this exact ACKed input,
     /// rather than falsely claiming the generated bytes were typed by the UI.
@@ -1392,21 +1466,48 @@ impl Core {
         author_cut: String,
         input_revision: u64,
     ) -> Result<SaveOutcome> {
-        self.save_with_restore_revision(request, None, Some((input_revision, author_cut)))
+        self.save_with_restore_revision(request, None, Some((input_revision, author_cut)), None)
     }
     fn save_with_restore(
         &mut self,
         request: SaveRequest,
         restore: Option<history::RestoreBinding>,
     ) -> Result<SaveOutcome> {
-        self.save_with_restore_revision(request, restore, None)
+        self.save_with_restore_revision(request, restore, None, None)
     }
     fn save_with_restore_revision(
         &mut self,
         request: SaveRequest,
         restore: Option<history::RestoreBinding>,
         input_revision: Option<(u64, String)>,
+        guarded_parent: Option<ParentGuard>,
     ) -> Result<SaveOutcome> {
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some(fixture) = self.backend.author_fixture() {
+            fixture.verify_fixture_save(
+                &request.operation_id,
+                restore.is_none()
+                    && input_revision
+                        .as_ref()
+                        .is_some_and(|(_, source)| source == &request.source),
+            )?;
+        }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled()
+            && (!self.backend.android_allows_save(&request.operation_id)
+                || restore.is_some()
+                || input_revision
+                    .as_ref()
+                    .is_none_or(|(_, text)| text != &request.source))
+        {
+            return Err(backend::android::settled::read_scope());
+        }
         self.check_actor_session(&request.session_id)?;
         valid_operation_id(&request.operation_id)?;
         self.check_attempt_not_cancelled(&request.operation_id)?;
@@ -1418,17 +1519,17 @@ impl Core {
             .ok_or_else(|| {
                 CoreError::new("sessionMissing", UiMessage::error_reopen_file_session())
             })?;
-        let (original_path, scope, producer) =
+        let (original_plan, scope, producer) =
             if let Some(plan) = self.operations.get(&request.operation_id) {
                 self.validate_file_save_plan(plan)?;
                 (
-                    PathBuf::from(&plan.path),
+                    Some(plan),
                     plan.file_save.as_ref().unwrap().scope.clone(),
                     plan.file_save.as_ref().unwrap().draft_producer_id.clone(),
                 )
             } else {
                 (
-                    session.path.clone(),
+                    None,
                     session.file_scope.clone()?,
                     session.draft_producer_id.clone(),
                 )
@@ -1453,23 +1554,29 @@ impl Core {
                         .and_then(|data| data.author_input_id.clone())
                 })
         });
-        let frozen_data = FileSaveData::new(
-            request.session_id.clone(),
-            Some(request.base_id.clone()),
-            scope.clone(),
-            producer.clone(),
-        )
-        .with_input_revision(input_revision.as_ref().map_or(0, |(revision, _)| *revision))
-        .with_author_digest(author_digest.clone())
-        .with_author_input_id(author_input_id.clone());
-        let fingerprint = original_delivery::save_fingerprint(
-            &request,
-            &original_path,
-            restore.as_ref(),
-            &frozen_data,
-        )?;
-        if let Some(receipt) = self.retry(&request.operation_id, &fingerprint)? {
-            return Ok(SaveOutcome::committed(receipt));
+        let freeze = |parent_identity| {
+            FileSaveData::new(
+                request.session_id.clone(),
+                Some(request.base_id.clone()),
+                scope.clone(),
+                producer.clone(),
+                parent_identity,
+            )
+            .with_input_revision(input_revision.as_ref().map_or(0, |(revision, _)| *revision))
+            .with_author_digest(author_digest.clone())
+            .with_author_input_id(author_input_id.clone())
+        };
+        if let Some(plan) = original_plan {
+            let data = freeze(plan.file_save.as_ref().unwrap().parent_identity.clone());
+            let fingerprint = original_delivery::save_fingerprint(
+                &request,
+                Path::new(&plan.path),
+                restore.as_ref(),
+                &data,
+            )?;
+            if let Some(receipt) = self.retry(&request.operation_id, &fingerprint)? {
+                return Ok(SaveOutcome::committed(receipt));
+            }
         }
         let later_ack = match &input_revision {
             Some((frozen, author_cut)) => {
@@ -1600,10 +1707,19 @@ impl Core {
                 ));
             }
         }
-        let guard = ParentGuard::acquire(&self.backend, &session.path)?;
-        let mut file = guard.open_file(true, false)?;
-        let before = read_source(&mut file)?;
-        let current_stamp = stamp(&file)?;
+        let guard = match guarded_parent {
+            Some(guard) => guard,
+            None => ParentGuard::acquire(&self.backend, &session.path)?,
+        };
+        let frozen_data = freeze(guard.directory_identity()?);
+        let fingerprint = original_delivery::save_fingerprint(
+            &request,
+            &session.path,
+            restore.as_ref(),
+            &frozen_data,
+        )?;
+        let mut file = SaveTarget::open(&guard)?;
+        let (before, current_stamp) = file.read_original()?;
         if current_stamp != session.stamp || before != session.bytes {
             return Err(CoreError::conflict(
                 UiMessage::error_source_changed_outside_session(),
@@ -1649,11 +1765,11 @@ impl Core {
         #[cfg(all(test, windows))]
         hosted::definition_test_failpoint("saveStaged")?;
         if plan.before.as_ref() != Some(&plan.after) {
-            write_source(&mut file, &plan.after)?;
+            file.write(&plan.after)?;
         }
         #[cfg(all(test, windows))]
         hosted::definition_test_failpoint("sourceWritten")?;
-        let new_stamp = stamp(&file)?;
+        let new_stamp = file.stamp()?;
         self.record_observation(
             &plan.operation_id,
             &session.path,
@@ -1742,6 +1858,23 @@ impl Core {
         request: SaveAsRequest,
         input_revision: Option<u64>,
     ) -> Result<SaveOutcome> {
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if self.backend.author_fixture().is_some() {
+            return Err(CoreError::new(
+                "unsupportedPlatform",
+                UiMessage::error_core_backend_descriptor_authority_required(),
+            ));
+        }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if self.backend.android_drafts_enabled() {
+            return Err(backend::android::settled::read_scope());
+        }
         self.check_actor_session(&request.session_id)?;
         valid_operation_id(&request.operation_id)?;
         self.check_attempt_not_cancelled(&request.operation_id)?;
@@ -1762,6 +1895,7 @@ impl Core {
                 None,
                 plan.file_save.as_ref().unwrap().scope.clone(),
                 plan.file_save.as_ref().unwrap().draft_producer_id.clone(),
+                plan.file_save.as_ref().unwrap().parent_identity.clone(),
             )
             .with_input_revision(input_revision.unwrap_or(0))
             .with_author_digest(input_revision.map(|_| hash(request.source.as_bytes())))
@@ -1828,6 +1962,7 @@ impl Core {
             None,
             self.capture_file_save_scope(&path)?,
             session.draft_producer_id.clone(),
+            guard.directory_identity()?,
         )
         .with_input_revision(input_revision.unwrap_or(0))
         .with_author_digest(input_revision.map(|_| hash(request.source.as_bytes())))
@@ -1863,6 +1998,8 @@ impl Core {
             base_id: fresh(),
         });
         self.stage(plan.clone())?;
+        #[cfg(all(test, windows))]
+        hosted::definition_test_failpoint("saveAsStaged")?;
         let mut file = match guard.open_file(true, true) {
             Ok(file) => file,
             Err(e) => {
@@ -2084,11 +2221,142 @@ fn read_source(file: &mut (impl Read + Seek)) -> Result<Vec<u8>> {
     check_size(&bytes)?;
     Ok(bytes)
 }
+
+enum SaveTarget<'guard> {
+    Open {
+        file: backend::BoundFile,
+        _parent: &'guard ParentGuard,
+    },
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
+    ))]
+    DarwinFixture {
+        file: weftext_enrollment::DarwinApfsWriteQualification<'guard>,
+        identities: (
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+        ),
+    },
+}
+
+impl<'guard> SaveTarget<'guard> {
+    fn open(parent: &'guard ParentGuard) -> Result<Self> {
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some((file, identities)) = parent.open_fixture_source_writer()? {
+            return Ok(Self::DarwinFixture { file, identities });
+        }
+        Ok(Self::Open {
+            file: parent.open_file(true, false)?,
+            _parent: parent,
+        })
+    }
+
+    fn read_original(&mut self) -> Result<(Vec<u8>, FileStamp)> {
+        match self {
+            Self::Open { file, .. } => Ok((read_source(file)?, stamp(file)?)),
+            #[cfg(any(
+                all(test, target_os = "macos", feature = "apple-settled-read"),
+                all(
+                    any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                    feature = "apple-private-author-probe"
+                )
+            ))]
+            Self::DarwinFixture { file, identities } => {
+                let leaf = identities.1;
+                file.with_original_contents(*identities, |file| {
+                    let before = file.size_and_modified()?;
+                    let bytes = read_source(file)?;
+                    let (size, modified) = file.size_and_modified()?;
+                    if before != (size, modified) || size != bytes.len() as u64 {
+                        return Err(CoreError::conflict(
+                            UiMessage::error_source_changed_outside_session(),
+                            &bytes,
+                        ));
+                    }
+                    Ok((
+                        bytes,
+                        FileStamp {
+                            identity: FileIdentity::DarwinApfs(leaf),
+                            modified,
+                            size,
+                        },
+                    ))
+                })
+            }
+        }
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        match self {
+            Self::Open { file, .. } => write_source(file, bytes),
+            #[cfg(any(
+                all(test, target_os = "macos", feature = "apple-settled-read"),
+                all(
+                    any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                    feature = "apple-private-author-probe"
+                )
+            ))]
+            Self::DarwinFixture { file, identities } => {
+                file.with_original_contents(*identities, |file| {
+                    write_source_contents(file, bytes, |file, len| {
+                        file.set_len(len)?;
+                        file.sync_all()?;
+                        Ok(())
+                    })
+                })
+            }
+        }
+    }
+
+    fn stamp(&mut self) -> Result<FileStamp> {
+        match self {
+            Self::Open { file, .. } => stamp(file),
+            #[cfg(any(
+                all(test, target_os = "macos", feature = "apple-settled-read"),
+                all(
+                    any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                    feature = "apple-private-author-probe"
+                )
+            ))]
+            Self::DarwinFixture { file, identities } => {
+                let leaf = identities.1;
+                file.with_original_contents(*identities, |file| {
+                    let (size, modified) = file.size_and_modified()?;
+                    Ok(FileStamp {
+                        identity: FileIdentity::DarwinApfs(leaf),
+                        modified,
+                        size,
+                    })
+                })
+            }
+        }
+    }
+}
+
 fn write_source(file: &mut backend::BoundFile, bytes: &[u8]) -> Result<()> {
+    write_source_contents(file, bytes, |file, len| {
+        file.set_len(len)?;
+        file.sync_all()
+    })
+}
+fn write_source_contents<F: Read + Seek + Write>(
+    file: &mut F,
+    bytes: &[u8],
+    finish: impl FnOnce(&mut F, u64) -> Result<()>,
+) -> Result<()> {
     file.seek(SeekFrom::Start(0))?;
     file.write_all(bytes)?;
-    file.set_len(bytes.len() as u64)?;
-    file.sync_all()?;
+    finish(file, bytes.len() as u64)?;
     if read_source(file)? != bytes {
         return Err(CoreError::new(
             "verificationFailed",
@@ -2195,6 +2463,10 @@ fn is_canonical(path: &Path) -> bool {
 }
 fn private_replace(backend: &crate::BackendContext, path: &Path, bytes: &[u8]) -> Result<()> {
     let temp = path.with_extension(format!("{}.tmp", fresh()));
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    if backend.android_drafts_enabled() {
+        return backend.replace_android_draft(path, &temp, bytes);
+    }
     let guard = ParentGuard::acquire(backend, &temp)?;
     let mut file = guard.open_file(true, true)?;
     file.write_all(bytes)?;

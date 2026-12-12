@@ -1378,6 +1378,7 @@ impl Core {
             },
             Some(binding),
             input_revision,
+            None,
         )?;
         let mut result = if let Some((root, path)) = explicit_owner {
             self.restore_result_at(&self.operations[&operation_id], root, path)?

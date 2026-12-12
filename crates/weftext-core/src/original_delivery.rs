@@ -614,19 +614,15 @@ impl Core {
         let scope = original.file_scope.clone()?;
         self.validate_current_file_save_scope(&scope, configured_path)?;
         let configured_guard = ParentGuard::acquire(&self.backend, configured_path)?;
-        let configured_file = configured_guard.open_file(false, false)?;
-        if stamp(&configured_file)?.identity != original.stamp.identity {
+        if configured_guard.original_delivery_identity()? != original.stamp.identity {
             return Err(unavailable());
         }
-        drop(configured_file);
         drop(configured_guard);
         self.validate_current_file_save_scope(&scope, &original.path)?;
         let guard = ParentGuard::acquire(&self.backend, &original.path)?;
-        let file = guard.open_file(false, false)?;
-        if stamp(&file)?.identity != original.stamp.identity {
+        if guard.original_delivery_identity()? != original.stamp.identity {
             return Err(unavailable());
         }
-        drop(file);
         drop(guard);
         let document = self.open(&original.path, Some(original.root))?;
         if self.sessions[&document.session_id].stamp.identity != original.stamp.identity

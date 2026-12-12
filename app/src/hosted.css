@@ -92,6 +92,8 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
 .hosted-navigation #refresh { align-self: flex-start; padding: 5px 7px; border-color: transparent; background: transparent; color: #5d7266; font-size: 12px; }
 .hosted-navigation #documents { display: flex; flex-direction: column; gap: 3px; min-width: 0; margin: 14px 0 0; }
 .hosted-navigation #documents button { min-width: 0; padding: 9px 10px; overflow: hidden; border-color: transparent; background: transparent; text-align: start; text-overflow: ellipsis; }
+.hosted-search-result { display: grid; }
+.hosted-navigation #documents .hosted-search-source { padding-block: 3px; font-size: .875rem; }
 .hosted-navigation #documents button:hover,
 .hosted-navigation #documents button[aria-current="page"],
 .hosted-navigation #documents button[aria-selected="true"] { background: #e0eade; color: #315f51; }

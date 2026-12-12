@@ -1,14 +1,14 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
-val fixtureJni = providers.gradleProperty("weftextLocalHostJniRoot")
+val productionJni = providers.gradleProperty("weftextAndroidApplicationJniRoot").get()
 android {
     namespace = "org.weftext.android"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "org.weftext.android"
         minSdk = 30
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = providers.gradleProperty("weftextApplicationVersion").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -22,13 +22,8 @@ android {
         warningsAsErrors = true
         disable += "GradleDependency"
     }
-    if (fixtureJni.isPresent) {
-        sourceSets.getByName("androidTest").apply {
-            java.srcDir("../testing/local-host")
-            jniLibs.setSrcDirs(listOf(file(fixtureJni.get())))
-        }
-        packaging.jniLibs.keepDebugSymbols += "**/libandroid_local_host_fixture.so"
-    }
+    sourceSets.getByName("main").jniLibs.setSrcDirs(listOf(file(productionJni)))
+    packaging.jniLibs.keepDebugSymbols += "**/libweftext_android_application.so"
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {

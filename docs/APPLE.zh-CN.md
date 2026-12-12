@@ -66,7 +66,15 @@ python scripts/apple.py build --state-root <绝对独占输出目录> --develope
 
 macOS App Sandbox 签名包含客户端出站能力，供系统 WebKit 初始化。应用页加载已验证的本地包，页面的 `connect-src 'none'` 拒绝出站请求。签名验收要求原 WebView 实际发出对应的策略拒绝事件，并核对沙箱拒绝读取外部测试文件。 [WebKit 能力检查](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/Shared/EntryPointUtilities/Cocoa/XPCService/XPCServiceEntryPoint.mm)
 
+### iOS 应用入口
+
+UIKit 入口从系统授予的 Application Support 目录打开同一种已结算资料库。无法打开合格的本机资料库时，窗口显示原因。资料库获接纳后，应用装载同批构建的 WebKit 资源，显示 iOS Core 原始 Capabilities 调用结果。关闭资料库会先撤销 WebKit 交付，再排空原所有者。[iOS Simulator 工作流](../.github/workflows/apple-simulator.yml) 可用 `ios_application` 或 `test/apple-simulator-product-*` 候选增跑这一检查。工作流保留宿主 XCTest 和已安装的链接夹具，再在同一台已核验设备上单独安装 UIKit 应用。验收回执须记录两个实际窗口、原导航和 Core 结果、租约拒绝、按钮关闭排空、原租约重取及原进程退出。真机安装和作者写入仍须分别验收。私有作者关闭失败时，原作业日志会在上传前记录验收阶段、按钮或后台触发、受限的关闭失败类别及原进程退出结果。原文件和原 ACK 继续由制品归档保全。
+
 Darwin／iOS 写入及恢复资格、共同 Host C ABI、系统文件能力、macOS sandbox XPC frozen worker、iOS WebContent／Wasm Engine、应用生命周期与输入保全、通知及分发安装仍须验收。外部 picker 或 bookmark 授予具体文件能力。Core 单独核定物理文件身份和事务后端。保留原件，导入和导出使用原操作记录。未交付能力不显示为可用。
+
+候选分支 `test/apple-simulator-product-author-*` 在既有 Simulator 作业中增加应用私有作者探针。已安装的 UIKit App 先完成已结算只读检查，再按同一 APFS 租约规则打开一份合成 Typst 原件。验收用 WebKit 编辑命令和已有保存按钮操作源码。UIKit 的关闭资料库按钮先核对原 Draft ACK，再撤销交付并排空 Core。探针核对已保存正文、原 APFS 对象及同号事务记录，再重启同一 App 读回未保存输入。两次运行都须释放原锁，之后按正式入口退场。该范围覆盖 Simulator 编辑，真机输入和生产作者另行验收。
+
+候选分支 `test/apple-macos-app-author-*` 增加签名事务验收，范围是一份应用私有的普通 Typst 稿件和一个原 Save 操作。实际可见的 AppKit 窗口复用受限源码编辑面。探针使用 WebKit 编辑命令和既有保存按钮，核对资料库请求在解码前被拒，再从 AppKit 关窗入口取得原 Draft ACK。冷开前后核对原正文物理对象和提交记录，并在重开的编辑面读回后续未保存输入。回执单独记录 AppKit 激活与键窗口状态，物理键盘和 Cmd+Q 仍待验。常规 AppKit 与 UIKit 继续使用已结算只读入口。
 
 ## APFS 存储探针
 
@@ -81,5 +89,31 @@ python scripts/apple.py probe-apfs --state-root <APFS 上全新的绝对目录> 
 工作流还在原 APFS 夹具卷上运行一项仅用于测试的合成私有 profile 试点。它先把保留的输出目录和夹具目录与原生回执核对，只新建一个子目录，并核验原有效所有者、目录模式 `0700`、文件模式 `0600`、无扩展 ACL 及准确的相对位置身份。独立打开的同一锁对象描述符必须在原锁的最后一个描述符关闭前被非阻塞排他 `flock` 拒绝。试点验证 `renameatx_np` 的 `RENAME_EXCL` 保留已占用目标，并把原暂存对象和字节发布到未占用的名称。日志记录发布前暂存文件的 `fsync` 和 `F_FULLFSYNC`，以及发布后两次目录同步。共享作者目录、应用沙箱、同 UID 的其他进程和崩溃恢复均超出这些观察范围。[Darwin 锁实现](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_descrip.c#L5506) · [Apple 排他重命名能力](https://developer.apple.com/documentation/foundation/urlresourcekey/volumesupportsexclusiverenamingkey)
 
 macOS enrollment 可从已获准的 APFS 目录描述符取得只读租约。它保留准确的同卷原 profile 子目录和原 `instance.lock` 打开文件描述，校验所有者、权限和扩展 ACL，并在有界读取准确文件名前后复核两处原位置。租约只协调遵循协议的所有者。Core 仍须独立核定原日志已结算，并接纳所读记录。
+
+现有原生探针同时检查该私有 profile 下直属常规文件的写前资格。资格入口打开准确的现存文件，保留原字节。只有本机可写 APFS 卷的 64 位对象标识位和 `VOL_CAP_FMT_PATH_FROM_ID` 位均有效且置位，才返回可持久化的原父目录及文件身份。探针重新取得租约并重开原文件，再核对同字节替换对象无法通过原资格。 [Darwin 卷能力](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/attr.h#L1850-L1885)
+
+私有发布原语保持同一租约以及原父目录和暂存文件描述符。它先同步现存暂存文件，通过 `RENAME_EXCL` 发布到同一父目录的空闲名称，再同步父目录并复核原对象位置。它保留已占用的目标，无法确认已尝试的发布时报告结果未知。探针核对原暂存对象、已占用目标和替换父目录。产品保存和恢复仍须分别验收。 [Darwin 排他重命名](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/rename.2#L1326-L1339) · [Darwin 完整同步](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2#L2601-L2624)
+
+Core 的持久身份格式用 `darwinApfs` 标签保存经过资格核验的卷 UUID 和完整 64 位对象编号。面向 JSON 客户端的恢复信息把编号写成十进制字符串。Core 日志夹具在现有 APFS 探针的合成目录使用原分桶和编码发布普通 Save 的 Plan。重取租约后确认正文仍为前像且 commit 缺失，再通过原文件描述符调用共用正文写入逻辑，在 `F_FULLFSYNC` 同步后读回校验。重开确认原父目录、原文件、较短的新正文和仍缺失的 commit 后，夹具才发布同号 commit 并做最终重开核验。碰撞仍保留原记录。App 继续使用只读入口，生产 Save、草稿和完整恢复另行验收。
+
+手动选择 `core_journal_probe` 或使用 `test/apple-apfs-core-*` 候选分支，会在原探针通过后运行这一条 Core 夹具。同一作业沿用原探针的目录和 Cargo target，保留 Core 日志与原夹具归档。普通 APFS 作业为 15 分钟，选中 Core 的作业上限为 45 分钟。
+
+夹具用明确选定的只读资格把原 APFS 日志分桶交给 Core 的启动加载器。Core 按原号报告未决 Save，恢复检查先读到旧正文，正文同步重开后读到新正文。原 commit 发布并重开后，原号查询返回同一保存回执。夹具也验证同一读者拒绝写入恢复决议，生产 App 入口拒绝打开非空日志。
+
+使用 `test/apple-apfs-core-author-*` 可单独选择合成作者夹具。它以同一原租约打开一份应用私有普通 Typst 文件，提交两次有序 Draft，再由 `Core::save_ordered` 发布 Plan、正文、观察记录和 commit。冷重开按原号核对回执与正文。替换 Draft 时，只有卷明确支持 `RENAME_SWAP` 才交换两个受核对对象，上一份保留在合成夹具的暂存名下。此入口只允许一份私有文件和一个指定操作号。生产 App 和受管库 Note 的作者入口继续各自验收。 [Apple 交换重命名能力](https://developer.apple.com/documentation/foundation/urlresourcevalues/volumesupportsswaprenaming)
+
+```sh
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-core --features apple-settled-read --lib \
+  journal::apple_private_tests::original_journal_plan_source_write_and_commit_survive_apfs_lease_reopen \
+  -- --exact --ignored --nocapture
+```
+
+使用 `test/apple-apfs-core-native-author-*` 可单独选择 macOS 原生所有者探针。探针通过 `NativeLocalHost` 打开应用私有的普通 Typst 文件，核验原 Draft 和 Save 回执，以当前确认的输入关闭并排空所有者。冷重开在同一 APFS 身份下核对原提交号及其后保留的未保存 Draft。探针拒绝其他操作号、资料库入口和受管 Worker。正常 AppKit 和 UIKit profile 继续沿现有只读入口启动。 App crate 嵌入当前前端。直接运行原生所有者探针前，先执行 `npm --prefix app ci --ignore-scripts` 和 `npm --prefix app run build`。
+
+```sh
+WEFTEXT_APFS_PRIVATE_PROFILE_RUN="/原探针输出绝对目录" cargo test --locked -p weftext-app --features apple-private-author-probe --lib \
+  local_service::native::tests::apple_private_author::apple_private_author_replies_close_and_reopen_under_the_original_lease \
+  -- --exact --ignored --nocapture
+```
 
 依据：[WebKit 带回复消息](https://developer.apple.com/documentation/webkit/wkscriptmessagehandlerwithreply)、[页面来源](https://developer.apple.com/documentation/webkit/wkframeinfo)、[Apple 目录能力](https://developer.apple.com/documentation/uikit/providing-access-to-directories)、[Xcode 的 Swift package](https://developer.apple.com/documentation/xcode/creating-a-standalone-swift-package-with-xcode)。

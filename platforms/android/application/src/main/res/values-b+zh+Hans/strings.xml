@@ -1,7 +1,10 @@
 <resources>
     <string name="checking_profile">正在核对本机资料库…</string>
-    <string name="no_admitted_profile">当前没有可打开的本机资料库。本版本只能查看应用已核验的本机资料库所提供的原稿。</string>
-    <string name="profile_read_only">本机资料库已通过只读核验，当前未选择原稿。Weftext %1$s</string>
+    <string name="no_admitted_profile">设立私有存储后，可导入一份 Typst 原稿供阅读。</string>
+    <string name="setup_profile">设立私有存储</string>
+    <string name="awaiting_original">私有存储已就绪。请选择一份 Typst 原稿导入阅读。</string>
+    <string name="pick_original">选择 Typst 文件</string>
+    <string name="selection_unavailable">无法读取所选的 Typst 文件。</string>
     <string name="original_read_only">只读 Typst 原稿。Weftext %1$s</string>
     <string name="profile_read_unavailable">无法核验本机资料库或原稿。</string>
     <string name="close_app">关闭</string>

@@ -80,6 +80,22 @@ async function preferenceControl(adapter: import("./ui-locale-settings").LocaleP
   finally { control.dispose(); locale.set("zh-CN"); if (original) Object.defineProperty(globalThis, "document", original); else Reflect.deleteProperty(globalThis, "document"); }
 }
 
+test("a sole native profile owner reads on mount and explicit reload without polling", async t => {
+  const poll = t.mock.method(globalThis, "setInterval");
+  let reads = 0;
+  await preferenceControl({
+    refreshWhileVisible: false,
+    read: async () => { reads++; return preference("zh-CN"); },
+    write: async () => { throw new Error("Reload must stay read-only"); },
+  }, async (control, _choose, _confirmations, tick) => {
+    await tick();
+    assert.equal(reads, 1);
+    assert.equal(poll.mock.callCount(), 0);
+    await control.refresh(true);
+    assert.equal(reads, 2);
+  });
+});
+
 test("a locale selection waits for its catalog before publishing or persisting", async () => {
   const catalog = held<void>();
   const writes: UiLocale[] = [];

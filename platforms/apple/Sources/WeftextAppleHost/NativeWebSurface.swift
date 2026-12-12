@@ -1,3 +1,4 @@
+import CryptoKit
 import CoreFoundation
 import Foundation
 import WebKit
@@ -81,8 +82,20 @@ public struct AppleLocalContract: Encodable, Sendable {
 @MainActor
 public protocol AppleHostDocument: AnyObject {
     var localContract: AppleLocalContract { get }
+    var authorClose: AppleAuthorCloseEndpoint? { get }
     func dispatch(originalEnvelope: Data) async throws -> Data
     func retireDelivery()
+}
+
+public extension AppleHostDocument {
+    var authorClose: AppleAuthorCloseEndpoint? { nil }
+}
+
+/// The composition root supplies this only to the explicit bounded author.
+public struct AppleAuthorCloseEndpoint {
+    let operationId: String
+    let prepare: @MainActor (Data) async throws -> Data
+    let retire: @MainActor () async -> Bool
 }
 
 /// Required composition-root port into the single Rust Host. Document issuance
@@ -116,6 +129,8 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
     public var onNavigationRejected: ((URL?) -> Void)?
     private let host: AppleHostPort
     private var ownerDocument: (any AppleHostDocument)?
+    private var authorAttempt: AuthorCloseAttempt?
+    public var isPrivateAuthor: Bool { ownerDocument?.authorClose != nil }
     private let assets: AssetSchemeHandler
     private var gate = SurfaceGate()
     private static let handler = "weftext"
@@ -158,6 +173,7 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
         controller.removeScriptMessageHandler(forName: Self.handler, contentWorld: .page)
         controller.removeAllUserScripts()
         controller.addScriptMessageHandler(self, contentWorld: .page, name: Self.handler)
+        let authorScript = (ownerDocument?.authorClose).map { Self.authorScript(operationId: $0.operationId) } ?? ""
         let script = """
         (() => {
           const originalDocument = window.document;
@@ -166,8 +182,11 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
           for (const call of localContract.calls) Object.freeze(call);
           Object.freeze(localContract.calls);
           Object.freeze(localContract);
+          const author = {};
+          const authorGeneration = '\(generation.uuidString.lowercased())';
+          \(authorScript)
           Object.defineProperty(window, 'weftextNative', { configurable: false, writable: false,
-            value: Object.freeze({ localContract, call: (wireBase64) => new Promise((resolve, reject) => {
+            value: Object.freeze({ ...author, localContract, call: (wireBase64) => new Promise((resolve, reject) => {
               // WindowProxy can refer to a replacement document even while an
               // original Promise callback is still runnable. Fence both paths.
               if (window.document !== originalDocument) return;
@@ -205,6 +224,7 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
     private func stopDelivery() {
         trustedNavigation = nil
         gate.retire()
+        authorAttempt = nil
         let retired = ownerDocument
         ownerDocument = nil
         let controller = webView.configuration.userContentController
@@ -222,6 +242,10 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
               origin.protocol == AppleAppOrigin.scheme, origin.host == AppleAppOrigin.host, origin.port == 0,
               let frameURL = message.frameInfo.request.url, AppleAppOrigin.accepts(frameURL) else {
             replyHandler(nil, AppleHostFailure.invalidOrigin.rawValue); return
+        }
+        if let body = message.body as? [String: Any], let rpc = body["authorRPC"] as? String {
+            receiveAuthor(body, rpc: rpc, reply: replyHandler)
+            return
         }
         guard let body = message.body as? [String: Any], Set(body.keys) == ["generation", "wireBase64"],
               let generationString = body["generation"] as? String,
@@ -258,8 +282,203 @@ public final class NativeWebSurface: NSObject, WKScriptMessageHandlerWithReply, 
         }
     }
 
+    public enum AuthorCloseRejection: String {
+        case surfaceUnavailable
+        case prepareControlUnavailable
+        case prepareBlocked
+        case ownerProofUnavailable
+        case ownerProofInvalid
+        case preparedReceiptMissing
+        case prepareRevisionMissing
+        case freezeControlUnavailable
+        case freezeBlocked
+        case freezeRevisionChanged
+        case ownershipChanged
+        case ownerRetirementRefused
+    }
+
+    private final class AuthorCloseAttempt {
+        let id = UUID().uuidString.lowercased()
+        var preparing = false
+        var prepareRejection: AuthorCloseRejection?
+        var receipt: Data?
+    }
+
+    /// Called while the actual toolkit window is still visible. The original
+    /// frontend flushes and freezes its real editor before Rust retires it.
+    public func confirmAuthorClose(
+        onRejection: ((AuthorCloseRejection) -> Void)? = nil
+    ) async -> Data? {
+        guard loadState == .finished, webView.url == AppleAppOrigin.entry,
+              let document = ownerDocument, let endpoint = document.authorClose,
+              authorAttempt == nil else {
+            onRejection?(.surfaceUnavailable)
+            return nil
+        }
+        let attempt = AuthorCloseAttempt()
+        authorAttempt = attempt
+        let binding = document.localContract.binding
+        let identity = ["closeAttemptId": attempt.id, "surfaceId": binding.surfaceId, "surfaceEpoch": binding.surfaceEpoch]
+        defer { if authorAttempt === attempt { authorAttempt = nil } }
+
+        @MainActor func reject(_ reason: AuthorCloseRejection) async -> Data? {
+            var request = identity
+            request["type"] = "close-cancelled"
+            _ = await authorControl(request, document: document)
+            onRejection?(reason)
+            return nil
+        }
+
+        var request = identity
+        request["type"] = "prepare-close"
+        guard let prepared = await authorControl(request, document: document) else {
+            return await reject(attempt.prepareRejection ?? .prepareControlUnavailable)
+        }
+        guard prepared["type"] as? String == "close-prepared" else {
+            return await reject(attempt.prepareRejection ?? .prepareBlocked)
+        }
+        guard let receipt = attempt.receipt else { return await reject(.preparedReceiptMissing) }
+        guard let revision = prepared["surfaceEditRevision"] as? Int else {
+            return await reject(.prepareRevisionMissing)
+        }
+
+        request["type"] = "commit-close"
+        guard let frozen = await authorControl(request, document: document) else {
+            return await reject(.freezeControlUnavailable)
+        }
+        guard frozen["type"] as? String == "close-frozen" else { return await reject(.freezeBlocked) }
+        guard frozen["surfaceEditRevision"] as? Int == revision else {
+            return await reject(.freezeRevisionChanged)
+        }
+        guard ownerDocument === document, authorAttempt === attempt else {
+            return await reject(.ownershipChanged)
+        }
+        guard await endpoint.retire() else { return await reject(.ownerRetirementRefused) }
+        return receipt
+    }
+
+    private func authorControl(_ request: [String: String], document: any AppleHostDocument) async -> [String: Any]? {
+        guard ownerDocument === document, webView.url == AppleAppOrigin.entry else { return nil }
+        let script = "return await window.weftextNative?.acceptAuthorControl(request);"
+        let result: [String: Any]? = await withCheckedContinuation { continuation in
+            webView.callAsyncJavaScript(script, arguments: ["request": request], in: nil, in: .page) { incoming in
+                continuation.resume(returning: (try? incoming.get()) as? [String: Any])
+            }
+        }
+        guard let result, ownerDocument === document,
+              request["type"] == "close-cancelled" || (
+                result["closeAttemptId"] as? String == request["closeAttemptId"] &&
+                result["surfaceId"] as? String == request["surfaceId"] &&
+                result["surfaceEpoch"] as? String == request["surfaceEpoch"]
+              )
+        else { return nil }
+        return result
+    }
+
+    private func receiveAuthor(_ body: [String: Any], rpc: String, reply: @escaping (Any?, String?) -> Void) {
+        guard Set(body.keys) == ["generation", "authorRPC", "input"],
+              let document = ownerDocument, let endpoint = document.authorClose,
+              let generation = (body["generation"] as? String).flatMap(UUID.init(uuidString:)),
+              body["generation"] as? String == generation.uuidString.lowercased()
+        else { reply(nil, AppleHostFailure.invalidEnvelope.rawValue); return }
+        let ticket: SurfaceTicket
+        do { ticket = try gate.admit(generation: generation) }
+        catch { reply(nil, failureCode(error)); return }
+        if rpc == "sourceDigest", let text = body["input"] as? String, text.utf8.count <= 2 * 1024 * 1024 {
+            let digest = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+            guard gate.finish(ticket) else { reply(nil, AppleHostFailure.retiredSurface.rawValue); return }
+            reply(digest, nil)
+            return
+        }
+        guard rpc == "prepareDocumentClose", let attempt = authorAttempt, !attempt.preparing,
+              let input = body["input"] as? [String: String],
+              Set(input.keys) == ["surfaceId", "surfaceEpoch", "closeAttemptId", "sessionId", "baseId", "inputId", "sourceDigest"],
+              input["surfaceId"] == document.localContract.binding.surfaceId,
+              input["surfaceEpoch"] == document.localContract.binding.surfaceEpoch,
+              input["closeAttemptId"] == attempt.id,
+              input.values.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 }),
+              let cut = try? JSONSerialization.data(withJSONObject: input.filter { ["sessionId", "baseId", "inputId", "sourceDigest"].contains($0.key) })
+        else {
+            _ = gate.finish(ticket)
+            reply(nil, AppleHostFailure.invalidEnvelope.rawValue)
+            return
+        }
+        attempt.preparing = true
+        Task { @MainActor in
+            let result = try? await endpoint.prepare(cut)
+            guard gate.finish(ticket), authorAttempt === attempt, ownerDocument === document else {
+                reply(nil, AppleHostFailure.retiredSurface.rawValue)
+                return
+            }
+            guard let result else {
+                attempt.prepareRejection = .ownerProofUnavailable
+                reply(nil, AppleHostFailure.unknownCall.rawValue)
+                return
+            }
+            guard let receipt = try? JSONSerialization.jsonObject(with: result) as? [String: Any] else {
+                attempt.prepareRejection = .ownerProofInvalid
+                reply(nil, AppleHostFailure.unknownCall.rawValue)
+                return
+            }
+            attempt.receipt = result
+            reply(receipt, nil)
+        }
+    }
+
+    private static func authorScript(operationId: String) -> String {
+        """
+        const authorMessages = new EventTarget();
+        let authorReply;
+        const rpc = (authorRPC, input) => {
+          if (window.document !== originalDocument) return Promise.reject(new Error("retired document"));
+          return window.webkit.messageHandlers.weftext.postMessage({
+            generation: authorGeneration, authorRPC, input
+          });
+        };
+        Object.assign(author, {
+          viewerRole: "applePrivateAuthor",
+          saveOperationId: "\(operationId)",
+          closePort: Object.freeze({
+            addEventListener: (...args) => authorMessages.addEventListener(...args),
+            postMessage: (message) => {
+              if (message.type === "surface-ready") {
+                authorMessages.dispatchEvent(new MessageEvent("message", { data: {
+                  type: "surface-bound", surfaceId: localContract.binding.surfaceId,
+                  surfaceEpoch: localContract.binding.surfaceEpoch
+                } }));
+                document.documentElement.dataset.weftextAppleAuthorReady = "true";
+              }
+              if (authorReply && ["close-prepared", "close-frozen", "close-blocked"].includes(message.type))
+                authorReply(message);
+            },
+            prepareDocumentClose: input => rpc("prepareDocumentClose", input),
+            sourceDigest: source => rpc("sourceDigest", source)
+          }),
+          acceptAuthorControl: message => {
+            if (window.document !== originalDocument) return null;
+            if (message.type === "close-cancelled") {
+              authorMessages.dispatchEvent(new MessageEvent("message", { data: message }));
+              return {};
+            }
+            if (authorReply) return null;
+            return new Promise(resolve => {
+              const finish = result => { clearTimeout(timer); authorReply = undefined; resolve(result); };
+              const timer = setTimeout(() => finish(null), 8000);
+              authorReply = response => {
+                if (response.closeAttemptId === message.closeAttemptId) finish(response);
+              };
+              authorMessages.dispatchEvent(new MessageEvent("message", { data: message }));
+            });
+          }
+        });
+        """
+    }
+
     private func failureCode(_ error: Error) -> String {
-        (error as? AppleHostFailure)?.rawValue ?? AppleHostFailure.unknownCall.rawValue
+        if isPrivateAuthor, (error as? AppleRustTransportFailure)?.isOutOfScope == true {
+            return "operationUnavailable"
+        }
+        return (error as? AppleHostFailure)?.rawValue ?? AppleHostFailure.unknownCall.rawValue
     }
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,

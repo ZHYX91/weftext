@@ -3,16 +3,20 @@
 use std::ffi::{CStr, OsStr};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
+use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use weftext_core::android_storage::{
-    AndroidOriginalDirectory, AndroidPrivateStorage, AndroidStorageToken,
+    AndroidExtIdentity, AndroidFixturePublication, AndroidOriginalDirectory, AndroidPrivateStorage,
+    AndroidPublicationError, AndroidStorageToken, exercise_original_draft,
+    exercise_original_journal,
 };
 
 const FIXTURE: &CStr = c"weftext-core-capability-fixture";
 const LEAF: &CStr = c"profile";
+const RETAINED_DIRECTORY: &CStr = c"retained-profile";
 const SOURCE: &CStr = c"original.typ";
 const RETAINED: &CStr = c"retained.typ";
 const HARD_LINK: &CStr = c"hard-link";
@@ -25,6 +29,7 @@ const OTHER_TOKEN: [u8; 16] = [0x69; 16];
 const ORIGINAL: &[u8] = b"Original storage capability fixture.\n";
 const PUBLICATION_FIXTURE: &CStr = c"weftext-core-publication-fixture";
 const STAGED: &CStr = c"staged.typ";
+const RETAINED_STAGE: &CStr = c"retained-stage.typ";
 const OCCUPIED: &CStr = c"occupied.typ";
 const PUBLISHED: &CStr = c"published.typ";
 const OCCUPIED_BYTES: &[u8] = b"Original destination fixture.\n";
@@ -106,6 +111,11 @@ impl Drop for Fixture {
         unsafe {
             libc::unlinkat(self.outer.as_raw_fd(), DIRECTORY_LINK.as_ptr(), 0);
             libc::unlinkat(self.outer.as_raw_fd(), LEAF.as_ptr(), libc::AT_REMOVEDIR);
+            libc::unlinkat(
+                self.outer.as_raw_fd(),
+                RETAINED_DIRECTORY.as_ptr(),
+                libc::AT_REMOVEDIR,
+            );
             libc::unlinkat(self.root, FIXTURE.as_ptr(), libc::AT_REMOVEDIR);
         }
     }
@@ -138,6 +148,32 @@ fn original_bytes(
     Ok(bytes)
 }
 
+fn observe_ext_identity(
+    owner: &AndroidPrivateStorage,
+    profile: &File,
+    directory_token: AndroidStorageToken,
+    file_token: AndroidStorageToken,
+) -> io::Result<Option<(AndroidExtIdentity, AndroidExtIdentity)>> {
+    let mut filesystem = MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: profile and the complete statfs output buffer are live.
+    syscall(unsafe { libc::fstatfs(profile.as_raw_fd(), filesystem.as_mut_ptr()) })?;
+    // SAFETY: the statfs call succeeded.
+    let filesystem = unsafe { filesystem.assume_init() };
+    let directory = owner.open_original_directory(directory_path(), directory_token)?;
+    let file = directory.open_original_file(OsStr::new("original.typ"), file_token)?;
+    let directory_identity = directory.ext_identity();
+    let file_identity = file.ext_identity();
+    if filesystem.f_type == 0xef53 {
+        return Ok(Some((directory_identity?, file_identity?)));
+    }
+    for observation in [directory_identity, file_identity] {
+        if !matches!(observation, Err(error) if error.kind() == io::ErrorKind::Unsupported) {
+            return Err(io::Error::other("Unexpected non-ext inode evidence"));
+        }
+    }
+    Ok(None)
+}
+
 fn exercise(root: BorrowedFd<'_>) -> Result<i32, i32> {
     let owner = checked(
         root.try_clone_to_owned()
@@ -163,14 +199,18 @@ fn exercise(root: BorrowedFd<'_>) -> Result<i32, i32> {
     let outer = fixture.outer.as_raw_fd();
     let profile = fixture.profile.insert(checked(create_dir(outer, LEAF), 4)?);
     checked(seed_token(profile, &DIRECTORY_TOKEN), 5)?;
-    let profile = profile.as_raw_fd();
-    let file = checked(create_file(profile, SOURCE, ORIGINAL), 6)?;
+    let file = checked(create_file(profile.as_raw_fd(), SOURCE, ORIGINAL), 6)?;
     checked(seed_token(&file, &FILE_TOKEN), 7)?;
     drop(file);
 
     let directory_token = checked(AndroidStorageToken::from_bytes(DIRECTORY_TOKEN), 8)?;
     let file_token = checked(AndroidStorageToken::from_bytes(FILE_TOKEN), 8)?;
     let other_token = checked(AndroidStorageToken::from_bytes(OTHER_TOKEN), 8)?;
+    let ext_identity = checked(
+        observe_ext_identity(&owner, profile, directory_token, file_token),
+        50,
+    )?;
+    let profile = profile.as_raw_fd();
     require(
         checked(
             original_bytes(&owner, "original.typ", directory_token, file_token),
@@ -301,6 +341,73 @@ fn exercise(root: BorrowedFd<'_>) -> Result<i32, i32> {
         )? == ORIGINAL,
         22,
     )?;
+    if let Some((directory_identity, file_identity)) = ext_identity {
+        let directory = checked(
+            owner.open_original_directory(directory_path(), directory_token),
+            51,
+        )?;
+        require(
+            checked(directory.ext_identity(), 51)? == directory_identity,
+            51,
+        )?;
+        let retained = checked(
+            directory.open_original_file(OsStr::new("retained.typ"), file_token),
+            52,
+        )?;
+        require(checked(retained.ext_identity(), 52)? == file_identity, 52)?;
+
+        checked(seed_token(&replacement, &FILE_TOKEN), 53)?;
+        let substitute = checked(
+            directory.open_original_file(OsStr::new("original.typ"), file_token),
+            53,
+        )?;
+        require(checked(substitute.ext_identity(), 53)? != file_identity, 53)?;
+        // SAFETY: replacement owns this fixture file and the name is terminated.
+        checked(
+            syscall(unsafe {
+                libc::fremovexattr(replacement.as_raw_fd(), TOKEN_ATTRIBUTE.as_ptr())
+            }),
+            54,
+        )?;
+        require(
+            substitute
+                .ext_identity()
+                .err()
+                .and_then(|error| error.raw_os_error())
+                == Some(libc::ENODATA),
+            54,
+        )?;
+
+        // SAFETY: both exact names belong to this disposable fixture.
+        checked(
+            syscall(unsafe {
+                libc::renameat(outer, LEAF.as_ptr(), outer, RETAINED_DIRECTORY.as_ptr())
+            }),
+            55,
+        )?;
+        let substitute = checked(create_dir(outer, LEAF), 56)?;
+        checked(seed_token(&substitute, &DIRECTORY_TOKEN), 56)?;
+        let substitute = checked(
+            owner.open_original_directory(directory_path(), directory_token),
+            56,
+        )?;
+        require(
+            checked(substitute.ext_identity(), 56)? != directory_identity,
+            56,
+        )?;
+
+        let retained = checked(
+            owner.open_original_directory(
+                Path::new("weftext-core-capability-fixture/retained-profile"),
+                directory_token,
+            ),
+            57,
+        )?;
+        require(
+            checked(retained.ext_identity(), 57)? == directory_identity,
+            57,
+        )?;
+    }
     Ok(hard_link_errno)
 }
 
@@ -327,33 +434,10 @@ pub unsafe extern "system" fn Java_org_weftext_android_storage_NativeCoreStorage
     }
 }
 
-enum PublicationError {
-    FileSync(io::Error),
-    Rename(io::Error),
-    ParentSync(io::Error),
-}
-
-// Only the disposable fixture calls this function. Both names are relative
-// to one held directory, and a failed rename never selects a fallback.
-fn publish_synthetic(
-    parent: &File,
-    source: &File,
-    destination: &CStr,
-) -> Result<(), PublicationError> {
-    source.sync_all().map_err(PublicationError::FileSync)?;
-    let parent_fd = parent.as_raw_fd();
-    // SAFETY: both names are terminated and the original parent is held.
-    syscall(unsafe {
-        libc::renameat2(
-            parent_fd,
-            STAGED.as_ptr(),
-            parent_fd,
-            destination.as_ptr(),
-            libc::RENAME_NOREPLACE as libc::c_uint,
-        )
-    })
-    .map_err(PublicationError::Rename)?;
-    parent.sync_all().map_err(PublicationError::ParentSync)
+fn rename_fixture_leaf(parent: &File, old: &CStr, new: &CStr) -> io::Result<()> {
+    let fd = parent.as_raw_fd();
+    // SAFETY: these exact synthetic names and the parent FD stay live.
+    syscall(unsafe { libc::renameat(fd, old.as_ptr(), fd, new.as_ptr()) })
 }
 
 struct PublicationOriginal<'a> {
@@ -460,41 +544,89 @@ fn exercise_publication(root: BorrowedFd<'_>) -> Result<(), i32> {
         staged.verify(directory, &parent, PUBLISHED)?;
         staged.absent(directory, STAGED)
     };
+    let original = checked(
+        directory.open_original_file(OsStr::new("staged.typ"), staged.token),
+        34,
+    )?;
+    let mut fixture = checked(
+        AndroidFixturePublication::qualify(&directory, &original),
+        34,
+    )?;
     checked(verify_unpublished(), 34)?;
 
-    match publish_synthetic(&parent, &source, OCCUPIED) {
-        Err(PublicationError::FileSync(error)) => {
+    match fixture.try_occupied_name() {
+        Err(AndroidPublicationError::FileSync(error)) => {
             checked(verify_unpublished(), 35)?;
             return checked(Err(error), 36);
         }
-        Err(PublicationError::Rename(error)) => {
+        Err(AndroidPublicationError::Occupied(error)) => {
             checked(verify_unpublished(), 35)?;
             if error.raw_os_error() != Some(libc::EEXIST) {
                 return checked(Err(error), 37);
             }
         }
-        Err(PublicationError::ParentSync(error)) => return checked(Err(error), 38),
+        Err(AndroidPublicationError::BeforeRename(error)) => return checked(Err(error), 37),
+        Err(AndroidPublicationError::Unconfirmed(error)) => return checked(Err(error), 40),
         Ok(()) => return Err(38 * 4096),
     }
 
-    match publish_synthetic(&parent, &source, PUBLISHED) {
-        Err(PublicationError::FileSync(error)) => {
+    checked(rename_fixture_leaf(&parent, STAGED, RETAINED_STAGE), 44)?;
+    let substitute = checked(create_file(parent.as_raw_fd(), STAGED, ORIGINAL), 44)?;
+    checked(seed_token(&substitute, &FILE_TOKEN), 44)?;
+    require(
+        matches!(fixture.publish(), Err(AndroidPublicationError::BeforeRename(error))
+            if error.kind() == io::ErrorKind::InvalidData),
+        45,
+    )?;
+    let replacement = PublicationOriginal {
+        identity: checked(substitute.metadata(), 45)?,
+        token: staged.token,
+        bytes: ORIGINAL,
+    };
+    checked(replacement.verify(&directory, &parent, STAGED), 45)?;
+    checked(staged.verify(&directory, &parent, RETAINED_STAGE), 45)?;
+    checked(staged.absent(&directory, PUBLISHED), 45)?;
+    // SAFETY: the substitute was created at this exact synthetic leaf above.
+    checked(
+        syscall(unsafe { libc::unlinkat(parent.as_raw_fd(), STAGED.as_ptr(), 0) }),
+        46,
+    )?;
+    checked(rename_fixture_leaf(&parent, RETAINED_STAGE, STAGED), 46)?;
+
+    checked(rename_fixture_leaf(&outer, LEAF, RETAINED_DIRECTORY), 47)?;
+    let substitute_parent = checked(create_dir(outer.as_raw_fd(), LEAF), 47)?;
+    checked(seed_token(&substitute_parent, &DIRECTORY_TOKEN), 47)?;
+    require(
+        matches!(fixture.publish(), Err(AndroidPublicationError::BeforeRename(error))
+            if error.kind() == io::ErrorKind::InvalidData),
+        48,
+    )?;
+    checked(verify_unpublished(), 48)?;
+    // SAFETY: LEAF is the exact empty substitute directory created above.
+    checked(
+        syscall(unsafe { libc::unlinkat(outer.as_raw_fd(), LEAF.as_ptr(), libc::AT_REMOVEDIR) }),
+        49,
+    )?;
+    checked(rename_fixture_leaf(&outer, RETAINED_DIRECTORY, LEAF), 49)?;
+
+    match fixture.publish() {
+        Err(AndroidPublicationError::FileSync(error)) => {
             checked(verify_unpublished(), 35)?;
             return checked(Err(error), 36);
         }
-        Err(PublicationError::Rename(error)) => {
-            checked(verify_unpublished(), 35)?;
+        Err(
+            AndroidPublicationError::BeforeRename(error) | AndroidPublicationError::Occupied(error),
+        ) => {
             return checked(Err(error), 37);
         }
-        Err(PublicationError::ParentSync(error)) => {
-            checked(verify_published(&directory), 39)?;
-            return checked(Err(error), 40);
-        }
+        Err(AndroidPublicationError::Unconfirmed(error)) => return checked(Err(error), 40),
         Ok(()) => checked(verify_published(&directory), 39)?,
     }
 
     drop(source);
     drop(target);
+    drop(fixture);
+    drop(original);
     drop(directory);
     drop(owner);
     let reopened = checked(reopen(), 41)?;
@@ -520,5 +652,18 @@ pub unsafe extern "system" fn Java_org_weftext_android_storage_NativeCoreStorage
     }
     // SAFETY: the test holds the ParcelFileDescriptor through this call.
     let root = unsafe { BorrowedFd::borrow_raw(root_fd) };
-    exercise_publication(root).err().unwrap_or(0)
+    if let Err(stage) = exercise_publication(root) {
+        return stage;
+    }
+    let journal = match checked(root.try_clone_to_owned(), 60) {
+        Ok(original) => exercise_original_journal(original),
+        Err(stage) => stage,
+    };
+    if journal != 0 {
+        return journal;
+    }
+    match checked(root.try_clone_to_owned(), 70) {
+        Ok(original) => exercise_original_draft(original),
+        Err(stage) => stage,
+    }
 }

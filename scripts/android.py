@@ -265,6 +265,31 @@ def github_compile_state(value: str, *, prefix: str = "weftext-android") -> tupl
     return state, revision
 
 
+def prepared_host_gradle(state: Path, record: dict) -> tuple[Path, str]:
+    if os.environ.get("GITHUB_JOB") != "android-host-compile":
+        raise ValueError("Android App Host JNI must build on the same runner as its standard host build")
+    host_state = state.parent / f"weftext-android-{record['workflowRunId']}-{record['workflowRunAttempt']}"
+    runs, home = host_state / "runs", host_state / "gradle-user-home"
+    if any(path.is_symlink() or not path.is_dir() for path in (host_state, runs, home)):
+        raise ValueError("The standard Android Gradle home is missing from this workflow attempt")
+    receipts = list(runs.glob("*/result.json"))
+    if len(receipts) != 1:
+        raise ValueError("Expected one standard Android compile receipt from this workflow attempt")
+    receipt = receipts[0]
+    if receipt.parent.is_symlink() or receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_size > 1024 * 1024:
+        raise ValueError("The standard Android compile receipt must be an original regular file")
+    data = receipt.read_bytes()
+    original = json.loads(data)
+    bound_fields = ("sourceCommit", "workflowRunId", "workflowRunAttempt", "sources", "entrySha256", "repository",
+                    "gradleHome", "sdk", "javaHome", "ndk")
+    required = {key: record[key] for key in bound_fields}
+    required.update(kind="androidHostedCompile", scope="hostLibraryCompileOnly", runDirectory=str(receipt.parent),
+                    state="passed", exitCode=0, compiled=True, sourcesUnchanged=True, tasks=TASKS)
+    if any(original.get(key) != value for key, value in required.items()):
+        raise ValueError("The standard Android build receipt does not match this checkout, tools and workflow attempt")
+    return home, hashlib.sha256(data).hexdigest()
+
+
 def windows_build_state(module, workspace: Path, value: str) -> Path:
     state = module.owned_build_path(workspace, value, exists=False)
     state.mkdir(parents=True, exist_ok=True)
@@ -315,20 +340,31 @@ def gradle_apks(outputs: Path, expected_package: str | None = None) -> list[Path
     return apks
 
 
-def application_roles(run: Path, fixture_jni: bool) -> dict:
+def application_roles(run: Path) -> dict:
     output = run / "build" / "application" / "outputs" / "apk"
     launcher = gradle_apks(output / "debug", "org.weftext.android")
     tests = gradle_apks(output / "androidTest" / "debug", "org.weftext.android.test")
-    if len(launcher) != 1 or len(tests) != int(fixture_jni):
-        raise ValueError("Expected the launcher APK and its separately requested instrumentation APK")
-    with zipfile.ZipFile(launcher[0]) as archive:
+    if len(launcher) != 1 or len(tests) != 1:
+        raise ValueError("Expected the production launcher APK and its instrumentation APK")
+    with zipfile.ZipFile(tests[0]) as archive:
         if any(member.startswith("lib/") and member.endswith(".so") for member in archive.namelist()):
-            raise ValueError("The launcher must not package instrumentation JNI")
-    roles = {"androidApplicationDebug": launcher[0]}
-    if fixture_jni:
-        roles["androidApplicationInstrumentation"] = tests[0]
+            raise ValueError("The production launcher test must use the application's original JNI")
+    roles = {"androidApplicationDebug": launcher[0], "androidApplicationInstrumentation": tests[0]}
     return {role: {"path": path.relative_to(run).as_posix(), "sha256": digest(path)}
             for role, path in roles.items()}
+
+
+def compile_sdk_info(sdk: Path, module, *, hosted: bool) -> dict[str, str]:
+    platform = sdk / "platforms/android-36"
+    build_tools = sdk / "build-tools/35.0.0/source.properties"
+    if not all(path.is_file() for path in (platform / "android.jar", platform / "source.properties", build_tools)):
+        raise ValueError("Installed SDK Platform 36 and Build Tools 35.0.0 are required")
+    info = module._properties(platform / "source.properties")
+    if info.get("AndroidVersion.ApiLevel") != "36" or module._properties(build_tools).get("Pkg.Revision") != "35.0.0":
+        raise ValueError("Actual SDK Platform 36 and Build Tools 35.0.0 metadata are required")
+    if hosted and info.get("Pkg.Revision") != "2":
+        raise ValueError("Hosted compile requires SDK Platform 36 revision 2")
+    return info
 
 
 def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str = "host") -> int:
@@ -357,22 +393,17 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
     if not clang.is_file() or module._properties(ndk / "source.properties").get("Pkg.Revision") != NDK_REVISION:
         raise ValueError(f"Installed NDK {NDK_REVISION} with the selected host Clang is required")
     gradle_binary = gradle / "bin" / gradle_leaf
-    sdk_platform = sdk / "platforms/android-35"
-    sdk_build_tools = sdk / "build-tools/35.0.0"
-    required = [gradle_binary, gradle / f"lib/gradle-launcher-{GRADLE_VERSION}.jar", sdk_platform / "android.jar",
-                sdk_build_tools / "source.properties", java / f"bin/java{suffix}"]
+    required = [gradle_binary, gradle / f"lib/gradle-launcher-{GRADLE_VERSION}.jar", java / f"bin/java{suffix}"]
     if not all(path.is_file() for path in required):
-        raise ValueError("Pinned Gradle 8.13, SDK 35/build-tools 35.0.0 and JDK are required; no auto-install")
-    platform_info = module._properties(sdk_platform / "source.properties")
+        raise ValueError("Pinned Gradle 8.13 and JDK are required")
+    platform_info = compile_sdk_info(sdk, module, hosted=hosted)
     java_release = module._properties(java / "release")
-    if (platform_info.get("AndroidVersion.ApiLevel") != "35" or
-            module._properties(sdk_build_tools / "source.properties").get("Pkg.Revision") != "35.0.0" or
-            java_release.get("JAVA_VERSION", "").strip('"').split(".")[0] != "21"):
-        raise ValueError("Actual SDK API 35/build-tools 35.0.0 and JDK 21 metadata are required")
+    if java_release.get("JAVA_VERSION", "").strip('"').split(".")[0] != "21":
+        raise ValueError("Actual JDK 21 metadata is required")
     if hosted:
         runtime_version = java_release.get("JAVA_RUNTIME_VERSION", "").strip('"').removesuffix("-LTS")
-        if runtime_version != HOSTED_JAVA_VERSION or platform_info.get("Pkg.Revision") != "2":
-            raise ValueError("Hosted compile requires the pinned JDK and SDK Platform 35 revision 2")
+        if runtime_version != HOSTED_JAVA_VERSION:
+            raise ValueError("Hosted compile requires the pinned JDK")
         state.mkdir(exist_ok=False)
     else:
         state = windows_build_state(module, workspace, arguments.state_root)
@@ -395,13 +426,12 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         tasks = example.tasks
         command.append(f"-P{example.gradle_property}=" + str(run / example.jni_directory))
     include_application = getattr(arguments, "application", False)
-    application_fixture = include_application and profile == "local-host"
     if include_application:
         version = tomllib.loads((ROOT / "crates/weftext-app/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-        command.extend(("-PweftextBuildApplication=true", f"-PweftextApplicationVersion={version}"))
-        tasks = tasks + APPLICATION_TASKS
-        if application_fixture:
-            tasks += APPLICATION_TEST_TASKS
+        application_profile = example_builder.APPLICATION
+        command.extend(("-PweftextBuildApplication=true", f"-PweftextApplicationVersion={version}",
+                        f"-P{application_profile.gradle_property}={run / application_profile.jni_directory}"))
+        tasks = tasks + APPLICATION_TASKS + APPLICATION_TEST_TASKS
     if not arguments.allow_dependency_downloads:
         command.append("--offline")
     command.extend(tasks)
@@ -438,17 +468,52 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
     report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     with (run / "gradle.log").open("xb") as output:
         try:
-            if engine_builder:
-                engine_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
-                                            environment, record, arguments.allow_dependency_downloads,
-                                            run_github_compile)
-            if example_builder:
-                engine_tools = device_module("engine_build")
-                example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
-                                             environment, record, arguments.allow_dependency_downloads,
-                                             run_github_compile, engine_tools, example)
-            code = (run_github_compile(command, environment, output, record) if hosted else
-                    run_owned_windows_tree(command, environment, output, record, report))
+            code = 0
+            if hosted and example:
+                preflight = [*command, "--dry-run"]
+                log = run / "gradle-preflight.log"
+                record["gradlePreflight"] = {"argv": preflight}
+                if profile == "local-host":
+                    gradle_user_home, base_receipt_sha = prepared_host_gradle(state, record)
+                    environment["GRADLE_USER_HOME"] = str(gradle_user_home)
+                    record["gradlePreflight"]["hostCompileReceiptSha256"] = base_receipt_sha
+                with log.open("xb") as preflight_output:
+                    code = run_github_compile(preflight, environment, preflight_output, record, timeout=600,
+                                              pid_field="gradlePreflightPid")
+                record["gradlePreflight"].update(exitCode=code, logSha256=digest(log))
+                if code:
+                    record["failure"] = "gradleTaskGraph"
+                elif include_application:
+                    lint = [*command[:-len(tasks)], ":application:lintDebug"]
+                    log = run / "gradle-application-lint.log"
+                    record["gradleApplicationLint"] = {"argv": lint}
+                    with log.open("xb") as lint_output:
+                        code = run_github_compile(lint, environment, lint_output, record, timeout=600,
+                                                  pid_field="gradleApplicationLintPid")
+                    record["gradleApplicationLint"].update(exitCode=code, logSha256=digest(log))
+                    lint_report = run / "build/application/reports/lint-results-debug.txt"
+                    if lint_report.is_file():
+                        retained = run / "gradle-application-lint-report.log"
+                        shutil.copyfile(lint_report, retained)
+                        record["gradleApplicationLint"]["reportSha256"] = digest(retained)
+                    if code:
+                        record["failure"] = "gradleApplicationLint"
+            if code == 0:
+                if engine_builder:
+                    engine_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                                environment, record, arguments.allow_dependency_downloads,
+                                                run_github_compile)
+                if example_builder:
+                    engine_tools = device_module("engine_build")
+                    example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                                 environment, record, arguments.allow_dependency_downloads,
+                                                 run_github_compile, engine_tools, example)
+                    if include_application:
+                        example_builder.build_native(ROOT, run, absolute_directory(arguments.rust_bin), clang,
+                                                     environment, record, arguments.allow_dependency_downloads,
+                                                     run_github_compile, engine_tools, application_profile)
+                code = (run_github_compile(command, environment, output, record) if hosted else
+                        run_owned_windows_tree(command, environment, output, record, report))
         except BaseException as error:
             record.update(state="failed", compiled=False, failureType=type(error).__name__, failure=str(error))
             report.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -460,6 +525,9 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
             record["sourcesUnchanged"] = record["sourcesUnchanged"] and engine_builder.unchanged(ROOT, record)
         if example_builder and code == 0:
             record["sourcesUnchanged"] = record["sourcesUnchanged"] and example_builder.unchanged(ROOT, record, digest, example)
+            if include_application:
+                record["sourcesUnchanged"] = record["sourcesUnchanged"] and example_builder.unchanged(
+                    ROOT, record, digest, application_profile)
         if not record["sourcesUnchanged"]:
             code = 2
             record.update(state="failed", exitCode=code, compiled=False, failure="sourceChangedDuringBuild")
@@ -498,15 +566,15 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
             else:
                 record["storageProbeLibraries"] = module.instrumentation_probe_libraries(apks[0], built[0])
             if include_application:
-                applications = application_roles(run, application_fixture)
+                applications = application_roles(run)
                 record["artifactRoles"].update(applications)
                 record["artifacts"].update({role["path"]: role["sha256"] for role in applications.values()})
-                application = {"scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False}
-                record["androidApplication"] = application
-                if application_fixture:
-                    test_apk = run / applications["androidApplicationInstrumentation"]["path"]
-                    application["instrumentationLibraries"] = example_builder.verify_packaged(
-                        test_apk, record["localHostNative"], engine_tools, profile=example)
+                launcher_apk = run / applications["androidApplicationDebug"]["path"]
+                record["androidApplication"] = {
+                    "scope": "readOnlyLauncherCompileOnly", "runtimeValidated": False,
+                    "productionLibraries": example_builder.verify_packaged(
+                        launcher_apk, record["applicationNative"], engine_tools, profile=application_profile),
+                }
         record["logSha256"] = digest(run / "gradle.log")
     except BaseException as error:
         record.update(state="failed", exitCode=2, compiled=False, failure="postBuildCollection",
@@ -523,9 +591,8 @@ def build(arguments: argparse.Namespace, *, hosted: bool = False, profile: str =
         if digest(selected) != record["artifactRoles"][fixture_role]["sha256"]:
             raise ValueError("Staged instrumentation artifact differs from the compile receipt")
         if include_application:
-            selected_roles = {"androidApplicationDebug": "launcher.apk"}
-            if application_fixture:
-                selected_roles["androidApplicationInstrumentation"] = "launcher-test.apk"
+            selected_roles = {"androidApplicationDebug": "launcher.apk",
+                              "androidApplicationInstrumentation": "launcher-test.apk"}
             for role, filename in selected_roles.items():
                 original = record["artifactRoles"][role]
                 destination = fixture / filename
@@ -641,8 +708,7 @@ def main() -> int:
         for name in ("gradle-home", "sdk", "java-home", "ndk", "state-root"):
             target.add_argument("--" + name, required=True)
         target.add_argument("--allow-dependency-downloads", action="store_true")
-    for target in (compiler, hosted, local_host):
-        target.add_argument("--application", action="store_true", help="Also build the read-only launcher APK")
+    local_host.add_argument("--application", action="store_true", help="Also build the read-only production launcher APK")
     hosted.add_argument("--retain-device-fixture", action="store_true")
     engine.add_argument("--rust-bin", required=True)
     engine.add_argument("--retain-device-fixture", action="store_true")

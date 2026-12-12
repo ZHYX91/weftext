@@ -30,6 +30,14 @@ pub(crate) enum NativeMetadata {
         gid: u32,
         links: u64,
     },
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
+    ))]
+    DarwinApfs,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -78,6 +86,10 @@ pub(crate) type SizedDirectoryEntries = (Vec<(std::ffi::OsString, EntryMetadata,
 pub(crate) struct BoundFile {
     file: File,
     binding: std::sync::Arc<EntryBinding>,
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    android_draft: Option<android::draft::DraftRead>,
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    android_save: Option<android::save::SaveBinding>,
     #[cfg(target_os = "linux")]
     lease: Option<platform::FileLease>,
 }
@@ -104,11 +116,48 @@ impl BoundFile {
         Ok(Self {
             file,
             binding,
+            #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+            android_draft: None,
+            #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+            android_save: None,
             #[cfg(target_os = "linux")]
             lease: None,
         })
     }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn bind_android_draft(
+        file: File,
+        name: &std::ffi::OsStr,
+        original: android::draft::DraftRead,
+    ) -> Result<Self> {
+        let mut bound = Self::bind(file, None, name)?;
+        bound.android_draft = Some(original);
+        bound.check_authority()?;
+        Ok(bound)
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn bind_android_save(
+        file: File,
+        name: &std::ffi::OsStr,
+        original: android::save::SaveBinding,
+    ) -> Result<Self> {
+        let mut bound = Self::bind(file, None, name)?;
+        bound.android_save = Some(original);
+        bound.check_authority()?;
+        Ok(bound)
+    }
+
     fn check_authority(&self) -> Result<()> {
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if let Some(original) = &self.android_draft {
+            original.verify(&self.file)?;
+        }
+        #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+        if let Some(original) = &self.android_save {
+            original.stamp(&self.file)?;
+        }
         #[cfg(target_os = "linux")]
         {
             self.binding
@@ -228,6 +277,19 @@ impl BackendContext {
     }
     pub(crate) fn read_bytes(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         use std::io::Read;
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some(bytes) = self
+            .apple
+            .read_fixture_record(path.as_ref(), 8 * crate::MAX_SOURCE_BYTES + 65536)?
+        {
+            return Ok(bytes);
+        }
         let guard = ParentGuard::acquire(self, path.as_ref())?;
         let mut file = guard.open_read_guard_file()?;
         let original = stamp(&file)?;
@@ -253,6 +315,25 @@ impl BackendContext {
     }
     pub(crate) fn open_read(&self, path: impl AsRef<Path>) -> Result<BoundFile> {
         ParentGuard::acquire(self, path.as_ref())?.open_read_guard_file()
+    }
+
+    pub(crate) fn read_record_prefix(&self, path: &Path, limit: usize) -> Result<Vec<u8>> {
+        use std::io::Read;
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some(bytes) = self.apple.read_fixture_record(path, limit)? {
+            return Ok(bytes);
+        }
+        let mut bytes = Vec::new();
+        self.open_read(path)?
+            .take(limit as u64)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
     }
     pub(crate) fn read_dir(&self, path: impl AsRef<Path>) -> Result<ScopedDirectoryEntries> {
         self.read_dir_bounded(path, 5000)
@@ -349,6 +430,46 @@ impl BackendContext {
         self.android.read_original_source(path, root)
     }
 
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn android_drafts_enabled(&self) -> bool {
+        self.android.admits_drafts()
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn require_android_draft_source(&self, path: &Path) -> Result<()> {
+        self.android.require_draft_source(path)
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn replace_android_draft(
+        &self,
+        path: &Path,
+        stage: &Path,
+        bytes: &[u8],
+    ) -> Result<()> {
+        android::draft::replace(&self.android, path, stage, bytes)
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn android_allows_save(&self, operation: &str) -> bool {
+        self.android.allows_save(operation)
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn android_save_fixture_active(&self) -> bool {
+        self.android.has_save_fixture()
+    }
+
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn publish_android_save_record(
+        &self,
+        path: &Path,
+        stage: &Path,
+        bytes: &[u8],
+    ) -> Result<()> {
+        android::save::publish_record(&self.android, path, stage, bytes)
+    }
+
     #[cfg(all(
         any(target_os = "macos", target_os = "ios"),
         feature = "apple-settled-read"
@@ -357,6 +478,62 @@ impl BackendContext {
         Ok(Self {
             apple: std::sync::Arc::new(darwin_settled::SettledRead::admit(original)?),
         })
+    }
+
+    #[cfg(all(test, target_os = "macos", feature = "apple-settled-read"))]
+    pub(crate) fn apple_journal_fixture(
+        original: weftext_enrollment::DarwinApfsReadLease,
+        bucket: &str,
+        source: &std::ffi::OsStr,
+        identities: (
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+        ),
+    ) -> Result<Self> {
+        Ok(Self {
+            apple: std::sync::Arc::new(darwin_settled::SettledRead::admit_fixture(
+                original, bucket, source, identities,
+            )?),
+        })
+    }
+
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
+    ))]
+    pub(crate) fn apple_author_fixture(
+        original: weftext_enrollment::DarwinApfsReadLease,
+        operation_id: &str,
+        source: &std::ffi::OsStr,
+        identities: (
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+            weftext_enrollment::DarwinApfsPersistentIdentity,
+        ),
+    ) -> Result<Self> {
+        Ok(Self {
+            apple: std::sync::Arc::new(darwin_settled::SettledRead::admit_author_fixture(
+                original,
+                operation_id,
+                source,
+                identities,
+            )?),
+        })
+    }
+
+    #[cfg(any(
+        all(test, target_os = "macos", feature = "apple-settled-read"),
+        all(
+            any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+            feature = "apple-private-author-probe"
+        )
+    ))]
+    pub(crate) fn author_fixture(&self) -> Option<&darwin_settled::SettledRead> {
+        self.apple
+            .is_author_fixture()
+            .then_some(self.apple.as_ref())
     }
 
     #[cfg(all(
@@ -394,12 +571,26 @@ impl BackendContext {
     }
     pub(crate) fn create_private_directory(&self, path: &Path) -> Result<()> {
         self.check_path(path)?;
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if self.apple.has_fixture_bucket(path) {
+            return Ok(());
+        }
         #[cfg(target_os = "linux")]
         {
             platform::create_private_directory(&self.root, path)
         }
         #[cfg(all(target_os = "android", feature = "android-settled-read"))]
         {
+            #[cfg(feature = "android-storage-fixture")]
+            if self.android.has_save_fixture() {
+                return android::save::create_bucket(&self.android, path);
+            }
             Err(android::settled::read_scope())
         }
         #[cfg(all(
@@ -760,6 +951,7 @@ mod platform {
             delete,
             AccessProfile::Ordinary,
         )
+        .map(|(file, _)| file)
     }
     #[derive(Clone, Copy, PartialEq)]
     enum AccessProfile {
@@ -775,7 +967,7 @@ mod platform {
         create: bool,
         delete: bool,
         profile: AccessProfile,
-    ) -> Result<BoundFile> {
+    ) -> Result<(BoundFile, u32)> {
         let mut wide: Vec<u16> = name.encode_wide().collect();
         if wide.len() > 16000 {
             return Err(CoreError::new(
@@ -835,8 +1027,8 @@ mod platform {
         }
         // SAFETY: NtCreateFile returned an owned successful kernel handle.
         let file = unsafe { File::from_raw_handle(result) };
-        verify(&file, directory)?;
-        BoundFile::bind(file, parent, name)
+        let volume = verify(&file, directory)?;
+        Ok((BoundFile::bind(file, parent, name)?, volume))
     }
     fn info(file: &File) -> Result<Info> {
         let mut result = Info::default();
@@ -845,7 +1037,7 @@ mod platform {
         }
         Ok(result)
     }
-    fn verify(file: &File, directory: bool) -> Result<()> {
+    fn verify(file: &File, directory: bool) -> Result<u32> {
         let i = info(file)?;
         if i.attrs & BAD_ATTR != 0 {
             return Err(CoreError::new(
@@ -865,7 +1057,7 @@ mod platform {
                 UiMessage::error_core_backend_files_with_hard_link_aliases_cannot_written_by_backend(),
             ));
         }
-        Ok(())
+        Ok(i.volume)
     }
     pub(crate) fn stamp(file: &File) -> Result<FileStamp> {
         let i = info(file)?;
@@ -1067,7 +1259,18 @@ mod platform {
             }
             let drive = PathBuf::from(format!("{}\\", &text[..2]));
             let root_nt = format!("\\??\\{}", drive.display());
-            let root = nt_open(None, std::ffi::OsStr::new(&root_nt), true, false, false)?;
+            let open_directory = |parent: Option<&BoundFile>, name: &std::ffi::OsStr| {
+                nt_open_mode(
+                    parent,
+                    name,
+                    true,
+                    false,
+                    false,
+                    false,
+                    AccessProfile::Ordinary,
+                )
+            };
+            let (root, volume) = open_directory(None, std::ffi::OsStr::new(&root_nt))?;
             let guid = file_coordinates(&root)?;
             let mut guid_wide: Vec<u16> = guid.as_os_str().encode_wide().collect();
             guid_wide.push(0);
@@ -1116,10 +1319,10 @@ mod platform {
                 .as_os_str()
                 .to_os_string();
             for part in parts {
-                let child = nt_open(dirs.last(), part.as_os_str(), true, false, false)?;
-                if stamp(&child)?.identity.windows_volume()
-                    != stamp(&dirs[0])?.identity.windows_volume()
-                {
+                // Compare both volumes from the same handle checks that
+                // qualified each open. All ancestors remain held by this guard.
+                let (child, child_volume) = open_directory(dirs.last(), part.as_os_str())?;
+                if child_volume != volume {
                     return Err(CoreError::new(
                         "unsupportedVolume",
                         UiMessage::error_core_backend_directory_crossed_protected_volume(),
@@ -1145,6 +1348,7 @@ mod platform {
                 false,
                 AccessProfile::Placement,
             )
+            .map(|(file, _)| file)
         }
         pub(crate) fn open_read_guard_file(&self) -> Result<BoundFile> {
             nt_open_mode(
@@ -1156,6 +1360,7 @@ mod platform {
                 false,
                 AccessProfile::SharedRead,
             )
+            .map(|(file, _)| file)
         }
         pub fn create_directory(&self) -> Result<BoundFile> {
             nt_open(self.dirs.last(), &self.name, true, true, true)
@@ -1342,6 +1547,7 @@ mod platform {
                 false,
                 AccessProfile::Placement,
             )
+            .map(|(file, _)| file)
         }
         pub(crate) fn source_parent_identity(&mut self, relative: &Path) -> Result<FileIdentity> {
             Ok(stamp(self.source_directory(relative.parent().unwrap())?)?.identity)
@@ -2668,11 +2874,19 @@ mod platform {
             UiMessage::error_core_backend_windows_backend_required(),
         ))
     }
+    #[cfg(not(all(target_os = "android", feature = "android-storage-fixture")))]
     pub(crate) fn stamp(_: &File) -> Result<FileStamp> {
         Err(CoreError::new(
             "unsupportedPlatform",
             UiMessage::error_core_backend_windows_backend_required(),
         ))
+    }
+    #[cfg(all(target_os = "android", feature = "android-storage-fixture"))]
+    pub(crate) fn stamp(file: &BoundFile) -> Result<FileStamp> {
+        file.android_save
+            .as_ref()
+            .ok_or_else(android::settled::read_scope)?
+            .stamp(&file.file)
     }
     pub(crate) fn attributes(_: &File) -> Result<EntryMetadata> {
         Err(CoreError::new(
@@ -2705,6 +2919,23 @@ pub(crate) use platform::{
     MultiNamespaceGuard, NamespaceGuard, ParentGuard, attributes, file_coordinates,
     publish_private_create, publish_private_replace, stamp,
 };
+impl ParentGuard {
+    pub(crate) fn original_delivery_identity(&self) -> Result<FileIdentity> {
+        #[cfg(any(
+            all(test, target_os = "macos", feature = "apple-settled-read"),
+            all(
+                any(target_os = "macos", all(target_os = "ios", target_abi = "sim")),
+                feature = "apple-private-author-probe"
+            )
+        ))]
+        if let Some((_, observed)) = self.read_fixture_source()? {
+            return Ok(observed.identity);
+        }
+        let file = self.open_file(false, false)?;
+        Ok(stamp(&file)?.identity)
+    }
+}
+
 impl MultiNamespaceGuard {
     /// Translate only an address through this acquisition's original retained
     /// names. A moved handle's new location must never redefine the expected

@@ -3,6 +3,7 @@ import { locale, prepareUiLocale, message, LocaleScope, disposeUiTree, UiError, 
 
 export interface ClientPreferenceSnapshot { revision: number; preferences: { uiLocale: UiLocale } }
 export interface LocalePreferenceAdapter {
+  readonly refreshWhileVisible?: boolean;
   read(): Promise<ClientPreferenceSnapshot>;
   write(expectedRevision: number, uiLocale: UiLocale): Promise<ClientPreferenceSnapshot>;
 }
@@ -19,8 +20,10 @@ function validateChoice(revision: number, uiLocale: UiLocale): void {
 }
 
 /** Core owns this preference, so a new loopback port still reads the same profile. */
-export function localLocalePreferences(request: <T>(path: string, body?: unknown) => Promise<T>): LocalePreferenceAdapter {
+export function localLocalePreferences(request: <T>(path: string, body?: unknown) => Promise<T>,
+  options: Pick<LocalePreferenceAdapter, "refreshWhileVisible"> = {}): LocalePreferenceAdapter {
   return {
+    ...options,
     read: async () => decodeClientPreferences(await request("/api/client-preferences/read", {})),
     write: async (expectedRevision, uiLocale) => { validateChoice(expectedRevision, uiLocale); return decodeClientPreferences(await request("/api/client-preferences/update", { expectedRevision, preferences: { uiLocale } })); },
   };
@@ -73,7 +76,7 @@ export class InterfaceLocaleControl {
   private queue: Promise<void> = Promise.resolve();
   private readonly unsubscribe: () => void;
   private confirmedCut?: string;
-  private readonly timer: ReturnType<typeof setInterval>;
+  private readonly timer?: ReturnType<typeof setInterval>;
 
   constructor(private readonly adapter: LocalePreferenceAdapter, private readonly confirmed?: () => void, private readonly prepare = prepareUiLocale) {
     this.element.className = "interface-locale";
@@ -90,7 +93,8 @@ export class InterfaceLocaleControl {
     this.unsubscribe = locale.subscribe(value => { this.select.value = value; });
     this.select.onchange = () => { void this.choose(this.select.value as UiLocale); };
     void this.refresh();
-    this.timer = setInterval(() => { if (!this.disposed && !this.pending && !this.unconfirmed && document.visibilityState === "visible") void this.refresh(); }, 2500);
+    if (adapter.refreshWhileVisible !== false)
+      this.timer = setInterval(() => { if (!this.disposed && !this.pending && !this.unconfirmed && document.visibilityState === "visible") void this.refresh(); }, 2500);
   }
 
   private async choose(chosen: UiLocale): Promise<void> {

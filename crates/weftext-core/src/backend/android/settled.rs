@@ -13,10 +13,17 @@ pub(crate) enum OriginalProfile {
 }
 
 impl OriginalProfile {
-    fn profile(&self) -> &AndroidEmptyJournalProfile {
+    fn profile(&self) -> &AndroidJournalLease {
         match self {
-            Self::Empty(profile) => profile,
+            Self::Empty(profile) => &profile.lease,
             Self::Source(source) => source.profile(),
+        }
+    }
+
+    fn verify(&self) -> io::Result<()> {
+        match self {
+            Self::Empty(profile) => profile.verify(),
+            Self::Source(source) => source.verify_profile(),
         }
     }
 }
@@ -49,6 +56,52 @@ impl SettledRead {
 
     pub(crate) fn root(&self) -> &Path {
         &self.root
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn draft_source(&self) -> Option<&AndroidOriginalSource> {
+        match &self.original {
+            OriginalProfile::Source(source) if source.can_author_draft() => Some(source),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(crate) fn admits_drafts(&self) -> bool {
+        self.draft_source().is_some()
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(super) fn save_source(&self) -> Option<(&AndroidOriginalSource, super::save::SaveFixture)> {
+        let source = self.draft_source()?;
+        Some((source, source.save_scope()?))
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(crate) fn has_save_fixture(&self) -> bool {
+        self.save_source().is_some()
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(crate) fn allows_save(&self, operation: &str) -> bool {
+        self.save_source()
+            .is_some_and(|(_, scope)| scope.operation.to_string() == operation)
+    }
+
+    #[cfg(feature = "android-storage-fixture")]
+    pub(crate) fn require_draft_source(&self, path: &Path) -> Result<()> {
+        let source = self.draft_source().ok_or_else(read_scope)?;
+        if path
+            != self
+                .root
+                .join(OsStr::from_bytes(source::LIBRARY.to_bytes()))
+                .join(source.leaf())
+        {
+            return Err(read_scope());
+        }
+        source.draft_library()?.ext_identity()?;
+        source.draft_directory()?.ext_identity()?;
+        Ok(())
     }
 
     pub(crate) fn read_original_source(
@@ -101,7 +154,7 @@ impl SettledRead {
                 .split(|byte| *byte == b'/')
                 .try_for_each(|part| name_component(part).map(|_| ()))?;
         }
-        self.original.profile().verify()?;
+        self.original.verify()?;
         Ok(())
     }
 
@@ -124,6 +177,21 @@ impl SettledRead {
 }
 
 fn source_stamp(file: &File, source: &AndroidOriginalSource) -> Result<FileStamp> {
+    let (profile_token, source_token) = source.enrollment_tokens();
+    let identity = FileIdentity::AndroidPrivate {
+        profile_token,
+        source_token,
+    };
+    #[cfg(feature = "android-storage-fixture")]
+    let identity = if source.can_author_draft() {
+        source.draft_source_identity(file)?
+    } else {
+        identity
+    };
+    file_stamp(file, identity)
+}
+
+pub(super) fn file_stamp(file: &File, identity: FileIdentity) -> Result<FileStamp> {
     let metadata = file.metadata()?;
     let modified = u64::try_from(metadata.mtime())
         .ok()
@@ -134,12 +202,8 @@ fn source_stamp(file: &File, source: &AndroidOriginalSource) -> Result<FileStamp
             base.checked_add(nanos)
         })
         .ok_or_else(read_scope)?;
-    let (profile_token, source_token) = source.enrollment_tokens();
     Ok(FileStamp {
-        identity: FileIdentity::AndroidPrivate {
-            profile_token,
-            source_token,
-        },
+        identity,
         modified,
         size: metadata.len(),
     })
@@ -182,8 +246,19 @@ impl ParentGuard {
 
     pub fn directory_entries(
         &self,
-        _: usize,
+        limit: usize,
     ) -> Result<(Vec<(std::ffi::OsString, EntryMetadata)>, bool)> {
+        #[cfg(feature = "android-storage-fixture")]
+        if self.owner.save_source().is_some() {
+            self.original_directory()?;
+            return super::save::directory_entries(
+                &self.owner,
+                &self.coordinates,
+                &self.directory,
+                limit,
+            );
+        }
+        let _ = limit;
         if self.coordinates != self.owner.root.join("journal") {
             return Err(read_scope());
         }
@@ -199,6 +274,19 @@ impl ParentGuard {
     }
 
     pub fn open_file(&self, write: bool, create: bool) -> Result<BoundFile> {
+        #[cfg(feature = "android-storage-fixture")]
+        if self.owner.save_source().is_some()
+            && !(self.coordinates == self.owner.root && self.leaf.as_c_str() == INSTANCE_LOCK_LEAF)
+        {
+            if create {
+                return Err(read_scope());
+            }
+            self.original_directory()?;
+            let path = self
+                .coordinates
+                .join(OsStr::from_bytes(self.leaf.to_bytes()));
+            return super::save::open(self.owner.clone(), path, write);
+        }
         if write
             || create
             || self.coordinates != self.owner.root
@@ -217,6 +305,20 @@ impl ParentGuard {
     }
 
     pub(crate) fn open_read_guard_file(&self) -> Result<BoundFile> {
+        #[cfg(feature = "android-storage-fixture")]
+        if self.owner.admits_drafts()
+            && self.coordinates
+                == self
+                    .owner
+                    .root
+                    .join(OsStr::from_bytes(source::DRAFTS.to_bytes()))
+        {
+            self.original_directory()?;
+            let path = self
+                .coordinates
+                .join(OsStr::from_bytes(self.leaf.to_bytes()));
+            return super::draft::open(self.owner.clone(), path);
+        }
         self.open_file(false, false)
     }
 
@@ -236,6 +338,18 @@ impl ParentGuard {
         Err(read_scope())
     }
     pub fn directory_identity(&self) -> Result<FileIdentity> {
+        #[cfg(feature = "android-storage-fixture")]
+        if let Some((source, _)) = self.owner.save_source() {
+            let path = self
+                .coordinates
+                .join(OsStr::from_bytes(self.leaf.to_bytes()));
+            self.owner.require_draft_source(&path)?;
+            self.original_directory()?;
+            return Ok(source
+                .draft_library()?
+                .ext_identity()?
+                .for_original_journal());
+        }
         Err(read_scope())
     }
 }

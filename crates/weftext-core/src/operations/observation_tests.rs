@@ -27,6 +27,66 @@ fn fixture() -> (tempfile::TempDir, Core, CapturedFile, String) {
 }
 
 #[test]
+fn admitted_member_identity_precheck_preserves_existing_object_and_byte_limit() {
+    let (temp, mut core, captured, _) = fixture();
+    let root = temp.path().join("library");
+    let path = Path::new(&captured.path);
+    assert_eq!(
+        admitted_candidate_identity(&core.backend, path).unwrap(),
+        Some(captured.stamp.identity.clone())
+    );
+    let original = core.admitted_snapshot(&root).unwrap();
+    let member = original
+        .files
+        .iter()
+        .find(|file| file.path == captured.path)
+        .unwrap();
+    assert_eq!(member.bytes.as_deref(), Some(captured.bytes.as_slice()));
+    assert_eq!(member.currentness, "accepted");
+    assert!(original.complete);
+    core.release_admitted_cut(&original.cut_id);
+
+    let guard = ParentGuard::acquire(&core.backend, path).unwrap();
+    let held = guard.open_file(false, false).unwrap();
+    assert_eq!(
+        admitted_candidate_identity(&core.backend, path)
+            .unwrap_err()
+            .code,
+        "busy"
+    );
+    drop(held);
+    drop(guard);
+
+    fs::rename(path, path.with_extension("retained")).unwrap();
+    assert_eq!(
+        admitted_candidate_identity(&core.backend, path).unwrap(),
+        None
+    );
+    fs::write(path, &captured.bytes).unwrap();
+    let replacement = admitted_candidate_identity(&core.backend, path)
+        .unwrap()
+        .unwrap();
+    assert_ne!(replacement, captured.stamp.identity);
+    let replaced = core.admitted_snapshot(&root).unwrap();
+    assert!(!replaced.complete);
+    assert!(replaced.files.iter().all(|file| file.path != captured.path));
+    core.release_admitted_cut(&replaced.cut_id);
+
+    let oversized = root.join("oversized.bin");
+    fs::File::create(&oversized)
+        .unwrap()
+        .set_len(MAX_OPERATION_BYTES as u64 + 1)
+        .unwrap();
+    assert_eq!(
+        admitted_candidate_identity(&core.backend, &oversized)
+            .unwrap_err()
+            .code,
+        "budget"
+    );
+    assert!(admitted_candidate_identity(&core.backend, &root.join("Note")).is_err());
+}
+
+#[test]
 fn observation_record_cut_preserves_fact_order_and_required_read_failures() {
     let (_temp, core, captured, operation_id) = fixture();
     let original = core.read_observation_facts(&operation_id).unwrap();

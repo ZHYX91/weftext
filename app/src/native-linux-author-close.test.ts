@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLinuxControlledAuthor, NativeSurface, type CloseRequest, type DocumentCloseInput, type DocumentCloseProof } from "./native-host";
+import { applePrivateAuthor, isLinuxControlledAuthor, NativeSurface, type CloseRequest, type DocumentCloseInput, type DocumentCloseProof } from "./native-host";
 
 const address = "weftext-bundle://app/index.html";
 const binding = { surfaceId: "surface", surfaceEpoch: "epoch" };
@@ -97,4 +97,21 @@ test("the controlled author port carries Core evidence through prepare, freeze a
     assert.equal(elements.inert, false);
     onmessage({ data: cancelled });
     assert.deepEqual(listenerEvents, [cancelled]);
+});
+
+
+test("the Apple author scope requires the original entry, private operation and digest port", () => {
+    const operationId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const closePort = { sourceDigest: async () => "hash", postMessage() {}, addEventListener() {}, prepareDocumentClose: async () => receipt };
+    const view = {
+        location: { href: address },
+        get top() { return this; },
+        weftextNative: { viewerRole: "applePrivateAuthor", saveOperationId: operationId, closePort },
+    };
+    assert.equal(applePrivateAuthor(view as unknown as Window)?.operationId, operationId);
+    view.weftextNative.saveOperationId = "a different unqualified operation";
+    assert.equal(applePrivateAuthor(view as unknown as Window), undefined);
+    view.weftextNative.saveOperationId = operationId;
+    view.location.href += "#second-document";
+    assert.equal(applePrivateAuthor(view as unknown as Window), undefined);
 });

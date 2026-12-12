@@ -9,7 +9,7 @@ import javax.inject.Inject
 plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "org.weftext.android.host"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
     ndkVersion = "28.2.13676358"
     ndkPath = providers.gradleProperty("weftextProbeNdk").orNull
@@ -18,16 +18,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
     }
-    testOptions { targetSdk = 35 }
+    testOptions { targetSdk = 36 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     lint {
         abortOnError = true; warningsAsErrors = true
-        // Version availability is not correctness: this build deliberately targets the installed SDK 35.
         disable += "GradleDependency"
     }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
+    api("androidx.activity:activity:1.11.0")
     implementation("androidx.webkit:webkit:1.14.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

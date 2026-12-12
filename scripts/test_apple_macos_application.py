@@ -1,4 +1,7 @@
 """Portable contract checks for the exact macOS application build and receipt."""
+import base64
+from contextlib import nullcontext
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -98,11 +101,149 @@ class MacOSApplicationTests(unittest.TestCase):
                     self.assertEqual(window.observed["cleanExit"], error is None)
 
     def test_exact_build_uses_the_product_archive_and_only_qualifies_the_disposable_source(self):
-        for identity in (None, "org.weftext.qa.macos." + "a" * 32):
-            with self.subTest(identity=identity), tempfile.TemporaryDirectory() as temporary:
-                self.check_build(Path(temporary).resolve(), identity)
+        probe = "org.weftext.qa.macos." + "a" * 32
+        for identity, private_author in ((None, False), (probe, False), (probe, True)):
+            with self.subTest(identity=identity, private_author=private_author), tempfile.TemporaryDirectory() as temporary:
+                self.check_build(Path(temporary).resolve(), identity, private_author)
 
-    def check_build(self, workspace, identity):
+    def test_author_stage_preserves_the_settled_probe_log_in_the_same_run(self):
+        class StageObserved(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary).resolve()
+            executable = run / app.ENTRY
+            identity = "org.weftext.qa.macos." + "b" * 32
+            settled_log = run / "stage.log"
+            settled_log.write_bytes(b"original settled profile receipt\n")
+            result = {"commands": []}
+
+            def command(argv, label):
+                self.assertEqual(argv[:2], [str(executable), "--weftext-qa-author-stage"])
+                event = {"pid": 72, "bundleIdentifier": identity, "executable": str(executable.resolve()),
+                         "event": "authorStaged", "operationId": argv[2], "source": "alpha",
+                         "identities": {"profile": {}, "source": {}, "journal": {}}}
+                wire = json.dumps(event)
+                with (run / f"{label}.log").open("xb") as original:
+                    original.write(wire.encode())
+                result["commands"].append({"label": label, "pid": event["pid"]})
+                return wire
+
+            with patch.object(app, "Window", side_effect=StageObserved), self.assertRaises(StageObserved):
+                app.qualify_author(executable, identity, run / "external-canary", run, result, command)
+            self.assertEqual(result["commands"][0]["label"], "author-stage")
+            self.assertEqual(json.loads((run / "author-stage.log").read_bytes()), result["authorStaged"])
+            self.assertEqual(set(path.name for path in run.glob("*.log")), {"stage.log", "author-stage.log"})
+            self.assertEqual(settled_log.read_bytes(), b"original settled profile receipt\n")
+
+    def test_author_focus_failure_reaches_the_signed_job_log(self):
+        window = object.__new__(app.Window)
+        window.executable = Path("Weftext").resolve()
+        window.identity = "org.weftext.qa.macos." + "d" * 32
+        window.process = Mock(pid=72)
+        failure = {"event": "failure", "pid": 72, "bundleIdentifier": window.identity,
+                   "executable": str(window.executable), "reason": "authorWindow",
+                   "explanation": "authorKeyWindow"}
+        window.reader = io.BytesIO((json.dumps(failure) + "\n").encode())
+        with self.assertRaisesRegex(ValueError, r"authorWindow \(authorKeyWindow\)"):
+            window.event("authorReady")
+
+    def test_author_transactions_require_visible_webkit_with_physical_input_pending(self):
+        operation = "a" * 36
+        original = {"identities": {"source": {"inode": "original"}}}
+        event = {**original, "operationId": operation, "source": "alpha",
+                 "libraryRejectedBeforeDecode": True, "navigation": "finished",
+                 "entry": "weftext-bundle://app/index.html", "visible": True, "attached": True,
+                 "inputMechanism": "webKitEditingCommand", "physicalKeyboardAcceptance": "pending",
+                 "appActive": False, "originalKeyWindow": False,
+                 "editor": {"source": "alpha", "visible": True, "focused": True, "documentFocused": False}}
+        app.verify_author_event(event, operation, original, "alpha", "alpha")
+        for update in [{"physicalKeyboardAcceptance": "passed"}, {"inputMechanism": "physicalKeyboard"},
+                       {"originalKeyWindow": None}]:
+            with self.subTest(update=update), self.assertRaisesRegex(ValueError, "did not distinguish"):
+                app.verify_author_event({**event, **update}, operation, original, "alpha", "alpha")
+        for update in [{"visible": False}, {"attached": False}, {"editor": {**event["editor"], "focused": False}}]:
+            with self.subTest(update=update), self.assertRaisesRegex(ValueError, "visible original window"):
+                app.verify_author_event({**event, **update}, operation, original, "alpha", "alpha")
+
+    def test_author_cold_reopen_uses_another_exclusive_readback_log(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary).resolve()
+            executable = run / app.ENTRY
+            bundle = "org.weftext.qa.macos." + "c" * 32
+            result = {"commands": []}
+            identities = {"profile": {}, "source": {}, "journal": {}}
+
+            def encode(data):
+                return base64.b64encode(json.dumps(data).encode()).decode("ascii")
+
+            def facts(operation, source):
+                receipt = {"source": source, "identities": identities, "operationId": operation}
+                if source == "beta":
+                    original = {"operationId": operation, "kind": "save", "fileSave": {"sessionId": "original"}}
+                    receipt["journal"] = {
+                        f"{operation}.plan.json": encode(original),
+                        f"{operation}.observations.json": encode({}),
+                        f"{operation}.commit.json": encode({**original, "commitSequence": 1,
+                                                            "receipt": {"operationId": operation}}),
+                    }
+                return receipt
+
+            def command(argv, label):
+                source = "alpha" if argv[1].endswith("stage") else "beta"
+                receipt = {**facts(argv[2], source), "pid": 72, "bundleIdentifier": bundle,
+                           "executable": str(executable.resolve()),
+                           "event": "authorStaged" if source == "alpha" else "authorEvidence"}
+                wire = json.dumps(receipt)
+                with (run / f"{label}.log").open("xb") as original:
+                    original.write(wire.encode())
+                result["commands"].append({"label": label, "pid": 72})
+                return wire
+
+            def window(*args):
+                label, operation = args[-2:]
+                source, text = ("alpha", "alpha") if label == "private-author" else ("beta", "gamma")
+                ready = {**facts(operation, source), "visible": True, "attached": True, "navigation": "finished",
+                         "entry": "weftext-bundle://app/index.html", "libraryRejectedBeforeDecode": True,
+                         "inputMechanism": "webKitEditingCommand", "physicalKeyboardAcceptance": "pending",
+                         "appActive": False, "originalKeyWindow": False,
+                         "editor": {"source": text, "visible": True, "focused": True, "documentFocused": False}}
+                entered = Mock()
+                entered.event.side_effect = {"sandbox": {"canaryErrno": 1}, "authorReady": ready,
+                                             "authorSaved": facts(operation, "beta"),
+                                             "authorDirty": {"source": "gamma", "dirty": True, "focused": True}}.__getitem__
+                ack = encode({"sourceDigest": hashlib.sha256(b"gamma").hexdigest(),
+                              "evidence": "authorDraft", "recordDigest": "a" * 64})
+                entered.observed = {"closeStages": {"closeCommand": {"kind": "windowClose"}},
+                                    "authorClose": {"originalAckBase64": ack}}
+                return nullcontext(entered)
+
+            with patch.object(app, "Window", side_effect=window):
+                app.qualify_author(executable, bundle, run / "external-canary", run, result, command)
+            self.assertEqual([entry["label"] for entry in result["commands"]],
+                             ["author-stage", "author-evidence", "author-reopen-evidence"])
+            self.assertEqual((run / "author-evidence.log").read_bytes(), (run / "author-reopen-evidence.log").read_bytes())
+            self.assertTrue(result["authorTransaction"]["verified"])
+            self.assertEqual(result["authorTransaction"]["physicalKeyboardAcceptance"], "pending")
+
+    def test_author_window_requires_the_exact_unsaved_ack(self):
+        source = "unsaved original"
+        receipt = {"sourceDigest": hashlib.sha256(source.encode()).hexdigest(),
+                   "evidence": "authorDraft", "recordDigest": "4" * 64}
+        payload = base64.b64encode(json.dumps(receipt).encode()).decode()
+        stages = {"closeCommand": {"kind": "windowClose"}}
+        window = Mock(observed={"authorClose": {"originalAckBase64": payload}, "closeStages": stages})
+        app.verify_author_close(window, source)
+        with self.assertRaisesRegex(ValueError, "original unsaved input"):
+            app.verify_author_close(window, "saved original")
+        del window.observed["authorClose"]
+        with self.assertRaisesRegex(ValueError, "original close ACK"):
+            app.verify_author_close(window, source)
+        stages["closeCommand"]["kind"] = "menuShortcut"
+        with self.assertRaisesRegex(ValueError, "original AppKit window action"):
+            app.verify_author_close(window, source)
+
+    def check_build(self, workspace, identity, private_author):
         checkout = workspace / "source"
         output = workspace / "run"
         developer = workspace / "Xcode/Developer"
@@ -154,8 +295,12 @@ class MacOSApplicationTests(unittest.TestCase):
                 patch.object(app.sys, "platform", "darwin"), \
                 patch.object(app.platform, "machine", return_value="arm64"), \
                 patch.object(app, "run_command", side_effect=command):
-            app.build(output, developer, commit, identity)
-        self.assertIn("macos-application", commands["rust-archive"][0])
+            app.build(output, developer, commit, identity, private_author=private_author)
+        expected = "apple-private-author-application" if private_author else "apple-application"
+        self.assertIn(expected, commands["rust-archive"][0])
+        self.assertEqual("WEFTEXT_APPLE_PRIVATE_AUTHOR_QUALIFICATION" in commands["swift-link"][0], private_author)
+        self.assertEqual(any(arg.endswith("PrivateAuthorEditorQualification.swift")
+                             for arg in commands["swift-link"][0]), private_author)
         self.assertIn("staticlib", commands["rust-archive"][0])
         self.assertIn("native-asset-tool", commands["stage-assets"][0])
         self.assertEqual(commands["swift-link"][1]["SDKROOT"], str(sdk))
@@ -166,6 +311,7 @@ class MacOSApplicationTests(unittest.TestCase):
         self.assertEqual(receipt["frontendEntry"], ["assets/main.js"])
         self.assertFalse(receipt["signedByBuild"])
         self.assertFalse(receipt["runtimeVerified"])
+        self.assertEqual(receipt["privateAuthor"], private_author)
 
 
 if __name__ == "__main__":
