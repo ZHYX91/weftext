@@ -25,8 +25,8 @@ test("only a committed move in this exact authority can find the original across
   fresh(storage).rememberMove(reference, "B", "C", "op2");
   assert.equal(fresh(storage).moveTo(reference, "B"), undefined);
   const route = fresh(storage).moveTo(reference, "C")!;
-  assert.deepEqual(route, { from: "A", to: "C", operationId: "op2", earlier: ["op1"], ancestors: [] });
-  assert.equal(fresh(storage).read(route.from)?.source, "later");
+  assert.deepEqual(route, { to: "C", operationId: "op2", earlier: ["op1"], origins: [{ resource: "A" }] });
+  assert.equal(fresh(storage).read(route.origins[0].resource)?.source, "later");
   assert.equal(fresh(storage).moveTo("weftext-node://test/other", "C"), undefined);
   for (const other of [hostedCachePrefix("draft", "test", "writer", 2), hostedCachePrefix("draft", "test", "other", 1),
     hostedCachePrefix("draft", "other", "writer", 1)])

@@ -5,16 +5,14 @@ import { hostedCachePrefix, type HostedDraft } from "./hosted-state";
 import type { HostedIdentity } from "./hosted-request-lifecycle";
 import { RecoveryTextCache, type StoragePort } from "./recovery-text-cache";
 interface DraftMove {
-    from: string;
     to: string;
     operationId: string;
     earlier: string[];
-    ancestors: { resource: string; inputId: string }[];
+    origins: { resource: string; consumed?: string }[];
 }
 const inputIdentity = (id: unknown) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
-export function consumedMoveInput(move: DraftMove, resource: string, draft: HostedDraft): boolean {
-    return !draft.pending && !draft.definitionReservations?.length &&
-        move.ancestors.some(prior => prior.resource === resource && prior.inputId === draft.inputId);
+export function consumedMoveInput(draft: HostedDraft, inputId?: string): boolean {
+    return !!inputId && draft.inputId === inputId && !draft.pending && !draft.definitionReservations?.length;
 }
 export class HostedDraftCache extends RecoveryTextCache<HostedDraft> {
     constructor(private readonly routes: StoragePort, private readonly owner: () => string) {
@@ -34,8 +32,9 @@ export class HostedDraftCache extends RecoveryTextCache<HostedDraft> {
         const raw = this.routes.getItem(this.moveKey(reference));
         if (raw === null) return;
         const move = parseStrictJson(raw) as DraftMove;
-        if (!move || !Array.isArray(move.earlier) || ![move.from, move.to, move.operationId, ...move.earlier].every(value => typeof value === "string" && value)
-            || !Array.isArray(move.ancestors) || !move.ancestors.every(item => item && typeof item.resource === "string" && inputIdentity(item.inputId))) throw invalid();
+        if (!move || !Array.isArray(move.earlier) || ![move.to, move.operationId, ...move.earlier].every(value => typeof value === "string" && value)
+            || !Array.isArray(move.origins) || !move.origins.every(item => item && typeof item.resource === "string" && item.resource
+                && (item.consumed === undefined || inputIdentity(item.consumed)))) throw invalid();
         return move;
     }
     // Only a committed structural change creates an edge. Keep a pointer,
@@ -45,29 +44,28 @@ export class HostedDraftCache extends RecoveryTextCache<HostedDraft> {
         const previous = this.move(reference);
         if (previous?.operationId === operationId || previous?.earlier.includes(operationId)) return;
         const local = this.read(from);
-        if (local && local.reference !== reference) return;
-        let ancestors: DraftMove["ancestors"] = [];
-        if (previous?.to === from) {
-            const adopted = local?.adoptedMove;
-            if (adopted?.operationId === previous.operationId && adopted.from === previous.from) {
-                // The completed adoption witnesses the departed input, even
-                // if the current editor has since typed, saved or undone.
-                ancestors = previous.ancestors.filter(item => item.resource !== from && item.resource !== previous.from);
-                if (adopted.inputId) ancestors.push({ resource: previous.from, inputId: adopted.inputId });
-            } else if (previous.from === from || !local || consumedMoveInput(previous, from, local)
-                || !local.pending && !local.definitionReservations?.length && local.viewInputId && local.inputId === local.viewInputId) {
-                // No new author at the intermediate name. Keep the actual
-                // source pointer rather than adopting its stale projection.
-                from = previous.from;
-                ancestors = previous.ancestors;
+        // Keep one pointer per name on this node's committed path. An
+        // unopened or reassigned slot adds nothing and loses no prior input.
+        const origins = previous?.to === from ? previous.origins : [];
+        if (local?.reference === reference) {
+            const adopted = local.adoptedMove;
+            if (adopted && adopted.operationId === previous?.operationId) {
+                const origin = origins.find(item => item.resource === adopted.from);
+                if (origin) origin.consumed = adopted.inputId;
             }
-        } else if (!local) return;
+            const index = origins.findIndex(item => item.resource === from);
+            if (index < 0 || !consumedMoveInput(local, origins[index].consumed)) {
+                if (index >= 0) origins.splice(index, 1);
+                origins.unshift({ resource: from });
+            }
+        }
+        if (!origins.length) return;
         const earlier = previous ? [...previous.earlier, previous.operationId] : [];
-        this.routes.setItem(this.moveKey(reference), JSON.stringify({ from, to, operationId, earlier, ancestors }));
+        this.routes.setItem(this.moveKey(reference), JSON.stringify({ to, operationId, earlier, origins }));
     }
     moveTo(reference: string, resource: string): DraftMove | undefined {
         const move = this.move(reference);
-        return move?.to === resource && move.from !== resource ? move : undefined;
+        return move?.to === resource ? move : undefined;
     }
 }
 const invalid = () => new UiError(uiMessage("hostedDraftCache.recoveryUnreadable"));

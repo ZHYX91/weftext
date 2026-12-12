@@ -510,6 +510,12 @@ async function lateCommittedRename() {
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
   assert.equal(await queuedMode.getAttribute('aria-pressed'), 'false');
   assert.equal((await cache('draft', 'Renamed')).source, pending);
+  // The failed local write above also interrupted catalog refresh. A
+  // single list click must finish retirement and open the moved document.
+  await page.locator('#refresh').click();
+  await author('Late');
+  assert.equal((await cache('draft', 'Late')).source, pending);
+  assert.ok(await editor.evaluate((current, previous) => current === previous, owner));
   await explicitOpen('Late');
   page.off('request', observe);
   assert.deepEqual(stale, []);

@@ -1045,7 +1045,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         if (currentTarget && draft?.pending)
             throw new UiError(uiMessage("hostedShell.targetSaveUnverified"));
         const prior = doc;
-        let target: Doc, targetDraft: HostedDraft, targetReference: string | undefined, retainedAlias: string | undefined, alternative: string | undefined;
+        let target: Doc, targetDraft: HostedDraft, targetReference: string | undefined, retainedAlias: string | undefined, alternatives: string[] = [];
         if (currentTarget) {
             target = doc!;
             targetDraft = draft!;
@@ -1071,7 +1071,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             }
             const choice = draftForOpen(target, parts.base, local);
             retainedAlias = choice.alias;
-            alternative = choice.alternative;
+            alternatives = choice.alternatives;
             const retained = choice.draft;
             targetDraft = retained === undefined && target.recoveredDraft == null ? hostedDocumentDraft(target) : nodeTargetDraft(target.source, target.recoveredDraft, target.recoveredDraftBaseSource, retained);
         }
@@ -1112,7 +1112,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             await retain();
             if (!current())
                 return;
-            installDocument(target, targetDraft, targetReference!, false, retainedAlias, alternative);
+            installDocument(target, targetDraft, targetReference!, false, retainedAlias, alternatives);
             adopted = true;
             if (prior)
                 void closeOwnedSession(prior.sessionId, captured).catch(() => {});

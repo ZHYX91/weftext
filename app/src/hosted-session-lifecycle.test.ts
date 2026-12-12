@@ -360,7 +360,7 @@ test("a durable move follows later input back to a previously consumed name with
   const select = (resource: string) => c.draftForOpen({ resource, source: "saved", recoveredDraft: "earlier E" }, reference, c.draftCache.read(resource));
   const choice = select("New");
   assert.equal(choice.draft.source, old.source);
-  assert.equal(choice.alternative, "earlier E");
+  assert.deepEqual(choice.alternatives, ["earlier E"]);
   const later = { ...choice.draft, inputId: crypto.randomUUID(), source: "newer G" };
   c.draftCache.write("New", later);
   assert.deepEqual(select("New").draft, later);
@@ -372,7 +372,7 @@ test("a durable move follows later input back to a previously consumed name with
   ]) {
     c.draftCache.write("Old", conflict);
     assert.deepEqual(select("Old").draft, conflict);
-    assert.equal(select("Old").alternative, later.source);
+    assert.deepEqual(select("Old").alternatives, [later.source, "earlier E"]);
   }
 });
 
@@ -400,7 +400,7 @@ test("a multi-hop return adopts the exact ancestor after intermediate edits and 
     assert.equal(choice.draft.source, "G");
     assert.equal(choice.draft.inputId, latest.inputId);
     assert.equal(choice.alias, live ? "C" : undefined);
-    assert.equal(choice.alternative, "independent server");
+    assert.deepEqual(choice.alternatives, ["independent server"]);
     // A delayed first receipt cannot rewind this cycle, even at the same name.
     move("A", "B");
     assert.equal(select("A").draft.source, "G");
@@ -412,6 +412,61 @@ test("a multi-hop return adopts the exact ancestor after intermediate edits and 
       assert.deepEqual(c.draftCache.read("A"), independent);
     }
   }
+});
+
+test("independent unadopted inputs survive further moves and reload without resurrecting consumed snapshots", async () => {
+  const f = await navigationReferenceFixture(), { context: c, reference } = f;
+  const draft = (source: string) => ({ reference, source, inputId: crypto.randomUUID(), baseSource: "base" });
+  const old = draft("paused F"), independent = draft("separate G");
+  const select = (resource: string) => c.draftForOpen({ resource, source: "saved", recoveredDraft: "server" },
+    reference, c.draftCache.read(resource));
+  c.draftCache.write("A", old);
+  c.draftCache.write("B", independent);
+  c.draftCache.rememberMove(reference, "A", "B", "op1");
+  c.draftCache.rememberMove(reference, "B", "C", "op2");
+  c.draftCache.clearMemory();
+  Object.assign(f.opened, { resource: "C", recoveredDraft: "server" });
+  const attempt = c.open("C");
+  await f.started.promise;
+  f.reply.resolve({ resource: "C", reference });
+  await attempt;
+  assert.equal(c.source.value, independent.source);
+  assert.deepEqual(c.alternatives, [old.source, "server"]);
+  const current = { ...c.draft, ...draft("C updated") };
+  c.draftCache.write("C", current);
+  assert.deepEqual(select("C").alternatives, [old.source, "server"]);
+  c.draftCache.rememberMove(reference, "C", "D", "op3");
+  const pending = { ...draft("D later"), pending: { resource: "D", operationId: "unresolved", source: "D proposed" } };
+  c.draftCache.write("D", pending);
+  c.draftCache.rememberMove(reference, "D", "E", "op4");
+  assert.equal(select("E").draft.source, current.source);
+  const versions = [pending.source, pending.pending.source, old.source, "server"];
+  assert.deepEqual(select("E").alternatives, versions);
+  c.draftCache.write("E", select("E").draft);
+  c.draftCache.clearMemory();
+  assert.deepEqual(select("E").alternatives, versions);
+  assert.deepEqual(c.draftCache.read("D"), pending);
+  assert.deepEqual(c.draftCache.read("A"), old);
+  assert.deepEqual(c.draftCache.read("B"), independent);
+});
+
+test("a reused intermediate slot belonging to another node never captures or drops the moving writer", async () => {
+  const { context: c, reference } = await navigationReferenceFixture();
+  const other = { reference: "weftext-node://workspace/foreign", source: "X", inputId: crypto.randomUUID(), baseSource: "base" };
+  const own = { reference, source: "Y", inputId: crypto.randomUUID(), baseSource: "base" };
+  const select = (resource: string, ref = reference) => c.draftForOpen({ resource, source: "saved" }, ref, c.draftCache.read(resource));
+  c.draftCache.write("B", other);
+  c.draftCache.rememberMove(other.reference, "B", "D", "move-x");
+  c.draftCache.write("A", own);
+  c.draftCache.rememberMove(reference, "A", "B", "move-y");
+  c.draftCache.write("A", { ...own, inputId: crypto.randomUUID(), source: "paused F" });
+  assert.throws(() => select("B"), new UiError(uiMessage("hostedDraftState.authorizedIdentityMismatch")));
+  c.draftCache.rememberMove(reference, "B", "C", "move-y-again");
+  c.draftCache.clearMemory();
+  assert.equal(select("C").draft?.source, "paused F");
+  assert.deepEqual(select("C").alternatives, []);
+  assert.equal(select("D", other.reference).draft.source, other.source);
+  assert.deepEqual(c.draftCache.read("B"), other);
 });
 
 test("an independent target keeps both the moved draft and separate server recovery available", async () => {
