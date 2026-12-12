@@ -2585,7 +2585,7 @@ export const enUS: readonly string[] = [
   "Select the exact loaded definition and the required pinned version.",
   "The query proposal or input changed. The original draft and new input are retained; confirm again.",
   "The query patch does not match the proposal. The body was not changed.",
-  "Explicitly install the field configuration in query settings before inserting a query. The current body is unchanged.",
+  "The note is unchanged. Open Properties → Central schema (advanced settings), select Validate and preview installation, then review and install the schema before inserting a query.",
   "Content import",
   "The new note from the original import cannot currently be located. Check the original operation.",
   "Checking the sync result. The original draft is retained.",

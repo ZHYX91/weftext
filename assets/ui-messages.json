@@ -12960,8 +12960,8 @@
       "params": {}
     },
     "shell.queryInstallFieldsFirst": {
-      "zh-CN": "请先在查询配置中显式安装字段配置，再插入查询；当前正文未变。",
-      "en-US": "Explicitly install the field configuration in query settings before inserting a query. The current body is unchanged.",
+      "zh-CN": "正文未变。请先打开“属性”里的“集中 schema（高级设置）”，选择“校验并预览安装”，确认后安装，再插入查询。",
+      "en-US": "The note is unchanged. Open Properties → Central schema (advanced settings), select Validate and preview installation, then review and install the schema before inserting a query.",
       "params": {}
     },
     "shell.contentImport": {
