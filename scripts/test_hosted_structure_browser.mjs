@@ -48,6 +48,49 @@ function held(pattern, { before = false, statuses = [200], predicate = () => tru
 async function release(holder, target = page) { holder.release(); await holder.finished; await target.unroute(holder.pattern, holder.handler); }
 async function passed(message) { result.cases.push(message); await writeFile(path.join(out, 'progress.json'), stringifyServeJson(result, 2)); console.log(message); }
 async function restart() { fixture.config.bind = new URL(base).host; fixture.config.users = (await api('admin/policy', undefined, 'admin')).users; await writeFile(fixture.configPath, JSON.stringify(fixture.config)); await stopServe(server); server = null; server = await start(); }
+async function rejectOtherNode(receipt, origin) {
+  const { resource, nodeRef } = receipt.result;
+  const expected = `weftext-node://${nodeRef.workspaceId}/${nodeRef.nodeId}`;
+  assert.notEqual(fixture.refs.Other, expected);
+  const editor = page.locator('#source .cm-content');
+  const owner = await editor.elementHandle();
+  const prior = await cache('draft', 'Shared');
+  assert.equal(prior.source, origin);
+  assert.equal(await cache('draft', resource), null);
+  const idle = () => page.waitForFunction(() => [...document.querySelectorAll('#structure button')].some(b => b.textContent === '查询原结构操作' && !b.disabled));
+  await idle();
+  const pattern = '**/api/hosted/navigation/ref';
+  let original, session;
+  const substitute = async route => {
+    const actual = await route.fetch();
+    const body = await actual.json();
+    if (body.resource !== resource) return route.fulfill({ response: actual });
+    original = body.reference;
+    session = route.request().postDataJSON().sessionId;
+    await route.fulfill({ response: actual, json: { ...body, reference: fixture.refs.Other } });
+  };
+  await page.route(pattern, substitute);
+  const staged = response(page, r => r.url().endsWith('/api/hosted/open') && r.request().postDataJSON()?.resource === resource);
+  const ref = response(page, r => r.url().endsWith('/api/hosted/navigation/ref') && r.request().postDataJSON().sessionId === session);
+  const closed = response(page, r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON().sessionId === session);
+  await click('明确打开获权结构结果');
+  const opened = await (await staged).json();
+  assert.equal((await (await ref).json()).reference, fixture.refs.Other);
+  assert.equal(original, expected);
+  assert.equal(session, opened.sessionId);
+  await idle();
+  await page.unroute(pattern, substitute);
+  assert.equal(await page.locator('#title').textContent(), 'Shared', 'a different authorized node must not replace the active document');
+  assert.ok(await editor.evaluate((node, old) => node === old, owner));
+  await owner.dispose();
+  assert.deepEqual(await cache('draft', 'Shared'), prior);
+  assert.equal(await cache('draft', resource), null);
+  assert.equal((await (await closed).json()).closed, true);
+  await api('session/keepalive', { sessionId: session }, 'alice', 410);
+  await explicitOpen(resource);
+  await waitRef(expected);
+  await passed('a create receipt rejects a different authorized node, closes the temporary session, preserves the original draft and opens the true result on retry');
+}
 async function openAfterPanelSwitch(resource, prior, draft, sameNote, beforeRetry) {
   await inspector('structure', 'file', '结构');
   const idle = () => page.waitForFunction(() => [...document.querySelectorAll('#structure button')].some(b => b.textContent === '查询原结构操作' && !b.disabled));
@@ -242,6 +285,17 @@ async function rejectComposingAlias(from, to, prior) {
   assert.equal((await page.locator('#source .cm-line').allTextContents()).join('\n'), latest);
   await passed('starting IME during the final staged identity check leaves the alias unconsumed, closes the temporary session and preserves the finished input through retry and reload');
 }
+async function failFirstMoveWrite() {
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    window.moveWrites = 0;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('weftext-hosted-move:') && ++window.moveWrites === 1)
+        throw new DOMException('injected move failure', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+  });
+}
 async function reloadBeforeAliasOpen() {
   await author('Restored');
   const saved = await savedSource('Restored');
@@ -263,15 +317,7 @@ async function reloadBeforeAliasOpen() {
   assert.equal(body.operationId, plan.operationId);
   const after = await appendSource('\n\n= 暂停后新增的标题 <move45>', 'Restored');
   assert.equal(after, before + '\n\n= 暂停后新增的标题 <move45>');
-  await page.evaluate(() => {
-    const set = Storage.prototype.setItem;
-    window.moveWrites = 0;
-    Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith('weftext-hosted-move:') && ++window.moveWrites === 1)
-        throw new DOMException('injected move failure', 'QuotaExceededError');
-      return set.call(this, key, value);
-    };
-  });
+  await failFirstMoveWrite();
   await release(gate);
   await page.locator('#structure').getByText('状态：committed', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.moveWrites), 1);
@@ -319,12 +365,34 @@ async function reloadBeforeAliasOpen() {
   assert.equal((await (await autosaved).json()).status, 'inputAcknowledged');
   await configure('rename', { source: 'Fence', destination: 'Restored' });
   await prepare();
-  await commit();
+  await failFirstMoveWrite();
+  const returned = await commit();
+  assert.equal(await page.evaluate(() => window.moveWrites), 1);
+  assert.equal((await cache('structure')).pending.receipt.operationId, returned.operationId);
+  const uploads = [];
+  const observe = request => {
+    if (request.url().endsWith('/api/hosted/draft')) uploads.push(request.postDataJSON().source);
+  };
+  page.on('request', observe);
   const latest = await appendSource('\n\n回到原名', 'Fence');
+  assert.equal(latest, middle + '\n\n回到原名');
   const retained = await captureAlias('Fence', '回到原名');
+  const staged = response(page, r => r.url().endsWith('/api/hosted/open') && r.request().postDataJSON()?.resource === 'Restored');
   await explicitOpen('Restored');
+  assert.equal((await (await staged).json()).recoveredDraft, middle);
+  await page.waitForFunction(() => [...document.querySelectorAll('#structure button')].some(b => b.textContent === '查询原结构操作' && !b.disabled));
+  assert.equal(await page.evaluate(() => window.moveWrites), 2);
+  assert.equal((await cache('draft', 'Restored')).adoptedMove.operationId, returned.operationId);
   await verifyAlias('Restored', retained);
   await retained.owner.dispose();
+  await page.locator('#moved-draft summary').click();
+  assert.equal(await page.locator('#moved-source').textContent(), middle);
+  // Cross the normal 800 ms autosave delay without accepting a comparison.
+  await page.waitForTimeout(1000);
+  assert.deepEqual(uploads, []);
+  page.off('request', observe);
+  assert.equal((await cache('structure')).pending.receipt.operationId, returned.operationId);
+  await passed('direct receipt open retries the failed move before clearing, displays the server version beside the later paused input and does not upload over it');
   await ended();
   const editor = page.locator('#source .cm-content');
   await editor.press('ControlOrMeta+z');
@@ -469,7 +537,21 @@ try {
   await connected(page, 'alice'); await author(); const origin = await appendSource('\nORIGINAL_PERSONAL_DRAFT😀', 'Shared');
   if (!remaining) {
   await configure('create', { destination: 'Created' }); await field('新笔记标题').fill('有类型任务😀'); await field('新笔记正文').fill('#literal-only 中文'); await field('新笔记获权类型').selectOption(['tasks/task']); await click('填写新笔记属性 tasks/status'); await field('新笔记属性 tasks/status').selectOption('done');
-  const typed = await prepare(); assert.equal((await cache('structure')).pending.request.capture.fields['tasks/status'].value, 'done'); assert.equal(await page.locator('#title').textContent(), 'Shared'); await commit(); assert.equal(await page.locator('#title').textContent(), 'Shared'); assert.equal((await cache('draft', 'Shared')).source, origin); assert.equal(await savedSource('Shared'), fixture.sources.Shared); await explicitOpen('Created'); assert.deepEqual((await api('fields/read', { resource: 'Created', fieldId: 'tasks/status' })).field.cell.value, { kind: 'text', value: 'done' }); await workspaceMode(page, 'V05 阅读'); await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor(); assert.ok((await page.locator('#source .hosted-flow').textContent()).includes('#literal-only 中文')); await workspaceMode(page, 'V01 源码'); await page.screenshot({ path: path.join(out, 'success-typed-create.png'), fullPage: true }); await ended();
+  const typed = await prepare();
+  assert.equal((await cache('structure')).pending.request.capture.fields['tasks/status'].value, 'done');
+  assert.equal(await page.locator('#title').textContent(), 'Shared');
+  const created = await commit();
+  assert.equal(await page.locator('#title').textContent(), 'Shared');
+  assert.equal((await cache('draft', 'Shared')).source, origin);
+  assert.equal(await savedSource('Shared'), fixture.sources.Shared);
+  await rejectOtherNode(created, origin);
+  assert.deepEqual((await api('fields/read', { resource: 'Created', fieldId: 'tasks/status' })).field.cell.value, { kind: 'text', value: 'done' });
+  await workspaceMode(page, 'V05 阅读');
+  await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor();
+  assert.ok((await page.locator('#source .hosted-flow').textContent()).includes('#literal-only 中文'));
+  await workspaceMode(page, 'V01 源码');
+  await page.screenshot({ path: path.join(out, 'success-typed-create.png'), fullPage: true });
+  await ended();
   await passed('typed capture uses granted Schema/native field controls and fixed destination; explicit prepare/commit does not save or switch the origin Draft; independent result open reads the actual typed node');
 
   await author(); await configure('create', { destination: 'Copied' }); await click('明确清空本次类型与属性'); assert.deepEqual((await cache('structure')).types, []); assert.deepEqual((await cache('structure')).fields, {}); assert.equal(await field('新笔记标题').inputValue(), '有类型任务😀');

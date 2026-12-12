@@ -6,7 +6,7 @@ import { captureTransportInput } from "./capture-author-outbox";
 import { appendCaptureDetails, appendRecoveryInput, appendRecoveryProposal, showCaptureError, showCaptureSaveFact } from "./capture-recovery-view";
 import { CaptureFields, type CaptureSchemaView } from "./capture-fields";
 import { CaptureForm, type CaptureAdvancedControls } from "./capture-form";
-import { HostedCaptureSession, type HostedCaptureOptions, type HostedCaptureRecord } from "./capture-hosted";
+import { deliverCapture, type DeliverCapture, HostedCaptureSession, type HostedCaptureOptions, type HostedCaptureRecord } from "./capture-hosted";
 import { action, ui } from "./native-value-form";
 import { PersonalControlInput } from "./personal-control-input";
 import { decodeStructureCatalog, type StructureCatalog, type StructureReceipt, type StructureSlot } from "./hosted-structure-state";
@@ -20,7 +20,7 @@ export interface HostedCaptureMountPorts {
   inputs:PersonalControlInput;
   authorInputs:AuthorInputFactory;
   /** Resolves only after the real library adopted this independently authorized result. */
-  deliverCommitted(resource: string): Promise<void>;
+  deliverCommitted: DeliverCapture;
   /** Called after Core flush and actual producer freeze; reject a refused close. */
   requestClose?(): Promise<void>;
 }
@@ -85,8 +85,7 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
         recovery.append(action(message("capture.openNote"), run(async () => {
           const fact = await session.confirmOriginal(); showFact(fact);
           if (fact?.status !== "committed") throw new UiError(message("capture.pending"));
-          if (!fact.result?.canOpen || fact.result.status !== "available") throw new UiError(message("capture.deliveryUnavailable"));
-          assertCurrent(); await ports.deliverCommitted(fact.result.resource); assertCurrent();
+          assertCurrent(); await deliverCapture(fact, ports.deliverCommitted); assertCurrent();
           // A copy-only view cannot advance the protected form. Keep the
           // original committed operation available for a later authorized open.
         })));
@@ -155,7 +154,7 @@ export async function mountHostedCapture(host: HTMLElement, ports: HostedCapture
       assertCurrent();
       if (mode === "next" && !canSaveNext()) throw new UiError(message("capture.uniqueTargetRequired"));
       if (!session.controller.state.draft.pending) assertNewSubmission();
-      await session.save(mode, catalog, async resource => { assertCurrent(); await ports.deliverCommitted(resource); assertCurrent(); }, close);
+      await session.save(mode, catalog, async (resource, expected) => { assertCurrent(); await ports.deliverCommitted(resource, expected); assertCurrent(); }, close);
     },
     confirmOriginal: async () => { assertCurrent(); showFact(await session.confirmOriginal()); },
     requestClose: close,

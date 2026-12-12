@@ -31,6 +31,7 @@ interface HostedDocumentWorkflowHost {
     draftCache: Pick<HostedDraftCache, "read" | "write" | "moveTo">;
     readDocumentReference(selected: HostedDocument): Promise<string>;
     nodeAudience(): HostedNodeAudience;
+    ensureMove(resource: string, reference: string): void;
     captureVisualSwitch(): () => boolean;
     authorizationsChanged(reason: UiText, identity: HostedIdentity): void;
     list(): Promise<void>;
@@ -92,6 +93,9 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
     } {
         const resource = opened.resource;
         if (local) bindHostedDraftReference(local, reference);
+        // The receipt can be durable even if writing its move failed.
+        // Retry before any list, receipt or fragment can adopt this target.
+        host.ensureMove(resource, reference);
         const move = draftCache.moveTo(reference, resource);
         const adopted = move && local?.adoptedMove?.operationId === move.operationId;
         const previous = move && !adopted ? draftCache.read(move.from) : undefined;
@@ -107,7 +111,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         if (alias) return {
             alias: alias.resource,
             draft: adopt(alias.draft),
-            alternative: move ? opened.recoveredDraft : undefined,
+            alternative: opened.recoveredDraft,
         };
         host.editor().checkNavigationCapacity(resource);
         const from = move?.from ?? receiptSource;
@@ -123,7 +127,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         return {
             draft: adopt(original),
             moved: true,
-            alternative: move ? opened.recoveredDraft : undefined,
+            alternative: opened.recoveredDraft,
         };
     }
     async function open(resource: string, navigation?: { current(): boolean; opened?(): void; expectedReference?: string; relocatedFrom?: string }) {

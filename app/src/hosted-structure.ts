@@ -42,6 +42,13 @@ export class HostedStructure {
     private coverage = ui("p", "hint");
     private prepareButton = action(uiMessage("hostedStructure.prepareOriginal"), () => this.run(() => this.prepare()));
     constructor(private host: HTMLElement, private request: HostedJsonRequest, private bridge: HostedStructureHost) { this.clear(false); }
+    ensureMove(resource: string, reference: string): void {
+        const pending = this.draft.pending, receipt = pending?.receipt;
+        const result = receipt?.result, node = result?.nodeRef;
+        if (pending && receipt?.status === "committed" && result?.resource === resource && node
+            && reference === `weftext-node://${node.workspaceId}/${node.nodeId}`)
+            this.bridge.rememberMove(receipt, pending.request);
+    }
     get hasPending() { return !!this.draft.pending && !structureEnded(this.draft.pending.receipt?.status); }
     clear(removeCache = true) {
         this.epoch++;

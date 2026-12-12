@@ -83,6 +83,7 @@ export function installHostedDocumentWorkflowFixture(
     },
     readDocumentReference: selected => context.readDocumentReference(selected),
     nodeAudience: () => context.nodeAudience(),
+    ensureMove: (resource, reference) => context.ensureMove?.(resource, reference),
     captureVisualSwitch: () => {
       const intent = context.navigationIntent, input = context.source.inputRevision;
       return () => intent === context.navigationIntent && input === context.source.inputRevision;

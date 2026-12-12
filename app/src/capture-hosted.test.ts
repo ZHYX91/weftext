@@ -38,7 +38,11 @@ test("committed creation delivery failure keeps its original pending identity an
   const fact = { resource: "approved", operationId, status: "committed", commitAllowed: false, result: { resource: "created-member", canOpen: true, status: "available", nodeRef: { workspaceId: crypto.randomUUID(), nodeId: crypto.randomUUID() } } };
   const request: HostedJsonRequest = async <T>(path: string): Promise<T> => { paths.push(path); if (path === "capture/draft/read") return structuredClone(original) as T; assert.equal(path, "capture/draft/operation"); return structuredClone(fact) as T; };
   const session = await HostedCaptureSession.open(request, { deployment: "deployment", actor: "alice", draftId: original.recovery.draftId, recovery: persisted.store, current: () => true });
-  for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(session.save("open", catalog, async () => { throw new Error("controlled document delivery failure"); }, async () => assert.fail("No close")), /controlled document delivery failure/);
+  for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(session.save("open", catalog, async (resource, expected) => {
+    assert.equal(resource, fact.result.resource);
+    assert.equal(expected, `weftext-node://${fact.result.nodeRef.workspaceId}/${fact.result.nodeRef.nodeId}`);
+    throw new Error("controlled document delivery failure");
+  }, async () => assert.fail("No close")), /controlled document delivery failure/);
   assert.equal(session.controller.state.draft.pending!.operationId, operationId);
   assert.deepEqual(paths, ["capture/draft/read", "capture/draft/read", "capture/draft/operation", "capture/draft/operation"]);
   assert.equal(persisted.bytes(), "");

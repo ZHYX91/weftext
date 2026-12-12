@@ -9,6 +9,15 @@ import { parseStrictJson } from "./strict-json";
 import { fenceCaptureProposal } from "./capture-private-disposition";
 import { message, UiError } from "./ui-locale";
 
+export type DeliverCapture = (resource: string, expectedReference: string) => Promise<void>;
+
+export function deliverCapture(fact: StructureReceipt, deliver: DeliverCapture): Promise<void> {
+  const target = fact.result, node = target?.nodeRef;
+  if (fact.status !== "committed" || !target?.canOpen || target.status !== "available" || !node)
+    throw new UiError(message("capture.deliveryUnavailable"));
+  return deliver(target.resource, `weftext-node://${node.workspaceId}/${node.nodeId}`);
+}
+
 export interface HostedCaptureView {
   recovery: CaptureAuthorRecovery;
   active: { slot: string; textInputs:Record<CaptureTextSlot,CaptureText>; bodyMode:"text"|"markup"; typeIds: string[]; fields: CaptureInput["fields"]; templateId: string | null; formBasis: CaptureInput["formBasis"]; rawInputs: CaptureInput["rawInputs"]; detachedRawInputs: CaptureInput["detachedRawInputs"] } | null;
@@ -157,7 +166,7 @@ export class HostedCaptureSession {
     try { return this.exact(await this.request("capture/draft/commit", { draftId: this.controller.state.draft.draftId, planId: fact.planId, acceptLosses }, { policy: "scoped" }), pending.operationId); }
     catch (error) { const current = await this.confirmOriginal(); if (current?.status === "committed") return current; throw error; }
   }
-  async save(mode: "next" | "close" | "open", catalog: StructureCatalog, deliver: (resource: string) => Promise<void>, close: () => Promise<void>): Promise<StructureReceipt> {
+  async save(mode: "next" | "close" | "open", catalog: StructureCatalog, deliver: DeliverCapture, close: () => Promise<void>): Promise<StructureReceipt> {
     let fact = await this.prepare(catalog);
     if (fact.status === "prepared") {
       if (fact.preview?.losses?.length) throw new UiError(message("capture.reviewSaveLoss"));
@@ -165,8 +174,7 @@ export class HostedCaptureSession {
     }
     if (fact.status !== "committed") throw new UiError(message("capture.saveUnavailable"));
     if (mode === "open") {
-      if (!fact.result?.canOpen || fact.result.status !== "available") throw new UiError(message("capture.deliveryUnavailable"));
-      await deliver(fact.result.resource);
+      await deliverCapture(fact, deliver);
       await this.controller.advance(fact.operationId, true);
     } else if (mode === "next") await this.controller.advance(fact.operationId, true);
     else await close();

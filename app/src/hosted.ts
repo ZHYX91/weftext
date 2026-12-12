@@ -450,11 +450,15 @@ async function showCapturePicker(): Promise<void> {
             return;
         const mounted = await mountHostedCapture(capturePanel, { request: requestJson, inputs: personalControls, authorInputs, catalog,
             options: { deployment: captured.deployment, actor: captured.actor, ...choice, recovery: personalInputs, current },
-            deliverCommitted: async (resource) => {
+            deliverCommitted: async (resource, expectedReference) => {
                 if (!current())
                     throw new UiError(uiMessage("capture.rawRetained"));
-                await open(resource);
-                if (!current() || doc?.resource !== resource || source.pausedSession)
+                const navigation = await prepareHostedNavigation();
+                let installed = false;
+                if (navigation && current())
+                    await open(resource, { current: () => current() && navigation.current(), expectedReference, opened: () => { installed = true; } });
+                if (!installed || !current() || doc?.resource !== resource || stableReference?.reference !== expectedReference
+                    || stableReference.sessionId !== doc.sessionId || source.pausedSession)
                     throw new UiError(uiMessage("capture.pending"));
             },
             requestClose: async () => {
@@ -653,6 +657,7 @@ const { open, draftForOpen, installDocument, retain, save, hostedHistoryBasis, p
     draftCache,
     readDocumentReference,
     nodeAudience,
+    ensureMove: (resource, reference) => structures.ensureMove(resource, reference),
     captureVisualSwitch: () => {
         const intent = navigationIntent, current = source.captureNavigationInput();
         return () => intent === navigationIntent && current();
@@ -942,19 +947,16 @@ const structures = new HostedStructure(el("structure"), requestJson, {
 async function openStructureResult(result: NonNullable<StructureReceipt["result"]>, intent: StructureRequest): Promise<void> {
     if (!result.canOpen || !result.nodeRef)
         throw new UiError(uiMessage("hostedShell.structureResultNoBodyRead"));
-    if (!["rename", "move", "restore"].includes(intent.kind)) {
-        await openQueryResource(result.resource);
-        return;
-    }
+    const relocated = ["rename", "move", "restore"].includes(intent.kind);
     // Finishing a committed rename may detach the old session now that IME
     // has settled. Capture the navigation owner after that local handoff.
-    if (source.pausedSession) source.pauseSession();
+    if (relocated && source.pausedSession) source.pauseSession();
     const navigation = await prepareHostedNavigation();
     if (!navigation?.current()) return;
     const inputCurrent = structureInputCurrent();
     const current = () => navigation.current() && inputCurrent();
     const expected = `weftext-node://${result.nodeRef.workspaceId}/${result.nodeRef.nodeId}`;
-    await open(result.resource, { current, expectedReference: expected, relocatedFrom: intent.source });
+    await open(result.resource, { current, expectedReference: expected, relocatedFrom: relocated ? intent.source : undefined });
 }
 let stableReference: HostedStableReference | undefined;
 let nodeNavigationVersion = 0, navigationIntent = 0;

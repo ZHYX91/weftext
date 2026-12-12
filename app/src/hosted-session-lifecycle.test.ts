@@ -440,7 +440,11 @@ test("a move with independent server recovery exposes both texts without uploadi
     const from = paused ? f.original.resource : "Former";
     if (paused) c.draft = original;
     c.draftCache.write(from, original);
-    c.draftCache.rememberMove(f.reference, from, f.opened.resource, "move");
+    c.ensureMove = (resource: string, reference: string) => {
+      assert.equal(resource, f.opened.resource);
+      assert.equal(reference, f.reference);
+      c.draftCache.rememberMove(reference, from, resource, "move");
+    };
     Object.assign(f.opened, { recoveredDraft: "independent input" });
     const attempt = c.open(f.opened.resource, { current: () => true, expectedReference: f.reference, relocatedFrom: from });
     await f.started.promise;
