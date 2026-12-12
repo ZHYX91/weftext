@@ -112,6 +112,7 @@ try {
             ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
             ...[['native-note','Native B'],['path-note','Path B'],['native-fast','Native C'],['external','External'],['#target','Local target'],
                 ['#%E4%B8%AD%E6%96%87','Encoded anchor'],
+                ['managed#%2574arget','Literal percent'],['B.typ#%74arget','Encoded file'],
                 ...(pdf ? [['native-pdf','Native PDF']] : []),
                 ...(properties || visualCaret ? [['native-back','Native A']] : [])]
                 .map(([href,label])=>node(`${name}-${href}`,'p',[node(`${name}-${label}`,'a',[text(`${name}-${label}-text`,label)],{href})])),
@@ -130,6 +131,8 @@ try {
         const resolutions = {
             '../B/B.typ':{root:'/fixture',path:'/fixture/B/B.typ'},
             'native-note':{root:'/fixture',entityKey:'weftext-node://library/B',fragment:'target'},
+            'managed#%2574arget':{root:'/fixture',entityKey:'weftext-node://library/B',fragment:'%74arget',resolution:'fragmentMissing'},
+            'B.typ#%74arget':{root:'/fixture',path:'/fixture/B/B.typ',fragment:'%74arget'},
             'native-fast':{root:'/fixture',entityKey:'weftext-node://library/C'},
             'path-note':{root:'/fixture',path:'/fixture/B/B.typ',fragment:'target'},
             'external':{externalUrl:'https://example.invalid/explicit-link'},
@@ -700,6 +703,15 @@ try {
         assert.equal(await f.page.locator('.welcome').isVisible(),true);
         assert.deepEqual(f.requests.filter(request=>request.path === '/api/session/release').map(request=>request.body.sessionId),[original.value.sessionId]);
         assert.equal(await f.page.locator('.document-tab').count(),1);
+        await f.finish();
+    }
+
+    // Managed results already contain the decoded label. Ordinary paths
+    // still carry the raw URI fragment, even when both strings look alike.
+    for (const label of ['Literal percent', 'Encoded file']) {
+        const f = await fixture();
+        await f.click(label); await f.visible('B'); await f.idle();
+        assert.deepEqual(await f.page.evaluate(()=>window.linkScrolls), label === 'Encoded file' ? ['B-target'] : []);
         await f.finish();
     }
 

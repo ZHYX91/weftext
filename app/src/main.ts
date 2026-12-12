@@ -4359,7 +4359,7 @@ async function navigateLink(target: string): Promise<void> {
     await runLocalNavigation(async attempt => {
         const stillCurrent = () => current === originatingDocument && attempt.isCurrent();
         if (target.startsWith("#")) {
-            const anchor = renderHost && previewAnchor(renderHost, target.slice(1));
+            const anchor = renderHost && previewAnchor(renderHost, decodeRawFragment(target.slice(1)));
             if (anchor) {
                 originatingDocument.readingReturn = undefined;
                 anchor.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -4384,7 +4384,9 @@ async function navigateLink(target: string): Promise<void> {
             };
         }>("/api/link/resolve", { sessionId: originatingDocument.session.opened.sessionId, target });
         if (!stillCurrent()) return;
-        const fragment = result.fragment;
+        // Managed addresses return a decoded label. Ordinary files, like
+        // same-page hrefs, still carry the original URI component.
+        const fragment = result.entityKey || !result.fragment ? result.fragment : decodeRawFragment(result.fragment);
         if (fragment) attempt.onPublished = () => {
             if (!current) return;
             if (!renderHost) {
@@ -4421,12 +4423,12 @@ async function navigateLink(target: string): Promise<void> {
         scrollFragment(doc);
     });
 }
+function decodeRawFragment(fragment: string): string {
+    try { return decodeURIComponent(fragment); }
+    catch { return fragment; }
+}
 function previewAnchor(host: HTMLElement, fragment: string): Element | null {
-    const find = (name: string) => host.querySelector(`#${CSS.escape(`native-${name}`)}`);
-    const exact = find(fragment);
-    if (exact || !fragment.includes("%")) return exact;
-    try { return find(decodeURIComponent(fragment)); }
-    catch { return null; }
+    return host.querySelector(`#${CSS.escape(`native-${fragment}`)}`);
 }
 function scrollFragment(doc: LiveDocument): void {
     const pending = doc.pendingFragment;
