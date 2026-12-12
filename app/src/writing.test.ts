@@ -1570,6 +1570,35 @@ test("retired paragraph input preserves native CRLF gaps and the endnotes bounda
   }
 });
 
+test("only the confirmed Enter inside a root paragraph separator can continue before a final newline or heading", async () => {
+  for (const tail of ["\n", "\r\n", "\n\n= 第二节\n\n乙", "\r\n\r\n= 第二节\r\n\r\n乙"]) {
+    const source = "甲😀" + tail, at = "甲😀".length, split = result(source, at, at, "\n\n");
+    split.map = map(split.source, 0, at);
+    const range = split.map.literalRegions[0].range;
+    split.map.bodyBlocks = [{ kind: "paragraph", body: range, range }];
+    const { controller, editor, calls } = harness(source, async () => split);
+    try {
+      controller.installMap(map(source, 0, at), source, 0);
+      controller.stageLiteral(range, range.raw, range.raw + "\n\n");
+      await controller.flush();
+      const slot = writingRange(split.source, at + 2, at + 2);
+      assert.deepEqual(editor.selection, { from: at + 2, to: at + 2 });
+      const stage = () => controller.stageLiteral(slot, "", "丙", undefined, undefined, true);
+      assert.throws(() => controller.stageLiteral(writingRange(split.source, at + 1, at + 1), "", "丙", undefined, undefined, true));
+      controller.installMap({ ...split.map, bodyBlocks: [] }, split.source, 1);
+      assert.throws(stage);
+      controller.installMap(split.map, split.source, 1);
+      stage();
+      assert.equal(controller.recoverySource(), "甲😀\n\n丙" + tail);
+      controller.settleRetiredInput("session");
+      assert.equal(editor.source, "甲😀\n\n丙" + tail);
+      editor.undo(); assert.equal(editor.source, split.source);
+      editor.undo(); assert.equal(editor.source, source);
+      assert.equal(calls.length, 1);
+    } finally { controller.dispose(); }
+  }
+});
+
 test("a joined paragraph restores an exact selection beyond escaped text, emoji and CRLF, before endnotes", async () => {
   const raw = "甲\\#😀", text = "甲#😀", gap = "\r\n\r\n", tail = "#endnotes()\r\n";
   const at = raw.length + gap.length, source = raw + gap + tail;

@@ -407,60 +407,84 @@ try{
   {
     const prefix=draftA+'\n\n= 连续写作\n\n', before=prefix+'甲';
     const body=page.locator('.mode-write textarea.literal-input:not(.append-input)[data-source-from="'+prefix.length+'"]');
-    const append=page.locator('.mode-write textarea.append-input');
-    const compose=(type,data='')=>append.evaluate((node,{type,data})=>node.dispatchEvent(new CompositionEvent(type,{bubbles:true,data})),{type,data});
     const focusedAtEnd=text=>page.evaluate(text=>{
       const node=document.activeElement;
       return node?.matches('textarea.literal-input:not(.append-input)')&&!node.readOnly&&node.value===text
         &&node.selectionStart===text.length&&node.selectionEnd===text.length;
     },text);
-    for(const mode of ['append','enter','delayed']){
-      await sourceElement().press('Control+End');await page.keyboard.insertText(before.slice(draftA.length));
-      await expectSource(before);await viewMode('可视编辑');
-      if(mode==='enter'){
+    for(const [mode,tail] of [['append',''],['enter',''],['delayed',''],['section','\n\n= 第二节\n\n末段'],['enter','\n'],['enter','\r\n']]){
+      const enter=mode==='enter'||mode==='section', delayed=mode==='delayed'||mode==='section';
+      const append=page.locator(tail?'.mode-write textarea.paragraph-input':'.mode-write textarea.append-input');
+      const focusedSlot=()=>until(()=>append.evaluate((node,at)=>node===document.activeElement&&!node.readOnly
+        &&node.value===''&&Number(node.dataset.sourceFrom)===at&&Number(node.dataset.sourceTo)===at,head.length));
+      const compose=(type,data='')=>append.evaluate((node,{type,data})=>node.dispatchEvent(new CompositionEvent(type,{bubbles:true,data})),{type,data});
+      const gap=enter?'\n\n':'\r\n\r\n', head=before+gap, first=head+'乙';
+      await sourceElement().press('Control+End');
+      const fixture=before.slice(draftA.length)+tail;
+      // Chromium normalizes CRLF on insertText. Seed those exact fixture bytes
+      // in the source editor before switching to real visual input.
+      if(tail==='\r\n')await sourceElement().evaluate((node,insert)=>{
+        const view=node.cmTile.root.view;
+        view.dispatch({changes:{from:view.state.doc.length,insert}});
+      },fixture);
+      else await page.keyboard.insertText(fixture);
+      await expectSource(before+tail);await viewMode('可视编辑');
+      if(enter){
         await body.press('Control+End');await body.press('Enter');
-        await until(()=>append.evaluate(node=>node===document.activeElement));
+        await focusedSlot();
+        if(mode==='section'){
+          await quick('TEST-B');await page.locator('.document-tab.selected').filter({hasText:'TEST-B'}).waitFor();
+          await quick('TEST-A');await page.locator('.document-tab.selected').filter({hasText:'TEST-A'}).waitFor();
+          await focusedSlot();
+        }
       }else await append.click();
-      const gap=mode==='enter'?'\n\n':'\r\n\r\n', first=before+gap+'乙';
       let release,held;
       const gate=new Promise(resolve=>{release=resolve;});
       const hold=async route=>{
         if(route.request().postDataJSON().intent.kind!=='insertBlock')return route.continue();
         held=await route.fetch();await gate;await route.fulfill({response:held});
       };
-      if(mode==='delayed')await page.route('**/api/edit',hold);
+      if(delayed)await page.route('**/api/edit',hold);
       const edit=kind=>page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.kind===kind);
       const inserted=edit('insertBlock');
       try{
         await compose('compositionstart');await page.keyboard.insertText('乙');await compose('compositionend','乙');
-        if(mode==='delayed'){
+        if(delayed){
           await until(()=>held);await compose('compositionstart');await page.keyboard.insertText('丙');
         }
       }finally{release();}
       const response=await inserted, native=await response.json();
-      if(mode==='delayed')await page.unroute('**/api/edit',hold);
-      assert.equal(response.status(),200);assert.equal(native.source,first);
+      if(delayed)await page.unroute('**/api/edit',hold);
+      assert.equal(response.status(),200);assert.equal(native.source,first+tail);
+      assert.equal(response.request().postDataJSON().intent.at,Buffer.byteLength(enter?head:before));
       const joined=native.map.literalRegions.filter(r=>r.range.utf16From===prefix.length&&r.range.utf16To===first.length);
       assert.equal(joined.length,1);assert.equal(joined[0].text,'甲\n\n乙');assert.equal(joined[0].paragraphBreaks[0].raw,gap);
-      if(mode!=='delayed')await until(()=>focusedAtEnd('甲\n\n乙'));
+      if(!delayed)await until(()=>focusedAtEnd('甲\n\n乙'));
       else{
         await until(()=>append.evaluate((node,end)=>node===document.activeElement&&node.value==='乙丙'&&!node.readOnly&&Number(node.dataset.sourceTo)===end,first.length));
       }
       const continued=edit('replaceLiteral');
-      if(mode==='delayed')await compose('compositionend','丙');
+      if(delayed)await compose('compositionend','丙');
       else await page.keyboard.insertText('丙');
       const next=await continued;
       assert.deepEqual(next.request().postDataJSON().intent,{kind:'replaceLiteral',range:joined[0].range,text:'甲\n\n乙丙'});
-      assert.equal((await next.json()).source,first+'丙');
+      assert.equal((await next.json()).source,first+'丙'+tail);
       await until(()=>focusedAtEnd('甲\n\n乙丙'));
-      await viewMode('源码');await expectSource(first+'丙');
-      await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(first);
-      await page.keyboard.press('Control+z');await expectSource(mode==='enter'?before+gap:before);
-      if(mode==='enter'){await page.keyboard.press('Control+z');await expectSource(before);}
-      await page.keyboard.press('Control+z');await expectSource(draftA);
+      if(tail){
+        await page.keyboard.press('Control+z');await until(()=>focusedAtEnd('甲\n\n乙'));
+        await page.keyboard.press('Control+z');await focusedSlot();
+        await page.keyboard.press('Control+z');await until(()=>focusedAtEnd('甲'));
+        await viewMode('源码');await expectSource(before+tail);
+      }else{
+        await viewMode('源码');await expectSource(first+'丙');
+        await sourceElement().focus();await page.keyboard.press('Control+z');await expectSource(first);
+        await page.keyboard.press('Control+z');await expectSource(enter?head:before);
+        if(enter){await page.keyboard.press('Control+z');await expectSource(before);}
+      }
+      await sourceElement().press('Control+z');await expectSource(draftA);
       assert.equal(await readOwnedFile(a.path),originalA);
     }
-    pass('A new paragraph joins its preceding body. Repaint and a delayed reply during composition preserve the caret, continued typing and Undo.');
+    pass('Paragraphs before a section or final newline and at EOF preserve continued typing, tab focus, IME and Undo.');
   }
   {
     const before=draftA+'\n\n= 回写定位\n\n甲乙', start=before.lastIndexOf('甲乙');

@@ -2634,9 +2634,8 @@ function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups)
                 setUiAttr(input, "aria-label", uiMessage("shell.editParagraphText"));
                 input.dataset.nodeKey = node.key;
                 input.spellcheck = false;
-                doc.writing.bindLiteral(input, region);
                 writableCount++;
-                return input;
+                return doc.writing.renderLiteral(input, region);
             }
             if (doc.mode === "focus" && node.origin?.isMain) {
                 const span = el("span", "focus-text", text);

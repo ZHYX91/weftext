@@ -895,7 +895,7 @@ export class HostedEditor {
         const groups = writingMap ? groupWritingRenderNodes(projection.tree, writingMap, editor.source) : [];
         const grouped = new Map(groups.flatMap(group => group.memberKeys.map(key => [key, group] as const)));
         const empty = new Map((writingMap ? groupWritingEmptySlots(projection.tree, writingMap, editor.source) : []).map(slot => [slot.nodeKey, slot.region]));
-        const input = (label: UiText, region: Parameters<WritingController["bindLiteral"]>[1]) => { const el = node("textarea", "", "literal-input"); el.rows = 1; el.spellcheck = false; setUiAttr(el, "aria-label", label); writing.bindLiteral(el, region); return el; };
+        const input = (label: UiText, region: Parameters<WritingController["renderLiteral"]>[1]) => { const el = node("textarea", "", "literal-input"); el.rows = 1; el.spellcheck = false; setUiAttr(el, "aria-label", label); return writing.renderLiteral(el, region); };
         let personalHeadingOrdinal = 0;
         const draw = (item: RenderNode): Node => {
             const query = this.queries?.forNode(item);

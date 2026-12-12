@@ -446,10 +446,6 @@ function matchesLiteral(region: WritingLiteral, candidate: WritingLiteral): bool
         && candidate.range.utf16From === region.range.utf16From && candidate.range.utf16To === region.range.utf16To
         && candidate.range.raw === region.range.raw;
 }
-function hasLiteral(map: WritingMap, region: WritingLiteral, append: boolean): boolean {
-    return append ? !!map.bodyInsertion && matchesLiteral(region, bodyInsertionLiteral(map.bodyInsertion))
-        : map.literalRegions.some(item => matchesLiteral(region, item));
-}
 export function utf8Offset(source: string, utf16: number): number { return new TextEncoder().encode(source.slice(0, utf16)).length; }
 /** Match body_block_insertion on both sides, including a trailing endnotes call. */
 function bodyGaps(source: string, at: number) {
@@ -464,7 +460,8 @@ function bodyGaps(source: string, at: number) {
         }
         return newline.repeat(missing);
     };
-    return { prefix: gap(at - 1, -1), suffix: gap(at, 1) };
+    const after = source.slice(at);
+    return { prefix: gap(at - 1, -1), suffix: after === "\n" || after === "\r\n" ? "" : gap(at, 1) };
 }
 /** An appended paragraph can extend a native body literal across a Parbreak.
  * Require the exact original body, inserted bytes and native boundary. */
@@ -835,6 +832,9 @@ export class WritingController {
     private literalSlot?: WritingLiteral;
     // Only the most recent join can disambiguate Undo at a shared EOF.
     private lastJoin?: { before: string; slot: WritingLiteral; body: WritingLiteral };
+    // A confirmed Enter can end inside a native Parbreak. Keep its exact
+    // insertion point for remount and Undo, never the whole gap as writable.
+    private continuation?: { sourceHash: string; body: WritingLiteral; slot: WritingLiteral };
     private running: Promise<void> | null = null;
     private authorRevision = 0;
     private caretRevision = 0;
@@ -1066,6 +1066,12 @@ export class WritingController {
                 }
                 continue;
             }
+            if (binding.append && binding.region === this.continuation?.slot) {
+                binding.valid = false;
+                binding.input.readOnly = true;
+                this.bindings.delete(binding);
+                continue;
+            }
             if (binding.append && map.bodyInsertion?.writable) {
                 binding.region = bodyInsertionLiteral(map.bodyInsertion);
                 binding.valid = true;
@@ -1272,13 +1278,30 @@ export class WritingController {
             }
         }
     }
+    /** Check both official EOF and an Enter inside a root paragraph separator. */
+    private insertionAt(map: WritingMap, at: number): WritingLiteral | undefined {
+        const end = map.bodyInsertion;
+        if (!end?.writable) return;
+        if (end.from === at) return bodyInsertionLiteral(end);
+        const point = this.continuation;
+        if (point && point.sourceHash === map.sourceHash && point.slot.range.from === at && at < end.from
+            && map.literalRegions.some(region => matchesLiteral(point.body, region))
+            && map.bodyBlocks.some(block => block.kind === "paragraph" && block.range.to === point.body.range.to))
+            return point.slot;
+    }
+    private hasLiteral(map: WritingMap, region: WritingLiteral, append: boolean): boolean {
+        if (!append) return map.literalRegions.some(item => matchesLiteral(region, item));
+        const insertion = this.insertionAt(map, region.range.from);
+        return !!insertion && matchesLiteral(region, insertion);
+    }
     /** Stage native preedit without replacing its DOM or stealing composition. */
     stageLiteral(range: WritingRange, initialText: string, text: string, selection: SourceSelection = { from: text.length, to: text.length }, input?: HTMLTextAreaElement, append = false): void {
         if (this.closeFrozen) throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
         if (!this.active) {
             const basis = this.requireMap();
-            const insertion = basis.map.bodyInsertion;
-            const matches = append && insertion?.writable && insertion.utf16From === range.utf16From && insertion.raw === range.raw ? [bodyInsertionLiteral(insertion)] : basis.map.literalRegions.filter(region => region.range.writable && region.text === initialText && region.range.utf16From === range.utf16From && region.range.utf16To === range.utf16To && region.range.raw === range.raw);
+            const insertion = append && this.insertionAt(basis.map, range.from);
+            const matches = append ? insertion && matchesLiteral(bodyInsertionLiteral(range), insertion) ? [insertion] : []
+                : basis.map.literalRegions.filter(region => region.range.writable && region.text === initialText && region.range.utf16From === range.utf16From && region.range.utf16To === range.utf16To && region.range.raw === range.raw);
             if (matches.length !== 1 || !exactWritingRange(basis.source, range))
                 throw new UiError(uiMessage("writingState.uniqueNativeTextRangeMissing"));
             this.active = { basis, region: matches[0], text: initialText, acceptedText: initialText, selection, composing: null, commits: [], input, failure: null, append };
@@ -1458,28 +1481,43 @@ export class WritingController {
                 const acceptedCaret = !active.composing && active.commits.length <= 1 && active.text === submitted ? active.selection : caret;
                 // Enter at the end of a paragraph leaves its trailing break outside
                 // the new literal. Only the exact surviving prefix can own a selection.
-                const candidates = !next.length && active.region.role === "body" && submitted.endsWith("\n\n")
+                const prior = active.append && active.region === this.continuation?.slot ? this.continuation.body : undefined;
+                // Repeated Enter extends the same gap. Once a word is present,
+                // Typst collapses the preceding Parbreak to two visible LF.
+                const priorText = prior ? prior.text + (/^\n+$/.test(submitted)
+                    ? basis.source.slice(prior.range.utf16To, from).replaceAll("\r\n", "\n") : "\n\n") : "";
+                const candidates = !next.length && (active.region.role === "body" || prior) && submitted.endsWith("\n\n")
                     ? result.map.literalRegions.filter(region => region.range.writable && region.role === "body"
-                        && region.range.utf16From === from && region.range.utf16To < end
-                        && region.text + result.source.slice(region.range.utf16To, end).replaceAll("\r\n", "\n") === submitted
-                        && /^\n{2,}$/.test(submitted.slice(region.text.length)))
+                        && region.range.utf16From === (prior?.range.utf16From ?? from) && region.range.utf16To < end
+                        && region.text + result.source.slice(region.range.utf16To, end).replaceAll("\r\n", "\n") === priorText + submitted
+                        && /^\n{2,}$/.test((priorText + submitted).slice(region.text.length)))
                     : next;
                 let selected = result.selection, selectedSlot: WritingLiteral | undefined;
                 if (candidates.length === 1) {
                     const { range, text } = candidates[0];
-                    const start = literalSourceOffset(range.raw, text, prefix.length + acceptedCaret.from), stop = literalSourceOffset(range.raw, text, prefix.length + acceptedCaret.to);
+                    const offset = next.length ? prefix.length : priorText.length;
+                    const start = literalSourceOffset(range.raw, text, offset + acceptedCaret.from), stop = literalSourceOffset(range.raw, text, offset + acceptedCaret.to);
                     if (start != null && stop != null) {
                         selected = { from: range.utf16From + start, to: range.utf16From + stop };
                         selectedSlot = candidates[0];
                     }
                 }
                 const slot = result.map.bodyInsertion;
+                let continuation: typeof this.continuation;
                 if (!next.length && (active.region.role === "body" || active.append && (!submitted || submitted.endsWith("\n\n")))
                     && acceptedCaret.from === submitted.length && acceptedCaret.to === submitted.length
-                    && selected.from === end && selected.to === end && slot?.writable
-                    && slot.utf16From === end && slot.utf16To === end && exactWritingRange(result.source, slot))
-                    selectedSlot = bodyInsertionLiteral(slot);
+                    && selected.from === end && selected.to === end && slot?.writable && exactWritingRange(result.source, slot)) {
+                    if (slot.utf16From === end && slot.utf16To === end)
+                        selectedSlot = bodyInsertionLiteral(slot);
+                    else if (slot.utf16From > end && candidates.length === 1
+                        && result.map.bodyBlocks.some(block => block.kind === "paragraph" && block.range.to === candidates[0].range.to)
+                        && /^\r?\n(?:\r?\n|$)/.test(result.source.slice(end))) {
+                        selectedSlot = bodyInsertionLiteral(writingRange(result.source, end, end));
+                        continuation = { sourceHash: result.map.sourceHash, body: candidates[0], slot: selectedSlot };
+                    }
+                }
                 this.apply(basis, result, composition ? "input.compose" : "input.type", composition, selected, personalText);
+                if (continuation) this.continuation = continuation;
                 if (joined) this.lastJoin = { before: basis.source, slot: active.region, body: joined };
                 active.failure = null;
                 this.selectionUnproven = !selectedSlot;
@@ -1563,6 +1601,21 @@ export class WritingController {
         // cannot proceed until the newer composition has settled too.
         if (this.active?.composing)
             await this.deferUntilCompositionEnds(() => this.flush());
+    }
+    /** Keep an empty continuation beside its body in both local and hosted projections. */
+    renderLiteral(input: HTMLTextAreaElement, region: WritingLiteral): Node {
+        this.bindLiteral(input, region);
+        const point = this.continuation;
+        if (!point || !matchesLiteral(point.body, region) || this.insertionAt(this.requireMap().map, point.slot.range.from) !== point.slot)
+            return input;
+        const next = document.createElement("textarea");
+        next.className = "literal-input paragraph-input";
+        next.rows = 1;
+        setUiAttr(next, "aria-label", uiMessage("shell.newParagraphInput"));
+        this.bindLiteral(next, point.slot, true);
+        const pair = document.createDocumentFragment();
+        pair.append(input, next);
+        return pair;
     }
     /** Native text input: multiline typing, source selection, shared undo, IME. */
     bindLiteral(input: HTMLTextAreaElement, region: WritingLiteral, append = false): () => void {
@@ -1768,10 +1821,10 @@ export class WritingController {
                 || !map || !this.isSnapshotCurrent(snapshot) || !exactWritingRange(snapshot.source, range)
                 || now.from !== selected.from || now.to !== selected.to)
                 return;
-            if (!hasLiteral(map, region, binding.append))
+            if (!this.hasLiteral(map, region, binding.append))
                 return;
             if (!slot && typeof schedule === "function") {
-                const insertion = map.bodyInsertion;
+                const insertion = this.insertionAt(map, utf8Offset(snapshot.source, selected.from))?.range;
                 const contains = (item: WritingRange) => item.writable && item.utf16From <= selected.from && item.utf16To >= selected.to;
                 const count = map.literalRegions.filter(item => contains(item.range)).length;
                 if (count + (insertion && contains(insertion) ? 1 : 0) !== 1)
@@ -1833,7 +1886,7 @@ export class WritingController {
     isBodyInsertionSelection(range: WritingRange): boolean {
         const selected = this.appendSelection;
         if (!selected && (typeof this.focusSelection !== "function" || range.from !== range.to)) return false;
-        const { map, source } = this.requireMap(), slot = map.bodyInsertion;
+        const { map, source } = this.requireMap(), slot = this.insertionAt(map, range.from)?.range;
         if (!selected) {
             // The ribbon can be used before the view binds a textarea, or a
             // later focus can cancel its callback. Recheck the retained field
@@ -1842,7 +1895,7 @@ export class WritingController {
             if (origin) {
                 const append = origin.role === "bodyInsertion";
                 if (origin.range.from > range.from || origin.range.to < range.to
-                    || !exactWritingRange(source, origin.range) || !hasLiteral(map, origin, append))
+                    || !exactWritingRange(source, origin.range) || !this.hasLiteral(map, origin, append))
                     throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
                 return append;
             }

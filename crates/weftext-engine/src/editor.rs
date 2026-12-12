@@ -909,7 +909,9 @@ fn body_block_insertion(
             .count(),
     );
     let suffix = gap(
-        after.is_empty(),
+        // A final line ending belongs to the file. Only following
+        // content needs a paragraph separator after the inserted block.
+        matches!(after, "" | "\n" | "\r\n"),
         after
             .chars()
             .filter(|c| *c != '\r')

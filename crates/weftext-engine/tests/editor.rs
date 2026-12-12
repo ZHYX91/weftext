@@ -445,6 +445,27 @@ fn adding_native_title_preserves_root_and_query_metadata_certification() {
 }
 
 #[test]
+fn resume_paragraph_before_final_newline_or_following_heading() {
+    for tail in [
+        "\n",
+        "\r\n",
+        "\n\n= 第二节\n\n乙",
+        "\r\n\r\n= 第二节\r\n\r\n乙",
+    ] {
+        let before = "甲\n\n";
+        let source = format!("{before}{tail}");
+        let out = apply(
+            &source,
+            EditIntent::InsertBlock {
+                at: before.len(),
+                block: BlockInsert::Paragraph { text: "丙".into() },
+            },
+        );
+        assert_eq!(out.source, format!("{before}丙{tail}"));
+    }
+}
+
+#[test]
 fn ordinary_paragraph_runs_have_official_break_proofs_and_preserve_edge_trivia() {
     let source = "= 标题\n\n第一段\n\n第二段\n\n#table(columns:1,[cell])";
     let map = inspect_editor(source);
