@@ -326,6 +326,8 @@ export class HostedEditor {
         if (saved) this.retained.set(resource, saved);
     }
     selectSourceRange(from: number, to: number): void {
+        const blocked = this.writing?.sourceJumpBlocked;
+        if (blocked) throw new UiError(blocked);
         if (!this.editor || this.writing?.state.composing || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || to > this.value.length || !sourceBoundary(this.value, from) || !sourceBoundary(this.value, to))
             throw new UiError(uiMessage("hostedEditor.sourceOccurrenceExactRangeMissing"));
         this.restoredView = undefined;
@@ -788,6 +790,8 @@ export class HostedEditor {
     private reveal(origin: Origin | WritingRange): void {
         if (!this.editor || !this.writing || !this.current() || this.mode === "read")
             return;
+        const blocked = this.writing.sourceJumpBlocked;
+        if (blocked) { this.error(new UiError(blocked)); return; }
         const construct = this.writing.map?.structures.filter(s => s.range.utf16From <= origin.utf16From && s.range.utf16To >= origin.utf16To).sort((a, b) => (a.range.to - a.range.from) - (b.range.to - b.range.from))[0]?.range ?? origin;
         if (this.mode === "focus") {
             if (!this.editor.reveal({ from: construct.utf16From, to: construct.utf16To, raw: construct.raw }))

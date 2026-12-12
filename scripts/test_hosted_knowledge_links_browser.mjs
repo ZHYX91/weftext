@@ -603,6 +603,9 @@ async function checkVisualNavigation(target) {
   await sourceIdle(target);
   await workspaceMode(target,'V04 可视写作');
   const outlineEdit = await holdWrite('大纲正文');
+  await target.getByRole('button',{name:'打开源码编辑',exact:true}).first().click();
+  await target.locator('#status').filter({hasText:'正在更新可编辑的内容'}).waitFor();
+  assert.ok(await paragraph.evaluate(node=>document.activeElement===node && node.value.endsWith('大纲正文')));
   const scan = response(target,r => r.url().endsWith('/api/hosted/knowledge-links/read'));
   await workspaceCommand(target,'view','大纲／标题结构');
   await release(outlineEdit,target);

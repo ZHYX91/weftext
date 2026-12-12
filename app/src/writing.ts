@@ -874,6 +874,13 @@ export class WritingController {
     get map(): WritingMap | null { return this.currentMap()?.map ?? null; }
     get state(): WritingState { return { pending: !!this.active && pendingLiteral(this.active), busy: !!this.running, composing: this.host.editor.composing || !!this.active?.composing, error: this.failure ? errorUiText(this.failure) : this.active?.failure ? errorUiText(this.active.failure) : null, mapCurrent: !!this.currentMap() }; }
     get pendingText(): string | null { return this.state.pending ? this.active!.text : null; }
+    // A direct source jump uses offsets from the current preview. Its writer
+    // must stay mounted until the input and those offsets agree.
+    get sourceJumpBlocked(): UiText | null {
+        const { composing, pending, busy, error } = this.state;
+        if (composing) return uiMessage("writingState.compositionPendingTextRetained");
+        return pending || busy ? error ?? uiMessage("writingState.waitCurrentNativeMap") : null;
+    }
     get activeRange(): WritingRange | null { return this.active?.region.range ?? null; }
     get sourceSelection(): SourceSelection { return this.host.editor.selection; }
     captureLiteralLocation(): () => boolean {

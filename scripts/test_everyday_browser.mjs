@@ -173,6 +173,9 @@ try{
     await visualInput.press('Shift+End');
     assert.equal(await visualInput.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),'新甲#乙#丙');
     await until(()=>receivedEdit);
+    await page.getByRole('button',{name:'打开源码编辑',exact:true}).first().click();
+    await page.locator('.toast').filter({hasText:'正在更新可编辑的内容'}).waitFor();
+    assert.ok(await visualInput.evaluate(node=>document.activeElement===node && node.value.includes('新甲#乙#丙')));
     await click('链接',insertPanel);
     assert.equal(await linkDialog.count(),0);
   }finally{releaseEdit();}

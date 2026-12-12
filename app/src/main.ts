@@ -965,6 +965,8 @@ const workspaceTools = new WorkspaceTools({
         } finally { openedSessions.retireUnowned(returned.sessionId, opened.sessionId); }
     }),
     selectSource: (from, to) => {
+        const blocked = current?.writing.sourceJumpBlocked;
+        if (blocked) { toast(blocked); return; }
         if (current && Number.isSafeInteger(from) && Number.isSafeInteger(to)
             && from >= 0 && to >= from && to <= current.session.source.length && dock.dismissDrawer()) {
             current.mode = "source";
@@ -3135,6 +3137,8 @@ async function revealLibrarySearchHit(range: LibrarySearchRange | undefined, mod
 function revealSource(origin: Origin): void {
     if (!current || !origin.isMain || !current.session.projectionCurrent)
         return;
+    const blocked = current.writing.sourceJumpBlocked;
+    if (blocked) { toast(blocked); return; }
     current.queries.closeExpansion();
     if (current.mode !== "focus")
         current.mode = "source";
