@@ -28,8 +28,8 @@ import pyatspi
 INSTALLED_COMMAND = Path("/usr/bin/weftext-gtk-viewer")
 MARKER = " WEF_GTK_DRAFT_582419"
 EDITOR_NAMES = {"Typst source editor", "Typst 源码编辑器"}
-PREVIEW_READY = {"Draft preview updated", "草稿预览已更新"}
-SAVE_COMPLETE = {"Saved", "已保存"}
+PREVIEW_READY = {"zh-CN": "草稿预览已更新", "en-US": "Draft preview updated"}
+SAVE_COMPLETE = {"zh-CN": "已保存", "en-US": "Saved"}
 LOCALE_LABELS = {"zh-CN": "界面语言", "en-US": "Interface language"}
 TIMEOUT = 30
 
@@ -101,17 +101,19 @@ def locale_preference(profile):
     return record["revision"], record["preferences"]["uiLocale"]
 
 
-def status_visible(pid, labels):
-    for node in descendants(pid):
-        if not visible(node):
-            continue
-        if node.name in labels:
-            return True
-        if "Text" in node.get_interfaces():
-            text = node.queryText()
-            if 0 < text.characterCount <= 64 and text.getText(0, text.characterCount) in labels:
-                return True
-    return False
+def author_status_ready(pid, locale, saved):
+    # Read the two independent status regions in the same pass. Neither
+    # document content nor a stale status in the previous language qualifies.
+    nodes = descendants(pid)
+    def matches(region, expected):
+        containers = [node for node in nodes if node.getRole() == region and visible(node)]
+        if len(containers) != 1:
+            return False
+        statuses = [node for node in walk(containers[0])
+                    if node.getRole() == pyatspi.ROLE_STATUS_BAR and visible(node) and node.name == expected]
+        return len(statuses) == 1
+    return (matches(pyatspi.ROLE_FOOTER, PREVIEW_READY[locale])
+            and (not saved or matches(pyatspi.ROLE_HEADER, SAVE_COMPLETE[locale])))
 
 
 def tree_diagnostic(path):
@@ -332,8 +334,9 @@ def main():
                         if managed:
                             xdotool("key", "--clearmodifiers", "ctrl+s")
                             wait_for(lambda: checksum(note) == edited_digest, "Save did not write exact source bytes")
-                            wait_for(lambda: status_visible(app.pid, SAVE_COMPLETE), "original Save did not reach the UI")
-                    wait_for(lambda: status_visible(app.pid, PREVIEW_READY), f"{case}: current draft preview not ready")
+                    active_locale = changed_locale[1] if case == "edit" else expected_locale[1]
+                    wait_for(lambda: author_status_ready(app.pid, active_locale, managed),
+                             f"{case}: current preview or managed Save status not confirmed in {active_locale}")
                 finally:
                     if not snapshot.exists():
                         tree_diagnostic(snapshot)

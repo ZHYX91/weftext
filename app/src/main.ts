@@ -1870,6 +1870,15 @@ const statusRight = el("div", "status-right");
 const statusMode = button("", () => { ribbon.select("view", true); ribbon.setCollapsed(false); }, "status-mode");
 setUiAttr(statusMode, "aria-label", uiMessage("shell.documentView"));
 statusbar.append(statusLeft, statusMode, statusRight, workPanel.statusButton);
+function previewStatus(text: UiText, className = ""): HTMLSpanElement {
+    const label = el("span", className, text);
+    if (linuxControlledAuthor) {
+        // WebKit otherwise flattens the preview into the footer's character count and note type.
+        label.setAttribute("role", "status");
+        setUiAttr(label, "aria-label", text);
+    }
+    return label;
+}
 function renderStatus(): void {
     statusLeft.replaceChildren();
     statusRight.replaceChildren();
@@ -1889,19 +1898,19 @@ function renderStatus(): void {
     left.append(el("span", "", displayMessage("shell.characterCount", { p0: uiDisplayParameter(chars.toLocaleString()) })), el("span", "status-kind", session.opened.nodeId ? uiMessage("shell.libraryNote") : uiMessage("shell.ordinaryTypstFile")));
     const right = statusRight;
     if (doc.writing.state.pending || doc.writing.state.busy)
-        right.append(el("span", "pending-label", doc.writing.state.busy ? uiMessage("shell.textUpdating") : uiMessage("shell.textSyncingToDraft")));
+        right.append(previewStatus(doc.writing.state.busy ? uiMessage("shell.textUpdating") : uiMessage("shell.textSyncingToDraft"), "pending-label"));
     else if (!sourceConsumersAvailable(doc))
-        right.append(el("span", "pending-label", doc.sourceRefreshing ? uiMessage("shell.checkingSyncResult") : uiMessage("shell.previewAnnotationsAwaitComparison")));
+        right.append(previewStatus(doc.sourceRefreshing ? uiMessage("shell.checkingSyncResult") : uiMessage("shell.previewAnnotationsAwaitComparison"), "pending-label"));
     else if (doc.rendering)
-        right.append(el("span", "pending-label", uiMessage("shell.previewUpdating")));
+        right.append(previewStatus(uiMessage("shell.previewUpdating"), "pending-label"));
     else if (session.error && !session.projectionCurrent)
-        right.append(el("span", "error-label", session.error));
+        right.append(previewStatus(session.error, "error-label"));
     else if (!session.projectionCurrent)
-        right.append(el("span", "pending-label", uiMessage("shell.previewUpdating")));
+        right.append(previewStatus(uiMessage("shell.previewUpdating"), "pending-label"));
     else if (session.projection?.ok)
-        right.append(icon("check"), el("span", "", uiMessage("shell.draftPreviewUpdated")));
+        right.append(icon("check"), previewStatus(uiMessage("shell.draftPreviewUpdated")));
     else
-        right.append(icon("alert"), el("span", "", uiMessage("shell.previewErrorSourceRetained")));
+        right.append(icon("alert"), previewStatus(uiMessage("shell.previewErrorSourceRetained")));
     if (doc.draftFailure)
         right.append(el("span", "error-label", displayMessage("shell.recoveryDraftNotWritten", { p0: uiDisplayParameter(doc.draftFailure) })));
     else if (!boundedNativeAuthor && session.dirty && session.lastDraftSource === session.source)

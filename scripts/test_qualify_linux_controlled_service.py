@@ -4,8 +4,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
+import sys
 import tarfile
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +16,43 @@ import qualify_linux_controlled_service as qualification
 
 
 class ControlledQualification(unittest.TestCase):
+    def test_gtk_author_requires_current_visible_preview_and_separate_managed_save(self):
+        driver = Path(__file__).resolve().parents[1] / "platforms/linux/desktop/qualify_author.py"
+        roles = SimpleNamespace(ROLE_HEADER="header", ROLE_FOOTER="footer", ROLE_STATUS_BAR="status bar")
+        with patch.dict(sys.modules, pyatspi=roles):
+            ready = runpy.run_path(str(driver))["author_status_ready"]
+
+        class Node(list):
+            def __init__(self, role, name="", *children):
+                super().__init__(children)
+                self.role, self.name, self.visible = role, name, True
+
+            def getRole(self):
+                return self.role
+
+        save = Node("status bar", "Saved")
+        preview = Node("status bar", "Draft preview updated")
+        header = Node("header", "", save)
+        footer = Node("footer", "52 Library note", preview)
+        body = Node("section", "Draft preview updated", Node("status bar", "Saved"))
+        with patch.dict(ready.__globals__, descendants=lambda pid: [header, body, footer],
+                        visible=lambda node: node.visible):
+            self.assertTrue(ready(123, "en-US", True))
+            self.assertFalse(ready(123, "zh-CN", True))
+            save.name = "Saving"
+            self.assertFalse(ready(123, "en-US", True))
+            self.assertTrue(ready(123, "en-US", False))
+            save.name = "已保存"
+            preview.name = "草稿预览已更新"
+            self.assertTrue(ready(123, "zh-CN", True))
+            preview.visible = False
+            self.assertFalse(ready(123, "zh-CN", True))
+            preview.visible = True
+            footer.clear()
+            self.assertFalse(ready(123, "en-US", False))
+            footer.extend([preview, preview])
+            self.assertFalse(ready(123, "zh-CN", True))
+
     def test_editor_draft_keeps_the_query_in_the_original_native_header(self):
         header = b'#metadata((types: ())) <weftext>'
         before_import = b"\n\n"
