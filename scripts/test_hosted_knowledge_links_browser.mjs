@@ -507,10 +507,10 @@ async function checkVisualNavigation(target) {
   const original = (await editorState(target)).source;
   const paragraph = target.getByRole('textbox',{name:'编辑段落文字',exact:true}).first();
   const link = target.locator(`#source .hosted-flow a[title="${fixture.refs.Other}#%E7%AB%A0"] + button`).first();
-  const holdWrite = async text => {
+  const holdWrite = async (text, atStart = false) => {
     const edit = held('**/api/hosted/editor/edit');
     await target.route(edit.pattern,edit.handler);
-    await paragraph.press('ControlOrMeta+End');
+    await paragraph.press(atStart ? 'ControlOrMeta+Home' : 'ControlOrMeta+End');
     await target.keyboard.insertText(text);
     assert.ok((await edit.observed).body.source.includes(text));
     return edit;
@@ -540,39 +540,66 @@ async function checkVisualNavigation(target) {
   await sourceIdle(target);
   await workspaceMode(target,'V04 可视写作');
   const other = target.locator('#documents').getByRole('button',{name:'Other',exact:true});
-  const first = await holdWrite('第一笔');
-  const {request,body} = await first.observed;
-  const accepted = body.source;
-  await target.keyboard.insertText('第二笔');
-  const second = response(target,r => r.url().endsWith('/api/hosted/editor/edit') &&
-    r.request().postDataJSON()?.sessionId === request.sessionId && r.request().postDataJSON()?.source === accepted);
-  // Let the real writer render its last input before the switch retires it.
-  const opening = held('**/api/hosted/open',{before:true,predicate:r=>r.postDataJSON()?.resource==='Other'});
-  await target.route(opening.pattern,opening.handler);
-  const settled = response(target,r => r.url().endsWith('/api/hosted/editor/render') && r.status() === 200 &&
-    r.request().postDataJSON()?.sessionId === request.sessionId && r.request().postDataJSON()?.source.includes('第一笔第二笔'));
+  for (const separated of [false,true]) {
+    const text = await paragraph.inputValue();
+    assert.ok(text.includes(' '));
+    const first = await holdWrite('第一笔',separated);
+    const {request,body} = await first.observed;
+    const accepted = body.source;
+    if (separated) await paragraph.press('ControlOrMeta+End');
+    await target.keyboard.insertText('第二笔');
+    const expected = separated ? '第一笔'+text+'第二笔' : text+'第一笔第二笔';
+    const recovery = (await draft('Shared',target)).source;
+    if (separated) assert.ok(recovery.includes(expected.replaceAll(' ','\\u{20}')));
+    const second = response(target,r => r.url().endsWith('/api/hosted/editor/edit') &&
+      r.request().postDataJSON()?.sessionId === request.sessionId && r.request().postDataJSON()?.source === accepted);
+    // Let the real writer render its last input before the switch retires it.
+    const opening = held('**/api/hosted/open',{before:true,predicate:r=>r.postDataJSON()?.resource==='Other'});
+    await target.route(opening.pattern,opening.handler);
+    const settled = response(target,r => r.url().endsWith('/api/hosted/editor/render') && r.status() === 200 &&
+      r.request().postDataJSON()?.sessionId === request.sessionId && r.request().postDataJSON()?.source.includes(expected));
+    await other.click();
+    assert.ok(await other.isDisabled());
+    await release(first,target);
+    const reply = await second;
+    assert.equal(reply.status(),200);
+    const combined = (await reply.json()).source;
+    assert.equal(combined,original.replace(text,expected));
+    assert.equal(combined===recovery,!separated);
+    await opening.observed;
+    assert.equal((await (await settled).json()).source,combined);
+    await release(opening,target);
+    await target.waitForFunction(() => !document.querySelector('#reopen').disabled);
+    assert.equal(await target.locator('#title').textContent(),'Other','one click must settle both edits made before the switch');
+    await sourceIdle(target);
+    await author('Shared',target);
+    assert.equal((await editorState(target)).source,combined);
+    // Adjacent typing may share one CodeMirror history group.
+    await editor.press('ControlOrMeta+z');
+    if ((await editorState(target)).source === accepted) await editor.press('ControlOrMeta+z');
+    await waitSource(original,'Shared',target);
+    await sourceIdle(target);
+    await workspaceMode(target,'V04 可视写作');
+  }
+  await passed('One direct V04 switch settles adjacent and separated pre-click edits, retaining native spaces and Undo on return');
+  const aba = await holdWrite('原位校验');
+  const prior = (await aba.observed).body.source;
   await other.click();
   assert.ok(await other.isDisabled());
-  await release(first,target);
-  const reply = await second;
-  assert.equal(reply.status(),200);
-  const combined = (await reply.json()).source;
-  assert.ok(combined.includes('第一笔第二笔'));
-  await opening.observed;
-  assert.equal((await (await settled).json()).source,combined);
-  await release(opening,target);
+  await paragraph.press('ControlOrMeta+End');
+  await target.keyboard.insertText('改');
+  await target.keyboard.press('Backspace');
+  assert.equal((await draft('Shared',target)).source,prior);
+  await release(aba,target);
   await target.waitForFunction(() => !document.querySelector('#reopen').disabled);
-  assert.equal(await target.locator('#title').textContent(),'Other','one click must settle both edits made before the switch');
-  await sourceIdle(target);
-  await author('Shared',target);
-  assert.equal((await editorState(target)).source,combined);
-  // Adjacent typing may share one CodeMirror history group.
+  assert.equal(await target.locator('#title').textContent(),'Shared');
+  await workspaceMode(target,'V01 源码');
+  assert.equal((await editorState(target)).source,prior);
   await editor.press('ControlOrMeta+z');
-  if ((await editorState(target)).source === accepted) await editor.press('ControlOrMeta+z');
   await waitSource(original,'Shared',target);
   await sourceIdle(target);
   await workspaceMode(target,'V04 可视写作');
-  await passed('One direct V04 switch settles both pre-click edits and retains their exact source and Undo on return');
+  await passed('Later V04 input cancels the pending switch even when deleting it restores the exact pre-click draft');
   for (const kind of ['文档','正文','查询']) {
     const trigger = kind === '文档' ? other : kind === '正文' ? link : await queryOpenButton(target);
     const text = kind + '待回写';

@@ -597,6 +597,9 @@ test("tab return schedules only the original field when the heading and new para
       const expected = editor.selection;
       const scheduled: (() => void)[] = [];
       controller.restoreNavigationFocus(focus => scheduled.push(focus));
+      // A link command may open before the pending projection ever mounts.
+      await controller.prepareCommand();
+      assert.equal(controller.isBodyInsertionSelection(controller.selectionRange({ allowCaret: true })), slot === "append");
       const restored = bind(), target = slot === "append" ? restored.append : restored.heading;
       assert.equal(scheduled.length, 1, slot);
       scheduled[0]();
@@ -607,6 +610,35 @@ test("tab return schedules only the original field when the heading and new para
       assert.equal(controller.isBodyInsertionSelection(controller.selectionRange({ allowCaret: true })), slot === "append");
     } finally { controller.dispose(); fixture.restore(); }
   }
+});
+
+test("a link opened before navigation focus rejects a changed or ambiguous field at the same EOF", async () => {
+  const source = "= 标题", fixture = textareaFixture(), { controller, editor } = harness(source);
+  const current = map(source, 2), end = current.bodyInsertion!;
+  const isAppend = () => controller.isBodyInsertionSelection(controller.selectionRange({ allowCaret: true }));
+  const error = { message: uiTextValue(message("writingState.selectionSourceUnproven")) };
+  try {
+    controller.installMap(current, source, 0);
+    const append = fixture.input();
+    controller.bindLiteral(append, { range: end, text: "", role: "bodyInsertion", paragraphBreaks: [] }, true);
+    append.focus(); controller.detachSettledInputs(); controller.restoreNavigationFocus();
+    await controller.prepareCommand();
+    controller.installMap({ ...current, bodyInsertion: null }, source, 0);
+    assert.throws(isAppend, error);
+    controller.installMap(current, source, 0);
+    assert.equal(isAppend(), true);
+    const heading = fixture.input();
+    controller.bindLiteral(heading, current.literalRegions[0]);
+    heading.setSelectionRange(2, 2); heading.focus(); controller.detachSettledInputs(); controller.restoreNavigationFocus();
+    assert.equal(isAppend(), false);
+    controller.installMap({ ...current, literalRegions: [] }, source, 0);
+    assert.throws(isAppend, error);
+    controller.installMap(current, source, 0);
+    editor.select(source.length, source.length); controller.restoreNavigationFocus();
+    assert.throws(isAppend, error);
+    controller.installMap({ ...current, literalRegions: [] }, source, 0);
+    assert.equal(isAppend(), true);
+  } finally { controller.dispose(); fixture.restore(); }
 });
 
 test("a stale or unproven navigation target never takes focus at a shared offset", () => {

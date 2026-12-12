@@ -304,7 +304,7 @@ try{
   }
   {
     const append=page.locator('.mode-write textarea.append-input');
-    for(const [tail,kind] of [['= 标题','direct'],['- 事项','tab'],['= 行内标题','inline']]){
+    for(const [tail,kind] of [['= 标题','direct'],['- 事项','tab'],['= 返回标题','tree'],['= 行内标题','inline']]){
       const before=draftA+'\n\n'+tail;
       await sourceElement().press('Control+End');await page.keyboard.insertText('\n\n'+tail);
       await expectSource(before);
@@ -321,6 +321,19 @@ try{
         const earlier=page.locator('.mode-write textarea.literal-input:not(.append-input)[data-source-to="'+before.length+'"]');
         await earlier.press('Control+End');
         assert.equal(await earlier.evaluate(node=>node.selectionStart===node.value.length),true);
+      }
+      if(kind==='tree'||kind==='inline'){
+        await quick('TEST-B');await expectSource(originalB);
+        if(kind==='tree')await page.locator('.file-tree .tree-row').filter({has:page.locator('.tree-name',{hasText:'TEST-A'})}).click();
+        else await quick('TEST-A');
+        await page.locator('.document-tab.selected').filter({hasText:'TEST-A'}).waitFor();
+        await append.waitFor();
+        await until(()=>append.evaluate((node,inline)=>{
+          const current=document.activeElement;
+          return inline?current?.matches('textarea.literal-input:not(.append-input)')&&current.dataset.sourceTo===node.dataset.sourceFrom
+            &&current.selectionStart===current.value.length&&current.selectionEnd===current.value.length:current===node;
+        },kind==='inline'));
+        await ribbonTab('插入');
       }
       await click('链接',panel);
       assert.equal(await display.inputValue(),'');

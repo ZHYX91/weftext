@@ -81,15 +81,17 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             ? host.captureVisualSwitch() : undefined;
         await source.flush();
         const captured = nodeAudience();
-        // A visible proposal may settle in multiple patches. Require its exact
-        // source and identity, and reject new input or a competing navigation.
+        // Recovery encodes one diff. Separate native edits may preserve raw
+        // spaces between them. Only the same writer and input revision may
+        // advance to that settled source; later checks use its exact bytes.
         if (directVisualSwitch && !directVisualSwitch()) return;
-        if (!sameHostedNodeAudience(before, captured) && !(directVisualSwitch && source.viewMode === "write"
+        const settled = directVisualSwitch && source.viewMode === "write"
             && !source.pausedSession && source.authorInputId !== inputId
-            && captured.serial > before.serial
-            && sameHostedNodeAudience({ ...before, serial: captured.serial, navigation: captured.navigation }, captured)))
-            return;
-        const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience()) && (!navigation || navigation.current());
+            && captured.serial > before.serial;
+        const expected = settled ? { ...before, source: captured.source, serial: captured.serial, navigation: captured.navigation } : before;
+        if (!sameHostedNodeAudience(expected, captured)) return;
+        const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience())
+            && (!directVisualSwitch || directVisualSwitch()) && (!navigation || navigation.current());
         const sameIdentity = () => sessionAudienceCurrent(captured);
         const authority = async () => {
             if (!sameIdentity())

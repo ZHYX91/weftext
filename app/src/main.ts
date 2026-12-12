@@ -1439,6 +1439,8 @@ function resolveNavigation(attempt: NavigationAttempt, opened: OpenedDocument, c
         },
         select: existing => {
             current = existing;
+            if (existing.mode === "write")
+                restoreVisualCaret(existing);
             activeSourceOrigin = null;
             renderContent();
             renderSidebar();

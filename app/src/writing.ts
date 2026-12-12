@@ -415,6 +415,16 @@ interface InputBinding {
 function bodyInsertionLiteral(range: WritingRange): WritingLiteral {
     return { range, text: "", role: "bodyInsertion", paragraphBreaks: [] };
 }
+function matchesLiteral(region: WritingLiteral, candidate: WritingLiteral): boolean {
+    return candidate.range.writable && candidate.role === region.role && candidate.text === region.text
+        && candidate.range.from === region.range.from && candidate.range.to === region.range.to
+        && candidate.range.utf16From === region.range.utf16From && candidate.range.utf16To === region.range.utf16To
+        && candidate.range.raw === region.range.raw;
+}
+function hasLiteral(map: WritingMap, region: WritingLiteral, append: boolean): boolean {
+    return append ? !!map.bodyInsertion && matchesLiteral(region, bodyInsertionLiteral(map.bodyInsertion))
+        : map.literalRegions.some(item => matchesLiteral(region, item));
+}
 export function utf8Offset(source: string, utf16: number): number { return new TextEncoder().encode(source.slice(0, utf16)).length; }
 /** Match body_block_insertion on both sides, including a trailing endnotes call. */
 function bodyGaps(source: string, at: number) {
@@ -1604,10 +1614,7 @@ export class WritingController {
         // Filter before scheduling. The local host queues every callback,
         // whereas the hosted view retains only the last callback.
         const slot = this.literalSlot;
-        const matches = (candidate: WritingLiteral) => candidate.range.writable
-            && candidate.role === region.role && candidate.text === region.text
-            && candidate.range.from === range.from && candidate.range.to === range.to && candidate.range.raw === range.raw;
-        if (slot && !matches(slot))
+        if (slot && !matchesLiteral(region, slot))
             return;
         const from = literalTextOffset(range.raw, region.text, selected.from - range.utf16From);
         const to = literalTextOffset(range.raw, region.text, selected.to - range.utf16From);
@@ -1621,10 +1628,10 @@ export class WritingController {
                 || !map || !this.isSnapshotCurrent(snapshot) || !exactWritingRange(snapshot.source, range)
                 || now.from !== selected.from || now.to !== selected.to)
                 return;
-            const insertion = map.bodyInsertion;
-            if (binding.append ? !insertion || !matches(bodyInsertionLiteral(insertion)) : !map.literalRegions.some(matches))
+            if (!hasLiteral(map, region, binding.append))
                 return;
             if (!slot && typeof schedule === "function") {
+                const insertion = map.bodyInsertion;
                 const contains = (item: WritingRange) => item.writable && item.utf16From <= selected.from && item.utf16To >= selected.to;
                 const count = map.literalRegions.filter(item => contains(item.range)).length;
                 if (count + (insertion && contains(insertion) ? 1 : 0) !== 1)
@@ -1685,8 +1692,26 @@ export class WritingController {
     }
     isBodyInsertionSelection(range: WritingRange): boolean {
         const selected = this.appendSelection;
-        if (!selected) return false;
-        const slot = this.requireMap().map.bodyInsertion;
+        if (!selected && (typeof this.focusSelection !== "function" || range.from !== range.to)) return false;
+        const { map, source } = this.requireMap(), slot = map.bodyInsertion;
+        if (!selected) {
+            // The ribbon can be used before the view binds a textarea, or a
+            // later focus can cancel its callback. Recheck the retained field
+            // against the current map instead of inferring it from EOF.
+            const origin = this.literalSlot;
+            if (origin) {
+                const append = origin.role === "bodyInsertion";
+                if (origin.range.from > range.from || origin.range.to < range.to
+                    || !exactWritingRange(source, origin.range) || !hasLiteral(map, origin, append))
+                    throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
+                return append;
+            }
+            if (!slot?.writable || slot.from !== range.from) return false;
+            if (slot.to !== range.to || !exactWritingRange(source, slot)
+                || map.literalRegions.some(item => item.range.writable && item.range.from <= range.from && item.range.to >= range.to))
+                throw new UiError(uiMessage("writingState.selectionSourceUnproven"));
+            return true;
+        }
         if (!this.isSnapshotCurrent(selected.snapshot) || !slot?.writable || slot.from !== selected.at
             || range.from !== selected.at || range.to !== selected.at)
             throw new UiError(uiMessage("writingState.selectionSourceUnproven"));

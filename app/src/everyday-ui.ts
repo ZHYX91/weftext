@@ -22,8 +22,18 @@ export function openEverydayMenu(
     const list = document.createElement("div");
     list.className = "everyday-results";
     setUiAttr(list, "aria-label", displayMessage("everyday.resultsTitle", { title: uiDisplayParameter(title) }));
+    const literal = trigger instanceof HTMLTextAreaElement && trigger.matches(".literal-input:enabled") && !trigger.readOnly
+        ? { value: trigger.value, start: trigger.selectionStart, end: trigger.selectionEnd, direction: trigger.selectionDirection } : null;
     const close = () => {
+        const restore = literal && trigger instanceof HTMLTextAreaElement && dialog.contains(document.activeElement)
+            && trigger.isConnected && !trigger.readOnly && trigger.matches(":enabled") && trigger.value === literal.value
+            && trigger.selectionStart === literal.start && trigger.selectionEnd === literal.end && trigger.selectionDirection === literal.direction;
         dialog.close();
+        // Native dialog focus restoration can reset a textarea to its start.
+        // Repair only that reset, before the chosen command reads the caret.
+        if (restore && document.activeElement === trigger && trigger.isConnected && !trigger.readOnly && trigger.matches(":enabled")
+            && trigger.value === literal.value && trigger.selectionStart === 0 && trigger.selectionEnd === 0 && literal.end > 0)
+            trigger.setSelectionRange(literal.start, literal.end, literal.direction);
         disposeUiTree(dialog);
         dialog.remove();
         if (trigger?.isConnected)

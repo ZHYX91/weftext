@@ -282,21 +282,23 @@ async function navigationReferenceFixture() {
 }
 
 test("a direct visual switch accepts exact writebacks but never advances a stale navigation", async () => {
-  for (const change of ["writeback", "multiple", "reopen", "later text", "ABA", "another navigation", "session", "authorization", "paused", "source mode", "link"] as const) {
+  for (const change of ["writeback", "multiple", "reopen", "later text", "ABA", "another navigation", "session", "authorization", "paused", "source mode", "link", "no writeback", "no new input ID"] as const) {
     const f = await navigationReferenceFixture(), c = f.context;
     if (change === "reopen") f.opened.resource = f.original.resource;
     const audience = c.nodeAudience;
     c.nodeAudience = () => ({ ...audience(), navigation: c.navigationVersion });
     c.source.viewMode = change === "source mode" ? "source" : "write";
+    c.source.inputRevision = 2;
+    c.source.value = "甲x\\u{20}乙y";
     const settledId = crypto.randomUUID();
     c.source.flush = async () => {
-      // The literal's proposed value was already visible at click time.
-      c.source.serial++;
-      c.source.authorInputId = settledId;
+      if (change !== "no writeback") c.source.serial++;
+      if (change !== "no new input ID") c.source.authorInputId = settledId;
       c.navigationVersion++;
+      if (change !== "writeback" && change !== "reopen") c.source.value = "甲x 乙y";
       if (change === "multiple") { c.source.serial++; c.navigationVersion += 2; }
-      if (change === "later text") c.source.value += "!";
-      if (change === "ABA") { c.source.inputRevision = 2; c.navigationVersion += 2; }
+      if (change === "later text") { c.source.value += "!"; c.source.inputRevision++; }
+      if (change === "ABA") { c.source.inputRevision += 2; c.navigationVersion += 2; }
       if (change === "another navigation") c.clearNodeNavigation();
       if (change === "session") c.doc.sessionId = crypto.randomUUID();
       if (change === "authorization") c.authorizationEpoch++;
@@ -307,6 +309,7 @@ test("a direct visual switch accepts exact writebacks but never advances a stale
     if (change === "writeback" || change === "multiple" || change === "reopen") {
       assert.equal(c.doc, f.opened);
       assert.equal(c.draftCache.read(f.original.resource).inputId, settledId);
+      assert.equal(c.draftCache.read(f.original.resource).source, change === "multiple" ? "甲x 乙y" : "甲x\\u{20}乙y");
       assert.equal(f.producers.length, 1);
     } else {
       assert.equal(c.doc, f.original, change);
