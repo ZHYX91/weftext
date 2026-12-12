@@ -380,7 +380,7 @@ async function openInventoryEntry(entry: InventoryEntry, root: string, workspace
 }
 async function openAdmittedNote(nodeId: string, root: string, workspaceId: string): Promise<boolean> {
     const outcome = await runLocalNavigation(async attempt => {
-        await prepareSwitch();
+        await prepareSwitch(attempt);
         if (!attempt.isCurrent()) return;
         const opened = attempt.track(await api<OpenedDocument>("/api/data/open", { root, entityKey: `weftext-node://${workspaceId}/${nodeId}` }));
         if (!attempt.isCurrent()) return;
@@ -1322,7 +1322,7 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
         workspaceTools.assertLibraryChange(inventory);
         workspaceTools.invalidateLibraryEnvironment(opened.root);
         const attempt = activate ? localNavigation.begin() : undefined;
-        if (activate) await prepareSwitch();
+        if (activate) await prepareSwitch(attempt);
         const restored = documents.find(item => item.session.opened.nodeId === opened.nodeId && item.session.opened.workspaceId === opened.workspaceId);
         // A delivered birth is not authority to replace an active writer.
         if (restored) {
@@ -1348,11 +1348,27 @@ function finishDocumentNavigation(doc: LiveDocument): void {
     if (dock.dismissDrawer() && (doc.mode === "source" || doc.mode === "styled"))
         doc.editor.view.focus();
 }
+function switchInputGuard(owner: LiveDocument): () => boolean {
+    const { inputId, opened: { sessionId } } = owner.session;
+    return () => {
+        const { composing, pending, busy } = owner.writing.state;
+        return current === owner && owner.session.opened.sessionId === sessionId
+            && owner.session.inputId === inputId && !composing && !pending && !busy;
+    };
+}
 function runLocalNavigation(
     navigate: (attempt: NavigationAttempt) => Promise<LiveDocument | undefined>,
     onAdopted?: (doc: LiveDocument) => void,
 ): Promise<NavigationOutcome<LiveDocument>> {
-    return libraryCloseActivity.run(() => localNavigation.run(navigate, doc => {
+    return libraryCloseActivity.run(() => localNavigation.run(attempt => {
+        // A link or resolved target can require a read before prepareSwitch.
+        // A pending edit gets its guard only after the writer has settled.
+        if (current) {
+            const unchanged = switchInputGuard(current);
+            if (unchanged()) attempt.guardInput(unchanged);
+        }
+        return navigate(attempt);
+    }, doc => {
         finishDocumentNavigation(doc);
         onAdopted?.(doc);
     }));
@@ -1367,7 +1383,7 @@ function resolveNavigation(attempt: NavigationAttempt, opened: OpenedDocument, c
     return adoptResolvedDocument(attempt, opened, {
         assertAvailable: () => workspaceTools.assertLibraryChange(inventory),
         current: contextCurrent,
-        prepare: prepareSwitch,
+        prepare: () => prepareSwitch(attempt),
         documents: () => documents,
         readOnly: readOnlySource,
         pendingSave: doc => !!pendingSave(doc),
@@ -1998,7 +2014,7 @@ async function showHome(): Promise<void> {
     if (!current) return;
     await libraryCloseActivity.run(async () => {
         const attempt = localNavigation.begin();
-        await prepareSwitch();
+        await prepareSwitch(attempt);
         if (!attempt.isCurrent()) return;
         current = null;
         workspaceTools.documentChanged();
@@ -2394,8 +2410,10 @@ function renderContent(visualGroups?: VisualWritingGroups): void {
         renderedDocument.scroll[renderedMode] = flowScroll.scrollTop;
     if (renderedDocument && renderedMode && ["source", "styled"].includes(renderedMode))
         renderedDocument.sourceScroll = renderedDocument.editor.view.scrollDOM.scrollTop;
-    if (renderedDocument && renderedDocument !== current)
+    if (renderedDocument && renderedDocument !== current) {
         renderedDocument.readingReturn = undefined;
+        renderedDocument.writing.detachSettledInputs();
+    }
     renderedDocument = current;
     renderedMode = current?.mode ?? null;
     flowHasProjection = false;
@@ -3398,16 +3416,21 @@ async function createNote(): Promise<void> {
         }));
     } finally { finishNativeActivity(); }
 }
-async function prepareSwitch(): Promise<void> {
+async function prepareSwitch(attempt?: NavigationAttempt): Promise<void> {
     const finishNativeActivity = libraryCloseActivity.begin();
     try {
         if (bodyCloseParticipant.frozen)
             throw new UiError(uiMessage("shell.closeDocumentSwitchFrozen"));
         captureNavigation();
-        if (current)
-            await current.writing.settleForSessionChange();
-        if (current)
-            await persistDraft(current);
+        const owner = current;
+        if (!owner) return;
+        await owner.writing.settleForCommand();
+        if (attempt && !attempt.isCurrent()) return;
+        if (owner !== current) throw new UiError(uiMessage("editor.draftChangedOldProposal"));
+        const inputCurrent = switchInputGuard(owner);
+        attempt?.guardInput(inputCurrent);
+        await persistDraft(owner);
+        if (!attempt && !inputCurrent()) throw new UiError(uiMessage("editor.draftChangedOldProposal"));
     } finally { finishNativeActivity(); }
 }
 async function openDocument(path: string, root?: string): Promise<void> {
@@ -3417,7 +3440,7 @@ async function navigatePath(attempt: NavigationAttempt, path: string, root?: str
     if (!attempt.isCurrent()) return;
     const existing = documents.find(doc => normalize(doc.session.path) === normalize(path));
     if (existing && !existing.sourceTrashed) return selectDocument(attempt, existing);
-    await prepareSwitch();
+    await prepareSwitch(attempt);
     if (!attempt.isCurrent()) return;
     const opened = attempt.track(await api<OpenedDocument>("/api/open", { path, root }));
     if (!attempt.isCurrent()) return;
@@ -3641,7 +3664,7 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
         inventory: () => inventory,
         saved: target => navigationContexts.get(target),
         assertLibraryChange: next => workspaceTools.assertLibraryChange(next),
-        prepare: prepareSwitch,
+        prepare: () => prepareSwitch(attempt),
         request: api,
         readOnly: readOnlySource,
         resolveNavigation,

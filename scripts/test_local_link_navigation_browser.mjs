@@ -63,7 +63,10 @@ try {
         };
         const initial = document('A','original-A');
         const start = initial.source.indexOf('速记');
-        const linkRange = {from:start,to:start+Buffer.byteLength('速记'),utf16From:start,utf16To:start+2,raw:'速记',writable:true};
+        const linkRange = source => {
+            const raw = source.slice(start,-1);
+            return {from:start,to:start+Buffer.byteLength(raw),utf16From:start,utf16To:start+raw.length,raw,writable:true};
+        };
         const material = 'weftext-resource://library/pdf';
         const pdfBytes = pdf ? onePagePdf() : null;
         const inventory = {root:'/fixture',workspaceId:'library',status:'ready',complete:true,entries:[],warnings:[]};
@@ -88,7 +91,7 @@ try {
             node(`${name}-title`,'h1',[text(`${name}-title-text`,`Document ${name}`)]),
             ...(linkMode && name==='A' ? [node('link-paragraph','p',[
                 node('local-link','a',[node('link-body','span',[{
-                    ...text('link-text','速记'),writable:true,origin:{...linkRange,path:initial.path,syntaxKind:'text',isMain:true},
+                    ...text('link-text',linkRange(source).raw),writable:true,origin:{...linkRange(source),path:initial.path,syntaxKind:'text',isMain:true},
                 }])],{href:'../B/B.typ'}),
             ])] : []),
             ...(source === targetDraft ? [node(`${name}-draft`,'p',[text(`${name}-draft-text`,source)])] : []),
@@ -99,6 +102,13 @@ try {
             ...Array.from({length:55},(_,i)=>node(`${name}-p${i}`,'p',[text(`${name}-t${i}`,`Paragraph ${i+1} in ${name}.`)])),
             node(`${name}-target`,'p',[text(`${name}-target-text`,`${name} target`)],{id:'target'}),
         ]);
+        const editorMap = (nodeId,source) => {
+            const sourceHash = digest(source);
+            return {sourceHash,syntaxValid:true,
+                    literalRegions:linkMode && nodeId==='A' ? [{range:linkRange(source),text:linkRange(source).raw,role:'link',paragraphBreaks:[]}] : [],
+                    structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
+                    notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]};
+        };
         const resolutions = {
             '../B/B.typ':{root:'/fixture',path:'/fixture/B/B.typ'},
             'native-note':{root:'/fixture',entityKey:'weftext-node://library/B',fragment:'target'},
@@ -117,7 +127,14 @@ try {
             const current = sessions.get(body.sessionId) ?? initial;
             const source = body.source ?? current.source, sourceHash = digest(source);
             let value;
-            if (path === '/api/data/open') value = document(body.entityKey.split('/').at(-1));
+            if (path === '/api/edit' && tree && linkMode==='write') {
+                const {from,to,utf16From,utf16To,raw} = linkRange(source);
+                assert.deepEqual(body.intent.range,linkRange(source));
+                const insert = body.intent.text, next = source.slice(0,utf16From)+insert+']';
+                value = {source:next,sourceHash:digest(next),map:editorMap('A',next),
+                    selection:{from:next.length-1,to:next.length-1},patches:[{from,to,utf16From,utf16To,expected:raw,insert}]};
+            }
+            else if (path === '/api/data/open') value = document(body.entityKey.split('/').at(-1));
             else if (path === '/api/open' && body.path?.endsWith('/Missing.typ')) value = undefined;
             else if (path === '/api/open') value = body.sessionId ? sessions.get(body.sessionId) : document(body.path.split('/').at(-1).replace(/\.typ$/,''));
             else if (properties && path === '/api/data/project') {
@@ -136,10 +153,7 @@ try {
                 '/api/session/release':{sessionId:mismatchRelease ? 'unrelated-release' : body.sessionId,released:true},
                 '/api/render':{ok:true,html:'',tree:projection(current.nodeId,source),diagnostics:[],dependencies:[],fontFamilies:[],serial:body.serial,source,
                     sourceInfo:{syntaxValid:true,identityStatus:'accepted',types:[],headings:[],links:[],syntaxTokens:[]}},
-                '/api/editor-map':{sourceHash,serial:body.serial,syntaxValid:true,
-                    literalRegions:linkMode && current.nodeId==='A' ? [{range:linkRange,text:'速记',role:'link',paragraphBreaks:[]}] : [],
-                    structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
-                    notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]},
+                '/api/editor-map':{...editorMap(current.nodeId,source),serial:body.serial},
                 '/api/query/embedded/discover':{serial:body.serial,source,sourceHash,syntaxValid:true,occurrences:[]},
                 '/api/knowledge/read':{annotations:[],annotationStatus:'valid',warnings:[],errors:[]},
                 '/api/navigation/tags':{baseId:'tags',complete:true,tags:[]},
@@ -160,7 +174,7 @@ try {
             return route.fulfill(value === undefined ? {status:404,json:{}} : {json:value});
         });
         await page.goto(origin);
-        if (tree) await page.locator('.mode-source .cm-content').waitFor();
+        if (tree && !linkMode) await page.locator('.mode-source .cm-content').waitFor();
         else await page.locator('.flow-document').getByRole('heading',{name:'Document A',exact:true}).waitFor();
         const hold = matches => {
             const gate = {matches,entered:deferred(),release:deferred(),used:false}; gates.push(gate);
@@ -174,11 +188,12 @@ try {
         const visible = name => page.locator('.flow-document').getByRole('heading',{name:`Document ${name}`,exact:true}).waitFor();
         const home = async () => { await page.getByRole('button',{name:'首页',exact:true}).click(); await page.locator('.welcome').waitFor(); };
         const backToA = async () => { await page.locator('.document-tab').filter({hasText:'A.typ'}).click(); await visible('A'); };
-        const finish = async () => {
+        const finish = async (expectedEdits = []) => {
             for (const gate of gates) gate.release.resolve();
             await idle();
             assert.deepEqual(errors,[]);
-            assert.equal(requests.some(request=>request.path === '/api/save' || request.path === '/api/edit'),false,'navigation must not save or edit author content');
+            assert.equal(requests.some(request=>request.path === '/api/save'),false,'navigation must not save author content');
+            assert.deepEqual(requests.filter(r=>r.path==='/api/edit').map(r=>[r.body.sessionId,r.body.intent.kind,r.body.intent.text]),expectedEdits);
             await page.close();
         };
         return {page,requests,hold,idle,click,visible,home,backToA,finish};
@@ -269,6 +284,59 @@ try {
         await page.keyboard.press('Control+z');
         await check('中',['/fixture/中文']);
         await f.finish();
+    }
+
+    // Failed and late opens leave the active visual producer mounted.
+    {
+        const f = await fixture({tree:true,linkMode:'write'});
+        const {page} = f;
+        const input = page.locator('.mode-write [data-node-key="link-text"]');
+        const drawer = page.locator('.workspace-dock-left');
+        const open = async name => {
+            await page.locator('.header-sidebar-toggle').press('Enter');
+            await drawer.locator('.tree-row').filter({hasText:name+'.typ'}).press('Enter');
+        };
+        const edits = [];
+        let label = '速记';
+        const append = async (suffix, release) => {
+            assert.ok(await input.isEditable(),'the original writer must remain editable');
+            label += suffix;
+            edits.push(['original-A','replaceLiteral',label]);
+            const rendered = page.waitForRequest(r=>new URL(r.url()).pathname==='/api/render' &&
+                r.postDataJSON().source.endsWith('['+label+']'));
+            await input.click();
+            await page.keyboard.press('End');
+            await page.keyboard.insertText(suffix);
+            release?.();
+            await rendered;
+            await f.idle();
+            assert.equal(await input.inputValue(),label);
+        };
+        const failed = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/open' && r.status()===404);
+        await open('Missing');
+        await failed;
+        await page.keyboard.press('Escape');
+        await append('甲');
+        for (const [path,suffix] of [['/api/draft','乙'],['/api/open','丙']]) {
+            const late = f.hold(r=>r.path===path);
+            await open('B');
+            const {value} = await late.entered.promise;
+            await page.keyboard.press('Escape');
+            await append(suffix, late.release.resolve);
+            assert.equal(await page.locator('.document-tab').count(),1);
+            if (path==='/api/open')
+                assert.ok(f.requests.some(r=>r.path==='/api/session/release' && r.body.sessionId===value.sessionId));
+        }
+        await open('A');
+        await drawer.waitFor({state:'hidden'});
+        await append('丁');
+        await open('B');
+        await f.visible('B');
+        await f.backToA();
+        await input.waitFor();
+        assert.equal(await input.inputValue(),label);
+        await append('戊');
+        await f.finish(edits);
     }
 
     // Keyboard navigation publishes only after the drawer has stopped

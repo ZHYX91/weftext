@@ -10,7 +10,18 @@ export type NavigationOutcome<Document> =
 export class NavigationAttempt {
     readonly #sessions = new Set<string>();
 
-    constructor(readonly isCurrent: () => boolean) {}
+    #inputCurrent?: () => boolean;
+
+    constructor(private readonly active: () => boolean) {}
+
+    /** The first checkpoint owns the attempt across later opens and refreshes. */
+    guardInput(current: () => boolean): void {
+        this.#inputCurrent ??= current;
+    }
+
+    isCurrent(): boolean {
+        return this.active() && (this.#inputCurrent?.() ?? true);
+    }
 
     track(opened: OpenedDocument): OpenedDocument {
         this.#sessions.add(opened.sessionId);
@@ -59,7 +70,10 @@ export class LocalNavigation<Document> {
         let document: Document | undefined;
         try { document = await navigate(attempt); }
         finally { await attempt.releaseUnowned(this.host.owns, this.host.release); }
-        if (!attempt.isCurrent()) return { kind: "superseded" };
+        // A returned document has already been published. Its own input or
+        // session may have changed during release; only a newer navigation
+        // can supersede that publication.
+        if (this.active !== attempt || (!document && !attempt.isCurrent())) return { kind: "superseded" };
         if (!document || this.host.current() !== document || !this.host.live(document)) return { kind: "no-document" };
         onAdopted?.(document);
         return { kind: "adopted", document };
@@ -194,7 +208,7 @@ export async function loadNavigationDocument(
 
 interface AdoptionDocument {
     session: Pick<DocumentSession, "opened" | "baseSource">;
-    writing: { settleForSessionChange(): Promise<void> };
+    writing: { settleForCommand(): Promise<void> };
 }
 
 export async function adoptResolvedDocument<Document extends AdoptionDocument>(
@@ -228,7 +242,9 @@ export async function adoptResolvedDocument<Document extends AdoptionDocument>(
     if (!existing) return host.add(opened);
 
     const existingCurrent = () => canAdopt() && host.documents().includes(existing);
-    await existing.writing.settleForSessionChange();
+    // The existing writer may still be the visible document if this open
+    // fails or a newer navigation supersedes it during the refresh.
+    await existing.writing.settleForCommand();
     if (!existingCurrent()) return;
     host.assertAvailable();
     let candidate = opened;

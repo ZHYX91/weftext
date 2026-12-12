@@ -22,7 +22,7 @@ import { LibrarySearchResults } from "./library-search";
 // Exercise the actual main consumers and WorkspaceTools methods. Substitute
 // transport, rendered DOM and editor construction, not transition decisions.
 const main = ts.createSourceFile("main.ts", readFileSync(new URL("./main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-const names = ["setInventory", "chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "finishDocumentNavigation", "runLocalNavigation", "renderSidebar", "addDocument", "trashedSource", "saveDocument", "saveState", "pendingSave", "documentCloseBaseId", "historyContext", "showDraftComparison"];
+const names = ["setInventory", "chooseLibrary", "createLibrary", "restoreNavigation", "activateDocument", "selectDocument", "finishDocumentNavigation", "switchInputGuard", "runLocalNavigation", "renderSidebar", "addDocument", "trashedSource", "saveDocument", "saveState", "pendingSave", "documentCloseBaseId", "historyContext", "showDraftComparison"];
 const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ""));
 assert.equal(functions.length, names.length);
 const workspaceSource = ts.createSourceFile("workspace-tools.ts", readFileSync(new URL("./workspace-tools.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -63,7 +63,7 @@ function fixture() {
     refreshQueue: { invalidate() { effects.push("query-invalidate"); } },
     loadPreferences() {}, renderControls() {}, renderResults() {}, refresh: async () => {},
   });
-  const current = { session: { opened: { sessionId: "current-original", root: original.root } } };
+  const current = { session: { opened: { sessionId: "current-original", root: original.root } }, writing: { state: {} } };
   const context: any = {
     libraryCloseActivity: new LibraryCloseActivity(), uiMessage: message, UiError, displayMessage, uiDisplayParameter, uniqueRetainedDrafts, restoreBufferDisposition,
     inventory: original, query: "original filter", selectedFolder: "C:/original/folder",
@@ -130,7 +130,7 @@ function fixture() {
     const prior = { sessionId: "target-original", root: next.root, workspaceId: next.workspaceId, nodeId: "node", source: "base", path: "C:/next/note.typ" };
     const doc = {
       session: { opened: prior, baseSource: "base", acknowledgeSave() { effects.push("acknowledge-save"); } },
-      writing: { settleForSessionChange: async () => {}, restoreNavigationFocus() { effects.push("restore-focus"); } },
+      writing: { state: {}, settleForSessionChange: async () => {}, restoreNavigationFocus() { effects.push("restore-focus"); } },
       editor: { view: { focus() { effects.push("focus"); } }, clearTokens() { effects.push("clear-tokens"); } }, queries: { invalidate() { effects.push("invalidate-document"); } },
       mode: "source", scroll: {}, sourceTrashed: false,
     };
@@ -543,6 +543,21 @@ test("activateDocument publishes an admitted file context without another writer
   assert.equal(f.context.navigationContexts.get(doc).inventory, latest);
   assert.equal(doc.session.opened, fresh); assert.equal(f.context.openedSessions.owns(fresh.sessionId), true);
   assert.deepEqual(f.released, []); assert.equal(f.effects.includes("focus"), true);
+});
+
+test("non-navigation commands reject a writer changed while its checkpoint was pending", async () => {
+  const f = fixture(), started = deferred<void>(), resume = deferred<void>();
+  const prepare = main.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "prepareSwitch")!;
+  vm.runInContext(ts.transpileModule(prepare.getText(main), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, f.context);
+  f.context.captureNavigation = () => {};
+  f.context.current.writing.settleForCommand = async () => {};
+  f.context.persistDraft = async () => { started.resolve(); await resume.promise; };
+  const pending = f.context.prepareSwitch();
+  await started.promise;
+  f.context.current.session.inputId = "newer";
+  resume.resolve();
+  await assert.rejects(pending, (error: unknown) => error instanceof UiError);
+  assert.deepEqual(f.effects, []);
 });
 
 test("reselecting the visible writer dismisses its drawer, superseded navigation does not", async () => {

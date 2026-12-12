@@ -17,7 +17,7 @@ function opened(sessionId: string, nodeId = sessionId, source = "disk"): OpenedD
 
 interface Document {
     session: DocumentSession;
-    writing: { settleForSessionChange(): Promise<void> };
+    writing: { settleForCommand(): Promise<void> };
     comparison?: OpenedDocument;
     pendingSave?: boolean;
 }
@@ -27,7 +27,7 @@ function fixture(initial = opened("A")) {
     const releaseErrors = new Map<string, Error>(), releaseAlerts: [string, Error][] = [];
     const activity = new LibraryCloseActivity();
     const add = (opened: OpenedDocument): Document => {
-        const doc = { session: new DocumentSession(opened), writing: { settleForSessionChange: async () => {} } };
+        const doc = { session: new DocumentSession(opened), writing: { settleForCommand: async () => {} } };
         documents.push(doc);
         return doc;
     };
@@ -99,10 +99,32 @@ test("a later navigation supersedes a result already awaiting draft preparation"
     assert.deepEqual(f.released, ["late-open"]);
 });
 
+test("a checkpoint guard stops a late open but cannot revoke its own publication", async () => {
+    const f = fixture();
+    const late = await f.navigation.run(async attempt => {
+        const id = f.origin.session.inputId;
+        attempt.guardInput(() => f.origin.session.inputId === id);
+        f.origin.session.edit("newer");
+        attempt.guardInput(() => true);
+        assert.equal(attempt.isCurrent(), false);
+        return undefined;
+    });
+    assert.equal(late.kind, "superseded");
+    const confirmed: Document[] = [];
+    const result = await f.navigation.run(async attempt => {
+        const id = f.origin.session.inputId;
+        attempt.guardInput(() => f.origin.session.inputId === id);
+        f.origin.session.edit("published");
+        return f.origin;
+    }, doc => confirmed.push(doc));
+    assert.equal(result.kind, "adopted");
+    assert.deepEqual(confirmed, [f.origin]);
+});
+
 test("a late result cannot adopt an existing writer removed during settlement", async () => {
     const f = fixture(), existing = f.add(opened("old-B", "B")), entered = deferred<void>(), resume = deferred<void>();
     existing.session.edit("unsaved author input");
-    existing.writing.settleForSessionChange = async () => { entered.resolve(); await resume.promise; };
+    existing.writing.settleForCommand = async () => { entered.resolve(); await resume.promise; };
     const pending = f.open(async () => opened("new-B", "B"));
     await entered.promise;
     f.documents.splice(f.documents.indexOf(existing), 1);
