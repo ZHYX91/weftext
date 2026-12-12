@@ -398,6 +398,30 @@ fn safe_standard_node(node: &SyntaxNode) -> bool {
     false
 }
 
+/// Only the native link writers' two shapes qualify: `link("…")[#"…"]` and
+/// `link(<label>)[#"…"]`. The caller checks every preceding root node, so
+/// neither link nor metadata can have been rebound at this call.
+fn static_query_prefix_link(call: ast::FuncCall<'_>) -> bool {
+    if !matches!(call.callee(), ast::Expr::Ident(id) if id.get() == "link") {
+        return false;
+    }
+    let [open, target, close, body] = call.args().to_untyped().children().as_slice() else {
+        return false;
+    };
+    let Some(block) = body.cast::<ast::ContentBlock>() else {
+        return false;
+    };
+    open.kind() == SyntaxKind::LeftParen
+        && matches!(target.kind(), SyntaxKind::Str | SyntaxKind::Label)
+        && close.kind() == SyntaxKind::RightParen
+        && block
+            .body()
+            .to_untyped()
+            .children()
+            .map(SyntaxNode::kind)
+            .eq([SyntaxKind::Hash, SyntaxKind::Str])
+}
+
 /// Certify a unique direct-root application metadata role without evaluating
 /// user code. The caller owns decoding and validating the role's value.
 pub fn certify_metadata_declaration(source: &str, label_name: &str) -> Option<SourceRange> {
@@ -535,7 +559,9 @@ pub fn certify_metadata_declaration(source: &str, label_name: &str) -> Option<So
                     .args()
                     .items()
                     .all(|a| matches!(a,ast::Arg::Pos(e) if constant(e.to_untyped())));
-            if static_metadata {
+            if static_metadata
+                || (label_name.starts_with("weftext-query-") && static_query_prefix_link(prior))
+            {
                 return true;
             }
         }
