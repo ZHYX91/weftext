@@ -690,6 +690,8 @@ try {
         await page.getByRole('tabpanel',{name:'视图',exact:true}).getByRole('button',{name:'源码',exact:true}).click();
         const editor = page.locator('.mode-source .cm-content');
         await editor.waitFor();
+        await page.locator('.preview-toggle').click();
+        await page.locator('.preview-pane').waitFor({state:'detached'});
         const search = page.locator('#library-search');
         for (const width of [480,1280]) {
             await f.backToA(); await f.idle();
@@ -698,6 +700,7 @@ try {
             await f.click('Native B');
             await late.entered.promise;
             assert.ok((await editor.innerText()).includes('Document B.'));
+            await page.locator('.toast').filter({hasText:'当前视图没有可用于定位片段的预览'}).first().waitFor();
             assert.ok(await editor.evaluate(e=>document.activeElement===e));
             if (width===480) await page.locator('.header-sidebar-toggle').click();
             await search.fill('now');

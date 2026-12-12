@@ -403,20 +403,26 @@ export function createTableGrid(controller: WritingController, initial: WritingS
                     if (region)
                         setUiText(display, region.text || "\u00a0");
                     else if (native) {
-                        const clone = native.cloneNode(true) as HTMLElement, originalLinks = Array.from(native.querySelectorAll<HTMLAnchorElement>("a"));
-                        clone.querySelectorAll<HTMLTextAreaElement>("textarea").forEach(input => input.replaceWith(uiTextNode(input.value)));
-                        clone.querySelectorAll("button,input,[contenteditable]").forEach(element => element.remove());
-                        clone.querySelectorAll<HTMLAnchorElement>("a").forEach((link, index) => {
+                        // Editable link labels use an explicit opener instead of
+                        // nesting an input in an anchor. Pair before pruning controls.
+                        const clone = native.cloneNode(true) as HTMLElement;
+                        const selector = "a,button[data-document-link]";
+                        const originalLinks = native.querySelectorAll<HTMLElement>(selector);
+                        clone.querySelectorAll<HTMLElement>(selector).forEach((link, index) => {
                             link.onclick = event => {
                                 event.preventDefault();
                                 event.stopPropagation();
-                                if (!controller.isSnapshotCurrent(nativeSnapshot)) {
+                                const { pending, composing, busy } = controller.state;
+                                if (disposed || stale || !link.isConnected || !surface.contains(link)
+                                    || pending || composing || busy || !controller.isSnapshotCurrent(nativeSnapshot)) {
                                     report(new UiError(uiMessage("tableGrid.linkProjectionExpired")));
                                     return;
                                 }
                                 originalLinks[index]?.click();
                             };
                         });
+                        clone.querySelectorAll<HTMLTextAreaElement>("textarea").forEach(input => input.replaceWith(uiTextNode(input.value)));
+                        clone.querySelectorAll("button:not([data-document-link]),input,select,[contenteditable]").forEach(element => element.remove());
                         while (clone.firstChild)
                             display.append(clone.firstChild);
                     }

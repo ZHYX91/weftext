@@ -21,6 +21,7 @@ export interface HostedLinkNavigation {
 }
 export interface HostedKnowledgeLinksHost {
     activation?(): AbortSignal;
+    captureNavigationInput(): () => boolean;
     notify(message: UiText): void;
     captureLocation(): () => boolean;
     context(): HostedLinksContext | null;
@@ -85,7 +86,7 @@ export class HostedKnowledgeLinks {
     private relationNode(node: HostedLinksNode): RelationNode { return { key: `${node.nodeRef.workspaceId}/${node.nodeRef.nodeId}`, title: node.title, reference: node.reference }; }
     private readonly content = ui("div");
     private readonly message = ui("p", "hint");
-    private readonly refresh = action(uiMessage("hostedLinks.readLinksMentions"), () => this.run(() => this.read()));
+    private readonly refresh = action(uiMessage("hostedLinks.readLinksMentions"), () => this.refreshProfile());
     private readonly stop = action(uiMessage("hostedLinks.stopWaitingForScan"), () => { this.retireSourcePreview(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.busy = false; this.profile = undefined; this.content.replaceChildren(); this.refresh.disabled = false; this.stop.disabled = true; setUiText(this.message, uiMessage("hostedLinks.scanWaitStopped")); });
     constructor(private readonly host: HTMLElement, private readonly request: HostedJsonRequest, private readonly owner: HostedKnowledgeLinksHost) {
         this.clear();
@@ -109,7 +110,7 @@ export class HostedKnowledgeLinks {
     async showStructure(kind: "graph" | "headings"): Promise<void> {
         const activation = this.owner.activation?.();
         if (!this.profile)
-            await this.run(() => this.read());
+            await this.refreshProfile();
         if (activation?.aborted) return;
         const target = this.content.querySelector<HTMLDetailsElement>(`details[data-knowledge-view="${kind}"]`);
         if (target) {
@@ -211,8 +212,21 @@ export class HostedKnowledgeLinks {
         }
         return !activation?.aborted && this.accepts(context, epoch);
     }
+    private async refreshProfile(): Promise<void> {
+        // A visual writeback can clear the old panel. Start the actual scan and
+        // its paint/error handling together, after the final map is available.
+        if (this.busy || this.sourcePreview) return;
+        const activation = this.owner.activation?.(), inputCurrent = this.owner.captureNavigationInput();
+        const version = ++this.navigationVersion;
+        const current = () => version === this.navigationVersion && !activation?.aborted && inputCurrent();
+        try { await this.owner.flush(); }
+        catch (error) {
+            if (current()) await this.run(async () => { throw error; });
+            return;
+        }
+        if (current()) await this.run(() => this.read());
+    }
     private async read(): Promise<void> {
-        await this.owner.flush();
         const context = this.owner.context();
         if (!context)
             throw new UiError(uiMessage("hostedLinks.openAuthorizedNoteFirst"));

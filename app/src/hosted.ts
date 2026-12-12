@@ -646,6 +646,10 @@ const { open, installDocument, retain, save, hostedHistoryBasis, publishDocument
     draftCache,
     readDocumentReference,
     nodeAudience,
+    captureVisualSwitch: () => {
+        const intent = navigationIntent, current = source.captureNavigationInput();
+        return () => intent === navigationIntent && current();
+    },
     clearNodeNavigation,
     authorizationsChanged,
     list,
@@ -729,6 +733,7 @@ async function showHostedStructure(kind: "graph" | "headings"): Promise<void> {
 }
 const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJson, {
     activation: () => panelActivation.signal,
+    captureNavigationInput: () => source.captureNavigationInput(),
     notify: status,
     captureLocation: () => {
         const action = actionVersion, notice = statusRevision;
@@ -956,8 +961,9 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
     }
 }
 let stableReference: HostedStableReference | undefined;
-let nodeNavigationVersion = 0;
-function clearNodeNavigation() { nodeNavigationVersion++; el("node-navigation").replaceChildren(); el("node-navigation").hidden = true; }
+let nodeNavigationVersion = 0, navigationIntent = 0;
+function clearNodeNavigation() { navigationIntent++; invalidateNodeResults(); }
+function invalidateNodeResults() { nodeNavigationVersion++; el("node-navigation").replaceChildren(); el("node-navigation").hidden = true; }
 function nodeAudience(): HostedNodeAudience { return { epoch: requestEpoch, authorization: authorizationEpoch, credential: token, actor: identity?.actor, deployment: identity?.deployment, generation: identity?.generation, sessionId: doc?.sessionId, source: source.value, serial: source.serial, navigation: nodeNavigationVersion }; }
 function nodeNavigationMessage(reference: string, message: UiText, onlyOpen = false) {
     const host = el("node-navigation");
@@ -1707,7 +1713,7 @@ async function run(action: () => Promise<void>) {
 function sourceChanged() {
     if (installingDocument)
         return;
-    clearNodeNavigation();
+    invalidateNodeResults();
     el<HTMLIFrameElement>("render").srcdoc = "";
     el("render").hidden = true;
     try {

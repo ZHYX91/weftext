@@ -31,6 +31,7 @@ interface HostedDocumentWorkflowHost {
     draftCache: Pick<HostedDraftCache, "read" | "write">;
     readDocumentReference(selected: HostedDocument): Promise<string>;
     nodeAudience(): HostedNodeAudience;
+    captureVisualSwitch(): () => boolean;
     authorizationsChanged(reason: UiText, identity: HostedIdentity): void;
     list(): Promise<void>;
     clearNodeNavigation(): void;
@@ -76,15 +77,17 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         source.checkNavigationCapacity(resource);
         if (!navigation) clearNodeNavigation();
         const prior = state.doc, before = nodeAudience(), inputId = source.authorInputId;
-        const directVisualSwitch = !navigation && prior && prior.resource !== resource && source.viewMode === "write" && !source.pausedSession;
+        const directVisualSwitch = !navigation && prior && source.viewMode === "write" && !source.pausedSession
+            ? host.captureVisualSwitch() : undefined;
         await source.flush();
         const captured = nodeAudience();
-        // A visible literal already contributes its proposed source. Installing
-        // that exact text in CodeMirror advances the editor and invalidates
-        // node navigation once. Further typing (including ABA) invalidates it again.
+        // A visible proposal may settle in multiple patches. Require its exact
+        // source and identity, and reject new input or a competing navigation.
+        if (directVisualSwitch && !directVisualSwitch()) return;
         if (!sameHostedNodeAudience(before, captured) && !(directVisualSwitch && source.viewMode === "write"
             && !source.pausedSession && source.authorInputId !== inputId
-            && sameHostedNodeAudience({ ...before, serial: before.serial + 1, navigation: before.navigation + 1 }, captured)))
+            && captured.serial > before.serial
+            && sameHostedNodeAudience({ ...before, serial: captured.serial, navigation: captured.navigation }, captured)))
             return;
         const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience()) && (!navigation || navigation.current());
         const sameIdentity = () => sessionAudienceCurrent(captured);

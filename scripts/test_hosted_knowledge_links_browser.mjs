@@ -464,10 +464,66 @@ async function checkVisualNavigation(target) {
     assert.ok((await edit.observed).body.source.includes(text));
     return edit;
   };
+  const editor = target.locator('#source .cm-content');
+  await editor.press('ControlOrMeta+End');
+  await target.keyboard.insertText('\n\n= 写回后的大纲');
   await sourceIdle(target);
   await workspaceMode(target,'V04 可视写作');
-  for (const kind of ['正文','查询']) {
-    const trigger = kind === '正文' ? link : await queryOpenButton(target);
+  const outlineEdit = await holdWrite('大纲正文');
+  const scan = response(target,r => r.url().endsWith('/api/hosted/knowledge-links/read'));
+  await workspaceCommand(target,'view','大纲／标题结构');
+  await release(outlineEdit,target);
+  const profile = await scan;
+  assert.equal(profile.status(),200);
+  assert.equal(profile.request().postDataJSON().source,(await outlineEdit.observed).body.source);
+  assert.ok((await profile.json()).headingStructure.items.some(item=>item.text==='写回后的大纲'));
+  await panel(target).locator('details[data-knowledge-view="headings"][open] .outline-jump').filter({hasText:'写回后的大纲'}).waitFor();
+  await target.locator('.hosted-inspector-header button').click();
+  assert.ok(await paragraph.isEditable());
+  assert.ok((await paragraph.inputValue()).endsWith('大纲正文'));
+  await workspaceMode(target,'V01 源码');
+  await editor.press('ControlOrMeta+z');
+  await editor.press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  await passed('V04 outline opens with the exact heading from the settled pending edit and leaves the visual writer editable');
+  await sourceIdle(target);
+  await workspaceMode(target,'V04 可视写作');
+  const other = target.locator('#documents').getByRole('button',{name:'Other',exact:true});
+  const first = await holdWrite('第一笔');
+  const {request,body} = await first.observed;
+  const accepted = body.source;
+  await target.keyboard.insertText('第二笔');
+  const second = response(target,r => r.url().endsWith('/api/hosted/editor/edit') &&
+    r.request().postDataJSON()?.sessionId === request.sessionId && r.request().postDataJSON()?.source === accepted);
+  // Let the real writer render its last input before the switch retires it.
+  const opening = held('**/api/hosted/open',{before:true,predicate:r=>r.postDataJSON()?.resource==='Other'});
+  await target.route(opening.pattern,opening.handler);
+  const settled = response(target,r => r.url().endsWith('/api/hosted/editor/render') && r.status() === 200 &&
+    r.request().postDataJSON()?.sessionId === request.sessionId && r.request().postDataJSON()?.source.includes('第一笔第二笔'));
+  await other.click();
+  assert.ok(await other.isDisabled());
+  await release(first,target);
+  const reply = await second;
+  assert.equal(reply.status(),200);
+  const combined = (await reply.json()).source;
+  assert.ok(combined.includes('第一笔第二笔'));
+  await opening.observed;
+  assert.equal((await (await settled).json()).source,combined);
+  await release(opening,target);
+  await target.waitForFunction(() => !document.querySelector('#reopen').disabled);
+  assert.equal(await target.locator('#title').textContent(),'Other','one click must settle both edits made before the switch');
+  await sourceIdle(target);
+  await author('Shared',target);
+  assert.equal((await editorState(target)).source,combined);
+  // Adjacent typing may share one CodeMirror history group.
+  await editor.press('ControlOrMeta+z');
+  if ((await editorState(target)).source === accepted) await editor.press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  await sourceIdle(target);
+  await workspaceMode(target,'V04 可视写作');
+  await passed('One direct V04 switch settles both pre-click edits and retains their exact source and Undo on return');
+  for (const kind of ['文档','正文','查询']) {
+    const trigger = kind === '文档' ? other : kind === '正文' ? link : await queryOpenButton(target);
     const text = kind + '待回写';
     const edit = await holdWrite(text);
     const requests = [];
@@ -484,6 +540,7 @@ async function checkVisualNavigation(target) {
     const updated = (await (await continued).json()).source;
     assert.ok(updated.includes(text + '继续输入'));
     await waitSource(updated,'Shared',target);
+    if (kind === '文档') await target.waitForFunction(() => !document.querySelector('#reopen').disabled);
     await sourceIdle(target);
     target.off('request',record);
     assert.deepEqual(requests,[]);
@@ -504,11 +561,11 @@ async function checkVisualNavigation(target) {
   assert.equal(await target.locator('#title').textContent(),'Other');
   await sourceIdle(target);
   await author('Shared',target);
-  assert.ok((await editorState(target)).source.includes('正文待回写继续输入查询待回写继续输入正常跳转'));
-  for (let i=0;i<5;i++) await target.locator('#source .cm-content').press('ControlOrMeta+z');
+  assert.ok((await editorState(target)).source.includes('文档待回写继续输入正文待回写继续输入查询待回写继续输入正常跳转'));
+  for (let i=0;i<7;i++) await editor.press('ControlOrMeta+z');
   await waitSource(original,'Shared',target);
   assert.equal(await savedSource('Shared'),fixture.sources.Shared);
-  await passed('V04 link and query jumps yield to later typing during a pending write. Its own writeback still permits a fresh jump with Undo retained');
+  await passed('V04 document, link and query jumps yield to later typing during a pending write. Its own writeback still permits a fresh jump with Undo retained');
 }
 async function queryOpenButton(target) {
   await workspaceCommand(target,'knowledge','查询');

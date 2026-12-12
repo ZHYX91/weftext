@@ -2683,6 +2683,7 @@ function renderProjection(doc: LiveDocument, visualGroups?: VisualWritingGroups)
                 label.setAttribute("data-document-node-key", node.key);
                 label.classList.add("editable-link");
                 const open = button(uiMessage("common.open"), () => navigateLink(target), "text-button", "link");
+                open.dataset.documentLink = "";
                 setUiAttr(open, "title", target);
                 setUiAttr(open, "aria-label", joinUiText([uiMessage("common.open"), target], " "));
                 while (element.firstChild) label.append(element.firstChild);
@@ -4348,7 +4349,11 @@ async function navigateLink(target: string): Promise<void> {
         if (!stillCurrent()) return;
         const fragment = result.fragment;
         if (fragment) attempt.onPublished = () => {
-            if (!current || !renderHost) return;
+            if (!current) return;
+            if (!renderHost) {
+                toast(uiMessage("shell.openedWithoutPreviewLocation"), true);
+                return;
+            }
             current.pendingFragment = { fragment, attempt, sessionId: current.session.opened.sessionId, inputId: current.session.inputId, ready: false };
             scrollFragment(current);
         };

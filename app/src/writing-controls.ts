@@ -424,6 +424,10 @@ export function createWritingCommandGroups(controller: WritingController, option
     return { format, insert, history };
 }
 export function createStructureControls(controller: WritingController, structure: WritingStructure, options: WritingControlOptions = {}): HTMLElement | null {
+    // Typst can assign a table and its rows the same source range. Only the
+    // table owns the grid, with the original rendered cells still intact.
+    if (structure.kind === "table" && options.renderedTable && options.renderedTable.localName !== "table")
+        return null;
     const snapshot = controller.snapshot;
     const checked = (run: () => Promise<void> | void) => async () => {
         if (!controller.isSnapshotCurrent(snapshot))

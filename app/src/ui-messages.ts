@@ -10715,6 +10715,7 @@ export interface MessageParamsMap {
   "librarySearch.previewSourceTitle": { p0: string };
   "librarySearch.sourceLocationMissing": {  };
   "librarySearch.sourceLocationChanged": {  };
+  "shell.openedWithoutPreviewLocation": {  };
 }
 export type MessageParameterTypes = Readonly<Record<string, "text" | "integer">>;
 export type MessageDefinition = number | readonly [catalogIndex: number, parameters: MessageParameterTypes];
@@ -16296,7 +16297,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "appleProfileChecking": 10692,
-    "appleProfileVerified": 10693
+    "appleProfileVerified": 10693,
+    "openedWithoutPreviewLocation": 10714
   },
   "hostedShell": {
     "bodyCannotSave": 2865,

@@ -17,8 +17,11 @@ try {
   const errors = [], mutations = [], edits = [];
   page.on("pageerror", error => errors.push(error.message));
   const nativeTable = "#table(columns: 3, [甲], table.cell(colspan: 2)[乙])";
+  const editableTarget = "https://example.test/editable", plainTarget = "https://example.test/plain";
+  const links = `#link("${editableTarget}")[可写标签] #link("${plainTarget}")[普通链接]`;
+  const linkTable = `#table(columns: 1, [${links}])`;
   const source = '#link("https://example.test/before")[前一链接]\n\n' + nativeTable +
-      '\n\n#link("https://example.test/after")[后一链接]\n';
+      '\n\n#link("https://example.test/after")[后一链接]\n\n' + linkTable + '\n';
   const committedText = "乙合成", committedSource = source.replace("[乙]", "[" + committedText + "]");
   const hash = source => createHash("sha256").update(source).digest("hex");
   const sourceHash = hash(source);
@@ -47,6 +50,12 @@ try {
       label: null, language: null, runIn: false, table: { columns: 3, rows: 1, cells, gridWritable: true, topologyWritable: true,
         logicalCells: cells.map((body, column) => ({ row: 0, column, rowspan: 1, colspan: column + 1, body, range: body, header: false })),
         unavailableReason: null, headerRows: 0, headerColumns: 0 } }];
+    const label = range(currentSource, "可写标签"), body = range(currentSource, links);
+    const tableOrigin = { ...range(currentSource, linkTable), path: doc.path, syntaxKind: "FuncCall", isMain: true };
+    literalRegions.push({ range: label, text: label.raw, role: "body", paragraphBreaks: [] });
+    structures.push({ ...structures[0], range: range(currentSource, linkTable),
+      table: { ...structures[0].table, columns: 1, cells: [body],
+        logicalCells: [{ row: 0, column: 0, rowspan: 1, colspan: 1, body, range: body, header: false }] } });
     const tree = element("document", "div", [
       link("before", "前一链接"),
       element("fixture-table", "table", [element("row", "tr", [
@@ -54,15 +63,27 @@ try {
         element("last-cell", "td", [text("last-value", mergedText)], { colspan: "2" }),
       ])], {}, { ...tableRange, path: doc.path, syntaxKind: "FuncCall", isMain: true }),
       link("after", "后一链接"),
+      // One native row may carry exactly the same table origin as its parent.
+      element("link-table", "table", [element("link-row", "tr", [
+        element("link-cell", "td", [
+          element("editable", "a", [{ ...text("editable-text", label.raw), writable: true,
+            origin: { ...label, path: doc.path, syntaxKind: "Text", isMain: true } }], { href: editableTarget }),
+          element("plain", "a", [text("plain-text", "普通链接")], { href: plainTarget }),
+        ]),
+      ], {}, tableOrigin)], {}, tableOrigin),
     ]);
     const map = { sourceHash, syntaxValid: true, structures, literalRegions, title: absent, subtitle: absent,
       bodyInsertion: null, unavailableReason: null, notes: { sourceHash, syntaxValid: true, entries: [] },
       headingNumbering: { sourceHash, settings: null, editable: true, frozenEndnotesRequired: false, reason: null }, bodyBlocks: [] };
     return { map, tree };
   }
-  const editGate = Promise.withResolvers();
+  const editGate = Promise.withResolvers(), resolved = [];
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname, body = route.request().postDataJSON() ?? {};
+    if (path === "/api/link/resolve") {
+      resolved.push(body.target);
+      return route.fulfill({ json: { externalUrl: body.target } });
+    }
     if (path === "/api/save" || path === "/api/edit" || path === "/api/draft" && body.source !== undefined && body.source !== source)
       mutations.push(path);
     if (path === "/api/edit") {
@@ -94,6 +115,20 @@ try {
   await grid.waitFor();
   await before.waitFor();
   await after.waitFor();
+  const linkCell = page.getByRole("grid").nth(1).getByRole("gridcell");
+  const opener = linkCell.getByRole("button", { name: "打开 " + editableTarget, exact: true });
+  const plain = linkCell.getByRole("link", { name: "普通链接", exact: true });
+  await opener.waitFor();
+  assert.equal(await linkCell.locator("textarea").count(), 0);
+  assert.ok((await linkCell.textContent()).includes("可写标签"));
+  const prompt = page.locator("dialog[open]");
+  for (const [control, target] of [[opener, editableTarget], [plain, plainTarget]]) {
+    await control.press("Enter");
+    assert.equal(await prompt.locator("a").getAttribute("href"), target);
+    await prompt.getByRole("button", { name: "取消", exact: true }).click();
+  }
+  assert.deepEqual(resolved, [editableTarget, plainTarget]);
+  const oldOpener = await opener.elementHandle();
   await grid.focus();
   await page.keyboard.press("Tab");
   await ready();
@@ -127,6 +162,8 @@ try {
     return input;
   }
   await preedit();
+  await oldOpener.evaluate(node => node.click());
+  assert.equal(await prompt.count(), 0, "an active preedit cannot navigate from the grid");
   const request = page.waitForRequest(request => new URL(request.url()).pathname === "/api/edit");
   try {
     await cdp.send("Input.insertText", { text: "合成" });
@@ -140,6 +177,7 @@ try {
     editGate.resolve();
   }
   assert.equal(await editorSource(), committedSource);
+  await oldOpener.evaluate(node => node.click());
   await editor.press("ControlOrMeta+z");
   assert.equal(await editorSource(), source);
 
@@ -152,6 +190,7 @@ try {
   assert.equal(edits.length, 1, "cancelled preedit must create no native edit request");
   await editor.press("ControlOrMeta+Shift+KeyZ");
   assert.equal(await editorSource(), committedSource, "cancelled preedit must preserve the previous redo");
+  assert.deepEqual(resolved, [editableTarget, plainTarget], "busy or retired grid links must not navigate");
 
   assert.deepEqual(errors, []);
   console.log("Mounted visual editing: adjacent link focus and merged-cell composition settlement passed in Chromium.");

@@ -281,9 +281,10 @@ async function navigationReferenceFixture() {
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
 }
 
-test("a direct visual switch accepts one exact writeback but never advances a stale navigation", async () => {
-  for (const change of ["writeback", "later text", "ABA", "another navigation", "session", "authorization", "paused", "source mode", "link"] as const) {
+test("a direct visual switch accepts exact writebacks but never advances a stale navigation", async () => {
+  for (const change of ["writeback", "multiple", "reopen", "later text", "ABA", "another navigation", "session", "authorization", "paused", "source mode", "link"] as const) {
     const f = await navigationReferenceFixture(), c = f.context;
+    if (change === "reopen") f.opened.resource = f.original.resource;
     const audience = c.nodeAudience;
     c.nodeAudience = () => ({ ...audience(), navigation: c.navigationVersion });
     c.source.viewMode = change === "source mode" ? "source" : "write";
@@ -292,9 +293,10 @@ test("a direct visual switch accepts one exact writeback but never advances a st
       // The literal's proposed value was already visible at click time.
       c.source.serial++;
       c.source.authorInputId = settledId;
-      c.clearNodeNavigation();
+      c.navigationVersion++;
+      if (change === "multiple") { c.source.serial++; c.navigationVersion += 2; }
       if (change === "later text") c.source.value += "!";
-      if (change === "ABA") { c.clearNodeNavigation(); c.clearNodeNavigation(); }
+      if (change === "ABA") { c.source.inputRevision = 2; c.navigationVersion += 2; }
       if (change === "another navigation") c.clearNodeNavigation();
       if (change === "session") c.doc.sessionId = crypto.randomUUID();
       if (change === "authorization") c.authorizationEpoch++;
@@ -302,7 +304,7 @@ test("a direct visual switch accepts one exact writeback but never advances a st
     };
     f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
     await c.open(f.opened.resource, change === "link" ? { current: () => true } : undefined);
-    if (change === "writeback") {
+    if (change === "writeback" || change === "multiple" || change === "reopen") {
       assert.equal(c.doc, f.opened);
       assert.equal(c.draftCache.read(f.original.resource).inputId, settledId);
       assert.equal(f.producers.length, 1);

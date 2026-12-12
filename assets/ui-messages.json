@@ -54565,6 +54565,11 @@
     "home.reviewMaterialsPartial": {"zh-CN": "部分 PDF 材料位置未能核验。筛选只涵盖本次已核验的待审项。", "en-US": "Some PDF locations could not be verified. The filter covers only the verified review items.", "params": {}},
     "librarySearch.previewSourceTitle": {"zh-CN": "搜索来源 · {p0}", "en-US": "Search source · {p0}", "params": {"p0": "text"}},
     "librarySearch.sourceLocationMissing": {"zh-CN": "这项命中没有可以直接标出的源码位置。下方显示已保存的笔记源码。", "en-US": "There is no source location to highlight for this result. The source below is the saved note.", "params": {}},
-    "librarySearch.sourceLocationChanged": {"zh-CN": "无法核对这项命中的原位置。下方显示刚读取的已保存源码。", "en-US": "The original match could not be verified. The source below is the newly read saved version.", "params": {}}
+    "librarySearch.sourceLocationChanged": {"zh-CN": "无法核对这项命中的原位置。下方显示刚读取的已保存源码。", "en-US": "The original match could not be verified. The source below is the newly read saved version.", "params": {}},
+    "shell.openedWithoutPreviewLocation": {
+      "zh-CN": "已打开笔记。当前视图没有可用于定位片段的预览。",
+      "en-US": "Note opened. This view has no preview for locating the fragment.",
+      "params": {}
+    }
   }
 }

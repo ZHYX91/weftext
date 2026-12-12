@@ -10714,5 +10714,6 @@ export const enUS: readonly string[] = [
   "Some PDF locations could not be verified. The filter covers only the verified review items.",
   "Search source · {p0}",
   "There is no source location to highlight for this result. The source below is the saved note.",
-  "The original match could not be verified. The source below is the newly read saved version."
+  "The original match could not be verified. The source below is the newly read saved version.",
+  "Note opened. This view has no preview for locating the fragment."
 ];
