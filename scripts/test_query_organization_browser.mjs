@@ -343,8 +343,15 @@ try {
   await more(first.label); await click('移除此处 Query',query(first.label)); dialog=page.getByRole('dialog',{name:'移除此处 Query',exact:true}); await click('取消',dialog); await expectSource(original); await more(first.label); await click('移除此处 Query',query(first.label)); dialog=page.getByRole('dialog',{name:'移除此处 Query',exact:true}); await click('确认移除此处',dialog); const removed=original.slice(0,first.range.utf16From)+original.slice(first.range.utf16To); await expectSource(removed); await undo(original); pass('Keyboard-equivalent reorder and confirmed removal preserve exact neighbouring source, cancel safely and each use one Undo.');
 
   await until(()=>query(tasks.label).getByRole('button',{name:'任务甲',exact:true}).count().then(count=>count===1)); await click('任务甲',query(tasks.label));
-  await until(async()=>await preview.isVisible() || (await source())===taskDocs[0].source);
-  if (await preview.isVisible()) await click('在标签页中打开笔记',preview);
+  // source() switches views when CodeMirror is detached. That invalidates
+  // the clicked Query row while its background note is still opening.
+  const taskTab = page.locator('.document-tab.selected').filter({hasText:path.basename(taskDocs[0].path)});
+  await until(async()=>await preview.isVisible() || await taskTab.isVisible());
+  if (await preview.isVisible()) {
+    await preview.getByRole('heading',{name:taskDocs[0].name,exact:true}).waitFor();
+    await click('在标签页中打开笔记',preview);
+  }
+  await taskTab.waitFor();
   await expectSource(taskDocs[0].source); await page.waitForFunction(()=>document.querySelector('.status-right')?.textContent.includes('草稿预览已更新')); await workspaceMode(page, '可视编辑'); await until(async()=>await page.getByRole('button',{name:'可视编辑',exact:true}).getAttribute('aria-pressed')==='true'); await page.waitForFunction(()=>document.querySelector('.status-right')?.textContent.includes('草稿预览已更新')); await workspaceCommand(page, 'knowledge', '属性'); const properties=page.getByRole('complementary',{name:'笔记属性',exact:true}), due=properties.locator('.data-property').filter({has:page.getByRole('heading',{name:'截止日期',exact:true})});
 
   await due.getByLabel('截止日期',{exact:true}).fill('2026-'); phase='property-refusal'; await click('应用到草稿',due); await expectSource(taskDocs[0].source); await click('刷新',properties.locator('.data-panel-heading')); await until(()=>due.getByLabel('截止日期',{exact:true}).inputValue().then(value=>value==='2026-')); assert.equal(await readOwned(taskDocs[0].path),taskDocs[0].source);
