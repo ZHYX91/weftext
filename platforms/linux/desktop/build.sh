@@ -4,6 +4,7 @@ set -euo pipefail
 [[ "$(uname -s)" == Linux && "$(id -u)" != 0 && $# -ge 1 && $# -le 2 ]]
 viewer=weftext-gtk-viewer
 test_sources=()
+extension_flags=()
 rust_profile=release
 rust_output=release
 if [[ $# == 2 ]]; then
@@ -12,7 +13,7 @@ if [[ $# == 2 ]]; then
       viewer=weftext-gtk-viewer-qualification
       test_sources=(-DWF_GTK_VIEWER_QUALIFICATION platforms/linux/desktop/qualify.c)
       ;;
-    --author-qualification) ;;
+    --author-qualification) extension_flags=(-DWF_GTK_AUTHOR_QUALIFICATION) ;;
     *) exit 2 ;;
   esac
   rust_profile=dev
@@ -49,5 +50,6 @@ cc -std=c17 -O2 -Wall -Wextra -Werror -o "$output/$viewer" \
   "${test_sources[@]}" platforms/linux/desktop/view.c platforms/linux/desktop/recovery.c "$archive" \
   $(pkg-config --cflags --libs gtk4 webkitgtk-6.0) "${rust_libraries[@]}"
 cc -std=c17 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs \
+  "${extension_flags[@]}" \
   -o "$output/web-process-extensions/libweftext-gtk-viewer.so" platforms/linux/desktop/web-process-extension.c \
   $(pkg-config --cflags --libs webkitgtk-web-process-extension-6.0 gmodule-2.0)

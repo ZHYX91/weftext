@@ -236,6 +236,46 @@ static void page_created(WebKitWebProcessExtension *extension, WebKitWebPage *pa
     g_signal_connect(page, "user-message-received", G_CALLBACK(author_event), NULL);
 }
 
+#ifdef WF_GTK_AUTHOR_QUALIFICATION
+/* Restrict diagnostics to categories and asset coordinates. Exception text,
+ * request data and document contents must never enter the startup log. */
+static void startup_failure(const gchar *summary, gpointer unused)
+{
+    (void)unused;
+    static guint emitted;
+    if (summary && emitted < 6 && strlen(summary) <= 160 &&
+        g_regex_match_simple("^(error|promise|preload|policy|resource) "
+                             "(Error|TypeError|ReferenceError|SyntaxError|RangeError|SecurityError|Other) "
+                             "([a-zA-Z0-9_-]+\\.(js|css)|unknown) [0-9]+:[0-9]+\\z", summary, 0, 0)) {
+        ++emitted;
+        g_printerr("GTK author startup: %s\n", summary);
+    }
+}
+
+static void observe_startup(JSCContext *context)
+{
+    g_autoptr(JSCValue) report = jsc_value_new_function(context, "weftextGtkStartup",
+        G_CALLBACK(startup_failure), NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+    jsc_context_set_value(context, "weftextGtkStartup", report);
+    g_autoptr(JSCValue) installed = jsc_context_evaluate(context,
+        "(() => { const report = globalThis.weftextGtkStartup; delete globalThis.weftextGtkStartup;"
+        "const observe = (type, event, error) => {"
+        " const name = ['Error','TypeError','ReferenceError','SyntaxError','RangeError','SecurityError']"
+        "   .includes(error?.name) ? error.name : 'Other';"
+        " const source = event.filename || error?.sourceURL || event.target?.src || event.target?.href;"
+        " const asset = typeof source === 'string' && source.startsWith('" WF_ORIGIN "/assets/')"
+        "   ? source.slice(source.lastIndexOf('/') + 1) : 'unknown';"
+        " report(type+' '+name+' '+asset+' '+(event.lineno || error?.line || 0)+':'+(event.colno || error?.column || 0));"
+        "};"
+        "addEventListener('error', e => observe(e.target === window ? 'error' : 'resource', e, e.error), true);"
+        "addEventListener('unhandledrejection', e => observe('promise', e, e.reason));"
+        "addEventListener('vite:preloadError', e => observe('preload', e, e.payload));"
+        "addEventListener('securitypolicyviolation', e => observe('policy', e));"
+        "})()", -1);
+    (void)installed;
+}
+#endif
+
 static void window_object_cleared(WebKitScriptWorld *world, WebKitWebPage *page,
                                   WebKitFrame *frame, gpointer unused)
 {
@@ -249,6 +289,9 @@ static void window_object_cleared(WebKitScriptWorld *world, WebKitWebPage *page,
     g_autoptr(JSCContext) context = webkit_frame_get_js_context_for_script_world(frame, world);
     if (!context)
         return;
+#ifdef WF_GTK_AUTHOR_QUALIFICATION
+    observe_startup(context);
+#endif
     g_autoptr(JSCValue) contract = jsc_value_new_from_json(context, local_contract);
     if (!contract || !jsc_value_is_object(contract))
         return;

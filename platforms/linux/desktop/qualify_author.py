@@ -292,8 +292,16 @@ def main():
                 executing_path = installed_executable(app.pid) if executable == INSTALLED_COMMAND else None
                 xdotool("windowactivate", "--sync", wid)
                 # Controlled author starts in Source mode (main.ts), with no mode switch.
+                snapshot = evidence / f"{case}.accessibility.json"
+                snapshot_at = time.monotonic() + TIMEOUT / 2
+                def find_editor():
+                    # Capture the original window before the native bootstrap
+                    # deadline can retire it and leave an empty AT-SPI desktop.
+                    if time.monotonic() >= snapshot_at and not snapshot.exists():
+                        tree_diagnostic(snapshot)
+                    return editor(app.pid)
                 try:
-                    control = wait_for(lambda: editor(app.pid), f"{case}: editable Source unavailable")
+                    control = wait_for(find_editor, f"{case}: editable Source unavailable")
                     if input_source is None:
                         input_source = author_source(note)
                         identity = personal_identity(root, note)
@@ -327,7 +335,8 @@ def main():
                             wait_for(lambda: status_visible(app.pid, SAVE_COMPLETE), "original Save did not reach the UI")
                     wait_for(lambda: status_visible(app.pid, PREVIEW_READY), f"{case}: current draft preview not ready")
                 finally:
-                    tree_diagnostic(evidence / f"{case}.accessibility.json")
+                    if not snapshot.exists():
+                        tree_diagnostic(snapshot)
                 # With a real WM, Alt+F4 delivers the ordinary WM_DELETE_WINDOW
                 # path; xdotool windowclose would destroy the X window directly.
                 xdotool("windowactivate", "--sync", wid)

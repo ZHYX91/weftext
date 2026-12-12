@@ -29,6 +29,11 @@ typedef struct {
     gboolean author;
     gboolean started;
     gboolean committed;
+    guint scripts;
+    guint styles;
+    guint refused_assets;
+    gboolean business_received;
+    gint business_submission;
     gboolean business_replied;
     gboolean closing;
     gboolean retired;
@@ -243,6 +248,8 @@ static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer 
         return TRUE;
     }
     gboolean author = viewer->author && !strcmp(name, "wf-gtk-author");
+    if (!strcmp(name, "wf-gtk-call"))
+        viewer->business_received = TRUE;
     if ((!author && strcmp(name, "wf-gtk-call")) || !viewer->committed || !viewer->bound_frame ||
         !g_variant_is_of_type(parameters, G_VARIANT_TYPE(WF_CALL))) {
         status_reply(event, "wf-gtk-rejected");
@@ -266,6 +273,8 @@ static gboolean message(WebKitWebView *view, WebKitUserMessage *event, gpointer 
     int submitted = author
         ? wf_gtk_owner_author_message(viewer->owner, bytes, length, author_on_runtime, pending)
         : wf_gtk_owner_submit(viewer->owner, bytes, length, reply_on_runtime, pending);
+    if (!author)
+        viewer->business_submission = submitted;
     if (submitted != 1) {
         if (!author && submitted == 2)
             pending->refusal = "wf-gtk-read-only";
@@ -286,10 +295,15 @@ static void serve_asset(WebKitURISchemeRequest *request, gpointer opaque)
         g_strcmp0(webkit_uri_scheme_request_get_http_method(request), "GET") ||
         !uri || !path || !g_str_has_prefix(uri, WF_ORIGIN "/") || strcmp(uri + strlen(WF_ORIGIN), path) ||
         !wf_gtk_owner_asset(viewer->owner, path, &bytes, &media_type)) {
+        ++viewer->refused_assets;
         g_autoptr(GError) error = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED, "invalid bundled resource");
         webkit_uri_scheme_request_finish_error(request, error);
         return;
     }
+    if (g_str_has_suffix(path, ".js"))
+        ++viewer->scripts;
+    if (g_str_has_suffix(path, ".css"))
+        ++viewer->styles;
     g_autofree gchar *csp = string(wf_gtk_owner_csp());
     g_autofree gchar *mime = string(media_type);
     g_autoptr(GInputStream) stream = g_memory_input_stream_new_from_data(bytes.data, (gssize)bytes.len, NULL);
@@ -404,8 +418,14 @@ static void web_terminated(WebKitWebView *view, WebKitWebProcessTerminationReaso
 static gboolean check_binding(gpointer opaque)
 {
     Viewer *viewer = opaque;
-    if (!viewer->closing && (!viewer->committed || !viewer->bound_frame || !viewer->business_replied))
+    if (!viewer->closing && (!viewer->committed || !viewer->bound_frame || !viewer->business_replied)) {
+        g_printerr("GTK startup: committed=%d entry=%d bound=%d scripts=%u styles=%u denied=%u "
+                   "received=%d submitted=%d pending=%u\n",
+                   viewer->committed, !g_strcmp0(webkit_web_view_get_uri(viewer->view), WF_ENTRY),
+                   viewer->bound_frame != NULL, viewer->scripts, viewer->styles, viewer->refused_assets,
+                   viewer->business_received, viewer->business_submission, viewer->business_pending);
         fail_view(viewer, "the sandboxed main document did not receive an App reply");
+    }
 #ifdef WF_GTK_VIEWER_QUALIFICATION
     if (!viewer->closing && !viewer->foreign_rejected)
         fail_view(viewer, "the bundled viewer qualification did not finish");
