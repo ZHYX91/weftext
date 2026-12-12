@@ -281,6 +281,53 @@ async function navigationReferenceFixture() {
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
 }
 
+test("a paused alias cannot replace independent target input or a pending save via the list or a structure receipt", async () => {
+  for (const viaReceipt of [false, true]) for (const conflict of ["input", "pending", "identity"] as const) {
+    const f = await navigationReferenceFixture(), c = f.context;
+    c.source.pausedSession = true;
+    c.draft.reference = f.reference;
+    const target = {
+      reference: conflict === "identity" ? "weftext-node://workspace/other" : f.reference,
+      source: "later target input", baseSource: f.opened.source, inputId: crypto.randomUUID(),
+      ...(conflict === "pending" ? {pending: { resource: f.opened.resource, operationId: crypto.randomUUID(), source: "sent" }} : {}),
+    };
+    c.draftCache.write(f.opened.resource, target);
+    const attempt = c.open(f.opened.resource, viaReceipt ? {
+      current: () => true, expectedReference: f.reference, relocatedFrom: f.original.resource,
+    } : undefined);
+    await f.started.promise;
+    f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+    await assert.rejects(attempt, new UiError(uiMessage(conflict === "identity" ? "hostedDraftState.authorizedIdentityMismatch"
+      : conflict === "pending" ? "hostedNavigationState.targetSaveUnverified" : "hostedShell.bothDraftsRetainedCompareMerge")));
+    assert.equal(c.doc, f.original);
+    assert.equal(c.source.value, "unsaved draft");
+    assert.equal(c.draftCache.read(f.original.resource).source, c.source.value);
+    assert.deepEqual(c.draftCache.read(f.opened.resource), target);
+    assert.deepEqual(f.producers, []);
+    assert.equal(f.calls.length, 1);
+    assert.equal(JSON.parse(f.calls[0].options.body as string).sessionId, f.opened.sessionId);
+  }
+});
+
+test("a structure receipt never sends an old unedited projection over a newer saved source", async () => {
+  const f = await navigationReferenceFixture(), c = f.context;
+  const id = crypto.randomUUID();
+  c.draftCache.write("Old", {
+    reference: f.reference, inputId: id, viewInputId: id, source: "old saved", baseSource: "old saved",
+  });
+  const attempt = c.open(f.opened.resource, { current: () => true, expectedReference: f.reference, relocatedFrom: "Old" });
+  await f.started.promise;
+  f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+  await attempt;
+  assert.equal(c.doc, f.opened);
+  assert.equal(c.source.value, f.opened.source);
+  assert.equal(c.draftCache.read(f.opened.resource).source, f.opened.source);
+  assert.equal(c.draftCache.read("Old").source, "old saved");
+  assert.equal(f.requests.some(({ path }) => path === "draft"), false);
+  assert.equal(f.calls.length, 1);
+  assert.equal(JSON.parse(f.calls[0].options.body as string).sessionId, f.original.sessionId);
+});
+
 test("a stable link rejects a reassigned resource before installing the new document", async () => {
   for (const matches of [false, true]) {
     const f = await navigationReferenceFixture(), c = f.context, input = c.source.authorInputId;

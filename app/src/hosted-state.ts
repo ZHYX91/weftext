@@ -50,6 +50,22 @@ export function bindHostedDraftReference(draft: HostedDraft, reference: string):
         throw new UiError(uiMessage("hostedDraftState.authorizedIdentityMismatch"));
     return { ...draft, reference };
 }
+/** A paused editor can follow its stable node, but two author drafts at
+ * different aliases have no shared edit order. Leave both intact on conflict. */
+export function hostedAliasDraft(active: HostedDraft, target?: HostedDraft): HostedDraft {
+    if (!target) return active;
+    if (!active.reference || target.reference !== active.reference)
+        throw new UiError(uiMessage("hostedDraftState.authorizedIdentityMismatch"));
+    if (target.pending)
+        throw new UiError(uiMessage("hostedNavigationState.targetSaveUnverified"));
+    const projection = target.viewInputId !== undefined && target.inputId === target.viewInputId && !target.definitionReservations?.length;
+    const same = active.inputId !== undefined && active.inputId === target.inputId && active.source === target.source
+        && active.baseSource === target.baseSource && active.viewInputId === target.viewInputId
+        && JSON.stringify(active.definitionReservations ?? []) === JSON.stringify(target.definitionReservations ?? []);
+    if (!projection && !same)
+        throw new UiError(uiMessage("hostedShell.bothDraftsRetainedCompareMerge"));
+    return active;
+}
 export interface HostedQueryAudience {
     epoch: number;
     credential: string;
