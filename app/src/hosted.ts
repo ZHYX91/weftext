@@ -179,7 +179,8 @@ function retirePanelActivation(): void {
     panelActivation = new AbortController();
 }
 let selectedHostedPanel: string | null = null;
-const overlayInspector = matchMedia("(max-width: 1200px)");
+const inspectorBreakpoint = matchMedia("(max-width: 1200px)");
+let overlayInspector = false;
 let wideHostedPanel: string | null = null;
 const panelObservers: MutationObserver[] = [];
 function closeHostedInspector(restoreTrigger = true): void {
@@ -203,7 +204,7 @@ function closeHostedInspector(restoreTrigger = true): void {
     }
 }
 function revealHostedCanvas(): void {
-    if (overlayInspector.matches && !inspector.hidden) closeHostedInspector(false);
+    if (overlayInspector && !inspector.hidden) closeHostedInspector(false);
 }
 function focusCanvasResult(target: HTMLElement): void {
     revealHostedCanvas();
@@ -224,7 +225,7 @@ function selectHostedPanel(id: string, origin?: { button: HTMLButtonElement; tab
     setUiText(inspectorTitle, selected.title);
     inspector.classList.toggle("wide", selected.wide);
     inspector.hidden = false;
-    canvas.inert = overlayInspector.matches;
+    canvas.inert = overlayInspector;
     if (canvas.inert && !inspector.contains(document.activeElement)) inspectorClose.focus({ preventScroll: true });
     return true;
 }
@@ -233,9 +234,12 @@ function syncHostedPanels(): void {
     if (wideHostedPanel && hostedPanels.get(wideHostedPanel)?.host.hidden) wideHostedPanel = null;
     if (selectedHostedPanel && hostedPanels.get(selectedHostedPanel)?.host.hidden) closeHostedInspector();
 }
-overlayInspector.addEventListener("change", () => {
+function syncInspectorLayout(): void {
+    if (overlayInspector === inspectorBreakpoint.matches) return;
+    overlayInspector = inspectorBreakpoint.matches;
+    inspector.classList.toggle("is-overlay", overlayInspector);
     // The overlay can show a different panel without replacing the wide selection.
-    if (overlayInspector.matches) {
+    if (overlayInspector) {
         wideHostedPanel = selectedHostedPanel;
         closeHostedInspector(false);
     } else {
@@ -243,7 +247,7 @@ overlayInspector.addEventListener("change", () => {
         if (wideHostedPanel) selectHostedPanel(wideHostedPanel);
         wideHostedPanel = null;
     }
-});
+}
 function renderHostedDocumentTabs(): void {
     const retained = new Set(source.openResources);
     for (const resource of openDocumentTitles.keys()) {
@@ -1249,6 +1253,7 @@ function clearDisplay(message: UiText, clearToken = false) {
     documentTabs.replaceChildren();
     wideHostedPanel = null;
     closeHostedInspector();
+    resetLayoutComposition();
     document.querySelectorAll<HTMLDialogElement>(".everyday-dialog").forEach(dialog => { dialog.close(); dialog.remove(); });
     // Logout retires its pending action. A new login may start immediately;
     // the former action's catch/finally cannot change the new account's UI.
@@ -1660,7 +1665,7 @@ async function list(term?: string) {
 document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || source.composing || !identity || busy || event.target instanceof Element && event.target.closest("dialog"))
         return;
-    if (event.key === "Escape" && overlayInspector.matches && !inspector.hidden && !inspector.closest("[inert]")) {
+    if (event.key === "Escape" && overlayInspector && !inspector.hidden && !inspector.closest("[inert]")) {
         event.preventDefault();
         closeHostedInspector();
     }
@@ -1911,7 +1916,7 @@ function showOfficeQuery(id: Parameters<HostedOffice["setQuery"]>[0], metadata: 
 }
 /** Reparent known presentation surfaces once; original controllers keep every
  * authorization flag, pending proposal and original-operation owner. */
-function installHostedLayout(): () => void {
+function installHostedLayout() {
     const workspace = el("workspace"), article = workspace.querySelector("article")!, navigation = workspace.querySelector("aside")!;
     workspace.classList.add("hosted-workspace");
     article.classList.add("hosted-document");
@@ -1926,17 +1931,19 @@ function installHostedLayout(): () => void {
     toggleNavigation.setAttribute("aria-controls", "hosted-navigation");
     navigation.id = "hosted-navigation";
     const closeNavigation = el<HTMLButtonElement>("close-navigation");
-    const narrowNavigation = matchMedia("(max-width: 760px)");
+    const navigationBreakpoint = matchMedia("(max-width: 760px)");
+    let narrowNavigation = navigationBreakpoint.matches;
     const syncNavigation = () => {
-        if (!narrowNavigation.matches) workspace.classList.remove("is-navigation-open");
-        const expanded = narrowNavigation.matches ? workspace.classList.contains("is-navigation-open") : !workspace.classList.contains("is-navigation-collapsed");
+        workspace.classList.toggle("is-navigation-narrow", narrowNavigation);
+        if (!narrowNavigation) workspace.classList.remove("is-navigation-open");
+        const expanded = narrowNavigation ? workspace.classList.contains("is-navigation-open") : !workspace.classList.contains("is-navigation-collapsed");
         if (!expanded) retireHostedSearchPreview();
-        const covered = narrowNavigation.matches && expanded;
+        const covered = narrowNavigation && expanded;
         if (covered !== article.inert) retirePanelActivation();
         article.inert = covered;
-        if ((!expanded && navigation.contains(document.activeElement)) || (!narrowNavigation.matches && document.activeElement === closeNavigation))
+        if ((!expanded && navigation.contains(document.activeElement)) || (!narrowNavigation && document.activeElement === closeNavigation))
             toggleNavigation.focus();
-        closeNavigation.hidden = !narrowNavigation.matches;
+        closeNavigation.hidden = !narrowNavigation;
         toggleNavigation.setAttribute("aria-expanded", String(expanded));
         navigation.setAttribute("aria-hidden", String(!expanded));
         navigation.inert = !expanded;
@@ -1949,17 +1956,54 @@ function installHostedLayout(): () => void {
     };
     closeNavigation.onclick = closeDrawer;
     navigation.addEventListener("keydown", event => {
-        if (event.key === "Escape" && narrowNavigation.matches && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+        if (event.key === "Escape" && narrowNavigation && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
             event.preventDefault();
             closeDrawer();
         }
     });
     toggleNavigation.onclick = () => {
-        workspace.classList.toggle(narrowNavigation.matches ? "is-navigation-open" : "is-navigation-collapsed");
+        workspace.classList.toggle(narrowNavigation ? "is-navigation-open" : "is-navigation-collapsed");
         syncNavigation();
-        if (narrowNavigation.matches) closeNavigation.focus({ preventScroll: true });
+        if (narrowNavigation) closeNavigation.focus({ preventScroll: true });
     };
-    narrowNavigation.addEventListener("change", syncNavigation);
+    // Only passive breakpoint changes wait for the native input owner.
+    // Keep it through the final input event and sample both breakpoints afresh.
+    let composing: Element | null = null;
+    let frame = 0;
+    const syncViewport = () => {
+        if (composing) return;
+        syncInspectorLayout();
+        if (narrowNavigation !== navigationBreakpoint.matches) {
+            narrowNavigation = navigationBreakpoint.matches;
+            syncNavigation();
+        }
+    };
+    const resetLayoutComposition = () => {
+        cancelAnimationFrame(frame);
+        composing = null;
+        compositionObserver.disconnect();
+        syncViewport();
+    };
+    const compositionObserver = new MutationObserver(() => {
+        if (composing && (!workspace.contains(composing) || composing.closest("[hidden],[inert]")))
+            resetLayoutComposition();
+    });
+    workspace.addEventListener("compositionstart", event => {
+        if (!(event.target instanceof Element)) return;
+        cancelAnimationFrame(frame);
+        composing = event.target;
+        compositionObserver.observe(workspace, { childList: true, subtree: true, attributeFilter: ["hidden", "inert"] });
+    }, true);
+    const finishComposition = (event: Event) => {
+        if (event.target !== composing) return;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(resetLayoutComposition);
+    };
+    workspace.addEventListener("compositionend", finishComposition, true);
+    workspace.addEventListener("focusout", finishComposition, true);
+    navigationBreakpoint.addEventListener("change", syncViewport);
+    inspectorBreakpoint.addEventListener("change", syncViewport);
+    syncInspectorLayout();
     syncNavigation();
     el("title").classList.add("hosted-title-label");
     documentBar.append(toggleNavigation, everydayBar, documentTabs, el("title"), el("save"));
@@ -2025,9 +2069,9 @@ function installHostedLayout(): () => void {
     root.append(el("status"));
     syncHostedPanels();
     window.addEventListener("pagehide", event => { if (!event.persisted) panelObservers.forEach(observer => observer.disconnect()); });
-    return closeDrawer;
+    return { closeNavigationDrawer: closeDrawer, resetLayoutComposition };
 }
-const closeNavigationDrawer = installHostedLayout();
+const { closeNavigationDrawer, resetLayoutComposition } = installHostedLayout();
 
 if (token)
     void run(connect);

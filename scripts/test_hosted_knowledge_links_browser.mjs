@@ -365,6 +365,93 @@ async function checkRetiredNavigation(target, step, go) {
     assert.equal(await target.locator('#title').textContent(),'Shared');
     assert.deepEqual(await editorState(target),before);
 }
+async function checkComposingLayout(target) {
+  const wide = target.viewportSize();
+  const inspector = target.locator('.hosted-inspector'), toggle = target.locator('.hosted-navigation-toggle');
+  const term = target.locator('#term'), filter = panel(target).locator('.knowledge-link-filter input');
+  const frames = () => target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const resize = async (width, control) => {
+    await target.setViewportSize({...wide,width});
+    await frames();
+    if (control) {
+      assert.ok(await control.isVisible(), 'Resize hid the composing control at ' + width);
+      assert.ok(await control.evaluate(el => el === document.activeElement && !el.closest('[inert]')));
+    }
+  };
+  const start = async control => {
+    await control.focus();
+    await control.dispatchEvent('compositionstart',{data:''});
+  };
+  const finish = async (control,text) => {
+    assert.ok(await control.evaluate((el,text) => {
+      el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:text}));
+      if (document.activeElement !== el || !el.getClientRects().length) return false;
+      el.value = text;
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',data:text}));
+      return true;
+    },text));
+    await frames();
+    assert.equal(await control.inputValue(),text);
+  };
+  await readLinks(target);
+  await start(filter);
+  await resize(1100,filter);
+  await resize(wide.width,filter);
+  await resize(1100,filter);
+  await panel(target).getByLabel('显示潜在提及',{exact:true}).dispatchEvent('change');
+  await finish(filter,'汉字筛选');
+  assert.ok(await inspector.isHidden());
+  assert.ok(await toggle.evaluate(el => el === document.activeElement));
+  await workspaceCommand(target,'file','结构');
+  const title = target.locator('#structure').getByLabel('新笔记标题',{exact:true});
+  await start(title);
+  await resize(wide.width,title);
+  await finish(title,'中文标题');
+  assert.ok(await filter.isVisible());
+  assert.equal(await filter.inputValue(),'汉字筛选');
+  await panel(target).locator('.knowledge-link-filter button').click();
+  await start(term);
+  await resize(740,term);
+  await finish(term,'中文检索');
+  assert.ok(await term.isHidden());
+  await resize(wide.width);
+  await term.clear();
+  await start(filter);
+  await resize(1100,filter);
+  await filter.evaluate(el => el.remove());
+  await inspector.waitFor({state:'hidden'});
+  await resize(wide.width);
+  await readLinks(target);
+  await start(filter);
+  await resize(1100,filter);
+  await target.locator('#logout').evaluate(button => button.click());
+  assert.ok(await target.locator('#workspace').isHidden());
+  assert.ok(await inspector.evaluate(el => el.hidden));
+  await resize(wide.width);
+  assert.ok(await inspector.evaluate(el => el.hidden));
+  await connected(target,'alice');
+  await author('Shared',target);
+  await readLinks(target);
+  assert.equal(await filter.inputValue(),'');
+  await passed('Synthetic Chinese composition retains the active filter, title and search through breakpoint changes, accepts final input and releases layout when removed');
+  const original = (await editorState(target)).source;
+  await workspaceMode(target,'V04 可视写作');
+  const paragraph = target.getByRole('textbox',{name:'编辑段落文字',exact:true}).first();
+  await start(paragraph);
+  await resize(1100,paragraph);
+  assert.ok(await inspector.isVisible());
+  const edit = response(target,r => r.url().endsWith('/api/hosted/editor/edit'));
+  await finish(paragraph,(await paragraph.inputValue()) + '正文输入');
+  assert.ok(await inspector.isHidden());
+  assert.ok((await (await edit).json()).source.includes('正文输入'));
+  await workspaceMode(target,'V01 源码');
+  await target.locator('#source .cm-content').press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  await sourceIdle(target);
+  await resize(wide.width);
+  await target.locator('.hosted-inspector-header button').click();
+  await passed('Logout clears an unfinished composition without restoring its panel. V04 accepts final Chinese input across resize as one undoable edit');
+}
 async function checkBodyNavigation(target) {
   const wide = target.viewportSize(), editor = target.locator('#source .cm-content');
   const original = (await editorState(target)).source;
@@ -859,6 +946,7 @@ async function checkSearchPreview(target) {
   });
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
+  await checkComposingLayout(target);
   await checkBodyNavigation(target);
   await checkSourceLocation(target);
   await checkRelationNavigation(target);

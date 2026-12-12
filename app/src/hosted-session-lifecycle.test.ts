@@ -281,6 +281,39 @@ async function navigationReferenceFixture() {
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
 }
 
+test("a direct visual switch accepts one exact writeback but never advances a stale navigation", async () => {
+  for (const change of ["writeback", "later text", "ABA", "another navigation", "session", "authorization", "paused", "source mode", "link"] as const) {
+    const f = await navigationReferenceFixture(), c = f.context;
+    const audience = c.nodeAudience;
+    c.nodeAudience = () => ({ ...audience(), navigation: c.navigationVersion });
+    c.source.viewMode = change === "source mode" ? "source" : "write";
+    const settledId = crypto.randomUUID();
+    c.source.flush = async () => {
+      // The literal's proposed value was already visible at click time.
+      c.source.serial++;
+      c.source.authorInputId = settledId;
+      c.clearNodeNavigation();
+      if (change === "later text") c.source.value += "!";
+      if (change === "ABA") { c.clearNodeNavigation(); c.clearNodeNavigation(); }
+      if (change === "another navigation") c.clearNodeNavigation();
+      if (change === "session") c.doc.sessionId = crypto.randomUUID();
+      if (change === "authorization") c.authorizationEpoch++;
+      if (change === "paused") c.source.pausedSession = true;
+    };
+    f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+    await c.open(f.opened.resource, change === "link" ? { current: () => true } : undefined);
+    if (change === "writeback") {
+      assert.equal(c.doc, f.opened);
+      assert.equal(c.draftCache.read(f.original.resource).inputId, settledId);
+      assert.equal(f.producers.length, 1);
+    } else {
+      assert.equal(c.doc, f.original, change);
+      assert.deepEqual(f.requests, [], change);
+      assert.deepEqual(f.producers, [], change);
+    }
+  }
+});
+
 test("a delayed staged reference keeps A's exact Draft and Undo owner until the first B producer has a stable identity", async () => {
   const f = await navigationReferenceFixture(), c = f.context, pending = c.open(f.opened.resource);
   await f.started.promise;

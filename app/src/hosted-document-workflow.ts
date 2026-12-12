@@ -22,7 +22,7 @@ interface HostedDocumentWorkflowHost {
         installingDocument: boolean;
         readonly recoveryContinuations: WeakMap<HostedDocument, Promise<void> | null>;
     };
-    editor(): Pick<HostedEditor, "value" | "pausedSession" | "authorInputId" | "disabled" | "checkNavigationCapacity" | "flush" |
+    editor(): Pick<HostedEditor, "value" | "viewMode" | "pausedSession" | "authorInputId" | "disabled" | "checkNavigationCapacity" | "flush" |
         "personalInputReference" | "rebindResourceAlias" | "open" | "historyBasis" | "beginPersonalSave" | "settlePersonalSave" | "refreshQueries">;
     session: Pick<ReturnType<typeof createHostedSessionLifecycle>, "sessionAudienceCurrent" | "closeOwnedSession" | "persistHostedDraft" | "acknowledgedHostedInput">;
     recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" |
@@ -75,7 +75,17 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         const source = host.editor();
         source.checkNavigationCapacity(resource);
         if (!navigation) clearNodeNavigation();
-        const prior = state.doc, captured = nodeAudience();
+        const prior = state.doc, before = nodeAudience(), inputId = source.authorInputId;
+        const directVisualSwitch = !navigation && prior && prior.resource !== resource && source.viewMode === "write" && !source.pausedSession;
+        await source.flush();
+        const captured = nodeAudience();
+        // A visible literal already contributes its proposed source. Installing
+        // that exact text in CodeMirror advances the editor and invalidates
+        // node navigation once. Further typing (including ABA) invalidates it again.
+        if (!sameHostedNodeAudience(before, captured) && !(directVisualSwitch && source.viewMode === "write"
+            && !source.pausedSession && source.authorInputId !== inputId
+            && sameHostedNodeAudience({ ...before, serial: before.serial + 1, navigation: before.navigation + 1 }, captured)))
+            return;
         const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience()) && (!navigation || navigation.current());
         const sameIdentity = () => sessionAudienceCurrent(captured);
         const authority = async () => {
@@ -90,7 +100,6 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             }
             return true;
         };
-        await source.flush();
         if (!current())
             return;
         retain();

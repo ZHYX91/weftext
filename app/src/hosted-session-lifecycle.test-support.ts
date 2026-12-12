@@ -18,7 +18,7 @@ export async function hostedSessionFixture() {
   const { context, session, el } = fixture;
   Object.assign(context, { hostedSearchPreview: undefined, replaceUiChildren, focusRevision: 0,
     focusCanvasResult: (result: HTMLElement) => { context.focusedResult = result; },
-    navigationOpen: false, closeNavigationDrawer: () => { context.navigationOpen = false; } });
+    navigationOpen: false, closeNavigationDrawer: () => { context.navigationOpen = false; }, resetLayoutComposition() {} });
   vm.createContext(context); vm.runInContext(compiled, context);
   bindHostedSessionDeparture({
     logout: el("logout"), credential: el("token"), page: context.window,

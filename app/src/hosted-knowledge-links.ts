@@ -44,7 +44,8 @@ export class HostedKnowledgeLinks {
     private epoch = 0;
     private busy = false;
     private stale = false;
-    private composing = false;
+    private compositionOwner?: { control: Element };
+    private get composing(): boolean { return !!this.compositionOwner && this.host.contains(this.compositionOwner.control); }
     private deferredPaint = false;
     private sourcePreview?: { trigger: HTMLButtonElement; retire?: () => void };
     private controller?: AbortController;
@@ -88,16 +89,22 @@ export class HostedKnowledgeLinks {
     private readonly stop = action(uiMessage("hostedLinks.stopWaitingForScan"), () => { this.retireSourcePreview(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.busy = false; this.profile = undefined; this.content.replaceChildren(); this.refresh.disabled = false; this.stop.disabled = true; setUiText(this.message, uiMessage("hostedLinks.scanWaitStopped")); });
     constructor(private readonly host: HTMLElement, private readonly request: HostedJsonRequest, private readonly owner: HostedKnowledgeLinksHost) {
         this.clear();
-        host.addEventListener("compositionstart", () => { this.composing = true; });
-        host.addEventListener("compositionend", () => {
-            this.composing = false;
-            if (this.deferredPaint) {
-                this.deferredPaint = false;
-                this.paint();
-            }
+        host.addEventListener("compositionstart", event => {
+            if (event.target instanceof Element) this.compositionOwner = { control: event.target };
         });
+        const finish = (event: Event) => {
+            const owner = this.compositionOwner;
+            if (!owner || event.target !== owner.control) return;
+            requestAnimationFrame(() => {
+                if (this.compositionOwner !== owner) return;
+                this.compositionOwner = undefined;
+                if (this.deferredPaint) this.paint();
+            });
+        };
+        host.addEventListener("compositionend", finish);
+        host.addEventListener("focusout", finish);
     }
-    clear(): void { this.retireSourcePreview(); this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.linkQuery = ""; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
+    clear(): void { this.compositionOwner = undefined; this.deferredPaint = false; this.retireSourcePreview(); this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.linkQuery = ""; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
     connect(): void { this.clear(); this.documentChanged(); }
     async showStructure(kind: "graph" | "headings"): Promise<void> {
         const activation = this.owner.activation?.();
@@ -112,6 +119,8 @@ export class HostedKnowledgeLinks {
         }
     }
     documentChanged(): void {
+        this.compositionOwner = undefined;
+        this.deferredPaint = false;
         this.retireSourcePreview();
         this.linkQuery = "";
         if (this.viewSession !== (this.owner.context()?.sessionId ?? "")) {
@@ -411,6 +420,7 @@ export class HostedKnowledgeLinks {
             this.deferredPaint = true;
             return;
         }
+        this.deferredPaint = false;
         const active = document.activeElement;
         const focus = active instanceof HTMLInputElement && this.content.contains(active) ? { label: active.getAttribute("aria-label"), start: active.selectionStart, end: active.selectionEnd } : null;
         this.content.replaceChildren();
