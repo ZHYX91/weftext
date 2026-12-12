@@ -1489,7 +1489,10 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         for (const annotation of queues[reviewFilter]) {
             const id = annotation.annotationId ?? annotation.id;
             const card = element("article", "knowledge-card");
-            if (id) card.dataset.annotationId = id;
+            if (id) {
+                card.dataset.annotationId = id;
+                card.dataset.knowledgeFocus = JSON.stringify(["annotation", id]);
+            }
             card.tabIndex = -1;
             card.append(element("span", "knowledge-badge", annotation.reviewState === "resolved" ? uiMessage("hostedReview.discussionResolved") : uiMessage("hostedReview.discussionUnresolved")), element("span", `knowledge-badge ${annotation.targetResolution === "exact" || annotation.targetResolution === "mapped" ? "" : "warning"}`, resolutionLabels[annotation.targetResolution ?? "unavailable"] ?? uiMessage("knowledge.targetUnavailable")));
             if (annotation.targetSummary)
@@ -1592,7 +1595,11 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
             card.append(controls);
             for (const reply of annotation.replies ?? []) {
                 const value = element("div", "knowledge-reply");
-                if (reply.id) { value.dataset.annotationId = reply.id; value.tabIndex = -1; }
+                if (reply.id) {
+                    value.dataset.annotationId = reply.id;
+                    value.dataset.knowledgeFocus = JSON.stringify(["reply", id, reply.id]);
+                    value.tabIndex = -1;
+                }
                 value.append(element("p", "knowledge-annotation-body", reply.body));
                 if (reply.author || reply.createdAt)
                     value.append(element("small", "", [reply.author, reply.createdAt].filter(Boolean).join(" · ")));
@@ -2275,15 +2282,25 @@ export function mountKnowledgePanel(container: HTMLElement, host: KnowledgeHost)
         },
         selectTab(next) { closeGuard.assertMutable(); tab = next; render(); },
         revealAnnotation(id, pendingOnly) {
-            const annotation = currentAnnotation(id)?.thread;
-            if (!annotation || (pendingOnly && annotation.reviewState !== "open" &&
-                !(annotation.purpose === "suggestion" && annotation.suggestionState === "pending"))) {
-                throw new UiError(uiMessage("queryHit.changed"));
-            }
+            const basis = snapshotBasis;
+            const match = currentAnnotation(id);
+            const eligible = (thread: KnowledgeAnnotation) => !pendingOnly || thread.reviewState === "open" ||
+                thread.purpose === "suggestion" && thread.suggestionState === "pending";
+            if (!match || !eligible(match.thread)) throw new UiError(uiMessage("queryHit.changed"));
             closeGuard.assertMutable(); tab = "annotations"; reviewFilter = "all"; render();
-            const card = Array.from(container.querySelectorAll<HTMLElement>("[data-annotation-id]")).find(item => item.dataset.annotationId === id);
-            if (!card) throw new UiError(uiMessage("queryHit.changed"));
-            requestAnimationFrame(() => { if (card.isConnected) { card.focus(); card.scrollIntoView({block:"nearest"}); } });
+            const findCard = () => Array.from(container.querySelectorAll<HTMLElement>("[data-annotation-id]"))
+                .find(item => item.dataset.annotationId === id);
+            const key = findCard()?.dataset.knowledgeFocus;
+            if (!key) throw new UiError(uiMessage("queryHit.changed"));
+            // The modal releases focus on close. A projection refresh can
+            // replace the thread DOM before this frame, or after focus lands.
+            requestAnimationFrame(() => {
+                if (disposed || closeGuard.frozen || tab !== "annotations" || !sameKnowledgeBasis(basis, host.context())) return;
+                const current = currentAnnotation(id), card = findCard();
+                if (!current || current.body !== match.body || !eligible(current.thread) || !card?.isConnected || card.dataset.knowledgeFocus !== key) return;
+                card.focus();
+                card.scrollIntoView({block:"nearest"});
+            });
         },
         attachSurface(next, nextMappings = []) {
             closeGuard.assertMutable();

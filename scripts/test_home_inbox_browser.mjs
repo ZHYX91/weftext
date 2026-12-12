@@ -277,6 +277,13 @@ try {
     await search.waitFor({state:'hidden'});
     await page.waitForFunction(()=>document.activeElement?.getAttribute('data-annotation-id')==='reply');
     assert.equal(await page.locator('[data-annotation-id="reply"]').innerText(),reply.body);
+    // A projection refresh can replace the panel immediately after a jump.
+    // Trigger the actual read without moving keyboard focus to its button.
+    thread.body = 'Refreshed parent thread';
+    await page.locator('.knowledge-panel .knowledge-refresh').evaluate(button => button.click());
+    await card.getByText(thread.body, {exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-annotation-id')), 'reply');
+    assert.equal(await page.locator('[data-annotation-id="reply"]').innerText(),reply.body);
     await editor.focus();
     assert.equal(await page.evaluate(()=>window.getSelection().toString()),'Review');
     // Text elsewhere in the thread cannot qualify an outdated hit on this reply.
