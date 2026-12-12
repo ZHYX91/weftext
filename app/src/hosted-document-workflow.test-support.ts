@@ -74,7 +74,7 @@ export async function hostedDocumentWorkflowFixture() {
   await context.personalInputs.open(context.verifiedPersonalAudience);
   context.source.personalInputRecords = () => [];
   context.source.pausedAlias = () => undefined;
-  context.source.personalInputReference = (resource: string, reference: string) => { context.personalReferences ??= new Map(); context.personalReferences.set(resource, reference); };
+  context.source.personalInputReference = (resource: string, reference: string, beforeBind?: () => void) => { beforeBind?.(); context.personalReferences ??= new Map(); context.personalReferences.set(resource, reference); };
   const session = installHostedSessionFixture(context);
   const recovery = installHostedSaveRecoveryFixture(context);
   installHostedHistoryDeliveryFixture(context, session);

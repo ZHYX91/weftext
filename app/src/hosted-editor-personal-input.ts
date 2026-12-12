@@ -22,10 +22,11 @@ export class HostedEditorPersonalInput {
         private readonly error: (error: Error) => void,
     ) {}
 
-    bindReference(resource: string, reference: string): void {
+    bindReference(resource: string, reference: string, beforeBind?: () => void): void {
         const prior = this.references.get(resource);
         if (!/^weftext-node:\/\//.test(reference) || prior && prior !== reference)
             throw new UiError(message("hostedDraftState.authorizedIdentityMismatch"));
+        beforeBind?.();
         this.references.set(resource, reference);
     }
 

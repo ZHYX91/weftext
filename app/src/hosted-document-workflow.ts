@@ -240,15 +240,17 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         if (!rebindAlias)
             source.checkNavigationCapacity(opened.resource);
         const qualified = bindHostedDraftReference(hostedOpenedDraft(opened.source, qualifyHostedDraft(opened, retainedDraft)), reference);
-        // Ordinary opens, fragment jumps and structure results all need durable
-        // target recovery before changing the live writer or its identity.
-        try {
-            draftCache.write(opened.resource, qualified);
-        }
-        catch {
-            throw new UiError(uiMessage("hostedShell.targetRecoveryNotDurableNoSwitch"));
-        }
-        source.personalInputReference(opened.resource, reference);
+        // A composition may have started during the last await without
+        // changing any bytes. Never mark a move adopted until both the
+        // writer and its identity have passed their synchronous checks.
+        source.personalInputReference(opened.resource, reference, () => {
+            try {
+                draftCache.write(opened.resource, qualified);
+            }
+            catch {
+                throw new UiError(uiMessage("hostedShell.targetRecoveryNotDurableNoSwitch"));
+            }
+        });
         if (rebindAlias)
             source.rebindResourceAlias(opened.resource, rebindAlias);
         clearNodeNavigation();

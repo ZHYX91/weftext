@@ -203,13 +203,13 @@ export class HostedEditor {
     }
     /** Bind a staged session's verified identity before its first author input.
      * A retained producer never changes the owner of already collected text. */
-    personalInputReference(resource: string, reference: string): void {
+    personalInputReference(resource: string, reference: string, beforeBind?: () => void): void {
         // Check again before the workflow adopts another session. A new input
         // may have arrived while the target's reference was being qualified.
         const state = this.writing?.state;
         if (this.retiring || state?.pending || state?.composing || state?.busy)
             throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
-        this.personalInput.bindReference(resource, reference);
+        this.personalInput.bindReference(resource, reference, beforeBind);
     }
     beginPersonalSave(operationId: string, submitted: string): Promise<void> {
         return this.personalInput.beginSave(

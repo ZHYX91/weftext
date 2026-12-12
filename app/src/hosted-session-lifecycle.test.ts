@@ -590,6 +590,34 @@ test("failed or malformed staged references preserve A and close B using its ori
   }
 });
 
+test("a late writer veto cannot durably adopt a move before the paused writer finishes", async () => {
+  const f = await navigationReferenceFixture(), c = f.context, from = f.original.resource;
+  c.source.pausedSession = true;
+  c.source.rebindResourceAlias = () => {};
+  c.draft.reference = f.reference;
+  c.draft.inputId = c.source.authorInputId;
+  c.draftCache.write(from, c.draft);
+  c.draftCache.rememberMove(f.reference, from, f.opened.resource, "move");
+  const bind = c.source.personalInputReference;
+  const first = c.open(f.opened.resource);
+  await f.started.promise;
+  c.source.personalInputReference = () => { throw new Error("still composing"); };
+  f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+  await assert.rejects(first, /still composing/);
+  assert.equal(c.doc, f.original);
+  assert.equal(c.draftCache.read(f.opened.resource), undefined);
+  assert.equal(f.producers.length, 0);
+  c.source.personalInputReference = bind;
+  c.source.authorInputId = crypto.randomUUID();
+  c.source.value += "末";
+  await c.retain();
+  const latest = c.source.value;
+  await c.open(f.opened.resource);
+  assert.equal(c.source.value, latest);
+  assert.equal(c.draftCache.read(f.opened.resource).source, latest);
+  assert.equal(c.draftCache.read(f.opened.resource).adoptedMove.operationId, "move");
+});
+
 test("target cache failure precedes any producer or alias change on direct installs", async () => {
   for (const alias of [undefined, "Shared"]) {
     const f = await navigationReferenceFixture(), c = f.context, epoch = c.requestEpoch;

@@ -188,6 +188,60 @@ async function reopenPendingTarget() {
   await owner.dispose();
   await passed('reopening a restore receipt verifies the target’s exact lost save before switching, preserves later input and Undo, and leaves the original save on disk');
 }
+async function rejectComposingAlias(from, to, prior) {
+  const editor = page.locator('#source .cm-content');
+  const before = await appendSource('\n\n暂停后补字', from);
+  assert.equal(before, prior + '\n\n暂停后补字');
+  const original = await cache('draft', from);
+  const owner = await editor.elementHandle();
+  assert.notEqual(original.inputId, original.viewInputId);
+  assert.equal(await cache('draft', to), null);
+  // There are two identity checks after reading the staged reference.
+  // Let draft selection finish, then start IME before installation.
+  let referenceSession, checks = 0;
+  const observe = reply => {
+    if (reply.url().endsWith('/api/hosted/navigation/ref') && reply.status() === 200)
+      referenceSession = reply.request().postDataJSON().sessionId;
+  };
+  page.on('response', observe);
+  const gate = held('**/api/hosted/me', { predicate: () => !!referenceSession && ++checks === 2 });
+  await page.route(gate.pattern, gate.handler);
+  const staged = response(page, reply => reply.url().endsWith('/api/hosted/open') && reply.request().postDataJSON()?.resource === to);
+  await page.locator('#documents').getByRole('button', { name: to, exact: true }).click();
+  const opened = await (await staged).json();
+  assert.ok((await gate.observed).body);
+  page.off('response', observe);
+  assert.equal(referenceSession, opened.sessionId);
+  assert.equal(checks, 2);
+  await editor.focus();
+  await editor.evaluate(node => node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })));
+  assert.equal((await cache('draft', from)).source, before);
+  const closed = response(page, reply => reply.url().endsWith('/api/hosted/close') && reply.request().postDataJSON()?.sessionId === opened.sessionId);
+  await release(gate);
+  assert.equal((await (await closed).json()).closed, true);
+  assert.equal(await page.locator('#title').textContent(), from);
+  assert.ok(await editor.evaluate((node, old) => node === old, owner));
+  assert.deepEqual(await cache('draft', from), original);
+  const target = await cache('draft', to);
+  assert.equal(target?.adoptedMove, undefined, 'a rejected IME switch must not consume the paused input');
+  assert.equal(target, null, 'a rejected switch must leave the target cache untouched');
+  const suffix = '末字';
+  await page.keyboard.insertText(suffix);
+  await editor.evaluate((node, data) => node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data })), suffix);
+  const latest = before + suffix;
+  await waitSource(latest, from);
+  await author(to);
+  assert.ok(await editor.evaluate((node, old) => node === old, owner));
+  await owner.dispose();
+  assert.equal((await cache('draft', to)).source, latest);
+  await ended();
+  await page.reload();
+  await ready();
+  await author(to);
+  assert.equal((await cache('draft', to)).source, latest);
+  assert.equal((await page.locator('#source .cm-line').allTextContents()).join('\n'), latest);
+  await passed('starting IME during the final staged identity check leaves the alias unconsumed, closes the temporary session and preserves the finished input through retry and reload');
+}
 async function reloadBeforeAliasOpen() {
   await author('Restored');
   const saved = await savedSource('Restored');
@@ -251,9 +305,7 @@ async function reloadBeforeAliasOpen() {
   await configure('rename', { source: 'Storage', destination: 'Fence' });
   await prepare();
   await commit();
-  await explicitOpen('Fence');
-  await ended();
-  assert.equal((await cache('draft', 'Fence')).source, later);
+  await rejectComposingAlias('Storage', 'Fence', later);
   await page.locator('#rebase').click();
   await page.locator('#comparison').waitFor({ state: 'hidden' });
   const sent = await appendSource('\n\n循环改名中明确保存', 'Fence');
