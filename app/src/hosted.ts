@@ -1020,6 +1020,9 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
     const intent = await prepareHostedNavigation(navigation);
     if (!intent?.current()) return;
     const { captured, current, activation } = intent;
+    // Installing a different document can remove the focused filter. Check the
+    // original interaction before installation, not just before selecting text.
+    const canInstall = () => current() && locationCurrent();
     const failed = (message: UiText, onlyOpen = false) => {
         if (navigation) navigation.failed(message, onlyOpen);
         else nodeNavigationMessage(reference, message, onlyOpen);
@@ -1037,7 +1040,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         if (parts.fragment === undefined) {
             if (resolved.canOpen !== true)
                 throw new UiError(uiMessage("hostedShell.stableLinkTargetUnavailable"));
-            await open(resolved.resource, { current, opened: navigation?.opened, expectedReference: parts.base });
+            await open(resolved.resource, { current: canInstall, opened: navigation?.opened, expectedReference: parts.base });
             return;
         }
         // The saved label result cannot qualify an actor's recovered or local Draft.
@@ -1051,14 +1054,15 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             targetDraft = draft!;
         }
         else {
+            if (!canInstall()) return;
             staged = await requestJson<Doc>("open", { resource: resolved.resource }, { policy: "scoped" });
             target = staged;
-            if (!current())
+            if (!canInstall())
                 return;
             if (target.resource !== resolved.resource)
                 throw new UiError(uiMessage("hostedShell.stagedTargetAuthorizedMismatch"));
             targetReference = await readDocumentReference(target);
-            if (!current())
+            if (!canInstall())
                 return;
             if (targetReference !== parts.base)
                 throw new UiError(uiMessage("hostedShell.stagedTargetAuthorizedMismatch"));
@@ -1100,7 +1104,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
                 if (!current()) return;
             }
         }
-        if (!current() || (currentTarget && !locationCurrent()))
+        if (!canInstall())
             return;
         const origin = nodeFragmentOrigin(result, target.resource, reference, basis);
         if (!origin) {
@@ -1110,7 +1114,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         }
         if (!currentTarget) {
             await retain();
-            if (!current())
+            if (!canInstall())
                 return;
             installDocument(target, targetDraft, targetReference!, false, retainedAlias, alternatives);
             adopted = true;
@@ -1126,7 +1130,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         status(uiMessage("hostedShell.fragmentLocatedBodyUnsaved"));
     }
     catch (error) {
-        if (adoptedAudience ? sameHostedNodeAudience(adoptedAudience, nodeAudience()) : current()) {
+        if (adoptedAudience ? sameHostedNodeAudience(adoptedAudience, nodeAudience()) : canInstall()) {
             const message = displayMessage("hostedShell.fragmentFailureCurrentBodyRetained", { p0: uiDisplayParameter(error instanceof Error ? errorUiText(error) : uiMessage("hostedShell.fragmentLocationIncomplete")) });
             failed(message, reference.includes("#"));
             status(message);
@@ -1138,7 +1142,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         // Never send an old actor's temporary session to the newly connected actor.
         if (staged && !adopted) {
             try { await closeOwnedSession(staged.sessionId, captured); }
-            catch (error) { if (current()) throw error; }
+            catch (error) { if (canInstall()) throw error; }
         }
     }
 }
