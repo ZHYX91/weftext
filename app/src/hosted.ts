@@ -1421,7 +1421,7 @@ async function discardRetiredPersonalProducer(producer: AuthorProducerState, aud
         throw new Error("原退休表单已变化，未采用较早的处置。");
 }
 async function restorePersonalInput(record: PersonalInputRecord, audience: string): Promise<void> {
-    record = personalInputs.current(audience, record);
+    record = personalInputs.currentSaveSelection(audience, record);
     if (isPersonalCopy(record))
         throw new UiError(uiMessage("personalInput.copyOnlyCannotRestore"));
     const selected = doc, epoch = authorizationEpoch;
@@ -1429,7 +1429,7 @@ async function restorePersonalInput(record: PersonalInputRecord, audience: strin
         throw new UiError(uiMessage("hostedShell.openOriginalCheckDraftAndOperation"));
     await source.flush();
     await verifyPersonalIdentity(audience, epoch);
-    record = personalInputs.current(audience, record);
+    record = personalInputs.currentSaveSelection(audience, record);
     if (isPersonalCopy(record))
         throw new UiError(uiMessage("personalInput.copyOnlyCannotRestore"));
     if (record.owner.kind !== "body")
@@ -1437,17 +1437,18 @@ async function restorePersonalInput(record: PersonalInputRecord, audience: strin
     const owner = record.owner;
     if (doc !== selected || !draft || source.value !== selected.source || draft.source !== selected.source)
         throw new UiError(uiMessage("hostedShell.existingDraftInputNotOverwritten"));
-    if (personalInputs.list(audience).some(other => other.pending?.status === "unresolved" && other.owner.kind === "body" && (other.owner.reference && other.owner.reference === owner.reference || other.owner.resource === owner.resource)))
-        throw new UiError(uiMessage("hostedShell.originalSaveCheckSameId"));
+    const retained = draft;
     const basis = { sessionId: selected.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId };
     const reference = await requestJson<{
         resource: string;
         reference: string;
     }>("navigation/ref", { sessionId: selected.sessionId }, { policy: "scoped" });
     const hash = await nodeSourceHash(basis.source);
-    if (authorizationEpoch !== epoch || personalAudience() !== audience || doc !== selected || source.value !== basis.source || source.serial !== basis.serial || source.authorInputId !== basis.inputId)
+    await personalInputs.checkBodyRestore(audience, record, selected.resource);
+    if (draft !== retained || retained.pending || retained.source !== selected.source || compareRequired || !selected.rights.write ||
+        authorizationEpoch !== epoch || personalAudience() !== audience || doc !== selected || source.value !== basis.source || source.serial !== basis.serial || source.authorInputId !== basis.inputId)
         throw new UiError(uiMessage("hostedShell.recoveryCheckNewInputOrObjectChanged"));
-    personalInputs.current(audience, record);
+    personalInputs.currentSaveSelection(audience, record);
     if (!owner.reference || reference.reference !== owner.reference || reference.resource !== selected.resource || !record.baseHash || hash !== record.baseHash)
         throw new UiError(uiMessage("hostedShell.recoveryTargetOrBaselineMismatch"));
     const restored = replayPersonalInput(record.origin, basis.source);

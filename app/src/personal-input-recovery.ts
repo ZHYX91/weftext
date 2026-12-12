@@ -263,7 +263,7 @@ export class PersonalInputRecovery {
   list(audience: string): PersonalInputRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is PersonalInputRecord => record.kind === "text")); }
   /** A second tab may have recorded a terminal fact while a status lookup was in flight.
    * Read the committed cut without replacing this page's live input or its CAS basis. */
-  async storedSaveEvidence(audience: string, operationId: string, selected?: PersonalInputRecord): Promise<PersonalPendingOperation[]> {
+  private async storedSelection(audience: string, selected?: PersonalInputRecord, operationId?: string): Promise<PersonalInputRecord[]> {
     const state = this.state(audience);
     const bundle = await this.backend.read(audience);
     if ((bundle?.commitId ?? 0) < state.commitId) throw invalid();
@@ -275,13 +275,28 @@ export class PersonalInputRecovery {
       const base = state.base.records.find(record => record.id === selected.id);
       const latest = committed.records.find(record => record.id === selected.id);
       if (!equal(base, latest)) {
-        if (latest?.kind === "text" && latest.pending?.operationId === operationId &&
+        if (operationId && latest?.kind === "text" && latest.pending?.operationId === operationId &&
             (latest.pending.resource !== selected.pending?.resource || latest.pending.status !== "unresolved"))
           throw new UiError(message("hostedShell.saveReceiptBasisMismatch"));
         throw new UiError(message("personalInput.inputChanged"));
       }
     }
-    return committed.records.flatMap(record => record.kind === "text" && record.pending?.operationId === operationId
+    return committed.records.filter((record): record is PersonalInputRecord => record.kind === "text");
+  }
+  async checkBodyRestore(audience: string, selected: PersonalInputRecord, resource: string): Promise<void> {
+    const owner = selected.owner;
+    if (owner.kind !== "body") throw invalid();
+    const stored = await this.storedSelection(audience, selected);
+    const unresolved = (record: PersonalInputRecord) => record.pending?.status === "unresolved" &&
+      (record.pending.resource === resource || record.pending.resource === owner.resource ||
+        record.owner.kind === "body" && (record.owner.resource === resource || record.owner.resource === owner.resource ||
+          !!owner.reference && record.owner.reference === owner.reference));
+    if (stored.some(unresolved) || this.list(audience).some(unresolved))
+      throw new UiError(message("hostedShell.originalSaveCheckSameId"));
+  }
+  async storedSaveEvidence(audience: string, operationId: string, selected?: PersonalInputRecord): Promise<PersonalPendingOperation[]> {
+    const committed = await this.storedSelection(audience, selected, operationId);
+    return committed.flatMap(record => record.pending?.operationId === operationId
       ? [{ ...record.pending }] : []);
   }
   captureTransports(audience: string, draftId?: string): CaptureTransportRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is CaptureTransportRecord => record.kind === "captureTransport" && (!draftId || record.owner.draftId === draftId))); }

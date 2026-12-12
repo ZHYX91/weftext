@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { TestDocument, TestElement } from "./dom.test-support";
+import { replayPersonalInput } from "./source-input-origin";
 import { PersonalControlInput } from "./personal-control-input";
 import { PersonalInputRecovery, PERSONAL_COPY_ONLY_SLOT, isPersonalCopy, personalInputText, type PersonalInputRecord } from "./personal-input-recovery";
 import { PersonalInputStoreConflict, type PersonalInputBackend, type PersonalInputBundle } from "./personal-input-storage";
@@ -245,3 +246,40 @@ test("a forged copy clone cannot choose author Restore and a stale copy row only
     assert.deepEqual(f.recovery.current(audience, f.original), f.original);
     assert.equal(f.requests.every(request => request.path === "me"), true);
 }));
+
+for (const change of ["updated", "removed", "pending", "unchanged"]) {
+    test("body restore checks a second tab before replay: " + change, () => fixture(async f => {
+        const owner = { kind: "body" as const, resource: "Body", reference: "weftext-node://workspace/body" };
+        const input = { id: "body-input", owner, baseHash: "a".repeat(64),
+            origin: { baseLength: 1, pieces: [{ base: 0, length: 1 }, { text: "X" }], detached: [], revision: 1 } };
+        await f.recovery.update(audience, [input]);
+        const selected = f.recovery.list(audience).find(record => record.id === input.id)!;
+        const other = new PersonalInputRecovery(f.backend);
+        await other.open(audience);
+        const replays: string[] = [], request = f.context.requestJson;
+        Object.assign(f.context, {
+            doc: { sessionId: "session", source: "A", resource: owner.resource, rights: { write: true } },
+            draft: { source: "A" }, compareRequired: false,
+            source: { value: "A", serial: 1, authorInputId: "editor", flush: async () => {},
+                restorePersonalInput: (text: string) => replays.push(text) },
+            nodeSourceHash: async () => input.baseHash, replayPersonalInput, retain: async () => {},
+            requestJson: async (path: string, body: unknown) => {
+                if (path !== "navigation/ref") return request(path, body);
+                if (change === "removed") await other.remove(audience, selected);
+                if (change === "updated") await other.update(audience, [{ ...input, origin: {
+                    ...input.origin, pieces: [{ base: 0, length: 1 }, { text: "XY" }], revision: 2 } }]);
+                if (change === "pending") await other.update(audience, [{ ...input, id: "second-input",
+                    pending: { operationId: "second-save", resource: owner.resource, status: "unresolved" } }]);
+                return owner;
+            },
+        });
+        const restore = f.context.restorePersonalInput(selected, audience);
+        if (change === "unchanged") await restore;
+        else await assert.rejects(restore, (error: unknown) => {
+            assert.ok(error instanceof UiError);
+            assert.deepEqual(error.spec, change === "pending" ? uiMessage("hostedShell.originalSaveCheckSameId") : uiMessage("personalInput.inputChanged"));
+            return true;
+        });
+        assert.deepEqual(replays, change === "unchanged" ? ["AX"] : []);
+    }));
+}
