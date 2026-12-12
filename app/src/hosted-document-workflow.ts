@@ -26,7 +26,7 @@ interface HostedDocumentWorkflowHost {
         "personalInputReference" | "rebindResourceAlias" | "open" | "historyBasis" | "beginPersonalSave" | "settlePersonalSave" | "refreshQueries">;
     session: Pick<ReturnType<typeof createHostedSessionLifecycle>, "sessionAudienceCurrent" | "closeOwnedSession" | "persistHostedDraft" | "acknowledgedHostedInput">;
     recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" |
-        "originalSaveRecords" | "finishPersonalOperation">;
+        "lookupOriginalSave" | "finishPersonalOperation">;
     requestJson: HostedJsonRequest;
     draftCache: Pick<HostedDraftCache, "read" | "write">;
     readDocumentReference(selected: HostedDocument): Promise<string>;
@@ -52,7 +52,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
     const { state, requestJson, draftCache, nodeAudience, clearNodeNavigation, authorizationsChanged, list, readDocumentReference,
         scheduleCurrentDraft, status, controls } = host;
     const { sessionAudienceCurrent, closeOwnedSession, persistHostedDraft, acknowledgedHostedInput } = host.session;
-    const { persistPersonalInputs, unresolvedPersonalSave, originalSaveRecords, finishPersonalOperation } = host.recovery;
+    const { persistPersonalInputs, unresolvedPersonalSave, lookupOriginalSave, finishPersonalOperation } = host.recovery;
 
     function retain(): Promise<BrowserProposalAck | undefined> {
         const source = host.editor();
@@ -127,16 +127,8 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 const originalResource = targetDraft.pending.resource;
                 if (targetDraft.pending.request && targetDraft.pending.request.operationId !== targetDraft.pending.operationId)
                     throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
-                originalSaveRecords(targetDraft.pending.operationId, originalResource);
-                let outcome = await requestJson<SaveStatus>("operation", { resource: originalResource, operationId: targetDraft.pending.operationId }, { policy: "scoped" });
-                if (!current())
-                    return;
-                checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
-                if (["notRegistered", "notCommitted"].includes(outcome.status))
-                    outcome = await requestJson<SaveStatus>("operation/settle", { resource: originalResource, operationId: targetDraft.pending.operationId }, { policy: "scoped" });
-                if (!current())
-                    return;
-                checkedSaveStatus(outcome, targetDraft.pending.operationId, originalResource);
+                const outcome = await lookupOriginalSave(targetDraft.pending.operationId, originalResource, current);
+                if (!outcome || !current()) return;
                 if (outcome.status === "committed") {
                     await finishPersonalOperation(targetDraft.pending.operationId, "committed", outcome);
                     targetDraft = applySaveResult(targetDraft, targetDraft.pending.source, null);
@@ -292,15 +284,9 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 throw error;
             // Network/unknown failure keeps the exact original ID until status lookup.
             if (error instanceof HostedError && error.http === 409) {
-                let result = await requestJson<SaveStatus>("operation", { resource: selected.resource, operationId: op }, { policy: "scoped" });
-                if (epoch !== state.requestEpoch || state.doc !== selected || !state.draft)
-                    throw error;
-                checkedSaveStatus(result, op, selected.resource);
-                if (["notRegistered", "notCommitted"].includes(result.status))
-                    result = await requestJson<SaveStatus>("operation/settle", { resource: selected.resource, operationId: op }, { policy: "scoped" });
-                if (epoch !== state.requestEpoch || state.doc !== selected || !state.draft)
-                    throw error;
-                checkedSaveStatus(result, op, selected.resource);
+                const current = () => epoch === state.requestEpoch && state.doc === selected && !!state.draft;
+                const result = await lookupOriginalSave(op, selected.resource, current);
+                if (!result || !current()) throw error;
                 if (result.status === "cancelled") {
                     await finishPersonalOperation(op, "cancelled", result);
                     if (epoch !== state.requestEpoch || state.doc !== selected || !state.draft)

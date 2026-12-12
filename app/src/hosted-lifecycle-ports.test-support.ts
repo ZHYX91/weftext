@@ -55,6 +55,7 @@ export function installHostedSaveRecoveryFixture(context: any) {
     state: context,
     editor: () => context.source,
     personalInputs: () => context.personalInputs,
+    sessionStorage: context.sessionStorage,
     requestJson: (path, body, options) => context.requestJson(path, body, options),
     authorizationsChanged: (reason, identity) => context.authorizationsChanged(reason, identity),
     status: text => context.status(text),

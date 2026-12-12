@@ -213,6 +213,22 @@ impl Plan {
     const ORDINARY_SAVE_LIMIT: usize = 8 * MAX_SOURCE_BYTES + 64 * 1024;
     const SYNC_SAVE_LIMIT: usize = Self::ORDINARY_SAVE_LIMIT + 4 * MAX_SOURCE_BYTES;
 
+    fn check_large_record_prefix(file: &mut (impl Read + Seek), size: u64) -> Result<()> {
+        if size <= Self::SYNC_SAVE_LIMIT as u64 {
+            return Ok(());
+        }
+        // Only the canonical multi-file encoding may exceed the save limit.
+        // Reject unknown or reordered headers before allocating a body.
+        const PREFIX: &[u8] = br#"{"identity":"#;
+        let mut header = [0; PREFIX.len()];
+        file.read_exact(&mut header)?;
+        file.rewind()?;
+        if header != PREFIX {
+            return Err(Self::oversized_save());
+        }
+        Ok(())
+    }
+
     fn file_save_byte_limit(&self) -> usize {
         if self.sync_publication.is_some() {
             Self::SYNC_SAVE_LIMIT
@@ -897,21 +913,9 @@ impl Core {
         // File saves start with fileSave. Other transactions can contain many
         // files and have their own limits. Only inspect the prefix on large
         // records, using the same guarded handle as the subsequent body read.
-        let bytes = self
-            .backend
-            .read_bytes_checked(path, usize::MAX, |file, size| {
-                if size > Plan::SYNC_SAVE_LIMIT as u64
-                    && hosted::read_metadata_prefix(
-                        file,
-                        &[("fileSave", false)],
-                        Plan::SAVE_PREFIX_LIMIT,
-                    )?
-                    .is_some()
-                {
-                    return Err(Plan::oversized_save());
-                }
-                Ok(())
-            })?;
+        let bytes =
+            self.backend
+                .read_bytes_checked(path, usize::MAX, Plan::check_large_record_prefix)?;
         decode_journal_plan(path, &bytes)
     }
     pub(crate) fn read_original_file_save_plan(&self, expected: &Plan) -> Result<Plan> {
@@ -1949,6 +1953,30 @@ mod description_tests {
             "savedAtUnixMs": 1234,
             "commitSequence": 1,
         })
+    }
+
+    #[test]
+    fn oversized_input_requires_a_canonical_non_save_header() {
+        let mut plan = original_file_commit_plan();
+        let size = Plan::SYNC_SAVE_LIMIT as u64 + 1;
+        for bytes in [
+            serde_json::to_vec(&plan).unwrap(),
+            br#"{"after":[123,123]}"#.to_vec(),
+        ] {
+            let mut input = std::io::Cursor::new(bytes);
+            assert_eq!(
+                Plan::check_large_record_prefix(&mut input, size)
+                    .unwrap_err()
+                    .code,
+                "budget"
+            );
+            assert_eq!(input.position(), 0);
+        }
+        plan.file_save = None;
+        plan.kind = "createTree".into();
+        let mut input = std::io::Cursor::new(plan.encode_for_stage().unwrap());
+        Plan::check_large_record_prefix(&mut input, size).unwrap();
+        assert_eq!(input.position(), 0);
     }
 
     #[test]

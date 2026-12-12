@@ -1,6 +1,7 @@
 import type { HostedEditor } from "./hosted-editor";
 import type { HostedIdentity, HostedJsonRequest } from "./hosted-request-lifecycle";
-import type { HostedDocument } from "./hosted-state";
+import type { HostedDocument, HostedDraft } from "./hosted-state";
+import { assertDraftSaveResource } from "./hosted-draft-cache";
 import type { BrowserProposalAck, PersonalInputRecovery, PersonalInputRecord } from "./personal-input-recovery";
 import { UiError, errorUiText, message as uiMessage, type UiText } from "./ui-locale";
 
@@ -10,12 +11,14 @@ interface HostedSaveRecoveryHost {
     state: {
         readonly identity: HostedIdentity | undefined;
         readonly verifiedPersonalAudience: string;
+        readonly draft: HostedDraft | undefined;
         readonly token: string;
         readonly authorizationEpoch: number;
         readonly stableReference: HostedStableReference | undefined;
     };
     editor(): Pick<HostedEditor, "personalInputRecords" | "settlePersonalSave">;
     personalInputs(): PersonalInputRecovery;
+    sessionStorage: Pick<Storage, "length" | "key" | "getItem">;
     requestJson: HostedJsonRequest;
     authorizationsChanged(reason: UiText, identity: HostedIdentity): void;
     status(text: UiText): void;
@@ -30,7 +33,7 @@ export type SaveStatus = {
 };
 
 export function checkedSaveStatus(result: SaveStatus, operationId: string, resource: string): SaveStatus {
-    if (!result || typeof result !== "object" || result.operationId !== operationId || !["committed", "cancelled", "resolved", "recoveryPending", "notCommitted", "notRegistered"].includes(result.status) || result.status !== "notRegistered" && result.resource !== resource || result.status === "committed" && (typeof result.baseId !== "string" || !result.baseId))
+    if (!result || typeof result !== "object" || result.operationId !== operationId || !["committed", "cancelled", "resolved", "recoveryPending", "notCommitted", "notRegistered"].includes(result.status) || (result.status !== "notRegistered" || Object.hasOwn(result, "resource")) && result.resource !== resource || result.status === "committed" && (typeof result.baseId !== "string" || !result.baseId))
         throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
     return result;
 }
@@ -82,7 +85,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
     }
     function originalSaveRecords(operationId: string, resource: string): PersonalInputRecord[] {
         const audience = personalAudience();
-        if (!audience)
+        if (!audience || !state.identity)
             throw new UiError(uiMessage("hostedShell.reauthenticateOriginalAccount"));
         const recovery = host.personalInputs();
         if (recovery.notice(audience)?.kind === "read")
@@ -90,7 +93,22 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         const records = recovery.list(audience).filter(record => record.pending?.operationId === operationId);
         if (!operationId || !resource || records.some(record => record.pending!.resource !== resource))
             throw new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch"));
+        assertDraftSaveResource(host.sessionStorage, state.identity, state.draft, operationId, resource);
         return records;
+    }
+    async function lookupOriginalSave(operationId: string, resource: string, current: () => boolean): Promise<SaveStatus | undefined> {
+        originalSaveRecords(operationId, resource);
+        const query = { resource, operationId };
+        const status = await requestJson<SaveStatus>("operation", query, { policy: "scoped" });
+        if (!current()) return;
+        checkedSaveStatus(status, operationId, resource);
+        if (status.status !== "notRegistered" && status.status !== "notCommitted") return status;
+
+        // Settlement can create a durable cancellation. A draft or alias may
+        // have changed while the read-only request was in flight.
+        originalSaveRecords(operationId, resource);
+        const settled = await requestJson<SaveStatus>("operation/settle", query, { policy: "scoped" });
+        if (current()) return checkedSaveStatus(settled, operationId, resource);
     }
     async function finishPersonalOperation(operationId: string, terminal: "committed" | "cancelled" | "resolved", receipt: SaveStatus): Promise<void> {
         const audience = personalAudience(), epoch = state.authorizationEpoch, credential = state.token;
@@ -120,24 +138,20 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         record = host.personalInputs().current(audience, record);
         if (!record.pending || record.owner.kind !== "body")
             throw new UiError(uiMessage("hostedShell.bodySaveOperationMissing"));
-        const resource = record.pending.resource;
-        let outcome = await requestJson<SaveStatus>("operation", { resource, operationId: record.pending.operationId }, { policy: "scoped" });
-        if (state.authorizationEpoch !== epoch || personalAudience() !== audience)
-            return;
-        checkedSaveStatus(outcome, record.pending.operationId, resource);
-        if (["notRegistered", "notCommitted"].includes(outcome.status))
-            outcome = await requestJson<SaveStatus>("operation/settle", { resource, operationId: record.pending.operationId }, { policy: "scoped" });
-        if (state.authorizationEpoch !== epoch || personalAudience() !== audience)
-            return;
-        host.personalInputs().current(audience, record);
-        checkedSaveStatus(outcome, record.pending.operationId, resource);
+        const current = () => {
+            if (state.authorizationEpoch !== epoch || personalAudience() !== audience) return false;
+            host.personalInputs().current(audience, record);
+            return true;
+        };
+        const outcome = await lookupOriginalSave(record.pending.operationId, record.pending.resource, current);
+        if (!outcome || !current()) return;
         if (!["committed", "cancelled", "resolved"].includes(outcome.status))
             throw new UiError(uiMessage("hostedShell.originalSaveUnknownIdRetained"));
         await finishPersonalOperation(record.pending.operationId, outcome.status as "committed" | "cancelled" | "resolved", outcome);
     }
 
     return {
-        personalAudience, unresolvedPersonalSave, observePersonalWrite, persistPersonalInputs, originalSaveRecords,
+        personalAudience, unresolvedPersonalSave, observePersonalWrite, persistPersonalInputs, lookupOriginalSave,
         finishPersonalOperation, verifyPersonalIdentity, recoverPersonalOperation,
     };
 }

@@ -713,7 +713,7 @@ test("an unreadable input store blocks a new save without issuing an author requ
 test("a known unresolved original remains a Save barrier after actual logout and a fresh recovery instance", async () => {
   const f = await personalOperationFixture(), c = f.context, original = c.doc;
   f.nodes.get("logout").onclick(); await c.retryHostedRetirements(); assert.equal(c.doc, undefined); assert.equal(c.identity, undefined);
-  c.identity = { actor: "alice", deployment: "space", generation: 0 }; c.token = "alice-credential"; c.verifiedPersonalAudience = f.audience; c.cachePrefix = "weftext-hosted-draft:space:alice:0:";
+  c.identity = { actor: "alice", deployment: "space", generation: 0 }; c.token = "alice-credential"; c.verifiedPersonalAudience = f.audience; c.cachePrefix = "weftext-hosted-draft:space:alice:g0:";
   c.personalInputs = new PersonalInputRecovery(f.proposalBackend); await c.personalInputs.open(f.audience);
   c.doc = { ...original, resource: "Current-alias", sessionId: "relogin-session" }; c.draft = { source: "unsaved draft", baseSource: "saved source" };
   c.stableReference = { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: f.original.owner.reference };
@@ -795,6 +795,64 @@ test("a terminal receipt is persisted for its original actor before notifying on
     const record = c.personalInputs.list(f.audience)[0]; assert.deepEqual(record.owner, f.record.owner); assert.equal(record.id, f.record.id);
     assert.deepEqual(record.pending, { operationId: "save-through-alias", resource: "Alias-B", status: "committed" });
     assert.deepEqual(settled, actorChanged ? [] : [{ operationId: "save-through-alias", committed: true }]); assert.equal(c.source.value, "unsaved draft");
+  }
+});
+
+test("personal recovery refuses contradictory current-generation draft routes before lookup or settlement", async () => {
+  for (const source of ["owner", "other alias", "active", "after lookup"] as const) {
+    const f = await personalOperationFixture(), c = f.context;
+    const draft = { source: "later text", baseSource: "base", pending: { operationId: "save-through-alias", resource: "Shared", source: "submitted" } };
+    if (source === "active") c.draft = draft;
+    else if (source !== "after lookup") c.draftCache.write(source === "owner" ? "Shared" : "Another alias", draft);
+    const requests: string[] = [];
+    c.requestJson = async (path: string) => {
+      if (path === "me") return c.identity;
+      requests.push(path);
+      if (source === "after lookup") c.draftCache.write("Shared", draft);
+      return { operationId: "save-through-alias", status: "notRegistered" };
+    };
+    await assert.rejects(c.recoverPersonalOperation(f.record, f.audience), new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch")));
+    assert.deepEqual(requests, source === "after lookup" ? ["operation"] : [], source);
+    assert.deepEqual(f.finished, []); assert.deepEqual(c.personalInputs.list(f.audience)[0], f.record);
+  }
+});
+
+test("opening a draft rejects an IndexedDB operation with the same ID and a different resource before lookup", async () => {
+  const f = await navigationReferenceFixture(), c = f.context;
+  c.draftCache.write(f.opened.resource, { source: "later text", baseSource: "base",
+    pending: { operationId: "original", resource: f.opened.resource, source: "submitted" } });
+  await c.personalInputs.update(c.verifiedPersonalAudience, [{ id: "input", owner: { kind: "body", resource: f.opened.resource },
+    origin: { baseLength: 0, pieces: [{ text: "own text" }], detached: [], revision: 1 },
+    pending: { operationId: "original", resource: "Alias-B", status: "unresolved" } }]);
+  f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+  await assert.rejects(c.open(f.opened.resource), new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch")));
+  assert.equal(f.requests.some(({ path }) => path === "operation" || path === "operation/settle"), false);
+  assert.equal(c.doc, f.original); assert.deepEqual(f.producers, []);
+});
+
+test("notRegistered may omit a resource but cannot redirect settlement, and foreign drafts cannot block it", async () => {
+  for (const response of [{}, { resource: "Alias-B" }, { resource: "Shared" }, { resource: null }]) {
+    const f = await personalOperationFixture(), c = f.context, requests: string[] = [];
+    const conflicting = JSON.stringify({ pending: { operationId: "save-through-alias", resource: "Shared" } });
+    for (const prefix of ["space:alice:g1:", "space:bob:g0:", "other:alice:g0:"])
+      f.storage.set("weftext-hosted-draft:" + prefix + "Shared", conflicting);
+    c.requestJson = async (path: string, data: any) => {
+      if (path === "me") return c.identity;
+      requests.push(path);
+      assert.deepEqual(data, { operationId: "save-through-alias", resource: "Alias-B" });
+      return path === "operation"
+        ? { operationId: data.operationId, status: "notRegistered", ...response }
+        : { ...data, status: "cancelled" };
+    };
+    const recovery = c.recoverPersonalOperation(f.record, f.audience);
+    if ("resource" in response && response.resource !== "Alias-B") {
+      await assert.rejects(recovery, new UiError(uiMessage("hostedShell.saveReceiptBasisMismatch")));
+      assert.deepEqual(requests, ["operation"]); assert.deepEqual(f.finished, []);
+    } else {
+      await recovery;
+      assert.deepEqual(requests, ["operation", "operation/settle"]);
+      assert.deepEqual(f.finished, [{ operationId: "save-through-alias", committed: false }]);
+    }
   }
 });
 

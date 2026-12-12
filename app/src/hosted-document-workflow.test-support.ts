@@ -33,7 +33,7 @@ export async function hostedDocumentWorkflowFixture() {
     openDocumentTitles: new Map(), openDocumentButtons: new Map(), documentTabs: testDocument.createElement("nav"), closeHostedInspector() {},
     renderEverydayBar() {}, renderHostedDocumentTabs() {}, syncHostedPanels() {}, noteInputAudience() { return null; }, noteInputRecovery: { count() { return 0; } },
     authoringEditable() { return false; }, actionVersion: 0,
-    requestEpoch: 0, authorizationEpoch: 0, cachePrefix: "weftext-hosted-draft:space:alice:0:",
+    requestEpoch: 0, authorizationEpoch: 0, cachePrefix: "weftext-hosted-draft:space:alice:g0:",
     hostedCapture: undefined, captureVersion: 0, capturePanel: testDocument.createElement("section"),
     doc: { sessionId: "alice-original", resource: "Shared", rights: { read: true, write: true } },
     draft: { source: "unsaved draft", baseSource: "saved source" },
@@ -49,7 +49,7 @@ export async function hostedDocumentWorkflowFixture() {
     authorizationsChanged: () => assert.fail("unexpected authorization change"),
     scheduleCurrentDraft() {}, controls() {}, knowledgeAuthorChanged() {},
     status(message: unknown) { context.lastStatus = uiTextValue(message); },
-    sessionStorage: { getItem(key: string) { return storage.get(key) ?? null; }, setItem(key: string, value: string) { storage.set(key, value); }, removeItem(key: string) { storage.delete(key); } },
+    sessionStorage: { get length() { return storage.size; }, key(index: number) { return [...storage.keys()][index] ?? null; }, getItem(key: string) { return storage.get(key) ?? null; }, setItem(key: string, value: string) { storage.set(key, value); }, removeItem(key: string) { storage.delete(key); } },
     fetch: async (url: string, options: RequestInit) => { calls.push({ url, options }); return {ok:true,status:200,json:async()=>url.endsWith("/draft")?{status:"inputAcknowledged",evidence:"authorDraft",inputRevision:JSON.parse(options.body as string).inputRevision}:{closed:true},arrayBuffer: async () => new ArrayBuffer(0) }; },
     requestJson: async () => ({ active: true }),
   };
