@@ -113,6 +113,7 @@ export async function checkThemeProjection({ cli, out, browser, origin, checkPap
                         .filter(animation => animation instanceof CSSTransition)
                         .map(animation => animation.finished)));
                     const colors = await checkPaper(paper);
+                    if (hosted && mode.startsWith("V04")) assert.ok(colors.hint0, "Missing writing hint");
                     results.cases.push({ hosted, mode, scheme, width, colors });
                     await page.screenshot({ path: path.join(out, "paper-" + results.cases.length + ".png") });
                 }

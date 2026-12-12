@@ -75,11 +75,16 @@ async function checkPaper(paper) {
                 }
             }
             if (!leaf) throw Error("Invisible Typst sample " + name);
+            sample(name, leaf);
+        }
+        function sample(name, leaf) {
             let layer = leaf;
             while (layer && getComputedStyle(layer).backgroundColor === "rgba(0, 0, 0, 0)") layer = layer.parentElement;
             if (!layer) throw Error("No opaque background behind " + name);
             result[name] = [getComputedStyle(leaf).color, getComputedStyle(layer).backgroundColor];
         }
+        for (const [index, hint] of [...root.querySelectorAll(".hint")].filter(visible).entries())
+            sample("hint" + index, hint);
         return result;
     });
     for (const [ink, background] of Object.values(samples)) {

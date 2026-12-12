@@ -2,9 +2,6 @@
 /* Hosted workspace geometry. Command ribbon styling lives in workspace-chrome.css. */
 body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
 .hosted-shell {
-  --hosted-line: var(--line);
-  --hosted-muted: var(--muted);
-  --hosted-accent: var(--accent);
   position: fixed;
   inset: 0;
   display: flex;
@@ -41,8 +38,8 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
 :where(.hosted-shell) input,
 :where(.hosted-shell) select { min-width: 0; max-width: 100%; padding: 7px 9px; border: 1px solid var(--control-line); border-radius: 5px; background: var(--surface); color: inherit; }
 :where(.hosted-shell) textarea { display: block; width: 100%; min-width: 0; min-height: 80px; margin: 8px 0; padding: 10px; border: 1px solid var(--control-line); border-radius: 5px; background: var(--surface); color: inherit; resize: vertical; }
-:where(.hosted-shell) pre { max-height: 360px; padding: 14px; overflow: auto; border: 1px solid var(--hosted-line); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
-:where(.hosted-shell) .hint { color: var(--hosted-muted); font-size: 13px; line-height: 1.6; }
+:where(.hosted-shell) pre { max-height: 360px; padding: 14px; overflow: auto; border: 1px solid var(--line); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+:where(.hosted-shell) .hint { color: var(--muted); font-size: 13px; line-height: 1.6; }
 :where(.hosted-shell) h1 { font-size: 24px; }
 :where(.hosted-shell) h2 { font-size: 17px; }
 
@@ -53,11 +50,11 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
   gap: 12px;
   min-height: 32px;
   padding: 3px 14px;
-  border-bottom: 1px solid var(--hosted-line);
+  border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
 .hosted-app-header .brand { color: var(--accent); font-size: 16px; font-weight: 700; letter-spacing: -.4px; }
-.hosted-app-header > span:not(.brand) { color: var(--hosted-muted); font-size: 12px; }
+.hosted-app-header > span:not(.brand) { color: var(--muted); font-size: 12px; }
 .hosted-app-header #logout { margin-inline-start: auto; padding: 4px 8px; font-size: 12px; }
 .hosted-shell > #status {
   order: 3;
@@ -67,13 +64,13 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
   margin: 0;
   padding: 5px 16px;
   overflow: auto;
-  border-top: 1px solid var(--hosted-line);
+  border-top: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.hosted-shell > #login { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 110px); margin: auto; padding: 28px; overflow: auto; border: 1px solid var(--hosted-line); border-radius: 10px; background: var(--surface); }
+.hosted-shell > #login { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 110px); margin: auto; padding: 28px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .hosted-shell > #login label { display: grid; gap: 8px; margin: 20px 0; }
 
 .hosted-workspace {
@@ -84,7 +81,7 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
   min-height: 0;
   overflow: hidden;
 }
-.hosted-navigation { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 12px 12px; overflow: auto; border-inline-end: 1px solid var(--hosted-line); background: var(--subtle); }
+.hosted-navigation { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 12px 12px; overflow: auto; border-inline-end: 1px solid var(--line); background: var(--subtle); }
 .hosted-navigation > header { margin: 0 6px 12px; }
 .hosted-navigation > header h2 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
 .hosted-navigation #search { display: flex; gap: 5px; margin: 0 0 9px; }
@@ -99,13 +96,13 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
 .hosted-navigation #documents button[aria-current="page"],
 .hosted-navigation #documents button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
 .hosted-document { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: auto; max-width: none; padding: 0; overflow: hidden; }
-.hosted-document-bar { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; min-width: 0; min-height: 42px; padding: 0 12px; border-bottom: 1px solid var(--hosted-line); background: var(--surface); }
+.hosted-document-bar { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; min-width: 0; min-height: 42px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .hosted-document-bar #title { flex: 0 1 auto; max-width: 240px; min-width: 0; margin: 0; overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .hosted-document-bar .hosted-title-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hosted-document-tabs { display: flex; flex: 1; gap: 2px; min-width: 0; margin: 0; overflow-x: auto; scrollbar-width: thin; }
 .hosted-document-tabs button { flex: 0 0 auto; max-width: 240px; min-width: 80px; padding: 10px 13px; overflow: hidden; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; text-overflow: ellipsis; white-space: nowrap; }
 .hosted-document-tabs button[aria-selected="true"],
-.hosted-document-tabs button[aria-current="page"] { border-bottom-color: var(--hosted-accent); background: var(--surface); color: var(--accent); }
+.hosted-document-tabs button[aria-current="page"] { border-bottom-color: var(--accent); background: var(--surface); color: var(--accent); }
 .hosted-document-bar .actions { display: flex; flex: 0 0 auto; gap: 6px; margin: 0; }
 .hosted-document-bar .everyday-bar { display: flex; flex: 0 0 auto; flex-wrap: nowrap; gap: 2px; margin: 0; padding: 0; border: 0; background: transparent; }
 .hosted-document-bar .everyday-bar button, .hosted-navigation-toggle { display: inline-flex; flex: 0 0 30px; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 5px; border: 0; background: transparent; }
@@ -121,19 +118,19 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
 .hosted-canvas > #source { min-width: 0; }
 .hosted-canvas > .hint:empty { display: none; }
 .hosted-canvas #comparison { margin: 12px 0; padding: 12px 16px; border-inline-start: 4px solid var(--warning); background: var(--subtle); }
-.hosted-canvas #render { display: block; width: 100%; min-height: 380px; margin-block: 14px 0; border: 1px solid var(--hosted-line); background: #fff; }
-.hosted-canvas .hosted-editor-body { gap: 0; min-width: 0; overflow: hidden; border: 1px solid var(--hosted-line); border-radius: 7px; background: var(--surface); }
+.hosted-canvas #render { display: block; width: 100%; min-height: 380px; margin-block: 14px 0; border: 1px solid var(--line); background: #fff; }
+.hosted-canvas .hosted-editor-body { gap: 0; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .hosted-canvas .hosted-editor-body.mode-styled { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .hosted-canvas .hosted-source { min-width: 0; height: min(68dvh, 760px); min-height: 320px; border: 0; border-radius: 0; }
-.hosted-canvas .hosted-flow { min-width: 0; min-height: 320px; padding: 28px 32px; overflow: auto; border: 0; border-inline-start: 1px solid var(--hosted-line); border-radius: 0; }
+.hosted-canvas .hosted-flow { min-width: 0; min-height: 320px; padding: 28px 32px; overflow: auto; border: 0; border-inline-start: 1px solid var(--line); border-radius: 0; }
 .hosted-canvas .hosted-flow article,
 .hosted-canvas .hosted-flow section { max-width: none; padding: 0; }
 .hosted-canvas .hosted-flow > :first-child { margin-block-start: 0; }
 .hosted-canvas .hosted-flow .literal-input { font: inherit; }
 
-.hosted-inspector { display: flex; flex: 0 0 380px; flex-direction: column; width: 380px; max-width: 45%; min-width: 0; min-height: 0; overflow: hidden; border-inline-start: 1px solid var(--hosted-line); background: var(--surface); }
+.hosted-inspector { display: flex; flex: 0 0 380px; flex-direction: column; width: 380px; max-width: 45%; min-width: 0; min-height: 0; overflow: hidden; border-inline-start: 1px solid var(--line); background: var(--surface); }
 .hosted-inspector.wide { flex-basis: min(680px, 60%); width: min(680px, 60%); max-width: 60%; }
-.hosted-inspector-header { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border-bottom: 1px solid var(--hosted-line); }
+.hosted-inspector-header { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
 .hosted-inspector-header > :first-child { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; }
 .hosted-inspector-header button { flex: 0 0 auto; padding: 3px 8px; border-color: transparent; }
 .hosted-inspector-body { flex: 1; min-width: 0; min-height: 0; padding: 14px; overflow: auto; overscroll-behavior: contain; }
@@ -143,21 +140,21 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
 .hosted-inspector :where(input,select,textarea) { max-width: 100%; }
 .hosted-inspector :where(fieldset) { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--line); }
 .hosted-inspector :where(table) { width: 100%; border-collapse: collapse; }
-.hosted-inspector :where(td,th) { padding: 7px; border-bottom: 1px solid var(--hosted-line); text-align: start; }
+.hosted-inspector :where(td,th) { padding: 7px; border-bottom: 1px solid var(--line); text-align: start; }
 .hosted-inspector :where(label) { overflow-wrap: anywhere; }
 .hosted-inspector :where(button) { max-width: 100%; }
 .hosted-inspector :where(.actions) { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .hosted-inspector #review .review-pending { margin: 12px 0; padding: 12px; border-inline-start: 4px solid var(--warning); background: var(--subtle); }
-.hosted-inspector #review article { width: auto; max-width: none; margin-block-start: 10px; padding: 12px; border: 1px solid var(--hosted-line); }
+.hosted-inspector #review article { width: auto; max-width: none; margin-block-start: 10px; padding: 12px; border: 1px solid var(--line); }
 .hosted-inspector #office label { display: block; margin: 8px 0; }
 .hosted-inspector #versions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @media (max-width: 1200px) {
   .hosted-workspace { grid-template-columns: 220px minmax(0, 1fr); }
-  .hosted-inspector, .hosted-inspector.wide { position: absolute; z-index: 30; inset-block: 8px; inset-inline-end: 8px; width: min(640px, calc(100% - 16px)); max-width: none; border: 1px solid var(--hosted-line); border-radius: 8px; box-shadow: 0 12px 42px #203d3230; }
+  .hosted-inspector, .hosted-inspector.wide { position: absolute; z-index: 30; inset-block: 8px; inset-inline-end: 8px; width: min(640px, calc(100% - 16px)); max-width: none; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 42px #203d3230; }
   .hosted-canvas { padding: 16px; }
   .hosted-canvas .hosted-editor-body.mode-styled { grid-template-columns: minmax(0, 1fr); }
-  .hosted-canvas .hosted-flow { border-inline-start: 0; border-top: 1px solid var(--hosted-line); }
+  .hosted-canvas .hosted-flow { border-inline-start: 0; border-top: 1px solid var(--line); }
 }
 @media (max-width: 760px) {
   .hosted-app-header { gap: 8px; padding: 6px 12px; }
