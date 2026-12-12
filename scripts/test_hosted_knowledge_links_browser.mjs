@@ -533,9 +533,22 @@ async function checkOverlayLocation(target) {
   await editor.press('ControlOrMeta+End');
   const fragment = fixture.refs.Shared + '#same-note';
   await target.keyboard.insertText(`\n\n= 窄窗定位\n#heading(level: 2)[生成定位]\n\n= 同篇标题 <same-note>\n\n#link("${fragment}")[同篇片段]`);
-  const styled = editor.locator('.cm-source-heading-layout');
-  const assertPlain = async range => {
+  const heading = text => editor.locator('.cm-line').filter({hasText:text});
+  const showStyled = async text => {
+    await workspaceMode(target, 'V02 带样式源码');
+    await target.locator('#source .hosted-editor-body.mode-styled').waitFor();
+    // The long-document restore case can leave both headings in a virtual
+    // CodeMirror gap. Scroll to the native heading range without moving the caret.
+    const {range} = profile.headingStructure.items.find(item => item.text === text);
+    await editor.evaluate((element,from) => {
+      const view = element.cmTile.root.view;
+      view.dispatch({effects:view.constructor.scrollIntoView(from,{y:'center'})});
+    },range.utf16From);
+    await editor.locator('.cm-source-heading-layout').filter({hasText:text}).waitFor();
+  };
+  const assertPlain = async (range,text) => {
     assert.ok(await target.locator('#source .hosted-editor-body.mode-source').isVisible());
+    await heading(text).waitFor();
     assert.equal(await editor.locator('.cm-source-heading-layout,.cm-source-appearance-rendered,.cm-rendered-heading').count(), 0);
     const state = await editorState(target);
     assert.equal(state.source, before.source);
@@ -578,20 +591,18 @@ async function checkOverlayLocation(target) {
   assert.ok(await headings.evaluate(element => element.open && element.contains(document.activeElement)));
   assert.deepEqual(await editorState(target), before);
   await close.click();
-  await workspaceMode(target, 'V02 带样式源码');
-  await styled.first().waitFor();
+  await showStyled('窄窗定位');
   await readLinks(target);
   await jump('窄窗定位');
   await inspector.waitFor({state:'hidden'});
   assert.ok(await editor.evaluate(element => element === document.activeElement));
-  await assertPlain(range);
-  await workspaceMode(target, 'V02 带样式源码');
-  await styled.first().waitFor();
+  await assertPlain(range,'窄窗定位');
+  await showStyled('同篇标题');
   const located = response(target, r => r.url().endsWith('/api/hosted/navigation/fragment'));
   await target.locator(`#source .hosted-flow a[title="${fragment}"]`).click();
   const {origin} = (await (await located).json()).fragment;
   await target.locator('#node-navigation').filter({hasText:'唯一定位标签'}).waitFor();
-  await assertPlain(origin);
+  await assertPlain(origin,'同篇标题');
   await workspaceMode(target, 'V05 阅读');
   const rendered = await readLinks(target);
   const key = rendered.headingStructure.items.find(item => item.text === '生成定位').key;
