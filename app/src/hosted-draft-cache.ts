@@ -1,3 +1,4 @@
+import { parseStrictJson } from "./strict-json";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { hostedCachePrefix, type HostedDraft } from "./hosted-state";
@@ -32,8 +33,9 @@ export function assertDraftSaveResource(storage: Pick<Storage, "length" | "key" 
         const metadata = storage.getItem(key);
         if (metadata === null) throw invalid();
         let draft: HostedDraft;
-        try { draft = JSON.parse(metadata); } catch { throw invalid(); }
-        check(draft?.pending);
+        try { draft = parseStrictJson(metadata) as HostedDraft; } catch { throw invalid(); }
+        if (!draft || typeof draft !== "object" || Array.isArray(draft)) throw invalid();
+        check(draft.pending);
     }
 }
 

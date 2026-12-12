@@ -798,6 +798,22 @@ test("a terminal receipt is persisted for its original actor before notifying on
   }
 });
 
+test("an alias with duplicate resource members cannot be silently redirected during manual recovery", async () => {
+  const f = await personalOperationFixture(), c = f.context, requests: string[] = [];
+  const key = "weftext-hosted-draft:space:alice:g0:Shared";
+  const raw = '{"source":"now","baseSource":"base","pending":{"operationId":"save-through-alias","source":"old","resource":"Shared","resource":"Alias-B"}}';
+  f.storage.set(key, raw);
+  c.requestJson = async (path: string) => {
+    if (path === "me") return c.identity;
+    requests.push(path);
+    return { operationId: "save-through-alias", status: "notRegistered" };
+  };
+  await assert.rejects(c.recoverPersonalOperation(f.record, f.audience), new UiError(uiMessage("hostedDraftCache.recoveryUnreadable")));
+  assert.deepEqual(requests, []);
+  assert.equal(f.storage.get(key), raw);
+  assert.deepEqual(f.finished, []);
+});
+
 test("personal recovery refuses contradictory current-generation draft routes before lookup or settlement", async () => {
   for (const source of ["owner", "other alias", "active", "after lookup"] as const) {
     const f = await personalOperationFixture(), c = f.context;

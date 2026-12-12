@@ -40,6 +40,23 @@ test("corrupt/old format remains unchanged and newer live text is retained only 
   const recovery = new PersonalInputRecovery(backend); await assert.rejects(recovery.open(audience));
   await assert.rejects(recovery.update(audience, [record()])); assert.equal(backend.data.get(audience)!.metadata, "corrupt original"); assert.equal(personalInputText(recovery.list(audience)[0]), "OWN");
 });
+test("duplicate recovery members cannot erase an earlier record or redirect its original request", async () => {
+  const backend = new Backend(), owner = await open(backend);
+  await owner.update(audience, [{ ...record(), pending: { operationId: "save-a", resource: "Shared", status: "unresolved" } }]);
+  const valid = backend.data.get(audience)!;
+  for (const metadata of [
+    valid.metadata.slice(0, -1) + ',"records":[]}',
+    valid.metadata.replace('"resource":"Shared","status"', '"resource":"Other","resource":"Shared","status"'),
+  ]) {
+    assert.notEqual(metadata, valid.metadata);
+    backend.data.set(audience, { ...valid, metadata });
+    const recovery = new PersonalInputRecovery(backend);
+    await assert.rejects(recovery.open(audience));
+    await assert.rejects(recovery.update(audience, [record("later")]));
+    assert.equal(backend.data.get(audience)!.metadata, metadata);
+    assert.equal(personalInputText(recovery.list(audience)[0]), "later");
+  }
+});
 test("same-text ABA invalidates recovery actions and keeps the original operation ID", async () => {
   const recovery = await open(new Backend()); await recovery.update(audience, [{ ...record(), pending: { operationId: "original-op", resource: "Shared", status: "unresolved" } }]); const first = recovery.list(audience)[0];
   await recovery.update(audience, [record("changed")]); await recovery.update(audience, [record()]); assert.throws(() => recovery.current(audience, first), new UiError(message("personalInput.inputChanged")));

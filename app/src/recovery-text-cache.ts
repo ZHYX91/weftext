@@ -1,3 +1,4 @@
+import { parseStrictJson } from "./strict-json";
 import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 /** Atomic metadata and immutable lossless UTF-16 text, shared by distinct recovery namespaces. */
@@ -94,7 +95,7 @@ export class RecoveryTextCache<T> {
         };
         let parsed;
         try {
-            parsed = JSON.parse(raw);
+            parsed = parseStrictJson(raw);
         }
         catch {
             throw invalid();
