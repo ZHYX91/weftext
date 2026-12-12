@@ -172,6 +172,15 @@ fn qualified_journal_suffix<'a>(id: &str, name: &'a str) -> Result<&'a str> {
     crate::journal::journal_record_suffix(id, name).ok_or_else(private_evidence)
 }
 
+fn journal_member(path: &Path) -> Result<(&str, &str)> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(private_evidence)?;
+    let (id, _) = name.split_once('.').ok_or_else(private_evidence)?;
+    Ok((id, qualified_journal_suffix(id, name)?))
+}
+
 fn route_device_state(
     core: &Core,
     digest: &mut Sha256,
@@ -252,7 +261,13 @@ impl Core {
             if actual.size > MAX_OPERATION_BYTES.saturating_sub(total) as u64 {
                 return Err(backup_budget());
             }
-            let bytes = read_blob(&mut handle)?;
+            if record_kind(self, &path)? == RecordKind::Journal {
+                let (id, suffix) = journal_member(&path)?;
+                if let Some(plan) = self.operations.get(id) {
+                    plan.check_backup_record_prefix(suffix, &mut handle, actual.size)?;
+                }
+            }
+            let bytes = handle.read_stamped_bytes(&actual)?;
             validate_selected_record(self, &path, &bytes, root, workspace_id)?;
             total += bytes.len();
             files.push(CapturedFile {
@@ -793,9 +808,7 @@ fn validate_selected_record(
 ) -> Result<()> {
     let kind = record_kind(core, path)?;
     if kind == RecordKind::Journal {
-        let name = path.file_name().unwrap().to_string_lossy();
-        let id = name.split('.').next().ok_or_else(private_evidence)?;
-        let suffix = qualified_journal_suffix(id, &name)?;
+        let (id, suffix) = journal_member(path)?;
         if let Some(plan) = core.operations.get(id) {
             if suffix == "plan" {
                 let retained = journal::decode_journal_plan(path, bytes)?;

@@ -156,6 +156,48 @@ fn owner_backup_reused_root_locator_excludes_original_foreign_workspace_and_all_
 }
 
 #[test]
+fn owner_backup_limits_selected_save_and_commit_before_decoding_their_bodies() {
+    let mut f = Fixture::new();
+    let doc = f.core.open(&f.note, Some(f.root.clone())).unwrap();
+    let id = fresh();
+    f.core
+        .save(SaveRequest {
+            session_id: doc.session_id,
+            base_id: doc.base_id,
+            source: format!("{}\nSaved", doc.source),
+            operation_id: id.clone(),
+        })
+        .unwrap();
+    let workspace = f.core.require_workspace(&f.root).unwrap().workspace_id;
+    let capture = || {
+        f.core
+            .capture_owner_backup_private(&f.root, &workspace, &mut Vec::new(), &mut Vec::new())
+            .map(|_| ())
+    };
+    capture().unwrap();
+    for (suffix, size) in [
+        ("plan", 8 * MAX_SOURCE_BYTES + 65537),
+        ("plan", 25 * 1024 * 1024),
+        ("commit", 65537),
+    ] {
+        let path = f.core.journal_path(&id, suffix);
+        let original = fs::read(&path).unwrap();
+        // The NUL tail is invalid JSON. An unbounded read followed by
+        // deserialization would report a syntax error instead of the limit.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(size as u64)
+            .unwrap();
+        assert_eq!(capture().unwrap_err().code, "budget");
+        assert_eq!(fs::metadata(&path).unwrap().len(), size as u64);
+        fs::write(path, original).unwrap();
+    }
+    capture().unwrap();
+}
+
+#[test]
 fn owner_backup_file_save_scope_requires_original_root_witness_not_current_path_or_birth_index() {
     let mut f = Fixture::new();
     let ordinary = f.root.join("nested").join("ordinary.typ");

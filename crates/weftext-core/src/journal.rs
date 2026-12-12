@@ -248,6 +248,59 @@ impl Plan {
         }
     }
 
+    fn invalid_save_prefix() -> CoreError {
+        CoreError::new(
+            "privateEvidence",
+            UiMessage::error_core_original_scope_save_plan_participants_or_receipt_invalid(),
+        )
+    }
+
+    fn read_matching_save_scope(
+        &self,
+        file: &mut (impl Read + Seek),
+    ) -> Result<QualifiedInputScope> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Metadata {
+            file_save: FileSaveData,
+            identity: FileIdentity,
+        }
+        let fields =
+            hosted::read_metadata_prefix(file, Self::SAVE_FIELDS, Self::SAVE_PREFIX_LIMIT)?
+                .ok_or_else(Self::invalid_save_prefix)?;
+        let metadata: Metadata = hosted::decode_metadata(fields)?;
+        if Some(&metadata.file_save) != self.file_save.as_ref()
+            || Some(&metadata.identity) != self.identity.as_ref()
+        {
+            return Err(Self::invalid_save_prefix());
+        }
+        Ok(metadata.file_save.scope)
+    }
+
+    /// The backup has already selected this Plan's original scope. Apply its
+    /// own read limits before the backup allocates or reads the selected body.
+    pub(crate) fn check_backup_record_prefix(
+        &self,
+        suffix: &str,
+        file: &mut (impl Read + Seek),
+        size: u64,
+    ) -> Result<()> {
+        match suffix {
+            "commit" if size > MAX_COMMIT_BYTES as u64 => Err(Self::oversized_save()),
+            "plan" => {
+                Self::check_large_record_prefix(file, size)?;
+                if self.file_save.is_some() && size > self.file_save_byte_limit() as u64 {
+                    return Err(Self::oversized_save());
+                }
+                if self.kind == "save" {
+                    self.read_matching_save_scope(file)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn oversized_save() -> CoreError {
         CoreError::new(
             "budget",
@@ -958,32 +1011,11 @@ impl Core {
         expected: &Plan,
         file: &mut (impl Read + std::io::Seek),
     ) -> Result<Plan> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", deny_unknown_fields)]
-        struct Metadata {
-            file_save: FileSaveData,
-            identity: FileIdentity,
-        }
-        let invalid = || {
-            CoreError::new(
-                "privateEvidence",
-                UiMessage::error_core_original_scope_save_plan_participants_or_receipt_invalid(),
-            )
-        };
         let (_, bytes) = hosted::read_qualified_private_record(file, |file| {
-            let fields =
-                hosted::read_metadata_prefix(file, Plan::SAVE_FIELDS, Plan::SAVE_PREFIX_LIMIT)?
-                    .ok_or_else(invalid)?;
-            let metadata: Metadata = hosted::decode_metadata(fields)?;
-            if Some(&metadata.file_save) != expected.file_save.as_ref()
-                || Some(&metadata.identity) != expected.identity.as_ref()
-            {
-                return Err(invalid());
-            }
-            self.validate_original_input_scope(&metadata.file_save.scope)?;
+            self.validate_original_input_scope(&expected.read_matching_save_scope(file)?)?;
             Ok(Some(((), expected.file_save_byte_limit())))
         })?
-        .ok_or_else(invalid)?;
+        .ok_or_else(Plan::invalid_save_prefix)?;
         decode_journal_plan(path, &bytes)
     }
     pub(crate) fn stage(&mut self, mut plan: Plan) -> Result<()> {
@@ -1968,6 +2000,46 @@ mod description_tests {
             "savedAtUnixMs": 1234,
             "commitSequence": 1,
         })
+    }
+
+    #[test]
+    fn selected_backup_checks_the_original_handle_before_reading_a_body() {
+        let mut plan = original_file_commit_plan();
+        plan.identity = Some(FileIdentity::Windows {
+            volume: 12,
+            index: 60,
+            created: 93,
+        });
+        let header = format!(
+            r#"{{"fileSave":{},"identity":{},"kind":BROKEN"#,
+            serde_json::to_string(&plan.file_save).unwrap(),
+            serde_json::to_string(&plan.identity).unwrap()
+        );
+        let size = header.len() as u64;
+        let mut input = std::io::Cursor::new(header);
+        plan.check_backup_record_prefix("plan", &mut input, size)
+            .unwrap();
+        assert_eq!(input.position(), 0);
+        plan.file_save.as_mut().unwrap().session_id = fresh();
+        assert_eq!(
+            plan.check_backup_record_prefix("plan", &mut input, size)
+                .unwrap_err()
+                .code,
+            "privateEvidence"
+        );
+        assert_eq!(input.position(), 0);
+        for (suffix, limit) in [
+            ("plan", Plan::ORDINARY_SAVE_LIMIT),
+            ("commit", MAX_COMMIT_BYTES),
+        ] {
+            let mut empty = std::io::Cursor::new(&b""[..]);
+            assert_eq!(
+                plan.check_backup_record_prefix(suffix, &mut empty, limit as u64 + 1)
+                    .unwrap_err()
+                    .code,
+                "budget"
+            );
+        }
     }
 
     #[test]

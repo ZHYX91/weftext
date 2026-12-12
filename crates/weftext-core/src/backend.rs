@@ -102,6 +102,24 @@ struct EntryBinding {
     root: Option<std::sync::Arc<platform::ControlledRoot>>,
 }
 impl BoundFile {
+    /// Read only the bytes admitted on this handle, even if the record grows
+    /// after its header or size was checked.
+    pub(crate) fn read_stamped_bytes(&mut self, original: &FileStamp) -> Result<Vec<u8>> {
+        use std::io::{Read, Seek};
+        self.rewind()?;
+        let mut bytes = Vec::new();
+        Read::by_ref(self)
+            .take(original.size)
+            .read_to_end(&mut bytes)?;
+        if stamp(self)? != *original || bytes.len() as u64 != original.size {
+            return Err(CoreError::new(
+                "thirdState",
+                UiMessage::error_core_backend_private_record_changed(),
+            ));
+        }
+        Ok(bytes)
+    }
+
     fn bind(file: File, parent: Option<&BoundFile>, name: &std::ffi::OsStr) -> Result<Self> {
         let binding = std::sync::Arc::new(EntryBinding {
             file: file.try_clone()?,
@@ -284,7 +302,6 @@ impl BackendContext {
         maximum: usize,
         check_size: impl FnOnce(&mut BoundFile, u64) -> Result<()>,
     ) -> Result<Vec<u8>> {
-        use std::io::Read;
         #[cfg(any(
             all(test, target_os = "macos", feature = "apple-settled-read"),
             all(
@@ -308,17 +325,7 @@ impl BackendContext {
             ));
         }
         check_size(&mut file, original.size)?;
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take(original.size)
-            .read_to_end(&mut bytes)?;
-        if stamp(&file)? != original || bytes.len() as u64 != original.size {
-            return Err(CoreError::new(
-                "thirdState",
-                weftext_messages::UiMessage::error_core_backend_private_record_changed(),
-            ));
-        }
-        Ok(bytes)
+        file.read_stamped_bytes(&original)
     }
     pub(crate) fn read_optional_json<T: serde::de::DeserializeOwned>(
         &self,
