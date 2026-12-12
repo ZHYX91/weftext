@@ -730,7 +730,9 @@ export class WritingController {
     // prevent a command from falling back to an older CodeMirror selection.
     private selectionUnproven = false;
     private running: Promise<void> | null = null;
-    private literalRevision = 0;
+    private authorRevision = 0;
+    /** New literal or source input, excluding application of the writer's own pending result. */
+    get inputRevision(): number { return this.authorRevision; }
     private timer?: ReturnType<typeof setTimeout>;
     private installing = false;
     private disposed = false;
@@ -770,6 +772,7 @@ export class WritingController {
             if (event.kind === "source" || event.kind === "selection")
                 this.selectionUnproven = false;
             if (event.kind === "source" && !this.installing) {
+                this.authorRevision++;
                 this.mapBasis = null;
                 if (this.active && this.active.text !== this.active.acceptedText)
                     this.report(new UiError(uiMessage("writingState.sourceChangedCopyBeforeMerge")));
@@ -800,11 +803,11 @@ export class WritingController {
     get activeRange(): WritingRange | null { return this.active?.region.range ?? null; }
     get sourceSelection(): SourceSelection { return this.host.editor.selection; }
     captureLiteralLocation(): () => boolean {
-        const revision = this.literalRevision;
+        const revision = this.authorRevision;
         return () => {
             const active = this.active;
             // A pointer can move a collapsed native caret before select or blur.
-            return this.literalRevision === revision && (!active?.input ||
+            return this.authorRevision === revision && (!active?.input ||
                 active.input.selectionStart === active.selection.from && active.input.selectionEnd === active.selection.to);
         };
     }
@@ -953,11 +956,11 @@ export class WritingController {
     }
     private commandInputCurrent(revision: number): boolean {
         const { pending, composing } = this.state;
-        return revision === this.literalRevision && !pending && !composing;
+        return revision === this.authorRevision && !pending && !composing;
     }
     async previewIntent(intent: WritingIntent): Promise<WritingResult> {
         await this.prepareCommand();
-        const basis = this.requireMap(), snapshot = this.snapshot, revision = this.literalRevision;
+        const basis = this.requireMap(), snapshot = this.snapshot, revision = this.authorRevision;
         const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial,
             sourceHash: basis.map.sourceHash, intent });
         if (!this.isSnapshotCurrent(snapshot) || !this.commandInputCurrent(revision)) throw new UiError(uiMessage("everydayWriting.menuBodyBasisChanged"));
@@ -971,7 +974,7 @@ export class WritingController {
                 throw new UiError(uiMessage("writingState.objectChangedOldActionNotRun"));
             if (this.running)
                 throw new UiError(uiMessage("writingState.otherStructureChangeBusy"));
-            const basis = this.requireMap(), revision = this.literalRevision;
+            const basis = this.requireMap(), revision = this.authorRevision;
             const selectedIntent = typeof intent === "function" ? intent() : intent;
             // A waiting flush needs the command to finish, even if its proposal
             // expires or fails. Only the command caller owns that error.
@@ -1121,7 +1124,7 @@ export class WritingController {
         // Restoring focus also stages the current text. Only edits retire commands.
         const changed = active.text !== text;
         if (changed)
-            this.literalRevision++;
+            this.authorRevision++;
         active.text = text;
         active.selection = selection;
         active.generation++;
@@ -1139,7 +1142,7 @@ export class WritingController {
     }
     compositionStart(): void {
         if (this.active) {
-            this.literalRevision++;
+            this.authorRevision++;
             this.active.composing = true;
             clearTimeout(this.timer);
             this.notify();

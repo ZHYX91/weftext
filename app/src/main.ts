@@ -1349,24 +1349,36 @@ function finishDocumentNavigation(doc: LiveDocument): void {
     if (dock.dismissDrawer() && (doc.mode === "source" || doc.mode === "styled"))
         doc.editor.view.focus();
 }
-function switchInputGuard(owner: LiveDocument): () => boolean {
-    const { inputId, opened: { sessionId } } = owner.session;
-    return () => {
-        const { composing, pending, busy } = owner.writing.state;
-        return current === owner && owner.session.opened.sessionId === sessionId
-            && owner.session.inputId === inputId && !composing && !pending && !busy;
+function switchInputGuard(owner: LiveDocument) {
+    const { sessionId } = owner.session.opened;
+    const { inputRevision } = owner.writing;
+    let { inputId } = owner.session;
+    return {
+        unchanged: () => {
+            const { composing, pending, busy } = owner.writing.state;
+            return current === owner && owner.session.opened.sessionId === sessionId
+                && owner.writing.inputRevision === inputRevision && owner.session.inputId === inputId
+                && !composing && !pending && !busy;
+        },
+        settle: async () => {
+            // Accept the initiating edit's own CodeMirror writeback. A new
+            // user edit still changes inputRevision, even if later undone.
+            await owner.writing.settleForCommand();
+            inputId = owner.session.inputId;
+        },
     };
 }
 function runLocalNavigation(
     navigate: (attempt: NavigationAttempt) => Promise<LiveDocument | undefined>,
     onAdopted?: (doc: LiveDocument) => void,
 ): Promise<NavigationOutcome<LiveDocument>> {
-    return libraryCloseActivity.run(() => localNavigation.run(attempt => {
-        // A link or resolved target can require a read before prepareSwitch.
-        // A pending edit gets its guard only after the writer has settled.
+    return libraryCloseActivity.run(() => localNavigation.run(async attempt => {
+        // Even link resolution must wait for the initiating writer.
         if (current) {
-            const unchanged = switchInputGuard(current);
-            if (unchanged()) attempt.guardInput(unchanged);
+            const guard = switchInputGuard(current);
+            if (!guard.unchanged()) await guard.settle();
+            attempt.guardInput(guard.unchanged);
+            if (!attempt.isCurrent()) return;
         }
         return navigate(attempt);
     }, onAdopted));
@@ -3243,7 +3255,11 @@ async function chooseLibrary(): Promise<void> {
         if (!path)
             return;
         const attempt = localNavigation.begin();
-        await flushLiteral();
+        if (current) {
+            const guard = switchInputGuard(current);
+            await guard.settle();
+            attempt.guardInput(guard.unchanged);
+        }
         if (!attempt.isCurrent()) return;
         let next: Inventory;
         try {
@@ -3422,13 +3438,13 @@ async function prepareSwitch(attempt?: NavigationAttempt): Promise<void> {
         captureNavigation();
         const owner = current;
         if (!owner) return;
-        await owner.writing.settleForCommand();
+        const guard = switchInputGuard(owner);
+        await guard.settle();
+        attempt?.guardInput(guard.unchanged);
         if (attempt && !attempt.isCurrent()) return;
-        if (owner !== current) throw new UiError(uiMessage("editor.draftChangedOldProposal"));
-        const inputCurrent = switchInputGuard(owner);
-        attempt?.guardInput(inputCurrent);
+        if (!guard.unchanged()) throw new UiError(uiMessage("editor.draftChangedOldProposal"));
         await persistDraft(owner);
-        if (!attempt && !inputCurrent()) throw new UiError(uiMessage("editor.draftChangedOldProposal"));
+        if (!attempt && !guard.unchanged()) throw new UiError(uiMessage("editor.draftChangedOldProposal"));
     } finally { finishNativeActivity(); }
 }
 async function openDocument(path: string, root?: string): Promise<void> {

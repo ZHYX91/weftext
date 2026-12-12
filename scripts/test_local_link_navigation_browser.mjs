@@ -286,6 +286,69 @@ try {
         await f.finish();
     }
 
+    // Wait for the initiating edit before resolving a link. Accept its own
+    // writeback, but a later edit (even changed back) retires the navigation.
+    for (const phase of ['normal','edit','resolve']) {
+        const f = await fixture({tree:true,linkMode:'write'});
+        const {page} = f;
+        const input = page.locator('[data-node-key="link-text"]');
+        const edit = f.hold(r=>r.path==='/api/edit');
+        const link = f.hold(r=>r.path==='/api/link/resolve');
+        const aba = async () => {
+            await input.click();
+            await page.keyboard.press('End');
+            await page.keyboard.insertText('乙');
+            await page.keyboard.press('Backspace');
+            assert.equal(await input.inputValue(),'速记甲');
+        };
+        await input.click();
+        await page.keyboard.press('End');
+        await page.keyboard.insertText('甲');
+        await edit.entered.promise;
+        await page.getByRole('button',{name:'打开 ../B/B.typ',exact:true}).click();
+        assert.equal(f.requests.some(r=>r.path==='/api/link/resolve'),false);
+        if (phase==='edit') await aba();
+        edit.release.resolve();
+        if (phase!=='edit') {
+            await link.entered.promise;
+            if (phase==='resolve') await aba();
+        }
+        link.release.resolve();
+        await f.idle();
+        if (phase==='normal') {
+            await f.visible('B');
+            await f.backToA();
+        } else {
+            assert.equal(f.requests.filter(r=>r.path==='/api/link/resolve').length,phase==='edit' ? 0 : 1);
+            assert.equal(f.requests.some(r=>r.path==='/api/open'),false);
+            assert.equal(await page.locator('.document-tab').count(),1);
+        }
+        await input.waitFor();
+        assert.equal(await input.inputValue(),'速记甲');
+        await f.finish([['original-A','replaceLiteral','速记甲']]);
+    }
+
+    // A source edit followed by undo also retires an outstanding resolution.
+    {
+        const f = await fixture({linkMode:'source'});
+        const {page} = f;
+        const link = f.hold(r=>r.path==='/api/link/resolve');
+        await f.click('Native B');
+        await link.entered.promise;
+        const editor = page.locator('.mode-source .cm-content');
+        const original = await editor.innerText();
+        await editor.click();
+        await page.keyboard.insertText('乙');
+        assert.notEqual(await editor.innerText(),original);
+        await page.keyboard.press('Control+z');
+        assert.equal(await editor.innerText(),original);
+        link.release.resolve();
+        await f.idle();
+        assert.equal(f.requests.some(r=>r.path==='/api/data/open'),false);
+        assert.equal(await page.locator('.document-tab').count(),1);
+        await f.finish();
+    }
+
     // Failed and late opens leave the active visual producer mounted.
     {
         const f = await fixture({tree:true,linkMode:'write'});

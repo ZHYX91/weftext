@@ -63,7 +63,7 @@ function fixture() {
     refreshQueue: { invalidate() { effects.push("query-invalidate"); } },
     loadPreferences() {}, renderControls() {}, renderResults() {}, refresh: async () => {},
   });
-  const current = { session: { opened: { sessionId: "current-original", root: original.root } }, writing: { state: {} } };
+  const current = { session: { opened: { sessionId: "current-original", root: original.root } }, writing: { state: {}, inputRevision: 0, settleForCommand: async () => {} } };
   const context: any = {
     libraryCloseActivity: new LibraryCloseActivity(), uiMessage: message, UiError, displayMessage, uiDisplayParameter, uniqueRetainedDrafts, restoreBufferDisposition,
     inventory: original, query: "original filter", selectedFolder: "C:/original/folder",
@@ -155,6 +155,18 @@ test("chooseLibrary rechecks the original Query owner after a deferred inventory
   f.query.definitionName = "later unsaved definition"; response.resolve(f.next);
   await assert.rejects(switching, (error: unknown) => error instanceof UiError);
   f.assertOriginal(before); assert.deepEqual(f.effects, []); assert.equal(f.query.definitionName, "later unsaved definition");
+});
+
+test("an input ABA while opening a library preserves the current library", async () => {
+  const f = fixture(), before = f.savedMain(), response = deferred<any>(), entered = deferred<void>();
+  f.context.api = async () => { entered.resolve(); return response.promise; };
+  const switching = f.context.chooseLibrary();
+  await entered.promise;
+  f.context.current.writing.inputRevision += 2;
+  response.resolve(f.next);
+  await switching;
+  f.assertOriginal(before);
+  assert.deepEqual(f.effects, []);
 });
 
 test("an admitted library change publishes the same library to main, WorkspaceTools and Query", async () => {

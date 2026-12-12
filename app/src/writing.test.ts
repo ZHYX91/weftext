@@ -592,6 +592,25 @@ test("a selection moved during a slow visual write transfers the latest exact es
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("input revision accepts its own writeback but changes on literal and source ABA", async () => {
+  const { controller, editor } = harness("原文");
+  try {
+    controller.stageLiteral(writingRange("原文", 0, 2), "原文", "甲");
+    const initial = controller.inputRevision;
+    await controller.settleForCommand();
+    assert.equal(controller.inputRevision, initial);
+    const range = writingRange("甲", 0, 1);
+    controller.stageLiteral(range, "甲", "甲乙");
+    controller.stageLiteral(range, "甲", "甲");
+    assert.notEqual(controller.inputRevision, initial);
+    const afterLiteral = controller.inputRevision;
+    editor.undo();
+    editor.redo();
+    assert.equal(editor.source, "甲");
+    assert.notEqual(controller.inputRevision, afterLiteral);
+  } finally { controller.dispose(); }
+});
+
 test("restored native focus preserves a pending jump until the caret moves or composition starts", () => {
   const fixture = textareaFixture(), { controller, recoveries } = harness("原文");
   try {
