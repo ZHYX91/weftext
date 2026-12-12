@@ -15,6 +15,24 @@ const large = "中文😀\r\n".repeat(30000);
 const create = (storage = new Storage()) => ({ storage, cache: new HostedDraftCache(storage, () => prefix) });
 const fresh = (storage: Storage) => new HostedDraftCache(storage, () => prefix);
 
+test("only a committed move in this exact authority can find the original across unopened names", () => {
+  const { cache, storage } = create(), reference = "weftext-node://test/id";
+  cache.write("A", { reference, source: "before", baseSource: "base" });
+  assert.equal(cache.moveTo(reference, "B"), undefined);
+  cache.rememberMove(reference, "A", "B", "op1");
+  cache.write("A", { reference, source: "later", baseSource: "base" });
+  fresh(storage).rememberMove(reference, "B", "C", "op2");
+  fresh(storage).rememberMove(reference, "B", "C", "op2");
+  assert.equal(fresh(storage).moveTo(reference, "B"), undefined);
+  const route = fresh(storage).moveTo(reference, "C")!;
+  assert.deepEqual(route, { from: "A", to: "C", operationId: "op2" });
+  assert.equal(fresh(storage).read(route.from)?.source, "later");
+  assert.equal(fresh(storage).moveTo("weftext-node://test/other", "C"), undefined);
+  for (const other of [hostedCachePrefix("draft", "test", "writer", 2), hostedCachePrefix("draft", "test", "other", 1),
+    hostedCachePrefix("draft", "other", "writer", 1)])
+    assert.equal(new HostedDraftCache(storage, () => other).moveTo(reference, "C"), undefined);
+});
+
 test("small recovery, frozen original save and reservations roundtrip through one codec", () => {
   const { cache, storage } = create();
   const draft: HostedDraft = { source: "新😀\ud800", baseSource: "旧\r\n", reference: "weftext-node://test/id", definitionReservations: ["r"], pending: { resource: "Shared", operationId: "op", source: "原请求", request: { inputRevision: 1, sessionId: "session", baseId: "base", operationId: "op", source: "原请求", definitionReservations: ["r"] } } };

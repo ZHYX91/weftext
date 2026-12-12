@@ -352,6 +352,53 @@ test("a paused background author can replace only a verified unedited projection
   }
 });
 
+test("a durable move follows later input back to a previously consumed name without overwriting an independent draft or pending save", async () => {
+  const { context: c, reference } = await navigationReferenceFixture();
+  const old = { reference, inputId: crypto.randomUUID(), source: "paused F", baseSource: "original basis" };
+  c.draftCache.write("Old", old);
+  c.draftCache.rememberMove(reference, "Old", "New", "out");
+  const select = (resource: string) => c.draftForOpen({ resource, source: "saved", recoveredDraft: "earlier E" }, reference, c.draftCache.read(resource));
+  const choice = select("New");
+  assert.equal(choice.draft.source, old.source);
+  assert.equal(choice.alternative, "earlier E");
+  const later = { ...choice.draft, inputId: crypto.randomUUID(), source: "newer G" };
+  c.draftCache.write("New", later);
+  assert.deepEqual(select("New").draft, later);
+  c.draftCache.rememberMove(reference, "New", "Old", "back");
+  assert.equal(select("Old").draft.source, later.source);
+  for (const conflict of [
+    { ...old, inputId: crypto.randomUUID() },
+    { ...old, pending: { operationId: "original", resource: "Old", source: "frozen" } },
+  ]) {
+    c.draftCache.write("Old", conflict);
+    assert.deepEqual(select("Old").draft, conflict);
+    assert.equal(select("Old").alternative, later.source);
+  }
+});
+
+test("a move with independent server recovery exposes both texts without uploading the former name over it", async () => {
+  for (const paused of [false, true]) {
+    const f = await navigationReferenceFixture(), c = f.context;
+    const original = { inputId: c.source.authorInputId, source: c.source.value, baseSource: "prior", reference: f.reference };
+    c.source.pausedSession = paused;
+    c.source.rebindResourceAlias = () => {};
+    const from = paused ? f.original.resource : "Former";
+    if (paused) c.draft = original;
+    c.draftCache.write(from, original);
+    c.draftCache.rememberMove(f.reference, from, f.opened.resource, "move");
+    Object.assign(f.opened, { recoveredDraft: "independent input" });
+    const attempt = c.open(f.opened.resource, { current: () => true, expectedReference: f.reference, relocatedFrom: from });
+    await f.started.promise;
+    f.reply.resolve({ resource: f.opened.resource, reference: f.reference });
+    await attempt;
+    assert.equal(c.source.value, original.source);
+    assert.equal(c.alternative, "independent input");
+    assert.equal(c.compareRequired, true);
+    assert.equal(f.requests.some(({ path }) => path === "draft"), false);
+    assert.equal(c.draftCache.read(f.opened.resource).adoptedMove.operationId, "move");
+  }
+});
+
 test("a structure receipt never sends an old unedited projection over a newer saved source", async () => {
   const f = await navigationReferenceFixture(), c = f.context;
   const id = crypto.randomUUID();

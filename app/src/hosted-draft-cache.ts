@@ -4,14 +4,44 @@ import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidi
 import { hostedCachePrefix, type HostedDraft } from "./hosted-state";
 import type { HostedIdentity } from "./hosted-request-lifecycle";
 import { RecoveryTextCache, type StoragePort } from "./recovery-text-cache";
+interface DraftMove { from: string; to: string; operationId: string }
 export class HostedDraftCache extends RecoveryTextCache<HostedDraft> {
-    constructor(storage: StoragePort, audiencePrefix: () => string) {
-        super(storage, () => {
-            const prefix = audiencePrefix();
+    constructor(private readonly routes: StoragePort, private readonly owner: () => string) {
+        super(routes, () => {
+            const prefix = owner();
             if (!prefix.startsWith("weftext-hosted-draft:"))
                 throw invalid();
             return prefix;
         }, mapDraftTexts, prefix => prefix.replace(/^weftext-hosted-draft:/, "weftext-hosted-draft-text:"));
+    }
+    private moveKey(reference: string): string {
+        const prefix = this.owner();
+        if (!prefix.startsWith("weftext-hosted-draft:") || !prefix.endsWith(":") || !reference.startsWith("weftext-node://")) throw invalid();
+        return prefix.replace(/^weftext-hosted-draft:/, "weftext-hosted-move:") + encodeURIComponent(reference);
+    }
+    private move(reference: string): DraftMove | undefined {
+        const raw = this.routes.getItem(this.moveKey(reference));
+        if (raw === null) return;
+        const move = parseStrictJson(raw) as DraftMove;
+        if (!move || ![move.from, move.to, move.operationId].every(value => typeof value === "string" && value)) throw invalid();
+        return move;
+    }
+    // Only a committed structural change creates an edge. Keep a pointer,
+    // not a snapshot: a paused writer may still add text before departure.
+    rememberMove(reference: string, from: string, to: string, operationId: string): void {
+        if (from === to) return;
+        const previous = this.move(reference);
+        if (previous?.operationId === operationId) return;
+        const local = this.read(from);
+        if (previous?.to === from && (!local || local.reference === reference && !local.pending && !local.definitionReservations?.length
+            && local.viewInputId && local.inputId === local.viewInputId && local.adoptedMove?.operationId !== previous.operationId))
+            from = previous.from;
+        else if (local?.reference !== reference) return;
+        this.routes.setItem(this.moveKey(reference), JSON.stringify({ from, to, operationId }));
+    }
+    moveTo(reference: string, resource: string): DraftMove | undefined {
+        const move = this.move(reference);
+        return move?.to === resource && move.from !== resource ? move : undefined;
     }
 }
 const invalid = () => new UiError(uiMessage("hostedDraftCache.recoveryUnreadable"));
@@ -56,6 +86,8 @@ function mapDraftTexts(value: unknown, convert: (text: unknown, field: string) =
     const draft = value as HostedDraft;
     const identity = (id: unknown) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
     if (draft.inputId !== undefined && !identity(draft.inputId) || draft.viewInputId !== undefined && !identity(draft.viewInputId)
+        || draft.adoptedMove !== undefined && (!draft.adoptedMove || typeof draft.adoptedMove.operationId !== "string"
+            || typeof draft.adoptedMove.from !== "string" || draft.adoptedMove.inputId !== undefined && !identity(draft.adoptedMove.inputId))
         || draft.basis !== undefined && (!draft.basis || !identity(draft.basis.sessionId) || !identity(draft.basis.baseId))) throw invalid();
     const mapped = { ...draft, source: convert(draft.source, "source"), baseSource: convert(draft.baseSource, "baseSource") };
     if (draft.pending === undefined)

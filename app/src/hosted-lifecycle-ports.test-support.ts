@@ -79,6 +79,7 @@ export function installHostedDocumentWorkflowFixture(
     draftCache: {
       read: resource => context.draftCache.read(resource),
       write: (resource, draft) => context.draftCache.write(resource, draft),
+      moveTo: (reference, resource) => context.draftCache.moveTo(reference, resource),
     },
     readDocumentReference: selected => context.readDocumentReference(selected),
     nodeAudience: () => context.nodeAudience(),
@@ -98,7 +99,8 @@ export function installHostedDocumentWorkflowFixture(
       context.el("stable-link").hidden = false;
     },
     showTitle: title => context.setUiText(context.el("title"), title),
-    showComparison: (required, current) => {
+    showComparison: (required, current, alternative) => {
+      context.alternative = alternative;
       context.el("comparison").hidden = !required;
       context.setUiText(context.el("current"), required ? current : "");
     },

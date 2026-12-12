@@ -28,7 +28,7 @@ interface HostedDocumentWorkflowHost {
     recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" |
         "lookupOriginalSave" | "finishPersonalOperation">;
     requestJson: HostedJsonRequest;
-    draftCache: Pick<HostedDraftCache, "read" | "write">;
+    draftCache: Pick<HostedDraftCache, "read" | "write" | "moveTo">;
     readDocumentReference(selected: HostedDocument): Promise<string>;
     nodeAudience(): HostedNodeAudience;
     captureVisualSwitch(): () => boolean;
@@ -41,7 +41,7 @@ interface HostedDocumentWorkflowHost {
     controls(): void;
     showStableReference(reference: string): void;
     showTitle(title: string): void;
-    showComparison(required: boolean, current: string): void;
+    showComparison(required: boolean, current: string, alternative?: string): void;
     documentChanged(): void;
     hidePreview(): void;
     authorChanged(settled?: boolean): void;
@@ -86,6 +86,46 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         if (original?.reference !== reference || original.inputId !== saved.inputId || original.source !== saved.source)
             throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
         return { resource: saved.resource, draft: hostedAliasDraft(original, local) };
+    }
+    function draftForOpen(opened: HostedDocument, reference: string, local?: HostedDraft, receiptSource?: string): {
+        draft?: HostedDraft; alias?: string; moved?: boolean; alternative?: string;
+    } {
+        const resource = opened.resource;
+        if (local) bindHostedDraftReference(local, reference);
+        const move = draftCache.moveTo(reference, resource);
+        const adopted = move && local?.adoptedMove?.operationId === move.operationId;
+        const previous = move && !adopted ? draftCache.read(move.from) : undefined;
+        // On a return to an earlier name, only the exact input already
+        // carried forward may yield to its successor. Never infer this
+        // from matching text, which can also be a separate author's edit.
+        if (local?.inputId && local.reference === reference && !local.pending && !local.definitionReservations?.length
+            && previous?.reference === reference && previous.adoptedMove?.from === resource
+            && previous.adoptedMove.inputId === local.inputId) local = undefined;
+        const adopt = (draft: HostedDraft) => move ? {
+            ...draft, adoptedMove: { operationId: move.operationId, from: move.from, inputId: draft.inputId },
+        } : draft;
+        const alias = aliasForOpen(resource, reference, local);
+        if (alias) return {
+            alias: alias.resource,
+            draft: adopt(alias.draft),
+            alternative: move ? opened.recoveredDraft : undefined,
+        };
+        host.editor().checkNavigationCapacity(resource);
+        const from = move?.from ?? receiptSource;
+        if (!from || from === resource || adopted)
+            return { draft: local, alternative: adopted ? opened.recoveredDraft : undefined };
+        const projection = !local || local.reference === reference && draftDisposition(opened.source, local) === "current" && !local.definitionReservations?.length;
+        if (!projection && !move) return { draft: local };
+        const original = move ? previous : draftCache.read(from);
+        if (original?.reference !== reference) return { draft: local };
+        // With no live editor, never infer the order of two authors from a
+        // resource name. Offer the other version without changing either.
+        if (!projection) return { draft: local, alternative: original.source };
+        return {
+            draft: adopt(original),
+            moved: true,
+            alternative: move ? opened.recoveredDraft : undefined,
+        };
     }
     async function open(resource: string, navigation?: { current(): boolean; opened?(): void; expectedReference?: string; relocatedFrom?: string }) {
         const source = host.editor();
@@ -146,24 +186,10 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             const from = navigation?.relocatedFrom;
             if (navigation?.expectedReference !== undefined && reference !== navigation.expectedReference)
                 throw new UiError(uiMessage(from ? "hostedShell.structureNewLocationEligibilityChanged" : "hostedShell.stagedTargetAuthorizedMismatch"));
-            const local = draftCache.read(resource);
-            let targetDraft = local ? bindHostedDraftReference(local, reference) : hostedDocumentDraft(opened);
-            const alias = aliasForOpen(resource, reference, local);
-            if (!alias) source.checkNavigationCapacity(resource);
-            let transferred = false, recoveredSave = false;
-            if (alias) {
-                targetDraft = alias.draft;
-                transferred = !!from || alias.resource !== prior?.resource;
-            } else if (from && from !== resource && (!local || local.reference === reference
-                && draftDisposition(opened.source, local) === "current" && !local.definitionReservations?.length)) {
-                // The old key may seed an unopened or explicitly unedited
-                // projection, never replace later input or a pending save.
-                const original = draftCache.read(from);
-                if (original?.reference === reference) {
-                    targetDraft = original;
-                    transferred = true;
-                }
-            }
+            const choice = draftForOpen(opened, reference, draftCache.read(resource), from);
+            const { alias, alternative } = choice;
+            let targetDraft = choice.draft ?? hostedDocumentDraft(opened), recoveredSave = false;
+            const transferred = alias ? !!from || alias !== prior?.resource : choice.moved;
             if (targetDraft.pending) {
                 const originalResource = targetDraft.pending.resource;
                 if (targetDraft.pending.request && targetDraft.pending.request.operationId !== targetDraft.pending.operationId)
@@ -189,14 +215,14 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 return;
             // Install only after every target qualification/recovery succeeds. Closing
             // the former session uses its captured actor and cannot clear the new view.
-            installDocument(opened, targetDraft, reference, recoveredSave, alias?.resource);
+            installDocument(opened, targetDraft, reference, recoveredSave, alias, alternative);
             adopted = true;
             navigation?.opened?.();
             try {
                 // Qualification may replace an unedited projection with the
                 // newer saved source. Only the installed draft can be sent.
                 const installed = state.doc === opened ? state.draft : undefined;
-                if (transferred && installed && opened.rights.write && installed.source !== opened.source) {
+                if (transferred && alternative == null && installed && opened.rights.write && installed.source !== opened.source) {
                     await persistHostedDraft(opened, installed.source);
                     if (state.doc === opened) scheduleCurrentDraft();
                 } else if (alias) scheduleCurrentDraft();
@@ -210,7 +236,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
                 await closeOwnedSession(opened.sessionId, captured);
         }
     }
-    function installDocument(opened: HostedDocument, retainedDraft: HostedDraft, reference: string, recoveredSave = false, rebindAlias?: string) {
+    function installDocument(opened: HostedDocument, retainedDraft: HostedDraft, reference: string, recoveredSave = false, rebindAlias?: string, alternative?: string) {
         const source = host.editor();
         if (!rebindAlias)
             source.checkNavigationCapacity(opened.resource);
@@ -242,8 +268,10 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
         host.showTitle(opened.title);
         state.comparisonRereadRequired.delete(opened);
-        state.compareRequired = opened.recoveredDraftConflict || draftDisposition(opened.source, state.draft) === "compare";
-        host.showComparison(state.compareRequired, opened.source);
+        const distinct = alternative != null && alternative !== qualified.source;
+        state.compareRequired = opened.recoveredDraftConflict || draftDisposition(opened.source, state.draft) === "compare"
+            || distinct && !qualified.pending;
+        host.showComparison(state.compareRequired, opened.source, distinct ? alternative : undefined);
         host.documentChanged();
         host.hidePreview();
         controls();
@@ -347,5 +375,5 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
     }
 
-    return { open, aliasForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference };
+    return { open, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference };
 }

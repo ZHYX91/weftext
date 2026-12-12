@@ -102,6 +102,7 @@ root.innerHTML = `<header><span class="brand">Weftext</span><span data-ui-messag
 <p id="stable-link" hidden><label><span data-ui-message="hostedShell.authorizedStableNoteLink"></span><input id="node-reference" data-ui-aria-label="hostedShell.authorizedStableNoteLink" aria-label="" readonly></label><button id="copy-reference" disabled><span data-ui-message="hostedShell.copyStableNoteLink"></span></button></p>
 <section id="node-navigation" data-ui-aria-label="hostedShell.stableFragmentNavigation" aria-label="" hidden></section>
 <section id="source" data-ui-aria-label="hostedShell.hostedDocumentEditor" aria-label=""></section>
+<details id="moved-draft" hidden><summary><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></summary><pre id="moved-source"></pre></details>
 <section id="comparison" hidden><h2><span data-ui-message="hostedShell.compareKeepBothDrafts"></span></h2><p><span data-ui-message="hostedShell.comparisonDescription"></span></p><pre id="current"></pre><button id="rebase"><span data-ui-message="hostedShell.confirmCurrentSaveBasis"></span></button><button id="comparison-reread" hidden><span data-ui-message="hostedShell.rereadAndCheck"></span></button></section>
 <section id="history-list" data-ui-aria-label="hostedShell.hostedNoteTimeline" aria-label="" hidden></section>
 
@@ -633,7 +634,7 @@ const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = 
         publishDocumentReference(target, reference);
     },
 });
-const { open, aliasForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
+const { open, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
     state: {
         get doc() { return doc; }, set doc(value) { doc = value; },
         get draft() { return draft; }, set draft(value) { draft = value; },
@@ -668,7 +669,10 @@ const { open, aliasForOpen, installDocument, retain, save, hostedHistoryBasis, p
         el("stable-link").hidden = false;
     },
     showTitle: title => setUiText(el("title"), title),
-    showComparison: (required, current) => {
+    showComparison: (required, current, alternative) => {
+        el("moved-draft").hidden = alternative == null;
+        el<HTMLDetailsElement>("moved-draft").open = false;
+        setUiText(el("moved-source"), alternative ?? "");
         el("comparison").hidden = !required;
         setUiText(el("current"), required ? current : "");
     },
@@ -899,6 +903,10 @@ const structures = new HostedStructure(el("structure"), requestJson, {
         if (intent.source && node && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
             source.pauseRetainedAlias(intent.source, `weftext-node://${node.workspaceId}/${node.nodeId}`);
         }
+        const rememberMove = () => {
+            if (intent.source && node && receipt.result && ["rename", "move", "restore"].includes(intent.kind))
+                draftCache.rememberMove(`weftext-node://${node.workspaceId}/${node.nodeId}`, intent.source, receipt.result.resource, receipt.operationId);
+        };
         if (doc && draft && !source.pausedSession && intent.source === doc.resource && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
             // The server has already committed (e.g. an original-operation
             // lookup). Fence old I/O even if the visual writer cannot detach.
@@ -909,9 +917,10 @@ const structures = new HostedStructure(el("structure"), requestJson, {
                 // The old writer must stop even if storing the draft fails.
                 // Keep the local proposal when IME has delayed detachment.
                 controls();
-                retain();
+                try { retain(); }
+                finally { rememberMove(); }
             }
-        }
+        } else rememberMove();
         await list();
         if (epoch !== requestEpoch)
             return;
@@ -1028,7 +1037,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         if (currentTarget && draft?.pending)
             throw new UiError(uiMessage("hostedShell.targetSaveUnverified"));
         const prior = doc;
-        let target: Doc, targetDraft: HostedDraft, targetReference: string | undefined, retainedAlias: string | undefined;
+        let target: Doc, targetDraft: HostedDraft, targetReference: string | undefined, retainedAlias: string | undefined, alternative: string | undefined;
         if (currentTarget) {
             target = doc!;
             targetDraft = draft!;
@@ -1052,10 +1061,10 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             catch {
                 throw new UiError(uiMessage("hostedShell.targetRecoveryUnparseable"));
             }
-            const alias = aliasForOpen(target.resource, parts.base, local);
-            retainedAlias = alias?.resource;
-            if (!alias) source.checkNavigationCapacity(target.resource);
-            const retained = alias?.draft ?? local;
+            const choice = draftForOpen(target, parts.base, local);
+            retainedAlias = choice.alias;
+            alternative = choice.alternative;
+            const retained = choice.draft;
             targetDraft = retained === undefined && target.recoveredDraft == null ? hostedDocumentDraft(target) : nodeTargetDraft(target.source, target.recoveredDraft, target.recoveredDraftBaseSource, retained);
         }
         if (!currentTarget) {
@@ -1095,7 +1104,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
             await retain();
             if (!current())
                 return;
-            installDocument(target, targetDraft, targetReference!, false, retainedAlias);
+            installDocument(target, targetDraft, targetReference!, false, retainedAlias, alternative);
             adopted = true;
             if (prior)
                 void closeOwnedSession(prior.sessionId, captured).catch(() => {});
@@ -1296,6 +1305,8 @@ function clearDisplay(message: UiText, clearToken = false) {
     el<HTMLInputElement>("node-reference").value = "";
     el<HTMLIFrameElement>("render").srcdoc = "";
     el("render").hidden = true;
+    el("moved-draft").hidden = true;
+    setUiText(el("moved-source"), "");
     el("comparison").hidden = true;
     el("history-list").hidden = true;
     const remove = (key: string) => {
@@ -1308,7 +1319,7 @@ function clearDisplay(message: UiText, clearToken = false) {
     };
     try {
         for (const key of Object.keys(sessionStorage))
-            if (key.startsWith("weftext-hosted-draft:") || key.startsWith("weftext-hosted-draft-text:"))
+            if (key.startsWith("weftext-hosted-draft:") || key.startsWith("weftext-hosted-draft-text:") || key.startsWith("weftext-hosted-move:"))
                 remove(key);
     }
     catch (error) {
@@ -2025,7 +2036,7 @@ function installHostedLayout() {
     body.className = "hosted-workspace-body";
     canvas.className = "hosted-canvas";
     el("source").setAttribute("role", "tabpanel");
-    for (const id of ["node-navigation", "source", "comparison", "personal-inputs", "render"]) canvas.append(el(id));
+    for (const id of ["node-navigation", "source", "moved-draft", "comparison", "personal-inputs", "render"]) canvas.append(el(id));
     body.append(canvas, inspector);
     const addPanel = (id: string, title: UiText, wide = false, tab: RibbonTab = "knowledge"): HTMLButtonElement => {
         const host = el(id), slot = document.createElement("div"), button = document.createElement("button");

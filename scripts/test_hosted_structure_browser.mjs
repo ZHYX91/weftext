@@ -188,6 +188,55 @@ async function reopenPendingTarget() {
   await owner.dispose();
   await passed('reopening a restore receipt verifies the target’s exact lost save before switching, preserves later input and Undo, and leaves the original save on disk');
 }
+async function reloadBeforeAliasOpen() {
+  await author('Restored');
+  const saved = await savedSource('Restored');
+  // Keep the node metadata, and give fragment lookup a self-contained
+  // source independent of the earlier template and image tests.
+  const before = saved.split('\n')[0] + '\n\n改名前的草稿';
+  await page.locator('#source .cm-content').press('ControlOrMeta+a');
+  await page.keyboard.insertText(before);
+  await waitSource(before, 'Restored');
+  await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor();
+  await configure('rename', { source: 'Restored', destination: 'Storage' });
+  const plan = await prepare();
+  await field('接受原结构计划列出的损失').check();
+  const gate = held('**/api/hosted/structure/commit');
+  await page.route(gate.pattern, gate.handler);
+  await click('确认提交原结构计划');
+  const { body } = await gate.observed;
+  assert.equal(body.status, 'committed');
+  assert.equal(body.operationId, plan.operationId);
+  const after = await appendSource('\n\n= 暂停后新增的标题 <move45>', 'Restored');
+  assert.equal(after, before + '\n\n= 暂停后新增的标题 <move45>');
+  await release(gate);
+  await page.locator('#structure').getByText('状态：committed', { exact: true }).waitFor();
+  await ended();
+  assert.equal((await cache('structure')).pending, undefined);
+  assert.equal(await cache('draft', 'Storage'), null);
+  await page.reload();
+  await ready();
+  await author('Created');
+  await appendSource('\n\n#link("' + fixture.refs.Shared + '#move45")[定位迁移标题]', 'Created');
+  await workspaceMode(page, 'V05 阅读');
+  const located = response(page, reply => reply.url().endsWith('/api/hosted/navigation/fragment'));
+  await page.getByRole('link', { name: '定位迁移标题', exact: true }).click();
+  const reply = await located;
+  assert.equal(reply.status(), 200);
+  assert.equal(reply.request().postDataJSON().source, after);
+  assert.equal((await reply.json()).fragment.status, 'found');
+  await waitSource(after, 'Storage');
+  assert.equal((await cache('draft', 'Storage')).inputId, (await cache('draft', 'Restored')).inputId);
+  await page.locator('#moved-draft summary').click();
+  assert.equal(await page.locator('#moved-source').textContent(), before);
+  const later = await appendSource('\n\n再次打开也要保留的输入', 'Storage');
+  await page.reload();
+  await ready();
+  await author('Storage');
+  assert.equal((await cache('draft', 'Storage')).source, later);
+  assert.equal(await savedSource('Storage'), saved);
+  await passed('clearing a committed rename and reloading still locates a fragment introduced after pause, offers the other version and keeps later typing on the next list open without changing disk');
+}
 async function lateVisualInput(stage, marker, plan) {
   await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor();
   await workspaceMode(page, 'V04 可视写作');
@@ -437,7 +486,8 @@ try {
 
   await connected(observer, 'bob'); await configure('create', { destination: 'Opaque' }, observer); await field('新笔记正文', observer).fill('独立结构创建无需正文读取'); const opaque = await prepare(observer); await commit(observer); assert.equal(await observer.locator('#structure').isVisible(), true); assert.equal(await observer.getByRole('button', { name: '明确打开获权结构结果', exact: true }).count(), 0); assert.equal((await cache('structure', 'state', observer)).pending.receipt.result.canOpen, false); await connected(observer, 'reader'); const referenceFailureBefore = await observer.evaluate(() => ({ title: document.querySelector('#title')?.textContent, sourceCount: document.querySelectorAll('#source .cm-content').length, drafts: Object.entries(sessionStorage).filter(([key]) => key.startsWith('weftext-hosted-draft:') || key.startsWith('weftext-hosted-draft-text:')).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0) })); assert.equal(referenceFailureBefore.sourceCount, 0); await observer.evaluate(() => { window.referenceSet = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.startsWith('weftext-hosted-draft:') && JSON.parse(value).reference) throw new DOMException('injected reference persistence', 'QuotaExceededError'); return window.referenceSet.call(this, key, value); }; }); const rejectedReferenceOpen = response(observer, r => r.url().endsWith('/api/hosted/open') && r.request().postDataJSON()?.resource === 'Opaque'); await observer.locator('#documents').getByRole('button', { name: 'Opaque', exact: true }).click(); assert.equal((await rejectedReferenceOpen).status(), 200); await observer.locator('#status').filter({ hasText: '浏览器无法可靠保留目标恢复稿；当前草稿、Undo 与原会话保留，未切换文档。' }).waitFor(); await observer.waitForFunction(() => [...document.querySelectorAll('#documents button')].some(button => button.textContent === 'Opaque' && !button.disabled)); const referenceFailureAfter = await observer.evaluate(() => ({ title: document.querySelector('#title')?.textContent, sourceCount: document.querySelectorAll('#source .cm-content').length, drafts: Object.entries(sessionStorage).filter(([key]) => key.startsWith('weftext-hosted-draft:') || key.startsWith('weftext-hosted-draft-text:')).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0) })); assert.equal(referenceFailureAfter.sourceCount, 0); assert.equal(referenceFailureAfter.title, referenceFailureBefore.title); assert.notEqual(referenceFailureAfter.title, 'Opaque'); assert.deepEqual(referenceFailureAfter.drafts, referenceFailureBefore.drafts); assert.equal(await observer.locator('#stable-link').isHidden(), true); assert.notEqual(await observer.locator('#stable-link').getAttribute('hidden'), null); await observer.evaluate(() => { Storage.prototype.setItem = window.referenceSet; }); await author('Opaque', observer); await workspaceCommand(observer, 'file', '重新读取与核对'); await observer.waitForFunction(() => document.querySelector('#node-reference')?.value.startsWith('weftext-node://')); assert.ok((await cache('draft', 'Opaque', observer)).reference); assert.equal(await observer.locator('#save').isDisabled(), true); assert.ok((await cache('draft', 'Opaque', observer)).source.includes('独立结构创建无需正文读取')); assert.equal((await api('structure', undefined, 'reader')).slots.length, 0); await passed('independent create destination authority works without source read, then offers no unauthorized result open; an independently granted reader can read the created object without structural or write authority');
 
-  await author('Restored'); await configure('create', { destination: 'Revoke' }); await field('新笔记正文').fill('PRIVATE_REVOKED_PROPOSAL'); const revoked = held('**/api/hosted/structure/prepare', { before: true, statuses: [404] }); await page.route(revoked.pattern, revoked.handler); await click('准备原结构操作'); await revoked.observed; const oldKey = await page.evaluate(() => Object.keys(sessionStorage).find(key => key.startsWith('weftext-hosted-structure:'))); await page.evaluate(() => { window.structureStorageRemove = Storage.prototype.removeItem; Storage.prototype.removeItem = function(key) { if (key.startsWith('weftext-hosted-')) throw new DOMException('injected', 'SecurityError'); return window.structureStorageRemove.call(this, key); }; }); await policy(users => { users.alice.structure.destinations.Revoke.create = false; }); await release(revoked); await page.waitForFunction(() => !document.querySelector('#source .cm-content')); assert.equal(await page.locator('#structure').isHidden(), true); assert.notEqual(await page.locator('#structure').getAttribute('hidden'), null); assert.equal(await page.evaluate(key => sessionStorage.getItem(key) !== null, oldKey), true); await page.evaluate(() => { Storage.prototype.removeItem = window.structureStorageRemove; }); await page.reload(); await ready(); assert.equal(await field('新笔记正文').inputValue(), ''); assert.equal((await cache('structure'))?.pending, undefined);
+  await reloadBeforeAliasOpen();
+  await configure('create', { destination: 'Revoke' }); await field('新笔记正文').fill('PRIVATE_REVOKED_PROPOSAL'); const revoked = held('**/api/hosted/structure/prepare', { before: true, statuses: [404] }); await page.route(revoked.pattern, revoked.handler); await click('准备原结构操作'); await revoked.observed; const oldKey = await page.evaluate(() => Object.keys(sessionStorage).find(key => key.startsWith('weftext-hosted-structure:'))); await page.evaluate(() => { window.structureStorageRemove = Storage.prototype.removeItem; Storage.prototype.removeItem = function(key) { if (key.startsWith('weftext-hosted-')) throw new DOMException('injected', 'SecurityError'); return window.structureStorageRemove.call(this, key); }; }); await policy(users => { users.alice.structure.destinations.Revoke.create = false; }); await release(revoked); await page.waitForFunction(() => !document.querySelector('#source .cm-content')); assert.equal(await page.locator('#structure').isHidden(), true); assert.notEqual(await page.locator('#structure').getAttribute('hidden'), null); assert.equal(await page.evaluate(key => sessionStorage.getItem(key) !== null, oldKey), true); await page.evaluate(() => { Storage.prototype.removeItem = window.structureStorageRemove; }); await page.reload(); await ready(); assert.equal(await field('新笔记正文').inputValue(), ''); assert.equal((await cache('structure'))?.pending, undefined);
   await configure('create', { destination: 'ActorLate' }); await field('新笔记正文').fill('OLD_ACTOR_PRIVATE'); const oldActor = held('**/api/hosted/structure/prepare'); await page.route(oldActor.pattern, oldActor.handler); await click('准备原结构操作'); await oldActor.observed; await connected(page, 'reader'); await author('Created'); await release(oldActor); assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('weftext-hosted-identity')).actor), 'reader'); assert.equal(await page.locator('#title').textContent(), 'Created'); assert.equal(await page.locator('#save').isDisabled(), true); await inspector('structure', 'file', '结构'); assert.equal(await page.locator('#structure').isVisible(), true); assert.ok(!(await page.locator('#structure').innerText()).includes('OLD_ACTOR_PRIVATE')); await page.screenshot({ path: path.join(out, 'success-reader-epoch.png'), fullPage: true }); await passed('actual held revocation clears all old views despite removeItem failure, and new generation reload cannot revive old request bytes; an old-actor prepared response cannot refill or clear a new reader view');
   }
   assert.equal(localCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;

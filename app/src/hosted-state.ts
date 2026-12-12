@@ -37,6 +37,8 @@ export interface HostedDraft {
     source: string;
     baseSource: string;
     reference?: string;
+    /** Written atomically with the adopted draft, including after a reload. */
+    adoptedMove?: { operationId: string; from: string; inputId?: string };
     definitionReservations?: string[];
     pending?: {
         resource: string;
