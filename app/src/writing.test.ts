@@ -834,6 +834,57 @@ test("a stable reply commits only the earlier IME while the next preedit and wai
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("a same-session retry preserves every unapplied composition and never replays accepted edits", async () => {
+  for (const failAt of [1, 2]) {
+    let attempts = 0;
+    const { controller, editor, calls } = harness("甲", async request => {
+      assert.equal(request.intent.kind, "replaceLiteral");
+      if (++attempts === failAt) throw new Error("temporary failure");
+      return result(request.source, 0, request.source.length, request.intent.text);
+    });
+    try {
+      const range = controller.map!.literalRegions[0].range;
+      controller.stageLiteral(range, "甲", "甲");
+      const commit = (text: string) => {
+        controller.compositionStart();
+        controller.stageLiteral(range, "甲", text);
+        controller.compositionEnd();
+      };
+      commit("甲乙");
+      const pending = controller.flush();
+      commit("甲乙丙");
+      await assert.rejects(pending, /temporary failure/);
+      assert.equal(controller.recoverySource(), "甲乙丙");
+      await controller.flush();
+      assert.equal(controller.state.error, null);
+      assert.deepEqual(calls.map(c => c.source), failAt === 1 ? ["甲", "甲", "甲乙"] : ["甲", "甲乙", "甲乙"]);
+      assert.equal(editor.source, "甲乙丙");
+      await controller.undo(); assert.equal(editor.source, "甲乙");
+      await controller.undo(); assert.equal(editor.source, "甲");
+      await controller.redo(); assert.equal(editor.source, "甲乙");
+      await controller.redo(); assert.equal(editor.source, "甲乙丙");
+    } finally { controller.dispose(); }
+  }
+});
+
+test("editing a rejected literal lets the corrected proposal replace it", async () => {
+  const { controller, editor, calls } = harness("甲", async request => {
+    assert.equal(request.intent.kind, "replaceLiteral");
+    if (request.intent.text === "甲错") throw new Error("invalid literal");
+    return result(request.source, 0, request.source.length, request.intent.text);
+  });
+  try {
+    const range = controller.map!.literalRegions[0].range;
+    controller.stageLiteral(range, "甲", "甲错");
+    await assert.rejects(controller.flush(), /invalid literal/);
+    controller.stageLiteral(range, "甲", "甲对");
+    await controller.flush();
+    assert.equal(calls.length, 2);
+    assert.equal(editor.source, "甲对");
+    assert.equal(controller.state.error, null);
+  } finally { controller.dispose(); }
+});
+
 test("rapid IME commits retain each boundary before the timer and while earlier replies are in flight", async () => {
   for (const delayed of [false, true]) {
     let release!: () => void;

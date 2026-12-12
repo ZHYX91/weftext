@@ -1205,11 +1205,15 @@ export class WritingController {
             throw new UiError(uiMessage("writingState.textInputTargetChanged"));
         // Restoring focus also stages the current text. Only edits retire commands.
         const changed = active.text !== text;
-        if (changed)
+        if (changed) {
             this.authorRevision++;
+            // A correction after rejection supersedes the rejected proposal.
+            // A retry of the unmodified draft keeps its original undo units.
+            if (active.failure && !this.running) active.commits.length = 0;
+        }
         active.text = text;
         active.selection = selection;
-        if (!active.recoveryOnly) {
+        if (changed && !active.recoveryOnly) {
             active.failure = null;
             this.failure = null;
         }
@@ -1385,6 +1389,7 @@ export class WritingController {
                     && slot.utf16From === end && slot.utf16To === end && exactWritingRange(result.source, slot))
                     selectedSlot = bodyInsertionLiteral(slot);
                 this.apply(basis, result, composition ? "input.compose" : "input.type", composition, selected, personalText);
+                active.failure = null;
                 this.selectionUnproven = !selectedSlot;
                 this.literalSlot = active.text === submitted ? selectedSlot : undefined;
                 if (personalText)
@@ -1444,7 +1449,8 @@ export class WritingController {
             await run;
         }
         catch (error) {
-            active.commits.length = 0;
+            if (this.active !== active || active.recoveryOnly || !this.unchanged(active.basis))
+                active.commits.length = 0;
             active.failure = this.report(error);
             throw active.failure;
         }
