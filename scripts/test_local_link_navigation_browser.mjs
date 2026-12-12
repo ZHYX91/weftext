@@ -35,7 +35,7 @@ try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, linkMode, pdf, visualCaret = false} = {}) {
+    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, linkMode, pdf, visualCaret = false, menu = false} = {}) {
         const page = await browser.newPage({locale:'zh-CN',viewport:{width:tree ? 480 : 1100,height:760}});
         page.setDefaultTimeout(10000);
         await page.addInitScript(mode => {
@@ -75,6 +75,10 @@ try {
             path:`/fixture/${name}/${name}.typ`,relativePath:`${name}/${name}.typ`,parentPath:`/fixture/${name}`,name:name+'.typ',
             kind:name==='A'?'node':'file',identityStatus:name==='A'?'admitted':'ordinary',nodeId:name==='A'?name:undefined,
         }));
+        if (menu==='single') Object.assign(inventory.entries.find(entry=>entry.name==='B.typ'),{kind:'node',identityStatus:'admitted',nodeId:'B'});
+        if (menu==='multiple') for (const entry of inventory.entries.filter(entry=>['B.typ','C.typ'].includes(entry.name))) {
+            Object.assign(entry,{parentPath:'/fixture',relativePath:entry.name,path:'/fixture/'+entry.name});
+        }
         if (tree) for (const name of ['中文','其他']) inventory.entries.push({
             path:'/fixture/'+name, relativePath:name, parentPath:'/fixture', name, kind:'directory', identityStatus:'ordinary',
         });
@@ -202,6 +206,82 @@ try {
             await page.close();
         };
         return {page,requests,hold,idle,click,visible,home,backToA,finish};
+    }
+
+    // A newer sidebar edit owns the filter and keyboard, but not the pending tab.
+    {
+        const f = await fixture({tree:true});
+        const {page} = f;
+        await page.setViewportSize({width:1280,height:760});
+        const editor = page.locator('.mode-source .cm-content');
+        const tab = name => page.locator('.document-tab').filter({hasText:name+'.typ'}).click();
+        const search = page.locator('#library-search');
+        await page.locator('.tree-row').filter({hasText:'B.typ'}).click();
+        await editor.filter({hasText:'Document B.'}).waitFor();
+        await search.fill('old');
+        for (const composing of [false,true]) {
+            await tab('A'); await f.idle();
+            assert.equal(await search.inputValue(),'');
+            assert.ok(await editor.evaluate(el=>document.activeElement===el));
+            const gate = f.hold(({path,body})=>composing ? path==='/api/library/open' : path==='/api/open' && body.sessionId?.startsWith('B-'));
+            await tab('B'); await gate.entered.promise;
+            await search.focus();
+            const original = await search.elementHandle();
+            const ime = await page.context().newCDPSession(page);
+            if (composing) await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+            else await page.keyboard.insertText('now');
+            gate.release.resolve(); await f.idle();
+            await editor.filter({hasText:'Document B.'}).waitFor();
+            assert.equal(await search.inputValue(),composing?'zhong':'now');
+            assert.ok(await search.evaluate((el,first)=>el===first && document.activeElement===el,original));
+            if (composing) await ime.send('Input.insertText',{text:'中'});
+            await ime.detach();
+            await page.keyboard.press('ArrowLeft');
+            await page.keyboard.press('ArrowRight');
+            await page.keyboard.type('x');
+            assert.equal(await search.inputValue(),composing?'中x':'nowx');
+            assert.equal(await editor.innerText(),'Document B.');
+            await page.keyboard.press('Control+z');
+            assert.equal(await search.inputValue(),composing?'中':'now');
+            await page.keyboard.press('Control+z');
+            assert.equal(await search.inputValue(),'');
+        }
+        await f.finish();
+    }
+
+    // Superseding the first open cancels the menu continuation and remaining rows.
+    for (const multiple of [false,true]) {
+        const f = await fixture({tree:true,menu:multiple?'multiple':'single'});
+        const {page} = f;
+        await page.setViewportSize({width:1280,height:760});
+        const editor = page.locator('.mode-source .cm-content');
+        const gate = f.hold(({path,body})=>multiple ? path==='/api/open' && body.path?.endsWith('B.typ') :
+            path==='/api/data/open' && body.entityKey.endsWith('/B'));
+        if (multiple) {
+            await page.locator('[data-dock-tab="nodes"]').click();
+            const rows = page.locator('.node-contents [data-entry-path$=".typ"]');
+            await rows.nth(0).locator('input[type=checkbox]').check();
+            await rows.nth(1).locator('input[type=checkbox]').check();
+            await rows.first().click({button:'right'});
+        } else await page.locator('.tree-row').filter({hasText:'B.typ'}).click({button:'right'});
+        const command = page.locator(multiple ? '[data-action="node-open"]' : '[data-action="node-operations"]');
+        await command.click();
+        const {value} = await gate.entered.promise;
+        await editor.press('Control+End');
+        await page.keyboard.type('keep');
+        gate.release.resolve(); await f.idle();
+        assert.equal(await editor.innerText(),'Document A.keep');
+        assert.equal(await page.locator('.document-tab').count(),1);
+        assert.ok(await page.locator('.knowledge-tabs').isHidden());
+        assert.ok(f.requests.some(r=>r.path==='/api/session/release' && r.body.sessionId===value.sessionId));
+        assert.ok(!f.requests.some(r=>r.path==='/api/open' && r.body.path?.endsWith('C.typ')));
+        if (!multiple) {
+            await page.locator('.tree-row').filter({hasText:'B.typ'}).click({button:'right'});
+            await command.click();
+            await page.locator('.knowledge-tabs [aria-selected="true"]').filter({hasText:'文件'}).waitFor();
+            assert.equal(await editor.innerText(),'Document B.');
+        }
+        await f.finish();
     }
 
     // The returning tab is already interactive while its projection is in flight.

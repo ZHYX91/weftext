@@ -573,6 +573,66 @@ test("the new paragraph slot survives toolbar blur but never follows a shared by
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("tab return schedules only the original field when the heading and new paragraph share EOF", async () => {
+  for (const slot of ["heading", "append", "typed heading", "selected heading"]) {
+    const source = "= 标题", fixture = textareaFixture(), { controller, editor } = harness(source);
+    const current = map(source, 2); current.literalRegions[0].role = "heading";
+    const bind = () => {
+      const heading = fixture.input(), append = fixture.input();
+      controller.bindLiteral(heading, controller.map!.literalRegions[0]);
+      controller.bindLiteral(append, { range: controller.map!.bodyInsertion!, text: "", role: "bodyInsertion", paragraphBreaks: [] }, true);
+      return { heading, append };
+    };
+    try {
+      controller.installMap(current, source, 0);
+      const { heading, append } = bind();
+      if (slot === "append") { append.focus(); append.blur(); }
+      else {
+        heading.focus();
+        if (slot === "typed heading") heading.type("标题续");
+        else heading.setSelectionRange(slot === "selected heading" ? 1 : 2, 2);
+        heading.blur();
+      }
+      await controller.settleForSessionChange();
+      const expected = editor.selection;
+      const scheduled: (() => void)[] = [];
+      controller.restoreNavigationFocus(focus => scheduled.push(focus));
+      const restored = bind(), target = slot === "append" ? restored.append : restored.heading;
+      assert.equal(scheduled.length, 1, slot);
+      scheduled[0]();
+      assert.equal(fixture.documentState.activeElement, target);
+      assert.deepEqual(editor.selection, expected);
+      assert.equal(target.selectionStart, expected.from - Number(target.dataset.sourceFrom));
+      assert.equal(target.selectionEnd, expected.to - Number(target.dataset.sourceFrom));
+      assert.equal(controller.isBodyInsertionSelection(controller.selectionRange({ allowCaret: true })), slot === "append");
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
+test("a stale or unproven navigation target never takes focus at a shared offset", () => {
+  for (const change of ["selection", "map", "source", "unbound", "no slot"]) {
+    const source = "= 标题", fixture = textareaFixture(), { controller, editor } = harness(source);
+    const current = map(source, 2);
+    try {
+      controller.installMap(current, source, 0);
+      const original = fixture.input(); controller.bindLiteral(original, current.literalRegions[0]);
+      original.setSelectionRange(2, 2); original.focus(); controller.detachSettledInputs();
+      if (change === "no slot") editor.select(4, 4);
+      const scheduled: (() => void)[] = [];
+      controller.restoreNavigationFocus(focus => scheduled.push(focus));
+      const unbind = controller.bindLiteral(fixture.input(), current.literalRegions[0]);
+      controller.bindLiteral(fixture.input(), { range: current.bodyInsertion!, text: "", role: "bodyInsertion", paragraphBreaks: [] }, true);
+      if (change !== "no slot") assert.equal(scheduled.length, 1);
+      if (change === "selection") editor.select(2, 3);
+      if (change === "map") controller.installMap({ ...current, literalRegions: [] }, source, 0);
+      if (change === "source") editor.applyPatches(source, [{ from: 4, to: 4, expected: "", insert: "续" }]);
+      if (change === "unbound") unbind();
+      for (const focus of scheduled) focus();
+      assert.equal(fixture.documentState.activeElement, null, change);
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
 test("an unmappable visual caret cannot reuse an earlier selection after blur, map refresh or command settlement", async () => {
   const raw = "甲\r\n\r\n乙", text = "甲\n\n乙", current = map(raw, 0, raw.length, text);
   const fixture = textareaFixture(), { editor, controller, calls } = harness(raw);

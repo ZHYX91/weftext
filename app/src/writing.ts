@@ -405,6 +405,9 @@ interface InputBinding {
     valid: boolean;
     handoff?: Promise<void>;
 }
+function bodyInsertionLiteral(range: WritingRange): WritingLiteral {
+    return { range, text: "", role: "bodyInsertion", paragraphBreaks: [] };
+}
 export function utf8Offset(source: string, utf16: number): number { return new TextEncoder().encode(source.slice(0, utf16)).length; }
 /** Match body_block_insertion on both sides, including a trailing endnotes call. */
 function bodyGaps(source: string, at: number) {
@@ -748,6 +751,9 @@ export class WritingController {
     // An empty new paragraph can share its source offset with the end of a
     // heading or list item. Preserve its origin across ordinary toolbar blur.
     private appendSelection?: { snapshot: WritingSnapshot; at: number };
+    // A retained editor can be remounted in a different session. Keep the
+    // original field for focus only, never as permission to edit a new map.
+    private literalSlot?: WritingLiteral;
     private running: Promise<void> | null = null;
     private authorRevision = 0;
     /** New literal or source input, excluding application of the writer's own pending result. */
@@ -792,6 +798,11 @@ export class WritingController {
             if (event.kind === "source" || event.kind === "selection") {
                 this.selectionUnproven = false;
                 this.appendSelection = undefined;
+                this.literalSlot = undefined;
+                // Undo can publish source and selection in one update. Only
+                // cancel the previous tab's deferred navigation callback.
+                if (typeof this.focusSelection === "function")
+                    this.focusSelection = false;
             }
             if (event.kind === "source" && !this.installing) {
                 this.authorRevision++;
@@ -833,7 +844,9 @@ export class WritingController {
                 active.input.selectionStart === active.selection.from && active.input.selectionEnd === active.selection.to);
         };
     }
-    restoreNavigationFocus(schedule?: (focus: () => void) => void): void { this.focusSelection = schedule ?? true; }
+    restoreNavigationFocus(schedule: (focus: () => void) => void = focus => requestAnimationFrame(focus)): void {
+        this.focusSelection = !this.selectionUnproven && schedule;
+    }
     async prepareCommand(): Promise<void> {
         if (this.closeFrozen) throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
         this.closeWork++;
@@ -954,7 +967,7 @@ export class WritingController {
             if (binding.input === this.active?.input)
                 continue;
             if (binding.append && map.bodyInsertion?.writable) {
-                binding.region = { range: map.bodyInsertion, text: "", role: "bodyInsertion", paragraphBreaks: [] };
+                binding.region = bodyInsertionLiteral(map.bodyInsertion);
                 binding.valid = true;
                 continue;
             }
@@ -1093,7 +1106,9 @@ export class WritingController {
         const state = this.state;
         if (state.pending || state.composing || state.busy)
             throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
+        this.syncLiteralSelection();
         this.appendSelection = undefined;
+        this.focusSelection = false;
         this.active = null;
         for (const binding of this.bindings) {
             binding.valid = false;
@@ -1142,7 +1157,7 @@ export class WritingController {
         if (!this.active) {
             const basis = this.requireMap();
             const insertion = basis.map.bodyInsertion;
-            const matches = append && insertion?.writable && insertion.utf16From === range.utf16From && insertion.raw === range.raw ? [{ range: insertion, text: "", role: "bodyInsertion", paragraphBreaks: [] }] : basis.map.literalRegions.filter(region => region.range.writable && region.text === initialText && region.range.utf16From === range.utf16From && region.range.utf16To === range.utf16To && region.range.raw === range.raw);
+            const matches = append && insertion?.writable && insertion.utf16From === range.utf16From && insertion.raw === range.raw ? [bodyInsertionLiteral(insertion)] : basis.map.literalRegions.filter(region => region.range.writable && region.text === initialText && region.range.utf16From === range.utf16From && region.range.utf16To === range.utf16To && region.range.raw === range.raw);
             if (matches.length !== 1 || !exactWritingRange(basis.source, range))
                 throw new UiError(uiMessage("writingState.uniqueNativeTextRangeMissing"));
             this.active = { basis, region: matches[0], text: initialText, acceptedText: initialText, selection, generation: 0, composing: false, compositionCommit: false, input, failure: null, append };
@@ -1226,6 +1241,7 @@ export class WritingController {
         if (!binding && input.selectionStart === active.selection.from && input.selectionEnd === active.selection.to)
             return;
         this.appendSelection = undefined;
+        this.literalSlot = undefined;
         active.selection = { from: input.selectionStart, to: input.selectionEnd };
         if (active.text !== active.acceptedText)
             return;
@@ -1243,6 +1259,7 @@ export class WritingController {
         const start = current.range.utf16From + from, end = current.range.utf16From + to;
         if (selected.from !== start || selected.to !== end)
             this.host.editor.select(start, end, false);
+        this.literalSlot = current;
         if (active.append)
             this.appendSelection = { snapshot: this.snapshot, at: current.range.from };
     }
@@ -1291,13 +1308,13 @@ export class WritingController {
                         && region.text + result.source.slice(region.range.utf16To, end).replaceAll("\r\n", "\n") === submitted
                         && /^\n{2,}$/.test(submitted.slice(region.text.length)))
                     : next;
-                let selected = result.selection, selectionUnproven = true;
+                let selected = result.selection, selectedSlot: WritingLiteral | undefined;
                 if (candidates.length === 1) {
                     const { range, text } = candidates[0];
                     const start = literalSourceOffset(range.raw, text, acceptedCaret.from), stop = literalSourceOffset(range.raw, text, acceptedCaret.to);
                     if (start != null && stop != null) {
                         selected = { from: range.utf16From + start, to: range.utf16From + stop };
-                        selectionUnproven = false;
+                        selectedSlot = candidates[0];
                     }
                 }
                 const slot = result.map.bodyInsertion;
@@ -1305,9 +1322,10 @@ export class WritingController {
                     && acceptedCaret.from === submitted.length && acceptedCaret.to === submitted.length
                     && selected.from === end && selected.to === end && slot?.writable
                     && slot.utf16From === end && slot.utf16To === end && exactWritingRange(result.source, slot))
-                    selectionUnproven = false;
+                    selectedSlot = bodyInsertionLiteral(slot);
                 this.apply(basis, result, active.compositionCommit ? "input.compose" : "input.type", active.compositionCommit, selected, personalText);
-                this.selectionUnproven = selectionUnproven;
+                this.selectionUnproven = !selectedSlot;
+                this.literalSlot = active.text === submitted ? selectedSlot : undefined;
                 if (personalText)
                     active.acknowledgePersonal?.(personalText);
                 active.compositionCommit = false;
@@ -1332,7 +1350,7 @@ export class WritingController {
                             if (binding.input === active.input)
                                 binding.valid = false;
                         if (typeof document !== "undefined" && document.activeElement === active.input)
-                            this.focusSelection = !selectionUnproven;
+                            this.focusSelection = !!selectedSlot;
                         active.input.readOnly = true;
                         active.input.blur();
                     }
@@ -1548,24 +1566,49 @@ export class WritingController {
         input.addEventListener("keyup", select);
         input.addEventListener("keydown", keydown);
         input.addEventListener("beforeinput", beforeinput);
-        if (this.focusSelection && this.host.editor.selection.from >= region.range.utf16From && this.host.editor.selection.to <= region.range.utf16To) {
-            const selected = this.host.editor.selection, focusSnapshot = this.snapshot;
-            const schedule = this.focusSelection;
-            const focusInput = () => {
-                if (this.focusSelection !== schedule || !input.isConnected || !this.currentMap() || !this.isSnapshotCurrent(focusSnapshot))
-                    return;
-                this.focusSelection = false;
-                const toTextOffset = (sourceAt: number): number | null => literalTextOffset(region.range.raw, region.text, sourceAt - region.range.utf16From);
-                const from = toTextOffset(selected.from), to = toTextOffset(selected.to);
-                if (from == null || to == null)
-                    return;
-                input.setSelectionRange(from, to);
-                input.focus();
-            };
-            if (typeof schedule === "function") schedule(focusInput);
-            else requestAnimationFrame(focusInput);
-        }
+        if (this.focusSelection)
+            this.restoreLiteralFocus(binding, this.focusSelection);
         return () => { this.bindings.delete(binding); input.removeEventListener("focus", focus); input.removeEventListener("input", capture); input.removeEventListener("compositionstart", compositionstart); input.removeEventListener("compositionend", compositionend); input.removeEventListener("blur", blur); input.removeEventListener("select", select); input.removeEventListener("click", select); input.removeEventListener("keyup", select); input.removeEventListener("keydown", keydown); input.removeEventListener("beforeinput", beforeinput); };
+    }
+    private restoreLiteralFocus(binding: InputBinding, schedule: true | ((focus: () => void) => void)): void {
+        const { input, region } = binding, { range } = region, selected = this.host.editor.selection;
+        if (selected.from < range.utf16From || selected.to > range.utf16To)
+            return;
+        // Filter before scheduling. The local host queues every callback,
+        // whereas the hosted view retains only the last callback.
+        const slot = this.literalSlot;
+        const matches = (candidate: WritingLiteral) => candidate.range.writable
+            && candidate.role === region.role && candidate.text === region.text
+            && candidate.range.from === range.from && candidate.range.to === range.to && candidate.range.raw === range.raw;
+        if (slot && !matches(slot))
+            return;
+        const from = literalTextOffset(range.raw, region.text, selected.from - range.utf16From);
+        const to = literalTextOffset(range.raw, region.text, selected.to - range.utf16From);
+        if (from == null || to == null)
+            return;
+        const snapshot = this.snapshot;
+        const focusInput = () => {
+            const now = this.host.editor.selection, map = this.currentMap()?.map;
+            if (this.focusSelection !== schedule || this.literalSlot !== slot || this.selectionUnproven
+                || !input.isConnected || !binding.valid || !this.bindings.has(binding)
+                || !map || !this.isSnapshotCurrent(snapshot) || !exactWritingRange(snapshot.source, range)
+                || now.from !== selected.from || now.to !== selected.to)
+                return;
+            const insertion = map.bodyInsertion;
+            if (binding.append ? !insertion || !matches(bodyInsertionLiteral(insertion)) : !map.literalRegions.some(matches))
+                return;
+            if (!slot && typeof schedule === "function") {
+                const contains = (item: WritingRange) => item.writable && item.utf16From <= selected.from && item.utf16To >= selected.to;
+                const count = map.literalRegions.filter(item => contains(item.range)).length;
+                if (count + (insertion && contains(insertion) ? 1 : 0) !== 1)
+                    return;
+            }
+            this.focusSelection = false;
+            input.setSelectionRange(from, to);
+            input.focus();
+        };
+        if (typeof schedule === "function") schedule(focusInput);
+        else requestAnimationFrame(focusInput);
     }
     bindBodyInput(input: HTMLTextAreaElement): () => void {
         const range = this.requireMap().map.bodyInsertion;
@@ -1573,7 +1616,7 @@ export class WritingController {
             throw new UiError(uiMessage("writingState.safeBodyInsertionMissing"));
         setUiAttr(input, "placeholder", this.map?.literalRegions.length ? uiMessage("shell.continueWritingPlaceholder") : uiMessage("shell.startWritingPlaceholder"));
         setUiAttr(input, "aria-label", uiMessage("shell.newParagraphInput"));
-        return this.bindLiteral(input, { range, text: "", role: "bodyInsertion", paragraphBreaks: [] }, true);
+        return this.bindLiteral(input, bodyInsertionLiteral(range), true);
     }
     /** Caller additionally requires a writable node in the current native tree. */
     regionForOrigin(origin: {

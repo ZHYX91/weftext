@@ -320,6 +320,12 @@ let renderedNodeFolder = "";
 let renderedNodeQuery = "";
 let sidebarComposing = false;
 let sidebarRefreshPending = false;
+let sidebarInputAttempt: NavigationAttempt | undefined;
+for (const event of ["focusin", "input", "compositionstart"])
+    document.addEventListener(event, e => {
+        if (e.target instanceof HTMLInputElement && e.target.matches("#library-search,.node-browser-filter"))
+            sidebarInputAttempt = localNavigation.active;
+    }, true);
 const contentSelections = new Set<string>();
 let nodeContents: {
     dispose(): void;
@@ -349,13 +355,13 @@ function captureNavigation(): void {
         return;
     navigationContexts.set(current, { inventory, query, collapsed: [...collapsed], scroll: sidebar.querySelector(".file-tree")?.scrollTop ?? 0 });
 }
-function restoreNavigation(doc: LiveDocument): void {
+function restoreNavigation(doc: LiveDocument, keepQuery = false): void {
     const saved = navigationContexts.get(doc);
     if (!saved)
         return;
     workspaceTools.assertLibraryChange(saved.inventory);
     setInventory(saved.inventory);
-    query = saved.query;
+    if (!keepQuery) query = saved.query;
     collapsed.clear();
     saved.collapsed.forEach(path => collapsed.add(path));
 }
@@ -371,13 +377,12 @@ function everydayEntries(): EverydayEntry[] {
             continue;
         const root = inventory!.root, workspaceId = inventory!.workspaceId;
         entries.set(entry.path, { key: entry.path, title: entry.title || entry.name, fileName: entry.name, detail: () => `${uiTextValue(entry.relativePath)} · ${uiTextValue(labelStatus[entry.identityStatus] ?? entry.identityStatus)}`, unavailable: ["duplicate", "invalid", "missing"].includes(entry.identityStatus) ? uiMessage("shell.identityCannotOpenExactly") : undefined,
-            open: () => openInventoryEntry(entry, root, workspaceId) });
+            open: async () => { await openInventoryEntry(entry, root, workspaceId); } });
     }
     return [...entries.values()];
 }
-async function openInventoryEntry(entry: InventoryEntry, root: string, workspaceId?: string): Promise<void> {
-    if (entry.nodeId && workspaceId) await openAdmittedNote(entry.nodeId, root, workspaceId);
-    else await openDocument(entry.path, root);
+function openInventoryEntry(entry: InventoryEntry, root: string, workspaceId?: string): Promise<boolean> {
+    return entry.nodeId && workspaceId ? openAdmittedNote(entry.nodeId, root, workspaceId) : openDocument(entry.path, root);
 }
 async function openAdmittedNote(nodeId: string, root: string, workspaceId: string): Promise<boolean> {
     const outcome = await runLocalNavigation(async attempt => {
@@ -839,7 +844,7 @@ const workspaceTools = new WorkspaceTools({
         return range.from === range.to ? undefined : range;
     },
     sourceInsertionRange: () => current && (current.mode === "source" || current.mode === "styled") ? current.editor.selection : undefined,
-    beforeAction: prepareSwitch, notify: toast, openDocument,
+    beforeAction: prepareSwitch, notify: toast, openDocument: async (path, root) => { await openDocument(path, root); },
     openResolved: async (load, options) => {
         let opened: OpenedDocument | undefined;
         let receipt: ResolvedNavigationReceipt | undefined;
@@ -1358,6 +1363,8 @@ function restoreVisualCaret(doc: LiveDocument): void {
     }));
 }
 function finishDocumentNavigation(doc: LiveDocument): void {
+    if (sidebarComposing || (document.activeElement?.matches("#library-search,.node-browser-filter") && sidebarInputAttempt === localNavigation.active))
+        return;
     // A composing drawer can still refuse dismissal. Keep its focus in that case.
     if (dock.dismissDrawer() && (doc.mode === "source" || doc.mode === "styled"))
         doc.editor.view.focus();
@@ -1515,46 +1522,12 @@ async function pathDialog(kind: "openLibrary" | "createLibrary" | "file" | "save
         }));
     } finally { finishNativeActivity(); }
 }
-function renderSidebar(): void {
-    if (boundedNativeAuthor) return;
-    sidebarRefreshPending = sidebarComposing;
-    if (sidebarRefreshPending) return;
-    workspaceTools.assertLibraryChange(inventory);
-    navigationLayout.captureSidebarState();
-    navigationLayout.setContext(inventory ? { root: inventory.root, workspaceId: inventory.workspaceId } : null);
-    const context = inventory ? JSON.stringify([inventory.workspaceId ?? "ordinary", normalize(inventory.root)]) : null;
-    dock.setContext(context);
-    workPanel.setContext(context);
-    workspaceTools.setLibrary(inventory);
-    const focused = document.activeElement as HTMLInputElement | null;
-    const restoreSearch = focused?.id === "library-search";
-    const selection = restoreSearch ? [focused!.selectionStart, focused!.selectionEnd] : null;
-    sidebar.replaceChildren();
-    const brand = el("div", "brand");
-    const mark = el("div", "brand-mark", "w");
-    brand.append(mark, el("span", "brand-name", "Weftext"), el("span", "local-badge", uiMessage("shell.localDevice")));
-    sidebar.append(brand);
-    const libraryButton = button(inventory ? basename(inventory.root) : uiMessage("shell.openLibrary"), chooseLibrary, "library-button", "book");
-    libraryButton.append(icon("down"));
-    if (inventory)
-        setUiAttr(libraryButton, "title", inventory.root);
-    sidebar.append(libraryButton);
-    if (inventory && !inventory.workspaceId)
-        sidebar.append(el("span", "library-kind", uiMessage("shell.ordinaryFolderEditable")));
-    const quick = el("div", "sidebar-quick");
-    quick.append(button(uiMessage("shell.newNote"), createNote, "new-note", "plus"), button("", openOutsideFile, "icon-button", "file"));
-    setUiAttr(quick.lastElementChild!, "aria-label", uiMessage("shell.openOutsideTypst"));
-    (quick.firstChild as HTMLButtonElement).disabled = !inventory?.workspaceId;
-    if (inventory && !inventory.workspaceId)
-        setUiAttr((quick.firstChild as HTMLButtonElement), "title", uiMessage("shell.ordinaryFolderCreateLibraryHint"));
-    sidebar.append(quick);
+function createLibrarySearch(list: HTMLElement): HTMLLabelElement {
     const search = el("label", "search-box");
     search.append(icon("search"));
     const input = el("input");
     input.id = "library-search";
     setUiAttr(input, "placeholder", uiMessage("shell.searchFilesPlaceholder"));
-    input.value = query;
-    input.disabled = !inventory;
     setUiAttr(input, "aria-label", uiMessage("shell.searchFiles"));
     input.oninput = event => {
         query = input.value;
@@ -1575,14 +1548,56 @@ function renderSidebar(): void {
         }
     };
     search.append(input);
-    sidebar.append(search);
+    return search;
+}
+function renderSidebar(): void {
+    if (boundedNativeAuthor) return;
+    sidebarRefreshPending = sidebarComposing;
+    if (sidebarRefreshPending) return;
+    workspaceTools.assertLibraryChange(inventory);
+    navigationLayout.captureSidebarState();
+    navigationLayout.setContext(inventory ? { root: inventory.root, workspaceId: inventory.workspaceId } : null);
+    const context = inventory ? JSON.stringify([inventory.workspaceId ?? "ordinary", normalize(inventory.root)]) : null;
+    dock.setContext(context);
+    workPanel.setContext(context);
+    workspaceTools.setLibrary(inventory);
+    // Keep the live filter mounted across a tab's inventory refresh so the
+    // browser retains its selection, composing text and native Undo history.
+    const liveSearch = sidebar.querySelector<HTMLLabelElement>(".search-box:focus-within");
+    const list = liveSearch ? sidebar.querySelector<HTMLElement>(".file-tree")! : el("div", "file-tree");
+    const search = liveSearch ?? createLibrarySearch(list);
+    for (const child of [...sidebar.children])
+        if (child !== search) child.remove();
+    const header = document.createDocumentFragment();
+    const brand = el("div", "brand");
+    const mark = el("div", "brand-mark", "w");
+    brand.append(mark, el("span", "brand-name", "Weftext"), el("span", "local-badge", uiMessage("shell.localDevice")));
+    header.append(brand);
+    const libraryButton = button(inventory ? basename(inventory.root) : uiMessage("shell.openLibrary"), chooseLibrary, "library-button", "book");
+    libraryButton.append(icon("down"));
+    if (inventory)
+        setUiAttr(libraryButton, "title", inventory.root);
+    header.append(libraryButton);
+    if (inventory && !inventory.workspaceId)
+        header.append(el("span", "library-kind", uiMessage("shell.ordinaryFolderEditable")));
+    const quick = el("div", "sidebar-quick");
+    quick.append(button(uiMessage("shell.newNote"), createNote, "new-note", "plus"), button("", openOutsideFile, "icon-button", "file"));
+    setUiAttr(quick.lastElementChild!, "aria-label", uiMessage("shell.openOutsideTypst"));
+    (quick.firstChild as HTMLButtonElement).disabled = !inventory?.workspaceId;
+    if (inventory && !inventory.workspaceId)
+        setUiAttr((quick.firstChild as HTMLButtonElement), "title", uiMessage("shell.ordinaryFolderCreateLibraryHint"));
+    header.append(quick);
+    sidebar.prepend(header);
+    const input = search.querySelector("input")!;
+    if (input.value !== query) input.value = query;
+    input.disabled = !inventory;
+    if (!liveSearch) sidebar.append(search);
     if (inventory) {
         const scope = el("div", "search-scope");
         if (inventory.workspaceId) scope.append(button(uiMessage("librarySearch.title"), () => workspaceTools.findInLibrary(query), "text-button"));
         scope.append(button(uiMessage("shell.bodyPropertyQuery"), () => workspaceTools.search(query, true), "text-button"), el("span", "", uiMessage("queryPanel.entireLibrary")));
         sidebar.append(scope);
     }
-    const list = el("div", "file-tree");
     renderFileTree(list);
     sidebar.append(list);
     if (inventory?.warnings.length) {
@@ -1595,12 +1610,6 @@ function renderSidebar(): void {
     const bottom = el("div", "sidebar-bottom");
     bottom.append(button(uiMessage("shell.createLibrary"), createLibrary, "text-button", "plus"), button(uiMessage("shell.recoveryRecords"), showRecovery, "text-button", "undo"));
     sidebar.append(bottom);
-    if (restoreSearch) {
-        const newInput = sidebar.querySelector<HTMLInputElement>("#library-search")!;
-        newInput.focus();
-        if (selection)
-            newInput.setSelectionRange(selection[0], selection[1]);
-    }
     navigationLayout.restoreSidebarState();
     renderNodeBrowser();
 }
@@ -1702,13 +1711,15 @@ function nodeMenu(entries: InventoryEntry[], folder?: string, contents?: { inven
         { id: "node-open", label: uiMessage("shell.openSelectedNote"), unavailable: !selected.length || !root ? uiMessage("shell.selectedItemMainFileUnavailable") : undefined, run: async () => libraryCloseActivity.run(async () => {
 
                 for (const entry of selected)
-                    await openInventoryEntry(entry, root!, workspaceId);
+                    if (!await openInventoryEntry(entry, root!, workspaceId)) break;
 
             }) },
         { id: "node-preview", label: uiMessage("shell.previewSelectedItem"), run: () => previewNodes(entries) },
         { id: "node-copy-path", label: uiMessage("shell.copySelectedFullPath"), run: () => navigator.clipboard.writeText(entries.map(entry => entry.path).join("\n")) },
         { id: "node-operations", label: uiMessage("shell.wholeNodeFileActions"), detail: uiMessage("shell.openExactNoteBeforeFileImpact"), unavailable: selected.length !== 1 || !root ? uiMessage("shell.oneExactNodePerOperation") : undefined, run: async () => libraryCloseActivity.run(async () => {
-                await openInventoryEntry(selected[0], root!, workspaceId); await workspaceTools.show("knowledge"); workspaceTools.selectKnowledgeTab("files");
+                if (!await openInventoryEntry(selected[0], root!, workspaceId)) return;
+                await workspaceTools.show("knowledge");
+                workspaceTools.selectKnowledgeTab("files");
             }) },
     ];
     if (contents) {
@@ -1892,7 +1903,10 @@ function renderNodeContents(host: HTMLElement, folder: string, scroll: number): 
     nodeContents = mountNodeContents(panel, selected, folder, nodeQuery, contentSelections, {
         request: api, readBlob: apiBlob, browse: browseFolder, menu: (entries, path, selectionCurrent) => nodeMenu(entries, path, { inventory: selected, selectionCurrent }), preview: previewNodes, notify: toast,
         resource: entry => openInventoryResource(selected.root, folder, entry.path),
-        open: entry => entry.kind === "directory" ? browseFolder(entry.path) : openInventoryEntry(entry, selected.root, selected.workspaceId),
+        open: async entry => {
+            if (entry.kind === "directory") browseFolder(entry.path);
+            else await openInventoryEntry(entry, selected.root, selected.workspaceId);
+        },
         changed: async () => libraryCloseActivity.run(async () => {
 
             workspaceTools.invalidateLibraryEnvironment(selected.root);
@@ -2106,7 +2120,7 @@ function renderWelcome(): void {
             if (!entries.length) continue;
             const group = el("section", "welcome-recent");
             group.append(el("h3", "", list === "visited" ? uiMessage("projectRow.resume") : uiMessage("projectRow.recentSaves")));
-            for (const entry of entries) group.append(button(entry.title || entry.name, () => openInventoryEntry(entry, home.root, home.workspaceId), "text-button"));
+            for (const entry of entries) group.append(button(entry.title || entry.name, async () => { await openInventoryEntry(entry, home.root, home.workspaceId); }, "text-button"));
             section.append(group);
         }
         welcome.append(section);
@@ -2276,7 +2290,7 @@ function renderDocument(visualGroups?: VisualWritingGroups): void {
     if (doc.session.error) {
         const error = el("div", "document-error session-error");
         error.append(icon("alert"), el("span", "", doc.session.error));
-        if (!boundedNativeAuthor) error.append(doc.saveAsChangedTarget ? button(uiMessage("shell.openSaveAsTarget"), () => openDocument(doc.saveAsChangedTarget!), "text-button") : button(uiMessage("shell.compareDiskContent"), showDraftComparison, "text-button"));
+        if (!boundedNativeAuthor) error.append(doc.saveAsChangedTarget ? button(uiMessage("shell.openSaveAsTarget"), async () => { await openDocument(doc.saveAsChangedTarget!); }, "text-button") : button(uiMessage("shell.compareDiskContent"), showDraftComparison, "text-button"));
         content.append(error);
     }
     if (doc.lastSave?.path && doc.lastSave.receipt) {
@@ -3465,8 +3479,9 @@ async function prepareSwitch(attempt?: NavigationAttempt): Promise<void> {
         if (!attempt && !guard.unchanged()) throw new UiError(uiMessage("editor.draftChangedOldProposal"));
     } finally { finishNativeActivity(); }
 }
-async function openDocument(path: string, root?: string): Promise<void> {
-    await runLocalNavigation(attempt => navigatePath(attempt, path, root));
+async function openDocument(path: string, root?: string): Promise<boolean> {
+    const outcome = await runLocalNavigation(attempt => navigatePath(attempt, path, root));
+    return outcome.kind === "adopted";
 }
 async function navigatePath(attempt: NavigationAttempt, path: string, root?: string): Promise<LiveDocument | undefined> {
     if (!attempt.isCurrent()) return;
@@ -3690,6 +3705,7 @@ async function activateDocument(doc: LiveDocument): Promise<void> {
     await runLocalNavigation(attempt => selectDocument(attempt, doc));
 }
 function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<LiveDocument | undefined> {
+    const initialQuery = query;
     return selectLocalDocument(attempt, doc, {
         alive: target => documents.includes(target),
         current: () => current,
@@ -3707,8 +3723,9 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
                 current.scroll[current.mode] = flowScroll.scrollTop;
             if (saved) navigationContexts.set(target, saved);
             current = target;
-            restoreNavigation(target);
-            if (target.mode === "write")
+            const editingFilter = document.activeElement?.matches("#library-search,.node-browser-filter") && sidebarInputAttempt === attempt;
+            restoreNavigation(target, query !== initialQuery || (editingFilter && document.activeElement?.id === "library-search"));
+            if (target.mode === "write" && !editingFilter)
                 restoreVisualCaret(target);
             activeSourceOrigin = null;
             renderSidebar();
