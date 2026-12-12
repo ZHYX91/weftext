@@ -60,13 +60,17 @@ jobs:
           [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]]
           dependencies="$RUNNER_TEMP/weftext-linux-acceptance/gtk-dependencies"
           mkdir -p "$dependencies"
-          sudo -n apt-get update >"$dependencies/apt-update.log" 2>&1
-          sudo -n apt-get install -y --no-install-recommends \
+          # GTK uses only the signed Ubuntu archive. Unrelated third-party
+          # feeds on the hosted image must not participate in this job.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          apt_options=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo -n apt-get "${apt_options[@]}" update >"$dependencies/apt-update.log" 2>&1
+          sudo -n apt-get "${apt_options[@]}" install -y --no-install-recommends \
             build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
             xvfb xauth bubblewrap dbus-daemon libgl1-mesa-dri \
             >"$dependencies/apt-install.log" 2>&1
           if [[ "$GTK_SCOPE" != viewer ]]; then
-            sudo -n apt-get install -y --no-install-recommends \
+            sudo -n apt-get "${apt_options[@]}" install -y --no-install-recommends \
               python3-pyatspi at-spi2-core xdotool xclip openbox x11-utils \
               >"$dependencies/apt-author-install.log" 2>&1
             dpkg-query -W python3-pyatspi at-spi2-core xdotool xclip openbox x11-utils \
@@ -75,11 +79,11 @@ jobs:
           dpkg-query -W libgtk-4-dev libwebkitgtk-6.0-dev libwebkitgtk-6.0-4 xvfb xauth \
             bubblewrap dbus-daemon libgl1-mesa-dri >"$dependencies/gtk-versions.log"
           if [[ "$GTK_SCOPE" == installed ]]; then
-            sudo -n apt-get install -y --no-install-recommends dpkg-dev >"$dependencies/apt-dpkg-dev.log" 2>&1
+            sudo -n apt-get "${apt_options[@]}" install -y --no-install-recommends dpkg-dev >"$dependencies/apt-dpkg-dev.log" 2>&1
             dpkg-query -W dpkg-dev >"$dependencies/dpkg-dev-version.log"
           fi
           cd "$dependencies"
-          apt-get download apparmor-profiles >apparmor-profile-package-download.log 2>&1
+          apt-get "${apt_options[@]}" download apparmor-profiles >apparmor-profile-package-download.log 2>&1
           shopt -s nullglob
           profile_packages=(apparmor-profiles_*_all.deb)
           [[ ${#profile_packages[@]} == 1 ]]
