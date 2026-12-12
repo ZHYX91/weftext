@@ -313,8 +313,25 @@ impl Plan {
         if is_save != self.file_save.is_some() {
             return Err(Self::invalid_save_prefix());
         }
-        if is_save && bytes.len() > self.file_save_byte_limit() {
+        if !is_save {
+            return Ok(());
+        }
+        if bytes.len() > self.file_save_byte_limit()
+            || self
+                .before
+                .as_ref()
+                .is_some_and(|source| source.len() > MAX_SOURCE_BYTES)
+            || self.after.len() > MAX_SOURCE_BYTES
+        {
             return Err(Self::oversized_save());
+        }
+        // A file save publishes exactly its own afterimage. Bulk sync plans
+        // have a separate budget and can legitimately carry multiple blobs.
+        if let Some(publication) = &self.sync_publication
+            && (publication.blobs.len() != 1
+                || publication.blobs.get(&hash(&self.after)) != Some(&self.after))
+        {
+            return Err(Self::invalid_save_prefix());
         }
         // Save As has no target identity until creation.
         if self.kind == "save" {
@@ -2157,6 +2174,27 @@ mod description_tests {
     }
 
     #[test]
+    fn compact_json_cannot_hide_oversized_individual_save_images() {
+        let mut plan = original_file_commit_plan();
+        plan.identity = Some(plan.file_save.as_ref().unwrap().parent_identity.clone());
+        let path = format!("{}.plan.json", plan.operation_id);
+        for before in [true, false] {
+            plan.before = Some(vec![b'A'; if before { MAX_SOURCE_BYTES + 1 } else { 1 }]);
+            plan.after = vec![b'B'; if before { 1 } else { MAX_SOURCE_BYTES + 1 }];
+            let bytes = serde_json::to_vec(&plan).unwrap();
+            assert!(bytes.len() < Plan::ORDINARY_SAVE_LIMIT);
+            assert_eq!(plan.encode_for_stage().unwrap_err().code, "budget");
+            assert_eq!(
+                decode_journal_plan(Path::new(&path), &bytes)
+                    .err()
+                    .unwrap()
+                    .code,
+                "budget"
+            );
+        }
+    }
+
+    #[test]
     fn file_save_encoder_rejects_the_first_byte_beyond_the_read_limit() {
         let mut plan = original_file_commit_plan();
         plan.identity = Some(plan.file_save.as_ref().unwrap().parent_identity.clone());
@@ -2266,6 +2304,33 @@ mod description_tests {
 #[cfg(all(test, windows))]
 mod journal_bucket_tests {
     use super::*;
+
+    #[test]
+    fn restart_preserves_a_save_with_an_oversized_preimage_without_admitting_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let profile = tmp.path().join("state");
+        let note = tmp.path().join("note.typ");
+        fs::write(&note, "before").unwrap();
+        let mut core = Core::new(&profile).unwrap();
+        let doc = core.open(&note, None).unwrap();
+        let id = fresh();
+        core.save(SaveRequest {
+            operation_id: id.clone(),
+            session_id: doc.session_id,
+            base_id: doc.base_id,
+            source: "after".into(),
+        })
+        .unwrap();
+        let path = core.journal_path(&id, "plan");
+        let mut plan = core.operations[&id].clone();
+        drop(core);
+        plan.before = Some(vec![b'A'; MAX_SOURCE_BYTES + 1]);
+        let bytes = serde_json::to_vec(&plan).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(Core::new(&profile).err().unwrap().code, "budget");
+        assert_eq!(fs::read(path).unwrap(), bytes);
+        assert_eq!(fs::read_to_string(note).unwrap(), "after");
+    }
 
     #[test]
     fn managed_keep_current_rechecks_original_review_at_the_journal_decision() {
