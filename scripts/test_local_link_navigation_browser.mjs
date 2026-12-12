@@ -318,6 +318,42 @@ try {
         await f.finish();
     }
 
+    // A ribbon command renews its own target. The dock must also activate
+    // the other groups revealed with the same drawer.
+    {
+        const f = await fixture({properties:true});
+        const {page} = f;
+        const field = name => page.locator('#workspace-view-data').getByRole('textbox',{name:`Property ${name}`,exact:true});
+        await workspaceCommand(page,'knowledge','属性');
+        await field('A').waitFor();
+        await workspaceCommand(page,'knowledge','链接与批注');
+        await page.locator('[data-dock-tab="knowledge"]').press('Shift+F10');
+        await page.getByRole('menuitem',{name:'拆分到下方',exact:true}).click();
+        await field('A').waitFor();
+        assert.equal(await page.locator('.workspace-dock-right .workspace-dock-group:visible').count(),2);
+        await page.setViewportSize({width:990,height:760});
+        await page.locator('.workspace-dock-right').waitFor({state:'hidden'});
+        await f.click('Path B');
+        await f.visible('B');
+        await f.idle();
+        const openGroups = async command => {
+            const start = f.requests.length;
+            await workspaceCommand(page,'knowledge',command);
+            await page.locator('#workspace-view-knowledge').waitFor();
+            await page.locator('#workspace-view-data').waitFor();
+            await f.idle();
+            const requests = f.requests.slice(start);
+            assert.deepEqual(requests.filter(r=>r.path==='/api/data/project').map(r=>r.body.sessionId),['B-1']);
+            assert.deepEqual(requests.filter(r=>r.path==='/api/knowledge/read').map(r=>r.body.context.sessionId),['B-1']);
+            await field('B').waitFor();
+            assert.equal(await field('A').count(),0);
+        };
+        await openGroups('链接与批注');
+        await page.locator('.inspector-overlay-close').click();
+        await openGroups('属性');
+        await f.finish();
+    }
+
     for (const stage of ['schema','project']) {
         const f = await fixture({properties:true});
         const panel = f.page.getByRole('complementary',{name:'笔记属性',exact:true});

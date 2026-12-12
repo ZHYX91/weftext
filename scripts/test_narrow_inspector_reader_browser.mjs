@@ -84,6 +84,21 @@ try {
      await navigation.waitFor();
      assert.equal(await menu.getAttribute('aria-expanded'),'true');
      assert.ok((await navigation.boundingBox()).width>=Math.min(280,width*.85));
+     if (width === 320) {
+       // A failed open keeps the drawer visible. Its error details must still be reachable.
+       const reachable=await page.locator('.toast-host').evaluate(host=>{
+         const error=document.createElement('div'), details=document.createElement('details'), summary=document.createElement('summary');
+         error.className='toast error toast-with-details';
+         details.className='toast-error-details';
+         summary.textContent='无法打开笔记，查看详细信息';
+         details.append(summary); error.append(details); host.append(error);
+         try {
+           const box=summary.getBoundingClientRect();
+           return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===summary;
+         } finally { error.remove(); }
+       });
+       assert.equal(reachable,true,'failure details remain above the navigation drawer');
+     }
      await navigation.locator('.sidebar-overlay-close').click();
      assert.equal(await menu.evaluate(e=>e===document.activeElement),true);
      assert.equal(await navigation.evaluate(e=>e.hidden && e.inert),true);

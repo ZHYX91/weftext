@@ -199,21 +199,22 @@ export class WorkspaceDock {
         try { for (const id of ids) if (this.visibleActive().includes(id)) this.options.onActivate?.(id); }
         finally { this.notifyingActivation = false; }
     }
-    private update(state: DockState, activateChanged = false, show?: DockSide | null): void {
+    private update(state: DockState, show?: DockSide | null, reveal?: { id: string; activate: boolean }): void {
         const before = new Set(this.visibleActive());
         if (show !== undefined) this.drawer = show && this.floating(show) ? show : null;
         this.state = decodeDockState(state, this.definitions()); this.persist(); this.render();
-        if (activateChanged) this.notifyActivation(this.visibleActive().filter(id => !before.has(id)));
+        // Only the explicit target can be refreshed by the caller. Other
+        // groups uncovered by the same drawer or layout still need activation.
+        this.notifyActivation(this.visibleActive().filter(id => id === reveal?.id ? reveal.activate : !before.has(id)));
     }
-    private showView(state: DockState, id: string, activateChanged: boolean): void {
+    private showView(state: DockState, id: string, activate?: boolean): void {
         const side = sides.find(side => state[side].some(group => group.views.includes(id)));
         if (side && this.floating(side)) state[`${side}Hidden`] = this.state[`${side}Hidden`];
-        this.update(state, activateChanged, side);
+        this.update(state, side, activate === undefined ? undefined : { id, activate });
     }
     reveal(id: string, options: { focus?: boolean; activate?: boolean } = {}): void {
         if (!this.views.has(id) || !this.available()) return;
-        this.showView(revealDockView(this.state, id, this.definitions()), id, false);
-        if (options.activate !== false) this.notifyActivation([id]);
+        this.showView(revealDockView(this.state, id, this.definitions()), id, options.activate !== false);
         if (options.focus) this.tab(id)?.focus({ preventScroll: true });
     }
     hide(id: string): void {
@@ -223,12 +224,12 @@ export class WorkspaceDock {
             || active instanceof HTMLElement && active.closest<HTMLElement>("[data-dock-tab]")?.dataset.dockTab === id
             || !!location && location.group.active === id && this.groups.get(location.group.id)?.header.contains(active) === true
             || this.menu?.dataset.dockView === id && this.menu.contains(active);
-        this.update(hideDockView(this.state, id), true);
+        this.update(hideDockView(this.state, id));
         if (focused) this.focusFirst();
     }
     move(id: string, target: DockMoveTarget): void {
         if (!this.views.has(id) || !this.available()) return;
-        this.showView(moveDockView(this.state, id, target), id, true);
+        this.showView(moveDockView(this.state, id, target), id);
         this.tab(id)?.focus({ preventScroll: true });
     }
     toggleSide(side: DockSide): void {
@@ -237,7 +238,7 @@ export class WorkspaceDock {
         const opening = this.sideHidden(side);
         if (!this.floating(side)) state[key] = !opening;
         const focused = this.side(side).contains(this.document.activeElement);
-        this.update(state, true, opening ? side : null);
+        this.update(state, opening ? side : null);
         if (focused && !opening) this.controls.querySelector<HTMLButtonElement>(`[data-toggle-side="${side}"]`)?.focus({ preventScroll: true });
     }
     applyLayout(layout: "writing" | "research"): void {
@@ -252,11 +253,11 @@ export class WorkspaceDock {
             state = revealDockView(state, "nodes", this.definitions());
             state = revealDockView(state, "knowledge", this.definitions());
         }
-        this.update(state, true, layout === "writing" ? null : this.compact ? "left" : "right");
+        this.update(state, layout === "writing" ? null : this.compact ? "left" : "right");
     }
     reset(): void {
         if (!this.available()) return;
-        this.update(defaultDockState(this.definitions()), true, null);
+        this.update(defaultDockState(this.definitions()), null);
     }
     /** Recheck presentation without reloading views or a cached result. */
     refresh(): void { if (!this.destroyed) this.render(); }
@@ -350,7 +351,7 @@ export class WorkspaceDock {
                 const collapse = this.button(group.collapsed ? uiMessage("workspaceDock.expandGroup") : uiMessage("workspaceDock.collapseGroup"), () => {
                     if (!this.available()) return;
                     const state = structuredClone(this.state); const target = state[side].find(item => item.id === group.id)!;
-                    target.collapsed = !target.collapsed; this.update(state, true);
+                    target.collapsed = !target.collapsed; this.update(state);
                 }, group.collapsed ? "⌄" : "⌃");
                 collapse.dataset.dockAction = "collapse";
                 collapse.setAttribute("aria-expanded", String(!group.collapsed));
@@ -358,7 +359,7 @@ export class WorkspaceDock {
                 const maximize = this.button(maximized ? uiMessage("workspaceDock.restoreGroups") : uiMessage("workspaceDock.maximizeGroup"), () => {
                     if (!this.available()) return;
                     const state = structuredClone(this.state); state.maximized = maximized ? null : group.id;
-                    state[side].find(item => item.id === group.id)!.collapsed = false; this.update(state, true);
+                    state[side].find(item => item.id === group.id)!.collapsed = false; this.update(state);
                 }, maximized ? "↙" : "↗");
                 maximize.dataset.dockAction = "maximize";
                 const more = this.button(uiMessage("workspaceDock.viewActions"), () => this.openMenu(group.active, more), "⋯");

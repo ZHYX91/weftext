@@ -283,7 +283,7 @@ strong > .literal-input, em > .literal-input, a > .literal-input { width: auto; 
 .recovery-item { padding: 15px; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 12px; }
 .recovery-item strong { font-size: 12px; overflow-wrap: anywhere; }
 .recovery-item span { display: block; margin-bottom: 12px; }
-.toast-host { position: fixed; right: 25px; bottom: 44px; z-index: 20; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, 90vw); pointer-events: none; }
+.toast-host { position: fixed; right: 25px; bottom: 44px; z-index: 50; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, 90vw); pointer-events: none; }
 .toast { border: 1px solid var(--line); background: var(--canvas); border-radius: 7px; padding: 11px 16px; box-shadow: 0 5px 25px #4c64321a; color: var(--accent); font-size: 12px; line-height: 1.7; }
 .toast.error { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
 .toast > button { pointer-events: auto; }
