@@ -21,8 +21,17 @@ async function stop(child) { await stopServe(child); }
 async function api(route, data, actor = 'alice') { const response = await fetch(base + route, { method: data === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + tokens[actor] } : { 'X-Weftext-Token': localToken }) }, body: data === undefined ? undefined : JSON.stringify(data) }); const body = await response.json(); assert.ok(response.ok, JSON.stringify(body)); return body; }
 const rights = { read: true, write: true, history: true, download: true };
 async function policy(grants) { const current = await api('/api/hosted/admin/policy', undefined, 'admin'); current.users.alice.grants = grants; await api('/api/hosted/admin/policy', { expectedGeneration: current.generation, users: current.users }, 'admin'); }
-async function login(page) { await page.goto(base); if (await page.evaluate(() => !!sessionStorage.getItem('weftext-hosted-token'))) { await page.locator('#workspace:not([hidden])').waitFor(); await workspaceCommand(page, 'file', '退出并清除本页缓存'); } await page.getByLabel('访问凭据', { exact: true }).fill(tokens.alice); await page.getByRole('button', { name: '连接', exact: true }).click(); await page.locator('#documents').getByRole('button', { name: 'TEST文档', exact: true }).click(); await page.locator('#reopen:enabled').waitFor({ state: 'attached' }); await workspaceMode(page, 'V01 源码'); await workspaceCommand(page, 'knowledge', '知识链接'); await page.locator('#stable-link:not([hidden])').waitFor(); }
-async function fresh() { const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } }), page = await context.newPage(); activePage = page; page.on('pageerror', error => result.pageErrors.push(String(error))); page.on('dialog', dialog => dialog.accept()); await login(page); return { context, page }; }
+async function login(page) { assert.ok((await page.goto(base))?.ok(), 'Hosted login navigation did not complete'); if (await page.evaluate(() => !!sessionStorage.getItem('weftext-hosted-token'))) { await page.locator('#workspace:not([hidden])').waitFor(); await workspaceCommand(page, 'file', '退出并清除本页缓存'); } await page.getByLabel('访问凭据', { exact: true }).fill(tokens.alice); await page.getByRole('button', { name: '连接', exact: true }).click(); await page.locator('#documents').getByRole('button', { name: 'TEST文档', exact: true }).click(); await page.locator('#reopen:enabled').waitFor({ state: 'attached' }); await workspaceMode(page, 'V01 源码'); await workspaceCommand(page, 'knowledge', '知识链接'); await page.locator('#stable-link:not([hidden])').waitFor(); }
+async function fresh() {
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  activePage = page;
+  page.on('pageerror', error => result.pageErrors.push(String(error)));
+  // Playwright handles native beforeunload on navigation. The tested dialogs
+  // are DOM controls, so no asynchronous accept should race context teardown.
+  await login(page);
+  return { context, page };
+}
 // Only the deliberately unuploaded edit should fail. Other drafts, including
 // the one that qualifies a save, must receive a real server acknowledgement.
 async function blockDraft(page, marker) {
@@ -55,7 +64,15 @@ async function source(page) { return (await page.locator('#source .cm-line').all
 async function append(page, text) { const editor = page.locator('#source .cm-content'); await editor.click(); await editor.press('ControlOrMeta+End'); await page.keyboard.insertText(text); }
 async function records(page) { const snapshot = await personalInputSnapshot(page); return snapshot.audiences.flatMap(row => JSON.parse(row.metadata).records.map(record => ({ key: row.audience, ...record }))); }
 async function revoke(page) { await policy({}); await page.locator('#refresh').click(); await page.waitForFunction(() => document.querySelector('#source').childElementCount === 0 && document.querySelector('#reopen').disabled); }
-async function reauth(page) { await policy({ shared: rights }); await login(page); }
+async function reauth(page) {
+  // Finish the revoked session before granting access again. Navigating
+  // during its clear/refresh cycle can race a native beforeunload prompt.
+  await workspaceCommand(page, 'file', '退出并清除本页缓存');
+  await page.getByLabel('访问凭据', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('weftext-hosted-token')), null);
+  await policy({ shared: rights });
+  await login(page);
+}
 async function row(page, marker) { await workspaceCommand(page, 'home', '取回本人未上传输入'); const rows = page.locator('#personal-inputs section:has(> textarea[readonly])'); for (let at = 0; at < await rows.count(); at++) if ((await rows.nth(at).locator('textarea').inputValue()).includes(marker)) return rows.nth(at); throw Error('Missing retained input'); }
 try {
   const root = path.join(out, 'TEST-library'), state = path.join(out, 'state'); local = await start(['--data-dir', state]); await api('/api/library/create', { path: root, operationId: randomUUID() }, null); const note = createdDocument(await api('/api/note/create', { root, parent: root, name: 'TEST', operationId: randomUUID() }, null));

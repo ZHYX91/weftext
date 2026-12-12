@@ -71,7 +71,35 @@ async function saved() {
 async function timeline() { const response = page.waitForResponse(response => response.url().endsWith('/api/hosted/history/list')); await workspaceCommand(page, 'review', '保存历史'); const value = await (await response).json(); await page.locator('#history-list [data-version-id]').first().waitFor(); return value; }
 async function selectVersion(id) { const response = page.waitForResponse(response => response.url().endsWith('/api/hosted/history/read') && response.request().postDataJSON()?.versionId === id); await page.locator(`#history-list [data-version-id="${id}"]`).click(); const value = await (await response).json(); await page.getByRole('button', { name: '恢复这个历史版本', exact: true }).waitFor(); return value; }
 async function prepare(id) { await timeline(); await selectVersion(id); await click('恢复这个历史版本'); await page.getByRole('dialog', { name: '托管历史恢复确认', exact: true }).waitFor(); await page.getByLabel('保护当前草稿并恢复历史', { exact: true }).check(); }
-async function restored(id) { await prepare(id); const response = page.waitForResponse(response => response.url().endsWith('/api/hosted/history/restore')); await click('确认历史恢复并新保存'); const value = await (await response).json(); assert.equal(value.status, 'committed'); await page.waitForFunction(id => Object.keys(sessionStorage).filter(key => key.startsWith('weftext-hosted-history:')).some(key => JSON.parse(sessionStorage[key]).some(record => record.request.operationId === id && record.acknowledged)), value.operationId); return value; }
+async function restored(id) {
+  const drafts = [];
+  const observe = response => { if (response.url().endsWith('/api/hosted/draft')) drafts.push(response); };
+  page.on('response', observe);
+  await prepare(id);
+  const qualified = drafts.at(-1);
+  assert.ok(qualified && qualified.ok(), 'Restore review requires a real Draft ACK');
+  const ack = await qualified.json(), input = qualified.request().postDataJSON();
+  assert.equal(ack.status, 'inputAcknowledged');
+  assert.equal(ack.inputRevision, input.inputRevision);
+  const count = drafts.length;
+  // Leave the review open beyond the 800 ms automatic Draft timer. An
+  // unchanged review must still submit the exact revision it qualified.
+  await pause(1250);
+  page.off('response', observe);
+  assert.equal(drafts.length, count, 'Idle review issued a new Draft revision');
+  const [reply] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/hosted/history/restore')),
+    click('确认历史恢复并新保存'),
+  ]);
+  const request = reply.request().postDataJSON();
+  assert.equal(request.sessionId, input.sessionId);
+  assert.equal(request.source, input.source);
+  assert.equal(request.inputRevision, ack.inputRevision);
+  const value = await reply.json();
+  assert.equal(value.status, 'committed');
+  await page.waitForFunction(id => Object.keys(sessionStorage).filter(key => key.startsWith('weftext-hosted-history:')).some(key => JSON.parse(sessionStorage[key]).some(record => record.request.operationId === id && record.acknowledged)), value.operationId);
+  return value;
+}
 async function original(id) { return api('/api/hosted/history/status', { resource: 'shared', operationId: id }); }
 async function closeDocument(doc, actor = 'alice') { await api('/api/hosted/close', { sessionId: doc.sessionId }, actor); }
 async function current() { const doc = await api('/api/hosted/open', { resource: 'shared' }); await closeDocument(doc); return doc; }
@@ -142,7 +170,7 @@ try {
   result.cases.push('history requires independent read rights; read-only users compare but cannot restore; exact saved and registered Draft comparisons remain frozen through later input and preserve original Undo');
 
   const clean = await restored(version.A); await waitSource(sources.A); assert.equal(clean.resultBasis, 'current'); await page.locator('#source .cm-content').press('ControlOrMeta+z'); await waitSource(sources.C); await saved(); assert.equal((await current()).source, sources.C); for (const [letter, id] of Object.entries(version)) { const doc = await api('/api/hosted/open', { resource: 'shared' }); assert.equal((await api('/api/hosted/history/read', { sessionId: doc.sessionId, versionId: id })).source, sources[letter]); await closeDocument(doc); }
-  result.cases.push('clean restore is one new save and one shared-buffer Undo; Undo creates a personal Draft and explicit Save preserves all A/B/C later history');
+  result.cases.push('clean restore after idle review uses the original exact Draft ACK for one new save and one shared-buffer Undo; Undo creates a personal Draft and explicit Save preserves all A/B/C later history');
 
   const dirty = await append('恢复前个人 D'); await prepare(version.A); const held = heldRoute('**/api/hosted/history/restore'); await page.route(held.pattern, held.handler); await click('确认历史恢复并新保存'); const committed = await held.observed; assert.ok(!committed.error); assert.equal(committed.request.source, dirty); const lateE = await append('恢复在途新输入 E'); assert.equal(await page.locator('#save').isDisabled(), true);
   const draftHeld = heldRoute('**/api/hosted/draft', body => body.source === lateE);
@@ -281,7 +309,9 @@ try {
   assert.equal((await current()).source, supersededDraft);
   result.cases.push('a later saved F makes the original restore superseded: keep B and the author Draft until an explicit reread installs the current writer; comparison and Save use its exact session and Base');
 
-  let restoreRequests = 0; const counted = request => { if (request.url().endsWith('/api/hosted/history/restore')) restoreRequests++; }; page.on('request', counted); await prepare(version.A); const untouched = (await draft()).source; await page.evaluate(() => { window.historySet = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.startsWith('weftext-hosted-history:')) throw new DOMException('injected retention failure', 'QuotaExceededError'); return window.historySet.call(this, key, value); }; }); await click('确认历史恢复并新保存'); await page.locator('.history-status').filter({ hasText: '尚未发送恢复' }).waitFor(); assert.equal(restoreRequests, 0); assert.equal((await draft()).source, untouched); assert.equal((await current()).source, untouched); await page.evaluate(() => { Storage.prototype.setItem = window.historySet; delete window.historySet; }); await click('取消历史恢复'); page.off('request', counted);
+  let restoreRequests = 0; const counted = request => { if (request.url().endsWith('/api/hosted/history/restore')) restoreRequests++; }; page.on('request', counted); await prepare(version.A); const untouched = (await draft()).source;
+  await pause(1250);
+  await page.evaluate(() => { window.historySet = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.startsWith('weftext-hosted-history:')) throw new DOMException('injected retention failure', 'QuotaExceededError'); return window.historySet.call(this, key, value); }; }); await click('确认历史恢复并新保存'); await page.locator('.history-status').filter({ hasText: '尚未发送恢复' }).waitFor(); assert.equal(restoreRequests, 0); assert.equal((await draft()).source, untouched); assert.equal((await current()).source, untouched); await page.evaluate(() => { Storage.prototype.setItem = window.historySet; delete window.historySet; }); await click('取消历史恢复'); page.off('request', counted);
   result.cases.push('cache quota failure refuses history restore before any effect or unknown operation; author buffer and saved source remain intact');
 
   const navigationDraft = await append('导航前保留 Draft');
@@ -456,5 +486,5 @@ try {
   }
   result.cases.push('revocation retires the read-only remap snapshot and the independent live history/source/Ref before held delivery; failed cache deletion is reported and actor epoch isolates those bytes after reload');
   assert.equal(localConsumerCalls, 0); assert.deepEqual(result.pageErrors, []); assert.deepEqual(routeErrors, []); result.completed = true;
-} catch (error) { result.failure = String(error.stack ?? error); result.pendingNetwork = [...pendingNetwork.values()].map(value => ({ ...value, elapsedMs: Date.now() - value.started })); result.networkRecent = networkRecent.slice(-100); if (page) await page.screenshot({ path: path.join(out, 'failure.png'), fullPage: true }).catch(() => {}); throw error; }
+} catch (error) { result.failure = String(error.stack ?? error); result.pendingNetwork = [...pendingNetwork.values()].map(value => ({ ...value, elapsedMs: Date.now() - value.started })); result.networkRecent = networkRecent.slice(-100); if (page && !page.isClosed()) result.historyStatus = await page.locator('.history-status').allTextContents(); if (page) await page.screenshot({ path: path.join(out, 'failure.png'), fullPage: true }).catch(() => {}); throw error; }
 finally { heldRoutes.forEach(held => held.release()); await browser?.close(); await stop(local); await stop(server); result.routeErrors = routeErrors; result.localConsumerCalls = localConsumerCalls; result.stderrBytes = Buffer.byteLength(stderr); result.ownedProcessesClosed = (!browser || !browser.isConnected()) && (!local || local.exitCode !== null || local.signalCode !== null) && (!server || server.exitCode !== null || server.signalCode !== null); await writeFile(path.join(out, 'results.json'), stringifyServeJson(result, 2)); await writeFile(path.join(out, 'server.stderr.log'), stderr); console.log(JSON.stringify({ out, cases: result.cases, completed: result.completed, pageErrors: result.pageErrors })); }

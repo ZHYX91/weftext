@@ -1727,6 +1727,12 @@ function scheduleCurrentDraft() {
     draftTimer = setTimeout(() => {
         if (!captured || doc !== captured || epoch !== requestEpoch || source.pausedSession || !captured.rights.write || compareRequired || draft?.pending || busy || history.hasPending(captured.resource))
             return;
+        // History review has already registered its exact input. Reissuing it
+        // while the confirmation is open would invalidate its inputRevision.
+        if (acknowledgedHostedInput(captured) !== undefined) {
+            void retryHostedRetirements();
+            return;
+        }
         void persistHostedDraft(captured).catch(() => { });
     }, 800);
 }
