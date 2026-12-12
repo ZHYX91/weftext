@@ -544,9 +544,80 @@ async function checkVisualContinuation(target) {
   assert.equal(await savedSource('Shared'),fixture.sources.Shared);
   await passed('A settled V04 preview permits continued native paragraph editing and links inspection with shared Undo and no save');
 }
+async function checkSourceLocation(target) {
+  const wide = target.viewportSize(), editor = target.locator('#source .cm-content');
+  const original = (await editorState(target)).source;
+  const missing = fixture.refs.Other.replace(/[^/]+$/, crypto.randomUUID());
+  const changed = original.replace('types: ("work",)', `types: ("task",), project: "${missing}", dependencies: ((target: "${fixture.refs.Other}"),)`);
+  assert.notEqual(changed, original);
+  await editor.press('ControlOrMeta+a');
+  await target.keyboard.insertText(changed);
+  await waitSource(changed,'Shared',target);
+  const before = await editorState(target);
+  const notice = async text => {
+    await target.locator('#status').filter({hasText:text}).waitFor();
+    assert.ok(await target.locator('#status').evaluate(el => !el.closest('[hidden],[inert]') && el.getBoundingClientRect().bottom <= innerHeight));
+    assert.ok(await target.locator('.hosted-inspector').isHidden());
+    assert.deepEqual(await editorState(target),before);
+  };
+  const locate = address => panel(target).getByRole('region',{name:'关系诊断',exact:true}).locator('article')
+    .filter({hasText:address}).first().getByRole('button',{name:'定位来源',exact:true}).click();
+  const graphSource = async relation => {
+    const graph = panel(target).locator('[data-knowledge-view="graph"]');
+    await graph.locator(':scope > summary').click();
+    const list = graph.locator('.knowledge-graph-view > details');
+    await list.locator('summary').click();
+    await list.getByRole('button',{name:'当前笔记 → 白云山 · ' + relation,exact:true}).first().click();
+    await graph.getByRole('button',{name:'打开准确作者来源',exact:true}).click();
+  };
+  await target.setViewportSize({width:375,height:740});
+  const profile = await readLinks(target);
+  assert.ok(profile.diagnostics.propertyIssues.some(issue => issue.address === missing));
+  await locate(missing);
+  await notice('已打开属性来源笔记');
+  const field = (await readLinks(target)).graph.edges.find(edge => edge.fieldId === 'tasks/dependencies' && !edge.derived);
+  assert.ok(field);
+  await graphSource(field.relation);
+  await notice('独立获权属性入口编辑 tasks/dependencies');
+  await passed('Property diagnostics and graph source actions show field guidance after dismissing the narrow inspector');
+  const scanOther = async () => {
+    await target.locator('.hosted-navigation-toggle').click();
+    await author('Other',target);
+    await readLinks(target);
+  };
+  await scanOther();
+  await locate('#lost');
+  await notice('当前正文已变化，没有采用旧精确位置');
+  await scanOther();
+  await graphSource('正文链接');
+  await notice('正文有变化，请重新找到要看的位置');
+  await scanOther();
+  const delayed = held('**/api/hosted/close');
+  await target.route(delayed.pattern,delayed.handler);
+  await locate('#lost');
+  await delayed.observed;
+  await target.waitForFunction(() => document.querySelector('#title').textContent === 'Shared');
+  await workspaceCommand(target,'view','预览');
+  await target.waitForFunction(() => document.activeElement === document.querySelector('#render'));
+  const newer = await target.locator('#status').textContent();
+  await release(delayed,target);
+  await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await target.locator('#status').textContent(),newer);
+  assert.deepEqual(await editorState(target),before);
+  await target.setViewportSize(wide);
+  await editor.press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  assert.equal(await savedSource('Shared'),original);
+  await passed('Changed diagnostic and graph sources keep the draft and report skipped ranges. Late notices yield to a newer preview');
+}
 async function checkSearchPreview(target) {
+  await policy(users => {
+    const grant = users.alice.grants.Shared;
+    grant.fields = {...grant.fields,'tasks/project':{read:true},'tasks/dependencies':{read:true}};
+  });
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
+  await checkSourceLocation(target);
   await checkRelationNavigation(target);
   await checkLateRestore(target);
   await checkOverlayLocation(target);

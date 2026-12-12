@@ -21,6 +21,8 @@ export interface HostedLinkNavigation {
 }
 export interface HostedKnowledgeLinksHost {
     activation?(): AbortSignal;
+    notify(message: UiText): void;
+    captureLocation(): () => boolean;
     context(): HostedLinksContext | null;
     identity(): HostedLinksIdentity | null;
     flush(): Promise<void>;
@@ -58,16 +60,21 @@ export class HostedKnowledgeLinks {
     private graph = new RelationshipGraphView();
     private headings = new HeadingStructureView();
     private viewSession = "";
+    private locationNotice(message: UiText): void {
+        setUiText(this.message, message);
+        // Document installation dismisses the overlay before the location result.
+        this.owner.notify(message);
+    }
     private diagnosticView(): RelationshipDiagnosticsView {
         return new RelationshipDiagnosticsView(this.rules, node => this.navigate(node.reference), issue => this.navigate(issue.source.reference, async (opened, current) => {
             if (issue.field) {
-                setUiText(this.message, uiMessage("hostedLinks.propertyOwnerOpenedNoExactSource"));
+                this.locationNotice(uiMessage("hostedLinks.propertyOwnerOpenedNoExactSource"));
                 return;
             }
             const hash = await nodeSourceHash(opened.source);
             if (!current()) return;
             if (hash !== issue.sourceHash) {
-                setUiText(this.message, uiMessage("hostedLinks.sourceNoteOpenedBodyChanged"));
+                this.locationNotice(uiMessage("hostedLinks.sourceNoteOpenedBodyChanged"));
                 return;
             }
             if (issue.from !== undefined && issue.to !== undefined)
@@ -274,9 +281,15 @@ export class HostedKnowledgeLinks {
         if (this.busy || this.sourcePreview) return;
         const version = ++this.navigationVersion;
         let activation = this.owner.activation?.(), epoch = this.epoch, context = this.captured;
-        const current = () => version === this.navigationVersion && !activation?.aborted && !!context && this.accepts(context, epoch);
+        let locationCurrent: (() => boolean) | undefined;
+        const current = () => version === this.navigationVersion && !activation?.aborted && !!context && this.accepts(context, epoch)
+            && (!locationCurrent || locationCurrent());
         const failed = (message: UiText, onlyOpen = false) => {
             if (!current()) return;
+            if (locationCurrent) {
+                this.locationNotice(message);
+                return;
+            }
             setUiText(this.message, message);
             if (onlyOpen)
                 this.message.append(action(uiMessage("hostedShell.openNoteWithoutFragment"), () => this.navigate(reference.split("#", 1)[0])));
@@ -284,16 +297,15 @@ export class HostedKnowledgeLinks {
         };
         try {
             if (!await this.panelAudience() || !current()) return;
-            let opened = false;
             await this.owner.navigate(reference, { current, failed, opened: () => {
                 // Installation itself can dismiss the narrow overlay. Follow-up
                 // selection belongs only to the resulting document and panel.
                 context = this.owner.context() ?? undefined;
                 epoch = this.epoch;
                 activation = this.owner.activation?.();
-                opened = true;
+                locationCurrent = this.owner.captureLocation();
             } });
-            if (opened && context && current()) await follow?.(context, current);
+            if (locationCurrent && context && current()) await follow?.(context, current);
         } catch (error) {
             failed(error instanceof Error ? errorUiText(error) : uiMessage("hostedLinks.targetCurrentlyUnavailable"));
         }
@@ -412,13 +424,13 @@ export class HostedKnowledgeLinks {
                 const hash = await nodeSourceHash(opened.source);
                 if (!current()) return;
                 if (hash !== edge.sourceHash) {
-                    setUiText(this.message, uiMessage("knowledge.authorSourceOpenedBodyChanged"));
+                    this.locationNotice(uiMessage("knowledge.authorSourceOpenedBodyChanged"));
                     return;
                 }
                 if (edge.range)
                     this.owner.select(edge.range.utf16From, edge.range.utf16To);
                 else
-                    setUiText(this.message, displayMessage("hostedLinks.authorSourceOpenedEditAuthorizedField", { p0: uiDisplayParameter(edge.fieldId ?? "") }));
+                    this.locationNotice(displayMessage("hostedLinks.authorSourceOpenedEditAuthorizedField", { p0: uiDisplayParameter(edge.fieldId ?? "") }));
             }), error: error => { setUiText(this.message, error instanceof Error ? errorUiText(error) : String(error)); },
         });
         this.content.append(graphSection);

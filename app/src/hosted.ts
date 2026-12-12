@@ -701,7 +701,8 @@ async function refreshOpenSession() {
         }
     }
 }
-const status = (text: UiText) => { setUiText(el("status"), text); };
+let statusRevision = 0;
+const status = (text: UiText) => { statusRevision++; setUiText(el("status"), text); };
 const office: HostedOffice = new HostedOffice(el("office"), requestJson, () => doc ? {
     resource: doc.resource, source: source.value, sessionId: doc.sessionId, baseId: doc.baseId, serial: source.serial, paused: source.pausedSession, dirty: source.value !== doc.source || compareRequired, pending: !!draft?.pending || history.hasPending(doc.resource),
 } : null, () => source.flush(), () => { void list().catch(e => status(e instanceof Error ? errorUiText(e) : uiMessage("hostedShell.refreshDocumentListFailed"))); }, {
@@ -724,6 +725,11 @@ async function showHostedStructure(kind: "graph" | "headings"): Promise<void> {
 }
 const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJson, {
     activation: () => panelActivation.signal,
+    notify: status,
+    captureLocation: () => {
+        const action = actionVersion, notice = statusRevision;
+        return () => actionVersion === action && statusRevision === notice;
+    },
     identity: hostedIdentity,
     context: () => doc && identity && !source.pausedSession ? { actor: identity.actor, deployment: identity.deployment, generation: identity.generation, credential: token, epoch: requestEpoch, authorization: authorizationEpoch, resource: doc.resource, sessionId: doc.sessionId, source: source.value, serial: source.serial, inputId: source.authorInputId, writable: doc.rights.write && source.viewMode !== "read", pending: !!draft?.pending || history.hasPending(doc.resource), compare: compareRequired } : null,
     flush: async () => { await source.historyBasis(true); },
