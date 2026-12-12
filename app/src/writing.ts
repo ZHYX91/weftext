@@ -403,6 +403,7 @@ interface InputBinding {
     region: WritingLiteral;
     append: boolean;
     valid: boolean;
+    handoff?: Promise<void>;
 }
 export function utf8Offset(source: string, utf16: number): number { return new TextEncoder().encode(source.slice(0, utf16)).length; }
 /** Match body_block_insertion on both sides, including a trailing endnotes call. */
@@ -972,7 +973,7 @@ export class WritingController {
                 binding.input.dataset.sourceFrom = String(from);
                 binding.input.dataset.sourceTo = String(to);
             }
-            binding.input.readOnly = !binding.valid;
+            binding.input.readOnly = !binding.valid || !!binding.handoff;
         }
     }
     private commandInputCurrent(revision: number): boolean {
@@ -1365,7 +1366,7 @@ export class WritingController {
     /** Native text input: multiline typing, source selection, shared undo, IME. */
     bindLiteral(input: HTMLTextAreaElement, region: WritingLiteral, append = false): () => void {
         input.dataset.personalInputManaged = "literal";
-        const binding = { input, region, append, valid: true };
+        const binding: InputBinding = { input, region, append, valid: true };
         this.bindings.add(binding);
         input.value = region.text;
         input.spellcheck = false;
@@ -1426,15 +1427,50 @@ export class WritingController {
             input.style.height = `${Math.max(input.scrollHeight, 28)}px`;
         };
         const focus = () => {
-            if (this.active?.input && this.active.input !== input) {
-                const old = this.active.input;
-                void this.flush().then(() => { this.active = null; capture(); }).catch(() => old.focus());
+            if (!binding.valid || binding.handoff)
+                return;
+            const previous = this.active;
+            if (previous?.input === input) {
+                select();
+                return;
             }
-            else
-                capture();
+            if (previous && (this.running || previous.composing || previous.text !== previous.acceptedText)) {
+                // The next field may gain focus and a caret before the previous
+                // one settles. Keep it selectable but do not accept edits yet.
+                input.readOnly = true;
+                const handoff = binding.handoff = this.flush();
+                const release = () => {
+                    if (binding.handoff !== handoff)
+                        return false;
+                    binding.handoff = undefined;
+                    if (this.disposed || !this.bindings.has(binding))
+                        return false;
+                    input.readOnly = !binding.valid;
+                    return binding.valid && input.isConnected && document.activeElement === input;
+                };
+                void handoff.then(() => {
+                    if (release()) focus();
+                }, () => {
+                    if (release() && this.active === previous && previous.input?.isConnected)
+                        previous.input.focus();
+                });
+                return;
+            }
+            this.active = null;
+            capture();
         };
-        const compositionstart = () => { capture(); composition = { tracker: tracker.copy(), from: input.selectionStart, to: input.selectionEnd }; this.compositionStart(); };
-        const compositionend = (event: CompositionEvent) => { capture(event); composition = undefined; this.compositionEnd(); };
+        const compositionstart = () => {
+            if (input.readOnly || this.active?.input !== input) return;
+            capture();
+            composition = { tracker: tracker.copy(), from: input.selectionStart, to: input.selectionEnd };
+            this.compositionStart();
+        };
+        const compositionend = (event: CompositionEvent) => {
+            if (!composition) return;
+            capture(event);
+            composition = undefined;
+            this.compositionEnd();
+        };
         const blur = () => {
             if (this.active?.input === input && !this.active.composing) {
                 void this.flush().then(() => {
@@ -1447,7 +1483,7 @@ export class WritingController {
         };
         const select = () => this.syncLiteralSelection(binding);
         const keydown = (event: KeyboardEvent) => {
-            if (event.isComposing || this.state.composing)
+            if (input.readOnly || event.isComposing || this.state.composing)
                 return;
             if ((event.ctrlKey || event.metaKey) && ["z", "y"].includes(event.key.toLowerCase())) {
                 event.preventDefault();
@@ -1481,6 +1517,10 @@ export class WritingController {
             }
         };
         const beforeinput = (event: InputEvent) => {
+            if (input.readOnly) {
+                event.preventDefault();
+                return;
+            }
             if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
                 event.preventDefault();
                 void (event.inputType === "historyUndo" ? this.undo() : this.redo()).catch(error => this.report(error));

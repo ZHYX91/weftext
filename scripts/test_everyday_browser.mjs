@@ -401,6 +401,61 @@ try{
     assert.equal(await readOwnedFile(a.path),originalA);
     pass('A delayed paragraph break preserves the selected text when its visual input retires. Undo separates the link and break.');
   }
+  {
+    const before=draftA+'\n\n= 一号\n\n= 二号\n\n= 三号';
+    await sourceElement().press('Control+End');
+    await page.keyboard.insertText(before.slice(draftA.length));await expectSource(before);
+    await viewMode('可视编辑');
+    const field=text=>page.locator('.mode-write textarea.literal-input[data-source-from="'+before.lastIndexOf(text)+'"]');
+    const first=field('一号'),second=field('二号'),third=field('三号');
+    let release,held;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const hold=async route=>{
+      if(route.request().postDataJSON().intent.kind!=='replaceLiteral'||held)return route.continue();
+      const response=await route.fetch();
+      held=response;
+      await gate;
+      await route.fulfill({response});
+    };
+    const delivered=page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.kind==='replaceLiteral');
+    await page.route('**/api/edit',hold);
+    const inspect=input=>input.evaluate(node=>({value:node.value,readonly:node.readOnly,focused:document.activeElement===node,caret:node.selectionStart}));
+    const attempt=async(input,word)=>{
+      await input.click();await page.keyboard.press('End');
+      await page.keyboard.insertText(word);
+      return inspect(input);
+    };
+    try{
+      await attempt(first,'甲');
+      await until(()=>held);
+      assert.equal(held.status(),200);
+      result.handoff={second:await attempt(second,'乙'),third:await attempt(third,'丙')};
+    }finally{release();}
+    await delivered;
+    await page.unroute('**/api/edit',hold);
+    assert.deepEqual(result.handoff.second,{value:'二号',readonly:true,focused:true,caret:2});
+    assert.deepEqual(result.handoff.third,{value:'三号',readonly:true,focused:true,caret:2});
+    const active=page.locator('.mode-write textarea.literal-input:focus');
+    await until(async()=>{const state=await inspect(active);return state.value==='三号'&&!state.readonly&&state.caret===2;});
+    const afterFirst=before.replace('一号','一号甲'),afterThird=afterFirst.replace('三号','三号丙'),afterSecond=afterThird.replace('二号','二号乙');
+    const literalReply=text=>page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.text===text);
+    const writtenThird=literalReply('三号丙');
+    await page.keyboard.insertText('丙');
+    assert.equal((await (await writtenThird).json()).source,afterThird);
+    const secondAgain=page.locator('.mode-write textarea.literal-input[data-source-from="'+afterThird.lastIndexOf('二号')+'"]');
+    await secondAgain.click();
+    await until(async()=>await secondAgain.isEditable());
+    const writtenSecond=literalReply('二号乙');
+    await page.keyboard.press('End');await page.keyboard.insertText('乙');
+    assert.equal((await (await writtenSecond).json()).source,afterSecond);
+    await viewMode('源码');await expectSource(afterSecond);
+    await sourceElement().focus();
+    for(const expected of [afterThird,afterFirst,before,draftA]){
+      await page.keyboard.press('Control+z');await expectSource(expected);
+    }
+    assert.equal(await readOwnedFile(a.path),originalA);
+    pass('While one field settles, two later fields stay read-only. The latest caret resumes and each accepted edit has its own Undo.');
+  }
   async function visualLabel(input,replace,text){
     const panel=await ribbonTab('插入');
     await input.press('Control+Home');

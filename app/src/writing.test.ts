@@ -499,6 +499,53 @@ test("in-flight input replays only on the exact fresh returned slot and preserve
   assert.equal(editor.source, "甲丙乙"); assert.equal(calls.length, 2); assert.deepEqual(editor.selection, { from: 2, to: 2 }); controller.dispose();
 });
 
+function switchingFields(request?: WritingHost["request"]) {
+  const fixture = textareaFixture(), source = "甲\n乙\n丙", h = harness(source, request);
+  const current = map(source);
+  current.literalRegions = [0, 2, 4].map(start => map(source, start, start + 1).literalRegions[0]);
+  h.controller.installMap(current, source, 0);
+  const fields = current.literalRegions.map(region => {
+    const input = fixture.input(); h.controller.bindLiteral(input, region); return input;
+  });
+  return { ...h, fixture, fields };
+}
+
+test("a failed first field keeps its text without retrying or handing the caret to a stale target", async () => {
+  let fail!: (reason: Error) => void;
+  const { controller, editor, calls, fixture, fields: [first, second, third] } = switchingFields(
+    () => new Promise((_, reject) => { fail = reject; }));
+  try {
+    first.focus(); first.type("甲新"); first.blur();
+    second.focus(); assert.equal(second.readOnly, true); second.blur();
+    third.focus(); assert.equal(third.readOnly, true);
+    const typing = new Event("beforeinput", { cancelable: true });
+    third.dispatchEvent(typing); assert.equal(typing.defaultPrevented, true);
+    third.dispatchEvent(new Event("compositionstart")); assert.equal(controller.state.composing, false);
+    fail(new Error("unsupported_edit")); await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(fixture.documentState.activeElement, first);
+    assert.equal(second.readOnly, false); assert.equal(third.readOnly, false);
+    assert.equal(controller.pendingText, "甲新"); assert.equal(controller.recoverySource(), "甲新\n乙\n丙");
+    assert.equal(editor.source, "甲\n乙\n丙"); assert.equal(calls.length, 1);
+    assert.match(uiTextValue(controller.state.error!), /unsupported_edit/);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
+test("a second field cannot commit or end the previous field's composition", async () => {
+  const { controller, calls, fixture, fields: [first, second] } = switchingFields();
+  try {
+    first.focus(); first.dispatchEvent(new Event("compositionstart")); first.type("甲拼");
+    first.blur(); second.focus();
+    assert.equal(second.readOnly, true);
+    second.dispatchEvent(new Event("compositionstart")); second.dispatchEvent(new Event("compositionend"));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(fixture.documentState.activeElement, first);
+    assert.equal(controller.state.composing, true); assert.equal(controller.pendingText, "甲拼");
+    assert.equal(calls.length, 0);
+    first.dispatchEvent(new Event("compositionend"));
+    await controller.flush(); assert.equal(calls.length, 1);
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
 test("the new paragraph slot survives toolbar blur but never follows a shared byte offset alone", async () => {
   const source = "= 标题", fixture = textareaFixture(), { controller, editor } = harness(source);
   const current = map(source, 2), end = current.bodyInsertion!;

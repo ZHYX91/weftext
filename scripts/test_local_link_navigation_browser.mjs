@@ -35,7 +35,7 @@ try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, linkMode, pdf} = {}) {
+    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, linkMode, pdf, visualCaret = false} = {}) {
         const page = await browser.newPage({locale:'zh-CN',viewport:{width:tree ? 480 : 1100,height:760}});
         page.setDefaultTimeout(10000);
         await page.addInitScript(mode => {
@@ -46,7 +46,7 @@ try {
                 if (this.id === 'native-target') window.linkScrolls.push(this.dataset.documentNodeKey);
                 return scroll.apply(this,args);
             };
-        }, linkMode ?? (tree ? 'source' : properties ? 'write' : 'read'));
+        }, linkMode ?? (tree ? 'source' : properties || visualCaret ? 'write' : 'read'));
         const errors = [], requests = [], sessions = new Map(), gates = [];
         page.on('pageerror',error=>errors.push(error.message));
         let sequence = 0, recoveredTarget = false;
@@ -62,6 +62,7 @@ try {
             return doc;
         };
         const initial = document('A','original-A');
+        const paragraph = {from:0,to:initial.source.length,utf16From:0,utf16To:initial.source.length,raw:initial.source,writable:true};
         const start = initial.source.indexOf('速记');
         const linkRange = source => {
             const raw = source.slice(start,-1);
@@ -89,6 +90,9 @@ try {
         const node = (key,tag,children,attrs={}) => ({key,kind:'element',tag,text:null,children,attrs,origin:null,writable:false});
         const projection = (name, source) => node(`${name}-root`,'div',[
             node(`${name}-title`,'h1',[text(`${name}-title-text`,`Document ${name}`)]),
+            ...(visualCaret && name==='A' ? [node('body','p',[{
+                ...text('body-text',initial.source),writable:true,origin:{...paragraph,path:initial.path,syntaxKind:'text',isMain:true},
+            }])] : []),
             ...(linkMode && name==='A' ? [node('link-paragraph','p',[
                 node('local-link','a',[node('link-body','span',[{
                     ...text('link-text',linkRange(source).raw),writable:true,origin:{...linkRange(source),path:initial.path,syntaxKind:'text',isMain:true},
@@ -105,7 +109,8 @@ try {
         const editorMap = (nodeId,source) => {
             const sourceHash = digest(source);
             return {sourceHash,syntaxValid:true,
-                    literalRegions:linkMode && nodeId==='A' ? [{range:linkRange(source),text:linkRange(source).raw,role:'link',paragraphBreaks:[]}] : [],
+                    literalRegions:visualCaret && nodeId==='A' ? [{range:paragraph,text:paragraph.raw,role:'paragraph',paragraphBreaks:[]}]
+                        : linkMode && nodeId==='A' ? [{range:linkRange(source),text:linkRange(source).raw,role:'link',paragraphBreaks:[]}] : [],
                     structures:[],title:absent,subtitle:absent,bodyInsertion:null,unavailableReason:null,
                     notes:{sourceHash,syntaxValid:true,entries:[]},headingNumbering:{sourceHash,settings:null,editable:true,frozenEndnotesRequired:false,reason:null},bodyBlocks:[]};
         };
@@ -197,6 +202,49 @@ try {
             await page.close();
         };
         return {page,requests,hold,idle,click,visible,home,backToA,finish};
+    }
+
+    // The returning tab is already interactive while its projection is in flight.
+    {
+        const f = await fixture({visualCaret:true});
+        const {page} = f;
+        await page.setViewportSize({width:1280,height:760});
+        const paragraph = page.locator('.mode-write [data-node-key="body-text"]');
+        const search = page.locator('#library-search');
+        for (const action of ['untouched','search','composition','blur']) {
+            await paragraph.press('Home');
+            await paragraph.press('ArrowRight');
+            await f.click('Native B');
+            await f.visible('B'); await f.idle();
+            const render = f.hold(r=>r.path==='/api/render' && r.body.sessionId==='original-A');
+            const requested = page.waitForRequest(r=>new URL(r.url()).pathname==='/api/render' && r.postDataJSON().sessionId==='original-A');
+            await page.locator('.document-tab').filter({hasText:'A.typ'}).click();
+            await requested;
+            if (action === 'search') await search.fill('find');
+            if (action === 'blur') {
+                await search.focus();
+                await search.blur();
+            }
+            if (action === 'composition') {
+                await search.focus();
+                await search.dispatchEvent('compositionstart');
+            }
+            render.release.resolve();
+            await paragraph.waitFor(); await f.idle();
+            if (action === 'untouched') {
+                assert.deepEqual(await paragraph.evaluate(el=>[document.activeElement===el,el.selectionStart,el.selectionEnd]),[true,1,1]);
+            } else if (action === 'blur') {
+                assert.ok(await page.evaluate(()=>document.activeElement===document.body));
+            } else {
+                assert.ok(await search.evaluate(el=>document.activeElement===el),'a late visual projection must preserve '+action+' focus');
+                if (action === 'composition') await search.dispatchEvent('compositionend');
+                await page.keyboard.type('Z');
+                assert.equal(await search.inputValue(),action === 'search' ? 'findZ' : 'Z');
+                await search.clear();
+            }
+            assert.equal(await paragraph.inputValue(),'Document A.');
+        }
+        await f.finish();
     }
 
     for (const linkMode of ['write','focus','read','source']) {

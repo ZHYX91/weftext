@@ -1344,6 +1344,19 @@ async function acceptCreatedDocument(opened: OpenedDocument, operationId: string
         await refreshInventory();
     } finally { openedSessions.retireUnowned(opened.sessionId); finishNativeActivity(); }
 }
+let visualFocusRevision = 0;
+for (const event of ["focusin", "beforeinput", "compositionstart"])
+    document.addEventListener(event, () => { visualFocusRevision++; }, true);
+function restoreVisualCaret(doc: LiveDocument): void {
+    // The tab is interactive before its refreshed projection binds a textarea.
+    // A later focus or input must win even if the control has since disappeared.
+    const revision = visualFocusRevision, navigation = localNavigation.active;
+    doc.writing.restoreNavigationFocus(focus => requestAnimationFrame(() => {
+        if (current === doc && doc.mode === "write" && localNavigation.active === navigation
+            && revision === visualFocusRevision && !sidebarComposing && !doc.writing.state.composing && !bodyCloseParticipant.frozen)
+            focus();
+    }));
+}
 function finishDocumentNavigation(doc: LiveDocument): void {
     // A composing drawer can still refuse dismissal. Keep its focus in that case.
     if (dock.dismissDrawer() && (doc.mode === "source" || doc.mode === "styled"))
@@ -3035,7 +3048,7 @@ async function changeMode(mode: ViewMode, shortcut = false, editHere?: { anchor:
         if (target && mode === "write") {
             doc.editor.select(target.from, target.to, false);
             if (visualSelection)
-                doc.writing.restoreNavigationFocus();
+                restoreVisualCaret(doc);
         }
         if (rememberView) localStorage.setItem("weftext-view", mode);
         renderContent(mode === "write" ? visualGroups : undefined);
@@ -3691,7 +3704,7 @@ function selectDocument(attempt: NavigationAttempt, doc: LiveDocument): Promise<
             current = target;
             restoreNavigation(target);
             if (target.mode === "write")
-                target.writing.restoreNavigationFocus();
+                restoreVisualCaret(target);
             activeSourceOrigin = null;
             renderSidebar();
             renderContent();
