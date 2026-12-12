@@ -684,6 +684,62 @@ function delayedHeadingRetirement() {
   return { editor, controller, pending, saved, range, requests: () => requests };
 }
 
+test("a retired session admits only its exact settled literal and preserves Undo without a remote edit", () => {
+  const { controller, editor, calls } = harness("原稿");
+  const range = writingRange("原稿", 0, 2);
+  controller.stageLiteral(range, "原稿", "原稿");
+  controller.compositionStart();
+  controller.stageLiteral(range, "原稿", "原稿#新字😀");
+  assert.throws(() => controller.settleRetiredInput("session"));
+  controller.compositionEnd();
+  const proposed = controller.recoverySource();
+  assert.ok(proposed?.includes("新字😀"));
+  assert.throws(() => controller.settleRetiredInput("other"));
+  const release = controller.registerCloseGuard(() => true);
+  assert.throws(() => controller.settleRetiredInput("session"));
+  assert.equal(editor.source, "原稿");
+  assert.equal(controller.recoverySource(), proposed);
+  release();
+  controller.settleRetiredInput("session");
+  controller.detachSettledInputs();
+  assert.equal(controller.pendingText, null);
+  assert.equal(editor.source, proposed);
+  editor.undo(); assert.equal(editor.source, "原稿");
+  editor.redo(); assert.equal(editor.source, proposed);
+  assert.equal(calls.length, 0);
+  controller.dispose();
+});
+
+test("local retirement transfers only the typed fragment into the original editor's personal input", () => {
+  const fixture = textareaFixture(), { controller, editor } = harness("他人原稿");
+  try {
+    const buffer: WritingBuffer = editor, apply = buffer.applyPatches.bind(editor);
+    let personal: string | undefined;
+    buffer.applyPatches = (...args) => { personal = args[5]?.text; apply(...args); };
+    const input = fixture.input();
+    controller.bindLiteral(input, controller.map!.literalRegions[0]);
+    input.focus();
+    input.setSelectionRange(4, 4);
+    input.dispatchEvent(Object.assign(new Event("beforeinput"), { inputType: "insertText", data: "本人补字" }));
+    input.value += "本人补字";
+    input.dispatchEvent(Object.assign(new Event("input"), { inputType: "insertText", data: "本人补字" }));
+    controller.settleRetiredInput("session");
+    assert.equal(editor.source, "他人原稿本人补字");
+    assert.equal(personal, "本人补字");
+  } finally { controller.dispose(); fixture.restore(); }
+});
+
+test("retirement cannot apply a stale recovery range over another edit", () => {
+  const { controller, editor, calls } = harness("原稿");
+  controller.stageLiteral(writingRange("原稿", 0, 2), "原稿", "后续输入");
+  editor.applyPatches("原稿", [{ from: 0, to: 2, expected: "原稿", insert: "不同的稿件" }]);
+  assert.throws(() => controller.settleRetiredInput("session"));
+  assert.equal(editor.source, "不同的稿件");
+  assert.equal(controller.pendingText, "后续输入");
+  assert.equal(calls.length, 0);
+  controller.dispose();
+});
+
 test("later heading input remains a complete current-source recovery proposal after a delayed reply retires its native writer", async () => {
   const { editor, controller, pending, saved, range, requests } = delayedHeadingRetirement();
   await assert.rejects(pending, { message: uiTextValue(message("writingState.intermediateInputWrittenLaterRetained")) });

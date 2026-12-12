@@ -85,6 +85,67 @@ async function lateVisualInput(stage, marker, plan) {
   assert.equal((await page.locator('#source .cm-line').allTextContents()).join('\n'), pending);
   assert.equal(await savedSource('Other'), fixture.sources.Other);
 }
+async function lateCommittedRename() {
+  const original = await appendSource('\n\n后续段落', 'Renamed');
+  await configure('rename', { source: 'Renamed', destination: 'Late' });
+  const checked = response(page, r => r.url().endsWith('/api/hosted/navigation/ref'));
+  const plan = await prepare();
+  const oldSession = (await checked).request().postDataJSON().sessionId;
+  assert.ok(oldSession);
+  await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor();
+  await workspaceMode(page, 'V04 可视写作');
+  const input = page.getByRole('textbox', { name: '编辑段落文字', exact: true }).last();
+  const editor = page.locator('#source .cm-content');
+  const owner = await editor.elementHandle();
+  // Another client commits the original plan. Its receipt reaches this page
+  // while IME owns the visible writer and the old server session is gone.
+  const committed = await api('structure/commit', { resource: plan.resource, operationId: plan.operationId, planId: plan.planId, acceptLosses: true });
+  assert.equal(committed.status, 'committed');
+  const gate = held('**/api/hosted/structure/operation');
+  await page.route(gate.pattern, gate.handler);
+  await click('查询原结构操作');
+  assert.equal((await gate.observed).body.status, 'committed');
+  const marker = '回执到达时追加的文字';
+  await input.focus();
+  await input.evaluate((node, text) => {
+    node.setSelectionRange(node.value.length, node.value.length);
+    node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    node.value += text;
+    node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', isComposing: true, data: text }));
+  }, marker);
+  const pending = (await cache('draft', 'Renamed')).source;
+  assert.equal(pending, original + marker);
+  await api('close', { sessionId: oldSession });
+  await release(gate);
+  await page.waitForFunction(() => [...document.querySelectorAll('#structure button')].some(b => b.textContent === '查询原结构操作' && !b.disabled));
+  const stale = [];
+  const observe = request => {
+    const action = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && !action.endsWith('/close') && request.postDataJSON()?.sessionId === oldSession) stale.push(action);
+  };
+  page.on('request', observe);
+  assert.ok((await input.inputValue()).endsWith(marker));
+  await input.evaluate((node, data) => node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data })), marker);
+  await explicitOpen('Late');
+  page.off('request', observe);
+  assert.deepEqual(stale, []);
+  assert.ok(await editor.evaluate((current, previous) => current === previous, owner));
+  await owner.dispose();
+  const tabs = await page.locator('[role=tab][aria-controls=source]').allTextContents();
+  assert.ok(tabs.includes('Late') && !tabs.includes('Renamed'));
+  assert.equal(await savedSource('Late'), fixture.sources.Other);
+  await waitRef(fixture.refs.Other);
+  const rendered = async () => (await page.locator('#source .cm-line').allTextContents()).join('\n');
+  assert.equal(await rendered(), pending);
+  await editor.press('ControlOrMeta+z');
+  assert.equal(await rendered(), original);
+  await editor.press('ControlOrMeta+Shift+z');
+  assert.equal(await rendered(), pending);
+  await waitSource(pending, 'Late');
+  await ended();
+  await passed('late committed rename during composition rebinds the same editor and exact draft with Undo/Redo, without revisiting the closed writer or modifying the original');
+  return pending;
+}
 try {
   fixture = await prepareHostedFixture(python, exe, out, 'structure'); server = await start(); browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();
   [page, observer] = await Promise.all([browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage()), browser.newContext({ viewport: { width: 1480, height: 1100 } }).then(context => context.newPage())]);
@@ -123,7 +184,8 @@ try {
   await page.locator('#source [role=status]').filter({ hasText: '预览对应当前草稿' }).waitFor(); const oldRender = held('**/api/hosted/editor/render', { statuses: [200], predicate: body => body?.source?.includes('RENDER_RETIRE_E') }), oldMap = held('**/api/hosted/editor/map', { before: true, statuses: [404, 410], predicate: body => body?.source?.includes('RENDER_RETIRE_E') }); await page.route(oldRender.pattern, oldRender.handler); await page.route(oldMap.pattern, oldMap.handler); const e = await appendSource('\nRENDER_RETIRE_E', 'Other'); const [, oldMapRequest] = await Promise.all([oldRender.observed, oldMap.observed]);
   const renameCommit = held('**/api/hosted/structure/commit'); await page.route(renameCommit.pattern, renameCommit.handler); assert.ok(await field('接受原结构计划列出的损失').isChecked()); await click('确认提交原结构计划'); const renamed = await renameCommit.observed; assert.equal(renamed.body.status, 'committed'); assert.equal(renamed.body.operationId, renamePlan.operationId); assert.ok(e.includes('资格核对期间补字保稿期间继续写作')); const f = await appendSource('\nAFTER_MOVE_INPUT_F', 'Other'); await release(oldRender); await api('close', { sessionId: oldMapRequest.request.sessionId }); await release(oldMap); assert.equal((await cache('draft', 'Other')).source, f); assert.equal(await page.locator('#title').textContent(), 'Other'); await release(renameCommit); await page.locator('#structure').getByText('状态：committed', { exact: true }).waitFor(); await explicitOpen('Renamed'); assert.equal((await page.locator('#source .cm-line').allTextContents()).join('\n'), f); assert.ok(f.includes('资格核对期间补字保稿期间继续写作')); assert.equal((await cache('draft', 'Renamed')).source, f); assert.equal(await savedSource('Renamed'), fixture.sources.Other); await page.locator('#source .cm-content').press('ControlOrMeta+z'); const undone = (await cache('draft', 'Renamed')).source; assert.notEqual(undone, f); result.renameFocus = await page.locator('#source .cm-content').evaluate(content => ({ active: document.activeElement === content, editable: content.getAttribute('contenteditable') })); await page.locator('#source .cm-content').press('ControlOrMeta+Shift+Z'); result.renameUndo = { f, undone, afterKeyboardRedo: (await cache('draft', 'Renamed')).source }; if (result.renameUndo.afterKeyboardRedo !== f) { await page.locator('#source').getByRole('button', { name: '重做', exact: true }).click(); result.renameUndo.afterButtonRedo = (await cache('draft', 'Renamed')).source; } await waitSource(f, 'Renamed'); await waitRef(fixture.refs.Other); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Other); await page.screenshot({ path: path.join(out, 'success-renamed-draft-undo.png'), fullPage: true }); await ended(); await passed('related rename checkpoints the actor Draft, pauses old I/O, ignores a real retired-session render error and preserves postcommit F; explicit exact-Node alias open retains the same buffer and Undo/Redo');
 
-  await configure('move', { source: 'Shared', destination: 'Moved' }); await prepare(); await commit(); assert.equal(await page.locator('#title').textContent(), 'Renamed'); assert.equal((await cache('draft', 'Renamed')).source, f); await explicitOpen('Moved'); assert.equal((await cache('draft', 'Moved')).source, origin); await waitRef(fixture.refs.Shared); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Shared); await ended();
+  const latest = await lateCommittedRename();
+  await configure('move', { source: 'Shared', destination: 'Moved' }); await prepare(); await commit(); assert.equal(await page.locator('#title').textContent(), 'Late'); assert.equal((await cache('draft', 'Late')).source, latest); await explicitOpen('Moved'); assert.equal((await cache('draft', 'Moved')).source, origin); await waitRef(fixture.refs.Shared); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Shared); await ended();
   await configure('trash', { source: 'Moved' }); await prepare(); const trashed = await commit(); assert.equal(trashed.result.canOpen, false); assert.equal(trashed.result.status, 'trash'); const trashedDraft = (await cache('draft', 'Moved')).source; await ended(); await configure('restore', { source: 'Moved', destination: 'Restored' }); await field('原回收操作编号').fill(trashed.operationId); await prepare(); await commit(); await explicitOpen('Restored'); assert.equal((await cache('draft', 'Restored')).source, trashedDraft); assert.equal(await savedSource('Restored'), fixture.sources.Shared); await waitRef(fixture.refs.Shared); assert.equal(await field('当前获权稳定笔记链接').inputValue(), fixture.refs.Shared); await ended(); await passed('unrelated move keeps the open document usable; current trash preserves its Draft and original public receipt, and explicit restore from a paused unavailable source retains stable identity and personal text without an invalid old-session write');
 
   await configure('create', { destination: 'Storage' }); await field('新笔记正文').fill('STORAGE_FAILURE_INPUT'); await page.evaluate(() => { window.structureStorageSet = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.startsWith('weftext-hosted-structure:')) throw new DOMException('injected', 'QuotaExceededError'); return window.structureStorageSet.call(this, key, value); }; }); let writes = 0; const count = req => { if (req.url().endsWith('/api/hosted/structure/prepare')) writes++; }; page.on('request', count); await click('准备原结构操作'); await page.locator('#structure').getByText('浏览器恢复缓存容量不足或不可写；结构输入仍保留，未发起新的结构写入。', { exact: true }).waitFor(); assert.equal(writes, 0); assert.equal(await field('新笔记正文').inputValue(), 'STORAGE_FAILURE_INPUT'); page.off('request', count); await page.evaluate(() => { Storage.prototype.setItem = window.structureStorageSet; });

@@ -1008,6 +1008,44 @@ export class WritingController {
     settleForSessionChange(): Promise<void> { return this.settleInput(true); }
     /** Snapshot the current draft without retiring a still-mounted visual writer. */
     settleForCommand(): Promise<void> { return this.settleInput(false); }
+    /** After a committed relocation the previous server can no longer accept
+     * edits. Only the exact, locally checkpointable literal may be folded into
+     * the same buffer before it is rebound. No remote proposal is needed. */
+    settleRetiredInput(sessionId: string): void {
+        this.assertCloseReady({ allowPendingLiteral: true });
+        const active = this.active;
+        if (!active || active.text === active.acceptedText) return;
+        const basis = active.recoveryOnly?.basis ?? active.basis;
+        const range = active.recoveryOnly?.range ?? active.region.range;
+        const proposal = this.recoverySource();
+        if (!sessionId || basis.sessionId !== sessionId || proposal == null)
+            throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
+        const end = proposal.length - (basis.source.length - range.utf16To);
+        const insert = proposal.slice(range.utf16From, end);
+        this.installRecovery(active, basis, range, insert, proposal, active.personalText);
+    }
+    private installRecovery(active: LiteralInput, basis: MapBasis, range: WritingRange, insert: string, proposal: string, personalText?: PersonalText): void {
+        const patch = { from: range.utf16From, to: range.utf16To, expected: range.raw, insert };
+        if (applySourcePatches(basis.source, [patch]) !== proposal)
+            throw new UiError(uiMessage("writingState.recoveryProposalDraftMismatch"));
+        clearTimeout(this.timer);
+        this.active = null;
+        this.installing = true;
+        try {
+            const caret = patch.from + insert.length;
+            this.host.editor.applyPatches(basis.source, [patch], { from: caret, to: caret }, "input.recovery", true, personalText);
+        }
+        catch (error) {
+            this.active = active;
+            throw error;
+        }
+        finally {
+            this.installing = false;
+        }
+        this.mapBasis = null;
+        this.failure = null;
+        if (personalText) active.acknowledgePersonal?.(personalText);
+    }
     private settleInput(retire: boolean): Promise<void> {
         return this.deferUntilCompositionEnds(async () => {
             try {
@@ -1021,26 +1059,7 @@ export class WritingController {
                     throw failure;
                 const { range, prefix, basis } = recovery;
                 const insert = literalRecoveryRaw(range.raw, prefix + active.acceptedText, prefix + active.text);
-                const patch = { from: range.utf16From, to: range.utf16To, expected: range.raw, insert };
-                if (applySourcePatches(basis.source, [patch]) !== proposal)
-                    throw new UiError(uiMessage("writingState.recoveryProposalDraftMismatch"));
-                // This is an explicitly requested local source recovery, not a renewed
-                // visual writer or a persistent save. The host will compile/checkpoint
-                // the resulting shared draft using its current file session.
-                this.active = null;
-                this.installing = true;
-                try {
-                    this.host.editor.applyPatches(basis.source, [patch], { from: patch.from + insert.length, to: patch.from + insert.length }, "input.recovery", true);
-                }
-                catch (error) {
-                    this.active = active;
-                    throw error;
-                }
-                finally {
-                    this.installing = false;
-                }
-                this.mapBasis = null;
-                this.failure = null;
+                this.installRecovery(active, basis, range, insert, proposal);
             }
             this.detachSettledInputs();
         });

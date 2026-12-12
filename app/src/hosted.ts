@@ -676,7 +676,7 @@ const { open, installDocument, retain, save, hostedHistoryBasis, publishDocument
 });
 async function refreshOpenSession() {
     const selected = doc, captured = sessionAudience();
-    if (!selected || !identity || selected.sessionId === expiredSessionId)
+    if (!selected || !identity || selected.sessionId === expiredSessionId || retiredStructureSessions.has(selected.sessionId))
         return;
     try {
         await requestJson("session/keepalive", { sessionId: selected.sessionId }, { policy: "currentDocument", signal: AbortSignal.timeout(10000) });
@@ -884,8 +884,8 @@ const structures = new HostedStructure(el("structure"), requestJson, {
             const selected = doc;
             retireStructureWriter(selected);
             retain();
-            source.pauseSession();
-            controls();
+            try { source.pauseSession(selected.sessionId); }
+            finally { controls(); }
         }
         await list();
         if (epoch !== requestEpoch)

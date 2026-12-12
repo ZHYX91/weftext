@@ -81,6 +81,9 @@ export class HostedEditor {
     private resource = "";
     private blocked = true;
     private paused = false;
+    // A paused editor keeps its old ID only until its local literal has
+    // settled. All remote uses of the session stop at the start of pause.
+    private get retiring(): boolean { return this.paused && !!this.sessionId; }
     private mode: ViewMode = "styled";
     private projection?: Projection;
     private deferredPaint = new DeferredPaint();
@@ -193,7 +196,7 @@ export class HostedEditor {
         // Check again before the workflow adopts another session. A new input
         // may have arrived while the target's reference was being qualified.
         const state = this.writing?.state;
-        if (state?.pending || state?.composing || state?.busy)
+        if (this.retiring || state?.pending || state?.composing || state?.busy)
             throw new UiError(uiMessage("writingState.inputPersistenceUnconfirmed"));
         this.personalInput.bindReference(resource, reference);
     }
@@ -236,12 +239,23 @@ export class HostedEditor {
             throw new UiError(uiMessage("hostedEditor.retainedSessionLimit"));
     }
     commands(insertQuery?: () => Promise<void>): EverydayCommand[] { return everydayWritingCommands(this.writing, !this.blocked && !this.paused && this.mode !== "read" && !this.composing, insertQuery); }
-    pauseSession(): void {
-        if (this.paused)
+    pauseSession(committedSession?: string): void {
+        if (this.paused && !this.sessionId)
             return;
-        // A delayed structure receipt can arrive without a preceding protect
-        // in this page. Never invalidate the visual recovery basis mid-input.
-        this.writing?.assertCloseReady();
+        if (committedSession !== undefined) {
+            if (!committedSession || this.sessionId !== committedSession)
+                throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
+            // Invalidate even in-flight previews before checking IME and
+            // surface leases. A subsequent flush retries detachment locally.
+            this.paused = true;
+            clearTimeout(this.timer);
+            this.generation++;
+            this.queries?.invalidate();
+        }
+        if (this.retiring)
+            this.writing?.settleRetiredInput(this.sessionId);
+        else
+            this.writing?.assertCloseReady();
         this.writing?.detachSettledInputs();
         clearTimeout(this.timer);
         this.generation++;
@@ -259,7 +273,7 @@ export class HostedEditor {
         setUiText(this.message, uiMessage("hostedEditor.structureSessionPaused"));
     }
     rebindResourceAlias(resource: string): void {
-        if (!this.editor || !this.paused)
+        if (!this.editor || !this.paused || this.retiring)
             throw new UiError(uiMessage("hostedEditor.aliasRebindRequiresPausedEditor"));
         this.personalInput.rebindAlias(this.editor, resource);
         this.resource = resource;
@@ -287,20 +301,23 @@ export class HostedEditor {
         this.blocked = value;
         this.paint(true);
     }
-    async flush(): Promise<void> { await this.writing?.settleForCommand(); }
+    async flush(): Promise<void> {
+        if (this.retiring) this.pauseSession();
+        else await this.writing?.settleForCommand();
+    }
     async historyBasis(settle = false): Promise<EmbeddedQueryBasis & { inputId: string }> {
         if (settle)
             await this.flush();
         const basis = { sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId };
-        if (!this.editor || !basis.sessionId)
+        if (!this.editor || this.paused || !basis.sessionId)
             throw new UiError(uiMessage("hostedEditor.bodySessionChangedNoRegistration"));
         await this.requests.request("editor/map", { sessionId: basis.sessionId, source: basis.source, serial: basis.serial }, { policy: "currentDocument" });
-        if (!this.editor || basis.inputId !== this.authorInputId || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
+        if (!this.editor || this.paused || basis.inputId !== this.authorInputId || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
             throw new UiError(uiMessage("hostedEditor.draftChangedDuringRead"));
         return basis;
     }
     applyHistorySource(value: string, basis: EmbeddedQueryBasis & { inputId?: string }): void {
-        if (!this.editor || basis.inputId !== this.authorInputId || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
+        if (!this.editor || this.paused || basis.inputId !== this.authorInputId || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
             throw new UiError(uiMessage("hostedEditor.recoveryNewInputRetained"));
         this.editor.applyPatches(basis.source, [{ from: 0, to: basis.source.length, expected: basis.source, insert: value }], undefined, "input.commit.result");
         this.schedule(0);
@@ -329,10 +346,10 @@ export class HostedEditor {
     async prepareQueryBasis(): Promise<EmbeddedQueryBasis> {
         await this.flush();
         const basis = { sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId };
-        if (!this.editor || this.blocked || this.mode === "read" || this.writing?.state.composing)
+        if (!this.editor || this.paused || this.blocked || this.mode === "read" || this.writing?.state.composing)
             throw new UiError(uiMessage("hostedEditor.savedDefinitionRequiresWritableBody"));
         await this.requests.request("editor/map", queryBasisWire(basis), { policy: "currentDocument" });
-        if (!sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis) || this.blocked || this.viewMode === "read")
+        if (!sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis) || this.paused || this.blocked || this.viewMode === "read")
             throw new UiError(uiMessage("hostedEditor.registrationBasisChangedCheckPlan"));
         return basis;
     }
@@ -381,6 +398,7 @@ export class HostedEditor {
                     },
                     refreshMap: basis => this.requests.request<unknown>("editor/map", basis, { policy: "currentDocument" }).then(value => decodeEditorMapResponse(value, basis.serial)),
                     basis: () => ({ sessionId: this.sessionId, source: editor.source, serial: editor.generation }),
+                    actionAvailable: () => this.editor === editor && !this.paused,
                     editable: () => this.editor === editor && !this.blocked && this.mode !== "read",
                     request: request => this.requestEdit(request), onError: this.error,
                     onPendingSource: () => { editor.markAuthorInput(); this.queries?.invalidate(); this.changed(); }, onApplied: () => this.schedule(50),
@@ -402,7 +420,7 @@ export class HostedEditor {
                             formSchema?: import("./data-panel").DataSchema;
                         }>("query/catalog", undefined, { policy: "scoped" })).formSchema ?? null,
                         basis: () => ({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }), mode: () => this.mode,
-                        editable: () => this.editor === editor && !this.blocked && this.mode !== "read" && !this.writing?.state.composing,
+                        editable: () => this.editor === editor && !this.paused && !this.blocked && this.mode !== "read" && !this.writing?.state.composing,
                         request: (path, body) => {
                             const routes: Record<string, string> = { "/api/query/embedded/discover": "query/embedded/discover", "/api/query/embedded/edit": "query/embedded/edit" };
                             if (!routes[path])
@@ -605,17 +623,20 @@ export class HostedEditor {
         await this.requests.request("editor/map", { sessionId: request.sessionId, source: request.source, serial: request.serial, sourceHash: request.sourceHash }, { policy: "currentDocument" });
         if (!current())
             throw new UiError(uiMessage("hostedEditor.registrationBasisChangedNoSend"));
-        return this.requests.request("editor/edit", request, { policy: "currentDocument" });
+        const result = await this.requests.request<import("./writing").WritingResult>("editor/edit", request, { policy: "currentDocument" });
+        if (!current())
+            throw new UiError(uiMessage("hostedEditor.draftOrSessionChanged"));
+        return result;
     }
     async applyQueryPatches(patches: SourcePatch[], basis: EmbeddedQueryBasis, event = "input.query.proposal"): Promise<void> {
-        if (!this.editor || this.blocked || this.mode === "read" || this.writing?.state.composing || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
+        if (!this.editor || this.paused || this.blocked || this.mode === "read" || this.writing?.state.composing || !sameQueryBasis({ sessionId: this.sessionId, source: this.value, serial: this.serial, inputId: this.authorInputId }, basis))
             throw new UiError(uiMessage("hostedEditor.queryProposalBasisChanged"));
         this.editor.applyPatches(basis.source, patches, undefined, event);
         this.schedule(0);
     }
     private async compile(): Promise<void> {
         const editor = this.editor, writing = this.writing;
-        if (!editor || !writing || !this.sessionId)
+        if (!editor || !writing || !this.sessionId || this.paused)
             return;
         const basis = { sessionId: this.sessionId, source: editor.source, serial: editor.generation, inputId: this.authorInputId }, generation = this.generation, syntaxBasis = editor.syntaxBasis();
         setUiText(this.message, uiMessage("hostedEditor.updatingDraftPreview"));
