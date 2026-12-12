@@ -1028,6 +1028,7 @@ async function prepareHostedNavigation(navigation?: HostedLinkNavigation) {
     return { captured, current, activation };
 }
 async function navigateReference(reference: string, navigation?: HostedLinkNavigation) {
+    const locationCurrent = source.captureLocation();
     const intent = await prepareHostedNavigation(navigation);
     if (!intent?.current()) return;
     const { captured, current, activation } = intent;
@@ -1097,7 +1098,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         if (!current())
             return;
         const result = await requestJson<HostedNodeFragmentResult>("navigation/fragment", { ...basis, reference }, { policy: "scoped" });
-        if (!current())
+        if (!current() || (currentTarget && !locationCurrent()))
             return;
         const origin = nodeFragmentOrigin(result, target.resource, reference, basis);
         if (!origin) {

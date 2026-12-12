@@ -1701,7 +1701,7 @@ function browseFolder(path: string | null): void {
     followDocument = false;
     selectedFolder = path;
     contentSelections.clear();
-    const saved = folderViews.get(normalize(path ?? inventory?.root ?? ""));
+    const saved = folderViews.get(folderViewKey(path ?? inventory?.root ?? ""));
     nodeQuery = saved?.query ?? "";
     saved?.selection.forEach(value => contentSelections.add(value));
     persistNodeBrowse();
@@ -1770,9 +1770,12 @@ async function previewNodes(entries: InventoryEntry[]): Promise<void> {
         });
     } finally { finishNativeActivity(); }
 }
+function folderViewKey(folder: string): string {
+    return JSON.stringify([nodeContext, normalize(folder)]);
+}
 function rememberNodeFolder(): void {
     if (renderedNodeFolder)
-        folderViews.set(normalize(renderedNodeFolder), { query: nodeQuery, scroll: nodesView.querySelector(".node-contents")?.scrollTop ?? 0, selection: [...contentSelections] });
+        folderViews.set(folderViewKey(renderedNodeFolder), { query: nodeQuery, scroll: nodesView.querySelector(".node-contents")?.scrollTop ?? 0, selection: [...contentSelections] });
 }
 function persistNodeBrowse(): void {
     if (!nodeContext) return;
@@ -1784,9 +1787,14 @@ function nodeFolderAvailable(path: unknown): path is string {
         || inventory.entries.some(entry => entry.kind === "directory" && normalize(entry.path) === normalize(path)));
 }
 function renderNodeBrowser(): void {
+    // Keep both the visible rows and their folder owner until the IME commits.
+    const existingFilter = nodesView.querySelector<HTMLInputElement>(".node-browser-filter:focus");
+    if (existingFilter && sidebarComposing) return;
     const context = inventory ? JSON.stringify([inventory.workspaceId ?? "ordinary", normalize(inventory.root)]) : "";
+    const keptFilter = context === nodeContext && inventory && existingFilter?.value === nodeQuery ? existingFilter : null;
     if (context !== nodeContext) {
         rememberNodeFolder();
+        renderedNodeFolder = "";
         nodeContext = context;
         followDocument = true; selectedFolder = null; nodeQuery = ""; contentSelections.clear();
         if (context) try {
@@ -1805,23 +1813,21 @@ function renderNodeBrowser(): void {
         if (normalize(folder) !== normalize(selectedFolder ?? "")) {
             rememberNodeFolder();
             selectedFolder = nodeFolderAvailable(folder) ? folder : inventory.root;
-            const saved = folderViews.get(normalize(selectedFolder));
-            nodeQuery = saved?.query ?? "";
+            const saved = folderViews.get(folderViewKey(selectedFolder));
+            nodeQuery = keptFilter?.value ?? saved?.query ?? "";
             contentSelections.clear(); saved?.selection.forEach(path => contentSelections.add(path));
         }
     }
     if (inventory && selectedFolder && !nodeFolderAvailable(selectedFolder)) {
         rememberNodeFolder();
         selectedFolder = inventory.root;
-        const saved = folderViews.get(normalize(selectedFolder));
-        nodeQuery = saved?.query ?? "";
+        const saved = folderViews.get(folderViewKey(selectedFolder));
+        nodeQuery = keptFilter?.value ?? saved?.query ?? "";
         contentSelections.clear(); saved?.selection.forEach(path => contentSelections.add(path));
         persistNodeBrowse();
         toast(uiMessage("shell.oldDirectoryScopeUnavailable"));
     }
     const folder = selectedFolder ?? inventory?.root ?? "";
-    const existingFilter = nodesView.querySelector<HTMLInputElement>(".node-browser-filter");
-    if (existingFilter?.matches(":focus") && sidebarComposing) return;
     if (renderedNodeInventory === inventory && renderedNodeFolder === folder && nodesView.dataset.follow === String(followDocument)) {
         if (renderedNodeQuery === nodeQuery) return;
         // A filter edit changes only the results. Detaching the input here
@@ -1837,13 +1843,6 @@ function renderNodeBrowser(): void {
             return;
         }
     }
-    const focused = document.activeElement === existingFilter;
-    const selection = focused ? [existingFilter?.selectionStart, existingFilter?.selectionEnd] : null;
-    // An inventory reread replaces the rows, but the same folder still owns
-    // the active filter and its native undo stack.
-    const keptFilter = focused && inventory && renderedNodeInventory?.root === inventory.root
-        && renderedNodeInventory.workspaceId === inventory.workspaceId && renderedNodeFolder === folder
-        && existingFilter?.value === nodeQuery ? existingFilter : null;
     nodeContents?.dispose(); nodeContents = undefined;
     renderedNodeInventory = inventory; renderedNodeFolder = folder; renderedNodeQuery = nodeQuery;
     nodesView.dataset.follow = String(followDocument);
@@ -1873,7 +1872,7 @@ function renderNodeBrowser(): void {
     setUiAttr(path, "title", folder);
     if (keptFilter) {
         nodesView.insertBefore(path, keptFilter);
-        renderNodeContents(nodesView, folder, folderViews.get(normalize(folder))?.scroll ?? 0);
+        renderNodeContents(nodesView, folder, folderViews.get(folderViewKey(folder))?.scroll ?? 0);
         return;
     }
     const filter = el("input", "node-browser-filter");
@@ -1889,8 +1888,7 @@ function renderNodeBrowser(): void {
         else renderNodeBrowser();
     });
     nodesView.append(path, filter);
-    renderNodeContents(nodesView, folder, folderViews.get(normalize(folder))?.scroll ?? 0);
-    if (focused) { filter.focus(); if (selection) filter.setSelectionRange(selection[0] ?? 0, selection[1] ?? 0); }
+    renderNodeContents(nodesView, folder, folderViews.get(folderViewKey(folder))?.scroll ?? 0);
 }
 async function openInventoryResource(root: string, folder: string, path: string): Promise<{ descriptor: import("./media-viewer").MediaResource; read(): Promise<Blob>; open(): Promise<void> }> {
     const resource = await inventoryResource(root, folder, path);

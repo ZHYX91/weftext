@@ -35,7 +35,7 @@ try {
     await server.listen();
     browser = await chromium.launch({executablePath:process.env.WEFTEXT_BROWSER_EXECUTABLE,headless:true});
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, linkMode, pdf, visualCaret = false, menu = false} = {}) {
+    async function fixture({targetDraft, mismatchRelease = false, properties = false, tree = false, linkMode, pdf, visualCaret = false, menu = false, folders = false} = {}) {
         const page = await browser.newPage({locale:'zh-CN',viewport:{width:tree ? 480 : 1100,height:760}});
         page.setDefaultTimeout(10000);
         await page.addInitScript(mode => {
@@ -82,6 +82,13 @@ try {
         if (tree) for (const name of ['中文','其他']) inventory.entries.push({
             path:'/fixture/'+name, relativePath:name, parentPath:'/fixture', name, kind:'directory', identityStatus:'ordinary',
         });
+        if (folders) for (const name of ['A','B']) {
+            const folder = '/fixture/'+name;
+            inventory.entries.push(
+                {path:folder,relativePath:name,parentPath:inventory.root,name,kind:'directory',identityStatus:'ordinary'},
+                {path:folder+'/now中',relativePath:name+'/now中',parentPath:folder,name:'now中',kind:'directory',identityStatus:'ordinary'},
+            );
+        }
         const fieldFor = name => ({id:`fixture/property-${name.toLowerCase()}`,key:`Property ${name}`,shape:{kind:'scalar',semantic:'text'},nullable:false});
         const propertyFields = ['A','B'].map(fieldFor);
         const schema = {
@@ -209,21 +216,25 @@ try {
     }
 
     // A newer sidebar edit owns the filter and keyboard, but not the pending tab.
-    for (const nodes of [false, true]) {
-        const f = await fixture({tree:true});
+    for (const view of ['files','nodes','follow']) {
+        const nodes = view!=='files', folders = view==='follow';
+        const f = await fixture({tree:true,folders});
         const {page} = f;
         await page.setViewportSize({width:1280,height:760});
         const editor = page.locator('.mode-source .cm-content');
         const tab = name => page.locator('.document-tab').filter({hasText:name+'.typ'}).click();
         const search = page.locator(nodes ? '.node-browser-filter' : '#library-search');
+        const marker = page.locator('.node-contents [data-entry-path$="/now中"]');
         await page.locator('.tree-row').filter({hasText:'B.typ'}).click();
         await editor.filter({hasText:'Document B.'}).waitFor();
         if (nodes) await page.locator('[data-dock-tab="nodes"]').click();
         else await search.fill('old');
         for (const composing of [false,true]) {
             await tab('A'); await f.idle();
-            assert.equal(await search.inputValue(),'');
+            if (folders) assert.equal(await marker.getAttribute('data-entry-path'),'/fixture/A/now中');
+            assert.equal(await search.inputValue(),folders && composing ? 'now' : '');
             assert.ok(await editor.evaluate(el=>document.activeElement===el));
+            if (folders && composing) await search.clear();
             const gate = f.hold(({path,body})=>composing ? path==='/api/library/open' : path==='/api/open' && body.sessionId?.startsWith('B-'));
             await tab('B'); await gate.entered.promise;
             await search.focus();
@@ -235,16 +246,41 @@ try {
             await editor.filter({hasText:'Document B.'}).waitFor();
             assert.equal(await search.inputValue(),composing?'zhong':'now');
             assert.ok(await search.evaluate((el,first)=>el===first && document.activeElement===el,original));
+            if (folders && composing) assert.equal(await marker.getAttribute('data-entry-path'),'/fixture/A/now中');
             if (composing) await ime.send('Input.insertText',{text:'中'});
             await ime.detach();
+            if (folders) assert.equal(await marker.getAttribute('data-entry-path'),'/fixture/B/now中');
+            assert.ok(await search.evaluate((el,first)=>el===first && document.activeElement===el,original));
             await page.keyboard.press('ArrowLeft');
             await page.keyboard.press('ArrowRight');
             await page.keyboard.type('x');
             assert.equal(await search.inputValue(),composing?'中x':'nowx');
+            if (folders) assert.equal(await marker.count(),0);
             assert.equal(await editor.innerText(),'Document B.');
             await page.keyboard.press('Control+z');
             assert.equal(await search.inputValue(),composing?'中':'now');
+            if (folders) assert.equal(await marker.getAttribute('data-entry-path'),'/fixture/B/now中');
             await page.keyboard.press('Control+z');
+            assert.equal(await search.inputValue(),'');
+        }
+        if (folders) {
+            // Reopening the same path can resolve to a different library.
+            await page.locator('[data-dock-tab="files"]').click();
+            await page.locator('.library-button').click();
+            const path = page.locator('dialog .text-input');
+            await path.fill('/fixture');
+            const gate = f.hold(r=>r.path==='/api/library/open');
+            await path.press('Enter');
+            const {value} = await gate.entered.promise;
+            value.workspaceId = 'replacement';
+            await page.locator('[data-dock-tab="nodes"]').click();
+            await search.fill('private filter');
+            const old = await search.elementHandle();
+            gate.release.resolve(); await f.idle();
+            assert.ok(await old.evaluate(el=>!el.isConnected));
+            if (!await search.isVisible()) await page.locator('[data-dock-tab="nodes"]').click();
+            assert.equal(await search.inputValue(),'');
+            await search.press('Control+z');
             assert.equal(await search.inputValue(),'');
         }
         await f.finish();

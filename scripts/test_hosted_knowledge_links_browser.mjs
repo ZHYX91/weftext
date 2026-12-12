@@ -837,6 +837,37 @@ async function checkOverlayLocation(target) {
   const {origin} = (await (await located).json()).fragment;
   await target.locator('#node-navigation').filter({hasText:'唯一定位标签'}).waitFor();
   await assertPlain(origin,'同篇标题');
+  await target.setViewportSize(wide);
+  await showStyled('同篇标题');
+  const staleFragment = held('**/api/hosted/navigation/fragment');
+  await target.route(staleFragment.pattern, staleFragment.handler);
+  await target.locator(`#source .hosted-flow a[title="${fragment}"]`).click();
+  await staleFragment.observed;
+  await editor.press('ControlOrMeta+End');
+  const moved = await editorState(target);
+  await release(staleFragment,target);
+  await target.locator('#node-navigation [role=status]').waitFor({state:'detached'});
+  assert.deepEqual(await editorState(target), moved);
+  await readLinks(target);
+  const filter = panel(target).locator('.knowledge-link-filter input');
+  for (const destination of [editor,filter]) {
+    const staleHeading = held('**/api/hosted/me');
+    await target.route(staleHeading.pattern,staleHeading.handler);
+    await jump('窄窗定位');
+    await staleHeading.observed;
+    if (destination === editor) await editor.press('ArrowLeft');
+    else await filter.fill('新筛选');
+    const selection = await editorState(target);
+    await release(staleHeading,target);
+    await panel(target).getByRole('button',{name:'读取链接与潜在提及',exact:true,disabled:false}).waitFor();
+    assert.deepEqual(await editorState(target),selection);
+    assert.ok(await destination.evaluate(element => element === document.activeElement));
+    assert.ok(await target.locator('#source .hosted-editor-body.mode-styled').isVisible());
+  }
+  await filter.fill('');
+  await close.click();
+  await target.setViewportSize({width:375,height:740});
+  await passed('Late same-note fragment and heading replies respect a newer caret and filter focus');
   await workspaceMode(target, 'V05 阅读');
   const rendered = await readLinks(target);
   const key = rendered.headingStructure.items.find(item => item.text === '生成定位').key;

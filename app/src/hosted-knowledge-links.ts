@@ -319,7 +319,8 @@ export class HostedKnowledgeLinks {
             this.message.scrollIntoView({ block: "nearest" });
         };
         try {
-            if (!await this.panelAudience() || !current()) return;
+            const originCurrent = this.owner.captureLocation();
+            if (!await this.panelAudience() || !current() || !originCurrent()) return;
             await this.owner.navigate(reference, { current, failed, opened: () => {
                 // Installation itself can dismiss the narrow overlay. Follow-up
                 // selection belongs only to the resulting document and panel.
@@ -462,8 +463,9 @@ export class HostedKnowledgeLinks {
         headingSection.dataset.knowledgeView = "headings";
         headingSection.append(ui("summary", "", uiMessage("heading.readOnlyStructure")));
         this.headings.render(headingSection, profile.headingStructure, heading => {
+            const locationCurrent = this.owner.captureLocation();
             void this.run(async () => {
-                if (!await this.panelAudience() || this.composing || !headingSection.isConnected || !headingSection.open || headingSection.closest("[hidden],[inert]"))
+                if (!await this.panelAudience() || !locationCurrent() || this.composing || !headingSection.isConnected || !headingSection.open || headingSection.closest("[hidden],[inert]"))
                     return;
                 if (heading.range)
                     this.owner.select(heading.range.utf16From, heading.range.utf16To);
