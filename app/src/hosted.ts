@@ -883,9 +883,13 @@ const structures = new HostedStructure(el("structure"), requestJson, {
             // lookup). Fence old I/O even if the visual writer cannot detach.
             const selected = doc;
             retireStructureWriter(selected);
-            retain();
             try { source.pauseSession(selected.sessionId); }
-            finally { controls(); }
+            finally {
+                // The old writer must stop even if storing the draft fails.
+                // Keep the local proposal when IME has delayed detachment.
+                controls();
+                retain();
+            }
         }
         await list();
         if (epoch !== requestEpoch)

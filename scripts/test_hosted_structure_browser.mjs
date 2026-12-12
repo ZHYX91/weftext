@@ -116,8 +116,26 @@ async function lateCommittedRename() {
   const pending = (await cache('draft', 'Renamed')).source;
   assert.equal(pending, original + marker);
   await api('close', { sessionId: oldSession });
-  await release(gate);
-  await page.waitForFunction(() => [...document.querySelectorAll('#structure button')].some(b => b.textContent === '查询原结构操作' && !b.disabled));
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    window.failedDraftWrites = 0;
+    window.restoreDraftWrites = () => { Storage.prototype.setItem = write; };
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('weftext-hosted-draft:')) {
+        window.failedDraftWrites++;
+        throw new DOMException('Draft quota exhausted', 'QuotaExceededError');
+      }
+      return write.call(this, key, value);
+    };
+  });
+  try {
+    await release(gate);
+    await page.waitForFunction(() => [...document.querySelectorAll('#structure button')].some(b => b.textContent === '查询原结构操作' && !b.disabled));
+    assert.ok(await page.evaluate(() => window.failedDraftWrites > 0));
+    assert.match(await page.locator('#structure').innerText(), /Draft quota exhausted/);
+  } finally {
+    await page.evaluate(() => window.restoreDraftWrites());
+  }
   const stale = [];
   const observe = request => {
     const action = new URL(request.url()).pathname;
