@@ -984,8 +984,9 @@ function nodeNavigationMessage(reference: string, message: UiText, onlyOpen = fa
 async function navigateResource(reference: string, navigation?: HostedLinkNavigation) {
     const epoch = authorizationEpoch, activation = panelActivation.signal, original = doc;
     if (doc) {
+        const inputCurrent = source.captureNavigationInput();
         await source.flush();
-        if (epoch !== authorizationEpoch || original !== doc || activation.aborted || navigation && !navigation.current())
+        if (!inputCurrent() || epoch !== authorizationEpoch || original !== doc || activation.aborted || navigation && !navigation.current())
             return;
         retain();
     }
@@ -997,7 +998,8 @@ async function prepareHostedNavigation(navigation?: HostedLinkNavigation) {
     if (busy)
         throw new UiError(uiMessage("hostedShell.operationCheckingKeepLinkDraft"));
     const epoch = requestEpoch, action = actionVersion, activation = panelActivation.signal;
-    const active = () => !activation.aborted && epoch === requestEpoch && action === actionVersion && !busy
+    const inputCurrent = source.captureNavigationInput();
+    const active = () => inputCurrent() && !activation.aborted && epoch === requestEpoch && action === actionVersion && !busy
         && (!navigation || navigation.current());
     try { await source.flush(); }
     catch (error) { if (active()) throw error; return; }

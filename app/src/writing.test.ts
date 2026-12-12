@@ -591,6 +591,35 @@ test("blur captures a pointer-only caret and ignores a delayed select on the ret
   } finally { controller.dispose(); fixture.restore(); }
 });
 
+test("a retiring paragraph writer uses only the final proven caret, including a move after command preparation starts", async () => {
+  for (const [from, to, expected] of [[0, 1, "甲"], [1, 2, "乙"], [3, 3, null], [4, 4, ""]] as const) {
+    let complete!: (value: WritingResult) => void;
+    const fixture = textareaFixture(), { editor, controller } = harness("甲乙", () => new Promise(resolve => { complete = resolve; }));
+    try {
+      const input = fixture.input(); controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+      input.type("甲乙\n\n");
+      const writing = controller.flush();
+      input.setSelectionRange(0, 1); input.dispatchEvent(new Event("select"));
+      const command = controller.prepareCommand();
+      input.setSelectionRange(from, to); // A collapsed move can arrive without a select event.
+      const reply = result("甲乙", 2, 2, "\n\n");
+      reply.map = map(reply.source, 0, 2, "甲乙");
+      complete(reply); await writing;
+      assert.equal(editor.source, "甲乙\n\n"); assert.equal(controller.activeRange, null);
+      if (expected === null) {
+        const error = { message: uiTextValue(message("writingState.selectionSourceUnproven")) };
+        await assert.rejects(command, error);
+        assert.throws(() => controller.insertionPoint(), error);
+        assert.throws(() => controller.selectionRange({ allowCaret: true }), error);
+      } else {
+        await command;
+        assert.equal(controller.selectionRange({ allowCaret: true }).raw, expected);
+        assert.deepEqual(editor.selection, { from, to });
+      }
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
 test("a slow write cannot substitute the native default caret for a later unmappable visual caret", async () => {
   const raw = "甲\r\n\r\n乙", text = "甲\n\n乙", next = raw + "新";
   let complete!: (value: WritingResult) => void;

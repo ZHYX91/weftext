@@ -348,6 +348,59 @@ try{
     }
     pass('The new paragraph slot and the preceding literal end keep distinct link positions at the same source offset.');
   }
+  {
+    const before=draftA+'\n\n= 回写定位\n\n甲乙', start=before.lastIndexOf('甲乙');
+    await sourceElement().press('Control+End');await page.keyboard.insertText(before.slice(draftA.length));
+    await expectSource(before);await viewMode('可视编辑');
+    const panel=await ribbonTab('插入');
+    const input=page.locator('.mode-write textarea.literal-input[data-source-from="'+start+'"]');
+    assert.equal(await input.inputValue(),'甲乙');
+    let release,held;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const hold=async route=>{
+      if(route.request().postDataJSON().intent.kind!=='replaceLiteral')return route.continue();
+      held=await route.fetch();
+      await gate;
+      await route.fulfill({response:held});
+    };
+    await page.route('**/api/edit',hold);
+    try{
+      await input.press('Control+End');
+      await input.press('Enter');
+      await until(()=>held);
+      assert.equal(held.status(),200);
+      const native=await held.json();
+      assert.equal(await input.inputValue(),'甲乙\n\n');
+      assert.equal(native.source,before+'\n\n');
+      assert.deepEqual(native.selection,{from:start+4,to:start+4});
+      const survivors=native.map.literalRegions.filter(r=>r.range.utf16From===start);
+      assert.deepEqual(survivors.map(r=>r.text),['甲乙']);
+      await input.press('Control+Home');
+      await input.press('Shift+ArrowRight');
+      assert.deepEqual(await input.evaluate(node=>[node.selectionStart,node.selectionEnd]),[0,1]);
+      await click('链接',panel);
+      assert.equal(await linkDialog.count(),0);
+    }finally{release();}
+    await linkDialog.waitFor();
+    await page.unroute('**/api/edit',hold);
+    assert.equal(await display.inputValue(),'甲');
+    await linkDialog.locator('select.link-targets').selectOption(b.path);
+    const linked=page.waitForResponse(r=>r.url().endsWith('/api/edit')&&r.request().postDataJSON().intent.kind==='setLink');
+    await click('插入',linkDialog);
+    const reply=await linked, {intent}=reply.request().postDataJSON();
+    assert.equal(reply.status(),200);
+    assert.equal(intent.range.raw,'甲');
+    assert.equal(intent.range.utf16From,start);
+    const expected=before.slice(0,start)+'#link("../TEST-B/TEST-B.typ")[甲]乙\n\n';
+    assert.equal((await reply.json()).source,expected);
+    await viewMode('源码');await expectSource(expected);
+    await sourceElement().focus();
+    await page.keyboard.press('Control+z');await expectSource(before+'\n\n');
+    await page.keyboard.press('Control+z');await expectSource(before);
+    await page.keyboard.press('Control+z');await expectSource(draftA);
+    assert.equal(await readOwnedFile(a.path),originalA);
+    pass('A delayed paragraph break preserves the selected text when its visual input retires. Undo separates the link and break.');
+  }
   async function visualLabel(input,replace,text){
     const panel=await ribbonTab('插入');
     await input.press('Control+Home');

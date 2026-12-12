@@ -1275,19 +1275,32 @@ export class WritingController {
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
-                let selected = result.selection, selectionUnproven = false;
-                if (next.length === 1) {
-                    // Selection can move while the native request is running without a
-                    // text input event. Use that latest selection only when it still
-                    // addresses the submitted text; newer text will get its own reply.
-                    this.syncLiteralSelection();
-                    const acceptedCaret = active.text === submitted ? active.selection : caret;
-                    const from = literalSourceOffset(next[0].range.raw, submitted, acceptedCaret.from), to = literalSourceOffset(next[0].range.raw, submitted, acceptedCaret.to);
-                    if (from != null && to != null)
-                        selected = { from: next[0].range.utf16From + from, to: next[0].range.utf16From + to };
-                    else
-                        selectionUnproven = true;
+                // The caret can move without an input event while the request is in flight.
+                this.syncLiteralSelection();
+                const acceptedCaret = active.text === submitted ? active.selection : caret;
+                // Enter at the end of a paragraph leaves its trailing break outside
+                // the new literal. Only the exact surviving prefix can own a selection.
+                const candidates = !next.length && active.region.role === "body" && submitted.endsWith("\n\n")
+                    ? result.map.literalRegions.filter(region => region.range.writable && region.role === "body"
+                        && region.range.utf16From === from && region.range.utf16To < end
+                        && region.text + result.source.slice(region.range.utf16To, end).replaceAll("\r\n", "\n") === submitted
+                        && /^\n{2,}$/.test(submitted.slice(region.text.length)))
+                    : next;
+                let selected = result.selection, selectionUnproven = true;
+                if (candidates.length === 1) {
+                    const { range, text } = candidates[0];
+                    const start = literalSourceOffset(range.raw, text, acceptedCaret.from), stop = literalSourceOffset(range.raw, text, acceptedCaret.to);
+                    if (start != null && stop != null) {
+                        selected = { from: range.utf16From + start, to: range.utf16From + stop };
+                        selectionUnproven = false;
+                    }
                 }
+                const slot = result.map.bodyInsertion;
+                if (!next.length && (active.append || active.region.role === "body")
+                    && acceptedCaret.from === submitted.length && acceptedCaret.to === submitted.length
+                    && selected.from === end && selected.to === end && slot?.writable
+                    && slot.utf16From === end && slot.utf16To === end && exactWritingRange(result.source, slot))
+                    selectionUnproven = false;
                 this.apply(basis, result, active.compositionCommit ? "input.compose" : "input.type", active.compositionCommit, selected, personalText);
                 this.selectionUnproven = selectionUnproven;
                 if (personalText)
@@ -1314,7 +1327,7 @@ export class WritingController {
                             if (binding.input === active.input)
                                 binding.valid = false;
                         if (typeof document !== "undefined" && document.activeElement === active.input)
-                            this.focusSelection = true;
+                            this.focusSelection = !selectionUnproven;
                         active.input.readOnly = true;
                         active.input.blur();
                     }

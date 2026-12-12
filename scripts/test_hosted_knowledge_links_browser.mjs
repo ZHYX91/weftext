@@ -452,6 +452,75 @@ async function checkComposingLayout(target) {
   await target.locator('.hosted-inspector-header button').click();
   await passed('Logout clears an unfinished composition without restoring its panel. V04 accepts final Chinese input across resize as one undoable edit');
 }
+async function checkVisualNavigation(target) {
+  const original = (await editorState(target)).source;
+  const paragraph = target.getByRole('textbox',{name:'编辑段落文字',exact:true}).first();
+  const link = target.locator(`#source .hosted-flow a[title="${fixture.refs.Other}#%E7%AB%A0"] + button`).first();
+  const holdWrite = async text => {
+    const edit = held('**/api/hosted/editor/edit');
+    await target.route(edit.pattern,edit.handler);
+    await paragraph.press('ControlOrMeta+End');
+    await target.keyboard.insertText(text);
+    assert.ok((await edit.observed).body.source.includes(text));
+    return edit;
+  };
+  await sourceIdle(target);
+  await workspaceMode(target,'V04 可视写作');
+  for (const kind of ['正文','查询']) {
+    const trigger = kind === '正文' ? link : await queryOpenButton(target);
+    const text = kind + '待回写';
+    const edit = await holdWrite(text);
+    const requests = [];
+    const record = request => {
+      if (/\/api\/hosted\/(navigation\/resolve|open)$/.test(request.url())) requests.push(new URL(request.url()).pathname);
+    };
+    target.on('request',record);
+    await trigger.click();
+    if (kind === '正文') assert.ok(await paragraph.evaluate(el => el === document.activeElement));
+    else await paragraph.press('ControlOrMeta+End');
+    await target.keyboard.insertText('继续输入');
+    const continued = response(target,r => r.url().endsWith('/api/hosted/editor/edit') && r.request().postDataJSON()?.source.includes(text));
+    await release(edit,target);
+    const updated = (await (await continued).json()).source;
+    assert.ok(updated.includes(text + '继续输入'));
+    await waitSource(updated,'Shared',target);
+    await sourceIdle(target);
+    target.off('request',record);
+    assert.deepEqual(requests,[]);
+    assert.equal(await target.locator('#title').textContent(),'Shared');
+  }
+  await target.locator('.hosted-inspector-header button').click();
+  const next = await holdWrite('正常跳转');
+  const resolving = held('**/api/hosted/navigation/resolve',{before:true});
+  await target.route(resolving.pattern,resolving.handler);
+  const rendered = response(target,r => r.url().endsWith('/api/hosted/editor/render') && r.status() === 200 &&
+    r.request().postDataJSON()?.source.includes('正常跳转'));
+  await link.click();
+  await release(next,target);
+  await resolving.observed;
+  assert.ok((await (await rendered).json()).ok);
+  await release(resolving,target);
+  await target.locator('#node-navigation').filter({hasText:'唯一定位标签'}).waitFor();
+  assert.equal(await target.locator('#title').textContent(),'Other');
+  await sourceIdle(target);
+  await author('Shared',target);
+  assert.ok((await editorState(target)).source.includes('正文待回写继续输入查询待回写继续输入正常跳转'));
+  for (let i=0;i<5;i++) await target.locator('#source .cm-content').press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  assert.equal(await savedSource('Shared'),fixture.sources.Shared);
+  await passed('V04 link and query jumps yield to later typing during a pending write. Its own writeback still permits a fresh jump with Undo retained');
+}
+async function queryOpenButton(target) {
+  await workspaceCommand(target,'knowledge','查询');
+  await target.getByLabel('查询对象 Secret',{exact:true}).check();
+  await target.getByLabel('托管完整查询计划（JSON）',{exact:true}).fill(JSON.stringify({select:[{name:'label',expr:'"test"'}]}));
+  const queried = response(target,r => r.url().endsWith('/api/hosted/query'));
+  await click('运行托管高级查询',target);
+  const rows = (await (await queried).json()).result.rows;
+  const index = rows.findIndex(row => row.resource === 'Secret' && row.canOpen);
+  assert.ok(index >= 0);
+  return target.getByRole('table',{name:'托管高级查询冻结结果'}).locator('tr').nth(index+1).getByRole('button',{name:'打开获权正文',exact:true});
+}
 async function checkBodyNavigation(target) {
   const wide = target.viewportSize(), editor = target.locator('#source .cm-content');
   const original = (await editorState(target)).source;
@@ -467,15 +536,7 @@ async function checkBodyNavigation(target) {
     await checkRetiredNavigation(target,step,() => go(address));
     await target.locator('.hosted-inspector-header button').click();
   }
-  await workspaceCommand(target,'knowledge','查询');
-  await target.getByLabel('查询对象 Secret',{exact:true}).check();
-  await target.getByLabel('托管完整查询计划（JSON）',{exact:true}).fill(JSON.stringify({select:[{name:'label',expr:'"test"'}]}));
-  const queried = response(target,r => r.url().endsWith('/api/hosted/query'));
-  await click('运行托管高级查询',target);
-  const rows = (await (await queried).json()).result.rows;
-  const index = rows.findIndex(row => row.resource === 'Secret' && row.canOpen);
-  assert.ok(index >= 0);
-  const queryOpen = target.getByRole('table',{name:'托管高级查询冻结结果'}).locator('tr').nth(index+1).getByRole('button',{name:'打开获权正文',exact:true});
+  const queryOpen = await queryOpenButton(target);
   await checkRetiredNavigation(target,'open',() => queryOpen.click());
   await target.locator('.hosted-inspector-header button').click();
   await passed('Reading links and query rows yield to a newer inspector during resolution, opening and fragment location, releasing every temporary session');
@@ -958,6 +1019,7 @@ async function checkSearchPreview(target) {
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
   await checkComposingLayout(target);
+  await checkVisualNavigation(target);
   await checkBodyNavigation(target);
   await checkSourceLocation(target);
   await checkRelationNavigation(target);

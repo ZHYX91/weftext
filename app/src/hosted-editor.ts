@@ -172,6 +172,12 @@ export class HostedEditor {
         from: number;
         to: number;
     } | undefined { return this.editor?.selection; }
+    captureNavigationInput(): () => boolean {
+        // Settling a pending edit can change the source and serial. Only a
+        // subsequent author edit changes the writer's input revision.
+        const writing = this.writing, revision = writing?.inputRevision, sessionId = this.sessionId;
+        return () => this.writing === writing && this.sessionId === sessionId && writing?.inputRevision === revision && !this.composing;
+    }
     captureLocation(): () => boolean {
         const editor = this.editor, selection = editor?.view.state.selection;
         const focus = this.queryHost?.focusRevision?.(), restore = this.restoredView;
