@@ -22,6 +22,7 @@ export class LocalCaptureWorkspace {
   private closing = false;
   private closeAttempt = 0;
   private generation = 0;
+  private listRequest = 0;
   private deviceId?: string;
   private releaseParticipant?: () => void;
   private readonly core: CapturePersistence;
@@ -79,19 +80,20 @@ export class LocalCaptureWorkspace {
     if(this.live && this.surface) { this.releaseParticipant = this.surface.register("capture", this.participant); this.surface.markReady(); }
   }
   async refreshDrafts(): Promise<void> {
-    const generation = this.generation;
+    const generation = this.generation, request = ++this.listRequest;
     const records = await this.ports.request<CaptureDraftRecord[]>("/api/capture/draft/list", {});
-    if(!this.live || generation !== this.generation)return;
-    const options = records.map(record => {
-      const option = ui("option"); option.value = record.draftId;
-      // Actual root and opaque draft ID, never translated author content.
-      const labelRoot=record.target?.rootHint,marker=record.draftId.slice(0,8);
-      setUiText(option, () => `${uiTextValue(message("capture.retainedDraft"))} · ${labelRoot ?? uiTextValue(message("capture.unselectedTarget"))} · ${marker}`);
-      return option;
-    });
+    if(!this.live || generation !== this.generation || request !== this.listRequest)return;
+    // A target can be confirmed while this list snapshot is in flight.
+    const current = this.mounted?.session.controller.state.draft;
+    if(current) {
+      const index = records.findIndex(record => record.draftId === current.draftId);
+      if(index < 0) records.push(current);
+      else if(records[index].revision < current.revision) records[index] = current;
+    }
+    const selected = this.drafts.value;
+    const options = records.map(record => this.draftOption(record));
     replaceUiChildren(this.drafts, ...options);
-    const current = this.mounted?.session.controller.state.draft.draftId;
-    if(current)this.drafts.value = current;
+    if(current)this.drafts.value = options.some(option => option.value === selected) ? selected : current.draftId;
   }
   private async currentDevice(): Promise<string> {
     const device = await this.ports.request<{ id: string; isCurrent: boolean }>("/api/capture/identity", {});
@@ -106,16 +108,17 @@ export class LocalCaptureWorkspace {
     const bytes = new TextEncoder().encode(JSON.stringify(this.emptyCreate(value)));
     return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(byte => byte.toString(16).padStart(2,"0")).join("");
   }
-  private reflectCurrentDraft(): void {
-    const record = this.mounted?.session.controller.state.draft;
-    if(!record)return;
-    if(![...this.drafts.options].some(option => option.value === record.draftId)) {
-      const option = ui("option"); option.value = record.draftId;
-      const labelRoot=record.target?.rootHint,marker=record.draftId.slice(0,8);
-      setUiText(option, () => `${uiTextValue(message("capture.retainedDraft"))} · ${labelRoot ?? uiTextValue(message("capture.unselectedTarget"))} · ${marker}`);
-      this.drafts.append(option);
-    }
-    this.drafts.value = record.draftId;
+  private draftOption(record: CaptureDraftRecord, option = ui("option")): HTMLOptionElement {
+    option.value = record.draftId;
+    // Actual root and opaque draft ID, never translated author content.
+    const labelRoot=record.target?.rootHint,marker=record.draftId.slice(0,8);
+    setUiText(option, () => `${uiTextValue(message("capture.retainedDraft"))} · ${labelRoot ?? uiTextValue(message("capture.unselectedTarget"))} · ${marker}`);
+    return option;
+  }
+  private reflectCurrentDraft(record: CaptureDraftRecord): void {
+    const existing = [...this.drafts.options].find(option => option.value === record.draftId);
+    const option = this.draftOption(record, existing);
+    if(!existing)this.drafts.append(option);
   }
   private pendingNew(deviceId: string): NewDraftPointer | undefined {
     const raw = this.ports.options?.pointerStorage?.getItem(newDraftPointerKey);
@@ -194,8 +197,16 @@ export class LocalCaptureWorkspace {
     const container = this.host.ownerDocument.createElement("section");
     let next: MountedLocalCapture | undefined;
     let ownerNative: NativeCapture | undefined;
+    let reflectedRoot: string | undefined;
     try {
-      next = await this.mount(container, { ...this.ports, options: { ...this.ports.options, ...(draftId ? { draftId, pointerStorage: undefined } : {}) },
+      next = await this.mount(container, { ...this.ports, options: { ...this.ports.options, ...(draftId ? { draftId, pointerStorage: undefined } : {}),
+        changed: state => {
+          if(this.live && next && next === this.mounted && reflectedRoot !== state.draft.target?.rootHint) {
+            reflectedRoot = state.draft.target?.rootHint;
+            this.reflectCurrentDraft(state.draft);
+          }
+          this.ports.options?.changed?.(state);
+        } },
         deliverCommitted: this.surface ? original => { if(!ownerNative)throw new UiError(message("capture.pending")); return ownerNative.open(original); } : this.ports.deliverCommitted,
         requestClose: this.surface ? () => { if(!ownerNative)throw new UiError(message("desktop.unsavedClose")); return ownerNative.requestClose(); } : this.ports.requestClose });
       if(!this.live)throw new UiError(message("desktop.unsavedClose"));
@@ -206,8 +217,11 @@ export class LocalCaptureWorkspace {
       this.generation++; this.mounted = next;
       this.native = ownerNative;
       replaceUiChildren(this.host, container);
-      this.reflectCurrentDraft();
-      this.ports.options?.pointerStorage?.setItem(captureDraftPointerKey, next.session.controller.state.draft.draftId);
+      const current = next.session.controller.state.draft;
+      reflectedRoot = current.target?.rootHint;
+      this.reflectCurrentDraft(current);
+      this.drafts.value = current.draftId;
+      this.ports.options?.pointerStorage?.setItem(captureDraftPointerKey, current.draftId);
     } catch(error) { if(next !== this.mounted) { ownerNative?.dispose(); next?.dispose(); } throw error; }
   }
   dispose(): void {

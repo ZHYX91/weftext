@@ -13,8 +13,11 @@ import { thawNativeApi } from "./native-api-gate";
 
 function held<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>(accept=>{resolve=accept;});return{promise,resolve}; }
 class Node {
-  nodeType=1; childNodes:Node[]=[]; dataset:Record<string,string>={}; textContent=""; value=""; className=""; inert=false; isConnected=true; readOnly=false;disabled=false;type="text";id="";selectionStart=0;selectionEnd=0;
+  nodeType=1; childNodes:Node[]=[]; dataset:Record<string,string>={}; value=""; className=""; inert=false; isConnected=true; readOnly=false;disabled=false;type="text";id="";selectionStart=0;selectionEnd=0;
   constructor(readonly ownerDocument:Doc){}
+  private text="";
+  get textContent():string{return this.text+this.childNodes.map(child=>child.textContent).join("");}
+  set textContent(value:string){this.text=value;this.childNodes=[];}
   get options(){return this.childNodes;}
   get firstChild(){return this.childNodes[0]??null;}
   appendChild(node:Node){this.childNodes.push(node);return node;}
@@ -50,12 +53,17 @@ async function fixture(run:(f:Awaited<ReturnType<typeof setup>>)=>Promise<void>)
     let browserFailures=0,identityOverride:unknown;
     let deviceId:string=device,failBrowserWrites=false,failNewPointer=false,failInput=false,failCreate=false,loseCreateReply=false,failLookup=false,failMount=false,createWait:ReturnType<typeof held<void>>|undefined,inputWait:ReturnType<typeof held<void>>|undefined,flushWaits:ReturnType<typeof held<void>>[]=[],failPointer=false;
     const createEntered=held<void>();
+    const listWaits:ReturnType<typeof held<void>>[]=[];
     const make=(id:string,mutationId=crypto.randomUUID(),input=emptyCaptureInput()):CaptureDraftRecord=>({version:2,draftId:id,revision:1,inputRevision:1,inputCut:"full",lastMutation:{kind:"create",mutationId,fingerprint:"a".repeat(64),resultingRevision:1},currentInput:clone(input),target:null,pending:null});
     const original=make(a);original.currentInput.body=captureText("A original\r\n你");data.set(a,original);storage.set(captureDraftPointerKey,a);
     const request:CaptureTransport=async<T>(path:string,body:any):Promise<T>=>{
       calls.push({path,body:clone(body)});
       if(path==="/api/capture/identity")return(identityOverride??{id:deviceId,isCurrent:true}) as T;
-      if(path==="/api/capture/draft/list")return[...data.values()].map(clone) as T;
+      if(path==="/api/capture/draft/list"){
+        const snapshot=[...data.values()].map(clone), wait=listWaits.shift();
+        if(wait)await wait.promise;
+        return snapshot as T;
+      }
       if(path==="/api/capture/draft/read"){const current=data.get(body.draftId);if(!current)throw new Error("unavailable original draft");return clone(current) as T;}
       if(path==="/api/capture/draft/create"){
         createEntered.resolve();
@@ -74,6 +82,13 @@ async function fixture(run:(f:Awaited<ReturnType<typeof setup>>)=>Promise<void>)
         return{status:current.lastMutation.mutationId!==body.mutationId?"supersededOrUnknown":current.lastMutation.fingerprint===fingerprint?"applied":"differentCommand",draft:clone(current)} as T;
       }
       const current=data.get(body.draftId);if(!current)throw new Error("missing draft");
+      if(path==="/api/capture/draft/target"){
+        assert.equal(body.expectedRevision,current.revision);
+        const revision=current.revision+1;
+        const next:CaptureDraftRecord={...current,revision,target:{rootHint:body.target.root,parent:{kind:"libraryRoot"},hostedSlot:null},
+          lastMutation:{kind:"target",mutationId:body.mutationId,fingerprint:"c".repeat(64),resultingRevision:revision}};
+        data.set(body.draftId,next);return clone(next) as T;
+      }
       if(path==="/api/capture/draft/input"){
         if(inputWait)await inputWait.promise;
         if(failInput)throw new Error("original input persistence unavailable");
@@ -115,12 +130,44 @@ async function fixture(run:(f:Awaited<ReturnType<typeof setup>>)=>Promise<void>)
     const workspaces:LocalCaptureWorkspace[]=[];
     const workspace=()=>{const value=new LocalCaptureWorkspace(new Node(document) as unknown as HTMLElement,{request,options:{pointerStorage,recovery}},surface,mount);workspaces.push(value);return value;};
     const first=workspace();await first.open();
+    const holdList=()=>{const wait=held<void>();listWaits.push(wait);return wait;};
     const type=(row:typeof mounts[number],text:string)=>{document.fire("beforeinput",row.control);row.control.value+=text;row.control.selectionStart=row.control.selectionEnd=row.control.value.length;document.fire("input",row.control);};
-    return{a,data,storage,calls,mounts,first,workspace,request,recovery,browserFailures:()=>browserFailures,type,typeTarget(row:typeof mounts[number],text:string){document.fire("beforeinput",row.rootControl);row.rootControl.value=text;document.fire("input",row.rootControl);},sent,deliver(value:Record<string,unknown>){for(const listener of listeners)listener(value);},participant:()=>participant!,dispose(){for(const value of workspaces)value.dispose();},setFailNewPointer(value:boolean){failNewPointer=value;},setFailInput(value:boolean){failInput=value;},setFailCreate(value:boolean){failCreate=value;},setLoseReply(value:boolean){loseCreateReply=value;failLookup=value;},setFailMount(value:boolean){failMount=value;},holdCreate(){createWait=held<void>();return{...createWait,entered:createEntered.promise};},holdInput(){inputWait=held<void>();return inputWait;},holdFlush(){const wait=held<void>();flushWaits.push(wait);return wait;},setBrowserFailure(value:boolean){failBrowserWrites=value;},setIdentity(value:unknown){identityOverride=value;},setDevice(value:string){deviceId=value;},setFailPointer(value:boolean){failPointer=value;}};
+    return{holdList,a,data,storage,calls,mounts,first,workspace,request,recovery,browserFailures:()=>browserFailures,type,typeTarget(row:typeof mounts[number],text:string){document.fire("beforeinput",row.rootControl);row.rootControl.value=text;document.fire("input",row.rootControl);},sent,deliver(value:Record<string,unknown>){for(const listener of listeners)listener(value);},participant:()=>participant!,dispose(){for(const value of workspaces)value.dispose();},setFailNewPointer(value:boolean){failNewPointer=value;},setFailInput(value:boolean){failInput=value;},setFailCreate(value:boolean){failCreate=value;},setLoseReply(value:boolean){loseCreateReply=value;failLookup=value;},setFailMount(value:boolean){failMount=value;},holdCreate(){createWait=held<void>();return{...createWait,entered:createEntered.promise};},holdInput(){inputWait=held<void>();return inputWait;},holdFlush(){const wait=held<void>();flushWaits.push(wait);return wait;},setBrowserFailure(value:boolean){failBrowserWrites=value;},setIdentity(value:unknown){identityOverride=value;},setDevice(value:string){deviceId=value;},setFailPointer(value:boolean){failPointer=value;}};
   }
   let f:Awaited<ReturnType<typeof setup>>|undefined;
   try{f=await setup();await run(f);}finally{f?.dispose();thawNativeApi();for(const[index,key]of["document","HTMLInputElement","HTMLTextAreaElement"].entries()){if(prior[index])Object.defineProperty(globalThis,key,prior[index]!);else Reflect.deleteProperty(globalThis,key);}}
 }
+
+test("confirmed target updates the retained draft label even when an older list arrives later",()=>fixture(async f=>{
+  const drafts=(f.first as unknown as {drafts:Node}).drafts;
+  const label=()=>drafts.options.find(option=>option.value===f.a)!.textContent;
+  const root="D:/Library-42";
+  const wait=f.holdList(), refresh=f.first.refreshDrafts();
+  const original=label();
+  f.typeTarget(f.mounts[0],root);
+  await f.mounts[0].mounted.session.controller.drain();
+  assert.equal(label(),original);
+  await f.mounts[0].mounted.session.selectTarget({root,parent:root});
+  assert.ok(label().includes(root),label());
+  wait.resolve();await refresh;
+  assert.ok(label().includes(root),label());
+  assert.equal(drafts.options.length,1);
+  assert.equal(drafts.value,f.a);
+}));
+
+test("a superseded refresh cannot remove a newer draft or change the selected restore candidate",()=>fixture(async f=>{
+  const drafts=(f.first as unknown as {drafts:Node}).drafts;
+  const wait=f.holdList(), refresh=f.first.refreshDrafts();
+  const other=crypto.randomUUID();
+  f.data.set(other,{...clone(f.data.get(f.a)!),draftId:other});
+  await f.first.refreshDrafts();
+  drafts.value=other;
+  await f.mounts[0].mounted.session.selectTarget({root:"D:/A",parent:"D:/A"});
+  assert.equal(drafts.value,other);
+  wait.resolve();await refresh;
+  assert.equal(drafts.value,other);
+  assert.deepEqual(drafts.options.map(option=>option.value),[f.a,other]);
+}));
 
 test("switch flushes and retires A, B close proof belongs to B, and A/B original drafts reopen",()=>fixture(async f=>{
   const old=f.mounts[0];f.type(old," retained author input");f.typeTarget(old,"D:/different-library/raw-target-intent");await f.first.startOtherDraft();
