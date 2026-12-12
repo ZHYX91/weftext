@@ -85,7 +85,8 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
   overflow: hidden;
 }
 .hosted-navigation { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 12px 12px; overflow: auto; border-inline-end: 1px solid var(--hosted-line); background: var(--subtle); }
-.hosted-navigation > h2 { margin: 0 6px 12px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.hosted-navigation > header { margin: 0 6px 12px; }
+.hosted-navigation > header h2 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
 .hosted-navigation #search { display: flex; gap: 5px; margin: 0 0 9px; }
 .hosted-navigation #search input { flex: 1 1 0; min-width: 0; }
 .hosted-navigation #search button { flex: 0 0 auto; padding-inline: 8px; white-space: nowrap; }
@@ -163,7 +164,8 @@ body:has(> .hosted-shell) { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHe
   .hosted-app-header > span:not(.brand) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hosted-app-header #logout { max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hosted-workspace { position: relative; grid-template-columns: minmax(0, 1fr); }
-  .hosted-navigation { display: none; }
+  .hosted-navigation { display: none; padding-block-start: 0; }
+  .hosted-navigation > header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 6px; background: var(--subtle); }
   .hosted-workspace.is-navigation-open > .hosted-navigation { position: absolute; z-index: 35; inset-block: 0; inset-inline-start: 0; display: flex; width: min(290px, calc(100% - 40px)); box-shadow: 10px 0 32px #203d3226; }
   .hosted-document-bar { gap: 6px; padding-inline: 8px; }
   .hosted-document-bar #title { max-width: 45%; }

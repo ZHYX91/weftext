@@ -55,9 +55,72 @@ function bounded(promise, name) { let timer; return Promise.race([promise, new P
 function held(pattern, { before = false, statuses = [200], predicate = () => true } = {}) { let resume, report, finish; const resumed = new Promise(resolve => resume = resolve), observed = new Promise(resolve => report = resolve), finished = new Promise(resolve => finish = resolve); let selected = false; const handler = async route => { if (selected || !predicate(route.request())) { await route.continue(); return; } selected = true; try { const request = route.request().postDataJSON(); if (before) { report({ request }); await resumed; } const fetched = await route.fetch(), body = await fetched.json(); assert.ok(statuses.includes(fetched.status()), JSON.stringify(body)); if (!before) { report({ request, body }); await resumed; } await route.fulfill({ response: fetched }); } catch (error) { routeErrors.push(pattern + ': ' + String(error)); report({ error }); await route.abort('failed').catch(() => {}); } finally { finish(); } }; const holder = { pattern, handler, get observed() { return bounded(observed, pattern); }, get finished() { return bounded(finished, pattern + ' handler'); }, release: () => resume() }; holders.push(holder); return holder; }
 async function release(holder, target = page) { holder.release(); await holder.finished; await target.unroute(holder.pattern, holder.handler); }
 async function passed(message) { result.cases.push(message); await writeFile(path.join(out, 'progress.json'), stringifyServeJson(result, 2)); console.log(message); }
+async function checkNavigationDrawer(target) {
+  const wide = target.viewportSize();
+  const toggle = target.locator('.hosted-navigation-toggle');
+  const navigation = target.locator('#hosted-navigation');
+  const close = navigation.getByRole('button', {name:'关闭',exact:true});
+  const check = async expanded => {
+    await target.locator(`.hosted-navigation-toggle[aria-expanded="${expanded}"]`).waitFor();
+    assert.equal(await navigation.isVisible(), expanded);
+    assert.equal(await navigation.getAttribute('aria-hidden'), String(!expanded));
+    assert.equal(await navigation.evaluate(element => element.inert), !expanded);
+  };
+  const returned = async () => {
+    await check(false);
+    assert.ok(await toggle.evaluate(button => button === document.activeElement));
+  };
+  await target.locator('.hosted-inspector-header button').click();
+  await check(true);
+  await toggle.click();
+  await check(false);
+  await target.setViewportSize({width:375,height:740});
+  await target.waitForFunction(() => !document.querySelector('#close-navigation').hidden);
+  await toggle.click();
+  await check(true);
+  assert.ok(await close.evaluate(button => button === document.activeElement));
+  await close.click();
+  await returned();
+  await toggle.press('Enter');
+  await target.locator('#term').press('Escape');
+  await returned();
+  await toggle.click();
+  const shared = navigation.getByRole('button', {name:'Shared',exact:true});
+  const failed = target.waitForEvent('requestfailed', request => request.url().endsWith('/api/hosted/open'));
+  await target.route('**/api/hosted/open', route => route.abort(), {times:1});
+  await shared.click();
+  await failed;
+  await target.locator('#documents button:enabled').first().waitFor();
+  await check(true);
+  for (const resource of ['Shared', 'Other', 'Shared']) {
+    if (await navigation.isHidden()) await toggle.click();
+    const opened = response(target, r => r.url().endsWith('/api/hosted/open') && r.request().postDataJSON()?.resource === resource);
+    await navigation.getByRole('button', {name:resource,exact:true}).click();
+    assert.equal((await opened).status(), 200);
+    await returned();
+    await target.waitForFunction(title => document.querySelector('#title').textContent === title && !document.querySelector('#reopen').disabled, resource);
+  }
+  assert.equal(await target.locator('.hosted-document-tabs [role=tab]').count(), 2);
+  await target.setViewportSize(wide);
+  await target.waitForFunction(() => document.querySelector('#close-navigation').hidden);
+  await check(false);
+  await toggle.click();
+  await check(true);
+  await target.setViewportSize({width:760,height:740});
+  await check(false);
+  await toggle.click();
+  await check(true);
+  await target.setViewportSize(wide);
+  await target.waitForFunction(() => !document.querySelector('.hosted-document').inert);
+  await check(true);
+  await workspaceMode(target, 'V01 源码');
+  await target.locator('#source .cm-content').waitFor();
+  await target.waitForFunction(() => document.querySelector('#node-reference')?.value.startsWith('weftext-node://'));
+  await passed('Hosted drawer supports close, Escape and focus return, stays open on failed selection, closes on new and retained notes, and preserves both wide layouts');
+}
 async function checkSearchPreview(target) {
   await connected(target, 'alice');
-  await author('Shared', target);
+  await checkNavigationDrawer(target);
   await target.locator('#source .cm-content').press('ControlOrMeta+End');
   await target.keyboard.insertText('\nSEARCH_SIDE_RETAINS_CURRENT_DRAFT');
   await target.waitForFunction(() => document.querySelector('#source .cm-content').cmTile.root.view.state.doc.toString().includes('SEARCH_SIDE_RETAINS_CURRENT_DRAFT'));

@@ -94,7 +94,9 @@ root.classList.add("hosted-shell");
 root.innerHTML = `<header><span class="brand">Weftext</span><span data-ui-message="hostedShell.remoteWriting"></span><button id="logout" hidden><span data-ui-message="hostedShell.logoutClearCache"></span></button></header>
 <form id="login"><h1><span data-ui-message="hostedShell.connectSpace"></span></h1><p><span data-ui-message="hostedShell.credentialsDescription"></span></p><label><span data-ui-message="hostedShell.accessCredentials"></span><input id="token" type="password" autocomplete="off" required minlength="32"></label><button><span data-ui-message="hostedShell.connect"></span></button></form>
 <p id="status" role="status" aria-live="polite"><span data-ui-message="hostedShell.notConnected"></span></p>
-<section id="workspace" hidden><aside><h2><span data-ui-message="hostedShell.accessibleDocuments"></span></h2><form id="search"><input id="term" data-ui-aria-label="hostedShell.searchAuthorizedDocuments" aria-label="" data-ui-placeholder="hostedShell.searchDocumentsPlaceholder" placeholder=""><button><span data-ui-message="hostedShell.search"></span></button></form><button id="refresh"><span data-ui-message="hostedShell.allDocuments"></span></button><nav id="documents" data-ui-aria-label="hostedShell.documents" aria-label=""></nav></aside>
+<section id="workspace" hidden><aside>
+<header><h2><span data-ui-message="hostedShell.accessibleDocuments"></span></h2><button type="button" id="close-navigation" hidden><span data-ui-message="common.close"></span></button></header>
+<form id="search"><input id="term" data-ui-aria-label="hostedShell.searchAuthorizedDocuments" aria-label="" data-ui-placeholder="hostedShell.searchDocumentsPlaceholder" placeholder=""><button><span data-ui-message="hostedShell.search"></span></button></form><button id="refresh"><span data-ui-message="hostedShell.allDocuments"></span></button><nav id="documents" data-ui-aria-label="hostedShell.documents" aria-label=""></nav></aside>
 <article><h1 id="title"><span data-ui-message="hostedShell.selectDocument"></span></h1><p class="hint"><span data-ui-message="hostedShell.sharedDraftUndoHint"></span></p>
 <div class="actions"><button id="save" disabled><span data-ui-message="common.save"></span></button><button id="preview" disabled><span data-ui-message="hostedShell.preview"></span></button><button id="download" disabled><span data-ui-message="hostedShell.downloadSavedSource"></span></button><button id="history" disabled><span data-ui-message="hostedShell.saveHistory"></span></button><button id="personal-input-recovery" hidden><span data-ui-message="hostedShell.retrievePersonalUnuploadedInput"></span></button><button id="reopen" disabled><span data-ui-message="hostedShell.rereadAndCheck"></span></button><button id="latex" disabled><span data-ui-message="hostedShell.latexEquation"></span></button><button id="diagram" disabled><span data-ui-message="hostedShell.mermaidDiagram"></span></button></div>
 <p id="stable-link" hidden><label><span data-ui-message="hostedShell.authorizedStableNoteLink"></span><input id="node-reference" data-ui-aria-label="hostedShell.authorizedStableNoteLink" aria-label="" readonly></label><button id="copy-reference" disabled><span data-ui-message="hostedShell.copyStableNoteLink"></span></button></p>
@@ -609,7 +611,11 @@ const { open, installDocument, retain, save, hostedHistoryBasis, publishDocument
         el("comparison").hidden = !required;
         setUiText(el("current"), required ? current : "");
     },
-    documentChanged: () => { retireHostedSearchPreview(); history.documentChanged(); },
+    documentChanged: () => {
+        retireHostedSearchPreview();
+        history.documentChanged();
+        closeNavigationDrawer();
+    },
     hidePreview: () => {
         el<HTMLIFrameElement>("render").srcdoc = "";
         el("render").hidden = true;
@@ -1107,6 +1113,7 @@ async function openQueryResource(resource: string) {
     await run(() => open(resource));
 }
 function clearDisplay(message: UiText, clearToken = false) {
+    closeNavigationDrawer();
     retireHostedSearchPreview();
     let captureFailure: unknown;
     try {
@@ -1791,7 +1798,7 @@ function showOfficeQuery(id: Parameters<HostedOffice["setQuery"]>[0], metadata: 
 }
 /** Reparent known presentation surfaces once; original controllers keep every
  * authorization flag, pending proposal and original-operation owner. */
-function installHostedLayout(): void {
+function installHostedLayout(): () => void {
     const workspace = el("workspace"), article = workspace.querySelector("article")!, navigation = workspace.querySelector("aside")!;
     workspace.classList.add("hosted-workspace");
     article.classList.add("hosted-document");
@@ -1806,17 +1813,36 @@ function installHostedLayout(): void {
     setUiAttr(toggleNavigation, "title", uiMessage("hostedChrome.navigation"));
     toggleNavigation.setAttribute("aria-controls", "hosted-navigation");
     navigation.id = "hosted-navigation";
+    const closeNavigation = el<HTMLButtonElement>("close-navigation");
     const narrowNavigation = matchMedia("(max-width: 760px)");
     const syncNavigation = () => {
+        if (!narrowNavigation.matches) workspace.classList.remove("is-navigation-open");
         const expanded = narrowNavigation.matches ? workspace.classList.contains("is-navigation-open") : !workspace.classList.contains("is-navigation-collapsed");
-        if (!expanded && navigation.contains(document.activeElement)) toggleNavigation.focus({ preventScroll: true });
+        article.inert = narrowNavigation.matches && expanded;
+        if ((!expanded && navigation.contains(document.activeElement)) || (!narrowNavigation.matches && document.activeElement === closeNavigation))
+            toggleNavigation.focus();
+        closeNavigation.hidden = !narrowNavigation.matches;
         toggleNavigation.setAttribute("aria-expanded", String(expanded));
         navigation.setAttribute("aria-hidden", String(!expanded));
         navigation.inert = !expanded;
     };
+    const closeDrawer = () => {
+        if (!workspace.classList.contains("is-navigation-open")) return;
+        workspace.classList.remove("is-navigation-open");
+        syncNavigation();
+        toggleNavigation.focus();
+    };
+    closeNavigation.onclick = closeDrawer;
+    navigation.addEventListener("keydown", event => {
+        if (event.key === "Escape" && narrowNavigation.matches && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+            event.preventDefault();
+            closeDrawer();
+        }
+    });
     toggleNavigation.onclick = () => {
         workspace.classList.toggle(narrowNavigation.matches ? "is-navigation-open" : "is-navigation-collapsed");
         syncNavigation();
+        if (narrowNavigation.matches) closeNavigation.focus({ preventScroll: true });
     };
     narrowNavigation.addEventListener("change", syncNavigation);
     syncNavigation();
@@ -1885,8 +1911,9 @@ function installHostedLayout(): void {
     root.append(el("status"));
     syncHostedPanels();
     window.addEventListener("pagehide", event => { if (!event.persisted) panelObservers.forEach(observer => observer.disconnect()); });
+    return closeDrawer;
 }
-installHostedLayout();
+const closeNavigationDrawer = installHostedLayout();
 
 if (token)
     void run(connect);
