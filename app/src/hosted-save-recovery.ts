@@ -142,7 +142,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         checkAuthority();
         // Manual recovery applies to the revision the user selected. A normal
         // save can instead advance the base while keeping later input.
-        if (selected) host.personalInputs().current(audience, selected);
+        if (selected) host.personalInputs().currentSaveSelection(audience, selected);
         checkSaveEvidence(durable, receipt.resource, terminal);
         const records = originalSaveRecords(operationId, receipt.resource);
         checkSaveEvidence(records.map(record => record.pending!), receipt.resource, terminal);
@@ -165,12 +165,12 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
     async function recoverPersonalOperation(record: PersonalInputRecord, audience: string): Promise<void> {
         const epoch = state.authorizationEpoch;
         await verifyPersonalIdentity(audience, epoch);
-        record = host.personalInputs().current(audience, record);
+        record = host.personalInputs().currentSaveSelection(audience, record);
         if (!record.pending || record.owner.kind !== "body")
             throw new UiError(uiMessage("hostedShell.bodySaveOperationMissing"));
         const current = () => {
             if (state.authorizationEpoch !== epoch || personalAudience() !== audience) return false;
-            host.personalInputs().current(audience, record);
+            host.personalInputs().currentSaveSelection(audience, record);
             return true;
         };
         const outcome = await lookupOriginalSave(record.pending.operationId, record.pending.resource, current, record);

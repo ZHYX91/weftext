@@ -269,7 +269,7 @@ export class PersonalInputRecovery {
     if ((bundle?.commitId ?? 0) < state.commitId) throw invalid();
     const committed = bundle ? this.make(audience, bundle).records : empty();
     if (selected) {
-      this.current(audience, selected);
+      this.currentSaveSelection(audience, selected);
       // The live selection can include unflushed edits. Its last acknowledged
       // row must still be the same row in storage, not merely the same route.
       const base = state.base.records.find(record => record.id === selected.id);
@@ -364,8 +364,13 @@ export class PersonalInputRecovery {
   }
   current(audience: string, record: PersonalInputRecord): PersonalInputRecord {
     const current = this.state(audience).records.records.find(entry => entry.id === record.id);
-    if (current?.kind !== "text" || current.sequence !== record.sequence || !equal(current, record)) throw new UiError(message("personalInput.inputChanged"));
+    if (current?.kind !== "text" || current.sequence !== record.sequence) throw new UiError(message("personalInput.inputChanged"));
     return structuredClone(current);
+  }
+  currentSaveSelection(audience: string, record: PersonalInputRecord): PersonalInputRecord {
+    const current = this.current(audience, record);
+    if (!equal(current, record)) throw new UiError(message("personalInput.inputChanged"));
+    return current;
   }
   settle(audience: string, record: PersonalInputRecord, status: "committed" | "cancelled" | "resolved"): Promise<BrowserProposalAck> {
     const current = this.current(audience, record); if (!current.pending) throw invalid(); return this.update(audience, [settledRecord(current, status)]);
