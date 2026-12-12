@@ -69,6 +69,9 @@ try {
             path:`/fixture/${name}/${name}.typ`,relativePath:`${name}/${name}.typ`,parentPath:`/fixture/${name}`,name:name+'.typ',
             kind:name==='A'?'node':'file',identityStatus:name==='A'?'admitted':'ordinary',nodeId:name==='A'?name:undefined,
         }));
+        if (tree) for (const name of ['中文','其他']) inventory.entries.push({
+            path:'/fixture/'+name, relativePath:name, parentPath:'/fixture', name, kind:'directory', identityStatus:'ordinary',
+        });
         const fieldFor = name => ({id:`fixture/property-${name.toLowerCase()}`,key:`Property ${name}`,shape:{kind:'scalar',semantic:'text'},nullable:false});
         const propertyFields = ['A','B'].map(fieldFor);
         const schema = {
@@ -197,6 +200,41 @@ try {
         await page.keyboard.press('Escape');
         assert.ok(await right.isHidden());
         assert.ok(await editor.evaluate(el=>!el.closest('[inert]')));
+        await f.finish();
+    }
+
+    // A committed Chinese filter and its native Undo history belong to one
+    // mounted input. Preedit alone must not replace the content list.
+    {
+        const f = await fixture({tree:true});
+        const {page} = f;
+        await page.locator('.header-sidebar-toggle').press('Enter');
+        await page.locator('[data-dock-tab="nodes"]').click();
+        const filter = page.locator('.node-browser-filter');
+        const rows = page.locator('.node-contents [data-entry-path]');
+        await filter.focus();
+        const original = await filter.elementHandle();
+        const check = async (value,names) => {
+            assert.equal(await filter.inputValue(),value);
+            assert.ok(await filter.evaluate((el,first)=>el===first && el===document.activeElement,original));
+            assert.deepEqual(await rows.evaluateAll(elements=>elements.map(e=>e.dataset.entryPath).sort()),names);
+        };
+        const all = ['/fixture/中文','/fixture/其他'];
+        await check('',all);
+        const ime = await page.context().newCDPSession(page);
+        await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+        await check('zhong',all);
+        await ime.send('Input.insertText',{text:'中'});
+        await ime.detach();
+        await check('中',['/fixture/中文']);
+        await page.keyboard.press('Control+z');
+        await check('',all);
+        await page.keyboard.press('Control+y');
+        await check('中',['/fixture/中文']);
+        await page.keyboard.type('x');
+        await check('中x',[]);
+        await page.keyboard.press('Control+z');
+        await check('中',['/fixture/中文']);
         await f.finish();
     }
 

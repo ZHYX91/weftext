@@ -1767,8 +1767,21 @@ function renderNodeBrowser(): void {
     const folder = selectedFolder ?? inventory?.root ?? "";
     const existingFilter = nodesView.querySelector<HTMLInputElement>(".node-browser-filter");
     if (existingFilter?.matches(":focus") && sidebarComposing) return;
-    if (renderedNodeInventory === inventory && renderedNodeFolder === folder && renderedNodeQuery === nodeQuery
-        && nodesView.dataset.follow === String(followDocument)) return;
+    if (renderedNodeInventory === inventory && renderedNodeFolder === folder && nodesView.dataset.follow === String(followDocument)) {
+        if (renderedNodeQuery === nodeQuery) return;
+        // A filter edit changes only the results. Detaching the input here
+        // discards the browser's own composition and Undo history.
+        const panel = nodesView.querySelector(".node-contents");
+        if (panel && existingFilter?.value === nodeQuery) {
+            const scroll = panel.scrollTop;
+            nodeContents?.dispose();
+            disposeUiTree(panel);
+            panel.remove();
+            renderedNodeQuery = nodeQuery;
+            renderNodeContents(nodesView, folder, scroll);
+            return;
+        }
+    }
     const focused = document.activeElement === existingFilter;
     const selection = focused ? [existingFilter?.selectionStart, existingFilter?.selectionEnd] : null;
     nodeContents?.dispose(); nodeContents = undefined;
@@ -1807,9 +1820,7 @@ function renderNodeBrowser(): void {
         else renderNodeBrowser();
     });
     nodesView.append(path, filter);
-    renderNodeContents(nodesView, folder);
-    const contents = nodesView.querySelector(".node-contents");
-    if (contents) contents.scrollTop = folderViews.get(normalize(folder))?.scroll ?? 0;
+    renderNodeContents(nodesView, folder, folderViews.get(normalize(folder))?.scroll ?? 0);
     if (focused) { filter.focus(); if (selection) filter.setSelectionRange(selection[0] ?? 0, selection[1] ?? 0); }
 }
 async function openInventoryResource(root: string, folder: string, path: string): Promise<{ descriptor: import("./media-viewer").MediaResource; read(): Promise<Blob>; open(): Promise<void> }> {
@@ -1832,7 +1843,7 @@ async function openInventoryResource(root: string, folder: string, path: string)
         document.body.append(dialog); dialog.showModal();
     } };
 }
-function renderNodeContents(host: HTMLElement, folder: string): void {
+function renderNodeContents(host: HTMLElement, folder: string, scroll: number): void {
     if (!inventory)
         return;
     const selected = inventory, panel = el("section", "node-contents");
@@ -1854,6 +1865,7 @@ function renderNodeContents(host: HTMLElement, folder: string): void {
 
         }),
     });
+    panel.scrollTop = scroll;
 }
 function renderTopbar(): void {
     // These action nodes survive author blur/state acknowledgements. File paths
