@@ -393,6 +393,33 @@ fn link_label_wire_supports_exact_replacement_caret_and_original_markup() {
 }
 
 #[test]
+fn visual_links_never_nest_even_through_formatting() {
+    for source in [r#"#link("A")[甲]"#, r#"#link("A")[*甲*]"#] {
+        let start = source.find('甲').unwrap();
+        let end = start + '甲'.len();
+        for (from, to, text) in [
+            (start, end, None),
+            (start, end, Some("新")),
+            (start, start, Some("新")),
+            (end, end, Some("新")),
+        ] {
+            assert!(
+                run(
+                    source,
+                    EditIntent::SetLink {
+                        range: link_range(source, from, to),
+                        target: "B".into(),
+                        text: text.map(String::from),
+                    },
+                )
+                .is_err(),
+                "{source} {from}..{to}"
+            );
+        }
+    }
+}
+
+#[test]
 fn links_require_a_supported_target_standard_binding_and_exact_literal_slot() {
     for (source, target) in [
         ("#let link(dest, body) = [替代内容]\n原文", "B.typ"),

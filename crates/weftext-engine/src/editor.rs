@@ -1485,6 +1485,28 @@ fn literal_link(source: &str, target: &str, text: &str) -> Result<String, Engine
     ))
 }
 
+/// The innermost literal role may be emphasis inside a link. Check the
+/// enclosing syntax as well as links contained by a multi-run selection.
+fn ensure_outside_link(root: &LinkedNode<'_>, range: &SourceRange) -> Result<(), EngineError> {
+    fn overlaps_link(node: &LinkedNode<'_>, range: &SourceRange) -> bool {
+        let span = node.range();
+        if span.end <= range.from || span.start >= range.to {
+            return false;
+        }
+        node.kind() == SyntaxKind::Link
+            || node.get().cast::<ast::FuncCall>().is_some_and(
+                |call| matches!(call.callee(), ast::Expr::Ident(id) if id.get() == "link"),
+            )
+            || node.children().any(|child| overlaps_link(&child, range))
+    }
+    if overlaps_link(root, range) {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_format_crosses_slots(),
+        ));
+    }
+    Ok(())
+}
+
 /// A replacement label must not discard formatting, declarations or arbitrary
 /// programs between two independently writable endpoints.
 fn link_at_literal(
@@ -1496,7 +1518,7 @@ fn link_at_literal(
     let mut regions = map.literal_regions.iter().filter(|region| {
         region.range.writable && region.range.from <= range.from && range.to <= region.range.to
     });
-    let Some(region) = regions.next() else {
+    if regions.next().is_none() {
         if map
             .body_insertion
             .as_ref()
@@ -1507,14 +1529,15 @@ fn link_at_literal(
         return Err(EngineError::new(
             weftext_messages::UiMessage::error_engine_editor_format_endpoints_unavailable(),
         ));
-    };
-    if regions.next().is_some() || region.role == "link" {
+    }
+    if regions.next().is_some() {
         return Err(EngineError::new(
             weftext_messages::UiMessage::error_engine_editor_format_crosses_slots(),
         ));
     }
     let parsed = Source::detached(source);
     let root = LinkedNode::new(parsed.root());
+    ensure_outside_link(&root, range)?;
     for at in [range.from, range.to] {
         if root
             .leaf_at(at, typst_syntax::Side::After)
@@ -2200,6 +2223,9 @@ fn inline_edit(
     }
     let parsed = Source::detached(source);
     let root = LinkedNode::new(parsed.root());
+    if selected_kind == "link" {
+        ensure_outside_link(&root, range)?;
+    }
     fn containing<'a>(node: &LinkedNode<'a>, range: &SourceRange) -> Option<LinkedNode<'a>> {
         if node.range().start > range.from || node.range().end < range.to {
             return None;
