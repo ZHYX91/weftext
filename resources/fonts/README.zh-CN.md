@@ -14,7 +14,14 @@ Sans/Mono 固定 [Sans2.004](https://github.com/notofonts/noto-cjk/tree/523d033d
 
 数学结构继续使用有效 OpenType MATH 字体 New Computer Modern Math。Typst 内嵌字体的 [原始许可说明](NOTICE-TypstAssets.txt) 来自固定 `typst-assets 0.15.1`，包含 New Computer Modern、DejaVu Sans Mono 与 Libertinus 的实际许可。[内嵌字体清单](builtin-manifest.json) 记录这 17 个文件的实际字体版本、字重、样式、覆盖数量、数学表、SHA-256 与官方固定源；引擎将它与 CJK 清单合并交付。原生编译保留全部原始字体；浏览器除下述两个明确派生版本外共享原字节。NewCM10-Regular 的许可为 GPL 3 或更高版本加 Font Exception / Distribution Exception，其他 NewCM 字体为 GUST 1.0；不要从家族名称推断同一许可。此目录的汉字字体是正文、raw 与数学中文字串的候选，不能替代整个公式的数学字体。作者指定字体、`fallback: false` 和自定义原生规则仍按 Typst 求值；默认集合不能用来掩盖作者选择中的缺字。
 
-Chromium 的 OpenType 校验器拒绝原 NewCM10 Regular/Italic 的 CFF 提示程序。网页只对这两个字重/样式使用改名后的 `WeftextWebSerif-*.woff2`：[网页清单](web-manifest.json) 记录原始输入、实际派生字节、变换与完整几何比较；[修改及许可说明](NOTICE-WeftextWebFonts.txt) 区分用途。派生过程展开 CFF 子程序、移除提示、改名并编码为 WOFF2，保留全部字形、cmap、轮廓、度量及其余 12 个 SFNT 表；提示移除可能改变逐像素栅格化。CSS 的 New Computer Modern 是从原生家族到同几何网页字体的明确别名，内部派生名称是 Weftext Web Serif。完整原始输入在 `web-sources`，许可条款包括[原始说明](NOTICE-TypstAssets.txt)与 [LPPL 1.3c](LICENSE-LPPL-1.3c.txt)。用 [requirements-web.txt](requirements-web.txt) 中的固定工具执行 `python resources/fonts/derive_web.py --check` 可在内存中完整重建并比较；只有字体维护需要这些额外生成工具。
+Chromium 的 OpenType 校验器拒绝原 NewCM10 Regular/Italic 的 CFF 提示程序。网页只对这两个字重/样式使用改名后的 `WeftextWebSerif-*.woff2`：[网页清单](web-manifest.json) 记录原始输入、实际派生字节、变换与完整几何比较；[修改及许可说明](NOTICE-WeftextWebFonts.txt) 区分用途。派生过程展开 CFF 子程序、移除提示、改名并编码为 WOFF2，保留全部字形、cmap、轮廓、度量及其余 12 个 SFNT 表；提示移除可能改变逐像素栅格化。CSS 的 New Computer Modern 是从原生家族到同几何网页字体的明确别名，内部派生名称是 Weftext Web Serif。完整原始输入在 `web-sources`，许可条款包括[原始说明](NOTICE-TypstAssets.txt)与 [LPPL 1.3c](LICENSE-LPPL-1.3c.txt)。
+
+只有复现网页字体时才需要额外工具。在独立 Python 环境中，从仓库根目录安装[固定依赖](requirements-web.txt)并运行以下检查。`--check` 在内存中重建两份 WOFF2，逐字节比较并核对网页清单，保留现有文件。更新依赖时同步核对脚本中的版本和清单中的生成器信息。
+
+```text
+python -m pip install -r resources/fonts/requirements-web.txt
+python resources/fonts/derive_web.py --check
+```
 
 浏览器通过获权同源 `/fonts/<文件名>` 加载实际资源；[fonts.css](fonts.css) 只声明字体文件和真实字重，不写文档样式事实。正文/raw/数学文字的映射属于最终原生投影的宿主适配。字体加载失败须准确显示呈现状态，保留输入与草稿，不能以 CSS family 名称代替交付成功。
 

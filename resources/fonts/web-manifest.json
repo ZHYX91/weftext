@@ -4,7 +4,7 @@
   "generator": {
     "file": "derive_web.py",
     "fontTools": "4.61.1",
-    "brotli": "1.2.0"
+    "brotli": "1.2.1"
   },
   "fonts": [
     {

@@ -19,7 +19,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent
 FONTTOOLS_VERSION = "4.61.1"
-BROTLI_VERSION = "1.2.0"
+BROTLI_VERSION = "1.2.1"
 FAMILY = "Weftext Web Serif"
 MODIFICATION_DATE = "2026-10-13"
 
