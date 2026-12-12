@@ -452,8 +452,18 @@ export class HostedKnowledgeLinks {
             }
             ordinaryLinks.append(section);
         }
-        if (ordinaryRows.length)
-            ordinaryLinks.prepend(linkResultFilter(ordinaryRows, this.linkQuery, value => { this.linkQuery = value; }));
+        if (ordinaryRows.length) {
+            const filter = linkResultFilter(ordinaryRows, this.linkQuery, value => { this.linkQuery = value; });
+            // The input applies visibility before these events bubble. Retire
+            // the hidden trigger now, even if the same row is shown again.
+            const retireFilteredPreview = () => {
+                if (this.sourcePreview?.trigger.closest(".knowledge-filterable-link[hidden]"))
+                    this.retireSourcePreview();
+            };
+            filter.addEventListener("input", retireFilteredPreview);
+            filter.addEventListener("compositionend", retireFilteredPreview);
+            ordinaryLinks.prepend(filter);
+        }
         this.content.append(ordinaryLinks);
         const rendered = ui("section");
         rendered.append(ui("h3", "", uiMessage("hostedLinks.compiledHtmlLinks")));
