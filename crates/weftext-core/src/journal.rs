@@ -180,10 +180,10 @@ pub(crate) struct Plan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_save: Option<FileSaveData>,
     pub identity: Option<FileIdentity>,
+    pub kind: String,
     pub operation_id: String,
     pub fingerprint: String,
     pub path: String,
-    pub kind: String,
     pub before: Option<Vec<u8>>,
     pub after: Vec<u8>,
     pub receipt: Option<Receipt>,
@@ -213,17 +213,28 @@ impl Plan {
     const ORDINARY_SAVE_LIMIT: usize = 8 * MAX_SOURCE_BYTES + 64 * 1024;
     const SYNC_SAVE_LIMIT: usize = Self::ORDINARY_SAVE_LIMIT + 4 * MAX_SOURCE_BYTES;
 
+    // Bulk operations can embed several sets of 64 MiB byte arrays as JSON.
+    // Bound even a forged multi-file header before reading the body.
+    const PLAN_LIMIT: usize = 1024 * 1024 * 1024;
+
     fn check_large_record_prefix(file: &mut (impl Read + Seek), size: u64) -> Result<()> {
+        if size > Self::PLAN_LIMIT as u64 {
+            return Err(Self::oversized_save());
+        }
         if size <= Self::SYNC_SAVE_LIMIT as u64 {
             return Ok(());
         }
-        // Only the canonical multi-file encoding may exceed the save limit.
-        // Reject unknown or reordered headers before allocating a body.
-        const PREFIX: &[u8] = br#"{"identity":"#;
+        // Multi-file transactions do not have a single target identity.
+        const PREFIX: &[u8] = br#"{"identity":null,"kind":"#;
         let mut header = [0; PREFIX.len()];
-        file.read_exact(&mut header)?;
+        let qualified = file.read_exact(&mut header).is_ok()
+            && header == PREFIX
+            && String::deserialize(&mut serde_json::Deserializer::from_reader(
+                Read::by_ref(file).take(256),
+            ))
+            .is_ok_and(|kind| !matches!(kind.as_str(), "" | "save" | "saveAs"));
         file.rewind()?;
-        if header != PREFIX {
+        if !qualified {
             return Err(Self::oversized_save());
         }
         Ok(())
@@ -272,6 +283,7 @@ impl Plan {
         // the widest possible sequence and timestamp before any author write.
         encode_original_commit(self, u64::MAX, Some(u64::MAX))?;
         let bytes = serde_json::to_vec(self)?;
+        Self::check_large_record_prefix(&mut std::io::Cursor::new(&bytes), bytes.len() as u64)?;
         self.check_save_record(&bytes)?;
         Ok(bytes)
     }
@@ -497,6 +509,7 @@ pub(crate) fn encode_original_commit(
 }
 
 pub(crate) fn decode_journal_plan(path: &Path, bytes: &[u8]) -> Result<Plan> {
+    Plan::check_large_record_prefix(&mut std::io::Cursor::new(bytes), bytes.len() as u64)?;
     let plan: Plan = serde_json::from_slice(bytes)?;
     plan.check_save_record(bytes)?;
     valid_operation_id(&plan.operation_id)?;
@@ -913,9 +926,11 @@ impl Core {
         // File saves start with fileSave. Other transactions can contain many
         // files and have their own limits. Only inspect the prefix on large
         // records, using the same guarded handle as the subsequent body read.
-        let bytes =
-            self.backend
-                .read_bytes_checked(path, usize::MAX, Plan::check_large_record_prefix)?;
+        let bytes = self.backend.read_bytes_checked(
+            path,
+            Plan::PLAN_LIMIT,
+            Plan::check_large_record_prefix,
+        )?;
         decode_journal_plan(path, &bytes)
     }
     pub(crate) fn read_original_file_save_plan(&self, expected: &Plan) -> Result<Plan> {
@@ -1962,6 +1977,9 @@ mod description_tests {
         for bytes in [
             serde_json::to_vec(&plan).unwrap(),
             br#"{"after":[123,123]}"#.to_vec(),
+            br#"{"identity":null,"fileSave":{},"kind":"saveAs"}"#.to_vec(),
+            br#"{"identity":null,"kind":"save","fileSave":{}}"#.to_vec(),
+            br#"{"identity":null,"kind":"saveAs","fileSave":{}}"#.to_vec(),
         ] {
             let mut input = std::io::Cursor::new(bytes);
             assert_eq!(
@@ -1976,6 +1994,12 @@ mod description_tests {
         plan.kind = "createTree".into();
         let mut input = std::io::Cursor::new(plan.encode_for_stage().unwrap());
         Plan::check_large_record_prefix(&mut input, size).unwrap();
+        assert_eq!(
+            Plan::check_large_record_prefix(&mut input, Plan::PLAN_LIMIT as u64 + 1)
+                .unwrap_err()
+                .code,
+            "budget"
+        );
         assert_eq!(input.position(), 0);
     }
 
