@@ -26,13 +26,8 @@ The original eleven PDF/World/Frame equality results remain valid without establ
 
 Independent review also found that the old runner visited only objects with an `elem` key and missed depth-truncation sentinels without that key. The current runner traverses all JSON containers and includes a nested-sentinel self-check. Rechecking the eleven retained stable traces from the exact LF run found no truncation. This repairs the completeness oracle, without claiming a new compilation or final-consumption proof. A diagnostic depth limit may remain, but truncated results must be classified incomplete.
 
-This small package contains only the patch for 12 official files/new observer module, actual dependency lock, fixtures, standard-library Python runner, version pins and compact executed summary. It excludes official source, targets, download caches and large traces.
+## Historical record
 
-Reproduce: download the fixed source archive and verify its SHA256 in `version.json`; apply `git apply /path/to/observer.patch` in a clean source directory; copy this `Cargo.lock` over the official lock. The patch excludes only docs/tests workspace members and three test-only typst-dev-assets dependencies to avoid unrelated Git test-assets downloads. Runtime dependencies remain locked.
+The experiment is complete. The [original directory](https://github.com/ZHYX91/weftext/tree/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/semantic-bridge) preserves its commands, inputs and results. The [Typst lockfile](https://github.com/ZHYX91/weftext/blob/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow/Cargo.lock) shared by the three prototypes is retained for historical verification only. Its SHA-256 is `4bfec8c0e7b4b4ec39933558f53276e6eca007138d00b71b36d2e0327876c7fb`. The experimental toolchain is retired. Current builds follow the [product workflow](../../../WORKFLOW.md) with the repository root lockfile. Any new experiment should use verified dependencies and record its results separately.
 
-```text
-cargo build --locked -p typst-cli --no-default-features --features embedded-fonts --jobs 6 --config 'profile.dev.package."*".opt-level=0' --config 'profile.dev.debug=0'
-python run_probe.py --instrumented-cli /path/to/source/target/debug/typst --official-cli /path/to/official-0.15.1/typst --output /path/to/probe-results
-```
-
-Adjust quoting for the shell; Windows uses typst.exe. The portable runner was executed again against the built binary from a separate fixtures path: all 11 passed. The patch passed git apply --check and git apply on clean original files extracted from the official archive; patched files equal the executed source. See version.json for archive/patch/lock pins.
+The portable runner was executed again against the built binary from a separate fixtures path: all 11 passed. The patch passed git apply --check and git apply on clean original files extracted from the official archive; patched files equal the executed source. See version.json for archive/patch/lock pins.

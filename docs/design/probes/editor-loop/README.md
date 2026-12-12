@@ -18,24 +18,9 @@ This tests one Typst source → actual origins in the same final Html tree → l
 - Windows save checks original file identity/exact Base under the same share-zero handle, records before/after, then writes/flushes and records commit. Response retries retain the operation. Reconstructing Probe after an injected exception preserves pending evidence; third-party content is not overwritten. Production ancestor/reparse/hardlink guarantees, directory durability, power loss and process termination were not tested, so this does not qualify a CORE backend.
 - Browser checks covered V02 visible syntax, V04 Chinese writeback, V01 source verification, Undo/Redo, V03 local editing and save. Final-version read-only reading and rejected input checks appear in [ui-results.json](ui-results.json). The page uses host CJK fonts, not offline font-package evidence. Experiment data is outside this repository.
 
-## Reproduce
+## Historical record
 
-Follow [html-flow](../html-flow/README.md) to apply patches 01/02 and its Cargo.lock to clean official v0.15.1 source. Apply this directory's patch 03 only to that isolated tree, using a separate target. Preserve the earlier evidence's source and binary.
-
-```powershell
-$editorProbe = (Get-Location).Path
-$typstSource = 'C:\typst-editor-source'
-$editorTarget = 'C:\typst-editor-target'
-git -C $typstSource apply --check (Join-Path $editorProbe '03-source-origin.patch')
-git -C $typstSource apply (Join-Path $editorProbe '03-source-origin.patch')
-cargo build --manifest-path (Join-Path $typstSource 'Cargo.toml') --target-dir $editorTarget -p typst-cli --locked
-$editorBinary = Join-Path $editorTarget 'debug\typst.exe'
-python test_probe.py --binary $editorBinary --output C:\temp\editor-results-new.json
-node test_session.mjs
-python server.py --binary $editorBinary --data C:\temp\weftext-editor-demo --port 8791
-```
-
-`--data` must be an empty dedicated experiment directory or one marked by this experiment; never use a real library. Open `http://127.0.0.1:8791/`; Ctrl+C stops the service. Tests use temporary copies; the output parent must exist. Browser drafts live in this local origin's localStorage and retain original Base on restore. This is not encrypted, multiuser or cross-device storage.
+The experiment is complete. The [original directory](https://github.com/ZHYX91/weftext/tree/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/editor-loop) preserves its commands, inputs and results. The [Typst lockfile](https://github.com/ZHYX91/weftext/blob/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow/Cargo.lock) shared by the three prototypes is retained for historical verification only. Its SHA-256 is `4bfec8c0e7b4b4ec39933558f53276e6eca007138d00b71b36d2e0327876c7fb`. The experimental toolchain is retired. Current builds follow the [product workflow](../../../WORKFLOW.md) with the repository root lockfile. Any new experiment should use verified dependencies and record its results separately.
 
 ## Unproven
 

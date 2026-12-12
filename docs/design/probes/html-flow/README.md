@@ -10,35 +10,11 @@ translation_status: synced
 
 This is a bounded technical experiment for an explicit Html flow / Paged print route, not product implementation, complete E1 closure or RQ03/RQ5.3 acceptance. Display occurrences are selected from the same final `HtmlDocument` children, not directly from stable-round realization traces. See the [evidence](evidence.md) for the support table and consumer contracts, [version.json](version.json) for exact versions and patch/lock pins, and [analysis.json](executed-summary/analysis.json) and [results.json](executed-summary/results.json) for the executed bounded results.
 
-## Reproduction
+## Historical record
 
-Git, Rust/Cargo and standard-library Python are required. Download the [fixed v0.15.1 source](https://github.com/typst/typst/archive/refs/tags/v0.15.1.zip) and [official release CLI](https://github.com/typst/typst/releases/tag/v0.15.1), and verify the source archive SHA256 in `version.json`. Use a clean complete source directory; do not apply the patches again to an already patched tree.
+The experiment is complete. The [original directory](https://github.com/ZHYX91/weftext/tree/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow) preserves its commands, inputs and results. The [Typst lockfile](https://github.com/ZHYX91/weftext/blob/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow/Cargo.lock) shared by the three prototypes is retained for historical verification only. Its SHA-256 is `4bfec8c0e7b4b4ec39933558f53276e6eca007138d00b71b36d2e0327876c7fb`. The experimental toolchain is retired. Current builds follow the [product workflow](../../../WORKFLOW.md) with the repository root lockfile. Any new experiment should use verified dependencies and record its results separately.
 
-Run the following PowerShell commands from this probe directory, replacing the three example paths with the actual source root, independent target directory and official CLI. Both `git apply` commands run in the source root with absolute patch paths from the probe directory; the supplied `Cargo.lock` replaces the source-root lock. The runner and analyzer are beside `fixtures/` in this directory. They locate fixtures relative to their scripts and generate `results/` here, with actual commands, exit codes, stdout/stderr, final native trees and on/off/release outputs.
-
-```powershell
-$probeDir = (Get-Location).Path
-$sourceDir = (Resolve-Path 'C:\typst-0.15.1').Path
-$targetDir = 'C:\typst-html-probe-target'
-$officialCli = 'C:\typst-release\typst.exe'
-
-Push-Location -LiteralPath $sourceDir
-try {
-  git apply --check (Join-Path $probeDir '01-inherited-observer.patch')
-  git apply (Join-Path $probeDir '01-inherited-observer.patch')
-  git apply --check (Join-Path $probeDir '02-html-style-adapter.patch')
-  git apply (Join-Path $probeDir '02-html-style-adapter.patch')
-  Copy-Item -LiteralPath (Join-Path $probeDir 'Cargo.lock') -Destination (Join-Path $sourceDir 'Cargo.lock')
-} finally {
-  Pop-Location
-}
-
-cargo build --manifest-path (Join-Path $sourceDir 'Cargo.toml') --target-dir $targetDir -p typst-cli --locked
-python (Join-Path $probeDir 'run_style.py') --binary (Join-Path $targetDir 'debug\typst.exe') --official $officialCli
-python (Join-Path $probeDir 'analyze_style.py')
-```
-
-On Windows, use short source and target paths to avoid MSVC long-path response-file errors; adjust the shell, paths and executable name for other platforms. This experiment used Cargo/Rust 1.98.0. The first build may download dependencies pinned by the supplied lock; add `--offline` only after those dependencies are cached. The inherited observer patch isolates unrelated test-resource dependencies and records World requests; it is not the display-consumption selection algorithm. Both patches passed check/apply on clean official source, and the six changed files equal the executed source. The same 16-case runner/analyzer passed from a separate fixtures path; after this oracle narrowing, analysis passed again on the existing final trees.
+The experiment used Cargo/Rust 1.98.0. The inherited observer patch isolates unrelated test-resource dependencies and records World requests; it is not the display-consumption selection algorithm. Both patches passed check/apply on clean official source, and the six changed files equal the executed source. The same 16-case runner/analyzer passed from a separate fixtures path; after this oracle narrowing, analysis passed again on the existing final trees.
 
 ## Executed scope
 

@@ -25,13 +25,8 @@ translation_status: source
 
 独立复核另发现旧 runner 只遍历带 `elem` 的对象，漏检不带该键的深度截断哨兵。当前 runner 已改为遍历全部 JSON 容器，并加入嵌套哨兵自检；对原准确 LF 运行留下的 11 份稳定 trace 重新检查，均无截断。这是完整性检查修复，不是新增编译或最终消费证明。深度上限仍可用于诊断，但截断结果必须判不完整。
 
-可复现文件：observer.patch（仅 12 个官方文件/新增观察模块）、实际 Cargo.lock、fixtures/、纯 Python 标准库 run_probe.py、version.json、精简 `executed-summary.json`。不附官方 source tree、target、下载缓存或海量 trace。
+## 历史记录
 
-复现：下载固定源码，校验 version.json 的 archive SHA256；在干净源码根执行 `git apply /path/to/observer.patch`，复制本目录 `Cargo.lock` 覆盖官方 lock。排除的仅为 docs/tests workspace 与三个 test-only typst-dev-assets devdep，避免无关 Git 测试资源下载；runtime依赖固定于附带 lock。构建命令如下（引号按 shell 调整）：
+本实验已结束。[原实验目录](https://github.com/ZHYX91/weftext/tree/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/semantic-bridge)保留当时的命令、输入与结果。三个原型共用的 [Typst 实验锁文件](https://github.com/ZHYX91/weftext/blob/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow/Cargo.lock) 仅供核对历史依赖，其 SHA-256 为 `4bfec8c0e7b4b4ec39933558f53276e6eca007138d00b71b36d2e0327876c7fb`。旧工具链已退役，当前文缕构建使用[产品工作流](../../../WORKFLOW.zh-CN.md)和仓库根锁文件。若重新开展实验，须使用经核验的依赖并单独记录结果。
 
-```text
-cargo build --locked -p typst-cli --no-default-features --features embedded-fonts --jobs 6 --config 'profile.dev.package."*".opt-level=0' --config 'profile.dev.debug=0'
-python run_probe.py --instrumented-cli /path/to/source/target/debug/typst --official-cli /path/to/official-0.15.1/typst --output /path/to/probe-results
-```
-
-Windows 可执行文件为 typst.exe。公开 runner 已用同一实际 binary 与独立 fixtures 路径再运行，11 例通过；patch 在从官方 zip 提取的干净原文件上 git apply --check/git apply 成功，结果逐文件等于实际执行源码。完整 source archive/patch/lock pins 在 `version.json`。
+公开 runner 已用同一实际 binary 与独立 fixtures 路径再运行，11 例通过；patch 在从官方 zip 提取的干净原文件上 git apply --check/git apply 成功，结果逐文件等于实际执行源码。完整 source archive/patch/lock pins 在 `version.json`。

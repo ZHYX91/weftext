@@ -9,35 +9,11 @@ translation_status: source
 
 这是明确 Html 流式阅读 / Paged 打印路线的有限技术实验，不是产品实现、完整 E1 关闭或 RQ03/RQ5.3 验收。显示出现项由同次最终 `HtmlDocument` children 选择，不能直接采用稳定轮 realization trace。完整支持表与消费合同见[证据](evidence.zh-CN.md)；精确版本、patch/lock pins 见 [version.json](version.json)，实际有限结果见 [analysis.json](executed-summary/analysis.json) 和 [results.json](executed-summary/results.json)。
 
-## 复现
+## 历史记录
 
-需要 Git、Rust/Cargo 和 Python 标准库。下载[固定 v0.15.1 源码](https://github.com/typst/typst/archive/refs/tags/v0.15.1.zip)及[官方 release CLI](https://github.com/typst/typst/releases/tag/v0.15.1)，按 `version.json` 校验源码 archive SHA256。使用干净的完整源码目录；不要对已打补丁的源码再次应用。
+本实验已结束。[原实验目录](https://github.com/ZHYX91/weftext/tree/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow)保留当时的命令、输入与结果。三个原型共用的 [Typst 实验锁文件](https://github.com/ZHYX91/weftext/blob/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow/Cargo.lock) 仅供核对历史依赖，其 SHA-256 为 `4bfec8c0e7b4b4ec39933558f53276e6eca007138d00b71b36d2e0327876c7fb`。旧工具链已退役，当前文缕构建使用[产品工作流](../../../WORKFLOW.zh-CN.md)和仓库根锁文件。若重新开展实验，须使用经核验的依赖并单独记录结果。
 
-从本原型目录运行下面的 PowerShell 命令，先将三个示例路径改成实际源码根、独立 target 目录和官方 CLI。两个 `git apply` 均在源码根执行，patch 参数为原型目录的绝对路径；附带 `Cargo.lock` 覆盖源码根的 lock。runner 与 analyzer 位于本目录、与 `fixtures/` 相邻；它们根据脚本位置找 fixtures，并在本目录生成 `results/`，包含实际命令、退出码、stdout/stderr、最终原生树以及 on/off/release 输出。
-
-```powershell
-$probeDir = (Get-Location).Path
-$sourceDir = (Resolve-Path 'C:\typst-0.15.1').Path
-$targetDir = 'C:\typst-html-probe-target'
-$officialCli = 'C:\typst-release\typst.exe'
-
-Push-Location -LiteralPath $sourceDir
-try {
-  git apply --check (Join-Path $probeDir '01-inherited-observer.patch')
-  git apply (Join-Path $probeDir '01-inherited-observer.patch')
-  git apply --check (Join-Path $probeDir '02-html-style-adapter.patch')
-  git apply (Join-Path $probeDir '02-html-style-adapter.patch')
-  Copy-Item -LiteralPath (Join-Path $probeDir 'Cargo.lock') -Destination (Join-Path $sourceDir 'Cargo.lock')
-} finally {
-  Pop-Location
-}
-
-cargo build --manifest-path (Join-Path $sourceDir 'Cargo.toml') --target-dir $targetDir -p typst-cli --locked
-python (Join-Path $probeDir 'run_style.py') --binary (Join-Path $targetDir 'debug\typst.exe') --official $officialCli
-python (Join-Path $probeDir 'analyze_style.py')
-```
-
-Windows 上源码与 target 使用短路径，避免 MSVC 长路径 response-file 错误；其他平台调整 shell、路径及可执行文件名。本实验使用 Cargo/Rust 1.98.0。首次构建允许下载固定 lock 中的依赖；依赖已经缓存时才可额外加 `--offline`。继承 observer patch 隔离无关的测试资源依赖并记录 World 请求，它不是显示消费选择算法。patch 已在干净官方源码上通过 check/apply，6 个改动文件与实际执行源码相等；同一 16 例的 runner/analyzer 已从独立 fixtures 路径再次执行通过；本次收窄 oracle 后，又读取既有最终树分析通过。
+原实验使用 Cargo/Rust 1.98.0。继承 observer patch 隔离无关的测试资源依赖并记录 World 请求，它不是显示消费选择算法。patch 已在干净官方源码上通过 check/apply，6 个改动文件与实际执行源码相等；同一 16 例的 runner/analyzer 已从独立 fixtures 路径再次执行通过；本次收窄 oracle 后，又读取既有最终树分析通过。
 
 ## 实际范围
 

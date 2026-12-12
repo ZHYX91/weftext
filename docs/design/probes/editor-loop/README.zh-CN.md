@@ -17,24 +17,9 @@ translation_status: source
 - 保存用 Windows share-zero 同一句柄核对原文件身份/准确 Base，写入前保存 before/after，再写入/flush 与提交记录；响应重试保 operation。注入异常后重新建立 Probe 检查未决记录，第三方新稿不被覆盖。此处未覆盖生产 ancestor/reparse/hardlink 保证、目录 durability、OS 断电或进程硬杀，不能替代 CORE 后端验收。
 - 浏览器另做了 V02 语法常显、V04 中文回写、切 V01 验源码、Undo/Redo、V03 局部修改和保存检查；最终版本的阅读只读与错误输入边界见 [ui-results.json](ui-results.json)。页面使用宿主中文字体，不证明字体离线打包。实验数据不进入公开仓库。
 
-## 重现
+## 历史记录
 
-先按 [html-flow](../html-flow/README.zh-CN.md) 在干净官方 v0.15.1 源码应用 01、02 补丁及其 Cargo.lock。只在这个隔离源码目录继续应用本目录 03 补丁，另设 target；不修改原证据的源码或二进制。
-
-```powershell
-$editorProbe = (Get-Location).Path
-$typstSource = 'C:\typst-editor-source'
-$editorTarget = 'C:\typst-editor-target'
-git -C $typstSource apply --check (Join-Path $editorProbe '03-source-origin.patch')
-git -C $typstSource apply (Join-Path $editorProbe '03-source-origin.patch')
-cargo build --manifest-path (Join-Path $typstSource 'Cargo.toml') --target-dir $editorTarget -p typst-cli --locked
-$editorBinary = Join-Path $editorTarget 'debug\typst.exe'
-python test_probe.py --binary $editorBinary --output C:\temp\editor-results-new.json
-node test_session.mjs
-python server.py --binary $editorBinary --data C:\temp\weftext-editor-demo --port 8791
-```
-
-`--data` 必须是空的专用实验目录或本实验自己标记的目录，不传真实笔记库。打开 `http://127.0.0.1:8791/`；Ctrl+C 停服务。测试只使用临时副本；输出目录须先存在。浏览器草稿储存在该本机 origin 的 localStorage，恢复时仍保原 Base；它不是加密、多用户或跨设备存储。
+本实验已结束。[原实验目录](https://github.com/ZHYX91/weftext/tree/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/editor-loop)保留当时的命令、输入与结果。三个原型共用的 [Typst 实验锁文件](https://github.com/ZHYX91/weftext/blob/a6fc14890d1b1ce120751174bfa3cf6c1f422e1b/docs/design/probes/html-flow/Cargo.lock) 仅供核对历史依赖，其 SHA-256 为 `4bfec8c0e7b4b4ec39933558f53276e6eca007138d00b71b36d2e0327876c7fb`。旧工具链已退役，当前文缕构建使用[产品工作流](../../../WORKFLOW.zh-CN.md)和仓库根锁文件。若重新开展实验，须使用经核验的依赖并单独记录结果。
 
 ## 尚未证明
 
