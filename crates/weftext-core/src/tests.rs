@@ -740,6 +740,31 @@ fn stale_and_retry_input_are_distinct_from_commit() {
 }
 
 #[test]
+fn oversized_commit_is_rejected_before_body_read_and_on_restart() {
+    let mut f = Fixture::new("before");
+    let doc = f.open();
+    let save = request(&doc, "after");
+    let id = save.operation_id.clone();
+    f.core.save(save).unwrap();
+    let path = f.core.journal_path(&id, "commit");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.resize(65537, b' ');
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(f.core.commit_sequence(&id).unwrap_err().code, "budget");
+    assert_eq!(
+        f.core
+            .history_commit_time(&f.core.operations[&id])
+            .unwrap_err()
+            .code,
+        "budget"
+    );
+    drop(f.core);
+    assert_eq!(Core::new(&f.data).err().unwrap().code, "budget");
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    assert_eq!(fs::read_to_string(f.path).unwrap(), "after");
+}
+
+#[test]
 fn save_as_rejects_an_unreadable_commit_before_creating_the_target() {
     let mut f = Fixture::new("before");
     let doc = f.open();

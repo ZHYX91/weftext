@@ -717,12 +717,7 @@ impl Core {
             {
                 continue;
             }
-            let commit: serde_json::Value = serde_json::from_slice(
-                &self
-                    .backend
-                    .read_bytes(self.journal_path(&plan.operation_id, "commit"))?,
-            )?;
-            let sequence = commit["commitSequence"].as_u64().unwrap_or(0);
+            let sequence = self.commit_sequence(&plan.operation_id)?;
             for fact in self
                 .read_observation_facts(&plan.operation_id)?
                 .into_iter()

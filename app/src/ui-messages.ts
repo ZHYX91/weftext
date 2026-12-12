@@ -10427,8 +10427,6 @@ export interface MessageParamsMap {
   "error.core.apply.theOriginalRetiredSourceIsUnavailable": {  };
   "error.core.apply.incomingFileEscapedRoot": {  };
   "error.core.replica.capturedReplicaFileDisappeared": {  };
-  "error.core.replica.publicationLacksItsDurableCommitOrder": {  };
-  "error.core.replica.replicaEventLacksCommitOrder": {  };
   "error.core.store.existingImmutableRecordDiffers": {  };
   "error.api.captureApi.theRetainedDeviceIdentityIsNotQualifiedForThisCoreProfile": {  };
   "error.api.captureApi.onlyAnAuthorRecoveryCheckpointIsDurableQueryTheOriginalOperation": {  };
@@ -10732,10 +10730,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "reviewPartial": 7,
     "more": 8,
     "refresh": 9,
-    "readReviewMaterials": 10709,
-    "filterReviewMaterial": 10710,
-    "noReviewMaterials": 10711,
-    "reviewMaterialsPartial": 10712
+    "readReviewMaterials": 10707,
+    "filterReviewMaterial": 10708,
+    "noReviewMaterials": 10709,
+    "reviewMaterialsPartial": 10710
   },
   "librarySearch": {
     "title": 10,
@@ -10752,15 +10750,15 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "link": 21,
     "quote": 22,
     "locationNotRendered": 3252,
-    "draftLocationChanged": 10581,
+    "draftLocationChanged": 10579,
     "previewSourceTitle": [
-      10713,
+      10711,
       {
         "p0": "text"
       }
     ],
-    "sourceLocationMissing": 10714,
-    "sourceLocationChanged": 10715
+    "sourceLocationMissing": 10712,
+    "sourceLocationChanged": 10713
   },
   "workspaceViews": {
     "currentDocumentGraph": 23,
@@ -11212,7 +11210,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     ],
     "confirmOriginalOperation": 486,
     "refresh": 586,
-    "previewSourceAtSide": 10705
+    "previewSourceAtSide": 10703
   },
   "desktop": {
     "library": 145,
@@ -11236,7 +11234,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "cliServiceActive": 10204,
-    "residentEnabled": 10521
+    "residentEnabled": 10519
   },
   "capture": {
     "title": 155,
@@ -11281,33 +11279,33 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "schemaRequired": 10281,
     "deliveryUnavailable": 10282,
     "surfaceAddressInvalid": 10283,
-    "savedDrafts": 10522,
-    "refreshDrafts": 10523,
-    "startOtherDraft": 10524,
-    "newDraftHelp": 10525,
-    "retainedDraft": 10526,
-    "unselectedTarget": 10527,
-    "finishComposition": 10590,
-    "recoveryOnly": 10591,
-    "recoveryOnlyTitle": 10592,
-    "fieldText": 10593,
-    "otherDraftRecovery": 10594,
-    "checkBeforeChangingTarget": 10595,
-    "useAnotherDraft": 10596,
-    "unfinishedFields": 10597,
-    "fieldsNeedReview": 10598,
-    "saveEnded": 10599,
-    "prepared": 10600,
-    "noPreviousSave": 10601,
-    "locationUnavailable": 10602,
-    "permissionChanged": 10603,
-    "identityUnavailable": 10604,
-    "templateUnavailable": 10605,
-    "templateInputIncomplete": 10606,
-    "reviewSaveLoss": 10607,
-    "saveUnavailable": 10608,
-    "draftUnavailable": 10609,
-    "selectLibraryForProperties": 10683
+    "savedDrafts": 10520,
+    "refreshDrafts": 10521,
+    "startOtherDraft": 10522,
+    "newDraftHelp": 10523,
+    "retainedDraft": 10524,
+    "unselectedTarget": 10525,
+    "finishComposition": 10588,
+    "recoveryOnly": 10589,
+    "recoveryOnlyTitle": 10590,
+    "fieldText": 10591,
+    "otherDraftRecovery": 10592,
+    "checkBeforeChangingTarget": 10593,
+    "useAnotherDraft": 10594,
+    "unfinishedFields": 10595,
+    "fieldsNeedReview": 10596,
+    "saveEnded": 10597,
+    "prepared": 10598,
+    "noPreviousSave": 10599,
+    "locationUnavailable": 10600,
+    "permissionChanged": 10601,
+    "identityUnavailable": 10602,
+    "templateUnavailable": 10603,
+    "templateInputIncomplete": 10604,
+    "reviewSaveLoss": 10605,
+    "saveUnavailable": 10606,
+    "draftUnavailable": 10607,
+    "selectLibraryForProperties": 10681
   },
   "reminder": {
     "label": 164,
@@ -11430,7 +11428,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "noScheduledTasks": 1167,
     "failedBeforeCall": 1168,
     "inAppOnly": 10188,
-    "deliveryDetails": 10674
+    "deliveryDetails": 10672
   },
   "editor": {
     "source": 202,
@@ -11586,7 +11584,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "compileProcessHandleUnavailable": 4303,
     "compileIsolationUnsupported": 4304,
     "previewDisplayTreeBudget": 9315,
-    "unconfirmedAction": 10588
+    "unconfirmedAction": 10586
   },
   "cli": {
     "description": 208,
@@ -11935,16 +11933,16 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "groupResultCount": [
-      10678,
+      10676,
       {
         "p0": "text",
         "p1": "integer"
       }
     ],
-    "filterLoadedTitles": 10688,
-    "clearLoadedFilter": 10689,
+    "filterLoadedTitles": 10686,
+    "clearLoadedFilter": 10687,
     "loadedFilterCount": [
-      10690,
+      10688,
       {
         "p0": "integer",
         "p1": "integer"
@@ -12094,10 +12092,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     ],
     "lookupBeforeCreating": 490,
     "confirmPreviousCreation": 491,
-    "findToday": 10675,
-    "todaySeriesRequired": 10676,
-    "todaySeriesUnavailable": 10677,
-    "prepareCreation": 10687
+    "findToday": 10673,
+    "todaySeriesRequired": 10674,
+    "todaySeriesUnavailable": 10675,
+    "prepareCreation": 10685
   },
   "tagNavigation": {
     "disclosure": 492,
@@ -12601,7 +12599,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     ],
     "confirmationHelp": 834,
     "applyDraft": 835,
-    "discardAllFieldInputs": 10520
+    "discardAllFieldInputs": 10518
   },
   "selectionReview": {
     "queue": 766,
@@ -12649,8 +12647,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "saveNote": 796,
     "openNote": 797,
     "draftApplied": 798,
-    "previousResult": 10685,
-    "nextResult": 10686
+    "previousResult": 10683,
+    "nextResult": 10684
   },
   "queryPlan": {
     "fileCreated": 839,
@@ -13615,10 +13613,10 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "editUnavailable": 1363,
     "sourceBasisChanged": 1364,
     "applied": 1365,
-    "discardAllFormChanges": 10519,
-    "propertiesRead": 10650,
-    "propertySettingsUnreadable": 10651,
-    "propertiesUnreadable": 10652
+    "discardAllFormChanges": 10517,
+    "propertiesRead": 10648,
+    "propertySettingsUnreadable": 10649,
+    "propertiesUnreadable": 10650
   },
   "schemaSettings": {
     "disclosure": 1366,
@@ -13665,11 +13663,11 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "createdWithNewInput": 1390,
     "originalCreateRetainedSuffix": 1391,
     "originalInputRetainedSuffix": 1392,
-    "viewDefaults": 10696,
-    "createFromView": 10697,
-    "viewProjectDefault": 10701,
-    "viewTagDefault": 10703,
-    "removeViewDefault": 10704
+    "viewDefaults": 10694,
+    "createFromView": 10695,
+    "viewProjectDefault": 10699,
+    "viewTagDefault": 10701,
+    "removeViewDefault": 10702
   },
   "definitionProposal": {
     "reservedStatus": 1393,
@@ -13763,25 +13761,25 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "resolveOriginalSave": 1451,
     "restoreDraft": 1452,
     "removeRetrieved": 1453,
-    "editCopy": 10564,
-    "copyEditorTitle": 10565,
-    "copyEditorLabel": 10566,
-    "finishCopy": 10567,
-    "copyActiveFinishFirst": 10568,
-    "copyChanged": 10569,
-    "copyOnlyCannotRestore": 10570,
-    "copyFinished": 10571,
-    "textSelected": 10610,
-    "operationUnconfirmed": 10611,
-    "operationCommitted": 10612,
-    "operationEnded": 10613,
-    "previousFormPending": 10614,
-    "discardPreviousForm": 10615,
-    "readFailed": 10616,
-    "keepFailed": 10617,
-    "actionFailed": 10618,
-    "inputChanged": 10619,
-    "checkSaveFirst": 10620
+    "editCopy": 10562,
+    "copyEditorTitle": 10563,
+    "copyEditorLabel": 10564,
+    "finishCopy": 10565,
+    "copyActiveFinishFirst": 10566,
+    "copyChanged": 10567,
+    "copyOnlyCannotRestore": 10568,
+    "copyFinished": 10569,
+    "textSelected": 10608,
+    "operationUnconfirmed": 10609,
+    "operationCommitted": 10610,
+    "operationEnded": 10611,
+    "previousFormPending": 10612,
+    "discardPreviousForm": 10613,
+    "readFailed": 10614,
+    "keepFailed": 10615,
+    "actionFailed": 10616,
+    "inputChanged": 10617,
+    "checkSaveFirst": 10618
   },
   "processingSettings": {
     "documentUnsupported": 1454,
@@ -14620,47 +14618,47 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "pageMemoryScopeHelp": 1901,
     "keepOriginalSkipRecognition": 1902,
     "recognizeWithNewJob": 1903,
-    "imageText": 10661,
-    "wordDocumentText": 10662,
-    "statusUnavailable": 10663,
-    "sourceUnavailable": 10664,
-    "supportDetails": 10665,
-    "issueDetailsAvailable": 10666,
+    "imageText": 10659,
+    "wordDocumentText": 10660,
+    "statusUnavailable": 10661,
+    "sourceUnavailable": 10662,
+    "supportDetails": 10663,
+    "issueDetailsAvailable": 10664,
     "fieldChoiceWithReference": [
-      10667,
+      10665,
       {
         "p0": "text",
         "p1": "text"
       }
     ],
-    "resolutionLabel": 10668,
+    "resolutionLabel": 10666,
     "originalReadStatus": [
-      10669,
+      10667,
       {
         "p0": "text"
       }
     ],
     "fileSupportDetails": [
-      10670,
+      10668,
       {
         "p0": "integer",
         "p1": "text"
       }
     ],
     "fieldReviewHelp": [
-      10671,
+      10669,
       {
         "p0": "text"
       }
     ],
     "jobReference": [
-      10672,
+      10670,
       {
         "p0": "text"
       }
     ],
     "importReference": [
-      10673,
+      10671,
       {
         "p0": "text"
       }
@@ -15139,8 +15137,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "inserted": 2140,
     "copied": 2141,
     "alreadyInserted": 2142,
-    "filterExactTextRange": 10698,
-    "noMatchingTextRange": 10699
+    "filterExactTextRange": 10696,
+    "noMatchingTextRange": 10697
   },
   "hostedMedia": {
     "resourcePickerAria": 2173,
@@ -16278,27 +16276,27 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "closeDocumentSwitchFrozen": 10305,
     "closeLateOpenFrozen": 10306,
     "closeSaveFrozen": 10307,
-    "controlledDraftMode": 10572,
-    "controlledDraftSaving": 10573,
-    "controlledDraftSaved": 10574,
-    "fileReadOnly": 10582,
-    "fileReadOnlyCannotOverwrite": 10583,
-    "recoveryStatusPrepared": 10584,
-    "recoveryStatusCommitted": 10585,
-    "recoveryStatusResolved": 10586,
-    "recoveryStatusReview": 10587,
-    "viewErrorDetails": 10589,
-    "openLibraryFailed": 10684,
-    "copySelectedTypstReferences": 10691,
-    "selectedTypstReferencesUnavailable": 10692,
+    "controlledDraftMode": 10570,
+    "controlledDraftSaving": 10571,
+    "controlledDraftSaved": 10572,
+    "fileReadOnly": 10580,
+    "fileReadOnlyCannotOverwrite": 10581,
+    "recoveryStatusPrepared": 10582,
+    "recoveryStatusCommitted": 10583,
+    "recoveryStatusResolved": 10584,
+    "recoveryStatusReview": 10585,
+    "viewErrorDetails": 10587,
+    "openLibraryFailed": 10682,
+    "copySelectedTypstReferences": 10689,
+    "selectedTypstReferencesUnavailable": 10690,
     "selectedTypstReferencesCopied": [
-      10693,
+      10691,
       {
         "p0": "integer"
       }
     ],
-    "appleProfileChecking": 10694,
-    "appleProfileVerified": 10695
+    "appleProfileChecking": 10692,
+    "appleProfileVerified": 10693
   },
   "hostedShell": {
     "bodyCannotSave": 2865,
@@ -17708,37 +17706,37 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     ],
     "committedDeliveryPending": 10216,
     "committedStatusMismatch": 10217,
-    "originalOperationWaitingForConfirmation": 10655,
-    "originalOperationSaved": 10656,
-    "originalOperationFinished": 10657,
-    "originalOperationCanceled": 10658,
-    "originalOperationStillUnknown": 10659,
-    "annotationFileReadUnavailable": 10660,
-    "filterOrdinaryLinks": 10679,
-    "clearLinkFilter": 10680,
+    "originalOperationWaitingForConfirmation": 10653,
+    "originalOperationSaved": 10654,
+    "originalOperationFinished": 10655,
+    "originalOperationCanceled": 10656,
+    "originalOperationStillUnknown": 10657,
+    "annotationFileReadUnavailable": 10658,
+    "filterOrdinaryLinks": 10677,
+    "clearLinkFilter": 10678,
     "filteredOrdinaryLinkCount": [
-      10681,
+      10679,
       {
         "p0": "integer",
         "p1": "integer"
       }
     ],
-    "noMatchingOrdinaryLinks": 10682,
+    "noMatchingOrdinaryLinks": 10680,
     "backlinkSourceSectionAtLine": [
-      10702,
+      10700,
       {
         "p0": "text",
         "p1": "integer"
       }
     ],
     "backlinkSourceTitle": [
-      10706,
+      10704,
       {
         "p0": "text"
       }
     ],
-    "backlinkSourceUnavailable": 10707,
-    "backlinkSourceLocationUnavailable": 10708
+    "backlinkSourceUnavailable": 10705,
+    "backlinkSourceLocationUnavailable": 10706
   },
   "export": {
     "formatDoc": 3777,
@@ -18435,8 +18433,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
       }
     ],
     "originalWriterEvidenceRequired": 9297,
-    "existingProfilePhysicalIdentityChanged": 10478,
-    "existingProfileDeviceIdentityChanged": 10479
+    "existingProfilePhysicalIdentityChanged": 10476,
+    "existingProfileDeviceIdentityChanged": 10477
   },
   "error.core.authorOrder": {
     "siblingOrderRequiresCanonicalNodeRefOrDirectoryRefIdentities": 4307,
@@ -20860,7 +20858,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "mainlandOfficialDocumentTitle": 6332,
     "mainlandInvoiceTitle": 6333,
     "nativeImportPlan": 6334,
-    "ownerClosing": 10484
+    "ownerClosing": 10482
   },
   "error.api.remoteSync": {
     "serverAddressRequired": 6101,
@@ -20907,7 +20905,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "transferEncodingFailed": 6325,
     "transferFailed": 6326,
     "transferRecordUnavailable": 6327,
-    "ownerClosing": 10483
+    "ownerClosing": 10481
   },
   "error.api.hostEnvironment": {
     "dataAnchorMissing": [
@@ -21778,7 +21776,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     ],
     "admittedSnapshotLabel": 7004,
     "definitionKeyUnadmittedReason": 7005,
-    "frozenRequestInvalid": 10480
+    "frozenRequestInvalid": 10478
   },
   "error.api.embeddedQuery": {
     "queryDiscoveryIncomplete": 6950,
@@ -23056,13 +23054,13 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
   "error.api.sync": {
     "pairingIdentityMismatch": 7835,
     "adoptionPreviewBudget": 7836,
-    "nativeValidationNoteBudget": 10485,
-    "nativeInputMissing": 10486,
-    "nativeValidationWorkerBudget": 10487,
-    "nativeValidationTimedOut": 10488,
-    "nativeResultInvalid": 10489,
-    "nativeProductsInvalid": 10490,
-    "nativeProductByteBudget": 10491
+    "nativeValidationNoteBudget": 10483,
+    "nativeInputMissing": 10484,
+    "nativeValidationWorkerBudget": 10485,
+    "nativeValidationTimedOut": 10486,
+    "nativeResultInvalid": 10487,
+    "nativeProductsInvalid": 10488,
+    "nativeProductByteBudget": 10489
   },
   "engine.style.label": {
     "bodyFont": 7847,
@@ -24267,8 +24265,8 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
         "p0": "text"
       }
     ],
-    "originalUnconfirmedPlain": 10653,
-    "cancellationUnconfirmedPlain": 10654
+    "originalUnconfirmedPlain": 10651,
+    "cancellationUnconfirmedPlain": 10652
   },
   "processingSettingsState": {
     "localeCodeFormat": 8801,
@@ -24535,7 +24533,7 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "htmlCellBudgetExceeded": 8998,
     "htmlMissingCells": 8999,
     "htmlFormattingLoss": 9000,
-    "htmlHeaderUnsupported": 10700
+    "htmlHeaderUnsupported": 10698
   },
   "writingState": {
     "nativeMapMissing": 9001,
@@ -25784,21 +25782,21 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "rootPathRequired": 9874,
     "rootPermissionsRequired": 9875,
     "enrollmentChanged": 9876,
-    "pathOutsideRoot": 10504,
-    "privilegeBoundaryRequired": 10505,
-    "namespaceTraversal": 10506,
-    "sourceBasenameRequired": 10507,
-    "movingBasenameRequired": 10508,
-    "relativeTraversal": 10509,
-    "movingParentRequired": 10510,
-    "directoryParentRequired": 10511,
-    "privateTraversal": 10512,
-    "outputParentRequired": 10513,
-    "pathTraversal": 10514,
-    "createdParentRequired": 10515,
-    "enrollmentUuidRequired": 10516,
-    "outputBasenameRequired": 10517,
-    "ordinaryEntryRequired": 10518
+    "pathOutsideRoot": 10502,
+    "privilegeBoundaryRequired": 10503,
+    "namespaceTraversal": 10504,
+    "sourceBasenameRequired": 10505,
+    "movingBasenameRequired": 10506,
+    "relativeTraversal": 10507,
+    "movingParentRequired": 10508,
+    "directoryParentRequired": 10509,
+    "privateTraversal": 10510,
+    "outputParentRequired": 10511,
+    "pathTraversal": 10512,
+    "createdParentRequired": 10513,
+    "enrollmentUuidRequired": 10514,
+    "outputBasenameRequired": 10515,
+    "ordinaryEntryRequired": 10516
   },
   "loss.core.nativeImport": {
     "generatedBibliographyRetained": 9878,
@@ -26245,200 +26243,198 @@ export const messageDefinitions: Readonly<Record<string, Readonly<Record<string,
     "incomingFileEscapedRoot": 10424
   },
   "error.core.replica": {
-    "capturedReplicaFileDisappeared": 10425,
-    "publicationLacksItsDurableCommitOrder": 10426,
-    "replicaEventLacksCommitOrder": 10427
+    "capturedReplicaFileDisappeared": 10425
   },
   "error.core.store": {
-    "existingImmutableRecordDiffers": 10428
+    "existingImmutableRecordDiffers": 10426
   },
   "error.api.captureApi": {
-    "theRetainedDeviceIdentityIsNotQualifiedForThisCoreProfile": 10429,
-    "onlyAnAuthorRecoveryCheckpointIsDurableQueryTheOriginalOperation": 10430,
-    "noDurableOriginalCaptureRequest": 10431,
-    "thisRouteOnlyDispatchesTheOriginalLocalCaptureRequest": 10432,
-    "originalTargetMovedAfterFreezingRetainAndSettleThisOriginalAttempt": 10433
+    "theRetainedDeviceIdentityIsNotQualifiedForThisCoreProfile": 10427,
+    "onlyAnAuthorRecoveryCheckpointIsDurableQueryTheOriginalOperation": 10428,
+    "noDurableOriginalCaptureRequest": 10429,
+    "thisRouteOnlyDispatchesTheOriginalLocalCaptureRequest": 10430,
+    "originalTargetMovedAfterFreezingRetainAndSettleThisOriginalAttempt": 10431
   },
   "error.api.dataApi": {
-    "schemaSerializationFailed": 10434,
-    "theOriginalCaptureSchemaIdentityOrShapeChangedRawInputIs": 10435,
-    "typedCaptureRequiresItsOriginalSchemaIdentityAndSemanticDigest": 10436
+    "schemaSerializationFailed": 10432,
+    "theOriginalCaptureSchemaIdentityOrShapeChangedRawInputIs": 10433,
+    "typedCaptureRequiresItsOriginalSchemaIdentityAndSemanticDigest": 10434
   },
   "error.api.desktopApi": {
-    "theActualDesktopStatusIsUnavailable": 10437,
-    "theExactOriginalSessionIDIsRequired": 10438
+    "theActualDesktopStatusIsUnavailable": 10435,
+    "theExactOriginalSessionIDIsRequired": 10436
   },
   "error.api.knowledgeApi": {
-    "templateSettingsCouldNotBeEncoded": 10439
+    "templateSettingsCouldNotBeEncoded": 10437
   },
   "error.api.lib": {
-    "sessionLocationsAreUnavailable": 10440,
-    "sessionRenderProjectionsAreUnavailable": 10441,
-    "sessionEditorProjectionsAreUnavailable": 10442
+    "sessionLocationsAreUnavailable": 10438,
+    "sessionRenderProjectionsAreUnavailable": 10439,
+    "sessionEditorProjectionsAreUnavailable": 10440
   },
   "error.api.mod": {
-    "ownerHeaderExceedsItsFixedBudget": 10443,
-    "ownerHeaderLengthIsInvalid": 10444,
-    "ownerBodyLengthCannotBeRepresented": 10445,
-    "ownerBodyExceedsItsFixedBudget": 10446,
-    "theOriginalNotificationDeviceIsNotCurrent": 10467,
-    "theOriginalNotificationAddressDiffers": 10468,
-    "theOriginalStartupDeviceIsNotCurrent": 10469,
-    "theExactPreparedCaptureRecordDiffers": 10470
+    "ownerHeaderExceedsItsFixedBudget": 10441,
+    "ownerHeaderLengthIsInvalid": 10442,
+    "ownerBodyLengthCannotBeRepresented": 10443,
+    "ownerBodyExceedsItsFixedBudget": 10444,
+    "theOriginalNotificationDeviceIsNotCurrent": 10465,
+    "theOriginalNotificationAddressDiffers": 10466,
+    "theOriginalStartupDeviceIsNotCurrent": 10467,
+    "theExactPreparedCaptureRecordDiffers": 10468
   },
   "error.api.windows": {
-    "theOwnerResultDoesNotMatchTheOriginalRequest": 10447,
-    "theVerifiedOwnerHandshakeDoesNotMatchThisPhysicalProfileAnd": 10448,
-    "localListenerHasNoPort": 10449,
-    "localOwnerCredentialIsUnavailable": 10450,
-    "ownerRoleAndLocalServiceAuthorityDiffer": 10451,
-    "hostResultExceedsTheFixedOutputBudget": 10452,
-    "hostedOwnerHasNoLocalBusinessBridge": 10453,
-    "localAuthorityIsUnavailable": 10454,
-    "unknownLocalOperation": 10455,
-    "originalReplyExceedsTheFixedOutputBudget": 10456,
-    "hostedOwnerAcceptsOnlyItsExactLifecycleControl": 10457,
-    "hostControlDoesNotAcceptBusinessOrSecretBytes": 10458,
-    "secretSidebandIsForbiddenForThisOperation": 10459,
-    "transientSyncCredentialIsMissing": 10460,
-    "syncPureInputIsInvalid": 10461,
-    "syncConnectionPureInputIsMissing": 10462,
-    "syncPureInputCannotContainCredentials": 10463,
-    "credentialIsNotASCII": 10464
+    "theOwnerResultDoesNotMatchTheOriginalRequest": 10445,
+    "theVerifiedOwnerHandshakeDoesNotMatchThisPhysicalProfileAnd": 10446,
+    "localListenerHasNoPort": 10447,
+    "localOwnerCredentialIsUnavailable": 10448,
+    "ownerRoleAndLocalServiceAuthorityDiffer": 10449,
+    "hostResultExceedsTheFixedOutputBudget": 10450,
+    "hostedOwnerHasNoLocalBusinessBridge": 10451,
+    "localAuthorityIsUnavailable": 10452,
+    "unknownLocalOperation": 10453,
+    "originalReplyExceedsTheFixedOutputBudget": 10454,
+    "hostedOwnerAcceptsOnlyItsExactLifecycleControl": 10455,
+    "hostControlDoesNotAcceptBusinessOrSecretBytes": 10456,
+    "secretSidebandIsForbiddenForThisOperation": 10457,
+    "transientSyncCredentialIsMissing": 10458,
+    "syncPureInputIsInvalid": 10459,
+    "syncConnectionPureInputIsMissing": 10460,
+    "syncPureInputCannotContainCredentials": 10461,
+    "credentialIsNotASCII": 10462
   },
   "error.api.structure": {
-    "theOriginalCreationOperationIDMustBeACanonicalUUID": 10465,
-    "authorizedStructureSourcesExceedThe5000MemberBudget": 10466
+    "theOriginalCreationOperationIDMustBeACanonicalUUID": 10463,
+    "authorizedStructureSourcesExceedThe5000MemberBudget": 10464
   },
   "error.api.scheduler": {
-    "theDesktopStoppedAcceptingNotificationSubmissions": 10471
+    "theDesktopStoppedAcceptingNotificationSubmissions": 10469
   },
   "error.api.capture": {
-    "captureRequestKindDiffers": 10472,
-    "theOriginalCaptureRequestContainsUnfinishedAuthorInputOriginalTextAnd": 10473
+    "captureRequestKindDiffers": 10470,
+    "theOriginalCaptureRequestContainsUnfinishedAuthorInputOriginalTextAnd": 10471
   },
   "error.api.members": {
-    "authorizedStructureMembersExceedThe5000MemberBudget": 10474
+    "authorizedStructureMembersExceedThe5000MemberBudget": 10472
   },
   "error.capture": {
     "versionUnsupported": [
-      10475,
+      10473,
       {
         "actual": "text",
         "expected": "text"
       }
     ],
     "fieldIdentityRequired": [
-      10477,
+      10475,
       {
         "field": "text"
       }
     ]
   },
   "error.sync": {
-    "nativeCompileUnqualified": 10476
+    "nativeCompileUnqualified": 10474
   },
   "error.notification": {
-    "preparationFailed": 10481,
-    "submissionUnknown": 10482
+    "preparationFailed": 10479,
+    "submissionUnknown": 10480
   },
   "error.api.worker": {
-    "deadline": 10492,
-    "inputBudget": 10493,
-    "nonzeroExit": 10494,
-    "outputRejected": 10495,
-    "supervisionLost": 10496,
-    "setupFailed": 10497,
-    "inputEncoding": 10498,
-    "cancelled": 10499,
-    "transportFailed": 10500,
-    "streamBudget": 10501,
-    "processExitUnknown": 10502
+    "deadline": 10490,
+    "inputBudget": 10491,
+    "nonzeroExit": 10492,
+    "outputRejected": 10493,
+    "supervisionLost": 10494,
+    "setupFailed": 10495,
+    "inputEncoding": 10496,
+    "cancelled": 10497,
+    "transportFailed": 10498,
+    "streamBudget": 10499,
+    "processExitUnknown": 10500
   },
   "error.api.broker": {
-    "originalResultUnknown": 10503
+    "originalResultUnknown": 10501
   },
   "workspaceRibbon": {
-    "label": 10528,
-    "file": 10529,
-    "home": 10530,
-    "insert": 10531,
-    "knowledge": 10532,
-    "review": 10533,
-    "view": 10534,
-    "collapse": 10535,
-    "expand": 10536
+    "label": 10526,
+    "file": 10527,
+    "home": 10528,
+    "insert": 10529,
+    "knowledge": 10530,
+    "review": 10531,
+    "view": 10532,
+    "collapse": 10533,
+    "expand": 10534
   },
   "localChrome": {
-    "files": 10537,
-    "document": 10538,
-    "preferences": 10539,
-    "panes": 10540,
-    "blocks": 10541,
-    "note": 10542,
-    "exchange": 10543,
-    "library": 10544,
-    "objects": 10545,
-    "review": 10546,
-    "navigation": 10547,
-    "history": 10548,
-    "text": 10549,
-    "content": 10550,
-    "annotations": 10551
+    "files": 10535,
+    "document": 10536,
+    "preferences": 10537,
+    "panes": 10538,
+    "blocks": 10539,
+    "note": 10540,
+    "exchange": 10541,
+    "library": 10542,
+    "objects": 10543,
+    "review": 10544,
+    "navigation": 10545,
+    "history": 10546,
+    "text": 10547,
+    "content": 10548,
+    "annotations": 10549
   },
   "hostedChrome": {
-    "editing": 10552,
-    "format": 10553,
-    "content": 10554,
-    "inspector": 10555,
-    "navigation": 10556,
-    "files": 10557,
-    "library": 10558,
-    "settings": 10559,
-    "note": 10560,
-    "knowledge": 10561,
-    "review": 10562,
-    "preview": 10563
+    "editing": 10550,
+    "format": 10551,
+    "content": 10552,
+    "inspector": 10553,
+    "navigation": 10554,
+    "files": 10555,
+    "library": 10556,
+    "settings": 10557,
+    "note": 10558,
+    "knowledge": 10559,
+    "review": 10560,
+    "preview": 10561
   },
   "linuxRecovery": {
-    "originalOperation": 10575,
-    "keepCurrentFile": 10576,
-    "openEditor": 10577,
-    "editorUnavailable": 10578,
-    "thirdState": 10579,
-    "unavailable": 10580
+    "originalOperation": 10573,
+    "keepCurrentFile": 10574,
+    "openEditor": 10575,
+    "editorUnavailable": 10576,
+    "thirdState": 10577,
+    "unavailable": 10578
   },
   "transfer": {
-    "technicalDetails": 10621,
-    "importNotRegistered": 10622,
-    "importNotCommitted": 10623,
-    "importRecovering": 10624,
-    "importCheckOriginal": 10625,
-    "importEnded": 10626
+    "technicalDetails": 10619,
+    "importNotRegistered": 10620,
+    "importNotCommitted": 10621,
+    "importRecovering": 10622,
+    "importCheckOriginal": 10623,
+    "importEnded": 10624
   },
   "syncPresentation": {
-    "preparing": 10627,
-    "prepared": 10628,
-    "committed": 10629,
-    "recoveryPending": 10630,
-    "resolved": 10631,
-    "unknown": 10632,
-    "merge": 10633,
-    "adopt": 10634,
-    "revalidate": 10635,
-    "transferring": 10636,
-    "transferComplete": 10637,
-    "transferFailed": 10638,
-    "transferStopped": 10639,
-    "transferCheckOriginal": 10640,
-    "readDependency": 10641,
-    "receiveFile": 10642,
-    "receiveNewFile": 10643,
-    "moveFrom": 10644,
-    "moveTo": 10645,
-    "moveVia": 10646,
-    "retireFile": 10647,
-    "retainOriginal": 10648,
-    "recordExternalRemoval": 10649
+    "preparing": 10625,
+    "prepared": 10626,
+    "committed": 10627,
+    "recoveryPending": 10628,
+    "resolved": 10629,
+    "unknown": 10630,
+    "merge": 10631,
+    "adopt": 10632,
+    "revalidate": 10633,
+    "transferring": 10634,
+    "transferComplete": 10635,
+    "transferFailed": 10636,
+    "transferStopped": 10637,
+    "transferCheckOriginal": 10638,
+    "readDependency": 10639,
+    "receiveFile": 10640,
+    "receiveNewFile": 10641,
+    "moveFrom": 10642,
+    "moveTo": 10643,
+    "moveVia": 10644,
+    "retireFile": 10645,
+    "retainOriginal": 10646,
+    "recordExternalRemoval": 10647
   }
 };

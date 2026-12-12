@@ -53245,16 +53245,6 @@
       "en-US": "Captured replica file disappeared",
       "params": {}
     },
-    "error.core.replica.publicationLacksItsDurableCommitOrder": {
-      "zh-CN": "发布缺少其持久提交次序",
-      "en-US": "Publication lacks its durable commit order",
-      "params": {}
-    },
-    "error.core.replica.replicaEventLacksCommitOrder": {
-      "zh-CN": "副本事件缺少提交次序",
-      "en-US": "Replica event lacks commit order",
-      "params": {}
-    },
     "error.core.store.existingImmutableRecordDiffers": {
       "zh-CN": "已有不可变记录不一致",
       "en-US": "Existing immutable record differs",

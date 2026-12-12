@@ -456,7 +456,7 @@ struct CommitRecord {
     file_save: Option<FileSaveData>,
     storage_profile: String,
     #[serde(rename = "savedAtUnixMs")]
-    _saved_at_unix_ms: Option<u64>,
+    saved_at_unix_ms: Option<u64>,
     commit_sequence: u64,
 }
 
@@ -897,19 +897,21 @@ impl Core {
         // File saves start with fileSave. Other transactions can contain many
         // files and have their own limits. Only inspect the prefix on large
         // records, using the same guarded handle as the subsequent body read.
-        let bytes = self.backend.read_bytes_checked(path, |file, size| {
-            if size > Plan::SYNC_SAVE_LIMIT as u64
-                && hosted::read_metadata_prefix(
-                    file,
-                    &[("fileSave", false)],
-                    Plan::SAVE_PREFIX_LIMIT,
-                )?
-                .is_some()
-            {
-                return Err(Plan::oversized_save());
-            }
-            Ok(())
-        })?;
+        let bytes = self
+            .backend
+            .read_bytes_checked(path, usize::MAX, |file, size| {
+                if size > Plan::SYNC_SAVE_LIMIT as u64
+                    && hosted::read_metadata_prefix(
+                        file,
+                        &[("fileSave", false)],
+                        Plan::SAVE_PREFIX_LIMIT,
+                    )?
+                    .is_some()
+                {
+                    return Err(Plan::oversized_save());
+                }
+                Ok(())
+            })?;
         decode_journal_plan(path, &bytes)
     }
     pub(crate) fn read_original_file_save_plan(&self, expected: &Plan) -> Result<Plan> {
@@ -985,7 +987,11 @@ impl Core {
     }
     fn committed_record(&self, id: &str) -> Result<Option<CommitRecord>> {
         valid_operation_id(id)?;
-        let bytes = match self.backend.read_bytes(self.journal_path(id, "commit")) {
+        let bytes = match self.backend.read_bytes_checked(
+            self.journal_path(id, "commit"),
+            MAX_COMMIT_BYTES,
+            |_, _| Ok(()),
+        ) {
             Ok(bytes) => bytes,
             Err(error) if error.code == "missing" => return Ok(None),
             Err(error) => return Err(error),
@@ -1029,6 +1035,19 @@ impl Core {
         }
         published
     }
+    pub(crate) fn history_commit_time(&self, plan: &Plan) -> Result<(Option<u64>, Option<u64>)> {
+        let fact = self
+            .committed_record(&plan.operation_id)?
+            .filter(|fact| fact.fingerprint == plan.fingerprint)
+            .ok_or_else(|| {
+                CoreError::new(
+                    "historyUnavailable",
+                    UiMessage::error_core_history_original_commit_witness_invalid(),
+                )
+            })?;
+        Ok((fact.saved_at_unix_ms, Some(fact.commit_sequence)))
+    }
+
     pub(crate) fn commit_sequence(&self, id: &str) -> Result<u64> {
         self.commit_sequence_if_present(id)?.ok_or_else(|| {
             CoreError::new(

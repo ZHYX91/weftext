@@ -666,19 +666,11 @@ impl Core {
         for plan in self.operations.values() {
             if let Some(publication) = &plan.sync_publication
                 && publication.root == root
-                && self.committed(&plan.operation_id)?
+                && let Some(sequence) = self.commit_sequence_if_present(&plan.operation_id)?
             {
                 if matches!(plan.kind.as_str(), "save" | "saveAs") {
                     self.validate_file_save_plan(plan)?;
                 }
-                let fact: serde_json::Value = serde_json::from_slice(
-                    &self
-                        .backend
-                        .read_bytes(self.journal_path(&plan.operation_id, "commit"))?,
-                )?;
-                let sequence = fact["commitSequence"]
-                    .as_u64()
-                    .ok_or_else(|| invalid(weftext_messages::UiMessage::error_core_replica_publication_lacks_its_durable_commit_order()))?;
                 records.push((sequence, publication));
             }
         }
@@ -708,19 +700,11 @@ impl Core {
                 || p.sync_application
                     .as_ref()
                     .is_some_and(|v| v.root == setup.root))
-                && self.committed(&p.operation_id)?
+                && let Some(sequence) = self.commit_sequence_if_present(&p.operation_id)?
             {
                 if matches!(p.kind.as_str(), "save" | "saveAs") {
                     self.validate_file_save_plan(p)?;
                 }
-                let fact: serde_json::Value = serde_json::from_slice(
-                    &self
-                        .backend
-                        .read_bytes(self.journal_path(&p.operation_id, "commit"))?,
-                )?;
-                let sequence = fact["commitSequence"]
-                    .as_u64()
-                    .ok_or_else(|| invalid(weftext_messages::UiMessage::error_core_replica_replica_event_lacks_commit_order()))?;
                 records.push((sequence, p));
             }
         }

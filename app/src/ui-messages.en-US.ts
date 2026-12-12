@@ -10427,8 +10427,6 @@ export const enUS: readonly string[] = [
   "The original retired source is unavailable",
   "Incoming file escaped root",
   "Captured replica file disappeared",
-  "Publication lacks its durable commit order",
-  "Replica event lacks commit order",
   "Existing immutable record differs",
   "The retained device identity is not qualified for this Core profile",
   "Only an author recovery checkpoint is durable; query the original operation without dispatching an effect",

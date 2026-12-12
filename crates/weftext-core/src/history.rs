@@ -488,27 +488,6 @@ impl Core {
         }
         places
     }
-    pub(crate) fn history_commit_time(
-        &self,
-        plan: &journal::Plan,
-    ) -> Result<(Option<u64>, Option<u64>)> {
-        let v: serde_json::Value = serde_json::from_slice(
-            &self
-                .backend
-                .read_bytes(self.journal_path(&plan.operation_id, "commit"))?,
-        )?;
-        if v["operationId"] != plan.operation_id
-            || v["fingerprint"] != plan.fingerprint
-            || v["storageProfile"] != STORAGE_PROFILE
-        {
-            return Err(CoreError::new(
-                "historyUnavailable",
-                UiMessage::error_core_history_original_commit_witness_invalid(),
-            ));
-        }
-        Ok((v["savedAtUnixMs"].as_u64(), v["commitSequence"].as_u64()))
-    }
-
     fn history_records(&self, context: &HistoryContext) -> Result<Vec<HistoryRecord>> {
         self.history_records_for(&context.birth)
     }

@@ -276,11 +276,12 @@ impl BackendContext {
         }
     }
     pub(crate) fn read_bytes(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
-        self.read_bytes_checked(path, |_, _| Ok(()))
+        self.read_bytes_checked(path, usize::MAX, |_, _| Ok(()))
     }
     pub(crate) fn read_bytes_checked(
         &self,
         path: impl AsRef<Path>,
+        maximum: usize,
         check_size: impl FnOnce(&mut BoundFile, u64) -> Result<()>,
     ) -> Result<Vec<u8>> {
         use std::io::Read;
@@ -291,15 +292,21 @@ impl BackendContext {
                 feature = "apple-private-author-probe"
             )
         ))]
-        if let Some(bytes) = self
-            .apple
-            .read_fixture_record(path.as_ref(), 8 * crate::MAX_SOURCE_BYTES + 65536)?
-        {
+        if let Some(bytes) = self.apple.read_fixture_record(
+            path.as_ref(),
+            maximum.min(8 * crate::MAX_SOURCE_BYTES + 65536),
+        )? {
             return Ok(bytes);
         }
         let guard = ParentGuard::acquire(self, path.as_ref())?;
         let mut file = guard.open_read_guard_file()?;
         let original = stamp(&file)?;
+        if original.size > maximum as u64 {
+            return Err(CoreError::new(
+                "budget",
+                UiMessage::error_core_hosted_library_qualified_private_record_exceeds_its_body_budget(),
+            ));
+        }
         check_size(&mut file, original.size)?;
         let mut bytes = Vec::new();
         Read::by_ref(&mut file)
