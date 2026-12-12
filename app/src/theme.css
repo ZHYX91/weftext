@@ -1,5 +1,7 @@
-/* Personal screen colors only. The author source and generated pages never use this palette. */
-:root {
+/* Native Typst nodes carry their own ink, cell fills and mathematical glyphs.
+   Keep a complete light palette inside the paper, including inline editing
+   controls. Only the surrounding application follows the screen preference. */
+:root, .flow-document, .hosted-flow, .native-proposal-preview {
   color-scheme: light;
   --canvas: #f7f9f5;
   --surface: #fff;
@@ -22,8 +24,9 @@
   --selection: #c5e2d8;
   --active-line: #527b6a0d;
   color: var(--text);
-  background: var(--canvas);
+  background: var(--surface);
 }
+:root { background: var(--canvas); }
 
 @media screen and (prefers-color-scheme: dark) {
   :root {

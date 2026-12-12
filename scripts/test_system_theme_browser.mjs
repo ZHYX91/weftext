@@ -1,4 +1,5 @@
-// Screen-only checks with fixture responses. No Core, native WebView or output qualification.
+// The frontend gate uses fixture responses. An optional CLI also checks real Typst projections
+// in local and hosted mode with the same frontend. No native WebView or output qualification.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -7,8 +8,8 @@ import { createServer } from "../app/node_modules/vite/dist/node/index.js";
 import { chromium } from "./_browser_runtime.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..");
-const out = process.argv[2];
-assert.ok(out && path.isAbsolute(out), "Usage: node scripts/test_system_theme_browser.mjs ABSOLUTE_NEW_OUTPUT");
+const [, , out, cli] = process.argv;
+assert.ok(out && path.isAbsolute(out) && (!cli || path.isAbsolute(cli)), "Usage: node scripts/test_system_theme_browser.mjs ABSOLUTE_NEW_OUTPUT [ABSOLUTE_CLI]");
 const relative = path.relative(repo, out);
 assert.ok(path.isAbsolute(relative) || relative.startsWith(".." + path.sep), "Keep results outside the repository");
 await mkdir(out);
@@ -49,6 +50,46 @@ function contrast(ink, surface, min = 4.5) {
     assert.ok((high + 0.05) / (low + 0.05) >= min, ink + " against " + surface);
 }
 
+// Check actual painted ancestors. A transparent page over a dark pane is not white paper.
+async function checkPaper(paper) {
+    const samples = await paper.evaluate(root => {
+        const result = {};
+        const visible = element => element.getClientRects().length > 0;
+        for (const [name, selector, text] of [
+            ["heading", "h1, h2, h3", "纸面标题"], ["body", "p", "正文测试"],
+            ["cell", "td", "苹果"], ["formula", "math mi", "x"], ["author", "span", "作者色"],
+        ]) {
+            // Visual writing uses live textareas; do not sample a hidden copy of the table.
+            let leaf = [...root.querySelectorAll("textarea")].find(item => visible(item) && item.value.includes(text));
+            if (!leaf) {
+                const block = [...root.querySelectorAll(selector)].find(node =>
+                    visible(node) && node.textContent.normalize("NFKC").includes(text));
+                if (!block) throw Error("Missing Typst sample " + name);
+                const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                    const node = walker.currentNode;
+                    if (visible(node.parentElement) && node.data.normalize("NFKC").includes(text)) {
+                        leaf = node.parentElement;
+                        break;
+                    }
+                }
+            }
+            if (!leaf) throw Error("Invisible Typst sample " + name);
+            let layer = leaf;
+            while (layer && getComputedStyle(layer).backgroundColor === "rgba(0, 0, 0, 0)") layer = layer.parentElement;
+            if (!layer) throw Error("No opaque background behind " + name);
+            result[name] = [getComputedStyle(leaf).color, getComputedStyle(layer).backgroundColor];
+        }
+        return result;
+    });
+    for (const [ink, background] of Object.values(samples)) {
+        assert.ok(luminance(background) > 0.8, background);
+        contrast(ink, background);
+    }
+    assert.equal(samples.author[0], "rgb(133, 53, 21)");
+    return samples;
+}
+
 let browser;
 const results = [];
 try {
@@ -84,6 +125,25 @@ try {
                 editor.mount(panel);
                 editor.select(1, 5);
                 window.author = () => [editor.source, editor.selection.from, editor.selection.to, panel.contains(document.activeElement), edits];
+            }
+            if (entry !== "capture") {
+                const { nativeElement } = await import("/src/native-node.ts");
+                const element = (tag, text, color = "#000") => {
+                    const n = nativeElement({ tag, attrs: { style: "color:" + color }, children: [] });
+                    n.textContent = text;
+                    return n;
+                };
+                for (const name of entry === "index" ? ["flow-document preview-document", "flow-document reading-appearance", "native-proposal-preview"] : ["hosted-flow"]) {
+                    const paper = document.createElement("section");
+                    paper.className = name;
+                    paper.dataset.themePaper = "";
+                    const table = element("table", ""), row = element("tr", ""), math = element("math", "");
+                    table.append(row);
+                    row.append(element("td", "苹果"));
+                    math.append(element("mi", "x"));
+                    paper.append(element("h2", "纸面标题"), element("p", "正文测试"), table, math, element("span", "作者色", "#853515"));
+                    document.body.append(paper);
+                }
             }
             if (entry === "index") {
                 await import("/src/recognition-panel.css");
@@ -124,6 +184,7 @@ try {
                 assert.equal(colorScheme, "light");
                 assert.equal(filter, "none");
             }
+            for (const paper of await page.locator("[data-theme-paper]").all()) await checkPaper(paper);
             samples.push(state);
         }
         assert.deepEqual(samples[0], samples[2]);
@@ -135,7 +196,13 @@ try {
         await page.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "light");
         await page.close();
     }
-    await writeFile(path.join(out, "theme.json"), JSON.stringify({ browser: browser.version(), results }, null, 2));
+    let projections;
+    if (cli) {
+        const { checkThemeProjection } = await import("./_theme_projection.mjs");
+        projections = await checkThemeProjection({ cli, out, browser, origin, checkPaper });
+        console.log("Checked", projections.cases.length, "real Typst views against the working-tree frontend.");
+    }
+    await writeFile(path.join(out, "theme.json"), JSON.stringify({ browser: browser.version(), results, projections }, null, 2));
     console.log("Light / dark / light passed for hosted, local and capture.");
 } finally {
     await browser?.close();
