@@ -60,6 +60,15 @@ function finalDom(insert = 'bu') {
   const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
 }
 window.fixture = {
+  prepareBreak(source) {
+    controller?.dispose(); controller = undefined; editor?.destroy();
+    document.querySelector('#host').replaceChildren();
+    editor = new SourceEditor(source, () => {}, () => {});
+    editor.mount(document.querySelector('#host'));
+    editor.view.dispatch({selection: {anchor: source.length}});
+    editor.view.focus();
+  },
+  breakInput() { return { source: editor.source, pieces: editor.personalInput().origin.pieces }; },
   async prepareKeyboardRedo() {
     await reset();
     editor.apply(editor.source.length, editor.source.length, '第二处编辑😀');
@@ -150,6 +159,19 @@ try {
   page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.on('pageerror', error => result.pageErrors.push(String(error))); page.on('requestfailed', request => result.requestFailures.push({ url: request.url(), failure: request.failure() }));
   await page.goto(result.url); await page.waitForFunction(() => !!window.fixture);
+  for (const key of ['Enter', 'Shift+Enter', process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter']) {
+    await page.evaluate(() => window.fixture.prepareBreak('BASE'));
+    await page.keyboard.press(key);
+    assert.deepEqual(await page.evaluate(() => window.fixture.breakInput()), {
+      source: 'BASE\n', pieces: [{base: 0, length: 4}, {text: '\n'}],
+    });
+  }
+  await page.evaluate(() => window.fixture.prepareBreak('  BASE'));
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.fixture.breakInput()), {
+    source: '  BASE\n  ', pieces: [{base: 0, length: 6}, {text: '\n'}, {opaque: 2}],
+  });
+  await passed('Enter retains the explicit line break without claiming generated indentation.');
   const ordinary = await observe('ordinary');
   const golden = ordinary.before.source, withoutChinese = golden.replace('[合并格中文]', '[合并格]'), withBu = golden.replace('[合并格中文]', '[合并格中文bu]');
   assert.equal(ordinary.prevented, true); assert.equal(ordinary.immediate.source, withoutChinese); assert.deepEqual(historyEvents(ordinary.after), ['undo']);

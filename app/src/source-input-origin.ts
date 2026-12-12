@@ -84,7 +84,7 @@ type CheckpointCommand = {
     operationId: string;
     committed: boolean;
 };
-export const inputOriginKind = Annotation.define<"author" | "protected">();
+export const inputOriginKind = Annotation.define<"author" | "protected" | "lineBreak">();
 export const personalTextEffect = StateEffect.define<PersonalText>();
 const checkpointEffect = StateEffect.define<CheckpointCommand>();
 const pureAtoms = (origin: SourceInputOrigin): PersonalText[] => [...origin.detached, ...origin.pieces.flatMap(piece => piece.kind === "author" && piece.text ? [{ id: `atom:${piece.id}:${piece.at}`, revision: 0, text: piece.text }] : [])];
@@ -138,17 +138,24 @@ export const sourceInputOrigin = StateField.define<SourceInputOrigin>({
     update(previous, transaction) {
         let value = previous;
         if (transaction.docChanged) {
-            const kind = transaction.annotation(inputOriginKind), author = kind === "author" || kind !== "protected" && (transaction.isUserEvent("input.type") || transaction.isUserEvent("input.paste"));
+            const kind = transaction.annotation(inputOriginKind);
+            const typed = kind === "author" || !kind && (transaction.isUserEvent("input.type") || transaction.isUserEvent("input.paste"));
             let end = 0;
             const pieces: Atom[] = [], detached = [...previous.detached];
             transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
                 pieces.push(...atomSlice(previous.pieces, end, from));
-                if (!author && inserted.length)
+                // The first LF is the user's keystroke. Auto-indent and the
+                // second break between brackets are generated from the document.
+                const lineBreak = kind === "lineBreak" && inserted.lines > 1 && !inserted.line(1).length;
+                if (!typed && !lineBreak && inserted.length)
                     for (const displaced of atomSlice(previous.pieces, from, to))
                         if (displaced.kind === "author" && displaced.text)
                             detached.push({ id: `displaced:${displaced.id}:${displaced.at}:${displaced.length}`, revision: 0, text: displaced.text });
-                if (inserted.length)
-                    pieces.push({ id: personalInputId(), at: 0, length: inserted.length, kind: author ? "author" : "opaque", ...(author ? { text: inserted.toString() } : {}) });
+                const authored = typed ? inserted.length : lineBreak ? 1 : 0;
+                if (authored)
+                    pieces.push({ id: personalInputId(), at: 0, length: authored, kind: "author", text: typed ? inserted.toString() : "\n" });
+                if (inserted.length > authored)
+                    pieces.push({ id: personalInputId(), at: 0, length: inserted.length - authored, kind: "opaque" });
                 end = to;
             }, true);
             pieces.push(...atomSlice(previous.pieces, end, transaction.changes.length));

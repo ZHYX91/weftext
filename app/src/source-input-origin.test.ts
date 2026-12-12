@@ -16,6 +16,16 @@ test("only actual inserted text is retained, with separate base spans between ed
   assert.equal(replayPersonalInput(e.origin(), base), "OWN_A" + base + "OWN_B");
   assert.ok(!JSON.stringify(e.origin()).includes("PRIVATE_BASE"));
 });
+test("only explicit line breaks belong to the author, including after undo and redo", () => {
+  const e = editor();
+  e.command({ changes: { from: base.length, insert: "\n" }, userEvent: "input", annotations: inputOriginKind.of("lineBreak") });
+  assert.equal(replayPersonalInput(e.origin(), base), base + "\n");
+  assert.ok(e.undo()); assert.deepEqual(inputTexts(e.origin()), []);
+  assert.ok(e.redo()); assert.deepEqual(inputTexts(e.origin()), ["\n"]);
+  e.command({ changes: { from: 0, insert: "\nPRIVATE" }, userEvent: "input" });
+  assert.deepEqual(inputTexts(e.origin()), ["\n"]);
+  assert.throws(() => replayPersonalInput(e.origin(), base));
+});
 test("grouped undo/redo restores provenance through the existing history", () => {
   const e = editor(); e.change(0, 0, "A"); e.change(1, 1, "B");
   assert.equal(e.undo(), true); assert.equal(e.state.doc.toString(), base); assert.deepEqual(inputTexts(e.origin()), []);

@@ -5,7 +5,7 @@ import { uiDisplayParameter } from "./ui-locale";
 import { message as uiMessage, displayMessage, setUiText, setUiAttr, setUiValidity, uiTextNode, uiTextValue, errorUiText, UiError, type UiText } from "./ui-locale";
 import { Annotation, Compartment, EditorState, Prec, StateEffect, StateField, type ChangeDesc, type Extension, type Text, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, type DecorationSet } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, undo, redo } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, insertBlankLine, insertNewlineAndIndent, isolateHistory, undo, redo } from "@codemirror/commands";
 import { highlightSelectionMatches } from "@codemirror/search";
 import { bracketMatching, indentOnInput } from "@codemirror/language";
 import type { SyntaxToken } from "./types";
@@ -115,6 +115,28 @@ function localInput(transaction: Transaction) {
 }
 /** The full buffer/history remain in state; only this proven source slot is drawn. */
 export const sourceRevealExtensions: Extension = [revealField, revealDecorations, EditorState.transactionFilter.of(localInput), EditorView.atomicRanges.of(view => view.state.field(revealDecorations))];
+/** CodeMirror labels these commands just "input". Mark only their synchronous
+ * transaction, never unrelated transformations that also use that label. */
+function lineBreakCommands(): Extension {
+    let active: EditorState | undefined;
+    const mark = (command: typeof insertNewlineAndIndent) => (view: EditorView) => {
+        const state = view.state;
+        active = state;
+        try {
+            return command({ state, dispatch(transaction) {
+                active = undefined;
+                view.dispatch(transaction);
+            } });
+        } finally { active = undefined; }
+    };
+    const enter = mark(insertNewlineAndIndent);
+    return [
+        EditorState.transactionExtender.of(transaction =>
+            transaction.startState === active && transaction.docChanged && !transaction.annotation(inputOriginKind)
+                ? { annotations: inputOriginKind.of("lineBreak") } : null),
+        keymap.of([{ key: "Enter", run: enter, shift: enter }, { key: "Mod-Enter", run: mark(insertBlankLine) }]),
+    ];
+}
 /** Keep authored CR characters as source characters instead of normalizing EOL. */
 export function createSourceState(source: string, extensions: Extension[] = []): EditorState {
     return EditorState.create({ doc: source, extensions: [EditorState.lineSeparator.of("\n"), ...extensions] });
@@ -163,7 +185,7 @@ export class SourceEditor {
                 bracketMatching(), indentOnInput(), highlightSelectionMatches(), localizedSourceSearch, EditorState.phrases.of(sourceSearchPhrases()), sourceStyles, sourceRevealExtensions,
                 sourceCompositionHistory(() => this.activeCompositionEpoch, transaction => !!transaction.annotation(nativeEdit)),
                 this.editable.of(EditorView.editable.of(true)),
-                EditorView.lineWrapping, boundedSourceShaping,
+                EditorView.lineWrapping, boundedSourceShaping, lineBreakCommands(),
                 keymap.of([{ key: "Mod-s", run: () => { save(); return true; } }, { key: "Mod-Shift-z", run: () => this.requestHistory("redo", true), preventDefault: true }, ...defaultKeymap,
                     ...historyKeymap.map(binding => ({ ...binding, run: binding.run === undo ? () => this.requestHistory("undo", true) : binding.run === redo ? () => this.requestHistory("redo", true) : binding.run })), ...sourceSearchKeymap, indentWithTab]),
                 EditorView.contentAttributes.of({ spellcheck: "false" }),
