@@ -151,6 +151,9 @@ const openDocumentTitles = new Map<string, string>();
 const openDocumentButtons = new Map<string, HTMLButtonElement>();
 const toggleNavigation = document.createElement("button");
 const canvas = document.createElement("div");
+// A late result must not take focus back after the user has moved elsewhere.
+let focusRevision = 0;
+document.addEventListener("focusin", () => { focusRevision++; });
 const inspector = document.createElement("aside");
 inspector.className = "hosted-inspector";
 inspector.hidden = true;
@@ -193,6 +196,11 @@ function closeHostedInspector(restoreTrigger = true): void {
 }
 function revealHostedCanvas(): void {
     if (overlayInspector.matches && !inspector.hidden) closeHostedInspector(false);
+}
+function focusCanvasResult(target: HTMLElement): void {
+    revealHostedCanvas();
+    target.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+    target.focus({ preventScroll: true });
 }
 function selectHostedPanel(id: string, origin?: { button: HTMLButtonElement; tab: RibbonTab }): boolean {
     const selected = hostedPanels.get(id);
@@ -1254,12 +1262,7 @@ function clearDisplay(message: UiText, clearToken = false) {
     mountInterfaceLocale();
     status(() => uiTextValue(clearErrors.length ? displayMessage("hostedShell.protectedDisplayClearStorageFailure", { p0: uiDisplayParameter(message) }) : message) + uiTextValue(personalFailure ? uiMessage("hostedShell.personalInputMemoryAfterClearSuffix") : ""));
 }
-function controls() {
-    renderEverydayBar();
-    renderHostedDocumentTabs();
-    syncHostedPanels();
-    for (const button of el("documents").querySelectorAll<HTMLButtonElement>("button"))
-        button.disabled = busy;
+function syncPersonalInputRecovery() {
     try {
         const audience = personalAudience();
         el("personal-input-recovery").hidden = !audience || (!personalInputs.list(audience).length && !personalInputs.notice(audience));
@@ -1267,6 +1270,14 @@ function controls() {
     catch {
         el("personal-input-recovery").hidden = !personalAudience();
     }
+}
+function controls() {
+    renderEverydayBar();
+    renderHostedDocumentTabs();
+    syncHostedPanels();
+    for (const button of el("documents").querySelectorAll<HTMLButtonElement>("button"))
+        button.disabled = busy;
+    syncPersonalInputRecovery();
     for (const id of ["latex", "diagram"])
         el<HTMLButtonElement>(id).disabled = !authoringEditable();
     el<HTMLButtonElement>("save").disabled = busy || !doc?.rights.write || source.pausedSession || compareRequired || !!draft?.pending || !!doc && (history.hasPending(doc.resource) || unresolvedPersonalSave(doc));
@@ -1347,6 +1358,7 @@ async function editPersonalCopy(record: PersonalInputRecord, audience: string): 
     }
     record = personalInputs.current(audience, record);
     const epoch = authorizationEpoch, credential = token, version = ++personalCopyVersion, originalId = record.id;
+    const focus = focusRevision;
     const current = () => version === personalCopyVersion && epoch === authorizationEpoch && credential === token && personalAudience() === audience && !personalCopyEditor;
     await verifyPersonalIdentity(audience, epoch);
     if (!current())
@@ -1405,7 +1417,7 @@ async function editPersonalCopy(record: PersonalInputRecord, audience: string): 
         throw error;
     }
     finish.onclick = () => { void finishPersonalCopy(editor).catch(error => { if (personalCopyCurrent(editor)) setUiText(editor.status, errorUiText(error)); }); };
-    textarea.focus();
+    if (focus === focusRevision) textarea.focus();
 }
 async function finishPersonalCopy(editor: HostedPersonalCopy): Promise<void> {
     if (!personalCopyCurrent(editor) || editor.finishing)
@@ -1637,6 +1649,7 @@ function sourceChanged() {
     el("render").hidden = true;
     try {
         retain();
+        if (el("personal-input-recovery").hidden) syncPersonalInputRecovery();
         status(navigator.onLine ? uiMessage("hostedShell.personalDraftBodyUnsaved") : uiMessage("hostedShell.connectionLostDraftRetained"));
     }
     catch {
@@ -1710,13 +1723,15 @@ async function confirmDraftBasis(): Promise<void> {
 }
 async function previewCurrentDocument() {
     const selected = doc, epoch = requestEpoch, audience = sessionAudience();
+    const focus = focusRevision;
     if (!selected)
         return;
-    const current = () => doc === selected && requestEpoch === epoch && sessionAudienceCurrent(audience);
+    const current = () => doc === selected && requestEpoch === epoch && sessionAudienceCurrent(audience)
+        && focus === focusRevision;
     await source.flush();
     if (!current())
         return;
-    const renderedSource = source.value;
+    const renderedSource = source.value, serial = source.serial, inputId = source.authorInputId;
     const rendered = await requestJson<{
         ok: boolean;
         html: string | null;
@@ -1726,7 +1741,7 @@ async function previewCurrentDocument() {
     }>("preview", { sessionId: selected.sessionId, source: renderedSource }, { policy: "preview" });
     if (!current())
         return;
-    if (source.value !== renderedSource) {
+    if (source.value !== renderedSource || source.serial !== serial || source.authorInputId !== inputId) {
         status(uiMessage("hostedShell.draftChangedRegeneratePreview"));
         return;
     }
@@ -1745,6 +1760,7 @@ async function previewCurrentDocument() {
     frame.setAttribute("sandbox", "");
     frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>body{padding:24px;line-height:1.8;font-family:serif}img,svg{max-width:100%}</style>${rendered.html}`;
     el("render").replaceWith(frame);
+    focusCanvasResult(frame);
     status(uiMessage("hostedShell.previewAuthorizedDependenciesOnly"));
 }
 el("preview").onclick = () => void run(previewCurrentDocument);
@@ -1784,6 +1800,9 @@ el("history").onclick = () => { void history.open().then(() => selectHostedPanel
 el("personal-input-recovery").onclick = () => {
     try {
         showPersonalInputs();
+        const panel = el("personal-inputs");
+        panel.tabIndex = -1;
+        focusCanvasResult(panel);
     }
     catch (error) {
         status(error instanceof Error ? errorUiText(error) : String(error));

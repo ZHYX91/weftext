@@ -84,8 +84,30 @@ test("a Preview waiting for the editor flush only dispatches for its original do
     await pending;
     assert.deepEqual(calls, change === "same document"
       ? [{ credential: "alice-credential", sessionId: selected.sessionId, source: "Latest input after flush" }] : [], change);
+    assert.equal(c.focusedResult?.srcdoc, srcdoc);
     if (change === "same document") assert.match(srcdoc!, /Authorized preview/);
     else assert.equal(srcdoc, undefined, change);
+  }
+});
+
+test("a pending preview cannot take focus after the user moves or edits and returns to equal text", async () => {
+  for (const change of ["focus", "serial", "inputId"]) {
+    const { context: c } = await fixture();
+    const started = deferred<void>(), reply = deferred<void>();
+    c.source.flush = async () => {};
+    c.requestJson = async () => {
+      started.resolve();
+      await reply.promise;
+      return { ok: true, html: "<p>Late preview</p>", explanation: null, diagnostics: [], causes: [] };
+    };
+    const pending = c.previewCurrentDocument();
+    await started.promise;
+    if (change === "focus") c.focusRevision++;
+    else if (change === "serial") c.source.serial++;
+    else c.source.authorInputId = crypto.randomUUID();
+    reply.resolve();
+    await pending;
+    assert.equal(c.focusedResult, undefined, change);
   }
 });
 

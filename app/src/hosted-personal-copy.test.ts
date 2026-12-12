@@ -66,7 +66,7 @@ async function fixture(run: (f: Awaited<ReturnType<typeof setup>>) => Promise<vo
         const original = recovery.list(audience)[0], panel = document.createElement("section"), list = document.createElement("div"), mount = document.createElement("section");
         document.body.append(panel);
         const requests: { path: string; body: unknown }[] = [], messages: unknown[] = [];
-        const context: any = { document, personalInputs: recovery, personalInputList: list, personalCopyMount: mount,
+        const context: any = { document, personalInputs: recovery, personalInputList: list, personalCopyMount: mount, focusRevision: 0,
             personalCopyVersion: 0, personalCopyEditor: undefined, authorizationEpoch: 1, token: "alice-credential",
             identity: { actor: "alice", deployment: "deployment", generation: 1 }, verifiedPersonalAudience: audience,
             crypto, structuredClone, UiError, uiMessage, setUiText, setUiAttr, errorUiText, isPersonalCopy, personalInputText, PERSONAL_COPY_ONLY_SLOT,

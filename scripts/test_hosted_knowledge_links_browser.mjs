@@ -202,6 +202,49 @@ async function checkOverlayLocation(target) {
   await target.setViewportSize(wide);
   await passed('Overlay excludes covered controls from Tab, respects composing Escape, and releases focus only for a verified source or rendered heading');
 }
+async function checkCanvasCommands(target) {
+  const wide = target.viewportSize();
+  const before = await editorState(target);
+  const inspector = target.locator('.hosted-inspector');
+  const checkResult = async selector => {
+    await target.waitForFunction(selector => {
+      const result = document.querySelector(selector);
+      const rect = result.getBoundingClientRect(), canvas = result.closest('.hosted-canvas').getBoundingClientRect();
+      return document.activeElement === result && !result.closest('[inert]') && rect.top >= canvas.top - 1 && rect.top < canvas.bottom;
+    }, selector);
+    assert.ok(await inspector.isHidden());
+    assert.deepEqual(await editorState(target), before);
+  };
+  await target.setViewportSize({width:375,height:740});
+  await workspaceCommand(target, 'home', '属性');
+  await inspector.waitFor();
+  await workspaceCommand(target, 'home', '取回本人未上传输入');
+  await checkResult('#personal-inputs');
+  assert.ok(await target.locator('#personal-inputs textarea[readonly]').evaluateAll(rows =>
+    rows.some(row => row.value.includes('SEARCH_SIDE_RETAINS_CURRENT_DRAFT'))));
+  await workspaceCommand(target, 'home', '属性');
+  await inspector.waitFor();
+  const delayed = held('**/api/hosted/preview', {before:true, statuses:[200,429]});
+  const completed = response(target, r => r.url().endsWith('/api/hosted/preview') && r.status() !== 429);
+  await target.route(delayed.pattern, delayed.handler);
+  await workspaceCommand(target, 'view', '预览');
+  assert.equal((await delayed.observed).request.source, before.source);
+  await workspaceCommand(target, 'file', '新增碎片');
+  await target.locator('#capture-panel').waitFor();
+  await release(delayed, target);
+  assert.ok((await (await completed).json()).ok);
+  await target.waitForFunction(() => !document.querySelector('#preview').disabled);
+  assert.ok(await target.locator('#capture-panel').isVisible());
+  assert.ok(await inspector.evaluate(element => element.contains(document.activeElement)));
+  assert.ok(await target.locator('#render').isHidden());
+  await workspaceCommand(target, 'home', '属性');
+  await inspector.waitFor();
+  await workspaceCommand(target, 'view', '预览');
+  await checkResult('#render');
+  await target.frameLocator('#render').locator('body').filter({hasText:'SEARCH_SIDE_RETAINS_CURRENT_DRAFT'}).waitFor();
+  await target.setViewportSize(wide);
+  await passed('Explicit recovery and preview expose and focus the current result without changing the draft. A held preview cannot displace the newer capture panel');
+}
 async function checkSearchPreview(target) {
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
@@ -209,6 +252,7 @@ async function checkSearchPreview(target) {
   await target.locator('#source .cm-content').press('ControlOrMeta+End');
   await target.keyboard.insertText('\nSEARCH_SIDE_RETAINS_CURRENT_DRAFT');
   await target.waitForFunction(() => document.querySelector('#source .cm-content').cmTile.root.view.state.doc.toString().includes('SEARCH_SIDE_RETAINS_CURRENT_DRAFT'));
+  await checkCanvasCommands(target);
   const before = await editorState(target);
   const term = target.locator('#term');
   const side = target.getByRole('dialog', {name:'搜索来源 · Other',exact:true});
