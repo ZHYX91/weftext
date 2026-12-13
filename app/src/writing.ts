@@ -670,14 +670,32 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         while (oldTo < before.length && !stops.has(oldTo)) { oldTo++; newTo++; }
     }
     const offset = (at: number) => stops === undefined ? at : stops?.get(at);
-    const sourceFrom = offset(from), sourceTo = offset(oldTo);
+    const sourceFrom = offset(from);
+    let sourceTo = offset(oldTo);
     const encode = tableCell ? encodeWritingTableLiteral : encodeWritingLiteral;
     if (sourceFrom == null || sourceTo == null) return encode(after);
+    // A numbering token can consume the first of three dots. Preserve the
+    // original choice of literal dot versus ellipsis across that boundary.
+    const number = /^(-?\d+)?\.{3}/.exec(raw.slice(sourceTo));
+    if (number && (number[1] || before[oldTo] === "." || /\d/.test(after[newTo - 1]))) {
+        const count = (number[1]?.length ?? 0) + 1;
+        oldTo += count;
+        newTo += count;
+        sourceTo = offset(oldTo);
+        if (sourceTo == null) return encode(after);
+    }
     let left = raw.slice(0, sourceFrom), right = raw.slice(sourceTo);
     const insert = encode(after.slice(from, newTo));
     const preceding = insert || left, following = insert || right;
     const last = before[from - 1];
-    if (last === " " && /\s$/.test(left) && (!following || /^\s/.test(following) || tableCell && /^\\\s/.test(following))) {
+    // Match literal_patch when a retained shorthand would gain a dash
+    // or lose the token boundary or numeric context of a minus sign.
+    const rightMinus = before[oldTo] === "−" && right.startsWith("-") && !!preceding && !/\s$/.test(preceding);
+    if (last === "–" && left.endsWith("--") && following.startsWith("-") && !rightMinus)
+        left = left.slice(0, -2) + last;
+    else if (last === "−" && left.endsWith("-") && !/^\p{N}/u.test(following))
+        left = left.slice(0, -1) + last;
+    else if (last === " " && /\s$/.test(left) && (!following || /^\s/.test(following) || tableCell && /^\\\s/.test(following))) {
         const start = offset(from - 1);
         if (start == null) return encode(after);
         left = raw.slice(0, start) + "\\u{20}";
@@ -688,13 +706,15 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         || (last === "*" || last === "_") && !/^[a-zA-Z0-9]/.test(following)
         || (last === "@" || last === "<") && /^[-_\p{L}\p{N}]/u.test(following)
     )) left = left.slice(0, -1) + "\\" + last;
-    if (before[oldTo] === " " && /^\s/.test(right)
+    if (rightMinus)
+        right = "−" + right.slice(1);
+    else if (before[oldTo] === " " && /^\s/.test(right)
         && (!preceding || /[\n\r]$/.test(preceding) || tableCell && !insert && last === "\n")) {
         const end = offset(oldTo + 1);
         if (end == null) return encode(after);
         right = "\\u{20}" + raw.slice(end);
     } else if (/^[*_]/.test(right) && !/[a-zA-Z0-9]$/.test(preceding)
-        || before[oldTo] === "-" && /^-\p{N}/u.test(right) && !/[\p{L}\p{N}]$/u.test(preceding)) {
+        || before[oldTo] === "-" && /^-\p{N}/u.test(right) && (!/[\p{L}\p{N}]$/u.test(preceding) || /\\[\p{L}\p{N}]$/u.test(preceding))) {
         right = "\\" + right;
     }
     // Only a marker at a new line start can turn literal text into a block.

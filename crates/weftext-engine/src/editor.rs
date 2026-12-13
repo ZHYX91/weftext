@@ -953,7 +953,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
     }
     let mut patches = vec![];
     let mut selection_override = None;
-    let mut link_span = None;
+    let mut inline_span = None;
     match &request.intent {
         EditIntent::ConvertBodyBlock {
             range,
@@ -1065,7 +1065,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                 let insert = link_at_literal(source, &map, range, link)?;
                 // Body insertion can add paragraph separators around the call.
                 let start = range.from + insert.len() - insert.trim_start().len();
-                link_span = Some(LinkCheck::Replacement(start..start + insert.trim().len()));
+                inline_span = Some(InlineCheck::Replacement(start..start + insert.trim().len()));
                 push_patch(&mut patches, source, range.from..range.to, insert);
             } else {
                 let span = inline_edit(
@@ -1077,7 +1077,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                     &mut patches,
                 )?;
                 selection_override = Some(span.end - 1);
-                link_span = Some(LinkCheck::Wrap(span));
+                inline_span = Some(InlineCheck::Wrap(span));
             }
         }
         EditIntent::SetInline { range, format } => {
@@ -1087,8 +1087,9 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                 InlineFormat::Emph => "emph",
                 InlineFormat::Strike => "strike",
             };
-            selection_override =
-                Some(inline_edit(source, &map, range, kind, kind, &mut patches)?.end - 1);
+            let span = inline_edit(source, &map, range, kind, kind, &mut patches)?;
+            selection_override = Some(span.end - 1);
+            inline_span = Some(InlineCheck::Wrap(span));
         }
         EditIntent::ReplaceMath {
             range,
@@ -1171,7 +1172,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             edit_list(source, &map, range, action, &mut patches)?
         }
     }
-    let mut out = finish_checked(source, patches, link_span)?;
+    let mut out = finish_checked(source, patches, inline_span)?;
     let literal = match &request.intent {
         EditIntent::ReplaceLiteral { range, text } => map
             .literal_regions
@@ -1408,6 +1409,28 @@ fn literal_patch(
     while !boundaries.contains_key(&(old.len() - suffix)) {
         suffix -= 1;
     }
+    // Typst's numbering lexer can consume the first dot of an ellipsis
+    // even when the number is not a list marker. Include the first visible
+    // dot or ellipsis in this edit if the join can change that token.
+    let tail = &raw[boundaries[&(old.len() - suffix)]..];
+    let number = tail.strip_prefix('-').unwrap_or(tail);
+    let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+    let width = if digits > 0 {
+        tail.len() - number.len() + digits
+    } else {
+        0
+    };
+    if tail[width..].starts_with("...")
+        && (width > 0
+            || old[old.len() - suffix..].starts_with('.')
+            || text[..text.len() - suffix].ends_with(|c: char| c.is_ascii_digit()))
+    {
+        suffix -= old[old.len() - suffix..]
+            .chars()
+            .take(width + 1)
+            .map(char::len_utf8)
+            .sum::<usize>();
+    }
     let from = *boundaries.get(&prefix).ok_or_else(|| {
         EngineError::new(
             weftext_messages::UiMessage::error_engine_editor_text_boundary_unavailable(),
@@ -1435,7 +1458,26 @@ fn literal_patch(
     let following = if insert.is_empty() { right } else { &insert };
     let word = |c: char| c.is_ascii_alphanumeric();
     let mut start = from;
-    if before.ends_with(' ')
+    // A shorthand can change even when neither retained byte is new.
+    // "--" consumes a third dash, and "-" means minus only at a token
+    // boundary before a number. Spell the affected glyph literally.
+    let right_minus = after.starts_with('−')
+        && right.starts_with('-')
+        && !preceding.is_empty()
+        && !preceding.ends_with(char::is_whitespace);
+    if before.ends_with('–') && left.ends_with("--") && following.starts_with('-') && !right_minus
+    {
+        start -= 2;
+        updated.push_str(&left[..start]);
+        updated.push('–');
+    } else if before.ends_with('−')
+        && left.ends_with('-')
+        && !following.starts_with(char::is_numeric)
+    {
+        start -= 1;
+        updated.push_str(&left[..start]);
+        updated.push('−');
+    } else if before.ends_with(' ')
         && left.ends_with(char::is_whitespace)
         && (following.is_empty() || following.starts_with(char::is_whitespace)
             // The syntax map retains this Space, but layout drops it just
@@ -1471,7 +1513,10 @@ fn literal_patch(
         updated.push_str(left);
     }
     updated.push_str(&insert);
-    if after.starts_with(' ')
+    if right_minus {
+        updated.push('−');
+        updated.push_str(&right[1..]);
+    } else if after.starts_with(' ')
         && right.starts_with(char::is_whitespace)
         && (preceding.is_empty()
             || preceding.ends_with(['\n', '\r'])
@@ -1485,7 +1530,10 @@ fn literal_patch(
                 && right
                     .strip_prefix('-')
                     .is_some_and(|s| s.starts_with(char::is_numeric))
-                && !preceding.ends_with(char::is_alphanumeric)
+                && (!preceding.ends_with(char::is_alphanumeric)
+                    || preceding
+                        .strip_suffix(char::is_alphanumeric)
+                        .is_some_and(|s| s.ends_with('\\')))
         {
             updated.push('\\');
         }
@@ -1566,7 +1614,7 @@ pub(crate) fn finish(source: &str, patches: Vec<SourcePatch>) -> Result<EditOutp
 // A successful parse alone cannot prove that a new inline call ends at
 // its closing bracket. Typst can take adjacent prose as another argument,
 // a second call, a field access, or a terminating semicolon.
-fn exact_link_call(parsed: &Source, span: Range<usize>) -> bool {
+fn exact_inline_call(parsed: &Source, span: Range<usize>) -> bool {
     if parsed.text()[span.end..].starts_with(';') {
         return false;
     }
@@ -1589,10 +1637,10 @@ pub(crate) fn finish_native_link(
     let range = source_range(source, patch.from..patch.to);
     ensure_outside_link(&LinkedNode::new(parsed.root()), &range)?;
     let span = patch.from..patch.from + patch.insert.len();
-    finish_checked(source, vec![patch], Some(LinkCheck::Replacement(span)))
+    finish_checked(source, vec![patch], Some(InlineCheck::Replacement(span)))
 }
 
-enum LinkCheck {
+enum InlineCheck {
     Wrap(Range<usize>),
     Replacement(Range<usize>),
 }
@@ -1600,7 +1648,7 @@ enum LinkCheck {
 // A boundary next to a new call can turn literal punctuation into emphasis
 // or a shorthand, even outside the patch. Compare decoded markup on both
 // sides of the edit, omitting only an explicitly replaced label.
-fn link_literals(parsed: &Source, omit: Option<Range<usize>>) -> String {
+fn markup_literals(parsed: &Source, omit: Option<Range<usize>>) -> String {
     fn collect(node: &LinkedNode<'_>, source: &str, omit: Option<&Range<usize>>, out: &mut String) {
         let span = node.range();
         if let Some(skip) = omit {
@@ -1634,10 +1682,10 @@ fn link_literals(parsed: &Source, omit: Option<Range<usize>>) -> String {
 fn finish_checked(
     source: &str,
     mut patches: Vec<SourcePatch>,
-    link: Option<LinkCheck>,
+    inline: Option<InlineCheck>,
 ) -> Result<EditOutput, EngineError> {
-    if let Some(LinkCheck::Wrap(span) | LinkCheck::Replacement(span)) = &link {
-        // Both link writers emit one patch. Its unselected right-hand text
+    if let Some(InlineCheck::Wrap(span) | InlineCheck::Replacement(span)) = &inline {
+        // Inline writers emit a single patch. Its unselected right-hand text
         // can be inside the rewritten run or immediately after that run.
         let [patch] = patches.as_mut_slice() else {
             return Err(EngineError::new(
@@ -1671,14 +1719,14 @@ fn finish_checked(
     }
     let parsed = Source::detached(&result);
     if !parsed.root().errors_and_warnings().0.is_empty()
-        || link.is_some_and(|check| {
+        || inline.is_some_and(|check| {
             let (span, replaced) = match check {
-                LinkCheck::Wrap(span) => (span, None),
-                LinkCheck::Replacement(span) => (span, Some(patches[0].from..patches[0].to)),
+                InlineCheck::Wrap(span) => (span, None),
+                InlineCheck::Replacement(span) => (span, Some(patches[0].from..patches[0].to)),
             };
-            !exact_link_call(&parsed, span.clone())
-                || link_literals(&parsed, replaced.as_ref().map(|_| span))
-                    != link_literals(&Source::detached(source), replaced)
+            !exact_inline_call(&parsed, span.clone())
+                || markup_literals(&parsed, replaced.as_ref().map(|_| span))
+                    != markup_literals(&Source::detached(source), replaced)
         })
     {
         return Err(EngineError::new(
@@ -2699,9 +2747,7 @@ fn inline_edit(
         parts.middle.push_str(&part.middle);
         parts.right.push_str(&part.right);
     }
-    if selected_kind == "link" {
-        preserve_inline_label(&mut parts.middle);
-    }
+    preserve_inline_label(&mut parts.middle);
     let start = touched.start + parts.left.len();
     let span = start..start + call.len() + 3 + parts.middle.len();
     push_patch(

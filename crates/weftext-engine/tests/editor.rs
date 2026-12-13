@@ -666,6 +666,43 @@ fn repeated_body_breaks_preserve_individual_lf_and_crlf_without_splitting_format
 }
 
 #[test]
+fn editing_next_to_a_shorthand_preserves_its_glyph_and_the_neighbours() {
+    for (raw, text, expected) in [
+        ("a--b-c", "a–-c", "a–-c"),
+        ("a--b--c", "a––c", "a–--c"),
+        ("a--b---c", "a–—c", "a–---c"),
+        ("a--b-?c", "a–\u{ad}c", "a–-?c"),
+        ("a---b-c", "a—-c", "a----c"),
+        ("a-b--c", "a-–c", r"a\---c"),
+        ("a~b-c", "a\u{a0}-c", "a~-c"),
+        ("a...b...c", "a……c", "a......c"),
+        ("a -1c", "a −c", "a −c"),
+        ("a -123", "a−123", "a−123"),
+        ("a-- -123", "a–−123", "a--−123"),
+        (r"a\aB-1", "aa-1", r"a\a\-1"),
+        ("1B...x", "1…x", "1…x"),
+        ("B12...x", "12…x", "12…x"),
+        ("1....x", "X1.…x", r"X1\....x"),
+        (
+            "前\\#文\r\n\r\na--b--c",
+            "前#文\n\na––c",
+            "前\\#文\r\n\r\na–--c",
+        ),
+    ] {
+        let out = apply(
+            raw,
+            EditIntent::ReplaceLiteral {
+                range: inspect_editor(raw).literal_regions[0].range.clone(),
+                text: text.into(),
+            },
+        );
+        assert_eq!(out.source, expected, "{raw}");
+        assert_eq!(out.map.literal_regions.len(), 1);
+        assert_eq!(out.map.literal_regions[0].text, text, "{raw}");
+    }
+}
+
+#[test]
 fn literal_minimal_patch_preserves_soft_wrap_and_crlf_paragraph_bytes() {
     let source = "第一段\r\n同段换行\r\n\r\n第二段";
     let map = inspect_editor(source);

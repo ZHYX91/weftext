@@ -491,6 +491,46 @@ fn link_boundaries_cannot_reinterpret_literal_marks_inside_or_outside_the_label(
 }
 
 #[test]
+fn inline_formatting_preserves_literal_suffixes_and_paragraph_markers() {
+    for (format, name) in [
+        (InlineFormat::Strong, "strong"),
+        (InlineFormat::Emph, "emph"),
+        (InlineFormat::Strike, "strike"),
+    ] {
+        for (source, text, prefix, label, tail) in [
+            ("资料;乙", "资料", "", "资料", "/**/;乙"),
+            ("资料(1)", "资料", "", "资料", "/**/(1)"),
+            ("资料[1]", "资料", "", "资料", "/**/[1]"),
+            ("资料.abc", "资料", "", "资料", "/**/.abc"),
+            ("原文 - 项目", "- 项目", "原文 ", r"\- 项目", ""),
+            ("原文 = 价格", "= 价格", "原文 ", r"\= 价格", ""),
+            ("原文 1. 数据", "1. 数据", "原文 ", r"1\. 数据", ""),
+        ] {
+            let result = run(
+                source,
+                EditIntent::SetInline {
+                    range: link_range(source, prefix.len(), prefix.len() + text.len()),
+                    format,
+                },
+            )
+            .unwrap();
+            assert_eq!(result.source, format!("{prefix}#{name}[{label}]{tail}"));
+        }
+        let source = "a_b_c";
+        assert!(
+            run(
+                source,
+                EditIntent::SetInline {
+                    range: link_range(source, 2, 3),
+                    format,
+                }
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn wrapping_plain_labels_does_not_create_headings_or_lists() {
     for (label, escaped) in [
         ("= 价格", r"\= 价格"),

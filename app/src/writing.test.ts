@@ -1603,6 +1603,29 @@ test("retired paragraph input preserves native CRLF gaps and the endnotes bounda
   }
 });
 
+test("retired literal recovery preserves Typst shorthand glyphs at either edge of the changed text", () => {
+  for (const [raw, before, edited, expected] of [
+    ["a--b-c", "a–b-c", "a–-c", "a–-c"],
+    ["a--b--c", "a–b–c", "a––c", "a–--c"],
+    ["a--b---c", "a–b—c", "a–—c", "a–---c"],
+    ["a--b-?c", "a–b\u00adc", "a–\u00adc", "a–-?c"],
+    ["a---b-c", "a—b-c", "a—-c", "a----c"],
+    ["a-b--c", "a-b–c", "a-–c", "a\\---c"],
+    ["a~b-c", "a\u00a0b-c", "a\u00a0-c", "a~-c"],
+    ["a...b...c", "a…b…c", "a……c", "a......c"],
+    ["a -1c", "a −1c", "a −c", "a −c"],
+    ["a -123", "a −123", "a−123", "a−123"],
+    ["a-- -123", "a– −123", "a–−123", "a--−123"],
+    ["a\\aB-1", "aaB-1", "aa-1", "a\\a\\-1"],
+    ["1B...x", "1B…x", "1…x", "1…x"],
+    ["B12...x", "B12…x", "12…x", "12…x"],
+    ["1....x", "1.…x", "X1.…x", "X1\\....x"],
+  ]) {
+    assert.equal(literalRecoveryRaw(raw, before, edited), expected);
+    assert.equal(literalRecoveryRaw(raw, before, edited, true), expected);
+  }
+});
+
 test("retired literal recovery protects new markup boundaries and Undo restores all original bytes", () => {
   const cases = [
     ["甲/文/乙", "甲//乙", "甲\\//乙"],
@@ -1616,6 +1639,7 @@ test("retired literal recovery protects new markup boundaries and Undo restores 
     ["1x. 费用", "1. 费用", "1\\. 费用"],
     ["=x 价格", "= 价格", "\\= 价格"],
     ["甲 乙", "甲 ", "甲\\u{20}"],
+    ["前\\#文\r\n\r\na--b--c", "前#文\n\na––c", "前\\#文\r\n\r\na–--c", "前#文\n\na–b–c"],
     ["原\\#文--字\r\n\r\n甲 = 价格", "原#文–字\n\n甲 \n\n= 价格",
       "原\\#文--字\r\n\r\n甲\\u{20}\n\n\\= 价格", "原#文–字\n\n甲 = 价格"],
   ];
