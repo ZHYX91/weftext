@@ -49,8 +49,8 @@ import "./embedded-query.css";
 import { HistoryPanel } from "./history-panel";
 import { compareSourceChanges } from "./review-changes-view";
 import { restoreBufferDisposition, type HistoryContext } from "./history-state";
-import { DocumentSession, encodeLiteral, canRebindSaveAs, rebindCommittedSave, sourceConsumerNeedsComparison, sourceMoveComparisonMessage, uniqueRetainedDrafts } from "./session";
-import { decodeEditorMapResponse, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, literalTextOffset, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingSnapshot, type WritingRange } from "./writing";
+import { DocumentSession, canRebindSaveAs, rebindCommittedSave, sourceConsumerNeedsComparison, sourceMoveComparisonMessage, uniqueRetainedDrafts } from "./session";
+import { decodeEditorMapResponse, encodeWritingLiteral, WritingController, groupWritingRenderNodes, groupWritingEmptySlots, literalTextOffset, writingStructureIndex, textareaSourceDraft, type WritingMap, type WritingSnapshot, type WritingRange } from "./writing";
 import { nativeElement } from "./native-node";
 import { installNavigationLayout } from "./navigation-layout";
 import { WorkspaceDock } from "./workspace-dock";
@@ -4339,7 +4339,7 @@ async function insertLink(): Promise<void> {
             });
             return;
         }
-        const link = `#link(${quoteTypstString(target.target)})[${encodeLiteral(target.label)}]`;
+        const link = `#link(${quoteTypstString(target.target)})[${encodeWritingLiteral(target.label)}]`;
         doc.editor.apply(selection.from, selection.to, separateLinkFromSuffix(link, snapshot.source, selection.to));
         doc.editor.view.focus();
     } finally { finishNativeActivity(); }
