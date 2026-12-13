@@ -1557,45 +1557,71 @@ fn literal_patch(
         .map(|(c, _)| c.len_utf8())
         .sum::<usize>();
     let raw = &region.range.raw;
-    let parsed = Source::detached(raw);
+    // Only the full document determines the meaning of a literal. For
+    // example, "- item" following a link is not a list at the start of a file.
+    let parsed = Source::detached(source);
     let root = LinkedNode::new(parsed.root());
+    let first = root.leaf_at(region.range.from, typst_syntax::Side::After);
     let mut boundaries = std::collections::BTreeMap::from([(0usize, 0usize)]);
     let mut displayed = 0;
-    for node in root.children() {
+    let mut covered = region.range.from;
+    for node in first
+        .as_ref()
+        .and_then(LinkedNode::parent)
+        .into_iter()
+        .flat_map(LinkedNode::children)
+    {
+        let range = node.range();
+        if range.end <= region.range.from {
+            continue;
+        }
+        if range.start != covered || range.end > region.range.to {
+            break;
+        }
+        let start = range.start - region.range.from;
+        let end = range.end - region.range.from;
+        covered = range.end;
         let piece = (if region.role == "tableCell" {
-            cell_literal_piece(&node, raw)
+            cell_literal_piece(&node, source)
         } else {
-            literal_piece(&node, raw)
+            literal_piece(&node, source)
         })
         .or_else(|| {
             (node.kind() == SyntaxKind::Parbreak)
-                .then(|| paragraph_text(&raw[node.range()], &region.role))
+                .then(|| paragraph_text(&source[node.range()], &region.role))
         })
         .ok_or_else(|| {
             EngineError::new(
                 weftext_messages::UiMessage::error_engine_editor_text_readback_nontext(),
             )
         })?;
+        if !old[displayed..].starts_with(&piece) {
+            return Err(EngineError::new(
+                weftext_messages::UiMessage::error_engine_editor_text_readback_nontext(),
+            ));
+        }
         if node.kind() == SyntaxKind::Text {
             for (at, c) in piece.char_indices() {
-                boundaries.insert(displayed + at, node.range().start + at);
-                boundaries.insert(
-                    displayed + at + c.len_utf8(),
-                    node.range().start + at + c.len_utf8(),
-                );
+                boundaries.insert(displayed + at, start + at);
+                boundaries.insert(displayed + at + c.len_utf8(), start + at + c.len_utf8());
             }
         } else if node.kind() == SyntaxKind::Parbreak
             && region.role == "body"
-            && plain_body_break(&raw[node.range()])
+            && plain_body_break(&source[node.range()])
         {
-            for (index, (offset, _)) in raw[node.range()].match_indices('\n').enumerate() {
-                boundaries.insert(displayed + index + 1, node.range().start + offset + 1);
+            for (index, (offset, _)) in source[node.range()].match_indices('\n').enumerate() {
+                boundaries.insert(displayed + index + 1, start + offset + 1);
             }
         } else {
-            boundaries.insert(displayed, node.range().start);
-            boundaries.insert(displayed + piece.len(), node.range().end);
+            boundaries.insert(displayed, start);
+            boundaries.insert(displayed + piece.len(), end);
         }
         displayed += piece.len();
+    }
+    if covered != region.range.to || displayed != old.len() {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_text_readback_nontext(),
+        ));
     }
     while !boundaries.contains_key(&prefix) {
         prefix -= 1;
@@ -1762,10 +1788,11 @@ fn literal_patch(
         updated.push_str("/**/");
     }
     let start = raw[..start]
-        .bytes()
-        .zip(updated.bytes())
+        .chars()
+        .zip(updated.chars())
         .take_while(|(a, b)| a == b)
-        .count();
+        .map(|(ch, _)| ch.len_utf8())
+        .sum::<usize>();
     let unchanged_tail = right
         .chars()
         .rev()

@@ -491,6 +491,58 @@ fn link_boundaries_cannot_reinterpret_literal_marks_inside_or_outside_the_label(
 }
 
 #[test]
+fn edit_the_text_after_a_link_or_style_in_its_original_markup_context() {
+    for tail in [
+        "- 项目",
+        "= 价格",
+        "1. 物品",
+        "+ 物品",
+        "/ 名词: 解释",
+        "-123",
+        "...",
+        "中--文",
+    ] {
+        let source = format!("原文 {tail}");
+        let range = link_range(&source, 0, "原文".len());
+        for intent in [
+            EditIntent::SetLink {
+                range: range.clone(),
+                target: "B.typ".into(),
+                text: None,
+            },
+            EditIntent::SetInline {
+                range,
+                format: InlineFormat::Strong,
+            },
+        ] {
+            let formatted = run(&source, intent).unwrap();
+            let rest = formatted
+                .map
+                .literal_regions
+                .iter()
+                .find(|r| r.range.raw == tail)
+                .unwrap();
+            let text = format!("{}新", rest.text);
+            let out = run(
+                &formatted.source,
+                EditIntent::ReplaceLiteral {
+                    range: rest.range.clone(),
+                    text: text.clone(),
+                },
+            )
+            .unwrap();
+            assert!(out.source.starts_with(&formatted.source[..rest.range.from]));
+            assert!(
+                out.map
+                    .literal_regions
+                    .iter()
+                    .any(|r| r.role == "body" && r.text == text)
+            );
+        }
+    }
+}
+
+#[test]
 fn inline_formatting_preserves_literal_suffixes_and_paragraph_markers() {
     for (format, name) in [
         (InlineFormat::Strong, "strong"),
