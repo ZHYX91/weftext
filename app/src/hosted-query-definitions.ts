@@ -141,6 +141,13 @@ export class HostedQueryDefinitions {
     }
     private render() { this.renderControls(); this.renderPreview(); }
     private unknown(resource: string) { return this.records.some(record => record.resource === resource && (!record.receipt || ["notRegistered", "recoveryPending"].includes(record.receipt.status))); }
+    hasPending(resource: string, ids: readonly string[]) {
+        // A copied draft may carry a reservation bound to another name.
+        // Only the original resource can check and settle the proposal.
+        return this.records.some(record => record.resource === resource &&
+            (!record.receipt || !["admitted", "cancelled"].includes(record.receipt.status)))
+            || ids.some(id => !this.records.some(record => record.operationId === id));
+    }
     private renderControls() {
         const active = document.activeElement, focused = active instanceof HTMLInputElement && active.dataset.controlRole === "definition-label", selection = focused ? { from: active.selectionStart, to: active.selectionEnd } : null;
         this.controls.replaceChildren();

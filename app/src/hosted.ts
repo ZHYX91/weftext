@@ -643,7 +643,7 @@ const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = 
         publishDocumentReference(target, reference);
     },
 });
-const { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
+const { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference, checkStructureSource } = createHostedDocumentWorkflow({
     state: {
         get doc() { return doc; }, set doc(value) { doc = value; },
         get draft() { return draft; }, set draft(value) { draft = value; },
@@ -672,6 +672,7 @@ const { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, 
     list,
     scheduleCurrentDraft,
     historyPending: resource => history.hasPending(resource),
+    definitionPending: (resource, ids) => queries.hasPendingDefinition(resource, ids),
     status: text => status(text),
     controls,
     showStableReference: reference => {
@@ -748,8 +749,19 @@ const queries = new HostedQuery(el("query"), { request: requestJson, runQuery: r
     apply: (patches, basis) => source.applyQueryPatches(patches, basis, "input.query.definition.proposal"),
     authorInputs,
     reservations: (resource, receipts, includeReserved = false) => {
-        if (!doc || !draft || resource !== doc.resource)
+        if (!doc || !draft || resource !== doc.resource) {
+            // Explicit cancellation or admission can be verified in the
+            // query panel while another document owns the visible editor.
+            if (receipts.some(receipt => receipt.status === "admitted" || receipt.status === "cancelled")) {
+                const cached = draftCache.read(resource);
+                if (cached?.definitionReservations?.length) {
+                    const remaining = mergeDefinitionReservations(cached.definitionReservations, receipts);
+                    if (remaining.length !== cached.definitionReservations.length)
+                        draftCache.write(resource, { ...cached, definitionReservations: remaining });
+                }
+            }
             return;
+        }
         draft.definitionReservations = mergeDefinitionReservations(draft.definitionReservations ?? [], receipts, includeReserved);
         retain();
     },
@@ -885,6 +897,7 @@ function rememberStructureMove(receipt: StructureReceipt, intent: StructureReque
         draftCache.rememberMove(`weftext-node://${node.workspaceId}/${node.nodeId}`, intent.source, receipt.result.resource, receipt.operationId);
 }
 const structures = new HostedStructure(el("structure"), requestJson, {
+    checkSource: checkStructureSource,
     rememberMove: rememberStructureMove,
     protect: async (intent, phase) => {
         const epoch = requestEpoch, selected = doc;
@@ -892,6 +905,7 @@ const structures = new HostedStructure(el("structure"), requestJson, {
         if (epoch !== requestEpoch || doc !== selected)
             throw new UiError(uiMessage("hostedShell.structureProtectionBodyOrUserChanged"));
         retain();
+        checkStructureSource(intent);
         if (selected && draft && intent.source === selected.resource) {
             if (draft.pending || history.hasPending(selected.resource))
                 throw new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified"));
@@ -912,6 +926,7 @@ const structures = new HostedStructure(el("structure"), requestJson, {
             if (!current() || draft !== protectedDraft || draft.pending || history.hasPending(selected.resource)
                 || acknowledgedHostedInput(selected) !== revision)
                 throw new UiError(uiMessage("hostedShell.draftProtectionUserOrObjectChanged"));
+            checkStructureSource(intent);
             retain();
             if (phase === "commit" && ["rename", "move", "trash", "restore"].includes(intent.kind)) {
                 source.pauseSession();

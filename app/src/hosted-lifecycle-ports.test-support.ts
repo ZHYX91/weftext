@@ -93,6 +93,7 @@ export function installHostedDocumentWorkflowFixture(
     clearNodeNavigation: () => context.clearNodeNavigation(),
     scheduleCurrentDraft: () => context.scheduleCurrentDraft(),
     historyPending: resource => context.history.hasPending(resource),
+    definitionPending: (resource, ids) => context.queries.hasPendingDefinition(resource, ids),
     status: text => context.status(text),
     controls: () => context.controls(),
     showStableReference: reference => {

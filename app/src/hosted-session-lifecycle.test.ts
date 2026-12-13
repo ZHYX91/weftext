@@ -245,6 +245,9 @@ test("alias recovery queries only the frozen resource, retains unknown input and
       assert.equal(c.draft.reference, reference); assert.equal(c.stableReference.reference, reference);
       assert.equal(c.draft.source, "later input Y"); assert.equal(c.draft.baseSource, "submitted X");
       assert.equal(c.draft.pending, undefined);
+      assert.equal(c.draftCache.read("Shared").pending, undefined);
+      assert.equal(c.draftCache.read("Shared").source, retained.source);
+      assert.equal(c.draftCache.read("Shared").baseSource, retained.pending.source);
       assert.equal(c.draft.basis, undefined, "alias recovery must not borrow the alias open's new Base");
     }
     else { await assert.rejects(c.open("Alias"), /原别名保存尚未终结/); assert.equal(c.doc, originalDoc); assert.equal(c.draft, retained); assert.equal(retained.pending.resource, "Shared"); }
@@ -280,6 +283,77 @@ async function navigationReferenceFixture() {
   };
   return { ...f, original, originalDraft, opened, reference, started, reply, producers, requests };
 }
+
+test("removing a structure source checks the active or background draft, its history and its own definition reservations", async () => {
+  const { context: c } = await fixture();
+  for (const resource of ["Background", c.doc.resource]) {
+    const update = (value: object) => {
+      const owner = { source: "later Y", baseSource: "base", ...value };
+      if (resource === c.doc.resource) c.draft = owner;
+      else c.draftCache.write(resource, owner);
+    };
+    c.queries.hasPendingDefinition = (key: string, ids: string[]) => key === resource && ids.includes("reserved");
+    const check = (kind: string, source = resource) => () => c.checkStructureSource({ kind, source });
+    for (const kind of ["rename", "move", "trash"]) {
+      update({ pending: { resource, operationId: "original", source: "submitted X" } });
+      assert.throws(check(kind), new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified")));
+      for (const safe of ["restore", "copy", "template"]) assert.doesNotThrow(check(safe));
+      assert.doesNotThrow(check(kind, "Unrelated"));
+      update({});
+      c.history.hasPending = (key: string) => key === resource;
+      assert.throws(check(kind), new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified")));
+      c.history.hasPending = () => false;
+      update({ definitionReservations: ["reserved"] });
+      assert.throws(check(kind), new UiError(uiMessage("definitionProposal.originalCheckRequired")));
+      update({ definitionReservations: [] });
+      assert.doesNotThrow(check(kind));
+    }
+  }
+});
+
+test("a late move settles only the verified original request and keeps unrelated saves on the same input", async () => {
+  for (const terminal of ["committed", "resolved", "cancelled"] as const) for (const replace of [false, true]) {
+    const f = await navigationReferenceFixture(), c = f.context, reference = f.reference;
+    const operationId = crypto.randomUUID(), resource = "A";
+    const original = { inputId: crypto.randomUUID(), reference, source: "later Y", baseSource: "base",
+      pending: { operationId, resource, source: "submitted X", request: { operationId, source: "submitted X" } } };
+    const nextId = crypto.randomUUID();
+    const independent = { ...original, pending: { ...original.pending, operationId: nextId,
+      request: { ...original.pending.request, operationId: nextId } } };
+    c.draftCache.write(resource, original);
+    c.draftCache.rememberMove(reference, resource, f.opened.resource, "out");
+    c.source.pausedAlias = () => ({ resource, inputId: original.inputId, source: original.source });
+    c.source.rebindResourceAlias = () => { c.source.pausedAlias = () => undefined; };
+    c.source.settlePersonalSave = () => { if (replace) c.draftCache.write(resource, independent); };
+    const request = c.requestJson;
+    c.requestJson = (path: string, data: any, options: any) => {
+      if (path !== "operation") return request(path, data, options);
+      assert.deepEqual(data, { resource, operationId });
+      return { resource, operationId, status: terminal, baseId: "committed-base" };
+    };
+    Object.assign(f.opened, { recoveredDraft: "server version" });
+    const attempt = c.open(f.opened.resource);
+    await f.started.promise;
+    f.reply.resolve({ resource: f.opened.resource, reference });
+    await attempt;
+    assert.equal(c.draft.pending, undefined);
+    const newer = { ...c.draft, inputId: crypto.randomUUID(), source: "newer Z" };
+    c.draftCache.write(f.opened.resource, newer);
+    c.draftCache.rememberMove(reference, f.opened.resource, resource, "back");
+    Object.assign(c.source, { pausedSession: true, value: newer.source, authorInputId: newer.inputId });
+    c.draft = newer;
+    const reopen = () => c.draftForOpen({ resource, source: "saved" }, reference, c.draftCache.read(resource));
+    if (replace) {
+      assert.deepEqual(c.draftCache.read(resource), independent);
+      assert.throws(reopen, new UiError(uiMessage("hostedNavigationState.targetSaveUnverified")));
+    } else {
+      assert.equal(c.draftCache.read(resource).pending, undefined);
+      assert.equal(c.draftCache.read(resource).baseSource, terminal === "committed" ? "submitted X" : "base");
+      assert.equal(reopen().draft.source, newer.source);
+      assert.equal(reopen().alias, f.opened.resource);
+    }
+  }
+});
 
 test("a paused alias cannot replace independent target input or a pending save via the list or a structure receipt", async () => {
   for (const viaReceipt of [false, true]) for (const conflict of ["input", "pending", "identity"] as const) {

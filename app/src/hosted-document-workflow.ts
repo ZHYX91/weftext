@@ -4,6 +4,7 @@ import { sameHostedNodeAudience, type HostedNodeAudience } from "./hosted-naviga
 import { HostedError, type HostedIdentity, type HostedJsonRequest } from "./hosted-request-lifecycle";
 import { checkedSaveStatus, type createHostedSaveRecovery, type HostedStableReference, type SaveStatus } from "./hosted-save-recovery";
 import type { createHostedSessionLifecycle } from "./hosted-session-lifecycle";
+import type { StructureRequest } from "./hosted-structure-state";
 import { applySaveResult, bindHostedDraftReference, draftDisposition, freezeHostedSave, hostedAliasDraft, hostedDocumentDraft, hostedOpenedDraft, qualifyHostedDraft,
     type HostedDocument, type HostedDraft, type HostedSaveRequest } from "./hosted-state";
 import { freezeOriginalAttempt } from "./original-operation";
@@ -38,6 +39,7 @@ interface HostedDocumentWorkflowHost {
     clearNodeNavigation(): void;
     scheduleCurrentDraft(): void;
     historyPending(resource: string): boolean;
+    definitionPending(resource: string, ids: readonly string[]): boolean;
     status(text: UiText): void;
     controls(): void;
     showStableReference(reference: string): void;
@@ -67,6 +69,17 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         const write = persistPersonalInputs();
         draftCache.write(state.doc.resource, state.draft);
         return write;
+    }
+    function checkStructureSource(intent: Pick<StructureRequest, "kind" | "source">) {
+        const resource = intent.source;
+        // Removing a source can make status lookup on that exact slot
+        // unavailable. Restoring it may be needed to regain access.
+        if (!resource || !["rename", "move", "trash"].includes(intent.kind)) return;
+        const original = resource === state.doc?.resource ? state.draft : draftCache.read(resource);
+        if (original?.pending || host.historyPending(resource))
+            throw new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified"));
+        if (host.definitionPending(resource, original?.definitionReservations ?? []))
+            throw new UiError(uiMessage("definitionProposal.originalCheckRequired"));
     }
     function publishDocumentReference(selected: HostedDocument, reference: string): void {
         state.stableReference = { resource: selected.resource, sessionId: selected.sessionId, reference };
@@ -194,6 +207,7 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             const { alias, alternatives } = choice;
             let targetDraft = choice.draft ?? hostedDocumentDraft(opened), recoveredSave = false;
             const transferred = alias ? !!from || alias !== prior?.resource : choice.moved;
+            const originalSave = choice.moved ? targetDraft.pending : undefined;
             if (targetDraft.pending) {
                 const originalResource = targetDraft.pending.resource;
                 if (targetDraft.pending.request && targetDraft.pending.request.operationId !== targetDraft.pending.operationId)
@@ -219,6 +233,22 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             // with no asynchronous work between verification and installation.
             if (!current() || !await verifyOpenAuthority(captured) || !current())
                 return;
+            // A late receipt can move the editor despite a pending save.
+            // Retention above may just have rewritten the old manifest.
+            // Settle only the exact verified request there, never another
+            // operation on the same input or an independently reused slot.
+            if (originalSave && originalSave.resource !== resource && !targetDraft.pending) {
+                const original = draftCache.read(originalSave.resource);
+                if (original?.reference === reference && original.inputId === targetDraft.inputId &&
+                    original.pending?.operationId === originalSave.operationId &&
+                    original.pending.resource === originalSave.resource && original.pending.source === originalSave.source &&
+                    JSON.stringify(original.pending.request) === JSON.stringify(originalSave.request)) {
+                    const settled = recoveredSave ? applySaveResult(original, originalSave.source, null) : { ...original };
+                    delete settled.pending;
+                    draftCache.write(originalSave.resource, settled);
+                    if (prior?.resource === originalSave.resource) state.draft = settled;
+                }
+            }
             // Install only after every target qualification/recovery succeeds. Closing
             // the former session uses its captured actor and cannot clear the new view.
             installDocument(opened, targetDraft, reference, recoveredSave, alias, alternatives);
@@ -383,5 +413,5 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
     }
 
-    return { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference };
+    return { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference, checkStructureSource };
 }

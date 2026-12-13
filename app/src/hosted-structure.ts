@@ -5,6 +5,7 @@ import { action, nativeFormControls, emptyNativeValue, fieldsForTypes, formatNat
 import { hostedCachePrefix } from "./hosted-state";
 import { canCommitStructure, clearStructureCapture, decodeStructureCatalog, decodeStructureDraft, freezeStructureRequest, initialStructureDraft, structureEnded, structureInput, structureReceipt, structureSelectors, structureText, type StructureCatalog, type StructureDraft, type StructureKind, type StructureReceipt, type StructureRequest } from "./hosted-structure-state";
 export interface HostedStructureHost {
+    checkSource(request: StructureRequest): void;
     protect(request: StructureRequest, phase: "prepare" | "commit"): Promise<void>;
     changed(receipt: StructureReceipt, request: StructureRequest): void | Promise<void>;
     rememberMove(receipt: StructureReceipt, request: StructureRequest): void;
@@ -324,6 +325,7 @@ export class HostedStructure {
                 throw new UiError(uiMessage("hostedStructure.requiredFieldsOrConflicts"));
         }
         const epoch = this.epoch, request = freezeStructureRequest(this.draft, this.catalog, crypto.randomUUID()), next = { ...this.draft, pending: { request, input: structureInput(this.draft), revision: this.draft.revision, selector: structureSelectors(this.draft, this.catalog), acceptLosses: false } };
+        this.bridge.checkSource(request);
         this.persist(next);
         this.draft = next;
         this.render();
@@ -391,6 +393,7 @@ export class HostedStructure {
         }));
         recover.disabled = this.busy;
         const retry = action(uiMessage("hostedStructure.retryOriginalPrepare"), () => this.run(async () => {
+            this.bridge.checkSource(pending.request);
             this.persist();
             const epoch = this.epoch, value = await this.request<StructureReceipt>("structure/prepare", pending.request, { policy: "scoped" });
             if (epoch === this.epoch)
@@ -402,6 +405,7 @@ export class HostedStructure {
                 throw new UiError(uiMessage("hostedStructure.commitEligibilityChanged"));
             if (receipt?.preview?.losses?.length && !pending.acceptLosses)
                 throw new UiError(uiMessage("hostedStructure.acceptLossesRequired"));
+            this.bridge.checkSource(pending.request);
             const epoch = this.epoch;
             pending.commit ??= { resource: pending.request.resource, operationId: pending.request.operationId, planId: pending.receipt!.planId!, acceptLosses: pending.acceptLosses };
             this.persist();

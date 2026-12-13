@@ -162,6 +162,7 @@ export class HostedQuery {
     }
     private dependencyBasis() { return JSON.stringify([this.draft.providers, this.draft.seriesPolicies, ...(["providers", "seriesPolicies"] as const).map(kind => Object.keys(this.draft[kind]).map(id => [id, this.catalog[kind]?.find(item => item.id === id)?.fingerprint ?? null]))]); }
     authorChanged(force = false) { void this.definitions?.authorChanged(force); }
+    hasPendingDefinition(resource: string, ids: readonly string[]) { return this.definitions?.hasPending(resource, ids) ?? ids.length > 0; }
     async refreshCatalog(): Promise<void> {
         const epoch = this.epoch;
         try {
