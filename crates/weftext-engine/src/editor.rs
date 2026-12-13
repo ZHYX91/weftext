@@ -1673,7 +1673,10 @@ fn literal_patch(
     if old == text {
         return Ok(());
     }
+    // A preceding URL or reference already supplies content. A placeholder
+    // here would become a fragment of the URL instead of an empty item.
     if text.is_empty()
+        && region.preceding.is_none()
         && matches!(
             region.role.as_str(),
             "heading" | "bulletListItem" | "numberedListItem" | "termListItem"

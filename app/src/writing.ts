@@ -1613,7 +1613,8 @@ export class WritingController {
         const range = active.region.range;
         const source = active.basis.source;
         const gaps = active.append ? bodyGaps(source, range.utf16From, this.continuation?.slot === active.region && this.continuation.continueBody, active.text) : undefined;
-        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From), source.slice(range.utf16To), active.region.preceding)) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
+        const placeholder = !active.region.preceding && ["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role);
+        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From), source.slice(range.utf16To), active.region.preceding)) || (placeholder ? "#box[]" : "");
         return source.slice(0, range.utf16From) + (gaps?.prefix ?? "") + encoded + (gaps?.suffix ?? "") + source.slice(range.utf16To);
     }
     /** A focus-preserving tool can read the caret before any select, keyup or blur. */

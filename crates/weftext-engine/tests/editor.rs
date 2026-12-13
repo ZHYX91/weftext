@@ -932,6 +932,46 @@ fn literal_edits_keep_punctuation_out_of_the_preceding_call() {
 }
 
 #[test]
+fn deleting_punctuation_after_url_preserves_the_block_and_next_query() {
+    let query = r#"#metadata((kind: "weftext.query", key: "f8597b15-6b7f-4a6a-9b52-c2732730fe41", where: "true")) <weftext-query-one>"#;
+    for marker in ["", "= ", "- ", "+ ", "1. "] {
+        for tail in ["", "*word*", "_word_"] {
+            let head = format!("{marker}https://example.org");
+            let source = format!("{head}，{tail}\n\n{query}");
+            assert!(embedded_query_sources(&source)[0].range.writable);
+            let range = inspect_editor(&source)
+                .literal_regions
+                .into_iter()
+                .find(|r| r.range.from == head.len())
+                .unwrap()
+                .range;
+            let out = apply(
+                &source,
+                EditIntent::ReplaceLiteral {
+                    range,
+                    text: String::new(),
+                },
+            );
+            let delimiter = if tail.is_empty() { "" } else { "``" };
+            assert_eq!(out.source, format!("{head}{delimiter}{tail}\n\n{query}"));
+            assert!(
+                embedded_query_sources(&out.source)[0].range.writable,
+                "{}",
+                out.source
+            );
+            assert!(native_html(&out.source).contains(r#"href="https://example.org""#));
+        }
+    }
+    for prefix in ["`code`", "- `code`", "``#let metadata = none"] {
+        assert!(
+            !embedded_query_sources(&format!("{prefix}\n\n{query}"))[0]
+                .range
+                .writable
+        );
+    }
+}
+
+#[test]
 fn literal_after_an_automatic_link_keeps_its_target_and_the_following_format() {
     let head = "https://example.org";
     for (raw, text, expected, tail, tag) in [

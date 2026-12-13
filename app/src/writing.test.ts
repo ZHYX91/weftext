@@ -1696,6 +1696,24 @@ test("checkpoint and retired recovery keep names, numbers and adjacent formatted
   assert.equal(literalRecoveryRaw("1. 物品", "1. 物品", "1. 物品甲", false, "#p/**/"), "1. 物品甲");
 });
 
+test("an automatic URL keeps the heading or list nonempty when trailing punctuation is deleted", async () => {
+  for (const [marker, role] of [["= ", "heading"], ["- ", "bulletListItem"], ["+ ", "numberedListItem"]]) {
+    const head = marker + "https://example.org", source = head + "，";
+    const { controller, editor, recoveries } = harness(source, async () => { throw new Error("offline"); });
+    try {
+      const native = map(source, head.length, source.length, "，");
+      Object.assign(native.literalRegions[0], { preceding: "autoLink", role });
+      controller.installMap(decodeWritingMap(native), source, 0);
+      controller.stageLiteral(native.literalRegions[0].range, "，", "");
+      assert.equal(recoveries.at(-1), head);
+      await assert.rejects(controller.flush(), /offline/);
+      controller.settleRetiredInput("session");
+      assert.equal(editor.source, head);
+      editor.undo(); assert.equal(editor.source, source);
+    } finally { controller.dispose(); }
+  }
+});
+
 test("disconnected recovery and Undo keep the preceding URL or reference and adjacent markup intact", async () => {
   const url = "https://example.org", ref = '#set heading(numbering: "1.")\n= 甲 <a>\n\n= 乙 <ab>\n\n@a';
   for (const [head, raw, text, output, tail = "", before = raw] of [

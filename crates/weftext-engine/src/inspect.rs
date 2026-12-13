@@ -415,7 +415,7 @@ fn static_query_prefix_link(call: ast::FuncCall<'_>) -> bool {
     open.kind() == SyntaxKind::LeftParen
         && matches!(target.kind(), SyntaxKind::Str | SyntaxKind::Label)
         && close.kind() == SyntaxKind::RightParen
-        && (simple_markup(markup)
+        && (simple_markup_profile(markup, true)
             || markup
                 .children()
                 .map(SyntaxNode::kind)
@@ -569,6 +569,7 @@ pub fn certify_metadata_declaration(source: &str, label_name: &str) -> Option<So
             return label.get() != label_name;
         }
         safe_standard_node(n.get())
+            || label_name.starts_with("weftext-query-") && simple_markup_profile(n.get(), true)
     });
     if !safe_prefix {
         return None;
@@ -580,14 +581,23 @@ pub fn certify_metadata_declaration(source: &str, label_name: &str) -> Option<So
 }
 
 pub(crate) fn simple_markup(node: &SyntaxNode) -> bool {
+    simple_markup_profile(node, false)
+}
+
+fn simple_markup_profile(node: &SyntaxNode, query_prefix: bool) -> bool {
     match node.kind() {
+        // In a syntax-checked document the only two-byte raw node is
+        // the empty delimiter used after an automatic URL.
+        SyntaxKind::Raw => query_prefix && node.len() == 2,
         SyntaxKind::Markup
         | SyntaxKind::Heading
         | SyntaxKind::Strong
         | SyntaxKind::Emph
         | SyntaxKind::ListItem
         | SyntaxKind::EnumItem
-        | SyntaxKind::TermItem => node.children().all(simple_markup),
+        | SyntaxKind::TermItem => node
+            .children()
+            .all(|child| simple_markup_profile(child, query_prefix)),
         SyntaxKind::Text
         | SyntaxKind::Space
         | SyntaxKind::Parbreak
