@@ -537,6 +537,75 @@ fn native_cross_inline_selection_splits_wrappers_without_changing_other_text() {
 }
 
 #[test]
+fn paragraph_boundaries_keep_the_original_text_out_of_headings_and_lists() {
+    for (tail, escaped) in [
+        ("= 价格", r"\= 价格"),
+        ("== 价格", r"\== 价格"),
+        ("- 项目", r"\- 项目"),
+        ("+ 项目", r"\+ 项目"),
+        ("13. 物品", r"13\. 物品"),
+        ("/ 术语: 文字", r"\/ 术语: 文字"),
+    ] {
+        let source = format!("原文 {tail}");
+        for (head, raw) in [
+            ("原文 \n\n", "原文\\u{20}\n\n"),
+            ("原文\n\n", "原文\n\n"),
+            ("", ""),
+        ] {
+            let text = format!("{head}{tail}");
+            let out = apply(
+                &source,
+                EditIntent::ReplaceLiteral {
+                    range: inspect_editor(&source).literal_regions[0].range.clone(),
+                    text: text.clone(),
+                },
+            );
+            assert_eq!(out.source, format!("{raw}{escaped}"));
+            assert_eq!(out.map.literal_regions.len(), 1);
+            let region = &out.map.literal_regions[0];
+            assert_eq!(region.role, "body");
+            assert_eq!(region.text, text);
+            assert!(out.map.structures.is_empty());
+            native(&out.source);
+        }
+    }
+}
+
+#[test]
+fn changed_seams_keep_comments_shorthands_and_inline_marks_literal() {
+    for (source, text, expected) in [
+        ("甲/文/乙", "甲//乙", r"甲\//乙"),
+        ("甲-文-乙", "甲--乙", r"甲\--乙"),
+        ("甲.文..乙", "甲...乙", r"甲\...乙"),
+        ("a_b_c", "_b_c", r"\_b_c"),
+        ("a*b*c", "*b*c", r"\*b*c"),
+        ("a_b_c", "a_\n\nb_c", "a\\_\n\nb_c"),
+        ("甲 @ 字", "甲 @字", r"甲 \@字"),
+        ("X-123", "-123", r"\-123"),
+        ("1x. 费用", "1. 费用", r"1\. 费用"),
+        ("=x 价格", "= 价格", r"\= 价格"),
+        ("甲 乙", "甲 ", r"甲\u{20}"),
+        (
+            "原\\#文--字\r\n\r\n甲 = 价格",
+            "原#文–字\n\n甲 \n\n= 价格",
+            "原\\#文--字\r\n\r\n甲\\u{20}\n\n\\= 价格",
+        ),
+    ] {
+        let out = apply(
+            source,
+            EditIntent::ReplaceLiteral {
+                range: inspect_editor(source).literal_regions[0].range.clone(),
+                text: text.into(),
+            },
+        );
+        assert_eq!(out.source, expected);
+        assert_eq!(out.map.literal_regions.len(), 1);
+        assert_eq!(out.map.literal_regions[0].text, text);
+        assert!(out.map.structures.is_empty());
+    }
+}
+
+#[test]
 fn literal_minimal_patch_preserves_soft_wrap_and_crlf_paragraph_bytes() {
     let source = "第一段\r\n同段换行\r\n\r\n第二段";
     let map = inspect_editor(source);

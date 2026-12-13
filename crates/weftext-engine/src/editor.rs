@@ -1158,6 +1158,36 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         }
     }
     let mut out = finish_checked(source, patches, link_span)?;
+    if let EditIntent::ReplaceLiteral { range, text } = &request.intent
+        && let Some(old) = map
+            .literal_regions
+            .iter()
+            .find(|r| same_range(&r.range, range))
+        && old.role != "tableCell"
+        && !text.trim_matches(['\n', '\r']).is_empty()
+    {
+        // A valid Typst document may still have turned text into a heading,
+        // comment, shorthand or inline program. Demand a native readback of
+        // this exact run. Only exterior paragraph breaks retire the edges.
+        let end = out.source.len() - (source.len() - range.to);
+        let expected = displayed_literal(text);
+        if !out.map.literal_regions.iter().any(|r| {
+            r.role == old.role
+                && r.text == expected
+                && r.range.from >= range.from
+                && r.range.to <= end
+                && out.source[range.from..r.range.from]
+                    .chars()
+                    .all(|c| matches!(c, '\r' | '\n'))
+                && out.source[r.range.to..end]
+                    .chars()
+                    .all(|c| matches!(c, '\r' | '\n'))
+        }) {
+            return Err(EngineError::new(
+                weftext_messages::UiMessage::error_engine_editor_native_reparse_failed(),
+            ));
+        }
+    }
     if let EditIntent::InsertBlock {
         at,
         block: BlockInsert::Table { .. } | BlockInsert::ClipboardTable { .. },
@@ -1238,6 +1268,23 @@ fn patch_changed_source(source: &str, updated: &str, patches: &mut Vec<SourcePat
         prefix..source.len() - suffix,
         updated[prefix..updated.len() - suffix].into(),
     );
+}
+
+fn displayed_literal(text: &str) -> String {
+    let mut displayed = String::new();
+    let mut breaks = 0;
+    for ch in text.replace("\r\n", "\n").chars() {
+        if matches!(ch, '\r' | '\n') {
+            breaks += 1;
+        } else {
+            if breaks > 0 && !displayed.is_empty() {
+                displayed.push_str(if breaks == 1 { " " } else { "\n\n" });
+            }
+            displayed.push(ch);
+            breaks = 0;
+        }
+    }
+    displayed
 }
 
 fn literal_patch(
@@ -1324,15 +1371,104 @@ fn literal_patch(
             weftext_messages::UiMessage::error_engine_editor_text_boundary_unavailable(),
         )
     })?;
+    let change = &text[prefix..text.len() - suffix];
+    if region.role == "tableCell" {
+        push_patch(
+            patches,
+            source,
+            region.range.from + from..region.range.from + to,
+            encode_cell_literal(change)?,
+        );
+        return Ok(());
+    }
+    let insert = encode_literal(change)?;
+    let (left, right) = (&raw[..from], &raw[to..]);
+    let before = &old[..prefix];
+    let after = &old[old.len() - suffix..];
+    let mut updated = String::with_capacity(left.len() + insert.len() + right.len());
+    // Markup lexing crosses patch boundaries. Re-encode a retained edge
+    // only when its new neighbour can absorb it or start a different token.
+    // The old text-to-source stops distinguish raw punctuation from escapes.
+    let preceding = if insert.is_empty() { left } else { &insert };
+    let following = if insert.is_empty() { right } else { &insert };
+    let word = |c: char| c.is_ascii_alphanumeric();
+    let mut start = from;
+    if before.ends_with(' ')
+        && left.ends_with(char::is_whitespace)
+        && (following.is_empty() || following.starts_with(char::is_whitespace))
+    {
+        start = boundaries[&(prefix - 1)];
+        updated.push_str(&left[..start]);
+        updated.push_str(r"\u{20}");
+    } else if let Some(c) = before.chars().next_back()
+        && c.is_ascii()
+        && from > 0
+        && boundaries.get(&(prefix - 1)) == Some(&(from - 1))
+        && match c {
+            '/' => following.starts_with(['/', '*']),
+            '-' => following.starts_with(['-', '?']) || following.starts_with(char::is_numeric),
+            '.' => {
+                following.starts_with("..") || left.ends_with("..") && following.starts_with('.')
+            }
+            '*' | '_' => !following.starts_with(word),
+            '@' | '<' => {
+                following.starts_with(char::is_alphanumeric) || following.starts_with(['_', '-'])
+            }
+            _ => false,
+        }
+    {
+        start -= 1;
+        updated.push_str(&left[..start]);
+        updated.push('\\');
+        updated.push(c);
+    } else {
+        updated.push_str(left);
+    }
+    updated.push_str(&insert);
+    if after.starts_with(' ')
+        && right.starts_with(char::is_whitespace)
+        && (preceding.is_empty() || preceding.ends_with(['\n', '\r']))
+    {
+        updated.push_str(r"\u{20}");
+        updated.push_str(&raw[boundaries[&(old.len() - suffix + 1)]..]);
+    } else {
+        if right.starts_with(['*', '_']) && !preceding.ends_with(word)
+            || after.starts_with('-')
+                && right
+                    .strip_prefix('-')
+                    .is_some_and(|s| s.starts_with(char::is_numeric))
+                && !preceding.ends_with(char::is_alphanumeric)
+        {
+            updated.push('\\');
+        }
+        updated.push_str(right);
+    }
+    // A deletion can expose an existing marker, including a distant dot
+    // after a run of digits. Let Typst identify the actual active markers.
+    if updated.split(['\n', '\r']).any(|line| {
+        let line = line.trim_start();
+        line.starts_with(['=', '-', '+', '/'])
+            || line.starts_with(|c: char| c.is_ascii_digit()) && line.contains('.')
+    }) {
+        preserve_inline_label(&mut updated);
+    }
+    let start = raw[..start]
+        .bytes()
+        .zip(updated.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let unchanged_tail = right
+        .chars()
+        .rev()
+        .zip(updated[start..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum::<usize>();
     push_patch(
         patches,
         source,
-        region.range.from + from..region.range.from + to,
-        if region.role == "tableCell" {
-            encode_cell_literal(&text[prefix..text.len() - suffix])?
-        } else {
-            encode_literal(&text[prefix..text.len() - suffix])?
-        },
+        region.range.from + start..region.range.to - unchanged_tail,
+        updated[start..updated.len() - unchanged_tail].to_owned(),
     );
     Ok(())
 }

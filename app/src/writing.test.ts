@@ -1570,6 +1570,44 @@ test("retired paragraph input preserves native CRLF gaps and the endnotes bounda
   }
 });
 
+test("retired literal recovery protects new markup boundaries and Undo restores all original bytes", () => {
+  const cases = [
+    ["甲/文/乙", "甲//乙", "甲\\//乙"],
+    ["甲-文-乙", "甲--乙", "甲\\--乙"],
+    ["甲.文..乙", "甲...乙", "甲\\...乙"],
+    ["a_b_c", "_b_c", "\\_b_c"],
+    ["a*b*c", "*b*c", "\\*b*c"],
+    ["a_b_c", "a_\n\nb_c", "a\\_\n\nb_c"],
+    ["X-123", "-123", "\\-123"],
+    ["甲 @ 字", "甲 @字", "甲 \\@字"],
+    ["1x. 费用", "1. 费用", "1\\. 费用"],
+    ["=x 价格", "= 价格", "\\= 价格"],
+    ["甲 乙", "甲 ", "甲\\u{20}"],
+    ["原\\#文--字\r\n\r\n甲 = 价格", "原#文–字\n\n甲 \n\n= 价格",
+      "原\\#文--字\r\n\r\n甲\\u{20}\n\n\\= 价格", "原#文–字\n\n甲 = 价格"],
+  ];
+  for (const [tail, escaped] of [["= 价格", "\\= 价格"], ["== 价格", "\\== 价格"], ["- 项目", "\\- 项目"],
+    ["+ 项目", "\\+ 项目"], ["13. 物品", "13\\. 物品"], ["/ 术语: 文字", "\\/ 术语: 文字"]]) {
+    cases.push(["原文 " + tail, "原文 \n\n" + tail, "原文\\u{20}\n\n" + escaped]);
+    cases.push(["原文 " + tail, tail, escaped]);
+  }
+  for (const [raw, edited, expected, before = raw] of cases) {
+    const head = "= 章节\r\n\r\n", tail = "\r\n\r\n= 末尾";
+    const source = head + raw + tail, { controller, editor, calls } = harness(source);
+    try {
+      const native = map(source, head.length, head.length + raw.length, before);
+      controller.installMap(native, source, 0);
+      controller.stageLiteral(native.literalRegions[0].range, before, edited);
+      assert.equal(controller.recoverySource(), head + expected + tail);
+      controller.settleRetiredInput("session");
+      assert.equal(editor.source, head + expected + tail);
+      assert.equal(calls.length, 0);
+      editor.undo(); assert.equal(editor.source, source);
+      editor.redo(); assert.equal(editor.source, head + expected + tail);
+    } finally { controller.dispose(); }
+  }
+});
+
 test("only the confirmed Enter inside a root paragraph separator can continue before a final newline or heading", async () => {
   for (const tail of ["\n", "\r\n", "\n\n= 第二节\n\n乙", "\r\n\r\n= 第二节\r\n\r\n乙"]) {
     const source = "甲😀" + tail, at = "甲😀".length, split = result(source, at, at, "\n\n");

@@ -535,7 +535,7 @@ export function literalTextOffset(raw: string, text: string, index: number): num
             return textAt;
     return null;
 }
-function literalStops(raw: string, text: string): Map<number, number> | null {
+function literalStops(raw: string, text: string, recovery = false): Map<number, number> | null {
     let at = 0, decoded = "";
     const stops = new Map<number, number>([[0, 0]]);
     while (at < raw.length) {
@@ -557,6 +557,14 @@ function literalStops(raw: string, text: string): Map<number, number> | null {
                 at += 1 + value.length;
             }
         }
+        else if (recovery && raw[at] !== text[decoded.length] && /[-.~]/.test(raw[at])) {
+            // Recovery only needs token boundaries. Do not infer selectable
+            // stops inside a shorthand in a live visual control.
+            const spelling = shorthandSource.get(text[decoded.length]);
+            if (!spelling || !raw.startsWith(spelling, at)) return null;
+            value = text[decoded.length];
+            at += spelling.length;
+        }
         else if (/\s/.test(raw[at])) {
             const whitespace = /^[\t \r\n]+/.exec(raw.slice(at));
             if (!whitespace) {
@@ -577,7 +585,8 @@ function literalStops(raw: string, text: string): Map<number, number> | null {
     }
     return decoded === text ? stops : null;
 }
-/** Recovery uses the same unchanged prefix/suffix, without normalizing trivia. */
+const shorthandSource = new Map([["…", "..."], ["\u00a0", "~"], ["−", "-"], ["–", "--"], ["—", "---"], ["\u00ad", "-?"]]);
+/** Recovery mirrors literal_patch even after the native session has retired. */
 export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false): string {
     if (before === after)
         return raw;
@@ -594,9 +603,38 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         oldTo++;
         newTo++;
     }
-    const sourceFrom = literalSourceOffset(raw, before, from), sourceTo = literalSourceOffset(raw, before, oldTo);
+    const stops = raw === before ? undefined : literalStops(raw, before, true);
+    const offset = (at: number) => raw === before ? at : stops?.get(at);
+    const sourceFrom = offset(from), sourceTo = offset(oldTo);
     const encode = tableCell ? encodeWritingTableLiteral : encodeWritingLiteral;
-    return sourceFrom == null || sourceTo == null ? encode(after) : raw.slice(0, sourceFrom) + encode(after.slice(from, newTo)) + raw.slice(sourceTo);
+    if (sourceFrom == null || sourceTo == null) return encode(after);
+    let left = raw.slice(0, sourceFrom), right = raw.slice(sourceTo);
+    const insert = encode(after.slice(from, newTo));
+    if (tableCell) return left + insert + right;
+    const preceding = insert || left, following = insert || right;
+    const last = before[from - 1];
+    if (last === " " && /\s$/.test(left) && (!following || /^\s/.test(following))) {
+        const start = offset(from - 1);
+        if (start == null) return encode(after);
+        left = raw.slice(0, start) + "\\u{20}";
+    } else if (from && offset(from - 1) === sourceFrom - 1 && (
+        last === "/" && /^[/*]/.test(following)
+        || last === "-" && /^[-?\p{N}]/u.test(following)
+        || last === "." && (following.startsWith("..") || left.endsWith("..") && following.startsWith("."))
+        || (last === "*" || last === "_") && !/^[a-zA-Z0-9]/.test(following)
+        || (last === "@" || last === "<") && /^[-_\p{L}\p{N}]/u.test(following)
+    )) left = left.slice(0, -1) + "\\" + last;
+    if (before[oldTo] === " " && /^\s/.test(right) && (!preceding || /[\n\r]$/.test(preceding))) {
+        const end = offset(oldTo + 1);
+        if (end == null) return encode(after);
+        right = "\\u{20}" + raw.slice(end);
+    } else if (/^[*_]/.test(right) && !/[a-zA-Z0-9]$/.test(preceding)
+        || before[oldTo] === "-" && /^-\p{N}/u.test(right) && !/[\p{L}\p{N}]$/u.test(preceding)) {
+        right = "\\" + right;
+    }
+    // Only a marker at a new line start can turn literal text into a block.
+    return (left + insert + right).replace(/^([ \t]*)(=+|[-+/]|\d+\.)(?=\s|$)/gm,
+        (_, space: string, marker: string) => space + (marker.endsWith(".") ? marker.slice(0, -1) + "\\." : "\\" + marker));
 }
 /** Textarea normalizes EOL; preserve original raw-code bytes outside the edit. */
 export function textareaSourceDraft(source: string, text: string): string {
