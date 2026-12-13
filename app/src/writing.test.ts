@@ -354,6 +354,39 @@ test("table-cell recovery retains visible hard newlines without changing ordinar
   finally { h.controller.dispose(); }
 });
 
+test("retired cells protect literal joins and restore exact hard breaks through Undo and Redo", () => {
+  for (const [raw, before, edited, expected] of [
+    ["甲-文-乙", "甲-文-乙", "甲--乙", "甲\\--乙"],
+    ["甲.文..乙", "甲.文..乙", "甲...乙", "甲\\...乙"],
+    ["甲/文/乙", "甲/文/乙", "甲//乙", "甲\\//乙"],
+    ["甲 = 价格", "甲 = 价格", "甲\n= 价格", "甲\\\n\\= 价格"],
+    ["甲 乙", "甲 乙", "甲\n 乙", "甲\\\n\\u{20}乙"],
+    ["甲 乙", "甲 乙", "甲 \n乙", "甲\\u{20}\\\n乙"],
+    ["首行\\\r\n甲-文-乙\\\n", "首行\n甲-文-乙\n", "首行\n甲--乙\n", "首行\\\r\n甲\\--乙\\\n"],
+    ["甲\\\n乙", "甲\n乙", "丙\r\n乙", "丙\\\n乙"],
+    ["甲\n\n乙", "甲\n\n乙", "甲\n丙\n乙", "甲\\\n丙\\\n乙"],
+    ["甲乙", "甲乙", "\n", "\\\n"],
+    ["甲乙", "甲乙", "", ""],
+  ]) {
+    const head = "#table(columns: 2, [", tail = "], [保留])", source = head + raw + tail;
+    const { controller, editor, calls } = harness(source);
+    try {
+      const native = map(source, head.length, head.length + raw.length, before);
+      native.literalRegions[0].role = "tableCell";
+      controller.installMap(native, source, 0);
+      controller.stageLiteral(native.literalRegions[0].range, before, edited);
+      assert.equal(controller.recoverySource(), head + expected + tail);
+      controller.settleRetiredInput("session");
+      assert.equal(editor.source, head + expected + tail);
+      assert.equal(calls.length, 0);
+      editor.undo(); assert.equal(editor.source, source);
+      editor.redo(); assert.equal(editor.source, head + expected + tail);
+    } finally { controller.dispose(); }
+  }
+  assert.equal(literalSourceOffset("甲\\\r\n 乙", "甲\n乙", 2), 5);
+  assert.equal(literalTextOffset("甲\\\r\n 乙", "甲\n乙", 3), null);
+});
+
 async function delayedTitle(options: { preview?: boolean; fail?: boolean } = {}) {
   let signal!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { signal = resolve; });

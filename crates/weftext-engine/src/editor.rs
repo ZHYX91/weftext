@@ -1172,22 +1172,27 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         }
     }
     let mut out = finish_checked(source, patches, link_span)?;
-    if let EditIntent::ReplaceLiteral { range, text } = &request.intent
-        && let Some(old) = map
+    let literal = match &request.intent {
+        EditIntent::ReplaceLiteral { range, text } => map
             .literal_regions
             .iter()
             .find(|r| same_range(&r.range, range))
-        && old.role != "tableCell"
-        && !text.trim_matches(['\n', '\r']).is_empty()
+            .map(|old| (range, text, old.role.as_str())),
+        EditIntent::SetTableCell { range, text } => Some((range, text, "tableCell")),
+        _ => None,
+    };
+    if let Some((range, text, role)) = literal
+        && (role == "tableCell" || !text.trim_matches(['\n', '\r']).is_empty())
     {
         // A valid Typst document may still have turned text into a heading,
         // comment, shorthand or inline program. Demand a native readback of
         // this exact run. Only exterior paragraph breaks retire the edges.
         let end = out.source.len() - (source.len() - range.to);
-        let expected = displayed_literal(text, &old.role);
+        let expected = displayed_literal(text, role);
         if !out.map.literal_regions.iter().any(|r| {
-            r.role == old.role
+            r.role == role
                 && r.text == expected
+                && (role != "tableCell" || r.range.from == range.from && r.range.to == end)
                 && r.range.from >= range.from
                 && r.range.to <= end
                 && out.source[range.from..r.range.from]
@@ -1285,6 +1290,9 @@ fn patch_changed_source(source: &str, updated: &str, patches: &mut Vec<SourcePat
 }
 
 fn displayed_literal(text: &str, role: &str) -> String {
+    if role == "tableCell" {
+        return text.replace("\r\n", "\n").replace('\r', "\n");
+    }
     let mut displayed = String::new();
     let mut breaks = 0;
     for ch in text.replace("\r\n", "\n").chars() {
@@ -1314,6 +1322,15 @@ fn literal_patch(
     patches: &mut Vec<SourcePatch>,
 ) -> Result<(), EngineError> {
     let old = &region.text;
+    // Normalize before finding the shared suffix. Splitting a pasted CRLF
+    // at an existing LF would otherwise insert a second hard line break.
+    let normalized;
+    let text = if region.role == "tableCell" && text.contains('\r') {
+        normalized = displayed_literal(text, &region.role);
+        normalized.as_str()
+    } else {
+        text
+    };
     if old == text {
         return Ok(());
     }
@@ -1402,16 +1419,11 @@ fn literal_patch(
         )
     })?;
     let change = &text[prefix..text.len() - suffix];
-    if region.role == "tableCell" {
-        push_patch(
-            patches,
-            source,
-            region.range.from + from..region.range.from + to,
-            encode_cell_literal(change)?,
-        );
-        return Ok(());
-    }
-    let insert = encode_literal(change)?;
+    let insert = if region.role == "tableCell" {
+        encode_cell_literal(change)?
+    } else {
+        encode_literal(change)?
+    };
     let (left, right) = (&raw[..from], &raw[to..]);
     let before = &old[..prefix];
     let after = &old[old.len() - suffix..];
@@ -1425,7 +1437,11 @@ fn literal_patch(
     let mut start = from;
     if before.ends_with(' ')
         && left.ends_with(char::is_whitespace)
-        && (following.is_empty() || following.starts_with(char::is_whitespace))
+        && (following.is_empty() || following.starts_with(char::is_whitespace)
+            // The syntax map retains this Space, but layout drops it just
+            // before a hard break unless it is an explicit text escape.
+            || region.role == "tableCell"
+                && following.strip_prefix('\\').is_some_and(|s| s.starts_with(char::is_whitespace)))
     {
         start = boundaries[&(prefix - 1)];
         updated.push_str(&left[..start]);
@@ -1457,7 +1473,9 @@ fn literal_patch(
     updated.push_str(&insert);
     if after.starts_with(' ')
         && right.starts_with(char::is_whitespace)
-        && (preceding.is_empty() || preceding.ends_with(['\n', '\r']))
+        && (preceding.is_empty()
+            || preceding.ends_with(['\n', '\r'])
+            || region.role == "tableCell" && insert.is_empty() && before.ends_with('\n'))
     {
         updated.push_str(r"\u{20}");
         updated.push_str(&raw[boundaries[&(old.len() - suffix + 1)]..]);

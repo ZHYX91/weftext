@@ -581,14 +581,21 @@ export function literalTextOffset(raw: string, text: string, index: number): num
             return textAt;
     return null;
 }
-function literalStops(raw: string, text: string, recovery = false): Map<number, number> | null {
+function literalStops(raw: string, text: string, recovery = false, tableCell = false): Map<number, number> | null {
     let at = 0, decoded = "";
     const stops = new Map<number, number>([[0, 0]]);
     while (at < raw.length) {
         let value: string;
         if (raw[at] === "\\") {
             const unicode = /^\\u\{([a-fA-F0-9]{1,6})\}/.exec(raw.slice(at));
-            if (unicode) {
+            if (text[decoded.length] === "\n" && /[\t \r\n]/.test(raw[at + 1])) {
+                // In a cell a hard break and its following Space are one
+                // visible newline. Keep the original CRLF and indentation.
+                const trivia = /^[\t \r\n]+/.exec(raw.slice(at + 1))![0];
+                value = "\n";
+                at += 1 + ((trivia.match(/\n/g)?.length ?? 0) < 2 ? trivia.length : 0);
+            }
+            else if (unicode) {
                 const point = Number.parseInt(unicode[1], 16);
                 if (point > 0x10ffff || point >= 0xd800 && point <= 0xdfff)
                     return null;
@@ -619,7 +626,7 @@ function literalStops(raw: string, text: string, recovery = false): Map<number, 
             else {
                 const rawSpace = whitespace[0], remainder = text.slice(decoded.length);
                 const lines = paragraphText(rawSpace);
-                if ((recovery || lines.length > 2) && /^(?:\r?\n){2,}$/.test(rawSpace) && remainder.startsWith(lines)) {
+                if (!tableCell && (recovery || lines.length > 2) && /^(?:\r?\n){2,}$/.test(rawSpace) && remainder.startsWith(lines)) {
                     let line = decoded.length;
                     for (const match of rawSpace.matchAll(/\n/g)) stops.set(++line, at + match.index + 1);
                     value = lines;
@@ -639,6 +646,7 @@ function literalStops(raw: string, text: string, recovery = false): Map<number, 
 const shorthandSource = new Map([["…", "..."], ["\u00a0", "~"], ["−", "-"], ["–", "--"], ["—", "---"], ["\u00ad", "-?"]]);
 /** Recovery mirrors literal_patch even after the native session has retired. */
 export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false): string {
+    if (tableCell) after = after.replace(/\r\n?/g, "\n");
     if (before === after)
         return raw;
     let from = 0, oldTo = before.length, newTo = after.length;
@@ -654,17 +662,22 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         oldTo++;
         newTo++;
     }
-    const stops = raw === before ? undefined : literalStops(raw, before, true);
-    const offset = (at: number) => raw === before ? at : stops?.get(at);
+    const stops = raw === before && !tableCell ? undefined : literalStops(raw, before, true, tableCell);
+    // A native table Parbreak is atomic. If only half changed, encode
+    // both halves as hard breaks, as literal_patch does.
+    if (tableCell && stops) {
+        while (from && !stops.has(from)) from--;
+        while (oldTo < before.length && !stops.has(oldTo)) { oldTo++; newTo++; }
+    }
+    const offset = (at: number) => stops === undefined ? at : stops?.get(at);
     const sourceFrom = offset(from), sourceTo = offset(oldTo);
     const encode = tableCell ? encodeWritingTableLiteral : encodeWritingLiteral;
     if (sourceFrom == null || sourceTo == null) return encode(after);
     let left = raw.slice(0, sourceFrom), right = raw.slice(sourceTo);
     const insert = encode(after.slice(from, newTo));
-    if (tableCell) return left + insert + right;
     const preceding = insert || left, following = insert || right;
     const last = before[from - 1];
-    if (last === " " && /\s$/.test(left) && (!following || /^\s/.test(following))) {
+    if (last === " " && /\s$/.test(left) && (!following || /^\s/.test(following) || tableCell && /^\\\s/.test(following))) {
         const start = offset(from - 1);
         if (start == null) return encode(after);
         left = raw.slice(0, start) + "\\u{20}";
@@ -675,7 +688,8 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         || (last === "*" || last === "_") && !/^[a-zA-Z0-9]/.test(following)
         || (last === "@" || last === "<") && /^[-_\p{L}\p{N}]/u.test(following)
     )) left = left.slice(0, -1) + "\\" + last;
-    if (before[oldTo] === " " && /^\s/.test(right) && (!preceding || /[\n\r]$/.test(preceding))) {
+    if (before[oldTo] === " " && /^\s/.test(right)
+        && (!preceding || /[\n\r]$/.test(preceding) || tableCell && !insert && last === "\n")) {
         const end = offset(oldTo + 1);
         if (end == null) return encode(after);
         right = "\\u{20}" + raw.slice(end);

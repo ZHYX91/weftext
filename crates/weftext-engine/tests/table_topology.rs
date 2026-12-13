@@ -34,6 +34,14 @@ fn native(source: &str) -> RenderOutput {
     out
 }
 
+fn rendered_text(node: &RenderNode) -> String {
+    format!(
+        "{}{}",
+        node.text.as_deref().unwrap_or(""),
+        node.children.iter().map(rendered_text).collect::<String>()
+    )
+}
+
 #[test]
 fn logical_map_certifies_duplicate_empty_and_spanning_origins() {
     let source = "前\n#table(columns: 3, table.header([同], [], [同]), table.cell(rowspan: 2)[甲], table.cell(colspan: 2)[乙], [], [同])\n后";
@@ -404,17 +412,103 @@ fn merge_preserves_each_cell_native_lexical_scope() {
     )
     .unwrap();
     assert!(out.source.contains("#[#let x = 1\n甲]"));
-    fn text(node: &RenderNode) -> String {
-        format!(
-            "{}{}",
-            node.text.as_deref().unwrap_or(""),
-            node.children.iter().map(text).collect::<String>()
-        )
-    }
     let compiled = native(&out.source);
-    let content = text(compiled.tree.as_ref().unwrap());
+    let content = rendered_text(compiled.tree.as_ref().unwrap());
     assert!(content.contains('9'), "{content}");
     assert!(!content.contains('1'), "{content}");
+}
+
+#[test]
+fn cell_literal_edits_protect_retained_marks_and_exact_hard_breaks() {
+    for (raw, text, expected) in [
+        ("甲-文-乙", "甲--乙", r"甲\--乙"),
+        ("甲.文..乙", "甲...乙", r"甲\...乙"),
+        ("甲/文/乙", "甲//乙", r"甲\//乙"),
+        ("甲 @ 字", "甲 @字", r"甲 \@字"),
+        ("原文 1. 项目", "1. 项目", r"1\. 项目"),
+        ("甲 = 价格", "甲\n= 价格", "甲\\\n\\= 价格"),
+        ("甲 乙", "甲\n 乙", "甲\\\n\\u{20}乙"),
+        ("甲 乙", "甲 \n乙", "甲\\u{20}\\\n乙"),
+        ("甲 乙", "甲 ", r"甲\u{20}"),
+        (
+            "首行\\\r\n甲-文-乙\\\n",
+            "首行\n甲--乙\n",
+            "首行\\\r\n甲\\--乙\\\n",
+        ),
+        ("首行\\\n乙", "首行\r\n乙", "首行\\\n乙"),
+        ("首行\\\n乙", "甲\r\n乙", "甲\\\n乙"),
+        ("甲\n\n乙", "甲\n丙\n乙", "甲\\\n丙\\\n乙"),
+        ("甲乙", "\n", "\\\n"),
+        ("甲乙", "", ""),
+    ] {
+        let source = format!("#table(columns: 2, [{raw}], [保留])");
+        let first = table(&source).table.unwrap().logical_cells[0].body.clone();
+        let edited = edit(
+            &source,
+            &EditRequest {
+                source_hash: source_hash(&source),
+                intent: EditIntent::ReplaceLiteral {
+                    range: first,
+                    text: text.into(),
+                },
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            edited.source,
+            format!("#table(columns: 2, [{expected}], [保留])")
+        );
+        let regions = &edited.map.literal_regions;
+        assert_eq!(regions.len(), 2);
+        assert_eq!(regions[0].role, "tableCell");
+        assert_eq!(regions[0].text, text.replace("\r\n", "\n"));
+        assert_eq!(regions[1].text, "保留");
+        let rendered = native(&edited.source);
+        assert_eq!(
+            rendered_text(rendered.tree.as_ref().unwrap()),
+            format!("{}保留", text.replace(['\n', '\r'], ""))
+        );
+        if text.contains('\n') {
+            assert!(rendered.html.contains("<br"), "{}", rendered.html);
+        }
+    }
+}
+
+#[test]
+fn full_cell_replacement_and_rectangular_paste_use_the_same_visible_text() {
+    let source = "#table(columns: 2, [旧], [保留])";
+    let direct = edit(
+        source,
+        &EditRequest {
+            source_hash: source_hash(source),
+            intent: EditIntent::SetTableCell {
+                range: table(source).table.unwrap().cells[0].clone(),
+                text: "甲--乙\r\n= 价格\r\n".into(),
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(direct.map.literal_regions[0].text, "甲--乙\n= 价格\n");
+    assert_eq!(direct.map.literal_regions[1].text, "保留");
+    let pasted = apply(
+        source,
+        TableAction::PasteRange {
+            row: 0,
+            column: 0,
+            text: "甲--乙\t= 价格".into(),
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(pasted.map.literal_regions[0].text, "甲--乙");
+    assert_eq!(pasted.map.literal_regions[1].text, "= 价格");
+    assert!(
+        pasted
+            .map
+            .literal_regions
+            .iter()
+            .all(|r| r.role == "tableCell")
+    );
 }
 
 #[test]
