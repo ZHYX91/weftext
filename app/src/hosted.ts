@@ -658,7 +658,7 @@ const { open, draftForOpen, installDocument, retain, save, hostedHistoryBasis, p
     readDocumentReference,
     nodeAudience,
     ensureMove: (resource, reference) => structures.ensureMove(resource, reference),
-    captureVisualSwitch: () => {
+    captureDirectSwitch: () => {
         const intent = navigationIntent, current = source.captureNavigationInput();
         return () => intent === navigationIntent && current();
     },
@@ -960,6 +960,13 @@ async function openStructureResult(result: NonNullable<StructureReceipt["result"
 }
 let stableReference: HostedStableReference | undefined;
 let nodeNavigationVersion = 0, navigationIntent = 0;
+// Installation rebuilds document-bound panels, unlike the independent
+// navigation search. A newer edit there owns the current document.
+for (const event of ["focusin", "beforeinput", "compositionstart", "input"])
+    inspector.addEventListener(event, e => {
+        if (e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable=true]"))
+            navigationIntent++;
+    }, true);
 function clearNodeNavigation() { navigationIntent++; invalidateNodeResults(); }
 function invalidateNodeResults() { nodeNavigationVersion++; el("node-navigation").replaceChildren(); el("node-navigation").hidden = true; }
 function nodeAudience(): HostedNodeAudience { return { epoch: requestEpoch, authorization: authorizationEpoch, credential: token, actor: identity?.actor, deployment: identity?.deployment, generation: identity?.generation, sessionId: doc?.sessionId, source: source.value, serial: source.serial, navigation: nodeNavigationVersion }; }

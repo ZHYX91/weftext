@@ -32,7 +32,7 @@ interface HostedDocumentWorkflowHost {
     readDocumentReference(selected: HostedDocument): Promise<string>;
     nodeAudience(): HostedNodeAudience;
     ensureMove(resource: string, reference: string): void;
-    captureVisualSwitch(): () => boolean;
+    captureDirectSwitch(): () => boolean;
     authorizationsChanged(reason: UiText, identity: HostedIdentity): void;
     list(): Promise<void>;
     clearNodeNavigation(): void;
@@ -138,21 +138,21 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         if (!navigation && source.pausedSession) source.pauseSession();
         if (!navigation) clearNodeNavigation();
         const prior = state.doc, before = nodeAudience(), inputId = source.authorInputId;
-        const directVisualSwitch = !navigation && prior && source.viewMode === "write" && !source.pausedSession
-            ? host.captureVisualSwitch() : undefined;
+        const directSwitch = !navigation ? host.captureDirectSwitch() : undefined;
+        const visualWrite = prior && source.viewMode === "write" && !source.pausedSession;
         await source.flush();
         const captured = nodeAudience();
         // Recovery encodes one diff. Separate native edits may preserve raw
         // spaces between them. Only the same writer and input revision may
         // advance to that settled source; later checks use its exact bytes.
-        if (directVisualSwitch && !directVisualSwitch()) return;
-        const settled = directVisualSwitch && source.viewMode === "write"
+        if (directSwitch && !directSwitch()) return;
+        const settled = directSwitch && visualWrite && source.viewMode === "write"
             && !source.pausedSession && source.authorInputId !== inputId
             && captured.serial > before.serial;
         const expected = settled ? { ...before, source: captured.source, serial: captured.serial, navigation: captured.navigation } : before;
         if (!sameHostedNodeAudience(expected, captured)) return;
         const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience())
-            && (!directVisualSwitch || directVisualSwitch()) && (!navigation || navigation.current());
+            && (!directSwitch || directSwitch()) && (!navigation || navigation.current());
         const sameIdentity = () => sessionAudienceCurrent(captured);
         const authority = async () => {
             if (!sameIdentity())

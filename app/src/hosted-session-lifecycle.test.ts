@@ -593,6 +593,23 @@ test("a direct visual switch accepts exact writebacks but never advances a stale
   }
 });
 
+test("an inspector edit during an ordinary open retires the staged session without changing the writer", async () => {
+  for (const mode of ["source", "styled", "write", "read"]) {
+    const f = await navigationReferenceFixture(), c = f.context;
+    c.source.viewMode = mode;
+    const attempt = c.open(f.opened.resource);
+    await f.started.promise;
+    c.navigationIntent++;
+    f.reply.resolve({resource:f.opened.resource, reference:f.reference});
+    await attempt;
+    assert.equal(c.doc, f.original, mode);
+    assert.equal(c.draft, f.originalDraft);
+    assert.deepEqual(f.producers, []);
+    assert.equal(f.calls.length, 1);
+    assert.equal(JSON.parse(f.calls[0].options.body as string).sessionId, f.opened.sessionId);
+  }
+});
+
 test("a delayed staged reference keeps A's exact Draft and Undo owner until the first B producer has a stable identity", async () => {
   const f = await navigationReferenceFixture(), c = f.context, pending = c.open(f.opened.resource);
   await f.started.promise;

@@ -761,32 +761,48 @@ async function queryOpenButton(target) {
   assert.ok(index >= 0);
   return target.getByRole('table',{name:'托管高级查询冻结结果'}).locator('tr').nth(index+1).getByRole('button',{name:'打开获权正文',exact:true});
 }
-async function checkFilterDuringNavigation(target,go,plain,fragment) {
+async function checkFilterDuringNavigation(target,step,go) {
   const before = await editorState(target);
   const filter = panel(target).locator('.knowledge-link-filter input');
-  for (const [step,address] of [['open',plain],['navigation/fragment',fragment]]) {
-    const delayed = held('**/api/hosted/' + step);
-    await target.route(delayed.pattern,delayed.handler);
-    await go(address);
-    const {request,body} = await delayed.observed;
-    const session = step === 'open' ? body.sessionId : request.sessionId;
-    const closed = response(target,r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === session);
-    const ime = await target.context().newCDPSession(target);
-    await filter.focus();
-    const owner = await filter.elementHandle();
-    await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
-    await release(delayed,target);
-    assert.equal((await closed).status(),200);
-    await api('session/keepalive',{sessionId:session},'alice',410);
-    assert.equal(await filter.inputValue(),'zhong');
-    assert.ok(await filter.evaluate((node,prior) => node === prior && node === document.activeElement,owner));
-    await ime.send('Input.insertText',{text:'中'});
-    await ime.detach();
-    assert.equal(await filter.inputValue(),'中');
-    assert.deepEqual(await editorState(target),before);
-    assert.equal(await target.locator('#title').textContent(),'Shared');
-    await filter.clear();
+  const delayed = held('**/api/hosted/' + step);
+  await target.route(delayed.pattern,delayed.handler);
+  await go();
+  const {request,body} = await delayed.observed;
+  const session = step === 'open' ? body.sessionId : request.sessionId;
+  const closed = response(target,r => r.url().endsWith('/api/hosted/close'));
+  const ime = await target.context().newCDPSession(target);
+  await filter.focus();
+  const owner = await filter.elementHandle();
+  await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+  await release(delayed,target);
+  assert.equal((await closed).status(),200);
+  assert.equal((await closed).request().postDataJSON().sessionId,session,'only the staged session may close');
+  await target.waitForFunction(()=>!document.querySelector('#reopen').disabled);
+  await api('session/keepalive',{sessionId:session},'alice',410);
+  assert.equal(await filter.inputValue(),'zhong');
+  assert.ok(await filter.evaluate((node,prior) => node === prior && node === document.activeElement,owner));
+  await ime.send('Input.insertText',{text:'中'});
+  await ime.detach();
+  assert.equal(await filter.inputValue(),'中');
+  assert.deepEqual(await editorState(target),before);
+  assert.equal(await target.locator('#title').textContent(),'Shared');
+  await filter.clear();
+}
+async function checkDirectFilter(target) {
+  const tab = name => target.locator('.hosted-document-tabs').getByRole('tab',{name,exact:true});
+  for (const viaTab of [false,true]) {
+    if (viaTab) await workspaceMode(target,'V04 可视写作');
+    await readLinks(target);
+    const other = viaTab ? tab('Other') : target.locator('#documents').getByRole('button',{name:'Other',exact:true});
+    await checkFilterDuringNavigation(target,'open',()=>other.click());
+    await other.click();
+    await target.waitForFunction(()=>document.querySelector('#title').textContent==='Other' && !document.querySelector('#reopen').disabled);
+    await sourceIdle(target);
+    await target.locator('.hosted-inspector-header button').click();
+    await author('Shared',target);
+    await sourceIdle(target);
   }
+  await passed('A composing inspector keeps its input and writer through delayed sidebar and tab switches, then accepts a fresh switch');
 }
 async function checkBodyNavigation(target) {
   const wide = target.viewportSize(), editor = target.locator('#source .cm-content');
@@ -798,7 +814,8 @@ async function checkBodyNavigation(target) {
   await workspaceMode(target,'V02 带样式源码');
   await readLinks(target);
   const before = await editorState(target);
-  await checkFilterDuringNavigation(target,go,plain,fragment);
+  await checkFilterDuringNavigation(target,'open',()=>go(plain));
+  await checkFilterDuringNavigation(target,'navigation/fragment',()=>go(fragment));
   assert.ok(await target.locator('#node-navigation').isHidden());
   await target.locator('.hosted-inspector-header button').click();
   await passed('A newer knowledge filter composition retires direct body links with and without fragments, releasing both staged sessions');
@@ -840,7 +857,8 @@ async function checkRelationNavigation(target) {
   await readLinks(target);
   const plain = '../Other/Other.typ', fragment = fixture.refs.Other + '#%E7%AB%A0';
   const go = address => authoredRow(address,target).getByRole('button',{name:'打开获权目标',exact:true}).click();
-  await checkFilterDuringNavigation(target,go,plain,fragment);
+  await checkFilterDuringNavigation(target,'open',()=>go(plain));
+  await checkFilterDuringNavigation(target,'navigation/fragment',()=>go(fragment));
   await passed('Starting a newer filter composition cancels a staged note or fragment and closes its exact session');
   for (const [step,address] of [['navigation/resolve',plain],['open',plain],['open',fragment],['navigation/fragment',fragment]]) {
     await checkRetiredNavigation(target,step,() => go(address));
@@ -1333,6 +1351,7 @@ async function checkSearchPreview(target) {
   await checkComposingLayout(target);
   await checkFragmentQuota(target);
   await checkFilterBeforeOpen(target);
+  await checkDirectFilter(target);
   await checkVisualNavigation(target);
   await checkBodyNavigation(target);
   await checkSourceLocation(target);
