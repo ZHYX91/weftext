@@ -1163,7 +1163,13 @@ test("unresolved saves block matching aliases and uncertain identities until a f
   for (const scenario of cases) {
     const f = await personalOperationFixture("unresolved", scenario.ownerReference), c = f.context;
     c.doc.resource = scenario.resource; c.stableReference = scenario.currentReference ? { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: scenario.currentReference } : undefined;
+    c.queries.hasPendingDefinition = () => false;
     assert.equal(c.unresolvedPersonalSave(c.doc), scenario.blocked, scenario.name); c.controls(); assert.equal(f.nodes.get("save").disabled, scenario.blocked, scenario.name);
+    for (const kind of ["rename", "move", "trash"]) {
+      const check = () => c.checkStructureSource({ source: scenario.resource, kind });
+      if (scenario.blocked) assert.throws(check, new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified")), scenario.name);
+      else assert.doesNotThrow(check, scenario.name);
+    }
     assert.equal(c.personalInputs.pending(), false, "browser transport is durable even while the save is unresolved");
     if (scenario.blocked) { let requests = 0; c.requestJson = async () => { requests++; throw new Error("blocked save must not issue an author request"); }; await c.save(); assert.equal(requests, 0); }
     assert.equal(c.source.value, "unsaved draft"); assert.equal(c.personalInputs.list(f.audience)[0].pending.resource, "Alias-B");
@@ -1175,12 +1181,14 @@ test("unresolved saves block matching aliases and uncertain identities until a f
 
 test("an unreadable input store blocks a new save without issuing an author request", async () => {
   const f = await personalOperationFixture(), c = f.context;
+  c.queries.hasPendingDefinition = () => false;
   const original = { commitId: 3, metadata: JSON.stringify({ version: 99, records: [] }), texts: new Map<string, string>() };
   f.proposals.set(f.audience, original);
   c.personalInputs = new PersonalInputRecovery(f.proposalBackend);
   await assert.rejects(c.personalInputs.open(f.audience));
   let requests = 0; c.requestJson = async () => { requests++; throw new Error("unreadable input must not cause an author request"); };
   assert.equal(c.unresolvedPersonalSave(c.doc), true); await c.save();
+  assert.throws(() => c.checkStructureSource({ source: "Shared", kind: "rename" }), new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified")));
   assert.equal(requests, 0); assert.equal(c.source.value, "unsaved draft"); assert.deepEqual(f.proposals.get(f.audience), original);
 });
 
@@ -1191,9 +1199,33 @@ test("a known unresolved original remains a Save barrier after actual logout and
   c.personalInputs = new PersonalInputRecovery(f.proposalBackend); await c.personalInputs.open(f.audience);
   c.doc = { ...original, resource: "Current-alias", sessionId: "relogin-session" }; c.draft = { source: "unsaved draft", baseSource: "saved source" };
   c.stableReference = { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: f.original.owner.reference };
+  c.queries.hasPendingDefinition = () => false;
+  const other = "weftext-node://workspace/unrelated";
+  const background = (resource: string, reference: string) => c.draftCache.write(resource, { source: "text", baseSource: "base", reference });
+  assert.equal(c.draftCache.read("Shared"), undefined);
+  background("Other-alias", f.original.owner.reference!);
+  background("Unrelated", other);
+  background("Alias-B", other);
+  for (const kind of ["rename", "move", "trash"]) {
+    for (const source of ["Shared", "Alias-B", "Current-alias", "Other-alias", "Unknown"])
+      assert.throws(() => c.checkStructureSource({ source, kind }), new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified")), source);
+    assert.doesNotThrow(() => c.checkStructureSource({ source: "Unrelated", kind }));
+  }
+  for (const kind of ["restore", "copy", "template"]) assert.doesNotThrow(() => c.checkStructureSource({ source: "Alias-B", kind }));
   let requests = 0, flushes = 0; c.source.flush = async () => { flushes++; }; c.requestJson = async () => { requests++; throw new Error("a retained unresolved operation cannot issue a new Save"); };
   assert.equal(c.unresolvedPersonalSave(c.doc), true); c.controls(); assert.equal(f.nodes.get("save").disabled, true); await c.save();
   assert.equal(requests, 0); assert.equal(flushes, 0); assert.deepEqual(c.personalInputs.list(f.audience)[0].pending, f.record.pending); assert.equal(c.source.value, "unsaved draft");
+  c.requestJson = async (path: string, data: unknown) => {
+    if (path === "me") return c.identity;
+    assert.equal(path, "operation");
+    assert.deepEqual(data, { resource: "Alias-B", operationId: "save-through-alias" });
+    requests++;
+    return { resource: "Alias-B", operationId: "save-through-alias", status: "committed", baseId: "receipt-base" };
+  };
+  await c.recoverPersonalOperation(c.personalInputs.list(f.audience)[0], f.audience);
+  assert.equal(requests, 1);
+  for (const source of ["Shared", "Alias-B", "Current-alias", "Other-alias", "Unknown"])
+    assert.doesNotThrow(() => c.checkStructureSource({ source, kind: "rename" }));
 });
 
 test("only a matching terminal receipt permits the next actual prepared Save", async () => {

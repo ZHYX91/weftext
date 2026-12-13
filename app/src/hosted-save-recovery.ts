@@ -51,27 +51,31 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         const current = identity ? JSON.stringify([identity.deployment, identity.actor]) : "";
         return current && current === state.verifiedPersonalAudience ? current : null;
     }
-    /** A known route is not a terminal operation result. A fresh session state.identity
-     * can exclude a separately proved node, never guess an alias. */
+    /** An active document must use the reference bound to this exact session. */
     function unresolvedPersonalSave(selected: HostedDocument, preparedOperationId?: string): boolean {
+        const stable = state.stableReference;
+        const reference = stable?.resource === selected.resource && stable.sessionId === selected.sessionId ? stable.reference : undefined;
+        return unresolvedSaveAt(selected.resource, reference, preparedOperationId);
+    }
+    // The input owner can differ from the frozen save route. Both survive
+    // logout, even when this tab no longer has a document or draft.
+    function unresolvedSaveAt(resource: string, reference?: string, preparedOperationId?: string): boolean {
         const audience = personalAudience();
         if (!audience)
             return false;
         if (host.personalInputs().notice(audience))
             return true;
         if (preparedOperationId && state.identity)
-            assertDraftSaveResource(host.sessionStorage, state.identity, state.draft, preparedOperationId, selected.resource);
-        const stable = state.stableReference;
-        const reference = stable?.resource === selected.resource && stable.sessionId === selected.sessionId ? stable.reference : undefined;
+            assertDraftSaveResource(host.sessionStorage, state.identity, state.draft, preparedOperationId, resource);
         return host.personalInputs().list(audience).some(record => {
             const pending = record.pending;
             if (!pending || pending.status !== "unresolved")
                 return false;
             // This exact newly prepared request has not been sent yet. Every older
             // operation remains a barrier, including one recovered after logout.
-            if (pending.operationId === preparedOperationId && pending.resource === selected.resource)
+            if (pending.operationId === preparedOperationId && pending.resource === resource)
                 return false;
-            return pendingSaveMayTarget(record, selected.resource, reference);
+            return pendingSaveMayTarget(record, resource, reference);
         });
     }
     function observePersonalWrite(write: Promise<BrowserProposalAck>, audience: string): Promise<BrowserProposalAck> {
@@ -181,7 +185,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
     }
 
     return {
-        personalAudience, unresolvedPersonalSave, observePersonalWrite, persistPersonalInputs, lookupOriginalSave,
+        personalAudience, unresolvedPersonalSave, unresolvedSaveAt, observePersonalWrite, persistPersonalInputs, lookupOriginalSave,
         finishPersonalOperation, verifyPersonalIdentity, recoverPersonalOperation,
     };
 }

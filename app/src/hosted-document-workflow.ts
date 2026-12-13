@@ -26,7 +26,7 @@ interface HostedDocumentWorkflowHost {
     editor(): Pick<HostedEditor, "value" | "viewMode" | "pausedSession" | "authorInputId" | "disabled" | "checkNavigationCapacity" | "flush" |
         "personalInputReference" | "pausedAlias" | "pauseSession" | "rebindResourceAlias" | "open" | "historyBasis" | "beginPersonalSave" | "settlePersonalSave" | "refreshQueries">;
     session: Pick<ReturnType<typeof createHostedSessionLifecycle>, "sessionAudienceCurrent" | "closeOwnedSession" | "persistHostedDraft" | "acknowledgedHostedInput">;
-    recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" |
+    recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" | "unresolvedSaveAt" |
         "lookupOriginalSave" | "finishPersonalOperation">;
     requestJson: HostedJsonRequest;
     draftCache: Pick<HostedDraftCache, "read" | "write" | "moveTo">;
@@ -75,8 +75,10 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         // Removing a source can make status lookup on that exact slot
         // unavailable. Restoring it may be needed to regain access.
         if (!resource || !["rename", "move", "trash"].includes(intent.kind)) return;
-        const original = resource === state.doc?.resource ? state.draft : draftCache.read(resource);
-        if (original?.pending || host.historyPending(resource))
+        const active = state.doc?.resource === resource ? state.doc : undefined;
+        const original = active ? state.draft : draftCache.read(resource);
+        if (original?.pending || host.historyPending(resource) ||
+            (active ? unresolvedPersonalSave(active) : host.recovery.unresolvedSaveAt(resource, original?.reference)))
             throw new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified"));
         if (host.definitionPending(resource, original?.definitionReservations ?? []))
             throw new UiError(uiMessage("definitionProposal.originalCheckRequired"));
