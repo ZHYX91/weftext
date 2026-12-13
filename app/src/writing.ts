@@ -128,7 +128,7 @@ export type WritingBlock = {
     path: string;
     alt: string;
 } | {
-    kind: "paragraph";
+    kind: "paragraph" | "paragraphContinuation";
     text: string;
 } | {
     kind: "heading";
@@ -449,7 +449,9 @@ function matchesLiteral(region: WritingLiteral, candidate: WritingLiteral): bool
 }
 export function utf8Offset(source: string, utf16: number): number { return new TextEncoder().encode(source.slice(0, utf16)).length; }
 /** Match body_block_insertion on both sides, including a trailing endnotes call. */
-function bodyGaps(source: string, at: number) {
+function bodyGaps(source: string, at: number, continuation = false, text = "") {
+    if (continuation)
+        return { prefix: "", suffix: /^[*_]/.test(source[at]) && text && !text.endsWith("\n") ? "/**/" : "" };
     const newline = source.includes("\r\n") ? "\r\n" : "\n";
     const gap = (start: number, step: number) => {
         if (start < 0 || start >= source.length) return "";
@@ -467,6 +469,11 @@ function bodyGaps(source: string, at: number) {
 function paragraphText(raw: string): string {
     return /^(?:\r?\n){2,}$/.test(raw) ? raw.replaceAll("\r\n", "\n") : "\n\n";
 }
+// The native body map displays an interior soft break as one space.
+// Its UTF-16 width is unchanged, including for a still-live textarea.
+function bodyText(text: string): string {
+    return text.replace(/(?<!\n)\n(?!\n)/g, " ");
+}
 /** Only exterior line endings can retire from the body. A single interior
  * line ending is a soft space. Both facts must match the actual native run. */
 function survivingBody(result: WritingResult, from: number, end: number, text: string) {
@@ -476,7 +483,7 @@ function survivingBody(result: WritingResult, from: number, end: number, text: s
         const left = result.source.slice(from, region.range.utf16From).replaceAll("\r\n", "\n");
         const right = result.source.slice(region.range.utf16To, end).replaceAll("\r\n", "\n");
         return /^\n*$/.test(left) && /^\n*$/.test(right) && text.startsWith(left) && text.endsWith(right)
-            && region.text === text.slice(left.length, text.length - right.length).replace(/(?<!\n)\n(?!\n)/g, " ");
+            && region.text === bodyText(text.slice(left.length, text.length - right.length));
     });
     if (matches.length !== 1) return;
     const region = matches[0];
@@ -486,6 +493,13 @@ function survivingBody(result: WritingResult, from: number, end: number, text: s
  * adjacent root block, with only verified blank lines in between. */
 function paragraphAnchor(map: WritingMap, source: string, at: number): WritingLiteral | undefined {
     if (at && !/(?:\r?\n){2}$/.test(source.slice(0, at))) return;
+    if (at && /^[#*_$@\x60]/.test(source[at])) {
+        // An Enter before inline content has a left separator only. The
+        // native writer certifies that it is a complete root Parbreak.
+        const before = source.slice(0, at).replace(/(?:\r?\n)+$/, "");
+        return map.literalRegions.find(region => region.role === "body" && region.range.writable
+            && region.range.utf16To === before.length && exactWritingRange(source, region.range));
+    }
     if (at < source.length && !/^\r?\n(?:\r?\n|$)/.test(source.slice(at))) return;
     for (const block of map.bodyBlocks) {
         const { utf16From: start, utf16To: end } = block.range;
@@ -499,37 +513,45 @@ function paragraphAnchor(map: WritingMap, source: string, at: number): WritingLi
 }
 /** A new paragraph can join a body on either side. Require the exact
  * original body, inserted bytes and native paragraph boundary. */
-function joinedBody(basis: MapBasis, at: number, submitted: string, patches: SourcePatch[], map: WritingMap) {
+function joinedBody(basis: MapBasis, at: number, submitted: string, patches: SourcePatch[], map: WritingMap, continuation: boolean) {
     const patch = patches[0];
     if (!submitted || patches.length !== 1 || patch.from !== at || patch.to !== at)
         return;
-    const gaps = bodyGaps(basis.source, at);
+    const gaps = bodyGaps(basis.source, at, continuation, submitted);
     if (patch.insert !== gaps.prefix + encodeWritingLiteral(submitted) + gaps.suffix)
         return;
     const start = at + gaps.prefix.length, end = at + patch.insert.length - gaps.suffix.length;
+    // A pasted exterior break either extends the native separator beside
+    // an existing paragraph, or lies outside the surviving visible run.
+    const first = start + /^\n*/.exec(submitted)![0].length;
+    const last = end - /\n*$/.exec(submitted)![0].length;
+    if (first >= last) return;
     const original = (from: number, to: number) => {
         const matches = basis.map.literalRegions.filter(old => old.role === "body" && old.range.writable
             && old.range.utf16From === from && old.range.utf16To === to);
         return matches.length === 1 && exactWritingRange(basis.source, matches[0].range) ? matches[0] : undefined;
     };
     const matches = map.literalRegions.filter(region => region.role === "body" && region.range.writable
-        && region.range.utf16From <= start && region.range.utf16To >= end);
+        && region.range.utf16From <= first && region.range.utf16To >= last);
     if (matches.length !== 1) return;
     const region = matches[0];
     let prefix = "", suffix = "";
     if (region.range.utf16From < start) {
-        const gap = region.paragraphBreaks.find(range => range.utf16To === start && range.utf16From <= at);
+        const gap = region.paragraphBreaks.find(range => range.utf16To === first && range.utf16From <= at);
         const previous = gap && original(region.range.utf16From, gap.utf16From);
         if (!previous) return;
-        prefix = previous.text + paragraphText(gap.raw);
+        prefix = previous.text + paragraphText(gap.raw.slice(0, start - gap.utf16From));
     }
     if (region.range.utf16To > end) {
-        const gap = region.paragraphBreaks.find(range => range.utf16From === end && range.utf16To >= at + patch.insert.length);
+        const gap = region.paragraphBreaks.find(range => range.utf16From === last && range.utf16To >= at + patch.insert.length);
         const following = gap && original(gap.utf16To - patch.insert.length, region.range.utf16To - patch.insert.length);
         if (!following) return;
-        suffix = paragraphText(gap.raw) + following.text;
+        suffix = paragraphText(gap.raw.slice(end - gap.utf16From)) + following.text;
     }
-    return region.text === prefix + submitted + suffix ? { region, prefix, suffix } : undefined;
+    const leading = Math.max(0, region.range.utf16From - start);
+    const trailing = Math.max(0, end - region.range.utf16To);
+    const visible = prefix + submitted.slice(leading, submitted.length - trailing) + suffix;
+    return region.text === bodyText(visible) ? { region, prefix, suffix, leading, trailing } : undefined;
 }
 function offsetSelection(selection: SourceSelection, by: number): SourceSelection {
     return { from: selection.from + by, to: selection.to + by };
@@ -982,7 +1004,7 @@ export class WritingController {
     private lastJoin?: { before: string; slot: WritingLiteral; body: WritingLiteral };
     // A confirmed Enter can end inside a native Parbreak. Keep its exact
     // insertion point for remount and Undo, never the whole gap as writable.
-    private continuation?: { sourceHash: string; body: WritingLiteral; slot: WritingLiteral };
+    private continuation?: { sourceHash: string; body: WritingLiteral; slot: WritingLiteral; inline: boolean };
     private running: Promise<void> | null = null;
     private authorRevision = 0;
     private caretRevision = 0;
@@ -1434,7 +1456,7 @@ export class WritingController {
         const point = this.continuation;
         if (point && point.sourceHash === map.sourceHash && point.slot.range.from === at && at < end.from
             && map.literalRegions.some(region => matchesLiteral(point.body, region))
-            && map.bodyBlocks.some(block => block.body.to === point.body.range.to || block.body.from === point.body.range.from))
+            && (point.inline || map.bodyBlocks.some(block => block.body.to === point.body.range.to || block.body.from === point.body.range.from)))
             return point.slot;
     }
     private hasLiteral(map: WritingMap, region: WritingLiteral, append: boolean): boolean {
@@ -1527,7 +1549,7 @@ export class WritingController {
             return active.basis.source;
         const range = active.region.range;
         const source = active.basis.source;
-        const gaps = active.append ? bodyGaps(source, range.utf16From) : undefined;
+        const gaps = active.append ? bodyGaps(source, range.utf16From, this.continuation?.slot === active.region && this.continuation.inline, active.text) : undefined;
         const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From))) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
         return source.slice(0, range.utf16From) + (gaps?.prefix ?? "") + encoded + (gaps?.suffix ?? "") + source.slice(range.utf16To);
     }
@@ -1598,7 +1620,8 @@ export class WritingController {
                     active.commits.shift();
                     continue;
                 }
-                const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: active.append ? { kind: "insertBlock", at: active.region.range.from, block: { kind: "paragraph", text: submitted } } : { kind: "replaceLiteral", range: active.region.range, text: submitted } });
+                const inline = active.append && this.continuation?.slot === active.region && this.continuation.inline;
+                const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: active.append ? { kind: "insertBlock", at: active.region.range.from, block: { kind: inline ? "paragraphContinuation" : "paragraph", text: submitted } } : { kind: "replaceLiteral", range: active.region.range, text: submitted } });
                 // Match a fresh native slot by its exact replacement interval. Equal
                 // text elsewhere (e.g. two table cells) is never a targeting fallback.
                 // A malformed success is not a refusal. Preserve the queue
@@ -1610,8 +1633,12 @@ export class WritingController {
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const start = submitted.startsWith("[") && followsExpression(basis.source.slice(0, from))
                     && result.source.startsWith("/**/[", from) ? from + 4 : from;
-                const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === start && region.range.utf16To === end));
-                const joined = active.append && !next.length ? joinedBody(basis, from, submitted, patches, result.map) : undefined;
+                const displayed = bodyText(submitted);
+                const next = result.map.literalRegions.filter(region => region.range.writable
+                    && region.text === (region.role === "body" ? displayed : submitted)
+                    && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === start && region.range.utf16To === end));
+                const merged = active.append && !next.length ? joinedBody(basis, from, submitted, patches, result.map, inline) : undefined;
+                const joined = merged && !merged.leading && !merged.trailing ? merged : undefined;
                 const { prefix = "", suffix = "" } = joined ?? {};
                 if (joined) next.push(joined.region);
                 // A transient deletion or paragraph break may retire the field.
@@ -1634,12 +1661,12 @@ export class WritingController {
                     ? this.continuation.body : undefined;
                 const priorText = prior ? prior.text + basis.source.slice(prior.range.utf16To, from).replaceAll("\r\n", "\n") : "";
                 const survivor = !next.length && (active.region.role === "body" || active.append)
-                    ? survivingBody(result, prior?.range.utf16From ?? from, end, priorText + submitted) : undefined;
+                    ? merged ?? survivingBody(result, prior?.range.utf16From ?? from, end, priorText + submitted) : undefined;
                 const candidate = next.length === 1 ? next[0] : survivor?.region;
                 let selected = result.selection, selectedSlot: WritingLiteral | undefined;
                 if (candidate) {
                     const { range, text } = candidate;
-                    const offset = survivor ? priorText.length - survivor.leading : prefix.length;
+                    const offset = survivor ? (merged?.prefix ?? priorText).length - survivor.leading : prefix.length;
                     const start = literalSourceOffset(range.raw, text, offset + acceptedCaret.from), stop = literalSourceOffset(range.raw, text, offset + acceptedCaret.to);
                     if (start != null && stop != null) {
                         selected = { from: range.utf16From + start, to: range.utf16From + stop };
@@ -1648,7 +1675,7 @@ export class WritingController {
                 }
                 const slot = result.map.bodyInsertion;
                 let continuation: typeof this.continuation;
-                if (!selectedSlot && !next.length && (active.region.role === "body" || active.append && (!submitted || submitted.endsWith("\n\n")))
+                if (!selectedSlot && !next.length && (active.region.role === "body" || active.append && (!submitted || submitted.endsWith("\n")))
                     && acceptedCaret.from === acceptedCaret.to && slot?.writable && exactWritingRange(result.source, slot)) {
                     const at = acceptedCaret.from === submitted.length && selected.from === end && selected.to === end
                         ? end : acceptedCaret.from === 0 && submitted.startsWith("\n\n") && survivor?.leading ? from : undefined;
@@ -1659,11 +1686,13 @@ export class WritingController {
                         if (body) {
                             selected = { from: at, to: at };
                             selectedSlot = bodyInsertionLiteral(writingRange(result.source, at, at));
-                            continuation = { sourceHash: result.map.sourceHash, body, slot: selectedSlot };
+                            continuation = { sourceHash: result.map.sourceHash, body, slot: selectedSlot, inline: /^[#*_$@\x60]/.test(result.source[at]) };
                         }
                     }
                 }
-                this.apply(basis, result, composition ? "input.compose" : "input.type", composition, selected, personalText);
+                // Keep the first edit in a new paragraph separate from the
+                // preceding Enter and the typing after a multiline paste.
+                this.apply(basis, result, composition ? "input.compose" : "input.type", composition || active.append, selected, personalText);
                 if (continuation) this.continuation = continuation;
                 if (joined) this.lastJoin = { before: basis.source, slot: active.region, body: joined.region };
                 active.failure = null;
@@ -1676,7 +1705,7 @@ export class WritingController {
                 if (next.length !== 1) {
                     if (active.text !== submitted) {
                         const current = this.currentMap()!;
-                        const gaps = active.append ? bodyGaps(basis.source, active.region.range.utf16From) : undefined;
+                        const gaps = active.append ? bodyGaps(basis.source, active.region.range.utf16From, inline, active.text) : undefined;
                         active.recoveryOnly = { basis: current, range: writingRange(result.source, from, end), gaps };
                         active.basis = current;
                         // onApplied may replace an earlier proposal's persistence timer.

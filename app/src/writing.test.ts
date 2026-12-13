@@ -1809,6 +1809,62 @@ test("only the confirmed Enter inside a root paragraph separator can continue be
   }
 });
 
+test("a joined multiline paste keeps its visual selection through soft breaks and exterior line endings", async () => {
+  for (const [leading, trailing] of [["", ""], ["\n", ""], ["\n\n", "\n"], ["", "\n\n"]]) {
+    const prefix = "前文\r\n", gap = "\r\n", text = leading + "甲\n乙#😀" + trailing;
+    const fixture = textareaFixture(), append = fixture.input(), body = fixture.input();
+    const reply = result(prefix, prefix.length, prefix.length, gap + text);
+    const end = reply.source.length - trailing.length, display = "前文\n\n" + leading + "甲 乙#😀";
+    reply.map = map(reply.source, 0, end, display);
+    reply.map.literalRegions[0].paragraphBreaks = [writingRange(reply.source, 2, prefix.length + gap.length + leading.length)];
+    const { controller, editor } = harness(prefix, async () => reply);
+    try {
+      controller.installMap(map(prefix, 0, 2), prefix, 0);
+      controller.bindLiteral(append, { range: controller.map!.bodyInsertion!, role: "bodyInsertion", text: "", paragraphBreaks: [] }, true);
+      append.focus(); append.type(text);
+      append.setSelectionRange(leading.length + 1, text.length - trailing.length);
+      await controller.flush();
+      assert.equal(editor.source, reply.source);
+      assert.deepEqual(editor.selection, { from: prefix.length + gap.length + leading.length + 1, to: end });
+      assert.equal(controller.selectionRange().raw, "\n乙\\#😀");
+      append.blur(); await Promise.resolve();
+      controller.bindLiteral(body, controller.map!.literalRegions[0]); fixture.frames();
+      assert.equal(fixture.documentState.activeElement, body);
+      assert.equal(body.value.slice(body.selectionStart, body.selectionEnd), " 乙#😀");
+      await controller.undo(); assert.equal(editor.source, prefix);
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
+test("the Enter slot before inline markup continues without adding a second separator", async () => {
+  for (const tail of ["#strong[乙]", '#link("B.typ")[乙]', "$a$", "*word*"]) {
+    const source = "甲" + tail, separator = tail.startsWith("*") ? "/**/" : "";
+    const split = result(source, 1, 1, "\n\n");
+    split.map = map(split.source, 0, 1);
+    const write = result(split.source, 3, 3, "丙");
+    write.source = "甲\n\n丙" + separator + tail;
+    write.patches[0].insert = "丙" + separator;
+    write.map = map(write.source, 0, 4); write.sourceHash = write.map.sourceHash;
+    write.map.literalRegions[0].paragraphBreaks = [writingRange(write.source, 1, 3)];
+    const { controller, editor, calls } = harness(source, async request => request.source === source ? split : write);
+    try {
+      const range = writingRange(source, 0, 1);
+      controller.installMap(map(source, 0, 1), source, 0);
+      controller.stageLiteral(range, "甲", "甲\n\n"); await controller.flush();
+      const slot = writingRange(split.source, 3, 3);
+      assert.equal(editor.source, split.source);
+      controller.stageLiteral(slot, "", "丙", undefined, undefined, true);
+      assert.equal(controller.recoverySource(), write.source);
+      await controller.flush();
+      assert.deepEqual(calls[1].intent, { kind: "insertBlock", at: 5, block: { kind: "paragraphContinuation", text: "丙" } });
+      assert.equal(editor.source, write.source);
+      assert.deepEqual(editor.selection, { from: 4, to: 4 });
+      await controller.undo(); assert.equal(editor.source, split.source);
+      await controller.undo(); assert.equal(editor.source, source);
+    } finally { controller.dispose(); }
+  }
+});
+
 test("a joined paragraph restores an exact selection beyond escaped text, emoji and CRLF, before endnotes", async () => {
   const raw = "甲\\#😀", text = "甲#😀", gap = "\r\n\r\n", tail = "#endnotes()\r\n";
   const at = raw.length + gap.length, source = raw + gap + tail;

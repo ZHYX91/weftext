@@ -466,6 +466,80 @@ fn resume_paragraph_before_final_newline_or_following_heading() {
 }
 
 #[test]
+fn after_enter_continuation_preserves_adjacent_inline_content_and_the_existing_gap() {
+    for tail in [
+        "#strong[乙]",
+        "#link(\"B.typ\")[乙]",
+        "$a$",
+        "*word*",
+        "_word_",
+    ] {
+        let head = "甲\\#字\r\n\n";
+        let source = format!("{head}{tail}");
+        let request = |text: &str| EditIntent::InsertBlock {
+            at: head.len(),
+            block: BlockInsert::ParagraphContinuation { text: text.into() },
+        };
+        let delimiter = if tail.starts_with(['*', '_']) {
+            "/**/"
+        } else {
+            ""
+        };
+        for (written, raw, displayed) in [
+            ("丙", "丙", "丙"),
+            ("A", "A", "A"),
+            ("\n丙\n丁#字", "\n丙\n丁\\#字", "\n丙 丁#字"),
+        ] {
+            let out = apply(&source, request(written));
+            assert_eq!(out.source, format!("{head}{raw}{delimiter}{tail}"));
+            assert_eq!(out.patches.len(), 1);
+            assert!(
+                out.map
+                    .literal_regions
+                    .iter()
+                    .any(|r| r.role == "body" && r.text == format!("甲#字\n\n{displayed}"))
+            );
+            if !tail.starts_with("#link") {
+                native(&out.source);
+            }
+        }
+        let explicit = apply(
+            &source,
+            EditIntent::InsertBlock {
+                at: head.len(),
+                block: BlockInsert::Paragraph { text: "丙".into() },
+            },
+        );
+        assert_eq!(explicit.source, format!("{head}丙\r\n\r\n{tail}"));
+    }
+}
+
+#[test]
+fn paragraph_continuation_requires_a_complete_root_break_and_prior_body() {
+    for (before, after) in [
+        ("甲", "#strong[乙]"),
+        ("甲\n", "#strong[乙]"),
+        ("甲\n\n", "普通文字"),
+        ("甲\n\n", "\n#strong[乙]"),
+        ("= 标题\n\n", "#strong[乙]"),
+        ("甲\n\n", "= 标题"),
+        ("甲\n\n", "<target>"),
+        ("甲\n\n", ""),
+        ("#strong[甲\n\n", "#emph[乙]]"),
+    ] {
+        let source = format!("{before}{after}");
+        let request = EditRequest {
+            source_hash: source_hash(&source),
+            intent: EditIntent::InsertBlock {
+                at: before.len(),
+                block: BlockInsert::ParagraphContinuation { text: "丙".into() },
+            },
+        };
+        assert!(edit(&source, &request).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn ordinary_paragraph_runs_have_official_break_proofs_and_preserve_edge_trivia() {
     let source = "= 标题\n\n第一段\n\n第二段\n\n#table(columns:1,[cell])";
     let map = inspect_editor(source);

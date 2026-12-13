@@ -884,6 +884,39 @@ pub fn format_body_insertion(source: &str, at: usize, body: &str) -> Result<Stri
     let map = inspect_editor(source);
     body_block_insertion(source, &map, at, body)
 }
+/// A writer that pressed Enter at the end of a plain run may now be
+/// immediately before inline markup. This is not a new standalone block.
+fn continuation_body<'a>(source: &str, map: &'a EditorMap, at: usize) -> Option<&'a LiteralRegion> {
+    if !map
+        .body_insertion
+        .as_ref()
+        .is_some_and(|end| end.writable && at < end.from)
+    {
+        return None;
+    }
+    let parsed = Source::detached(source);
+    let root = LinkedNode::new(parsed.root());
+    let gap = root
+        .children()
+        .find(|n| n.range().end == at && n.kind() == SyntaxKind::Parbreak)?;
+    if !plain_body_break(&source[gap.range()])
+        || !matches!(
+            gap.next_sibling_with_trivia()?.kind(),
+            SyntaxKind::Hash
+                | SyntaxKind::Strong
+                | SyntaxKind::Emph
+                | SyntaxKind::Equation
+                | SyntaxKind::Raw
+                | SyntaxKind::Ref
+        )
+    {
+        return None;
+    }
+    map.literal_regions
+        .iter()
+        .find(|r| r.role == "body" && r.range.writable && r.range.to == gap.range().start)
+}
+
 fn body_block_insertion(
     source: &str,
     map: &EditorMap,
@@ -954,6 +987,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
     let mut patches = vec![];
     let mut selection_override = None;
     let mut inline_span = None;
+    let mut continuation = None;
     match &request.intent {
         EditIntent::ConvertBodyBlock {
             range,
@@ -998,7 +1032,42 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                 ));
             }
             let body = encode_block(source, block)?;
-            let text = body_block_insertion(source, &map, *at, &body)?;
+            let text = if let BlockInsert::ParagraphContinuation { text } = block {
+                let previous = continuation_body(source, &map, *at).ok_or_else(|| {
+                    EngineError::new(
+                        weftext_messages::UiMessage::error_engine_editor_body_insertion_unavailable(
+                        ),
+                    )
+                })?;
+                let mut expected = previous.text.clone();
+                let visible = displayed_literal(text, "body");
+                let end = if visible.is_empty() {
+                    previous.range.to
+                } else {
+                    expected.push_str(&paragraph_text(&source[previous.range.to..*at], "body"));
+                    let normalized = text.replace("\r\n", "\n");
+                    expected.extend(
+                        normalized
+                            .chars()
+                            .take_while(|&c| matches!(c, '\r' | '\n'))
+                            .map(|_| '\n'),
+                    );
+                    expected.push_str(&visible);
+                    *at + body.trim_end_matches(['\r', '\n']).len()
+                };
+                continuation = Some((previous.range.from, end, expected));
+                // An adjacent emphasis delimiter can become part of a word.
+                if source[*at..].starts_with(['*', '_'])
+                    && !body.is_empty()
+                    && !body.ends_with(['\r', '\n'])
+                {
+                    format!("{body}/**/")
+                } else {
+                    body
+                }
+            } else {
+                body_block_insertion(source, &map, *at, &body)?
+            };
             push_patch(&mut patches, source, *at..*at, text);
         }
         EditIntent::SetHeadingLevel { range, level } => {
@@ -1173,6 +1242,15 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         }
     }
     let mut out = finish_checked(source, patches, inline_span)?;
+    if let Some((start, end, expected)) = continuation
+        && !out.map.literal_regions.iter().any(|r| {
+            r.role == "body" && r.range.from == start && r.range.to == end && r.text == expected
+        })
+    {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_native_reparse_failed(),
+        ));
+    }
     let literal = match &request.intent {
         EditIntent::ReplaceLiteral { range, text } => map
             .literal_regions
@@ -1973,7 +2051,9 @@ fn encode_block(source: &str, block: &BlockInsert) -> Result<String, EngineError
                 encode_string(alt)?
             )
         }
-        BlockInsert::Paragraph { text } => encode_literal(text)?,
+        BlockInsert::Paragraph { text } | BlockInsert::ParagraphContinuation { text } => {
+            encode_literal(text)?
+        }
         BlockInsert::Heading { text, level } => {
             check_level(*level)?;
             format!("{} {}", "=".repeat(*level), content(text)?)

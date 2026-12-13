@@ -233,6 +233,10 @@ pub enum BlockInsert {
     Paragraph {
         text: String,
     },
+    /// Continue typing after Enter, directly before existing inline content.
+    ParagraphContinuation {
+        text: String,
+    },
     Heading {
         text: String,
         level: usize,

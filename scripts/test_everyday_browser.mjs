@@ -27,6 +27,74 @@ async function ribbonTab(name){await ribbon().getByRole('tab',{name,exact:true})
 async function viewMode(name){const panel=await ribbonTab('视图');await click(name,panel);await until(async()=>(await ribbon().getByRole('tabpanel',{name:'视图',exact:true}).getByRole('button',{name,exact:true}).getAttribute('aria-pressed'))==='true');}
 async function hostedGeometry(){return page.locator('#workspace').evaluate(workspace=>{const rectangle=element=>{const r=element.getBoundingClientRect();return{x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};const navigation=workspace.querySelector('.hosted-navigation'),document=workspace.querySelector('.hosted-document'),header=workspace.querySelector('.hosted-document-bar'),ribbon=workspace.querySelector('.workspace-ribbon'),canvas=workspace.querySelector('.hosted-canvas');if(!navigation||!document||!header||!ribbon||!canvas)throw Error('The actual workspace surfaces are missing');return{workspace:rectangle(workspace),navigation:rectangle(navigation),document:rectangle(document),header:rectangle(header),ribbon:rectangle(ribbon),canvas:rectangle(canvas),viewport:innerWidth,documentScrollWidth:globalThis.document.documentElement.scrollWidth,visibleCommandPanels:[...ribbon.querySelectorAll('[role=tabpanel]')].filter(panel=>!panel.hidden).length};});}
 const sourceElement=()=>page.locator('.source-host .cm-content');
+async function paragraphContinuity(draft, hosted){
+  const src=hosted?page.locator('#source .cm-content'):sourceElement();
+  const path=hosted?'/api/hosted/editor/edit':'/api/edit';
+  const edit=kind=>page.waitForResponse(r=>r.url().endsWith(path)&&r.request().postDataJSON().intent.kind===kind);
+  const focused=value=>until(()=>page.evaluate(value=>{
+    const input=document.activeElement;
+    return input?.matches('textarea.literal-input')&&!input.readOnly&&input.value===value
+      &&input.selectionStart===value.length&&input.selectionEnd===value.length;
+  },value));
+  const compose=(type,data='')=>page.evaluate(({type,data})=>{
+    document.activeElement.dispatchEvent(new CompositionEvent(type,{bubbles:true,data}));
+  },{type,data});
+  for(const mode of ['paste','delayed','trailing','inline']){
+    const delayed=mode==='delayed',trailing=mode==='trailing',inline=mode==='inline';
+    const prefix=draft+'\n\n= 段落续写\n\n', tail=inline?'#strong[乙]':'', before=prefix+'前文'+tail;
+    const text=delayed?'\n甲\n乙':trailing?'甲\n乙\n':'甲\n乙';
+    await src.press('Control+End');await page.keyboard.insertText(before.slice(draft.length));
+    await expectSource(before,hosted);
+    await viewMode(hosted?'V04 可视写作':'可视编辑');
+    const append=page.locator('textarea.append-input'), head=prefix+'前文'+(inline||!draft.includes('\r\n')?'\n\n':'\r\n\r\n');
+    let first,after;
+    if(inline){
+      const body=page.locator('textarea.literal-input[data-source-from="'+prefix.length+'"]');
+      await body.press('Control+End');
+      const split=edit('replaceLiteral');await body.press('Enter');
+      first=head+tail;assert.equal((await (await split).json()).source,first);
+      await focused('');
+      assert.equal(await page.locator('textarea.paragraph-input').evaluate(n=>n===document.activeElement),true);
+    }else{
+      await append.click();
+      let release,held;
+      const gate=new Promise(resolve=>{release=resolve;});
+      const hold=async route=>{held=await route.fetch();await gate;await route.fulfill({response:held});};
+      if(delayed)await page.route('**'+path,hold);
+      const insert=edit('insertBlock');
+      try{
+        // Exercise the paste event sequence without touching the system clipboard.
+        await append.evaluate((node,text)=>{
+          const data=new DataTransfer();data.setData('text/plain',text);
+          if(!node.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true})))return;
+          const init={inputType:'insertFromPaste',data:text,bubbles:true};
+          if(!node.dispatchEvent(new InputEvent('beforeinput',{...init,cancelable:true})))return;
+          node.setRangeText(text,node.selectionStart,node.selectionEnd,'end');
+          node.dispatchEvent(new InputEvent('input',init));
+        },text);
+        if(delayed){await until(()=>held);await compose('compositionstart');await page.keyboard.insertText('丙');}
+      }finally{release();}
+      const response=await insert;first=head+text;
+      if(delayed)await page.unroute('**'+path,hold);
+      assert.equal((await response.json()).source,first);
+      if(delayed)await until(()=>append.evaluate((n,end)=>n===document.activeElement&&!n.readOnly&&n.value.endsWith('乙丙')
+        &&Number(n.dataset.sourceTo)===end,first.length));
+      else await focused(trailing?'':'前文\n\n甲 乙');
+    }
+    const entry=edit(inline||trailing?'insertBlock':'replaceLiteral');
+    if(delayed)await compose('compositionend','丙');
+    else await page.keyboard.insertText('丙');
+    const response=await entry, intent=response.request().postDataJSON().intent;
+    if(inline)assert.equal(intent.block.kind,'paragraphContinuation');
+    after=inline?head+'丙'+tail:first+(trailing?(draft.includes('\r\n')?'\r\n':'\n'):'')+'丙';
+    assert.equal((await response.json()).source,after);
+    await focused(inline?'前文\n\n丙':trailing?'前文\n\n甲 乙\n\n丙':delayed?'前文\n\n\n甲 乙丙':'前文\n\n甲 乙丙');
+    await viewMode(hosted?'V01 源码':'源码');await expectSource(after,hosted);
+    for(const expected of [first,before,draft]){await src.press('Control+z');await expectSource(expected,hosted);}
+    (result.paragraphContinuity??=[]).push({hosted,mode,kind:intent.kind,source:after.slice(prefix.length)});
+  }
+  pass((hosted?'Hosted':'Local')+' visual paragraphs keep soft breaks, continued input and separate Undo steps.');
+}
 let latestSource='',latestHosted='';
 async function expectSource(value,hosted=false){await until(async()=>{const observed=await page.locator(hosted?'#source .cm-content':'.source-host .cm-content').evaluate(element=>{const view=element.cmTile?.root?.view;if(view?.contentDOM!==element)throw Error('Actual CodeMirror editor is unavailable');return view.state.doc.toString();});assert.equal(observed,value);if(hosted)latestHosted=value;else latestSource=value;return true;});}
 async function command(label){await page.keyboard.press('Control+Shift+p');const panel=page.getByRole('dialog',{name:'命令',exact:true});await panel.getByRole('searchbox').fill(label);await panel.getByRole('searchbox').press('Enter');await pause(500);console.log('COMMAND',label,'dialogs',await page.locator('dialog[open]').count(),'messages',await page.locator('.toast').allTextContents());}
@@ -486,6 +554,7 @@ try{
     }
     pass('Paragraphs before a section or final newline and at EOF preserve continued typing, tab focus, IME and Undo.');
   }
+  await paragraphContinuity(draftA,false);
   {
     const prefix=draftA+'\n\n= 续写段首\n\n', tail='\n\n= 后续章节\n\n末段';
     const body=page.locator('.mode-write textarea.literal-input[data-source-from="'+prefix.length+'"]');
@@ -752,6 +821,7 @@ try{
   for(const doc of budgetDocs){const name=path.basename(path.dirname(doc.path));config.files[name]={path:name+'/'+name+'.typ',title:name,editable:true};config.users.alice.grants[name]=full;}
   const configPath=path.join(out,'server.json');await writeFile(configPath,JSON.stringify(config));await start(['--server-config',configPath],true);
   page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(30000);observe(page);await page.goto(await frontend(true));await page.getByLabel('访问凭据',{exact:true}).fill(tokens.alice);await click('连接');await page.locator('#documents').getByRole('button',{name:'TEST 甲文档',exact:true}).waitFor();await click('TEST 甲文档',page.locator('#documents'));await viewMode('V01 源码');result.hostedLayout=await hostedGeometry();const geometry=result.hostedLayout;assert.ok(geometry.navigation.width>=184&&geometry.navigation.width<=400,JSON.stringify(geometry));assert.ok(Math.abs(geometry.document.x-geometry.navigation.right)<=1,JSON.stringify(geometry));assert.ok(Math.abs(geometry.document.right-geometry.workspace.right)<=1,JSON.stringify(geometry));assert.ok(geometry.document.width>=640&&geometry.canvas.width>0,JSON.stringify(geometry));assert.ok(geometry.ribbon.y>=geometry.header.bottom-1&&geometry.canvas.y>=geometry.ribbon.bottom-1,JSON.stringify(geometry));assert.equal(geometry.visibleCommandPanels,1);assert.ok(geometry.documentScrollWidth<=geometry.viewport,JSON.stringify(geometry));console.log('HOSTED LAYOUT',JSON.stringify(result.hostedLayout));await expectSource(queryDraft,true);
+  await paragraphContinuity(queryDraft,true);
   const hostedSource=()=>page.locator('#source .cm-content');await hostedSource().click();await page.keyboard.press('Control+End');await page.keyboard.insertText(' 托管草稿😀');const hostedDraft=queryDraft+' 托管草稿😀';await expectSource(hostedDraft,true);
   await viewMode('V02 带样式源码');await expectSource(hostedDraft,true);await until(()=>page.locator('.hosted-canvas').evaluate(element=>element.scrollHeight>element.clientHeight+220));const hostedPosition=await hostedSource().evaluate(element=>{const view=element.cmTile.root.view,canvas=document.querySelector('.hosted-canvas');if(!canvas)throw Error('Actual Hosted scroll surface is missing');view.scrollDOM.scrollTop=230;canvas.scrollTop=200;return{canvas:canvas.scrollTop,source:view.scrollDOM.scrollTop};});assert.ok(hostedPosition.canvas>=150&&hostedPosition.source>=150,JSON.stringify(hostedPosition));await quick('乙文档');await expectSource(originalB,true);const hostedAway=await page.locator('.hosted-canvas').evaluate(element=>{element.scrollTop=600;return{canvas:element.scrollTop};});assert.ok(Math.abs(hostedAway.canvas-hostedPosition.canvas)>12,JSON.stringify({hostedPosition,hostedAway}));await click('返回',nav());await expectSource(hostedDraft,true);await until(async()=>Math.abs((await page.locator('.hosted-canvas').evaluate(element=>element.scrollTop))-hostedPosition.canvas)<12);const hostedReturned=await hostedSource().evaluate(element=>({canvas:document.querySelector('.hosted-canvas').scrollTop,source:element.cmTile.root.view.scrollDOM.scrollTop}));assert.ok(Math.abs(hostedReturned.canvas-hostedPosition.canvas)<12,JSON.stringify({hostedPosition,hostedAway,hostedReturned}));assert.ok(Math.abs(hostedReturned.source-hostedPosition.source)<12,JSON.stringify({hostedPosition,hostedReturned}));result.hostedPositionProof={hostedPosition,hostedAway,hostedReturned};await hostedSource().click();await page.keyboard.press('Control+z');await expectSource(queryDraft,true);await page.keyboard.press('Control+y');await expectSource(hostedDraft,true);
   assert.equal(await readOwnedFile(a.path),queryDraft);pass('Hosted authorized quick-open/back preserves the original editor Undo, exact personal Draft and no implicit author Save.');
