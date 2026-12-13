@@ -86,7 +86,7 @@ export class HostedHistory {
         let raw: string | null = null;
         try {
             raw = sessionStorage.getItem(this.key);
-            if (raw) {
+            if (raw !== null) {
                 const records = JSON.parse(raw) as HostedHistoryRecord[];
                 if (!Array.isArray(records) || records.some(record => !record.request?.operationId || !record.request.resource || !record.basis || record.basis.resource !== record.request.resource || typeof record.request.source !== "string" || typeof record.basis.selectedSource !== "string"))
                     throw new Error();
@@ -114,6 +114,7 @@ export class HostedHistory {
                 return;
         }
         this.source.pendingChanged();
+        return epoch === this.epoch && this.unreadable === undefined;
     }
     private mount() { this.host.replaceChildren(ui("h2", "", uiMessage("hostedHistory.title")), this.message, this.content, this.operations); }
     documentChanged() {

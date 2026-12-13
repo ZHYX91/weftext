@@ -57,6 +57,11 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
         const reference = stable?.resource === selected.resource && stable.sessionId === selected.sessionId ? stable.reference : undefined;
         return unresolvedSaveAt(selected.resource, reference, preparedOperationId);
     }
+    async function storedSaveMayTarget(resource: string, reference?: string) {
+        const audience = personalAudience();
+        if (!audience) throw new UiError(uiMessage("hostedShell.reauthenticateOriginalAccount"));
+        return host.personalInputs().storedSaveMayTarget(audience, resource, reference);
+    }
     // The input owner can differ from the frozen save route. Both survive
     // logout, even when this tab no longer has a document or draft.
     function unresolvedSaveAt(resource: string, reference?: string, preparedOperationId?: string): boolean {
@@ -185,7 +190,7 @@ export function createHostedSaveRecovery(host: HostedSaveRecoveryHost) {
     }
 
     return {
-        personalAudience, unresolvedPersonalSave, unresolvedSaveAt, observePersonalWrite, persistPersonalInputs, lookupOriginalSave,
+        personalAudience, unresolvedPersonalSave, unresolvedSaveAt, storedSaveMayTarget, observePersonalWrite, persistPersonalInputs, lookupOriginalSave,
         finishPersonalOperation, verifyPersonalIdentity, recoverPersonalOperation,
     };
 }

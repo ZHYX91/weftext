@@ -258,8 +258,9 @@ export class HostedQuery {
             this.dependenciesChanged?.();
         if (epoch === this.epoch && this.definitions) {
             this.host.append(this.definitions.element);
-            await this.definitions.connect(deployment, actor, generation);
+            return this.definitions.connect(deployment, actor, generation);
         }
+        return epoch === this.epoch;
     }
     private fingerprint() { return JSON.stringify(this.draft); }
     private persist() {

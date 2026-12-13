@@ -39,6 +39,7 @@ export async function hostedDocumentWorkflowFixture() {
     draft: { source: "unsaved draft", baseSource: "saved source" },
     identity: { actor: "alice", deployment: "space", generation: 0 }, token: "alice-credential",
     verifiedPersonalAudience: JSON.stringify(["space", "alice"]),
+    structureRecovery: { definitions: true, restores: true },
     stableReference: undefined, retiredStructureSessions: new Set<string>(), retiredStructureSources: new Set<string>(),
     structureDocuments: [], compareRequired: false, comparisonRereadRequired: new WeakSet(), busy: false, expiredSessionId: undefined, draftTimer: undefined,
     recoveryContinuations: new WeakMap(), installingDocument: false, navigationVersion: 0,

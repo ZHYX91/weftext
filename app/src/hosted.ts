@@ -550,6 +550,7 @@ const review: HostedReview = new HostedReview(el("review"), requestJson, () => d
 }, { context: () => media.context(), open: (asset, revision, initial) => media.openAsset(asset, revision, initial) }, readSharedProcessingDefaults, authorInputs);
 let token = sessionStorage.getItem("weftext-hosted-token") ?? "";
 let identity: Me | undefined;
+let structureRecovery = { definitions: false, restores: false };
 let verifiedPersonalAudience = "";
 let doc: Doc | undefined;
 let draft: HostedDraft | undefined;
@@ -643,8 +644,9 @@ const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = 
         publishDocumentReference(target, reference);
     },
 });
-const { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference, checkStructureSource } = createHostedDocumentWorkflow({
+const { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference, checkStructureSource, verifyStructureSource } = createHostedDocumentWorkflow({
     state: {
+        get structureRecovery() { return structureRecovery; },
         get doc() { return doc; }, set doc(value) { doc = value; },
         get draft() { return draft; }, set draft(value) { draft = value; },
         get identity() { return identity; },
@@ -905,11 +907,12 @@ const structures = new HostedStructure(el("structure"), requestJson, {
         if (epoch !== requestEpoch || doc !== selected)
             throw new UiError(uiMessage("hostedShell.structureProtectionBodyOrUserChanged"));
         retain();
-        checkStructureSource(intent);
+        const verify = checkStructureSource(intent) && phase === "commit";
         if (selected && draft && intent.source === selected.resource) {
             if (draft.pending || history.hasPending(selected.resource))
                 throw new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified"));
             if (source.pausedSession) {
+                if (verify) return verifyStructureSource(intent);
                 if (phase === "commit" || intent.kind === "restore")
                     return;
                 throw new UiError(uiMessage("hostedShell.structureSessionPaused"));
@@ -923,6 +926,7 @@ const structures = new HostedStructure(el("structure"), requestJson, {
             const protectedDraft = draft = bindHostedDraftReference(draft, reference);
             retain();
             const revision = await persistHostedDraft(selected);
+            if (verify && current()) await verifyStructureSource(intent);
             if (!current() || draft !== protectedDraft || draft.pending || history.hasPending(selected.resource)
                 || acknowledgedHostedInput(selected) !== revision)
                 throw new UiError(uiMessage("hostedShell.draftProtectionUserOrObjectChanged"));
@@ -932,7 +936,7 @@ const structures = new HostedStructure(el("structure"), requestJson, {
                 source.pauseSession();
                 retireStructureWriter(selected);
             }
-        }
+        } else if (verify) await verifyStructureSource(intent);
     },
     changed: async (receipt, intent) => {
         const epoch = requestEpoch;
@@ -1264,6 +1268,7 @@ async function openQueryResource(resource: string) {
     catch (error) { if (intent.current()) throw error; }
 }
 function clearDisplay(message: UiText, clearToken = false) {
+    structureRecovery = { definitions: false, restores: false };
     closeNavigationDrawer();
     retireHostedSearchPreview();
     let captureFailure: unknown;
@@ -1411,6 +1416,7 @@ function controls() {
     el<HTMLButtonElement>("copy-reference").disabled = busy || !stableReference || stableReference.sessionId !== doc?.sessionId;
 }
 async function confirmIdentity(next: Me): Promise<void> {
+    structureRecovery = { definitions: false, restores: false };
     identity = next;
     verifiedPersonalAudience = "";
     const epoch = authorizationEpoch, credential = token, audience = JSON.stringify([next.deployment, next.actor]);
@@ -1649,13 +1655,20 @@ async function connect() {
 }
 async function connectPanels(selected: Me, epoch: number, credential: string): Promise<void> {
     const current = () => requestEpoch === epoch && token === credential && identity === selected;
+    // Each connection owns a fresh pair. A late old panel cannot release
+    // the structure guard for a newer refresh or another actor.
+    const recovery = structureRecovery;
     const failures = await connectHostedPanels(current, [
         { label: uiMessage("hostedShell.panelDocumentDirectory"), connect: () => list() },
         { label: uiMessage("hostedShell.panelProperties"), connect: () => fields.connect(selected.deployment, selected.actor, selected.generation) },
         { label: uiMessage("hostedShell.panelAnnotations"), connect: () => review.connect(selected.deployment, selected.actor, selected.generation) },
-        { label: uiMessage("hostedShell.panelQueries"), connect: () => queries.connect(selected.deployment, selected.actor, selected.generation) },
+        { label: uiMessage("hostedShell.panelQueries"), connect: async () => {
+            recovery.definitions = !!await queries.connect(selected.deployment, selected.actor, selected.generation);
+        } },
         { label: uiMessage("hostedShell.panelOfficeImportOutput"), connect: () => office.connect(selected.deployment, selected.actor, selected.generation) },
-        { label: uiMessage("shell.timeline"), connect: () => history.connect(selected.deployment, selected.actor, selected.generation) },
+        { label: uiMessage("shell.timeline"), connect: async () => {
+            recovery.restores = !!await history.connect(selected.deployment, selected.actor, selected.generation);
+        } },
         { label: uiMessage("hostedShell.panelLibraryConfiguration"), connect: () => library.connect(selected.deployment, selected.actor, selected.generation) },
         { label: uiMessage("hostedShell.panelMedia"), connect: () => media.connect(selected.deployment, selected.actor, selected.generation) },
         { label: uiMessage("hostedShell.panelStructure"), connect: () => structures.connect(selected.deployment, selected.actor, selected.generation) },

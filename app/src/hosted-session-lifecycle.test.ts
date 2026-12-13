@@ -311,6 +311,65 @@ test("removing a structure source checks the active or background draft, its his
   }
 });
 
+test("only source-removing structure commands require both original-operation caches on this connection", async () => {
+  const { context: c } = await fixture();
+  c.queries.hasPendingDefinition = () => false;
+  const check = (kind: string) => () => c.checkStructureSource({ kind, source: "Background" });
+  for (const definitions of [false, true]) for (const restores of [false, true]) {
+    c.structureRecovery = { definitions, restores };
+    for (const kind of ["rename", "move", "trash"]) {
+      if (definitions && restores) assert.doesNotThrow(check(kind));
+      else assert.throws(check(kind), new UiError(uiMessage(definitions ? "hostedHistory.cacheUnavailable" : "definitionProposal.cacheUnavailable")));
+    }
+    for (const kind of ["create", "restore", "copy", "template"]) assert.doesNotThrow(check(kind));
+    c.controls(); assert.equal(c.el("save").disabled, false);
+  }
+});
+
+test("structure commit reads another tab's pending save without replacing local edits or the durable record", async () => {
+  const f = await fixture(), c = f.context, audience = c.verifiedPersonalAudience;
+  c.queries.hasPendingDefinition = () => false;
+  const other = new PersonalInputRecovery(f.proposalBackend);
+  await other.open(audience);
+  const input = { id: "other-tab", owner: { kind: "body" as const, resource: "Former", reference: "weftext-node://workspace/node" },
+    origin: { baseLength: 0, pieces: [{ text: "unconfirmed Y" }], detached: [], revision: 1 },
+    pending: { operationId: "lost", resource: "SaveRoute", status: "unresolved" as const } };
+  await other.update(audience, [input]);
+  const before = structuredClone(f.proposals.get(audience));
+  c.draftCache.write("Alias", { reference: input.owner.reference, source: "later", baseSource: "saved" });
+  c.draftCache.write("Other", { reference: "weftext-node://workspace/different", source: "working", baseSource: "base" });
+  c.stableReference = { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: input.owner.reference };
+  const verify = (source: string, kind = "rename") => c.verifyStructureSource({ source, kind });
+  for (const source of ["Former", "SaveRoute", "Alias", "Shared", "Unknown"]) {
+    assert.doesNotThrow(() => c.checkStructureSource({ source, kind: "rename" }));
+    await assert.rejects(verify(source), new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified")));
+  }
+  await verify("Other"); await verify("SaveRoute", "restore");
+  assert.equal(c.source.value, "unsaved draft");
+  assert.deepEqual(c.personalInputs.list(audience), []);
+  assert.deepEqual(f.proposals.get(audience), before);
+  await other.settle(audience, other.list(audience)[0], "committed");
+  await verify("SaveRoute");
+});
+
+test("a durable structure check cannot outlive refresh, actor change, later typing, or another local pending request", async () => {
+  for (const change of ["refresh", "actor", "generation", "typing", "pending", "unreadable"]) {
+    const f = await fixture(), c = f.context, read = deferred<void>();
+    c.queries.hasPendingDefinition = () => false;
+    f.proposalBackend.read = async () => { await read.promise; if (change === "unreadable") throw new Error("offline"); return undefined; };
+    const intent = { source: "Shared", kind: "move" };
+    const verifying = c.verifyStructureSource(intent);
+    if (change === "refresh") c.structureRecovery = { ...c.structureRecovery };
+    if (change === "actor") c.identity = { ...c.identity, actor: "bob" };
+    if (change === "generation") c.identity = { ...c.identity, generation: c.identity.generation + 1 };
+    if (change === "typing") c.source.authorInputId = crypto.randomUUID();
+    if (change === "pending") c.draft.pending = { operationId: "new", resource: intent.source, source: "new pending" };
+    read.resolve();
+    await assert.rejects(verifying);
+    if (change === "pending") assert.equal(c.draft.pending.operationId, "new");
+  }
+});
+
 test("a late move settles only the verified original request and keeps unrelated saves on the same input", async () => {
   for (const terminal of ["committed", "resolved", "cancelled"] as const) for (const replace of [false, true]) {
     const f = await navigationReferenceFixture(), c = f.context, reference = f.reference;
@@ -1194,10 +1253,14 @@ test("an unreadable input store blocks a new save without issuing an author requ
 
 test("a known unresolved original remains a Save barrier after actual logout and a fresh recovery instance", async () => {
   const f = await personalOperationFixture(), c = f.context, original = c.doc;
+  const previousPanels = c.structureRecovery;
   f.nodes.get("logout").onclick(); await c.retryHostedRetirements(); assert.equal(c.doc, undefined); assert.equal(c.identity, undefined);
   c.identity = { actor: "alice", deployment: "space", generation: 0 }; c.token = "alice-credential"; c.verifiedPersonalAudience = f.audience; c.cachePrefix = "weftext-hosted-draft:space:alice:g0:";
   c.personalInputs = new PersonalInputRecovery(f.proposalBackend); await c.personalInputs.open(f.audience);
   c.doc = { ...original, resource: "Current-alias", sessionId: "relogin-session" }; c.draft = { source: "unsaved draft", baseSource: "saved source" };
+  previousPanels.definitions = previousPanels.restores = true;
+  assert.throws(() => c.checkStructureSource({ source: "Shared", kind: "rename" }), new UiError(uiMessage("definitionProposal.cacheUnavailable")));
+  c.structureRecovery = { definitions: true, restores: true };
   c.stableReference = { resource: c.doc.resource, sessionId: c.doc.sessionId, reference: f.original.owner.reference };
   c.queries.hasPendingDefinition = () => false;
   const other = "weftext-node://workspace/unrelated";

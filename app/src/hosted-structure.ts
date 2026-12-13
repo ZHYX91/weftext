@@ -412,6 +412,7 @@ export class HostedStructure {
             await this.bridge.protect(pending.request, "commit");
             if (epoch !== this.epoch)
                 return;
+            this.bridge.checkSource(pending.request);
             if (!canCommitStructure(this.draft, this.catalog))
                 throw new UiError(uiMessage("hostedStructure.protectBasisChanged"));
             const value = await this.request<StructureReceipt>("structure/commit", pending.commit, { policy: "scoped" });

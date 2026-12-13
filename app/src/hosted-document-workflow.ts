@@ -16,6 +16,7 @@ interface HostedDocumentWorkflowHost {
         doc: HostedDocument | undefined;
         draft: HostedDraft | undefined;
         readonly identity: HostedIdentity | undefined;
+        readonly structureRecovery: { definitions: boolean; restores: boolean };
         stableReference: HostedStableReference | undefined;
         requestEpoch: number;
         compareRequired: boolean;
@@ -27,7 +28,7 @@ interface HostedDocumentWorkflowHost {
         "personalInputReference" | "pausedAlias" | "pauseSession" | "rebindResourceAlias" | "open" | "historyBasis" | "beginPersonalSave" | "settlePersonalSave" | "refreshQueries">;
     session: Pick<ReturnType<typeof createHostedSessionLifecycle>, "sessionAudienceCurrent" | "closeOwnedSession" | "persistHostedDraft" | "acknowledgedHostedInput">;
     recovery: Pick<ReturnType<typeof createHostedSaveRecovery>, "persistPersonalInputs" | "unresolvedPersonalSave" | "unresolvedSaveAt" |
-        "lookupOriginalSave" | "finishPersonalOperation">;
+        "lookupOriginalSave" | "finishPersonalOperation" | "storedSaveMayTarget">;
     requestJson: HostedJsonRequest;
     draftCache: Pick<HostedDraftCache, "read" | "write" | "moveTo">;
     readDocumentReference(selected: HostedDocument): Promise<string>;
@@ -75,13 +76,34 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         // Removing a source can make status lookup on that exact slot
         // unavailable. Restoring it may be needed to regain access.
         if (!resource || !["rename", "move", "trash"].includes(intent.kind)) return;
+        if (!state.structureRecovery.definitions)
+            throw new UiError(uiMessage("definitionProposal.cacheUnavailable"));
+        if (!state.structureRecovery.restores)
+            throw new UiError(uiMessage("hostedHistory.cacheUnavailable"));
         const active = state.doc?.resource === resource ? state.doc : undefined;
         const original = active ? state.draft : draftCache.read(resource);
-        if (original?.pending || host.historyPending(resource) ||
-            (active ? unresolvedPersonalSave(active) : host.recovery.unresolvedSaveAt(resource, original?.reference)))
+        const stable = state.stableReference;
+        const bound = stable?.resource === resource && stable.sessionId === active?.sessionId;
+        const reference = active ? (bound ? stable.reference : undefined) : original?.reference;
+        if (original?.pending || host.historyPending(resource) || host.recovery.unresolvedSaveAt(resource, reference))
             throw new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified"));
         if (host.definitionPending(resource, original?.definitionReservations ?? []))
             throw new UiError(uiMessage("definitionProposal.originalCheckRequired"));
+        return { resource, reference };
+    }
+    async function verifyStructureSource(intent: Pick<StructureRequest, "kind" | "source">) {
+        const target = checkStructureSource(intent);
+        if (!target) return;
+        // A different tab may have recorded a save after this one connected.
+        // Inspect its durable evidence without replacing the live editor or
+        // its local recovery revision, then verify the same source again.
+        const before = nodeAudience(), owner = state.structureRecovery, selected = state.doc, input = host.editor().authorInputId;
+        const blocked = await host.recovery.storedSaveMayTarget(target.resource, target.reference);
+        if (owner !== state.structureRecovery || state.doc !== selected || input !== host.editor().authorInputId ||
+            !sameHostedNodeAudience(before, nodeAudience()))
+            throw new UiError(uiMessage("hostedShell.structureProtectionBodyOrUserChanged"));
+        if (blocked || checkStructureSource(intent)?.reference !== target.reference)
+            throw new UiError(uiMessage("hostedShell.originalSaveRestoreUnverified"));
     }
     function publishDocumentReference(selected: HostedDocument, reference: string): void {
         state.stableReference = { resource: selected.resource, sessionId: selected.sessionId, reference };
@@ -415,5 +437,5 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
     }
 
-    return { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference, checkStructureSource };
+    return { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference, checkStructureSource, verifyStructureSource };
 }

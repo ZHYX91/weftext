@@ -303,6 +303,10 @@ export class PersonalInputRecovery {
     return committed.flatMap(record => record.pending?.operationId === operationId
       ? [{ ...record.pending }] : []);
   }
+  async storedSaveMayTarget(audience: string, resource: string, reference?: string): Promise<boolean> {
+    const stored = await this.storedSelection(audience);
+    return stored.some(record => pendingSaveMayTarget(record, resource, reference));
+  }
   captureTransports(audience: string, draftId?: string): CaptureTransportRecord[] { return structuredClone(this.state(audience).records.records.filter((record): record is CaptureTransportRecord => record.kind === "captureTransport" && (!draftId || record.owner.draftId === draftId))); }
   notice(audience: string): { kind: "read" | "write"; error: Error } | undefined {
     const state = this.state(audience);

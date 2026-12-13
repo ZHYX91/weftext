@@ -43,7 +43,7 @@ export class HostedQueryDefinitions {
         let raw: string | null = null;
         try {
             raw = sessionStorage.getItem(this.key);
-            if (raw) {
+            if (raw !== null) {
                 const value = JSON.parse(raw) as {
                     label: string;
                     records: DefinitionRecord[];
@@ -72,6 +72,7 @@ export class HostedQueryDefinitions {
                 return;
         }
         await this.authorChanged();
+        return epoch === this.epoch && this.unreadable === undefined;
     }
     private persist(records = this.records, beforePrepare = false) {
         if (!this.key || this.unreadable !== undefined)
