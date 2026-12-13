@@ -643,7 +643,7 @@ const { readDocumentReference, acknowledgeHistory, finishUnavailableHistory } = 
         publishDocumentReference(target, reference);
     },
 });
-const { open, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
+const { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference } = createHostedDocumentWorkflow({
     state: {
         get doc() { return doc; }, set doc(value) { doc = value; },
         get draft() { return draft; }, set draft(value) { draft = value; },
@@ -1128,7 +1128,7 @@ async function navigateReference(reference: string, navigation?: HostedLinkNavig
         }
         if (!currentTarget) {
             await retain();
-            if (!canInstall())
+            if (!canInstall() || !await verifyOpenAuthority(captured) || !canInstall())
                 return;
             installDocument(target, targetDraft, targetReference!, false, retainedAlias, alternatives);
             adopted = true;

@@ -568,6 +568,49 @@ async function checkComposingLayout(target) {
   await target.locator('.hosted-inspector-header button').click();
   await passed('Logout clears an unfinished composition without restoring its panel. V04 accepts final Chinese input across resize as one undoable edit');
 }
+async function checkFragmentRevocation(target) {
+  await sourceIdle(target);
+  await workspaceMode(target,'V05 阅读');
+  // Begin just after the observer's poll so it cannot mask a missing
+  // installation check by clearing the view before the receipt is released.
+  const prior = await (await response(target,r => r.url().endsWith('/api/hosted/me'))).json();
+  const fragment = held('**/api/hosted/navigation/fragment');
+  await target.route(fragment.pattern,fragment.handler);
+  const reference = fixture.refs.Other + '#%E7%AB%A0';
+  await target.locator(`#source .hosted-flow a[title="${reference}"]`).first().click();
+  const {request,body} = await fragment.observed;
+  assert.equal(request.reference,reference);
+  assert.equal(body.fragment.status,'found');
+  assert.equal(await draft('Other',target),null);
+  const audit = await target.evaluateHandle(() => {
+    const title = document.querySelector('#title'), seen = [];
+    const observer = new MutationObserver(records => {
+      for (const record of records)
+        if ([...record.addedNodes].some(node => node.textContent === 'Other')) seen.push('title');
+    });
+    observer.observe(title,{childList:true});
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key,value) {
+      if (this === sessionStorage && key.startsWith('weftext-hosted-draft:') && key.endsWith(':Other')) seen.push('draft');
+      return set.call(this,key,value);
+    };
+    return () => { Storage.prototype.setItem = set; observer.disconnect(); return seen; };
+  });
+  const closed = response(target,r => r.url().endsWith('/api/hosted/close') && r.request().postDataJSON()?.sessionId === request.sessionId);
+  await policy(users => { delete users.alice.grants.Other; });
+  assert.equal(await target.locator('#title').textContent(),'Shared');
+  const verified = response(target,r => r.url().endsWith('/api/hosted/me'));
+  await release(fragment,target);
+  await target.waitForFunction(() => document.querySelector('#title').textContent !== 'Shared');
+  assert.deepEqual(await audit.evaluate(stop => stop()),[]);
+  await audit.dispose();
+  const latest = await verified;
+  assert.equal(latest.status(),200);
+  assert.ok((await latest.json()).generation > prior.generation);
+  assert.equal((await closed).status(),410);
+  assert.equal(await target.locator('#documents button').count(),0);
+  await passed('Revoking a staged exact fragment after Core replied closes its session without ever publishing its title or draft');
+}
 async function checkFragmentQuota(target) {
   const original = (await editorState(target)).source;
   const editor = target.locator('#source .cm-content');
@@ -1551,6 +1594,11 @@ async function checkSearchPreview(target) {
   assert.equal(await side.count(),0);
   assert.ok(!(await search('稳定回链')).rows.length);
   await passed('a source response delivered after the search audience has retired cannot put authorized-old bytes back on screen, and closes by the original session ID');
+  await policy(users=>{ users.alice.grants.Other = grant; });
+  await target.reload();
+  await ready(target);
+  await author('Shared',target);
+  await checkFragmentRevocation(target);
 }
 try {
   fixture = await prepareHostedFixture(python, exe, out, mediaOnly ? 'media' : 'knowledge_links'); server = await start(); if (process.env.WEFTEXT_DEV_FRONTEND) { const {createServer}=await import(pathToFileURL(path.join(repo,'app/node_modules/vite/dist/node/index.js')).href); const proxy={target:base,changeOrigin:true,configure(instance){instance.on('proxyReq',(req,incoming)=>{if(incoming.headers.origin)req.setHeader('Origin',base);});}}; vite=await createServer({root:path.join(repo,'app'),configFile:false,cacheDir:path.join(out,'vite'),server:{host:'127.0.0.1',port:0,hmr:false,proxy:{'/api':proxy,'/fonts':proxy}}}); await vite.listen(); uiBase='http://127.0.0.1:'+vite.httpServer.address().port+'/hosted.html'; } browser = await chromium.launch({ channel: 'chrome', headless: true }); result.browser = browser.version();

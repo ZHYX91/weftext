@@ -131,6 +131,16 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         if ((move || selected || candidates.length) && opened.recoveredDraft != null) alternatives.add(opened.recoveredDraft);
         return { draft, alias: alias?.resource, moved: !!selected, alternatives: [...alternatives] };
     }
+    async function verifyOpenAuthority(captured: HostedNodeAudience): Promise<boolean> {
+        if (!sessionAudienceCurrent(captured)) return false;
+        const next = await requestJson<HostedIdentity>("me", undefined, { policy: "identity" });
+        if (!sessionAudienceCurrent(captured)) return false;
+        if (next.actor !== captured.actor || next.deployment !== captured.deployment || next.generation !== captured.generation) {
+            authorizationsChanged(uiMessage("hostedShell.authorizationUpdatedReselectDocument"), next);
+            return false;
+        }
+        return true;
+    }
     async function open(resource: string, navigation?: { current(): boolean; opened?(): void; expectedReference?: string; relocatedFrom?: string }) {
         const source = host.editor();
         // Composition may have ended after a committed rename retired the
@@ -153,25 +163,12 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         if (!sameHostedNodeAudience(expected, captured)) return;
         const current = () => state.doc === prior && sameHostedNodeAudience(captured, nodeAudience())
             && (!directSwitch || directSwitch()) && (!navigation || navigation.current());
-        const sameIdentity = () => sessionAudienceCurrent(captured);
-        const authority = async () => {
-            if (!sameIdentity())
-                return false;
-            const next = await requestJson<HostedIdentity>("me", undefined, { policy: "identity" });
-            if (!sameIdentity())
-                return false;
-            if (next.actor !== captured.actor || next.deployment !== captured.deployment || next.generation !== captured.generation) {
-                authorizationsChanged(uiMessage("hostedShell.authorizationUpdatedReselectDocument"), next);
-                return false;
-            }
-            return true;
-        };
         if (!current())
             return;
         retain();
         if (!navigation) status(uiMessage("hostedShell.verifyingTargetKeepDraftUndo"));
         const currentIdentity = await requestJson<HostedIdentity>("me", undefined, { policy: "identity" });
-        if (!sameIdentity())
+        if (!sessionAudienceCurrent(captured))
             return;
         if (state.identity && (currentIdentity.generation !== state.identity.generation || currentIdentity.actor !== state.identity.actor || currentIdentity.deployment !== state.identity.deployment)) {
             authorizationsChanged(uiMessage("hostedShell.authorizationUpdatedReselectDocument"), currentIdentity);
@@ -183,12 +180,12 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         let opened: HostedDocument | undefined, adopted = false;
         try {
             opened = await requestJson<HostedDocument>("open", { resource }, { policy: "scoped" });
-            if (!current() || !await authority() || !current())
+            if (!current() || !await verifyOpenAuthority(captured) || !current())
                 return;
             if (opened.resource !== resource)
                 throw new UiError(uiMessage("hostedShell.openReceiptTargetMismatch"));
             const reference = await readDocumentReference(opened);
-            if (!current() || !await authority() || !current())
+            if (!current() || !await verifyOpenAuthority(captured) || !current())
                 return;
             const from = navigation?.relocatedFrom;
             if (navigation?.expectedReference !== undefined && reference !== navigation.expectedReference)
@@ -215,10 +212,12 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
             }
             if ((alias || transferred) && targetDraft.pending)
                 throw new Error("原别名保存尚未终结；原编号、resource、输入和 Undo 保留，没有将待核对提案重绑到新别名。");
-            if (!await authority() || !current())
+            if (!current())
                 return;
             await retain();
-            if (!current())
+            // Retention can wait for local storage. Recheck authority last,
+            // with no asynchronous work between verification and installation.
+            if (!current() || !await verifyOpenAuthority(captured) || !current())
                 return;
             // Install only after every target qualification/recovery succeeds. Closing
             // the former session uses its captured actor and cannot clear the new view.
@@ -384,5 +383,5 @@ export function createHostedDocumentWorkflow(host: HostedDocumentWorkflowHost) {
         }
     }
 
-    return { open, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference };
+    return { open, verifyOpenAuthority, draftForOpen, installDocument, retain, save, hostedHistoryBasis, publishDocumentReference };
 }
