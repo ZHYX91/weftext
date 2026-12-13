@@ -928,6 +928,112 @@ fn literal_edits_keep_punctuation_out_of_the_preceding_call() {
 }
 
 #[test]
+fn bare_code_and_literal_text_keep_distinct_tokens_across_repeated_edits() {
+    for (head, tail) in [
+        ("#let p = [甲]\n#let pfoo = [丙]\n#p", "#strong[乙]"),
+        ("#let p_ = [甲]\n#p_", ""),
+        ("#let p- = [甲]\n#p-", ""),
+        ("#let p = (x: [甲])\n#p.x", ""),
+        ("#let 文字 = [甲]\n#文字", ""),
+        ("#let p = [甲]\n#table(columns: 1, [#p", "])"),
+    ] {
+        for (raw, text, expected) in [
+            (",foo", "foo", "/**/foo"),
+            (",中文", "中文", "/**/中文"),
+            (",3", "3", "/**/3"),
+            (",--b", "–b", "/**/--b"),
+            (",---b", "—b", "/**/---b"),
+            (",-?b", "\u{ad}b", "/**/-?b"),
+            (",a*b", "a*b", "/**/a*b"),
+            (",1. 物品", "1. 物品", "/**/1. 物品"),
+            (",旧", "foo", "/**/foo"),
+            (r",\a", "a", r"\a"),
+            (",...b", "…b", "...b"),
+        ] {
+            let source = format!("{head}{raw}{tail}");
+            let region = inspect_editor(&source)
+                .literal_regions
+                .into_iter()
+                .find(|r| r.range.from == head.len())
+                .unwrap();
+            let out = apply(
+                &source,
+                EditIntent::ReplaceLiteral {
+                    range: region.range,
+                    text: text.into(),
+                },
+            );
+            assert_eq!(out.source, format!("{head}{expected}{tail}"), "{source}");
+            let next = out
+                .map
+                .literal_regions
+                .iter()
+                .find(|r| r.role == region.role && r.text == text)
+                .unwrap();
+            assert_eq!(
+                next.range.raw,
+                expected.strip_prefix("/**/").unwrap_or(expected)
+            );
+            if raw == ",foo" {
+                let continued = apply(
+                    &out.source,
+                    EditIntent::ReplaceLiteral {
+                        range: next.range.clone(),
+                        text: "foo后".into(),
+                    },
+                );
+                assert_eq!(continued.source, format!("{head}/**/foo后{tail}"));
+                native(&continued.source);
+            }
+        }
+    }
+}
+
+#[test]
+fn quantities_and_adjacent_markup_keep_their_own_token_boundaries() {
+    for (head, raw, text, expected, tail) in [
+        ("#1", ",2", "2", "/**/2", ""),
+        ("#1.", ",中文", "中文", "/**/中文", ""),
+        ("#1.2", ",%", "%", "/**/%", ""),
+        ("#1e-3", ",2", "2", "/**/2", ""),
+        ("#1pt", ",foo", "foo", "/**/foo", ""),
+        ("#1%", ",foo", "foo", "/**/foo", ""),
+        ("#1", ",中文", "中文", "中文", ""),
+        (
+            "#let p = [甲]\n#p/**/",
+            "1. 物品",
+            "1. 物品甲",
+            "1. 物品甲",
+            "",
+        ),
+        ("#(1)", ",foo", "foo", "foo", ""),
+        ("#strong[甲]", ",foo", "foo", "foo", ""),
+        ("#let p = [甲]\n#p", ",", "", "/**/", "*word*"),
+        ("#let p = [甲]\n#p", ",", "", "/**/", "_word_"),
+    ] {
+        let source = format!("{head}{raw}{tail}");
+        let range = inspect_editor(&source)
+            .literal_regions
+            .into_iter()
+            .find(|r| r.range.from == head.len())
+            .unwrap()
+            .range;
+        let out = apply(
+            &source,
+            EditIntent::ReplaceLiteral {
+                range,
+                text: text.into(),
+            },
+        );
+        assert_eq!(out.source, format!("{head}{expected}{tail}"), "{source}");
+        if text.is_empty() {
+            assert!(out.map.literal_regions.iter().any(|r| r.text == "word"));
+        }
+        native(&out.source);
+    }
+}
+
+#[test]
 fn a_literal_after_native_bold_stays_independently_editable() {
     let source = "甲x;乙";
     let mut range = inspect_editor(source).literal_regions[0].range.clone();

@@ -683,8 +683,10 @@ function literalStops(raw: string, text: string, recovery = false, tableCell = f
     return decoded === text ? stops : null;
 }
 const shorthandSource = new Map([["…", "..."], ["\u00a0", "~"], ["−", "-"], ["–", "--"], ["—", "---"], ["\u00ad", "-?"]]);
-function followsExpression(before: string): boolean {
-    return /(?:[)\]}"]|[#.][\p{XID_Continue}-]+)$/u.test(before);
+function expressionTail(before: string): "closed" | "identifier" | "number" | undefined {
+    if (/[)\]}"]$/u.test(before)) return "closed";
+    if (/[#.][\p{XID_Start}_][\p{XID_Continue}-]*$/u.test(before)) return "identifier";
+    if (/#[+-]?\.?\d[A-Za-z0-9.+%-]*$/.test(before)) return "number";
 }
 function bracketTail(raw: string, start = 0): { close?: number; depth: number } {
     let depth = 0;
@@ -698,7 +700,14 @@ function bracketTail(raw: string, start = 0): { close?: number; depth: number } 
 }
 /** A matching bracket can lie beyond a separate formatted run. Keep that
  * pair intact and use the same zero-width delimiter as the native writer. */
-function protectCallTail(raw: string, text: string, old: string): string {
+function protectCallTail(raw: string, text: string, old: string, before: string, after: string): string {
+    const tail = expressionTail(before);
+    if (!tail) return raw;
+    const next = raw || after;
+    const merges = tail === "identifier" && /^[\p{XID_Continue}-]/u.test(next)
+        || tail === "number" && (/^[A-Za-z0-9%]/.test(next) || before.endsWith(".") && /^[.\p{XID_Start}_]/u.test(next));
+    // Keep the authored spelling of a shorthand or an entire word intact.
+    if (merges || !raw && emphasisSeparator(before, after)) return "/**/" + raw;
     if (raw.startsWith(";") || raw.startsWith("(") || raw.startsWith(".") && text.startsWith(".")) return "\\" + raw;
     const escaped = raw.startsWith("\\[");
     if (!text.startsWith("[") || !escaped && !raw.startsWith("[")) return raw;
@@ -737,7 +746,7 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
     let sourceTo = offset(oldTo);
     const encode = tableCell ? encodeWritingTableLiteral : encodeWritingLiteral;
     const protect = (updated: string) => {
-        if (followsExpression(sourceBefore)) updated = protectCallTail(updated, after, raw);
+        updated = protectCallTail(updated, after, raw, sourceBefore, sourceAfter);
         // A word on both sides of an emphasis delimiter turns it into
         // ordinary text. Keep each changed edge outside its neighbour.
         if (/[*_]$/.test(sourceBefore) && insideWord(sourceBefore.slice(0, -1), updated) && updated.codePointAt(0) !== raw.codePointAt(0))
@@ -790,8 +799,10 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         right = "\\" + right;
     }
     // Only a marker at a new line start can turn literal text into a block.
+    const separated = sourceBefore.endsWith("/**/") && expressionTail(sourceBefore.slice(0, -4));
     return protect(left + insert + right).replace(/^([ \t]*)(=+|[-+/]|\d+\.)(?=\s|$)/gm,
-        (_, space: string, marker: string) => space + (marker.endsWith(".") ? marker.slice(0, -1) + "\\." : "\\" + marker));
+        (original: string, space: string, marker: string, at: number) => !at && separated ? original
+            : space + (marker.endsWith(".") ? marker.slice(0, -1) + "\\." : "\\" + marker));
 }
 /** Textarea normalizes EOL; preserve original raw-code bytes outside the edit. */
 export function textareaSourceDraft(source: string, text: string): string {
@@ -1659,8 +1670,8 @@ export class WritingController {
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const before = basis.source.slice(0, from), after = basis.source.slice(active.region.range.utf16To);
-                const start = submitted.startsWith("[") && followsExpression(before)
-                    && result.source.startsWith("/**/[", from) ? from + 4 : from;
+                const start = end - from >= 4 && result.source.startsWith("/**/", from)
+                    && expressionTail(before) ? from + 4 : from;
                 const stop = !active.append && /^[*_]/.test(after) && result.source.endsWith("/**/", end) ? end - 4 : end;
                 const displayed = bodyText(submitted);
                 const next = result.map.literalRegions.filter(region => region.range.writable

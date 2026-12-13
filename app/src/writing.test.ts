@@ -1660,6 +1660,75 @@ test("recovery and Undo preserve literal punctuation beside code in body and tab
     assert.equal(literalRecoveryRaw("x;乙", "x;乙", ";乙", false, head), ";乙");
 });
 
+test("checkpoint and retired recovery keep names, numbers and adjacent formatted text separate", () => {
+  for (const head of ["#let p = [甲]\n#let pfoo = [丙]\n#p", "#let p_ = [甲]\n#p_", "#let p- = [甲]\n#p-",
+    "#let p = (x: [甲])\n#p.x", "#let 文字 = [甲]\n#文字", "#let p = [甲]\n#table(columns: 1, [#p"]) {
+    const cell = head.includes("#table"), tail = cell ? "])" : "#strong[乙]";
+    for (const [raw, edited, output, before = raw] of [
+      [",foo", "foo", "/**/foo"], [",中文", "中文", "/**/中文"], [",3", "3", "/**/3"],
+      [",--b", "–b", "/**/--b", ",–b"], [",---b", "—b", "/**/---b", ",—b"],
+      [",-?b", "\u00adb", "/**/-?b", ",\u00adb"], [",a*b", "a*b", "/**/a*b"],
+      [",旧", "foo", "/**/foo"], [",\\a", "a", "\\a", ",a"], [",...b", "…b", "...b", ",…b"],
+      [",1. 物品", "1. 物品", "/**/1. 物品"],
+    ]) {
+      const source = head + raw + tail, expected = head + output + tail;
+      const { controller, editor, recoveries } = harness(source);
+      try {
+        const native = map(source, head.length, head.length + raw.length, before);
+        if (cell) native.literalRegions[0].role = "tableCell";
+        controller.installMap(native, source, 0);
+        controller.stageLiteral(native.literalRegions[0].range, before, edited);
+        assert.equal(recoveries.at(-1), expected);
+        assert.equal(controller.recoverySource(), expected);
+        controller.settleRetiredInput("session");
+        assert.equal(editor.source, expected);
+        editor.undo(); assert.equal(editor.source, source);
+        editor.redo(); assert.equal(editor.source, expected);
+      } finally { controller.dispose(); }
+    }
+  }
+  for (const [head, text, expected] of [
+    ["#1", "2", "/**/2"], ["#1.", "中文", "/**/中文"], ["#1.2", "%", "/**/%"],
+    ["#1e-3", "2", "/**/2"], ["#1pt", "foo", "/**/foo"], ["#1%", "foo", "/**/foo"],
+    ["#1", "中文", "中文"], ["#(1)", "foo", "foo"], ["#strong[甲]", "foo", "foo"],
+  ]) assert.equal(literalRecoveryRaw("," + text, "," + text, text, false, head), expected);
+  for (const tail of ["*word*", "_word_"]) assert.equal(literalRecoveryRaw(",", ",", "", false, "#p", tail), "/**/");
+  assert.equal(literalRecoveryRaw("1. 物品", "1. 物品", "1. 物品甲", false, "#p/**/"), "1. 物品甲");
+});
+
+test("a delayed separator insertion keeps the latest caret, next commit and separate Undo steps", async () => {
+  const head = "#let p = [甲]\n#let pfoo = [丙]\n#p", tail = "#strong[乙]";
+  const source = head + ",foo" + tail, first = head + "/**/foo" + tail, start = head.length + 4;
+  let done!: (reply: WritingResult) => void;
+  const { controller, editor, calls } = harness(source, async request => {
+    if (request.source === source) return new Promise(resolve => { done = resolve; });
+    assert.equal(request.source, first);
+    assert.equal(request.intent.kind, "replaceLiteral");
+    assert.deepEqual(request.intent.range, writingRange(first, start, start + 3));
+    return result(first, start, start + 3, request.intent.text);
+  });
+  try {
+    const native = map(source, head.length, head.length + 4), range = native.literalRegions[0].range;
+    controller.installMap(native, source, 0);
+    controller.stageLiteral(range, ",foo", "foo", { from: 0, to: 0 });
+    const pending = controller.flush();
+    controller.compositionStart();
+    controller.stageLiteral(range, ",foo", "foo后");
+    controller.compositionEnd();
+    const receipt = result(source, head.length, head.length + 1, "");
+    receipt.patches[0].insert = "/**/";
+    const updated = map(first, start, start + 3);
+    done({ ...receipt, source: first, sourceHash: updated.sourceHash, map: updated, selection: { from: start, to: start } });
+    await pending;
+    assert.equal(calls.length, 2);
+    assert.equal(editor.source, head + "/**/foo后" + tail);
+    assert.deepEqual(editor.selection, { from: start + 4, to: start + 4 });
+    assert.equal(controller.activeRange?.raw, "foo后");
+    await controller.undo(); assert.equal(editor.source, first);
+    await controller.undo(); assert.equal(editor.source, source);
+  } finally { controller.dispose(); }
+});
+
 test("an opening bracket that spans emphasis keeps its exact writable run after the delimiter", async () => {
   const head = "#strong[甲]", tail = "*字*]乙", source = head + "x[" + tail;
   const next = head + "/**/[" + tail, start = head.length + 4;

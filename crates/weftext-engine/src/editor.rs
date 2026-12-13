@@ -1300,9 +1300,8 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         // this exact run. Only exterior paragraph breaks retire the edges.
         let end = out.source.len() - (source.len() - range.to);
         let expected = displayed_literal(text, role);
-        let start = if text.starts_with('[')
-            && follows_expression(&source[..range.from])
-            && out.source[range.from..end].starts_with("/**/[")
+        let start = if out.source[range.from..end].starts_with("/**/")
+            && expression_tail(&source[..range.from]).is_some()
         {
             range.from + "/**/".len()
         } else {
@@ -1441,10 +1440,32 @@ fn displayed_literal(text: &str, role: &str) -> String {
     displayed
 }
 
-fn follows_expression(before: &str) -> bool {
+enum ExpressionTail {
+    Closed,
+    Identifier,
+    Number,
+}
+
+fn expression_tail(before: &str) -> Option<ExpressionTail> {
+    if before.ends_with([')', ']', '}', '"']) {
+        return Some(ExpressionTail::Closed);
+    }
     let head = before.trim_end_matches(typst_syntax::is_id_continue);
-    before.ends_with([')', ']', '}', '"'])
-        || head.len() < before.len() && head.ends_with(['#', '.'])
+    if head.ends_with(['#', '.']) && before[head.len()..].starts_with(typst_syntax::is_id_start) {
+        return Some(ExpressionTail::Identifier);
+    }
+    // A quantity can end in a decimal point, exponent, unit or percent.
+    let head = before.trim_end_matches(|c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-' | '%')
+    });
+    let token = &before[head.len()..];
+    let number = token.strip_prefix(['+', '-']).unwrap_or(token);
+    (head.ends_with('#')
+        && number
+            .strip_prefix('.')
+            .unwrap_or(number)
+            .starts_with(|c: char| c.is_ascii_digit()))
+    .then_some(ExpressionTail::Number)
 }
 
 /// First unmatched closing bracket, or the remaining open depth.
@@ -1468,7 +1489,26 @@ fn bracket_tail(raw: &str) -> (Option<usize>, usize) {
 /// At a literal boundary, punctuation can become part of the preceding
 /// code expression. Keep nested brackets intact and never touch a closing
 /// bracket in another run, such as the one after emphasis in [*word*].
-fn protect_call_tail(raw: &mut String, text: &str, old: &str) {
+fn protect_call_tail(raw: &mut String, text: &str, old: &str, before: &str, after: &str) {
+    let Some(tail) = expression_tail(before) else {
+        return;
+    };
+    let next = if raw.is_empty() { after } else { raw.as_str() };
+    let merges = match tail {
+        ExpressionTail::Identifier => next.starts_with(typst_syntax::is_id_continue),
+        ExpressionTail::Number => {
+            next.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '%')
+                || before.ends_with('.')
+                    && (next.starts_with('.') || next.starts_with(typst_syntax::is_id_start))
+        }
+        ExpressionTail::Closed => false,
+    };
+    // Preserve the complete first markup token, including --, a*b and
+    // numbering dots. Escaping just its first scalar can retokenize the rest.
+    if merges || raw.is_empty() && needs_emphasis_separator(before, after) {
+        raw.insert_str(0, "/**/");
+        return;
+    }
     if raw.starts_with([';', '(']) || raw.starts_with('.') && text.starts_with('.') {
         raw.insert(0, '\\');
         return;
@@ -1759,17 +1799,32 @@ fn literal_patch(
         }
         updated.push_str(right);
     }
-    if follows_expression(&source[..region.range.from]) {
-        protect_call_tail(&mut updated, text, raw);
-    }
+    protect_call_tail(
+        &mut updated,
+        text,
+        raw,
+        &source[..region.range.from],
+        &source[region.range.to..],
+    );
     // A deletion can expose an existing marker, including a distant dot
     // after a run of digits. Let Typst identify the actual active markers.
-    if updated.split(['\n', '\r']).any(|line| {
+    // A separator belongs to the preceding expression. In isolation
+    // "/**/1. text" would appear to start a list on its first line.
+    let marker_start = if updated.starts_with("/**/")
+        || source[..region.range.from]
+            .strip_suffix("/**/")
+            .is_some_and(|s| expression_tail(s).is_some())
+    {
+        updated.find(['\r', '\n']).unwrap_or(updated.len())
+    } else {
+        0
+    };
+    if updated[marker_start..].split(['\n', '\r']).any(|line| {
         let line = line.trim_start();
         line.starts_with(['=', '-', '+', '/'])
             || line.starts_with(|c: char| c.is_ascii_digit()) && line.contains('.')
     }) {
-        preserve_inline_label(&mut updated);
+        preserve_inline_label(&mut updated, marker_start);
     }
     // A delimiter between two word characters is literal punctuation in
     // Typst. Keep the adjacent markup intact even if only one side changed.
@@ -2781,7 +2836,7 @@ fn utf16_byte(text: &str, at: usize) -> Option<usize> {
 /// A run of ordinary text may become a heading or a list when it starts
 /// a content block. Escape only the newly active markers, retaining other
 /// literal escapes, whitespace and formatting supplied by the author.
-fn preserve_inline_label(label: &mut String) {
+fn preserve_inline_label(label: &mut String, start: usize) {
     fn markers(node: &LinkedNode<'_>, offsets: &mut Vec<usize>) {
         match node.kind() {
             SyntaxKind::HeadingMarker | SyntaxKind::ListMarker | SyntaxKind::TermMarker => {
@@ -2796,11 +2851,11 @@ fn preserve_inline_label(label: &mut String) {
             }
         }
     }
-    let parsed = Source::detached(label.as_str());
+    let parsed = Source::detached(&label[start..]);
     let mut offsets = Vec::new();
     markers(&LinkedNode::new(parsed.root()), &mut offsets);
     for at in offsets.into_iter().rev() {
-        label.insert(at, '\\');
+        label.insert(start + at, '\\');
     }
 }
 
@@ -2989,7 +3044,7 @@ fn inline_edit(
         parts.middle.push_str(&part.middle);
         parts.right.push_str(&part.right);
     }
-    preserve_inline_label(&mut parts.middle);
+    preserve_inline_label(&mut parts.middle, 0);
     let start = touched.start + parts.left.len();
     let span = start..start + call.len() + 3 + parts.middle.len();
     push_patch(
