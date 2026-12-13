@@ -180,6 +180,10 @@ const hostedPanels = new Map<string, HostedPanel>();
 // Presentation lifetime only. Do not abort an in-flight open: its temporary
 // session must still be closed under the original authority.
 let panelActivation = new AbortController();
+function capturePanelHandoff(): () => boolean {
+    const activation = panelActivation.signal, focus = focusRevision;
+    return () => !activation.aborted && focus === focusRevision;
+}
 function retirePanelActivation(): void {
     panelActivation.abort();
     panelActivation = new AbortController();
@@ -448,6 +452,7 @@ async function showCapturePicker(): Promise<void> {
     }) => {
         if (!current())
             return;
+        const canScroll = capturePanelHandoff();
         const mounted = await mountHostedCapture(capturePanel, { request: requestJson, inputs: personalControls, authorInputs, catalog,
             options: { deployment: captured.deployment, actor: captured.actor, ...choice, recovery: personalInputs, current },
             deliverCommitted: async (resource, expectedReference) => {
@@ -477,7 +482,7 @@ async function showCapturePicker(): Promise<void> {
             return;
         }
         hostedCapture = mounted;
-        capturePanel.scrollIntoView();
+        if (canScroll()) capturePanel.scrollIntoView();
     };
     const run = (work: () => Promise<void>) => async () => {
         try {
@@ -494,11 +499,11 @@ async function showCapturePicker(): Promise<void> {
     create.disabled = slots.options.length === 0;
     capturePanel.replaceChildren(captureUi("h2", "", uiMessage("capture.title")), captureUi("p", "", uiMessage("capture.restoreDraft")), existing, restore, captureUi("p", "", uiMessage("capture.target")), slots, create, diagnostic);
 }
-const fields = new HostedFields(el("fields"), requestJson, (id, metadata) => showOfficeQuery(id, metadata), () => queries.environmentChanged(uiMessage("hostedShell.fieldsChangedQueryMustRerun")), authorInputs);
+const fields = new HostedFields(el("fields"), requestJson, capturePanelHandoff, showOfficeQuery, () => queries.environmentChanged(uiMessage("hostedShell.fieldsChangedQueryMustRerun")), authorInputs);
 const queryFieldActions = {
     canEdit: (resource: string, fieldId: string) => fields.canEdit(resource, fieldId),
     open: async (resource: string, fieldId: string) => {
-        if (selectHostedPanel("fields")) await fields.openGranted(resource, fieldId, panelActivation.signal);
+        if (selectHostedPanel("fields")) await fields.openGranted(resource, fieldId);
     },
 };
 const source: HostedEditor = new HostedEditor(el("source"), { request: requestJson, runQuery: runHostedQuery }, sourceChanged, () => { void run(save); }, error => status(errorUiText(error)), {
@@ -753,6 +758,7 @@ async function showHostedStructure(kind: "graph" | "headings"): Promise<void> {
     if (selectHostedPanel("knowledge-links")) await knowledgeLinks.showStructure(kind);
 }
 const knowledgeLinks = new HostedKnowledgeLinks(el("knowledge-links"), requestJson, {
+    capturePanelHandoff,
     activation: () => panelActivation.signal,
     captureNavigationInput: () => source.captureNavigationInput(),
     notify: status,
@@ -826,6 +832,7 @@ recognitionButton.onclick = () => { void recognitionPanel.open().catch(error => 
 el("workspace").querySelector("article > .actions")!.append(recognitionButton);
 const ownerBackup = new HostedOwnerBackup(el("owner-backup"), requestJson, { identity: hostedIdentity, authorizationChanged: authorizationsChanged });
 const history = new HostedHistory(el("history-list"), requestJson, {
+    capturePanelHandoff,
     context: () => doc && draft ? { resource: doc.resource, sessionId: doc.sessionId, path: `resource:${doc.resource}`, root: "", baseId: doc.baseId, baseSource: doc.source, source: source.value, serial: source.serial, inputId: source.authorInputId, inputRevision: acknowledgedHostedInput(doc), dirty: source.value !== doc.source, readOnly: !doc.rights.write || source.viewMode === "read", savePending: !!draft.pending, unresolvedSave: compareRequired } : null,
     basis: hostedHistoryBasis, pendingChanged: scope => {
         controls();
@@ -993,11 +1000,11 @@ function nodeNavigationMessage(reference: string, message: UiText, onlyOpen = fa
     return text;
 }
 async function navigateResource(reference: string, navigation?: HostedLinkNavigation) {
-    const epoch = authorizationEpoch, activation = panelActivation.signal, original = doc;
+    const epoch = authorizationEpoch, current = capturePanelHandoff(), original = doc;
     if (doc) {
         const inputCurrent = source.captureNavigationInput();
         await source.flush();
-        if (!inputCurrent() || epoch !== authorizationEpoch || original !== doc || activation.aborted || navigation && !navigation.current())
+        if (!inputCurrent() || epoch !== authorizationEpoch || original !== doc || !current() || navigation && !navigation.current())
             return;
         retain();
     }
@@ -1208,11 +1215,11 @@ function retireHostedSearchPreview(): void {
 
 async function previewHostedSearchSource(resource: string, trigger: HTMLButtonElement): Promise<void> {
     if (busy || hostedSearchPreview || !identity) return;
-    const captured = sessionAudience(), epoch = requestEpoch;
+    const captured = sessionAudience(), epoch = requestEpoch, canShow = capturePanelHandoff();
     const preview: HostedSearchPreview = { trigger };
     hostedSearchPreview = preview;
     trigger.setAttribute("aria-busy", "true");
-    const accepts = () => hostedSearchPreview === preview && epoch === requestEpoch && sessionAudienceCurrent(captured)
+    const accepts = () => hostedSearchPreview === preview && canShow() && epoch === requestEpoch && sessionAudienceCurrent(captured)
         && trigger.isConnected && !trigger.closest("[hidden],[inert]");
     try {
         const opened = await readHostedSavedSource(resource, accepts);
@@ -1899,9 +1906,9 @@ el("download").onclick = () => void run(async () => {
     status(uiMessage("hostedShell.savedSourceDownloaded"));
 });
 el("history").onclick = () => {
-    const activation = panelActivation.signal;
+    const current = capturePanelHandoff();
     void history.open().then(() => {
-        if (!activation.aborted) selectHostedPanel("history-list", { button: el<HTMLButtonElement>("history"), tab: "review" });
+        if (current()) selectHostedPanel("history-list", { button: el<HTMLButtonElement>("history"), tab: "review" });
     }).catch(error => status(errorUiText(error)));
 };
 el("personal-input-recovery").onclick = () => {

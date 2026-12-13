@@ -20,6 +20,7 @@ export interface HostedLinkNavigation {
     failed(message: UiText, onlyOpen?: boolean): void;
 }
 export interface HostedKnowledgeLinksHost {
+    capturePanelHandoff(): () => boolean;
     activation?(): AbortSignal;
     captureNavigationInput(): () => boolean;
     notify(message: UiText): void;
@@ -108,10 +109,10 @@ export class HostedKnowledgeLinks {
     clear(): void { this.compositionOwner = undefined; this.deferredPaint = false; this.retireSourcePreview(); this.graph.clear(); this.headings.clear(); this.rules.closePreviews(); this.epoch++; this.controller?.abort(); this.controller = undefined; this.profile = undefined; this.captured = undefined; this.hash = undefined; this.busy = false; this.showMentions = false; this.linkQuery = ""; this.rules = new PersonalRelationRules(); this.diagnostics = this.diagnosticView(); this.content.replaceChildren(); this.host.replaceChildren(); this.host.hidden = true; }
     connect(): void { this.clear(); this.documentChanged(); }
     async showStructure(kind: "graph" | "headings"): Promise<void> {
-        const activation = this.owner.activation?.();
+        const current = this.owner.capturePanelHandoff();
         if (!this.profile)
             await this.refreshProfile();
-        if (activation?.aborted) return;
+        if (!current()) return;
         const target = this.content.querySelector<HTMLDetailsElement>(`details[data-knowledge-view="${kind}"]`);
         if (target) {
             target.open = true;
@@ -348,7 +349,7 @@ export class HostedKnowledgeLinks {
     private async previewSource(edge: HostedLinksEdge, trigger: HTMLButtonElement): Promise<void> {
         if (this.busy || this.sourcePreview || !edge.source.canOpen || !this.owner.readBacklinkSource) return;
         this.navigationVersion++;
-        const activation = this.owner.activation?.();
+        const activation = this.owner.activation?.(), canShow = this.owner.capturePanelHandoff();
         const preview: { trigger: HTMLButtonElement; retire?: () => void } = { trigger };
         this.sourcePreview = preview;
         const retire = () => { if (this.sourcePreview === preview) this.retireSourcePreview(); };
@@ -357,7 +358,7 @@ export class HostedKnowledgeLinks {
         let accepts = () => this.sourcePreview === preview && trigger.isConnected;
         try {
             const { context, epoch, profile } = this.current();
-            accepts = () => this.sourcePreview === preview && trigger.isConnected && !trigger.closest("[hidden],[inert]")
+            accepts = () => this.sourcePreview === preview && canShow() && trigger.isConnected && !trigger.closest("[hidden],[inert]")
                 && this.profile === profile && this.accepts(context, epoch) && sameHostedLinksIdentity(context, this.owner.identity());
             if (!await this.audience(context, epoch) || !accepts()) return;
             const opened = await this.owner.readBacklinkSource(edge.source, accepts);

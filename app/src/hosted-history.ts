@@ -10,6 +10,7 @@ import { hostedHistoryPending, hostedHistoryStatus, resumeHostedHistoryRecord, u
 import { queryBasisWire, type EmbeddedQueryBasis } from "./embedded-query";
 import { apiErrorUiText, decodeApiError } from "./api-error";
 export interface HostedHistoryHost {
+    capturePanelHandoff?(): () => boolean;
     context(): HostedHistoryContext | null;
     basis(settle: boolean): Promise<EmbeddedQueryBasis>;
     pendingChanged(scope?: "readOnly"): void;
@@ -146,7 +147,7 @@ export class HostedHistory {
             this.shown = true;
             this.draftComparison = current.dirty;
             this.setNotice(uiMessage("hostedHistory.readOnlyScopeHelp"));
-        });
+        }, "readOnly");
     }
     private persist(records = this.records, beforeEffect = false) {
         if (!this.key || this.unreadable !== undefined)
@@ -194,12 +195,12 @@ export class HostedHistory {
         const controller = this.controller, list = controller?.list;
         if (this.shown && list) {
             this.content.append(ui("p", "history-help", () => `${list.path} · ${uiTextValue(coreDescriptionUiText(list.retention.description))}`));
-            const refresh = action(uiMessage("history.refresh"), () => this.perform(async () => { await controller!.refresh(); }));
+            const refresh = action(uiMessage("history.refresh"), () => this.perform(async () => { await controller!.refresh(); }, "readOnly"));
             refresh.disabled = this.busy;
             this.content.append(refresh);
             const versions = ui("ol", "history-versions");
             for (const version of list.versions) {
-                const item = ui("li", "history-version"), choose = action(() => `${uiTextValue(historyTimeLabel(version))} · ${uiTextValue(version.versionId)}`, () => this.perform(async () => { await controller!.select(version.versionId); }));
+                const item = ui("li", "history-version"), choose = action(() => `${uiTextValue(historyTimeLabel(version))} · ${uiTextValue(version.versionId)}`, () => this.perform(async () => { await controller!.select(version.versionId); }, "readOnly"));
                 choose.disabled = this.busy || version.status !== "available";
                 choose.dataset.versionId = version.versionId;
                 choose.setAttribute("aria-pressed", String(controller!.selected?.versionId === version.versionId));
@@ -259,16 +260,23 @@ export class HostedHistory {
             if (result.comparison !== "draftSnapshot" || result.selected.versionId !== selected.versionId || result.selected.source !== selected.source || result.current.source !== basis.source || result.current.serial !== basis.serial || result.current.sourceHash !== sourceHash || result.current.path !== `resource:${this.note!.resource}`)
                 throw new UiError(uiMessage("hostedHistory.comparisonMismatch"));
             controller.comparison = structuredClone(result);
-        });
+        }, "readOnly");
     }
     private async prepare() {
+        const canShow = this.source.capturePanelHandoff?.();
         await this.perform(async () => {
             if (!this.controller || !this.note || this.hasPending(this.note.resource))
                 throw new UiError(uiMessage("hostedHistory.originalPending"));
+            const epoch = this.epoch, controller = this.controller;
             await this.source.basis(true);
-            const epoch = this.epoch, controller = this.controller, review = await controller.prepareRestore();
+            if (epoch !== this.epoch || controller !== this.controller || canShow && !canShow()) return;
+            const review = await controller.prepareRestore();
             if (epoch !== this.epoch || controller !== this.controller)
                 return;
+            if (canShow && !canShow()) {
+                controller.cancelRestore();
+                return;
+            }
             const dialog = ui("dialog", "history-restore");
             setUiAttr(dialog, "aria-label", uiMessage("hostedHistory.restoreDialogLabel"));
             this.dialog = dialog;
@@ -310,7 +318,7 @@ export class HostedHistory {
             };
             document.body.append(dialog);
             dialog.showModal();
-        });
+        }, "readOnly");
     }
     private drawOperations() {
         this.operations.append(ui("h3", "", uiMessage("hostedHistory.originalOperationHeading")));

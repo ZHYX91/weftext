@@ -74,18 +74,19 @@ export class HostedFields {
     private readonly editor = ui("section");
     private readonly message = ui("p", "hint");
     private readonly results = ui("section");
-    constructor(private host: HTMLElement, private request: HostedJsonRequest, private onQuery?: (id: string, metadata: {
+    constructor(private host: HTMLElement, private request: HostedJsonRequest, private capturePanelHandoff: () => () => boolean, private onQuery?: (id: string, metadata: {
         columns: string[];
         rowCount: number;
         coverage: string;
     }) => void, private changed?: () => void, authorInputs?: AuthorInputFactory) { this.inputScopes = new AuthorInputScopes(authorInputs); this.clear(false); }
     canEdit(resource: string, fieldId: string): boolean { return this.grants.some(grant => grant.resource === resource && grant.fieldId === fieldId && grant.write); }
-    async openGranted(resource: string, fieldId: string, activation: AbortSignal): Promise<void> {
+    async openGranted(resource: string, fieldId: string): Promise<void> {
         const grant = this.grants.find(grant => grant.resource === resource && grant.fieldId === fieldId && grant.write);
         if (!grant)
             throw new UiError(message("hostedFields.fieldWriteUnauthorized"));
+        const current = this.capturePanelHandoff();
         await this.run(() => this.open(grant));
-        if (activation.aborted) return;
+        if (!current() || this.busy || this.selected !== grant) return;
         this.host.scrollIntoView({ block: "start" });
         this.editor.querySelector<HTMLElement>("input,select,textarea")?.focus({ preventScroll: true });
     }
@@ -140,7 +141,7 @@ export class HostedFields {
         setUiAttr(predicate, "aria-label", message("hostedFields.predicateLabel"));
         setUiAttr(predicate, "placeholder", message("hostedFields.predicatePlaceholder"));
         this.host.append(ui("h3", "", message("hostedFields.queryTitle")), queryField, predicate, action(message("hostedFields.runQuery"), () => this.run(async () => {
-            const epoch = this.epoch;
+            const epoch = this.epoch, current = this.capturePanelHandoff();
             const response = await this.request<{
                 queryId: string;
                 columns: string[];
@@ -165,7 +166,7 @@ export class HostedFields {
                 table.append(tr);
             }
             this.results.replaceChildren(ui("p", "", displayMessage("hostedFields.resultSummary", { p0: response.result.rows.length, p1: uiDisplayParameter(response.result.coverage === "partial" || response.result.limited ? message("hostedFields.partialResultSuffix") : "") })), table);
-            this.onQuery?.(response.queryId, { columns: response.columns, rowCount: response.result.rows.length, coverage: response.result.coverage });
+            if (current()) this.onQuery?.(response.queryId, { columns: response.columns, rowCount: response.result.rows.length, coverage: response.result.coverage });
         })), this.results);
     }
     private key(g = this.selected!) { return this.prefix + encodeURIComponent(g.resource) + ":" + encodeURIComponent(g.fieldId); }

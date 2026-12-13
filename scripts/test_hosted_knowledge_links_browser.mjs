@@ -316,6 +316,71 @@ async function checkNavigationDrawer(target) {
   await target.waitForFunction(() => document.querySelector('#node-reference')?.value.startsWith('weftext-node://'));
   await passed('Hosted drawer supports close, Escape and focus return, stays open on failed selection, closes on new and retained notes, and preserves both wide layouts');
 }
+async function checkHistoryFocus(target) {
+  const wide = target.viewportSize(), editor = target.locator('#source .cm-content');
+  const original = (await editorState(target)).source;
+  await target.setViewportSize({width:1000,height:800});
+  const delayed = held('**/api/hosted/history/list');
+  await target.route(delayed.pattern,delayed.handler);
+  await workspaceCommand(target,'review','保存历史');
+  await delayed.observed;
+  await editor.press('ControlOrMeta+End');
+  const ime = await target.context().newCDPSession(target);
+  await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+  await release(delayed,target);
+  await target.locator('#history-list:not([hidden])').waitFor({state:'attached'});
+  await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await editor.evaluate(el => !el.closest('[inert]') && el === document.activeElement));
+  await ime.send('Input.insertText',{text:'中'});
+  await ime.detach();
+  await waitSource(original+'中','Shared',target);
+  await editor.press('ControlOrMeta+z');
+  await waitSource(original,'Shared',target);
+  await workspaceCommand(target,'review','保存历史');
+  await target.locator('#history-list').waitFor();
+  await target.locator('.hosted-inspector-header button').click();
+  await target.setViewportSize(wide);
+  await passed('Late history stays off the composing source. The committed character undoes and a fresh history command opens normally');
+}
+async function checkFieldFocus(target) {
+  const wide = target.viewportSize();
+  await target.setViewportSize({width:1400,height:800});
+  await workspaceCommand(target,'knowledge','查询');
+  const aliases = target.getByLabel('获权字段 core/aliases',{exact:true});
+  for (const field of await target.getByLabel(/^获权字段 /).all()) await field.uncheck();
+  await target.getByLabel('查询对象 Secret',{exact:true}).check();
+  await target.getByLabel('查询对象 Shared',{exact:true}).uncheck();
+  await aliases.check();
+  await target.getByLabel('托管完整查询计划（JSON）',{exact:true}).fill(JSON.stringify({select:[{name:'aliases',expr:'aliases'}]}));
+  const queried = response(target,r => r.url().endsWith('/api/hosted/query'));
+  await click('运行托管高级查询',target);
+  assert.equal((await queried).status(),200);
+  const edit = target.getByRole('button',{name:/编辑 Secret 的.*独立字段权限/});
+  const delayed = held('**/api/hosted/fields/read');
+  await target.route(delayed.pattern,delayed.handler);
+  await edit.click();
+  await delayed.observed;
+  const term = target.locator('#term'), ime = await target.context().newCDPSession(target);
+  await term.focus();
+  await ime.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+  await release(delayed,target);
+  await target.locator('#fields section > fieldset:not([disabled])').waitFor();
+  await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await term.evaluate(el => el === document.activeElement));
+  assert.equal(await term.inputValue(),'zhong');
+  await ime.send('Input.insertText',{text:'中'});
+  await ime.detach();
+  assert.equal(await term.inputValue(),'中');
+  await term.clear();
+  await workspaceCommand(target,'knowledge','查询');
+  await edit.click();
+  await target.locator('#fields fieldset :focus').waitFor();
+  await workspaceCommand(target,'knowledge','查询');
+  await aliases.uncheck();
+  await target.locator('.hosted-inspector-header button').click();
+  await target.setViewportSize(wide);
+  await passed('Late query field read leaves search composition intact and a fresh edit focuses its field');
+}
 async function checkPanelLifetime(target) {
   const before = await editorState(target);
   const trigger = backlinkPreview(target), side = sourceSide(target);
@@ -339,6 +404,14 @@ async function checkPanelLifetime(target) {
   assert.ok(await target.locator('#close-navigation').evaluate(button => button === document.activeElement));
   await target.locator('#close-navigation').click();
   const filter = panel(target).locator('.knowledge-link-filter input');
+  const matching = await holdOpen();
+  await filter.fill('Other');
+  assert.ok(await trigger.isVisible());
+  await matching();
+  await target.waitForFunction(() => !document.querySelector('#knowledge-links button[aria-busy="true"]'));
+  assert.equal(await side.count(), 0);
+  assert.ok(await filter.evaluate(input => document.activeElement === input));
+  await filter.clear();
   const filtered = await holdOpen();
   await filter.fill('Other');
   assert.equal(await trigger.getAttribute('aria-busy'), 'true');
@@ -1345,9 +1418,12 @@ async function checkSearchPreview(target) {
   await policy(users => {
     const grant = users.alice.grants.Shared;
     grant.fields = {...grant.fields,'tasks/project':{read:true},'tasks/dependencies':{read:true}};
+    users.alice.grants.Secret.fields['core/aliases'].write = true;
   });
   await connected(target, 'alice');
   await checkNavigationDrawer(target);
+  await checkHistoryFocus(target);
+  await checkFieldFocus(target);
   await checkComposingLayout(target);
   await checkFragmentQuota(target);
   await checkFilterBeforeOpen(target);
@@ -1402,6 +1478,18 @@ async function checkSearchPreview(target) {
   assert.deepEqual(await editorState(target),before);
   await target.setViewportSize(wide);
   await passed('Closing and immediately reopening navigation retires the held preview and releases only its temporary session');
+  const pending = held('**/api/hosted/open', {predicate: request=>request.postDataJSON()?.resource==='Other'});
+  await target.route(pending.pattern,pending.handler);
+  await trigger.click();
+  const session = (await pending.observed).body.sessionId;
+  await term.focus();
+  assert.equal(await trigger.getAttribute('aria-busy'),'true');
+  await release(pending,target);
+  await target.waitForFunction(() => !document.querySelector('#documents button[aria-busy="true"]'));
+  await api('session/keepalive',{sessionId:session},'alice',410);
+  assert.equal(await side.count(),0);
+  assert.ok(await term.evaluate(input => input === document.activeElement && input.value === 'Other'));
+  await passed('A visible search result cannot open a late modal after focus returns to the search input');
   for (const query of ['Other', '稳定回链']) {
     const hits = await search(query);
     assert.deepEqual(hits.rows.find(row=>row.resource === 'Other'),{resource:'Other',title:'Other'});
