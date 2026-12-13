@@ -434,6 +434,7 @@ interface InputBinding {
     region: WritingLiteral;
     append: boolean;
     prefix?: string;
+    suffix?: string;
     valid: boolean;
     handoff?: Promise<void>;
 }
@@ -463,9 +464,42 @@ function bodyGaps(source: string, at: number) {
     const after = source.slice(at);
     return { prefix: gap(at - 1, -1), suffix: after === "\n" || after === "\r\n" ? "" : gap(at, 1) };
 }
-/** An appended paragraph can extend a native body literal across a Parbreak.
- * Require the exact original body, inserted bytes and native boundary. */
-function joinedBody(basis: MapBasis, at: number, submitted: string, patches: SourcePatch[], map: WritingMap): WritingLiteral | undefined {
+function paragraphText(raw: string): string {
+    return /^(?:\r?\n){2,}$/.test(raw) ? raw.replaceAll("\r\n", "\n") : "\n\n";
+}
+/** Only exterior line endings can retire from the body. A single interior
+ * line ending is a soft space. Both facts must match the actual native run. */
+function survivingBody(result: WritingResult, from: number, end: number, text: string) {
+    const matches = result.map.literalRegions.filter(region => {
+        if (!region.range.writable || region.role !== "body" || region.range.utf16From < from || region.range.utf16To > end)
+            return false;
+        const left = result.source.slice(from, region.range.utf16From).replaceAll("\r\n", "\n");
+        const right = result.source.slice(region.range.utf16To, end).replaceAll("\r\n", "\n");
+        return /^\n*$/.test(left) && /^\n*$/.test(right) && text.startsWith(left) && text.endsWith(right)
+            && region.text === text.slice(left.length, text.length - right.length).replace(/(?<!\n)\n(?!\n)/g, " ");
+    });
+    if (matches.length !== 1) return;
+    const region = matches[0];
+    return { region, leading: result.source.slice(from, region.range.utf16From).replaceAll("\r\n", "\n").length };
+}
+/** An empty paragraph has no rendered leaf of its own. Anchor it to an
+ * adjacent root block, with only verified blank lines in between. */
+function paragraphAnchor(map: WritingMap, source: string, at: number): WritingLiteral | undefined {
+    if (at && !/(?:\r?\n){2}$/.test(source.slice(0, at))) return;
+    if (at < source.length && !/^\r?\n(?:\r?\n|$)/.test(source.slice(at))) return;
+    for (const block of map.bodyBlocks) {
+        const { utf16From: start, utf16To: end } = block.range;
+        if (end <= at && /^(?:\r?\n)+$/.test(source.slice(end, at))) {
+            const previous = map.literalRegions.find(region => region.range.writable && region.range.to === block.body.to);
+            if (previous) return previous;
+        }
+        if (start >= at && /^(?:\r?\n)+$/.test(source.slice(at, start)))
+            return map.literalRegions.find(region => region.range.writable && region.range.from === block.body.from);
+    }
+}
+/** A new paragraph can join a body on either side. Require the exact
+ * original body, inserted bytes and native paragraph boundary. */
+function joinedBody(basis: MapBasis, at: number, submitted: string, patches: SourcePatch[], map: WritingMap) {
     const patch = patches[0];
     if (!submitted || patches.length !== 1 || patch.from !== at || patch.to !== at)
         return;
@@ -473,32 +507,44 @@ function joinedBody(basis: MapBasis, at: number, submitted: string, patches: Sou
     if (patch.insert !== gaps.prefix + encodeWritingLiteral(submitted) + gaps.suffix)
         return;
     const start = at + gaps.prefix.length, end = at + patch.insert.length - gaps.suffix.length;
-    const matches = map.literalRegions.filter(region => {
-        if (region.role !== "body" || !region.range.writable || region.range.utf16From >= at || region.range.utf16To !== end)
-            return false;
-        const boundary = region.paragraphBreaks.find(range => range.utf16To === start && range.utf16From <= at);
-        if (!boundary) return false;
-        const previous = basis.map.literalRegions.filter(old => old.role === "body" && old.range.writable
-            && old.range.utf16From === region.range.utf16From && old.range.utf16To === boundary.utf16From);
-        return previous.length === 1 && exactWritingRange(basis.source, previous[0].range)
-            && region.text === previous[0].text + "\n\n" + submitted;
-    });
-    return matches.length === 1 ? matches[0] : undefined;
+    const original = (from: number, to: number) => {
+        const matches = basis.map.literalRegions.filter(old => old.role === "body" && old.range.writable
+            && old.range.utf16From === from && old.range.utf16To === to);
+        return matches.length === 1 && exactWritingRange(basis.source, matches[0].range) ? matches[0] : undefined;
+    };
+    const matches = map.literalRegions.filter(region => region.role === "body" && region.range.writable
+        && region.range.utf16From <= start && region.range.utf16To >= end);
+    if (matches.length !== 1) return;
+    const region = matches[0];
+    let prefix = "", suffix = "";
+    if (region.range.utf16From < start) {
+        const gap = region.paragraphBreaks.find(range => range.utf16To === start && range.utf16From <= at);
+        const previous = gap && original(region.range.utf16From, gap.utf16From);
+        if (!previous) return;
+        prefix = previous.text + paragraphText(gap.raw);
+    }
+    if (region.range.utf16To > end) {
+        const gap = region.paragraphBreaks.find(range => range.utf16From === end && range.utf16To >= at + patch.insert.length);
+        const following = gap && original(gap.utf16To - patch.insert.length, region.range.utf16To - patch.insert.length);
+        if (!following) return;
+        suffix = paragraphText(gap.raw) + following.text;
+    }
+    return region.text === prefix + submitted + suffix ? { region, prefix, suffix } : undefined;
 }
 function offsetSelection(selection: SourceSelection, by: number): SourceSelection {
     return { from: selection.from + by, to: selection.to + by };
 }
-function rebaseAppendedInput(active: LiteralInput, prefix: string): void {
+function rebaseAppendedInput(active: LiteralInput, prefix: string, suffix: string): void {
     // Only rebase draft coordinates. Preserve the live IME value and the
     // personal input tracker, which must never acquire the original text.
-    active.text = prefix + active.text;
+    active.text = prefix + active.text + suffix;
     active.selection = offsetSelection(active.selection, prefix.length);
     active.inputOffset = prefix.length;
     for (const commit of active.commits) {
-        commit.text = prefix + commit.text;
+        commit.text = prefix + commit.text + suffix;
         commit.selection = offsetSelection(commit.selection, prefix.length);
     }
-    if (active.composing) active.composing.initialText = prefix + active.composing.initialText;
+    if (active.composing) active.composing.initialText = prefix + active.composing.initialText + suffix;
 }
 /** Mirrors the native literal codec, including periods at numbered-list starts. */
 export function encodeWritingLiteral(text: string): string {
@@ -572,7 +618,12 @@ function literalStops(raw: string, text: string, recovery = false): Map<number, 
             }
             else {
                 const rawSpace = whitespace[0], remainder = text.slice(decoded.length);
-                value = remainder.startsWith(rawSpace) ? rawSpace : (rawSpace.match(/\n/g)?.length ?? 0) >= 2 && remainder.startsWith("\n\n") ? "\n\n" : " ";
+                const lines = paragraphText(rawSpace);
+                if ((recovery || lines.length > 2) && /^(?:\r?\n){2,}$/.test(rawSpace) && remainder.startsWith(lines)) {
+                    let line = decoded.length;
+                    for (const match of rawSpace.matchAll(/\n/g)) stops.set(++line, at + match.index + 1);
+                    value = lines;
+                } else value = remainder.startsWith(rawSpace) ? rawSpace : (rawSpace.match(/\n/g)?.length ?? 0) >= 2 && remainder.startsWith("\n\n") ? "\n\n" : " ";
                 at += rawSpace.length;
             }
         }
@@ -802,7 +853,7 @@ export function groupWritingRenderNodes(tree: RenderNode, map: WritingMap, sourc
                     complete = false;
                     break;
                 }
-                text += certified.map(() => "\n\n").join("");
+                text += certified.map(range => region.role === "body" ? paragraphText(range.raw) : "\n\n").join("");
             }
             text += node.text ?? "";
             position = origin.utf16To;
@@ -1003,7 +1054,7 @@ export class WritingController {
     isSnapshotCurrent(snapshot: WritingSnapshot): boolean { const now = this.snapshot; return now.sessionId === snapshot.sessionId && now.source === snapshot.source && now.serial === snapshot.serial && now.generation === snapshot.generation; }
     /** Valid literal input and qualified commands retain presentation; idle grid focus does not. */
     get retainInput(): boolean {
-        return typeof document !== "undefined" && ([...this.bindings].some(binding => binding.valid && !binding.prefix && binding.input.isConnected && document.activeElement === binding.input)
+        return typeof document !== "undefined" && ([...this.bindings].some(binding => binding.valid && !binding.prefix && !binding.suffix && binding.input.isConnected && document.activeElement === binding.input)
             || !!this.currentMap() && [...this.surfaces].some(surface => surface.element.isConnected && surface.lease && this.isSnapshotCurrent(surface.lease.basis()) && surface.lease.active())) || !!this.active?.input && (this.state.pending || this.state.busy || this.state.composing);
     }
     /** A surface's explicit command/gesture lease uses its existing qualified native snapshot. */
@@ -1324,7 +1375,7 @@ export class WritingController {
         const point = this.continuation;
         if (point && point.sourceHash === map.sourceHash && point.slot.range.from === at && at < end.from
             && map.literalRegions.some(region => matchesLiteral(point.body, region))
-            && map.bodyBlocks.some(block => block.kind === "paragraph" && block.range.to === point.body.range.to))
+            && map.bodyBlocks.some(block => block.body.to === point.body.range.to || block.body.from === point.body.range.from))
             return point.slot;
     }
     private hasLiteral(map: WritingMap, region: WritingLiteral, append: boolean): boolean {
@@ -1500,12 +1551,12 @@ export class WritingController {
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
                 const joined = active.append && !next.length ? joinedBody(basis, from, submitted, patches, result.map) : undefined;
-                const prefix = joined ? joined.text.slice(0, joined.text.length - submitted.length) : "";
-                if (joined) next.push(joined);
+                const { prefix = "", suffix = "" } = joined ?? {};
+                if (joined) next.push(joined.region);
                 // A transient deletion or paragraph break may retire the field.
                 // Qualify the newer input against the still-unchanged draft.
                 const continuedParagraph = (active.append || active.region.role === "body")
-                    && (!submitted || submitted.endsWith("\n\n")) && active.text !== submitted;
+                    && (!submitted || submitted.includes("\n")) && active.text !== submitted;
                 if (!composition && next.length !== 1 && (continuedParagraph || hasCompositionInput(active))) {
                     active.commits.shift();
                     continue;
@@ -1517,53 +1568,50 @@ export class WritingController {
                 // The caret can move without an input event while the request is in flight.
                 this.syncLiteralSelection();
                 const acceptedCaret = !active.composing && active.commits.length <= 1 && active.text === submitted ? active.selection : caret;
-                // Enter at the end of a paragraph leaves its trailing break outside
-                // the new literal. Only the exact surviving prefix can own a selection.
-                const prior = active.append && active.region === this.continuation?.slot ? this.continuation.body : undefined;
-                // Repeated Enter extends the same gap. Once a word is present,
-                // Typst collapses the preceding Parbreak to two visible LF.
-                const priorText = prior ? prior.text + (/^\n+$/.test(submitted)
-                    ? basis.source.slice(prior.range.utf16To, from).replaceAll("\r\n", "\n") : "\n\n") : "";
-                const candidates = !next.length && (active.region.role === "body" || prior) && submitted.endsWith("\n\n")
-                    ? result.map.literalRegions.filter(region => region.range.writable && region.role === "body"
-                        && region.range.utf16From === (prior?.range.utf16From ?? from) && region.range.utf16To < end
-                        && region.text + result.source.slice(region.range.utf16To, end).replaceAll("\r\n", "\n") === priorText + submitted
-                        && /^\n{2,}$/.test((priorText + submitted).slice(region.text.length)))
-                    : next;
+                const prior = active.append && active.region === this.continuation?.slot
+                    && this.continuation.body.role === "body" && this.continuation.body.range.utf16To <= from
+                    ? this.continuation.body : undefined;
+                const priorText = prior ? prior.text + basis.source.slice(prior.range.utf16To, from).replaceAll("\r\n", "\n") : "";
+                const survivor = !next.length && (active.region.role === "body" || active.append)
+                    ? survivingBody(result, prior?.range.utf16From ?? from, end, priorText + submitted) : undefined;
+                const candidate = next.length === 1 ? next[0] : survivor?.region;
                 let selected = result.selection, selectedSlot: WritingLiteral | undefined;
-                if (candidates.length === 1) {
-                    const { range, text } = candidates[0];
-                    const offset = next.length ? prefix.length : priorText.length;
+                if (candidate) {
+                    const { range, text } = candidate;
+                    const offset = survivor ? priorText.length - survivor.leading : prefix.length;
                     const start = literalSourceOffset(range.raw, text, offset + acceptedCaret.from), stop = literalSourceOffset(range.raw, text, offset + acceptedCaret.to);
                     if (start != null && stop != null) {
                         selected = { from: range.utf16From + start, to: range.utf16From + stop };
-                        selectedSlot = candidates[0];
+                        selectedSlot = candidate;
                     }
                 }
                 const slot = result.map.bodyInsertion;
                 let continuation: typeof this.continuation;
-                if (!next.length && (active.region.role === "body" || active.append && (!submitted || submitted.endsWith("\n\n")))
-                    && acceptedCaret.from === submitted.length && acceptedCaret.to === submitted.length
-                    && selected.from === end && selected.to === end && slot?.writable && exactWritingRange(result.source, slot)) {
-                    if (slot.utf16From === end && slot.utf16To === end)
+                if (!selectedSlot && !next.length && (active.region.role === "body" || active.append && (!submitted || submitted.endsWith("\n\n")))
+                    && acceptedCaret.from === acceptedCaret.to && slot?.writable && exactWritingRange(result.source, slot)) {
+                    const at = acceptedCaret.from === submitted.length && selected.from === end && selected.to === end
+                        ? end : acceptedCaret.from === 0 && submitted.startsWith("\n\n") && survivor?.leading ? from : undefined;
+                    if (slot.utf16From === at && slot.utf16To === at)
                         selectedSlot = bodyInsertionLiteral(slot);
-                    else if (slot.utf16From > end && candidates.length === 1
-                        && result.map.bodyBlocks.some(block => block.kind === "paragraph" && block.range.to === candidates[0].range.to)
-                        && /^\r?\n(?:\r?\n|$)/.test(result.source.slice(end))) {
-                        selectedSlot = bodyInsertionLiteral(writingRange(result.source, end, end));
-                        continuation = { sourceHash: result.map.sourceHash, body: candidates[0], slot: selectedSlot };
+                    else if (at != null && slot.utf16From > at && (survivor || /^\n*$/.test(submitted))) {
+                        const body = paragraphAnchor(result.map, result.source, at);
+                        if (body) {
+                            selected = { from: at, to: at };
+                            selectedSlot = bodyInsertionLiteral(writingRange(result.source, at, at));
+                            continuation = { sourceHash: result.map.sourceHash, body, slot: selectedSlot };
+                        }
                     }
                 }
                 this.apply(basis, result, composition ? "input.compose" : "input.type", composition, selected, personalText);
                 if (continuation) this.continuation = continuation;
-                if (joined) this.lastJoin = { before: basis.source, slot: active.region, body: joined };
+                if (joined) this.lastJoin = { before: basis.source, slot: active.region, body: joined.region };
                 active.failure = null;
                 this.selectionUnproven = !selectedSlot;
                 this.literalSlot = active.text === submitted ? selectedSlot : undefined;
                 if (personalText)
                     active.acknowledgePersonal?.(personalText);
                 active.commits.shift();
-                active.acceptedText = prefix + submitted;
+                active.acceptedText = prefix + submitted + suffix;
                 if (next.length !== 1) {
                     if (active.text !== submitted) {
                         const current = this.currentMap()!;
@@ -1593,7 +1641,7 @@ export class WritingController {
                 active.basis = this.currentMap()!;
                 active.region = next[0];
                 active.append = false;
-                if (prefix) rebaseAppendedInput(active, prefix);
+                if (joined) rebaseAppendedInput(active, prefix, suffix);
                 // The editor change listener persisted the intermediate source
                 // before the active region could be rebound to the new map.
                 if (active.text !== active.acceptedText) {
@@ -1604,11 +1652,11 @@ export class WritingController {
                     if (binding.input === active.input) {
                         binding.region = next[0];
                         binding.append = false;
-                        if (prefix) binding.prefix = prefix;
+                        if (joined) { binding.prefix = prefix; binding.suffix = suffix; }
                         binding.valid = true;
                     }
                 if (active.input) {
-                    if (active.inputOffset && typeof document !== "undefined" && document.activeElement === active.input)
+                    if ((active.inputOffset || suffix) && typeof document !== "undefined" && document.activeElement === active.input)
                         this.focusSelection = selectedSlot ? { current: this.host.captureFocus?.() } : false;
                     active.input.dataset.sourceFrom = String(next[0].range.utf16From);
                     active.input.dataset.sourceTo = String(next[0].range.utf16To);
@@ -1652,7 +1700,8 @@ export class WritingController {
         setUiAttr(next, "aria-label", uiMessage("shell.newParagraphInput"));
         this.bindLiteral(next, point.slot, true);
         const pair = document.createDocumentFragment();
-        pair.append(input, next);
+        if (point.slot.range.to <= region.range.from) pair.append(next, input);
+        else pair.append(input, next);
         return pair;
     }
     /** Native text input: multiline typing, source selection, shared undo, IME. */
@@ -1696,7 +1745,7 @@ export class WritingController {
                 if (!binding.valid)
                     throw new UiError(uiMessage("writingState.textEntryExpired"));
                 const prefix = binding.prefix ?? "";
-                this.stageLiteral(binding.region.range, binding.region.text, prefix + input.value,
+                this.stageLiteral(binding.region.range, binding.region.text, prefix + input.value + (binding.suffix ?? ""),
                     offsetSelection({ from: input.selectionStart, to: input.selectionEnd }, prefix.length), input, binding.append);
                 if (this.active?.input === input) {
                     const active = this.active;

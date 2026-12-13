@@ -606,6 +606,66 @@ fn changed_seams_keep_comments_shorthands_and_inline_marks_literal() {
 }
 
 #[test]
+fn repeated_body_breaks_preserve_individual_lf_and_crlf_without_splitting_format_ranges() {
+    for gap in ["\n\n", "\r\n\r\n", "\n\r\n", "\r\n\n"] {
+        let source = format!("甲{gap}乙");
+        let expanded = apply(
+            &source,
+            EditIntent::ReplaceLiteral {
+                range: inspect_editor(&source).literal_regions[0].range.clone(),
+                text: "甲\n\n\n\n乙".into(),
+            },
+        );
+        assert_eq!(expanded.source, format!("甲{gap}\n\n乙"));
+        let region = &expanded.map.literal_regions[0];
+        assert_eq!(region.text, "甲\n\n\n\n乙");
+        assert_eq!(region.paragraph_breaks.len(), 1);
+        assert_eq!(region.paragraph_breaks[0].raw, format!("{gap}\n\n"));
+        assert_eq!(expanded.map.body_blocks.len(), 2);
+        native(&expanded.source);
+
+        let continued = apply(
+            &expanded.source,
+            EditIntent::ReplaceLiteral {
+                range: region.range.clone(),
+                text: "甲\n\n丙\n\n乙".into(),
+            },
+        );
+        assert_eq!(continued.source, format!("甲{gap}丙\n\n乙"));
+        assert_eq!(continued.map.literal_regions[0].text, "甲\n\n丙\n\n乙");
+        assert_eq!(continued.map.body_blocks.len(), 3);
+        native(&continued.source);
+
+        let mut partial = region.range.clone();
+        partial.raw = format!("甲{gap}");
+        partial.to = partial.raw.len();
+        partial.utf16_to = partial.raw.encode_utf16().count();
+        for intent in [
+            EditIntent::SetInline {
+                range: partial.clone(),
+                format: InlineFormat::Strong,
+            },
+            EditIntent::SetLink {
+                range: partial,
+                target: "B.typ".into(),
+                text: None,
+            },
+        ] {
+            assert!(
+                edit(
+                    &expanded.source,
+                    &EditRequest {
+                        source_hash: expanded.source_hash.clone(),
+                        intent
+                    }
+                )
+                .is_err()
+            );
+        }
+    }
+}
+
+#[test]
 fn literal_minimal_patch_preserves_soft_wrap_and_crlf_paragraph_bytes() {
     let source = "第一段\r\n同段换行\r\n\r\n第二段";
     let map = inspect_editor(source);

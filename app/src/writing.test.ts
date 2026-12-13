@@ -2,7 +2,7 @@ import test from "node:test";
 import { SourceEditor } from "./editor";
 import { ApiError } from "./api-error";
 import { restoreBufferDisposition } from "./history-state";
-import { decodeWritingMap, decodeEditorMapResponse } from "./writing";
+import { decodeWritingMap, decodeEditorMapResponse, literalTextOffset } from "./writing";
 import { locale, message, UiError, uiTextValue } from "./ui-locale";
 import { descriptionUiText } from "./ui-diagnostics";
 import assert from "node:assert/strict";
@@ -1605,6 +1605,66 @@ test("retired literal recovery protects new markup boundaries and Undo restores 
       editor.undo(); assert.equal(editor.source, source);
       editor.redo(); assert.equal(editor.source, head + expected + tail);
     } finally { controller.dispose(); }
+  }
+});
+
+test("a leading Enter restores the surviving body and keeps later ordinary or composing input", async () => {
+  for (const timing of ["settled", "typing", "composition"]) {
+    const fixture = textareaFixture();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const { controller, editor, calls } = harness("甲", async request => {
+      assert.equal(request.intent.kind, "replaceLiteral");
+      const text = request.intent.text;
+      if (text === "\n\n甲") await gate;
+      const reply = result(request.source, request.intent.range.utf16From, request.intent.range.utf16To, text);
+      reply.map = map(reply.source, 2);
+      return reply;
+    });
+    try {
+      const input = fixture.input();
+      controller.bindLiteral(input, controller.map!.literalRegions[0]); input.focus();
+      input.type("\n\n甲"); input.setSelectionRange(2, 2);
+      const pending = controller.flush();
+      if (timing === "settled") {
+        release(); await pending;
+        assert.deepEqual(editor.selection, { from: 2, to: 2 });
+        const next = fixture.input();
+        controller.bindLiteral(next, controller.map!.literalRegions[0]); fixture.frames();
+        assert.equal(fixture.documentState.activeElement, next);
+        assert.equal(next.selectionStart, 0); assert.equal(next.selectionEnd, 0);
+        next.type("丙甲"); next.setSelectionRange(1, 1);
+      } else {
+        if (timing === "composition") input.dispatchEvent(new Event("compositionstart"));
+        input.type("\n\n丙甲"); input.setSelectionRange(3, 3);
+        release();
+        if (timing === "composition") {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          assert.equal(fixture.documentState.activeElement, input);
+          input.dispatchEvent(new Event("compositionend"));
+        }
+        await pending;
+      }
+      await controller.flush();
+      assert.equal(editor.source, "\n\n丙甲");
+      assert.equal(controller.state.pending, false); assert.equal(controller.state.error, null);
+      assert.deepEqual(editor.selection, { from: 3, to: 3 });
+      assert.equal(calls.at(-1)!.source, timing === "settled" ? "\n\n甲" : "甲");
+    } finally { controller.dispose(); fixture.restore(); }
+  }
+});
+
+test("multiple blank lines preserve raw mixed line endings at each visual editing boundary", () => {
+  for (const gap of ["\n\n\n\n", "\r\n\r\n\n\n", "\n\r\n\n\r\n"]) {
+    const raw = "甲" + gap + "乙", text = "甲\n\n\n\n乙", lines = gap.match(/\r?\n/g)!;
+    for (let n = 0; n <= 4; n++) {
+      const offset = 1 + lines.slice(0, n).join("").length;
+      assert.equal(literalSourceOffset(raw, text, 1 + n), offset);
+      assert.equal(literalTextOffset(raw, text, offset), 1 + n);
+      assert.equal(literalRecoveryRaw(raw, text, text.slice(0, 1 + n) + "丙" + text.slice(1 + n)),
+        raw.slice(0, offset) + "丙" + raw.slice(offset));
+    }
+    if (gap.includes("\r")) assert.equal(literalTextOffset(raw, text, raw.indexOf("\r") + 1), null);
   }
 });
 

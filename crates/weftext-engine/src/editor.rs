@@ -225,6 +225,20 @@ fn encode_cell_literal(text: &str) -> Result<String, EngineError> {
         .map(|lines| lines.join("\\\n"))
 }
 
+// Typst renders one paragraph separator even when there are several blank
+// lines. Keep each actual line ending addressable in ordinary body text.
+fn plain_body_break(raw: &str) -> bool {
+    raw.split_inclusive('\n')
+        .all(|part| matches!(part, "\n" | "\r\n"))
+}
+
+fn paragraph_text(raw: &str, role: &str) -> String {
+    if role == "body" && plain_body_break(raw) {
+        return raw.replace("\r\n", "\n");
+    }
+    "\n\n".into()
+}
+
 fn collect_markup(
     node: &LinkedNode<'_>,
     source: &str,
@@ -262,7 +276,7 @@ fn collect_markup(
                         } else {
                             literal_piece(n, source)
                         }
-                        .unwrap_or_else(|| "\n\n".into())
+                        .unwrap_or_else(|| paragraph_text(&source[n.range()], role))
                     })
                     .collect();
                 let paragraph_breaks = run
@@ -1170,7 +1184,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         // comment, shorthand or inline program. Demand a native readback of
         // this exact run. Only exterior paragraph breaks retire the edges.
         let end = out.source.len() - (source.len() - range.to);
-        let expected = displayed_literal(text);
+        let expected = displayed_literal(text, &old.role);
         if !out.map.literal_regions.iter().any(|r| {
             r.role == old.role
                 && r.text == expected
@@ -1270,7 +1284,7 @@ fn patch_changed_source(source: &str, updated: &str, patches: &mut Vec<SourcePat
     );
 }
 
-fn displayed_literal(text: &str) -> String {
+fn displayed_literal(text: &str, role: &str) -> String {
     let mut displayed = String::new();
     let mut breaks = 0;
     for ch in text.replace("\r\n", "\n").chars() {
@@ -1278,7 +1292,13 @@ fn displayed_literal(text: &str) -> String {
             breaks += 1;
         } else {
             if breaks > 0 && !displayed.is_empty() {
-                displayed.push_str(if breaks == 1 { " " } else { "\n\n" });
+                if breaks == 1 {
+                    displayed.push(' ');
+                } else if role == "body" {
+                    displayed.extend(std::iter::repeat_n('\n', breaks));
+                } else {
+                    displayed.push_str("\n\n");
+                }
             }
             displayed.push(ch);
             breaks = 0;
@@ -1335,7 +1355,10 @@ fn literal_patch(
         } else {
             literal_piece(&node, raw)
         })
-        .or_else(|| (node.kind() == SyntaxKind::Parbreak).then(|| "\n\n".into()))
+        .or_else(|| {
+            (node.kind() == SyntaxKind::Parbreak)
+                .then(|| paragraph_text(&raw[node.range()], &region.role))
+        })
         .ok_or_else(|| {
             EngineError::new(
                 weftext_messages::UiMessage::error_engine_editor_text_readback_nontext(),
@@ -1348,6 +1371,13 @@ fn literal_patch(
                     displayed + at + c.len_utf8(),
                     node.range().start + at + c.len_utf8(),
                 );
+            }
+        } else if node.kind() == SyntaxKind::Parbreak
+            && region.role == "body"
+            && plain_body_break(&raw[node.range()])
+        {
+            for (index, (offset, _)) in raw[node.range()].match_indices('\n').enumerate() {
+                boundaries.insert(displayed + index + 1, node.range().start + offset + 1);
             }
         } else {
             boundaries.insert(displayed, node.range().start);

@@ -487,6 +487,45 @@ try{
     pass('Paragraphs before a section or final newline and at EOF preserve continued typing, tab focus, IME and Undo.');
   }
   {
+    const prefix=draftA+'\n\n= 续写段首\n\n', tail='\n\n= 后续章节\n\n末段';
+    const body=page.locator('.mode-write textarea.literal-input[data-source-from="'+prefix.length+'"]');
+    const focused=(value,caret)=>until(()=>page.evaluate(({value,caret})=>{
+      const node=document.activeElement;
+      return node?.matches('textarea.literal-input')&&!node.readOnly&&node.value===value&&node.selectionStart===caret&&node.selectionEnd===caret;
+    },{value,caret}));
+    const edited=()=>page.waitForResponse(r=>r.url().endsWith('/api/edit')&&['replaceLiteral','insertBlock'].includes(r.request().postDataJSON().intent.kind));
+    for(const [raw,start,end,key,split,visible,caret,continued] of [
+      ['甲',0,0,'Enter','\n\n甲','甲',0,'\n\n丙甲'],
+      ['甲\n\n乙',0,1,'Delete','\n\n乙','',0,'丙\n\n乙'],
+      ['甲乙',0,2,'Enter','\n\n','',0,'\n\n丙'],
+      ['甲\n\n乙',1,1,'Enter','甲\n\n\n\n乙','甲\n\n\n\n乙',3,'甲\n\n丙\n\n乙'],
+      ['甲\r\n\n乙',2,2,'Enter','甲\r\n\n\n\n乙','甲\n\n\n\n乙',4,'甲\r\n\n\n丙\n乙'],
+      ['甲\r\n\r\n乙',3,3,'Enter','甲\r\n\r\n\n\n乙','甲\n\n\n\n乙',5,'甲\r\n\r\n\n\n丙乙'],
+    ]){
+      const before=prefix+raw+tail;
+      await sourceElement().press('Control+End');
+      await sourceElement().evaluate((node,insert)=>{
+        const view=node.cmTile.root.view;
+        view.dispatch({changes:{from:view.state.doc.length,insert}});
+      },before.slice(draftA.length));
+      await expectSource(before);await viewMode('可视编辑');
+      await body.evaluate((node,[from,to])=>{node.focus();node.setSelectionRange(from,to);},[start,end]);
+      const first=edited();await page.keyboard.press(key);
+      assert.equal((await (await first).json()).source,prefix+split+tail);
+      await focused(visible,caret);
+      const next=edited();
+      await page.evaluate(()=>document.activeElement.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})));
+      await page.keyboard.insertText('丙');
+      await page.evaluate(()=>document.activeElement.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'丙'})));
+      assert.equal((await (await next).json()).source,prefix+continued+tail);
+      await viewMode('源码');await expectSource(prefix+continued+tail);
+      await sourceElement().press('Control+z');await expectSource(prefix+split+tail);
+      await page.keyboard.press('Control+z');await expectSource(before);
+      await page.keyboard.press('Control+z');await expectSource(draftA);
+    }
+    pass('Paragraph starts, emptied bodies and repeated mixed line endings preserve the exact visual caret and per-edit Undo.');
+  }
+  {
     const before=draftA+'\n\n= 回写定位\n\n甲乙', start=before.lastIndexOf('甲乙');
     await sourceElement().press('Control+End');await page.keyboard.insertText(before.slice(draftA.length));
     await expectSource(before);await viewMode('可视编辑');
