@@ -27,6 +27,7 @@ export interface WritingLiteral {
     role: string;
     paragraphBreaks: WritingRange[];
     continuation?: WritingRange;
+    preceding?: "autoLink" | "reference";
 }
 export interface WritingTableCell {
     row: number;
@@ -123,12 +124,16 @@ export function decodeWritingMap(value: unknown): WritingMap {
     const item = writingRecord(value, writingMapFields);
     const role = (value: unknown): WritingRole => { const entry = writingRecord(value, ["status", "text", "range", "construct", "encoding"]); return { status: writingText(entry.status), text: entry.text === null ? null : writingText(entry.text), range: entry.range === null ? null : decodeWritingRange(entry.range), construct: entry.construct === null ? null : decodeWritingRange(entry.construct), encoding: entry.encoding === null ? null : writingText(entry.encoding) }; };
     const literalRegions = writingList(item.literalRegions, value => {
-        const entry = writingRecord(value, ["range", "text", "role", "paragraphBreaks"], ["continuation"]);
+        const entry = writingRecord(value, ["range", "text", "role", "paragraphBreaks"], ["continuation", "preceding"]);
         const region: WritingLiteral = {
             range: decodeWritingRange(entry.range), text: writingText(entry.text),
             role: writingText(entry.role), paragraphBreaks: writingList(entry.paragraphBreaks, decodeWritingRange),
         };
         if ("continuation" in entry) region.continuation = decodeWritingRange(entry.continuation);
+        if ("preceding" in entry) {
+            if (entry.preceding !== "autoLink" && entry.preceding !== "reference") return invalidWritingWire();
+            region.preceding = entry.preceding;
+        }
         return region;
     });
     return { sourceHash: writingText(item.sourceHash), syntaxValid: writingBoolean(item.syntaxValid), literalRegions, structures: writingList(item.structures, decodeWritingStructure), title: role(item.title), subtitle: role(item.subtitle), bodyInsertion: item.bodyInsertion === null ? null : decodeWritingRange(item.bodyInsertion), unavailableReason: writingReason(item.unavailableReason), notes: decodeNotesSourceMap(item.notes), headingNumbering: decodeHeadingNumberingInspection(item.headingNumbering), bodyBlocks: writingList(item.bodyBlocks, value => { const block = writingRecord(value, ["kind", "range", "body"]); return { kind: writingText(block.kind), range: decodeWritingRange(block.range), body: decodeWritingRange(block.body) }; }) };
@@ -716,8 +721,27 @@ function protectCallTail(raw: string, text: string, old: string, before: string,
     if (close != null) return (escaped ? "" : "\\") + raw.slice(0, close) + "\\" + raw.slice(close);
     return !escaped || bracketTail(old).depth > depth ? "/**/[" + raw.slice(start) : raw;
 }
+const emptyRawDelimiter = "``";
+/** The parser identifies the preceding token. A URL can absorb even a
+ * separator comment, whereas a bare reference stops at its first slash. */
+function protectLinkTail(kind: NonNullable<WritingLiteral["preceding"]>, raw: string, text: string, before: string, after: string): string {
+    const next = raw + after;
+    if (kind === "reference")
+        return /^(?:\[|[.:]*[\p{XID_Continue}-])/u.test(next) || !raw && emphasisSeparator(before, after) ? "/**/" + raw : raw;
+    if (!/^[!,.:;?']*[A-Za-z0-9#$%&*+/=@_~[(-]/.test(next)) return raw;
+    if (!text) return emptyRawDelimiter;
+    if (raw.startsWith("[")) {
+        const { close } = bracketTail(raw, 1);
+        if (close == null) return emptyRawDelimiter + raw;
+        raw = raw.slice(0, close) + "\\" + raw.slice(close);
+    }
+    const shorthand = shorthandSource.get(text[0]);
+    const rest = raw.slice(shorthand && raw.startsWith(shorthand) ? shorthand.length : 1);
+    const guard = /^(?:[*_]|-\p{N})/u.test(rest) ? "\\" : "";
+    return "\\u{" + text.codePointAt(0)!.toString(16) + "}" + guard + rest;
+}
 /** Recovery mirrors literal_patch even after the native session has retired. */
-export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false, sourceBefore = "", sourceAfter = ""): string {
+export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false, sourceBefore = "", sourceAfter = "", predecessor?: WritingLiteral["preceding"]): string {
     if (tableCell) after = after.replace(/\r\n?/g, "\n");
     if (before === after)
         return raw;
@@ -746,7 +770,8 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
     let sourceTo = offset(oldTo);
     const encode = tableCell ? encodeWritingTableLiteral : encodeWritingLiteral;
     const protect = (updated: string) => {
-        updated = protectCallTail(updated, after, raw, sourceBefore, sourceAfter);
+        updated = predecessor ? protectLinkTail(predecessor, updated, after, sourceBefore, sourceAfter)
+            : protectCallTail(updated, after, raw, sourceBefore, sourceAfter);
         // A word on both sides of an emphasis delimiter turns it into
         // ordinary text. Keep each changed edge outside its neighbour.
         if (/[*_]$/.test(sourceBefore) && insideWord(sourceBefore.slice(0, -1), updated) && updated.codePointAt(0) !== raw.codePointAt(0))
@@ -1578,7 +1603,7 @@ export class WritingController {
             if (!this.unchanged(basis) || !exactWritingRange(basis.source, range))
                 return null;
             const encoded = gaps ? gaps.prefix + encodeWritingLiteral(active.text) + gaps.suffix
-                : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", basis.source.slice(0, range.utf16From), basis.source.slice(range.utf16To));
+                : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", basis.source.slice(0, range.utf16From), basis.source.slice(range.utf16To), active.region.preceding);
             return basis.source.slice(0, range.utf16From) + encoded + basis.source.slice(range.utf16To);
         }
         if (!active || !this.unchanged(active.basis) || !exactWritingRange(active.basis.source, active.region.range))
@@ -1588,7 +1613,7 @@ export class WritingController {
         const range = active.region.range;
         const source = active.basis.source;
         const gaps = active.append ? bodyGaps(source, range.utf16From, this.continuation?.slot === active.region && this.continuation.continueBody, active.text) : undefined;
-        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From), source.slice(range.utf16To))) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
+        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From), source.slice(range.utf16To), active.region.preceding)) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
         return source.slice(0, range.utf16From) + (gaps?.prefix ?? "") + encoded + (gaps?.suffix ?? "") + source.slice(range.utf16To);
     }
     /** A focus-preserving tool can read the caret before any select, keyup or blur. */
@@ -1671,7 +1696,9 @@ export class WritingController {
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
                 const before = basis.source.slice(0, from), after = basis.source.slice(active.region.range.utf16To);
                 const start = end - from >= 4 && result.source.startsWith("/**/", from)
-                    && expressionTail(before) ? from + 4 : from;
+                    && (active.region.preceding === "reference" || expressionTail(before)) ? from + 4
+                    : end - from >= 2 && result.source.startsWith(emptyRawDelimiter, from)
+                        && active.region.preceding === "autoLink" ? from + 2 : from;
                 const stop = !active.append && /^[*_]/.test(after) && result.source.endsWith("/**/", end) ? end - 4 : end;
                 const displayed = bodyText(submitted);
                 const next = result.map.literalRegions.filter(region => region.range.writable

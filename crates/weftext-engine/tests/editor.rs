@@ -13,6 +13,9 @@ fn apply(source: &str, intent: EditIntent) -> EditOutput {
     .unwrap()
 }
 fn native(source: &str) {
+    native_html(source);
+}
+fn native_html(source: &str) -> String {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     let dir = TempDir::new().unwrap();
     let out = ENGINE
@@ -20,6 +23,7 @@ fn native(source: &str) {
         .render(source, &dir.path().join("note.typ"), dir.path())
         .unwrap();
     assert!(out.ok, "{source}\n{:?}", out.diagnostics);
+    out.html
 }
 
 #[test]
@@ -924,6 +928,111 @@ fn literal_edits_keep_punctuation_out_of_the_preceding_call() {
                 && r.range.to == head.len() + expected.len()));
             native(&out.source);
         }
+    }
+}
+
+#[test]
+fn literal_after_an_automatic_link_keeps_its_target_and_the_following_format() {
+    let head = "https://example.org";
+    for (raw, text, expected, tail, tag) in [
+        ("，foo", "foo", r"\u{66}oo", "#strong[乙]", "<strong"),
+        ("，中文", "中文", "中文", "", ""),
+        ("，a*b", "a*b", r"\u{61}\*b", "", ""),
+        ("，a_b", "a_b", r"\u{61}\_b", "", ""),
+        ("，--b", "–b", r"\u{2013}b", "", ""),
+        ("，[1]乙", "[1]乙", r"\u{5b}1\]乙", "", ""),
+        ("，[", "[", "``[", "*字*]乙", "<strong"),
+        ("，", "", "``", "#strong[abc]", "<strong"),
+        ("，", "", "``", "*word*", "<strong"),
+        ("，", "", "``", "_word_", "<em"),
+        ("，", "", "", " #strong[abc]", "<strong"),
+        ("，", "", "", "", ""),
+    ] {
+        let source = format!("{head}{raw}{tail}");
+        let original = inspect_editor(&source)
+            .literal_regions
+            .into_iter()
+            .find(|r| r.range.from == head.len())
+            .unwrap();
+        assert_eq!(original.preceding, Some(LiteralPredecessor::AutoLink));
+        let out = apply(
+            &source,
+            EditIntent::ReplaceLiteral {
+                range: original.range,
+                text: text.into(),
+            },
+        );
+        assert_eq!(out.source, format!("{head}{expected}{tail}"));
+        let html = native_html(&out.source);
+        assert!(
+            html.contains(r#"href="https://example.org""#) && html.contains(tag),
+            "{html}"
+        );
+        if raw == "，foo" {
+            let next = out
+                .map
+                .literal_regions
+                .iter()
+                .find(|r| r.text == "foo")
+                .unwrap();
+            let again = apply(
+                &out.source,
+                EditIntent::ReplaceLiteral {
+                    range: next.range.clone(),
+                    text: "foo后".into(),
+                },
+            );
+            assert_eq!(again.source, format!("{head}{expected}后{tail}"));
+            assert!(native_html(&again.source).contains(r#"href="https://example.org""#));
+        }
+    }
+}
+
+#[test]
+fn literal_after_reference_cannot_redirect_to_another_real_heading() {
+    let head = "#set heading(numbering: \"1.\")\n= 甲 <a>\n\n= 乙 <ab>\n\n@a";
+    for (raw, text, expected, tail) in [
+        ("，b", "b", "/**/b", ""),
+        ("，中文", "中文", "/**/中文", ""),
+        ("，.foo", ".foo", "/**/.foo", ""),
+        ("，[1]", "[1]", "/**/[1]", ""),
+        ("，", "", "/**/", "_word_"),
+        ("，", "", "", "#strong[乙]"),
+    ] {
+        let source = format!("{head}{raw}{tail}");
+        let original = inspect_editor(&source)
+            .literal_regions
+            .into_iter()
+            .find(|r| r.range.from == head.len())
+            .unwrap();
+        assert_eq!(original.preceding, Some(LiteralPredecessor::Reference));
+        let out = apply(
+            &source,
+            EditIntent::ReplaceLiteral {
+                range: original.range,
+                text: text.into(),
+            },
+        );
+        assert_eq!(out.source, format!("{head}{expected}{tail}"));
+        let html = native_html(&out.source);
+        assert!(
+            html.contains("href=\"#a\"") && !html.contains("href=\"#ab\""),
+            "{html}"
+        );
+    }
+    for before in [
+        "@a[补注]",
+        "@a ",
+        "https://example.org ",
+        "#link(\"https://example.org\")[网页]",
+    ] {
+        let source = format!("{before}，b");
+        let original = inspect_editor(&source)
+            .literal_regions
+            .into_iter()
+            .find(|r| r.range.from == before.len())
+            .unwrap();
+        assert_eq!(original.preceding, None, "{source}");
     }
 }
 

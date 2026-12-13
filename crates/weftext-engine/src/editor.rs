@@ -239,6 +239,31 @@ fn paragraph_text(raw: &str, role: &str) -> String {
     "\n\n".into()
 }
 
+fn literal_predecessor(node: &LinkedNode<'_>) -> Option<LiteralPredecessor> {
+    match node.kind() {
+        SyntaxKind::Link => Some(LiteralPredecessor::AutoLink),
+        SyntaxKind::Ref if node.get().cast::<ast::Ref>()?.supplement().is_none() => {
+            Some(LiteralPredecessor::Reference)
+        }
+        _ => None,
+    }
+}
+
+/// Even a deletion leaving no literal region must not change a link target.
+fn preceding_token_survives(source: &str, at: usize, kind: LiteralPredecessor) -> bool {
+    let parsed = Source::detached(source);
+    let root = LinkedNode::new(parsed.root());
+    let Some(leaf) = root.leaf_at(at, typst_syntax::Side::Before) else {
+        return false;
+    };
+    let node = if leaf.kind() == SyntaxKind::RefMarker {
+        leaf.parent().unwrap_or(&leaf)
+    } else {
+        &leaf
+    };
+    node.range().end == at && literal_predecessor(node) == Some(kind)
+}
+
 fn collect_markup(
     node: &LinkedNode<'_>,
     source: &str,
@@ -293,6 +318,10 @@ fn collect_markup(
                     text,
                     role: role.into(),
                     paragraph_breaks,
+                    preceding: run[0]
+                        .prev_sibling_with_trivia()
+                        .as_ref()
+                        .and_then(literal_predecessor),
                     continuation: if role == "body" {
                         run.last()
                             .and_then(|n| continuation_range(n, source, offsets))
@@ -327,6 +356,7 @@ fn collect_markup(
                 role: role.into(),
                 paragraph_breaks: vec![],
                 continuation: None,
+                preceding: None,
             });
         }
     }
@@ -1288,11 +1318,18 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
             .literal_regions
             .iter()
             .find(|r| same_range(&r.range, range))
-            .map(|old| (range, text, old.role.as_str())),
-        EditIntent::SetTableCell { range, text } => Some((range, text, "tableCell")),
+            .map(|old| (range, text, old.role.as_str(), old.preceding)),
+        EditIntent::SetTableCell { range, text } => Some((range, text, "tableCell", None)),
         _ => None,
     };
-    if let Some((range, text, role)) = literal
+    if let Some((range, _, _, Some(kind))) = literal
+        && !preceding_token_survives(&out.source, range.from, kind)
+    {
+        return Err(EngineError::new(
+            weftext_messages::UiMessage::error_engine_editor_native_reparse_failed(),
+        ));
+    }
+    if let Some((range, text, role, preceding)) = literal
         && (role == "tableCell" || !text.trim_matches(['\n', '\r']).is_empty())
     {
         // A valid Typst document may still have turned text into a heading,
@@ -1301,9 +1338,14 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         let end = out.source.len() - (source.len() - range.to);
         let expected = displayed_literal(text, role);
         let start = if out.source[range.from..end].starts_with("/**/")
-            && expression_tail(&source[..range.from]).is_some()
+            && (preceding == Some(LiteralPredecessor::Reference)
+                || expression_tail(&source[..range.from]).is_some())
         {
             range.from + "/**/".len()
+        } else if preceding == Some(LiteralPredecessor::AutoLink)
+            && out.source[range.from..end].starts_with(EMPTY_RAW)
+        {
+            range.from + 2
         } else {
             range.from
         };
@@ -1530,6 +1572,68 @@ fn protect_call_tail(raw: &mut String, text: &str, old: &str, before: &str, afte
     } else if !escaped || bracket_tail(old).1 > depth {
         raw.replace_range(..open_end, "/**/[");
     }
+}
+
+const EMPTY_RAW: &str = "``";
+
+/// A URL consumes the slash of a block comment. Escape the first visible
+/// scalar instead. An empty raw span is needed only if there is no such
+/// scalar or the matching bracket belongs to another formatted run.
+fn protect_link_tail(
+    kind: LiteralPredecessor,
+    raw: &mut String,
+    text: &str,
+    before: &str,
+    after: &str,
+) {
+    let mut chars = raw.chars().chain(after.chars());
+    if kind == LiteralPredecessor::Reference {
+        let supplement = if raw.is_empty() { after } else { raw.as_str() }.starts_with('[');
+        if supplement
+            || chars
+                .find(|&c| !matches!(c, '.' | ':'))
+                .is_some_and(typst_syntax::is_id_continue)
+            || raw.is_empty() && needs_emphasis_separator(before, after)
+        {
+            raw.insert_str(0, "/**/");
+        }
+        return;
+    }
+    // link_prefix excludes trailing punctuation unless more URL bytes
+    // follow. Check both the changed text and the untouched right context.
+    if !chars
+        .find(|&c| !"!,.:;?'".contains(c))
+        .is_some_and(|c| c.is_ascii_alphanumeric() || "#$%&*+-/=@_~[(".contains(c))
+    {
+        return;
+    }
+    let Some(first) = text.chars().next() else {
+        raw.push_str(EMPTY_RAW);
+        return;
+    };
+    if raw.starts_with('[') {
+        let Some(close) = bracket_tail(&raw[1..]).0 else {
+            raw.insert_str(0, EMPTY_RAW);
+            return;
+        };
+        raw.insert(close + 1, '\\');
+    }
+    let width = match first {
+        '—' if raw.starts_with("---") => 3,
+        '…' if raw.starts_with("...") => 3,
+        '–' if raw.starts_with("--") => 2,
+        '\u{ad}' if raw.starts_with("-?") => 2,
+        _ => 1,
+    };
+    let rest = &raw[width..];
+    if rest.starts_with(['*', '_'])
+        || rest
+            .strip_prefix('-')
+            .is_some_and(|s| s.starts_with(char::is_numeric))
+    {
+        raw.insert(width, '\\');
+    }
+    raw.replace_range(..width, &format!("\\u{{{:x}}}", first as u32));
 }
 
 /// Ask Typst's markup lexer whether a delimiter would become part of a
@@ -1799,13 +1903,13 @@ fn literal_patch(
         }
         updated.push_str(right);
     }
-    protect_call_tail(
-        &mut updated,
-        text,
-        raw,
-        &source[..region.range.from],
-        &source[region.range.to..],
-    );
+    let before = &source[..region.range.from];
+    let after = &source[region.range.to..];
+    if let Some(kind) = region.preceding {
+        protect_link_tail(kind, &mut updated, text, before, after);
+    } else {
+        protect_call_tail(&mut updated, text, raw, before, after);
+    }
     // A deletion can expose an existing marker, including a distant dot
     // after a run of digits. Let Typst identify the actual active markers.
     // A separator belongs to the preceding expression. In isolation

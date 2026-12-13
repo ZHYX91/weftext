@@ -1,6 +1,13 @@
 use crate::SourceRange;
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LiteralPredecessor {
+    AutoLink,
+    Reference,
+}
+
 /// These addresses describe one exact source snapshot, never persistent IDs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +22,9 @@ pub struct LiteralRegion {
     /// separator. They never grant replacement of the separator itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continuation: Option<SourceRange>,
+    /// A directly adjacent token that can absorb the start of this run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preceding: Option<LiteralPredecessor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

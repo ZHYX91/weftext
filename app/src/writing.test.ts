@@ -1696,6 +1696,78 @@ test("checkpoint and retired recovery keep names, numbers and adjacent formatted
   assert.equal(literalRecoveryRaw("1. 物品", "1. 物品", "1. 物品甲", false, "#p/**/"), "1. 物品甲");
 });
 
+test("disconnected recovery and Undo keep the preceding URL or reference and adjacent markup intact", async () => {
+  const url = "https://example.org", ref = '#set heading(numbering: "1.")\n= 甲 <a>\n\n= 乙 <ab>\n\n@a';
+  for (const [head, raw, text, output, tail = "", before = raw] of [
+    [url, "，foo", "foo", "\\u{66}oo", "#strong[乙]"], [url, "，中文", "中文", "中文"],
+    [url, "，a*b", "a*b", "\\u{61}\\*b"], [url, "，--b", "–b", "\\u{2013}b", "", "，–b"],
+    [url, "，[1]", "[1]", "\\u{5b}1\\]"], [url, "，[", "[", "``[", "*字*]乙"],
+    [url, "，", "", "``", "*word*"], [url, "，", "", "``", "#strong[甲]"],
+    [url, "，", "", "", " #strong[甲]"], [url, "，", "", ""],
+    [ref, "，b", "b", "/**/b"], [ref, "，中文", "中文", "/**/中文"],
+    [ref, "，.foo", ".foo", "/**/.foo"], [ref, "，", "", "/**/", "_word_"],
+    [ref, "，", "", "", "#strong[乙]"],
+  ]) {
+    const source = head + raw + tail, expected = head + output + tail;
+    const { controller, editor, recoveries } = harness(source, async () => { throw new Error("offline"); });
+    try {
+      const native = map(source, head.length, head.length + raw.length, before);
+      native.literalRegions[0].preceding = head === url ? "autoLink" : "reference";
+      controller.installMap(decodeWritingMap(native), source, 0);
+      controller.stageLiteral(native.literalRegions[0].range, before, text);
+      assert.equal(recoveries.at(-1), expected);
+      await assert.rejects(controller.flush(), /offline/);
+      assert.equal(controller.recoverySource(), expected);
+      controller.settleRetiredInput("session");
+      assert.equal(editor.source, expected);
+      editor.undo(); assert.equal(editor.source, source);
+      editor.redo(); assert.equal(editor.source, expected);
+    } finally { controller.dispose(); }
+  }
+  const invalid = map("x");
+  assert.throws(() => decodeWritingMap({ ...invalid, literalRegions: [{ ...invalid.literalRegions[0], preceding: "link" }] }));
+});
+
+test("continued edits after a URL or reference use the exact updated range and separate history", async () => {
+  for (const [head, text, marker, raw] of [
+    ["https://example.org", "foo", "", "\\u{66}oo"], ["@a", "b", "/**/", "b"],
+    ["https://example.org", "[", "``", "["],
+  ]) {
+    const tail = text === "[" ? "*字*]乙" : "#strong[乙]";
+    const source = head + "，" + text + tail, first = head + marker + raw + tail;
+    const start = head.length + marker.length, end = start + raw.length;
+    const { controller, editor } = harness(source, async request => {
+      const initial = request.source === source;
+      const current = initial ? first : head + marker + raw + "后" + tail;
+      const stop = initial ? end : end + 1;
+      const updated = map(current, start, stop, initial ? text : text + "后");
+      if (!marker) updated.literalRegions[0].preceding = "autoLink";
+      const receipt = initial ? result(source, head.length, head.length + 1 + text.length, text) : result(first, end, end, "后");
+      if (initial) receipt.patches[0].insert = marker + raw;
+      else {
+        assert.equal(request.intent.kind, "replaceLiteral");
+        assert.deepEqual(request.intent.range, writingRange(first, start, end));
+      }
+      return { ...receipt, source: current, sourceHash: updated.sourceHash, map: updated, selection: { from: stop, to: stop } };
+    });
+    try {
+      const native = map(source, head.length, head.length + 1 + text.length);
+      native.literalRegions[0].preceding = head === "@a" ? "reference" : "autoLink";
+      controller.installMap(native, source, 0);
+      controller.stageLiteral(native.literalRegions[0].range, "，" + text, text);
+      await controller.flush();
+      assert.equal(controller.activeRange?.raw, raw);
+      controller.compositionStart();
+      controller.stageLiteral(controller.activeRange!, text, text + "后");
+      controller.compositionEnd();
+      await controller.flush();
+      assert.equal(editor.source, head + marker + raw + "后" + tail);
+      await controller.undo(); assert.equal(editor.source, first);
+      await controller.undo(); assert.equal(editor.source, source);
+    } finally { controller.dispose(); }
+  }
+});
+
 test("a delayed separator insertion keeps the latest caret, next commit and separate Undo steps", async () => {
   const head = "#let p = [甲]\n#let pfoo = [丙]\n#p", tail = "#strong[乙]";
   const source = head + ",foo" + tail, first = head + "/**/foo" + tail, start = head.length + 4;
