@@ -950,6 +950,11 @@ fn continuation_range(
             | SyntaxKind::Emph
             | SyntaxKind::Equation
             | SyntaxKind::Raw
+            | SyntaxKind::Link
+            | SyntaxKind::SmartQuote
+            | SyntaxKind::Linebreak
+            | SyntaxKind::LineComment
+            | SyntaxKind::BlockComment
             | SyntaxKind::Ref,
         )
         | None => raw,

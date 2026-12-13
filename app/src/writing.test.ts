@@ -2003,7 +2003,8 @@ test("a joined multiline paste keeps its visual selection through soft breaks an
 });
 
 test("the Enter slot before inline markup continues without adding a second separator", async () => {
-  for (const tail of ["#strong[乙]", '#link("B.typ")[乙]', "$a$", "*word*", "_word_", " #strong[乙]", "\r\n\t= 标题"]) {
+  for (const tail of ["#strong[乙]", '#link("B.typ")[乙]', "$a$", "*word*", "_word_", " #strong[乙]", "\r\n\t= 标题",
+    "https://example.org", "  https://example.org/p#frag", ' "text"', "/**/*word*", "/*注释*/#strong[乙]", "// 注释\n#strong[乙]"]) {
     const source = "甲" + tail, separator = /^[*_]/.test(tail) ? "/**/" : "";
     const split = result(source, 1, 1, "\n\n");
     split.map = map(split.source, 0, 1);

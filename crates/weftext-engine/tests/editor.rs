@@ -558,6 +558,13 @@ fn native_continuation_preserves_original_trivia_before_blocks_and_inline_runs()
         "\n#strong[乙]",
         "\n  #strong[乙]",
         " $a$",
+        "https://example.org",
+        "  https://example.org/p#frag",
+        " \"text\"",
+        "/**/*word*",
+        "/*注释*/#strong[乙]",
+        "// 注释\n#strong[乙]",
+        " \\\n乙",
         "\n",
         "\r\n",
     ] {
