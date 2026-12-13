@@ -1550,6 +1550,19 @@ fn commit_inner(inner: &mut HostedInner, auth: &Auth, req: Commit) -> Result<Val
         {
             return Err(changed());
         }
+        // Another tab may have reserved a definition after this plan was
+        // prepared. Its receipt and cancellation require the original slot.
+        // Check the same actor and file under the commit lock. Leave the
+        // plan prepared so it can be retried after admission or cancellation.
+        if matches!(d.request.kind.as_str(), "rename" | "move" | "trash")
+            && !definition::pending_keys(inner, &actor, &req.resource)?.is_empty()
+        {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "definitionPending",
+                UiMessage::definition_proposal_original_check_required(),
+            ));
+        }
     }
     let s = inner
         .core

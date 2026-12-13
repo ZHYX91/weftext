@@ -160,7 +160,7 @@ fn check_owner(
         .validate_snapshot_witness(&root, &file.path, &witness)
         .map_err(core_error)
 }
-fn pending_keys(
+pub(super) fn pending_keys(
     inner: &mut HostedInner,
     actor: &str,
     resource: &str,

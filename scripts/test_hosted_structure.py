@@ -86,6 +86,29 @@ class HostedStructureFixture(HostedHistoryFixture):
 
 
 class HostedStructure(HostedStructureFixture, HostedHistory):
+    def test_rename_rechecks_query_reservations_created_after_prepare(self):
+        self.prepare_structure()
+        self.grant(schema=True, sources={'Shared': {'rename': True}}, destinations={'Renamed': {'receive': True}})
+        self.policy(lambda users: users['alice']['grants']['Shared'].update(query={'definitions': True, 'products': {'title': True}}))
+        request = self.request('rename', 'Shared', source='Shared', destination='Renamed')
+        plan = self.prepare(request)
+        commit = dict(resource='Shared', operationId=request['operationId'], planId=plan['planId'], acceptLosses=True)
+        doc = self.open()
+        basis = dict(sessionId=doc['sessionId'], source=doc['source'], serial=1)
+        self.call('editor/map', basis)
+        original = dict(resource='Shared', operationId=uid())
+        proposal = self.call('query/definition/prepare', dict(
+            **basis, **original, baseId=doc['baseId'], label='weftext-query-reserved',
+            plan={'select': [{'name': 'title', 'expr': 'title'}], 'where': 'true'}))
+        self.assertEqual(proposal['status'], 'reserved')
+        error = self.call('structure/commit', commit, status=409)
+        self.assertEqual(error['error']['code'], 'definitionPending')
+        self.assertEqual(self.original(request)['status'], 'prepared')
+        self.assertEqual(self.call('query/definition/operation', original)['status'], 'reserved')
+        self.assertEqual(self.call('query/definition/settle', original)['status'], 'cancelled')
+        self.assertEqual(self.call('structure/commit', commit)['status'], 'committed')
+        self.assertEqual(self.open('Renamed')['source'], doc['source'])
+
     def test_structure_independent_create_destination_and_post_create_read(self):
         self.prepare_structure()
         request = self.request('create', 'Created', destination='Created', capture={'title': '创建😀', 'body': '#not-code 中文', 'bodyMode': 'text'})
