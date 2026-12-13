@@ -11,6 +11,10 @@ pub struct LiteralRegion {
     /// Official paragraph-break ranges inside an ordinary body text run.
     #[serde(default)]
     pub paragraph_breaks: Vec<SourceRange>,
+    /// Inclusive insertion bounds inside the following root paragraph
+    /// separator. They never grant replacement of the separator itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<SourceRange>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -233,7 +237,7 @@ pub enum BlockInsert {
     Paragraph {
         text: String,
     },
-    /// Continue typing after Enter, directly before existing inline content.
+    /// Continue typing after Enter without changing following content or trivia.
     ParagraphContinuation {
         text: String,
     },

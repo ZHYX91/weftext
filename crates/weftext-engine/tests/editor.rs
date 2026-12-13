@@ -480,16 +480,16 @@ fn after_enter_continuation_preserves_adjacent_inline_content_and_the_existing_g
             at: head.len(),
             block: BlockInsert::ParagraphContinuation { text: text.into() },
         };
-        let delimiter = if tail.starts_with(['*', '_']) {
-            "/**/"
-        } else {
-            ""
-        };
         for (written, raw, displayed) in [
             ("丙", "丙", "丙"),
             ("A", "A", "A"),
             ("\n丙\n丁#字", "\n丙\n丁\\#字", "\n丙 丁#字"),
         ] {
+            let delimiter = if tail.starts_with(['*', '_']) && written == "A" {
+                "/**/"
+            } else {
+                ""
+            };
             let out = apply(&source, request(written));
             assert_eq!(out.source, format!("{head}{raw}{delimiter}{tail}"));
             assert_eq!(out.patches.len(), 1);
@@ -520,7 +520,8 @@ fn paragraph_continuation_requires_a_complete_root_break_and_prior_body() {
         ("甲", "#strong[乙]"),
         ("甲\n", "#strong[乙]"),
         ("甲\n\n", "普通文字"),
-        ("甲\n\n", "\n#strong[乙]"),
+        ("甲\n\n\r", "\n#strong[乙]"),
+        ("甲\n\n  ", "#strong[乙]"),
         ("= 标题\n\n", "#strong[乙]"),
         ("甲\n\n", "= 标题"),
         ("甲\n\n", "<target>"),
@@ -536,6 +537,103 @@ fn paragraph_continuation_requires_a_complete_root_break_and_prior_body() {
             },
         };
         assert!(edit(&source, &request).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn native_continuation_preserves_original_trivia_before_blocks_and_inline_runs() {
+    for tail in [
+        "\n= 下一节\n\n乙",
+        "\r\n= 下一节\r\n\r\n乙",
+        "\n\n= 下一节",
+        "\r\n\r\n  = 下一节",
+        "\n  = 下一节",
+        "\n- 事项",
+        " #strong[乙]",
+        "\t #strong[乙]",
+        "\n#strong[乙]",
+        "\n  #strong[乙]",
+        " $a$",
+        "\n",
+        "\r\n",
+    ] {
+        let source = format!("甲{tail}");
+        let range = inspect_editor(&source)
+            .literal_regions
+            .into_iter()
+            .find(|r| r.role == "body")
+            .unwrap()
+            .range;
+        let replace = |text: &str| EditIntent::ReplaceLiteral {
+            range: range.clone(),
+            text: text.into(),
+        };
+        let split = apply(&source, replace("甲\n\n"));
+        let at = "甲\n\n".len();
+        let gap = split
+            .map
+            .literal_regions
+            .iter()
+            .find_map(|r| r.continuation.as_ref())
+            .unwrap();
+        assert_eq!(gap.from, at, "{tail:?}");
+        assert_eq!(gap.raw, &split.source[gap.from..gap.to]);
+        let out = apply(
+            &split.source,
+            EditIntent::InsertBlock {
+                at,
+                block: BlockInsert::ParagraphContinuation { text: "丙".into() },
+            },
+        );
+        assert_eq!(out.source, format!("甲\n\n丙{tail}"));
+        assert_eq!(out.source, apply(&source, replace("甲\n\n丙")).source);
+        native(&out.source);
+    }
+}
+
+#[test]
+fn replacing_text_keeps_adjacent_emphasis_delimiters_out_of_words() {
+    for (marker, role) in [("*", "strong"), ("_", "emph")] {
+        let emphasis = format!("{marker}word{marker}");
+        for (head, raw, tail, text, expected) in [
+            ("", "前。", emphasis.as_str(), "前。\n\nA", "前。\n\nA/**/"),
+            ("", "前。", emphasis.as_str(), "前。A", "前。A/**/"),
+            ("", "前。", emphasis.as_str(), "前。é", "前。é/**/"),
+            ("", "前A。", emphasis.as_str(), "前A", "前A/**/"),
+            (emphasis.as_str(), "。后", "", "B后", r"\u{42}后"),
+            (emphasis.as_str(), "。", emphasis.as_str(), "A", r"\u{41}"),
+        ] {
+            let source = format!("{head}{raw}{tail}");
+            let range = inspect_editor(&source)
+                .literal_regions
+                .into_iter()
+                .find(|r| r.role == "body")
+                .unwrap()
+                .range;
+            let out = apply(
+                &source,
+                EditIntent::ReplaceLiteral {
+                    range,
+                    text: text.into(),
+                },
+            );
+            assert_eq!(out.source, format!("{head}{expected}{tail}"));
+            assert!(
+                out.map
+                    .literal_regions
+                    .iter()
+                    .any(|r| r.role == "body" && r.text == text)
+            );
+            assert_eq!(
+                out.map
+                    .literal_regions
+                    .iter()
+                    .filter(|r| r.role == role && r.text == "word")
+                    .count(),
+                source.matches(&emphasis).count()
+            );
+            native(&out.source);
+        }
     }
 }
 

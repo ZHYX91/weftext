@@ -39,18 +39,44 @@ async function paragraphContinuity(draft, hosted){
   const compose=(type,data='')=>page.evaluate(({type,data})=>{
     document.activeElement.dispatchEvent(new CompositionEvent(type,{bubbles:true,data}));
   },{type,data});
-  for(const mode of ['paste','delayed','trailing','inline']){
-    const delayed=mode==='delayed',trailing=mode==='trailing',inline=mode==='inline';
-    const prefix=draft+'\n\n= 段落续写\n\n', tail=inline?'#strong[乙]':'', before=prefix+'前文'+tail;
+  const tails={inline:'#strong[乙]',space:' #strong[乙]',heading:'\r\n  = 第二节\n\n乙',emphasis:'*word*',late:'_word_',early:'*word*'};
+  for(const mode of ['paste','delayed','trailing',...Object.keys(tails)]){
+    const delayed=mode==='delayed',trailing=mode==='trailing',splitMode=mode in tails;
+    const prefix=draft+'\n\n= 段落续写\n\n', tail=tails[mode]??'', before=prefix+'前文'+tail;
     const text=delayed?'\n甲\n乙':trailing?'甲\n乙\n':'甲\n乙';
-    await src.press('Control+End');await page.keyboard.insertText(before.slice(draft.length));
+    await src.press('Control+End');
+    if(tail.includes('\r'))await src.evaluate((node,insert)=>{
+      const view=node.cmTile.root.view;view.dispatch({changes:{from:view.state.doc.length,insert}});
+    },before.slice(draft.length));
+    else await page.keyboard.insertText(before.slice(draft.length));
     await expectSource(before,hosted);
     await viewMode(hosted?'V04 可视写作':'可视编辑');
-    const append=page.locator('textarea.append-input'), head=prefix+'前文'+(inline||!draft.includes('\r\n')?'\n\n':'\r\n\r\n');
+    const append=page.locator('textarea.append-input'), head=prefix+'前文'+(splitMode||!draft.includes('\r\n')?'\n\n':'\r\n\r\n');
     let first,after;
-    if(inline){
+    if(splitMode){
       const body=page.locator('textarea.literal-input[data-source-from="'+prefix.length+'"]');
       await body.press('Control+End');
+      if(mode==='late'||mode==='early'){
+        let release,held;
+        const gate=new Promise(resolve=>{release=resolve;});
+        const hold=async route=>{held=await route.fetch();await gate;await route.fulfill({response:held});};
+        if(mode==='late')await page.route('**'+path,hold,{times:1});
+        const continued=page.waitForResponse(r=>r.url().endsWith(path)&&r.request().postDataJSON().intent.text==='前文\n\nA');
+        try{
+          await body.press('Enter');
+          if(mode==='late')await until(()=>held);
+          await page.keyboard.insertText('A');
+        }finally{release();}
+        const reply=await (await continued).json();
+        after=head+'A/**/'+tail;
+        assert.equal(reply.source,after);
+        assert.ok(reply.map.literalRegions.some(r=>r.role===(mode==='late'?'emph':'strong')&&r.text==='word'));
+        await focused('前文\n\nA');
+        await viewMode(hosted?'V01 源码':'源码');await expectSource(after,hosted);
+        for(const expected of [before,draft]){await src.press('Control+z');await expectSource(expected,hosted);}
+        (result.paragraphContinuity??=[]).push({hosted,mode,source:after.slice(prefix.length)});
+        continue;
+      }
       const split=edit('replaceLiteral');await body.press('Enter');
       first=head+tail;assert.equal((await (await split).json()).source,first);
       await focused('');
@@ -81,14 +107,16 @@ async function paragraphContinuity(draft, hosted){
         &&Number(n.dataset.sourceTo)===end,first.length));
       else await focused(trailing?'':'前文\n\n甲 乙');
     }
-    const entry=edit(inline||trailing?'insertBlock':'replaceLiteral');
+    const entry=edit(splitMode||trailing?'insertBlock':'replaceLiteral'), letter=mode==='emphasis'?'A':'丙';
     if(delayed)await compose('compositionend','丙');
-    else await page.keyboard.insertText('丙');
+    else await page.keyboard.insertText(letter);
     const response=await entry, intent=response.request().postDataJSON().intent;
-    if(inline)assert.equal(intent.block.kind,'paragraphContinuation');
-    after=inline?head+'丙'+tail:first+(trailing?(draft.includes('\r\n')?'\r\n':'\n'):'')+'丙';
-    assert.equal((await response.json()).source,after);
-    await focused(inline?'前文\n\n丙':trailing?'前文\n\n甲 乙\n\n丙':delayed?'前文\n\n\n甲 乙丙':'前文\n\n甲 乙丙');
+    if(splitMode)assert.equal(intent.block.kind,'paragraphContinuation');
+    after=splitMode?head+letter+(mode==='emphasis'?'/**/':'')+tail:first+(trailing?(draft.includes('\r\n')?'\r\n':'\n'):'')+'丙';
+    const reply=await response.json();assert.equal(reply.source,after);
+    if(splitMode)assert.ok(reply.map.literalRegions.some(r=>r.role===(mode==='heading'?'heading':'strong')
+      &&r.text===(mode==='heading'?'第二节':mode==='emphasis'?'word':'乙')));
+    await focused(splitMode?'前文\n\n'+letter:trailing?'前文\n\n甲 乙\n\n丙':delayed?'前文\n\n\n甲 乙丙':'前文\n\n甲 乙丙');
     await viewMode(hosted?'V01 源码':'源码');await expectSource(after,hosted);
     for(const expected of [first,before,draft]){await src.press('Control+z');await expectSource(expected,hosted);}
     (result.paragraphContinuity??=[]).push({hosted,mode,kind:intent.kind,source:after.slice(prefix.length)});

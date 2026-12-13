@@ -1781,10 +1781,12 @@ test("multiple blank lines preserve raw mixed line endings at each visual editin
 });
 
 test("only the confirmed Enter inside a root paragraph separator can continue before a final newline or heading", async () => {
-  for (const tail of ["\n", "\r\n", "\n\n= 第二节\n\n乙", "\r\n\r\n= 第二节\r\n\r\n乙"]) {
+  for (const tail of ["\n", "\r\n", "\n= 第二节\n\n乙", "\r\n  = 第二节\r\n\r\n乙",
+    "\n\n= 第二节\n\n乙", "\r\n\r\n= 第二节\r\n\r\n乙", " #strong[乙]", "\t  #strong[乙]"]) {
     const source = "甲😀" + tail, at = "甲😀".length, split = result(source, at, at, "\n\n");
     split.map = map(split.source, 0, at);
     const range = split.map.literalRegions[0].range;
+    split.map.literalRegions[0].continuation = writingRange(split.source, at + 2, at + 2);
     split.map.bodyBlocks = [{ kind: "paragraph", body: range, range }];
     const { controller, editor, calls } = harness(source, async () => split);
     try {
@@ -1795,7 +1797,12 @@ test("only the confirmed Enter inside a root paragraph separator can continue be
       assert.deepEqual(editor.selection, { from: at + 2, to: at + 2 });
       const stage = () => controller.stageLiteral(slot, "", "丙", undefined, undefined, true);
       assert.throws(() => controller.stageLiteral(writingRange(split.source, at + 1, at + 1), "", "丙", undefined, undefined, true));
-      controller.installMap({ ...split.map, bodyBlocks: [] }, split.source, 1);
+      const unproven = structuredClone(split.map);
+      delete unproven.literalRegions[0].continuation;
+      controller.installMap(unproven, split.source, 1);
+      assert.throws(stage);
+      unproven.literalRegions[0].continuation = { ...slot, writable: false };
+      controller.installMap(unproven, split.source, 1);
       assert.throws(stage);
       controller.installMap(split.map, split.source, 1);
       stage();
@@ -1837,13 +1844,14 @@ test("a joined multiline paste keeps its visual selection through soft breaks an
 });
 
 test("the Enter slot before inline markup continues without adding a second separator", async () => {
-  for (const tail of ["#strong[乙]", '#link("B.typ")[乙]', "$a$", "*word*"]) {
-    const source = "甲" + tail, separator = tail.startsWith("*") ? "/**/" : "";
+  for (const tail of ["#strong[乙]", '#link("B.typ")[乙]', "$a$", "*word*", "_word_", " #strong[乙]", "\r\n\t= 标题"]) {
+    const source = "甲" + tail, separator = /^[*_]/.test(tail) ? "/**/" : "";
     const split = result(source, 1, 1, "\n\n");
     split.map = map(split.source, 0, 1);
-    const write = result(split.source, 3, 3, "丙");
-    write.source = "甲\n\n丙" + separator + tail;
-    write.patches[0].insert = "丙" + separator;
+    split.map.literalRegions[0].continuation = writingRange(split.source, 3, 3);
+    const write = result(split.source, 3, 3, "A");
+    write.source = "甲\n\nA" + separator + tail;
+    write.patches[0].insert = "A" + separator;
     write.map = map(write.source, 0, 4); write.sourceHash = write.map.sourceHash;
     write.map.literalRegions[0].paragraphBreaks = [writingRange(write.source, 1, 3)];
     const { controller, editor, calls } = harness(source, async request => request.source === source ? split : write);
@@ -1853,15 +1861,56 @@ test("the Enter slot before inline markup continues without adding a second sepa
       controller.stageLiteral(range, "甲", "甲\n\n"); await controller.flush();
       const slot = writingRange(split.source, 3, 3);
       assert.equal(editor.source, split.source);
-      controller.stageLiteral(slot, "", "丙", undefined, undefined, true);
+      controller.stageLiteral(slot, "", "A", undefined, undefined, true);
       assert.equal(controller.recoverySource(), write.source);
       await controller.flush();
-      assert.deepEqual(calls[1].intent, { kind: "insertBlock", at: 5, block: { kind: "paragraphContinuation", text: "丙" } });
+      assert.deepEqual(calls[1].intent, { kind: "insertBlock", at: 5, block: { kind: "paragraphContinuation", text: "A" } });
       assert.equal(editor.source, write.source);
       assert.deepEqual(editor.selection, { from: 4, to: 4 });
       await controller.undo(); assert.equal(editor.source, split.source);
       await controller.undo(); assert.equal(editor.source, source);
     } finally { controller.dispose(); }
+  }
+});
+
+test("a pasted or delayed word beside emphasis preserves both the live selection and the recovery source", async () => {
+  for (const emphasis of ["*word*", "_word_"]) {
+    assert.equal(literalRecoveryRaw("。后", "。后", "B后", false, emphasis), "\\u{42}后");
+    assert.equal(literalRecoveryRaw("。", "。", "A", false, emphasis, emphasis), "\\u{41}");
+    for (const timing of ["paste", "delayed", "recovery"]) {
+      const source = "前。" + emphasis, text = "前。\n\nA", expected = text + "/**/" + emphasis;
+      const split = result(source, 2, 2, "\n\n");
+      split.map = map(split.source, 0, 2);
+      split.map.literalRegions[0].continuation = writingRange(split.source, 4, 4);
+      const write = result(source, 2, 2, "\n\nA");
+      write.source = expected; write.patches[0].insert += "/**/";
+      write.map = map(expected, 0, text.length); write.sourceHash = write.map.sourceHash;
+      write.map.literalRegions[0].paragraphBreaks = [writingRange(expected, 2, 4)];
+      write.selection = { from: text.length + 4, to: text.length + 4 };
+      const { controller, editor, calls } = harness(source, async request => {
+        assert.equal(request.intent.kind, "replaceLiteral");
+        return request.intent.text === text ? write : split;
+      });
+      try {
+        controller.installMap(map(source, 0, 2), source, 0);
+        const stage = (value: string) => controller.stageLiteral(writingRange(source, 0, 2), "前。", value);
+        if (timing === "delayed") stage("前。\n\n");
+        const pending = controller.flush();
+        stage(text);
+        assert.equal(controller.recoverySource(), expected);
+        await pending;
+        if (timing === "recovery") controller.settleRetiredInput("session");
+        else {
+          await controller.flush();
+          assert.deepEqual(editor.selection, { from: text.length, to: text.length });
+          assert.equal(controller.activeRange?.raw, text);
+        }
+        assert.equal(editor.source, expected);
+        if (timing === "delayed") assert.deepEqual(calls.map(call => call.source), [source, source]);
+        editor.undo(); assert.equal(editor.source, source);
+        editor.redo(); assert.equal(editor.source, expected);
+      } finally { controller.dispose(); }
+    }
   }
 });
 

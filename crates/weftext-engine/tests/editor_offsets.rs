@@ -73,6 +73,7 @@ fn every_editor_range_keeps_original_byte_utf16_and_crlf_coordinates() {
     for branch in [
         "literalRegions[",
         ".paragraphBreaks[",
+        ".continuation",
         "structures[",
         ".table.cells[",
         ".table.logicalCells[",

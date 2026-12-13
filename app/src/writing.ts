@@ -26,6 +26,7 @@ export interface WritingLiteral {
     text: string;
     role: string;
     paragraphBreaks: WritingRange[];
+    continuation?: WritingRange;
 }
 export interface WritingTableCell {
     row: number;
@@ -84,8 +85,8 @@ export interface WritingMap {
     headingNumbering: import("./numbering-panel").HeadingNumberingInspection;
 }
 const invalidWritingWire = (): never => { throw new UiError(uiMessage("error.invalidResponse")); };
-function writingRecord(value: unknown, fields: readonly string[]): Record<string, unknown> {
-    if (!value || typeof value !== "object" || Array.isArray(value) || !exactKeys(value as Record<string, unknown>, fields)) return invalidWritingWire();
+function writingRecord(value: unknown, fields: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
+    if (!value || typeof value !== "object" || Array.isArray(value) || !exactKeys(value as Record<string, unknown>, fields, optional)) return invalidWritingWire();
     return value as Record<string, unknown>;
 }
 function writingText(value: unknown): string { return typeof value === "string" ? value : invalidWritingWire(); }
@@ -121,7 +122,16 @@ export function decodeEditorMapResponse(value: unknown, expectedSerial: number):
 export function decodeWritingMap(value: unknown): WritingMap {
     const item = writingRecord(value, writingMapFields);
     const role = (value: unknown): WritingRole => { const entry = writingRecord(value, ["status", "text", "range", "construct", "encoding"]); return { status: writingText(entry.status), text: entry.text === null ? null : writingText(entry.text), range: entry.range === null ? null : decodeWritingRange(entry.range), construct: entry.construct === null ? null : decodeWritingRange(entry.construct), encoding: entry.encoding === null ? null : writingText(entry.encoding) }; };
-    return { sourceHash: writingText(item.sourceHash), syntaxValid: writingBoolean(item.syntaxValid), literalRegions: writingList(item.literalRegions, value => { const entry = writingRecord(value, ["range", "text", "role", "paragraphBreaks"]); return { range: decodeWritingRange(entry.range), text: writingText(entry.text), role: writingText(entry.role), paragraphBreaks: writingList(entry.paragraphBreaks, decodeWritingRange) }; }), structures: writingList(item.structures, decodeWritingStructure), title: role(item.title), subtitle: role(item.subtitle), bodyInsertion: item.bodyInsertion === null ? null : decodeWritingRange(item.bodyInsertion), unavailableReason: writingReason(item.unavailableReason), notes: decodeNotesSourceMap(item.notes), headingNumbering: decodeHeadingNumberingInspection(item.headingNumbering), bodyBlocks: writingList(item.bodyBlocks, value => { const block = writingRecord(value, ["kind", "range", "body"]); return { kind: writingText(block.kind), range: decodeWritingRange(block.range), body: decodeWritingRange(block.body) }; }) };
+    const literalRegions = writingList(item.literalRegions, value => {
+        const entry = writingRecord(value, ["range", "text", "role", "paragraphBreaks"], ["continuation"]);
+        const region: WritingLiteral = {
+            range: decodeWritingRange(entry.range), text: writingText(entry.text),
+            role: writingText(entry.role), paragraphBreaks: writingList(entry.paragraphBreaks, decodeWritingRange),
+        };
+        if ("continuation" in entry) region.continuation = decodeWritingRange(entry.continuation);
+        return region;
+    });
+    return { sourceHash: writingText(item.sourceHash), syntaxValid: writingBoolean(item.syntaxValid), literalRegions, structures: writingList(item.structures, decodeWritingStructure), title: role(item.title), subtitle: role(item.subtitle), bodyInsertion: item.bodyInsertion === null ? null : decodeWritingRange(item.bodyInsertion), unavailableReason: writingReason(item.unavailableReason), notes: decodeNotesSourceMap(item.notes), headingNumbering: decodeHeadingNumberingInspection(item.headingNumbering), bodyBlocks: writingList(item.bodyBlocks, value => { const block = writingRecord(value, ["kind", "range", "body"]); return { kind: writingText(block.kind), range: decodeWritingRange(block.range), body: decodeWritingRange(block.body) }; }) };
 }
 export type WritingBlock = {
     kind: "image";
@@ -448,10 +458,19 @@ function matchesLiteral(region: WritingLiteral, candidate: WritingLiteral): bool
         && candidate.range.raw === region.range.raw;
 }
 export function utf8Offset(source: string, utf16: number): number { return new TextEncoder().encode(source.slice(0, utf16)).length; }
+/** Match Typst's markup lexer for emphasis inside a word. */
+function insideWord(before: string, after: string): boolean {
+    const word = (ch: string | undefined) => !!ch && /[\p{Alphabetic}\p{N}]/u.test(ch)
+        && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(ch);
+    return word(/.$/u.exec(before)?.[0]) && word(/^./u.exec(after)?.[0]);
+}
+function emphasisSeparator(body: string, after: string): string {
+    return /^[*_]/.test(after) && insideWord(body, after.slice(1)) ? "/**/" : "";
+}
 /** Match body_block_insertion on both sides, including a trailing endnotes call. */
 function bodyGaps(source: string, at: number, continuation = false, text = "") {
     if (continuation)
-        return { prefix: "", suffix: /^[*_]/.test(source[at]) && text && !text.endsWith("\n") ? "/**/" : "" };
+        return { prefix: "", suffix: emphasisSeparator(text, source.slice(at)) };
     const newline = source.includes("\r\n") ? "\r\n" : "\n";
     const gap = (start: number, step: number) => {
         if (start < 0 || start >= source.length) return "";
@@ -489,24 +508,22 @@ function survivingBody(result: WritingResult, from: number, end: number, text: s
     const region = matches[0];
     return { region, leading: result.source.slice(from, region.range.utf16From).replaceAll("\r\n", "\n").length };
 }
-/** An empty paragraph has no rendered leaf of its own. Anchor it to an
- * adjacent root block, with only verified blank lines in between. */
+function canContinue(region: WritingLiteral, source: string, at: number): boolean {
+    const gap = region.continuation;
+    return region.role === "body" && region.range.writable && !!gap?.writable
+        && gap.utf16From <= at && at <= gap.utf16To && exactWritingRange(source, gap)
+        && exactWritingRange(source, region.range)
+        && /^(?:\r?\n){2,}$/.test(source.slice(region.range.utf16To, at));
+}
+/** Follow the certified separator even when original whitespace or
+ * indentation remains to the right. Leading blank lines have no previous
+ * literal: anchor those to the following root block as before. */
 function paragraphAnchor(map: WritingMap, source: string, at: number): WritingLiteral | undefined {
+    const previous = map.literalRegions.find(region => canContinue(region, source, at));
+    if (previous) return previous;
     if (at && !/(?:\r?\n){2}$/.test(source.slice(0, at))) return;
-    if (at && /^[#*_$@\x60]/.test(source[at])) {
-        // An Enter before inline content has a left separator only. The
-        // native writer certifies that it is a complete root Parbreak.
-        const before = source.slice(0, at).replace(/(?:\r?\n)+$/, "");
-        return map.literalRegions.find(region => region.role === "body" && region.range.writable
-            && region.range.utf16To === before.length && exactWritingRange(source, region.range));
-    }
-    if (at < source.length && !/^\r?\n(?:\r?\n|$)/.test(source.slice(at))) return;
     for (const block of map.bodyBlocks) {
-        const { utf16From: start, utf16To: end } = block.range;
-        if (end <= at && /^(?:\r?\n)+$/.test(source.slice(end, at))) {
-            const previous = map.literalRegions.find(region => region.range.writable && region.range.to === block.body.to);
-            if (previous) return previous;
-        }
+        const start = block.range.utf16From;
         if (start >= at && /^(?:\r?\n)+$/.test(source.slice(at, start)))
             return map.literalRegions.find(region => region.range.writable && region.range.from === block.body.from);
     }
@@ -691,7 +708,7 @@ function protectCallTail(raw: string, text: string, old: string): string {
     return !escaped || bracketTail(old).depth > depth ? "/**/[" + raw.slice(start) : raw;
 }
 /** Recovery mirrors literal_patch even after the native session has retired. */
-export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false, sourceBefore = ""): string {
+export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false, sourceBefore = "", sourceAfter = ""): string {
     if (tableCell) after = after.replace(/\r\n?/g, "\n");
     if (before === after)
         return raw;
@@ -719,7 +736,15 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
     const sourceFrom = offset(from);
     let sourceTo = offset(oldTo);
     const encode = tableCell ? encodeWritingTableLiteral : encodeWritingLiteral;
-    const protect = (updated: string) => followsExpression(sourceBefore) ? protectCallTail(updated, after, raw) : updated;
+    const protect = (updated: string) => {
+        if (followsExpression(sourceBefore)) updated = protectCallTail(updated, after, raw);
+        // A word on both sides of an emphasis delimiter turns it into
+        // ordinary text. Keep each changed edge outside its neighbour.
+        if (/[*_]$/.test(sourceBefore) && insideWord(sourceBefore.slice(0, -1), updated) && updated.codePointAt(0) !== raw.codePointAt(0))
+            updated = updated.replace(/^./u, first => "\\u{" + first.codePointAt(0)!.toString(16) + "}");
+        if (/.$/u.exec(updated)?.[0] !== /.$/u.exec(raw)?.[0]) updated += emphasisSeparator(updated, sourceAfter);
+        return updated;
+    };
     if (sourceFrom == null || sourceTo == null) return protect(encode(after));
     // A numbering token can consume the first of three dots. Preserve the
     // original choice of literal dot versus ellipsis across that boundary.
@@ -832,7 +857,8 @@ function validateDecodedWritingResult(source: string, result: WritingResult): So
         throw new UiError(uiMessage("writingState.nativeSelectionInvalid"));
     const validRange = writingRangeValidator(result.source);
     for (const region of result.map.literalRegions) {
-        if (!validRange(region.range))
+        if (!validRange(region.range) || region.continuation && (!validRange(region.continuation)
+            || region.role !== "body" || region.continuation.utf16From < region.range.utf16To))
             throw new UiError(uiMessage("writingState.nativeTextRangeMismatch"));
         for (const separator of region.paragraphBreaks ?? [])
             if (!validRange(separator) || separator.utf16From < region.range.utf16From || separator.utf16To > region.range.utf16To)
@@ -1004,7 +1030,7 @@ export class WritingController {
     private lastJoin?: { before: string; slot: WritingLiteral; body: WritingLiteral };
     // A confirmed Enter can end inside a native Parbreak. Keep its exact
     // insertion point for remount and Undo, never the whole gap as writable.
-    private continuation?: { sourceHash: string; body: WritingLiteral; slot: WritingLiteral; inline: boolean };
+    private continuation?: { sourceHash: string; body: WritingLiteral; slot: WritingLiteral; continueBody: boolean };
     private running: Promise<void> | null = null;
     private authorRevision = 0;
     private caretRevision = 0;
@@ -1455,8 +1481,9 @@ export class WritingController {
         if (end.from === at) return bodyInsertionLiteral(end);
         const point = this.continuation;
         if (point && point.sourceHash === map.sourceHash && point.slot.range.from === at && at < end.from
-            && map.literalRegions.some(region => matchesLiteral(point.body, region))
-            && (point.inline || map.bodyBlocks.some(block => block.body.to === point.body.range.to || block.body.from === point.body.range.from)))
+            && map.literalRegions.some(region => matchesLiteral(point.body, region) && (point.continueBody
+                ? canContinue(region, this.host.editor.source, point.slot.range.utf16From)
+                : map.bodyBlocks.some(block => block.body.from === point.body.range.from))))
             return point.slot;
     }
     private hasLiteral(map: WritingMap, region: WritingLiteral, append: boolean): boolean {
@@ -1540,7 +1567,7 @@ export class WritingController {
             if (!this.unchanged(basis) || !exactWritingRange(basis.source, range))
                 return null;
             const encoded = gaps ? gaps.prefix + encodeWritingLiteral(active.text) + gaps.suffix
-                : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", basis.source.slice(0, range.utf16From));
+                : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", basis.source.slice(0, range.utf16From), basis.source.slice(range.utf16To));
             return basis.source.slice(0, range.utf16From) + encoded + basis.source.slice(range.utf16To);
         }
         if (!active || !this.unchanged(active.basis) || !exactWritingRange(active.basis.source, active.region.range))
@@ -1549,8 +1576,8 @@ export class WritingController {
             return active.basis.source;
         const range = active.region.range;
         const source = active.basis.source;
-        const gaps = active.append ? bodyGaps(source, range.utf16From, this.continuation?.slot === active.region && this.continuation.inline, active.text) : undefined;
-        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From))) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
+        const gaps = active.append ? bodyGaps(source, range.utf16From, this.continuation?.slot === active.region && this.continuation.continueBody, active.text) : undefined;
+        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From), source.slice(range.utf16To))) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
         return source.slice(0, range.utf16From) + (gaps?.prefix ?? "") + encoded + (gaps?.suffix ?? "") + source.slice(range.utf16To);
     }
     /** A focus-preserving tool can read the caret before any select, keyup or blur. */
@@ -1620,8 +1647,8 @@ export class WritingController {
                     active.commits.shift();
                     continue;
                 }
-                const inline = active.append && this.continuation?.slot === active.region && this.continuation.inline;
-                const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: active.append ? { kind: "insertBlock", at: active.region.range.from, block: { kind: inline ? "paragraphContinuation" : "paragraph", text: submitted } } : { kind: "replaceLiteral", range: active.region.range, text: submitted } });
+                const continueBody = active.append && this.continuation?.slot === active.region && this.continuation.continueBody;
+                const result = await this.host.request({ sessionId: basis.sessionId, source: basis.source, serial: basis.serial, sourceHash: basis.map.sourceHash, intent: active.append ? { kind: "insertBlock", at: active.region.range.from, block: { kind: continueBody ? "paragraphContinuation" : "paragraph", text: submitted } } : { kind: "replaceLiteral", range: active.region.range, text: submitted } });
                 // Match a fresh native slot by its exact replacement interval. Equal
                 // text elsewhere (e.g. two table cells) is never a targeting fallback.
                 // A malformed success is not a refusal. Preserve the queue
@@ -1631,13 +1658,15 @@ export class WritingController {
                 validatingReceipt = false;
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
-                const start = submitted.startsWith("[") && followsExpression(basis.source.slice(0, from))
+                const before = basis.source.slice(0, from), after = basis.source.slice(active.region.range.utf16To);
+                const start = submitted.startsWith("[") && followsExpression(before)
                     && result.source.startsWith("/**/[", from) ? from + 4 : from;
+                const stop = !active.append && /^[*_]/.test(after) && result.source.endsWith("/**/", end) ? end - 4 : end;
                 const displayed = bodyText(submitted);
                 const next = result.map.literalRegions.filter(region => region.range.writable
                     && region.text === (region.role === "body" ? displayed : submitted)
-                    && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === start && region.range.utf16To === end));
-                const merged = active.append && !next.length ? joinedBody(basis, from, submitted, patches, result.map, inline) : undefined;
+                    && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === start && region.range.utf16To === stop));
+                const merged = active.append && !next.length ? joinedBody(basis, from, submitted, patches, result.map, continueBody) : undefined;
                 const joined = merged && !merged.leading && !merged.trailing ? merged : undefined;
                 const { prefix = "", suffix = "" } = joined ?? {};
                 if (joined) next.push(joined.region);
@@ -1661,7 +1690,7 @@ export class WritingController {
                     ? this.continuation.body : undefined;
                 const priorText = prior ? prior.text + basis.source.slice(prior.range.utf16To, from).replaceAll("\r\n", "\n") : "";
                 const survivor = !next.length && (active.region.role === "body" || active.append)
-                    ? merged ?? survivingBody(result, prior?.range.utf16From ?? from, end, priorText + submitted) : undefined;
+                    ? merged ?? survivingBody(result, prior?.range.utf16From ?? start, stop, priorText + submitted) : undefined;
                 const candidate = next.length === 1 ? next[0] : survivor?.region;
                 let selected = result.selection, selectedSlot: WritingLiteral | undefined;
                 if (candidate) {
@@ -1686,7 +1715,7 @@ export class WritingController {
                         if (body) {
                             selected = { from: at, to: at };
                             selectedSlot = bodyInsertionLiteral(writingRange(result.source, at, at));
-                            continuation = { sourceHash: result.map.sourceHash, body, slot: selectedSlot, inline: /^[#*_$@\x60]/.test(result.source[at]) };
+                            continuation = { sourceHash: result.map.sourceHash, body, slot: selectedSlot, continueBody: canContinue(body, result.source, at) };
                         }
                     }
                 }
@@ -1705,7 +1734,7 @@ export class WritingController {
                 if (next.length !== 1) {
                     if (active.text !== submitted) {
                         const current = this.currentMap()!;
-                        const gaps = active.append ? bodyGaps(basis.source, active.region.range.utf16From, inline, active.text) : undefined;
+                        const gaps = active.append ? bodyGaps(basis.source, active.region.range.utf16From, continueBody, active.text) : undefined;
                         active.recoveryOnly = { basis: current, range: writingRange(result.source, from, end), gaps };
                         active.basis = current;
                         // onApplied may replace an earlier proposal's persistence timer.

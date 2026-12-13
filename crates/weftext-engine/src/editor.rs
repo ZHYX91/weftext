@@ -293,6 +293,12 @@ fn collect_markup(
                     text,
                     role: role.into(),
                     paragraph_breaks,
+                    continuation: if role == "body" {
+                        run.last()
+                            .and_then(|n| continuation_range(n, source, offsets))
+                    } else {
+                        None
+                    },
                 });
             }
             run.clear();
@@ -320,6 +326,7 @@ fn collect_markup(
                 text: String::new(),
                 role: role.into(),
                 paragraph_breaks: vec![],
+                continuation: None,
             });
         }
     }
@@ -884,37 +891,65 @@ pub fn format_body_insertion(source: &str, at: usize, body: &str) -> Result<Stri
     let map = inspect_editor(source);
     body_block_insertion(source, &map, at, body)
 }
-/// A writer that pressed Enter at the end of a plain run may now be
-/// immediately before inline markup. This is not a new standalone block.
+/// A paragraph can continue after the first two complete line endings.
+/// The remaining trivia belongs to the following content. Preserve at
+/// least one complete line ending before a line-oriented block.
+fn continuation_range(
+    last: &LinkedNode<'_>,
+    source: &str,
+    offsets: &Utf16Offsets<'_>,
+) -> Option<SourceRange> {
+    if last.parent()?.parent().is_some() {
+        return None;
+    }
+    let gap = last.next_sibling_with_trivia()?;
+    if gap.kind() != SyntaxKind::Parbreak {
+        return None;
+    }
+    let raw = &source[gap.range()];
+    let allowed = match gap.next_sibling_with_trivia().map(|n| n.kind()) {
+        Some(
+            SyntaxKind::Heading
+            | SyntaxKind::ListItem
+            | SyntaxKind::EnumItem
+            | SyntaxKind::TermItem,
+        ) => raw[..raw.rfind('\n')?].trim_end_matches('\r'),
+        Some(
+            SyntaxKind::Hash
+            | SyntaxKind::Strong
+            | SyntaxKind::Emph
+            | SyntaxKind::Equation
+            | SyntaxKind::Raw
+            | SyntaxKind::Ref,
+        )
+        | None => raw,
+        _ => return None,
+    };
+    let mut lines = allowed
+        .split_inclusive('\n')
+        .take_while(|s| matches!(*s, "\n" | "\r\n"));
+    let start = gap.range().start + lines.next()?.len() + lines.next()?.len();
+    let end = start + lines.map(str::len).sum::<usize>();
+    Some(indexed_source_range(source, offsets, start..end))
+}
+
 fn continuation_body<'a>(source: &str, map: &'a EditorMap, at: usize) -> Option<&'a LiteralRegion> {
     if !map
         .body_insertion
         .as_ref()
         .is_some_and(|end| end.writable && at < end.from)
+        || !source.is_char_boundary(at)
+        || source[..at].ends_with('\r')
     {
         return None;
     }
-    let parsed = Source::detached(source);
-    let root = LinkedNode::new(parsed.root());
-    let gap = root
-        .children()
-        .find(|n| n.range().end == at && n.kind() == SyntaxKind::Parbreak)?;
-    if !plain_body_break(&source[gap.range()])
-        || !matches!(
-            gap.next_sibling_with_trivia()?.kind(),
-            SyntaxKind::Hash
-                | SyntaxKind::Strong
-                | SyntaxKind::Emph
-                | SyntaxKind::Equation
-                | SyntaxKind::Raw
-                | SyntaxKind::Ref
-        )
-    {
-        return None;
-    }
-    map.literal_regions
-        .iter()
-        .find(|r| r.role == "body" && r.range.writable && r.range.to == gap.range().start)
+    map.literal_regions.iter().find(|r| {
+        r.role == "body"
+            && r.range.writable
+            && r.continuation
+                .as_ref()
+                .is_some_and(|gap| gap.writable && gap.from <= at && at <= gap.to)
+    })
 }
 
 fn body_block_insertion(
@@ -1057,10 +1092,7 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
                 };
                 continuation = Some((previous.range.from, end, expected));
                 // An adjacent emphasis delimiter can become part of a word.
-                if source[*at..].starts_with(['*', '_'])
-                    && !body.is_empty()
-                    && !body.ends_with(['\r', '\n'])
-                {
+                if needs_emphasis_separator(&body, &source[*at..]) {
                     format!("{body}/**/")
                 } else {
                     body
@@ -1276,6 +1308,13 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         } else {
             range.from
         };
+        let end = if source[range.to..].starts_with(['*', '_'])
+            && out.source[start..end].ends_with("/**/")
+        {
+            end - "/**/".len()
+        } else {
+            end
+        };
         if !out.map.literal_regions.iter().any(|r| {
             r.role == role
                 && r.text == expected
@@ -1451,6 +1490,24 @@ fn protect_call_tail(raw: &mut String, text: &str, old: &str) {
     } else if !escaped || bracket_tail(old).1 > depth {
         raw.replace_range(..open_end, "/**/[");
     }
+}
+
+/// Ask Typst's markup lexer whether a delimiter would become part of a
+/// word. In particular, Han letters are alphanumeric but do not merge.
+fn inside_word(before: &str, after: &str) -> bool {
+    let (Some(left), Some(right)) = (before.chars().next_back(), after.chars().next()) else {
+        return false;
+    };
+    left.is_alphanumeric()
+        && right.is_alphanumeric()
+        && typst_syntax::parse(&format!("{left}*{right}"))
+            .children()
+            .all(|n| n.kind() == SyntaxKind::Text)
+}
+fn needs_emphasis_separator(body: &str, after: &str) -> bool {
+    after
+        .strip_prefix(['*', '_'])
+        .is_some_and(|word| inside_word(body, word))
 }
 
 fn literal_patch(
@@ -1687,6 +1744,22 @@ fn literal_patch(
             || line.starts_with(|c: char| c.is_ascii_digit()) && line.contains('.')
     }) {
         preserve_inline_label(&mut updated);
+    }
+    // A delimiter between two word characters is literal punctuation in
+    // Typst. Keep the adjacent markup intact even if only one side changed.
+    if source[..region.range.from]
+        .strip_suffix(['*', '_'])
+        .is_some_and(|s| inside_word(s, &updated))
+        && let Some(first) = updated.chars().next()
+        && !raw.starts_with(first)
+    {
+        // A separator comment here would start with an unmatched */.
+        updated.replace_range(..first.len_utf8(), &format!("\\u{{{:x}}}", first as u32));
+    }
+    if needs_emphasis_separator(&updated, &source[region.range.to..])
+        && raw.chars().next_back() != updated.chars().next_back()
+    {
+        updated.push_str("/**/");
     }
     let start = raw[..start]
         .bytes()
