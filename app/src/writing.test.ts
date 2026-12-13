@@ -1626,6 +1626,61 @@ test("retired literal recovery preserves Typst shorthand glyphs at either edge o
   }
 });
 
+test("recovery and Undo preserve literal punctuation beside code in body and table runs", () => {
+  for (const cell of [false, true]) {
+    const head = (cell ? "#table(columns: 2, [" : "") + "#strong[甲]";
+    for (const [raw, text, output, rest = "", before = raw] of [
+      ["x;乙", ";乙", "\\;乙"], ["x(1)乙", "(1)乙", "\\(1)乙"], ["x.乙", ".乙", "\\.乙"],
+      ["x[1]乙", "[1]乙", "\\[1\\]乙"], ["x[[1]]乙", "[[1]]乙", "\\[[1]\\]乙"],
+      ["x[1]乙", "[2]乙", "\\[2\\]乙"], ["x[", "[", "/**/[", "*字*]乙"], ["x[y", "[z", "/**/[z", "*字*]乙"],
+      ["乙", ";乙", "\\;乙"], ["乙", "(1)乙", "\\(1)乙"], ["乙", ".乙", "\\.乙"],
+      ["乙", "[1]乙", "\\[1\\]乙"], ["乙", "[乙", "\\[乙"],
+      ["x...乙", "…乙", "...乙", "", "x…乙"], ["x\\;乙", ";乙", "\\;乙", "", "x;乙"],
+      ["x;乙\\#丙", ";乙#丙", "\\;乙\\#丙", "", "x;乙#丙"],
+    ]) {
+      const tail = rest + (cell ? "], [保留])" : "");
+      const source = head + raw + tail, expected = head + output + tail;
+      const { controller, editor, calls } = harness(source);
+      try {
+        const native = map(source, head.length, head.length + raw.length, before);
+        if (cell) native.literalRegions[0].role = "tableCell";
+        controller.installMap(native, source, 0);
+        controller.stageLiteral(native.literalRegions[0].range, before, text);
+        assert.equal(controller.recoverySource(), expected);
+        controller.settleRetiredInput("session");
+        assert.equal(editor.source, expected);
+        assert.equal(calls.length, 0);
+        editor.undo(); assert.equal(editor.source, source);
+        editor.redo(); assert.equal(editor.source, expected);
+      } finally { controller.dispose(); }
+    }
+  }
+  assert.equal(literalRecoveryRaw(",;乙", ",;乙", ";乙", false, "#let p_ = [甲]\n#p_"), "\\;乙");
+  for (const head of ["*甲*", "#strong[甲]/**/", "#strong[甲] _乙_"])
+    assert.equal(literalRecoveryRaw("x;乙", "x;乙", ";乙", false, head), ";乙");
+});
+
+test("an opening bracket that spans emphasis keeps its exact writable run after the delimiter", async () => {
+  const head = "#strong[甲]", tail = "*字*]乙", source = head + "x[" + tail;
+  const next = head + "/**/[" + tail, start = head.length + 4;
+  const { controller, editor } = harness(source, async () => {
+    const receipt = result(source, head.length, head.length + 2, "[");
+    const native = map(next, start, start + 1);
+    receipt.patches[0].insert = "/**/[";
+    return { ...receipt, source: next, sourceHash: native.sourceHash, map: native, selection: { from: start + 1, to: start + 1 } };
+  });
+  try {
+    const native = map(source, head.length, head.length + 2);
+    controller.installMap(native, source, 0);
+    controller.stageLiteral(native.literalRegions[0].range, "x[", "[", { from: 0, to: 1 });
+    await controller.flush();
+    assert.equal(editor.source, next);
+    assert.deepEqual(editor.selection, { from: start, to: start + 1 });
+    assert.equal(controller.selectionRange().raw, "[");
+    editor.undo(); assert.equal(editor.source, source);
+  } finally { controller.dispose(); }
+});
+
 test("retired literal recovery protects new markup boundaries and Undo restores all original bytes", () => {
   const cases = [
     ["甲/文/乙", "甲//乙", "甲\\//乙"],

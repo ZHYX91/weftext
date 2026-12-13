@@ -1190,13 +1190,21 @@ pub fn edit(source: &str, request: &EditRequest) -> Result<EditOutput, EngineErr
         // this exact run. Only exterior paragraph breaks retire the edges.
         let end = out.source.len() - (source.len() - range.to);
         let expected = displayed_literal(text, role);
+        let start = if text.starts_with('[')
+            && follows_expression(&source[..range.from])
+            && out.source[range.from..end].starts_with("/**/[")
+        {
+            range.from + "/**/".len()
+        } else {
+            range.from
+        };
         if !out.map.literal_regions.iter().any(|r| {
             r.role == role
                 && r.text == expected
-                && (role != "tableCell" || r.range.from == range.from && r.range.to == end)
-                && r.range.from >= range.from
+                && (role != "tableCell" || r.range.from == start && r.range.to == end)
+                && r.range.from >= start
                 && r.range.to <= end
-                && out.source[range.from..r.range.from]
+                && out.source[start..r.range.from]
                     .chars()
                     .all(|c| matches!(c, '\r' | '\n'))
                 && out.source[r.range.to..end]
@@ -1314,6 +1322,57 @@ fn displayed_literal(text: &str, role: &str) -> String {
         }
     }
     displayed
+}
+
+fn follows_expression(before: &str) -> bool {
+    let head = before.trim_end_matches(typst_syntax::is_id_continue);
+    before.ends_with([')', ']', '}', '"'])
+        || head.len() < before.len() && head.ends_with(['#', '.'])
+}
+
+/// First unmatched closing bracket, or the remaining open depth.
+fn bracket_tail(raw: &str) -> (Option<usize>, usize) {
+    let mut depth = 0;
+    let mut chars = raw.char_indices();
+    while let Some((at, ch)) = chars.next() {
+        match ch {
+            '\\' => {
+                chars.next();
+            }
+            '[' => depth += 1,
+            ']' if depth == 0 => return (Some(at), 0),
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    (None, depth)
+}
+
+/// At a literal boundary, punctuation can become part of the preceding
+/// code expression. Keep nested brackets intact and never touch a closing
+/// bracket in another run, such as the one after emphasis in [*word*].
+fn protect_call_tail(raw: &mut String, text: &str, old: &str) {
+    if raw.starts_with([';', '(']) || raw.starts_with('.') && text.starts_with('.') {
+        raw.insert(0, '\\');
+        return;
+    }
+    if !text.starts_with('[') {
+        return;
+    }
+    let escaped = raw.starts_with(r"\[");
+    if !escaped && !raw.starts_with('[') {
+        return;
+    }
+    let open_end = if escaped { 2 } else { 1 };
+    let (close, depth) = bracket_tail(&raw[open_end..]);
+    if let Some(at) = close {
+        raw.insert(open_end + at, '\\');
+        if !escaped {
+            raw.insert(0, '\\');
+        }
+    } else if !escaped || bracket_tail(old).1 > depth {
+        raw.replace_range(..open_end, "/**/[");
+    }
 }
 
 fn literal_patch(
@@ -1538,6 +1597,9 @@ fn literal_patch(
             updated.push('\\');
         }
         updated.push_str(right);
+    }
+    if follows_expression(&source[..region.range.from]) {
+        protect_call_tail(&mut updated, text, raw);
     }
     // A deletion can expose an existing marker, including a distant dot
     // after a run of digits. Let Typst identify the actual active markers.

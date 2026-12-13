@@ -644,8 +644,32 @@ function literalStops(raw: string, text: string, recovery = false, tableCell = f
     return decoded === text ? stops : null;
 }
 const shorthandSource = new Map([["…", "..."], ["\u00a0", "~"], ["−", "-"], ["–", "--"], ["—", "---"], ["\u00ad", "-?"]]);
+function followsExpression(before: string): boolean {
+    return /(?:[)\]}"]|[#.][\p{XID_Continue}-]+)$/u.test(before);
+}
+function bracketTail(raw: string, start = 0): { close?: number; depth: number } {
+    let depth = 0;
+    for (let i = start; i < raw.length; i++) {
+        if (raw[i] === "\\") i++;
+        else if (raw[i] === "[") depth++;
+        else if (raw[i] === "]" && !depth) return { close: i, depth };
+        else if (raw[i] === "]") depth--;
+    }
+    return { depth };
+}
+/** A matching bracket can lie beyond a separate formatted run. Keep that
+ * pair intact and use the same zero-width delimiter as the native writer. */
+function protectCallTail(raw: string, text: string, old: string): string {
+    if (raw.startsWith(";") || raw.startsWith("(") || raw.startsWith(".") && text.startsWith(".")) return "\\" + raw;
+    const escaped = raw.startsWith("\\[");
+    if (!text.startsWith("[") || !escaped && !raw.startsWith("[")) return raw;
+    const start = escaped ? 2 : 1;
+    const { close, depth } = bracketTail(raw, start);
+    if (close != null) return (escaped ? "" : "\\") + raw.slice(0, close) + "\\" + raw.slice(close);
+    return !escaped || bracketTail(old).depth > depth ? "/**/[" + raw.slice(start) : raw;
+}
 /** Recovery mirrors literal_patch even after the native session has retired. */
-export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false): string {
+export function literalRecoveryRaw(raw: string, before: string, after: string, tableCell = false, sourceBefore = ""): string {
     if (tableCell) after = after.replace(/\r\n?/g, "\n");
     if (before === after)
         return raw;
@@ -673,7 +697,8 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
     const sourceFrom = offset(from);
     let sourceTo = offset(oldTo);
     const encode = tableCell ? encodeWritingTableLiteral : encodeWritingLiteral;
-    if (sourceFrom == null || sourceTo == null) return encode(after);
+    const protect = (updated: string) => followsExpression(sourceBefore) ? protectCallTail(updated, after, raw) : updated;
+    if (sourceFrom == null || sourceTo == null) return protect(encode(after));
     // A numbering token can consume the first of three dots. Preserve the
     // original choice of literal dot versus ellipsis across that boundary.
     const number = /^(-?\d+)?\.{3}/.exec(raw.slice(sourceTo));
@@ -682,7 +707,7 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         oldTo += count;
         newTo += count;
         sourceTo = offset(oldTo);
-        if (sourceTo == null) return encode(after);
+        if (sourceTo == null) return protect(encode(after));
     }
     let left = raw.slice(0, sourceFrom), right = raw.slice(sourceTo);
     const insert = encode(after.slice(from, newTo));
@@ -697,7 +722,7 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
         left = left.slice(0, -1) + last;
     else if (last === " " && /\s$/.test(left) && (!following || /^\s/.test(following) || tableCell && /^\\\s/.test(following))) {
         const start = offset(from - 1);
-        if (start == null) return encode(after);
+        if (start == null) return protect(encode(after));
         left = raw.slice(0, start) + "\\u{20}";
     } else if (from && offset(from - 1) === sourceFrom - 1 && (
         last === "/" && /^[/*]/.test(following)
@@ -711,14 +736,14 @@ export function literalRecoveryRaw(raw: string, before: string, after: string, t
     else if (before[oldTo] === " " && /^\s/.test(right)
         && (!preceding || /[\n\r]$/.test(preceding) || tableCell && !insert && last === "\n")) {
         const end = offset(oldTo + 1);
-        if (end == null) return encode(after);
+        if (end == null) return protect(encode(after));
         right = "\\u{20}" + raw.slice(end);
     } else if (/^[*_]/.test(right) && !/[a-zA-Z0-9]$/.test(preceding)
         || before[oldTo] === "-" && /^-\p{N}/u.test(right) && (!/[\p{L}\p{N}]$/u.test(preceding) || /\\[\p{L}\p{N}]$/u.test(preceding))) {
         right = "\\" + right;
     }
     // Only a marker at a new line start can turn literal text into a block.
-    return (left + insert + right).replace(/^([ \t]*)(=+|[-+/]|\d+\.)(?=\s|$)/gm,
+    return protect(left + insert + right).replace(/^([ \t]*)(=+|[-+/]|\d+\.)(?=\s|$)/gm,
         (_, space: string, marker: string) => space + (marker.endsWith(".") ? marker.slice(0, -1) + "\\." : "\\" + marker));
 }
 /** Textarea normalizes EOL; preserve original raw-code bytes outside the edit. */
@@ -1493,7 +1518,7 @@ export class WritingController {
             if (!this.unchanged(basis) || !exactWritingRange(basis.source, range))
                 return null;
             const encoded = gaps ? gaps.prefix + encodeWritingLiteral(active.text) + gaps.suffix
-                : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell");
+                : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", basis.source.slice(0, range.utf16From));
             return basis.source.slice(0, range.utf16From) + encoded + basis.source.slice(range.utf16To);
         }
         if (!active || !this.unchanged(active.basis) || !exactWritingRange(active.basis.source, active.region.range))
@@ -1503,7 +1528,7 @@ export class WritingController {
         const range = active.region.range;
         const source = active.basis.source;
         const gaps = active.append ? bodyGaps(source, range.utf16From) : undefined;
-        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell")) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
+        const encoded = (active.append ? encodeWritingLiteral(active.text) : literalRecoveryRaw(range.raw, active.acceptedText, active.text, active.region.role === "tableCell", source.slice(0, range.utf16From))) || (["heading", "bulletListItem", "numberedListItem", "termListItem"].includes(active.region.role) ? "#box[]" : "");
         return source.slice(0, range.utf16From) + (gaps?.prefix ?? "") + encoded + (gaps?.suffix ?? "") + source.slice(range.utf16To);
     }
     /** A focus-preserving tool can read the caret before any select, keyup or blur. */
@@ -1583,7 +1608,9 @@ export class WritingController {
                 validatingReceipt = false;
                 const changes = ChangeSet.of(patches.map(patch => ({ from: patch.from, to: patch.to, insert: patch.insert })), basis.source.length, "\n");
                 const from = changes.mapPos(active.region.range.utf16From, -1), end = changes.mapPos(active.region.range.utf16To, 1);
-                const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === from && region.range.utf16To === end));
+                const start = submitted.startsWith("[") && followsExpression(basis.source.slice(0, from))
+                    && result.source.startsWith("/**/[", from) ? from + 4 : from;
+                const next = result.map.literalRegions.filter(region => region.range.writable && region.text === submitted && (active.append || !submitted ? region.range.utf16From >= from && region.range.utf16To <= end : region.range.utf16From === start && region.range.utf16To === end));
                 const joined = active.append && !next.length ? joinedBody(basis, from, submitted, patches, result.map) : undefined;
                 const { prefix = "", suffix = "" } = joined ?? {};
                 if (joined) next.push(joined.region);

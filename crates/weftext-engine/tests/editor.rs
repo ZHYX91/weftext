@@ -703,6 +703,98 @@ fn editing_next_to_a_shorthand_preserves_its_glyph_and_the_neighbours() {
 }
 
 #[test]
+fn literal_edits_keep_punctuation_out_of_the_preceding_call() {
+    for (head, tail, role) in [
+        ("#strong[甲]", "", "body"),
+        ("#strong([甲])", "", "body"),
+        ("#table(columns: 2, [#strong[甲]", "], [保留])", "tableCell"),
+    ] {
+        for (raw, text, expected, rest) in [
+            ("x;乙", ";乙", r"\;乙", ""),
+            ("x(1)乙", "(1)乙", r"\(1)乙", ""),
+            ("x.乙", ".乙", r"\.乙", ""),
+            ("x[1]乙", "[1]乙", r"\[1\]乙", ""),
+            ("x[[1]]乙", "[[1]]乙", r"\[[1]\]乙", ""),
+            ("x[1]乙", "[2]乙", r"\[2\]乙", ""),
+            ("乙", ";乙", r"\;乙", ""),
+            ("乙", "(1)乙", r"\(1)乙", ""),
+            ("乙", ".乙", r"\.乙", ""),
+            ("乙", "[1]乙", r"\[1\]乙", ""),
+            ("乙", "[乙", r"\[乙", ""),
+            ("x[", "[", "/**/[", "*字*]乙"),
+            ("x[y", "[z", "/**/[z", "*字*]乙"),
+            ("x...乙", "…乙", "...乙", ""),
+            (r"x\;乙", ";乙", r"\;乙", ""),
+            (r"x;乙\#丙", ";乙#丙", r"\;乙\#丙", ""),
+        ] {
+            let source = format!("{head}{raw}{rest}{tail}");
+            let region = inspect_editor(&source)
+                .literal_regions
+                .into_iter()
+                .find(|r| r.range.from == head.len())
+                .unwrap();
+            assert_eq!(region.range.raw, raw, "{source}");
+            let out = apply(
+                &source,
+                EditIntent::ReplaceLiteral {
+                    range: region.range,
+                    text: text.into(),
+                },
+            );
+            assert_eq!(
+                out.source,
+                format!("{head}{expected}{rest}{tail}"),
+                "{source}"
+            );
+            assert!(out.map.literal_regions.iter().any(|r| r.role == role
+                && r.text == text
+                && r.range.raw == expected.strip_prefix("/**/").unwrap_or(expected)
+                && r.range.to == head.len() + expected.len()));
+            native(&out.source);
+        }
+    }
+}
+
+#[test]
+fn a_literal_after_native_bold_stays_independently_editable() {
+    let source = "甲x;乙";
+    let mut range = inspect_editor(source).literal_regions[0].range.clone();
+    range.raw = "甲".into();
+    range.to = range.raw.len();
+    range.utf16_to = 1;
+    let bold = apply(
+        source,
+        EditIntent::SetInline {
+            range,
+            format: InlineFormat::Strong,
+        },
+    );
+    assert_eq!(bold.source, "#strong[甲]x;乙");
+    for (head, raw, expected) in [
+        ("#strong[甲]", "x;乙", r"\;乙"),
+        ("#let p_ = [甲]\n#p_", ",;乙", r"\;乙"),
+        ("*甲*", "x;乙", ";乙"),
+        ("#strong[甲]/**/", "x;乙", ";乙"),
+    ] {
+        let source = format!("{head}{raw}");
+        let region = inspect_editor(&source)
+            .literal_regions
+            .into_iter()
+            .find(|r| r.range.from == head.len())
+            .unwrap();
+        let out = apply(
+            &source,
+            EditIntent::ReplaceLiteral {
+                range: region.range,
+                text: ";乙".into(),
+            },
+        );
+        assert_eq!(out.source, format!("{head}{expected}"));
+        native(&out.source);
+    }
+}
+
+#[test]
 fn literal_minimal_patch_preserves_soft_wrap_and_crlf_paragraph_bytes() {
     let source = "第一段\r\n同段换行\r\n\r\n第二段";
     let map = inspect_editor(source);
